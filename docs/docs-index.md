@@ -1,0 +1,25 @@
+# Thales AI Study Assistant Docs
+
+Thales AI Study Assistant is a document-centered AI study product built on Next.js, Prisma, Supabase, and Gemini.
+
+## Source of Truth
+
+- Canonical file: `docs/project-roadmap.md`
+- Treat `docs/project-roadmap.md` as the single source of truth for scope, phasing, implementation direction, and progress status.
+
+## Docs Available
+
+- `docs/project-roadmap.md` - canonical product roadmap, MVP scope, phase planning, and progress tracker
+- `docs/docs-index.md` - lightweight docs entrypoint
+- `docs/design-system.md` - supporting design direction notes
+- `docs/architecture.md` - supporting implementation and systems notes
+- `docs/api-plan.md` - supporting API planning notes
+- `docs/progress-log.md` - manual progress log template
+
+## How to Use These Docs with Codex
+
+- Read `docs/project-roadmap.md` first before implementing product work.
+- Use the roadmap phase definitions to scope changes and avoid jumping ahead.
+- Update the progress tracker when a phase meaningfully changes state.
+- Keep supporting docs aligned to the roadmap; if a supporting doc conflicts, the roadmap wins.
+- When prompting Codex for implementation, reference the active phase and the relevant roadmap sections explicitly.

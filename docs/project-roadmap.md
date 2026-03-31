@@ -1,0 +1,566 @@
+# Thales AI Study Assistant - Source of Truth
+
+This file is the canonical source of truth for product scope, phasing, and implementation direction.
+
+If code and docs conflict, update the docs or realign the code.
+
+## 1. Product Vision
+
+- App summary: Thales AI Study Assistant is a document-centered study workspace that turns uploaded learning materials into summaries, flashcards, quizzes, and later conversational study support.
+- Target user: students and self-directed learners who study from PDFs, notes, and reference materials.
+- Core value proposition: reduce manual study prep by converting raw learning material into structured study outputs inside a calm, premium academic SaaS experience.
+
+## 2. MVP Scope
+
+### Included in MVP
+
+- User authentication with Supabase Auth.
+- Protected dashboard and app shell.
+- Document creation, upload, listing, and detail views.
+- PDF upload pipeline backed by Supabase Storage.
+- AI-generated summaries from document content.
+- AI-generated flashcards from document content.
+- AI-generated quizzes from document content.
+- Basic dashboard organization for a user's study assets.
+- Light and dark mode support with a consistent design system.
+
+### Explicitly Excluded from MVP
+
+- Real-time collaboration.
+- Shared classrooms or multi-user workspaces.
+- Billing and subscriptions.
+- Mobile app.
+- Advanced analytics and spaced repetition engine.
+- Chat with document.
+- Progress tracking beyond basic internal planning.
+- Full production hardening beyond what is needed to ship an initial usable MVP.
+
+## 3. Product Principles
+
+### UX Principles
+
+- Keep the product document-first so users always understand what study output came from which source.
+- Prioritize clarity over density; every page should have a primary action and obvious next step.
+- Design for trust: AI outputs should feel organized, editable, and grounded in the source material.
+- Maintain a premium academic tone rather than a playful consumer tone.
+- Support calm focus in both light and dark mode.
+
+### Engineering Principles
+
+- Keep implementation aligned to the roadmap and avoid building future phases early.
+- Prefer server-side data access for protected resources in the App Router.
+- Keep Prisma schema changes incremental and tied to active feature phases.
+- Favor simple domain models first, then split models only when feature needs justify it.
+- Keep API surfaces small, typed, and easy to reason about.
+
+### Implementation Priorities
+
+- Finish product shell and design system before broad feature expansion.
+- Build auth before protected user workflows.
+- Build document lifecycle before AI generation features.
+- Reuse shared components and page patterns instead of one-off implementations.
+- Keep health checks, environment setup, and progress tracking current in docs as implementation moves.
+
+## 4. Stack
+
+| Layer | Tool / Service | Purpose |
+| --- | --- | --- |
+| Framework | Next.js App Router | Application routing, server rendering, route handlers, protected app structure |
+| UI | React | Component model for all front-end interfaces |
+| Language | TypeScript | Static typing across app, server, and docs-driven implementation |
+| Styling | Tailwind CSS | Utility-first styling and theme token usage |
+| Component Layer | shadcn/ui | Planned component primitives for consistent UI composition |
+| ORM | Prisma 7 | Database schema, typed queries, and server data access |
+| Database | Supabase Postgres | Primary relational datastore |
+| Auth | Supabase Auth | User sign-up, sign-in, sessions, protected app access |
+| File Storage | Supabase Storage | PDF and document asset storage |
+| AI | Gemini API | Summary, flashcard, quiz, and later chat generation |
+| Runtime DB Driver | `@prisma/adapter-pg` + `pg` | Prisma 7 runtime database adapter pattern |
+| Deployment | Vercel later | Deployment target after MVP is functionally complete |
+
+## 5. Design System Direction
+
+### Visual Direction
+
+- Premium academic SaaS with quiet confidence.
+- Clean spacing, readable typography, and restrained use of accent color.
+- Layouts should feel editorial and productivity-oriented, not flashy.
+
+### Design Goals
+
+- Make documents, outputs, and actions visually distinct.
+- Keep the app credible for serious study sessions.
+- Use strong hierarchy for document title, status, and AI actions.
+- Build reusable card, panel, navigation, and form patterns early.
+
+### Light and Dark Mode
+
+- Both modes are required, not optional polish.
+- Light mode should feel paper-like, airy, and calm.
+- Dark mode should feel focused and premium, not neon.
+- Components must preserve contrast and hierarchy in both modes.
+
+### Component Consistency Goals
+
+- Standardize button, input, card, table, badge, modal, and empty-state patterns.
+- Keep spacing and radius rules consistent across marketing and app surfaces.
+- Treat sidebars, top bars, and right-side AI panels as repeatable layout primitives.
+
+## 6. Color Scheme
+
+### Recommended Palette Direction
+
+- Base direction: soft neutrals, deep slate/ink tones, muted blue accent, restrained success/warning/error tones.
+- Avoid overly saturated colors and novelty gradients.
+
+### Semantic Tokens
+
+| Token | Light Direction | Dark Direction | Notes |
+| --- | --- | --- | --- |
+| `primary` | deep academic blue | muted luminous blue | Primary actions and active states |
+| `accent` | desaturated teal or indigo tint | softened teal or indigo tint | Supporting emphasis, not dominant |
+| `background` | warm off-white | near-black slate | Global page canvas |
+| `surface` | white / soft gray | charcoal / elevated slate | Cards, panels, dialogs |
+| `text-primary` | near-black ink | near-white | Main reading content |
+| `text-secondary` | slate gray | muted gray-blue | Supporting copy |
+| `border` | cool gray | low-contrast slate | Dividers and control boundaries |
+| `success` | muted green | muted green | Completion and healthy states |
+| `warning` | muted amber | muted amber | Cautions and incomplete states |
+| `error` | restrained red | restrained red | Validation and failure states |
+
+### Light Mode Notes
+
+- Use soft warm backgrounds to support an academic reading feel.
+- Preserve strong contrast for headings and document text.
+- Avoid hard black borders on every surface; use subtle separation.
+
+### Dark Mode Notes
+
+- Use layered dark surfaces instead of flat black everywhere.
+- Keep accent usage limited to active states and key CTAs.
+- Ensure cards, side panels, and editors remain visually separable.
+
+## 7. Layout System
+
+### Marketing Layout
+
+- Public landing page with clear product positioning, feature overview, and primary auth CTA.
+- Minimal navigation, clean hero, and trust-oriented product framing.
+
+### Auth Layout
+
+- Focused, low-distraction layout for sign-in and sign-up.
+- Single-column or split-panel design with strong form clarity.
+
+### Protected App Layout
+
+- Persistent app shell with top bar and left navigation.
+- Designed for authenticated study workflows only.
+
+### Dashboard Layout
+
+- Primary overview page for recent documents, generated study assets, and next actions.
+- Should surface creation, resume, and revisit actions quickly.
+
+### Document Detail Layout
+
+- Main content area for document metadata and generated outputs.
+- Room for source preview, summary panel, flashcard section, and quiz section over time.
+
+### Right Panel for AI Tools Later
+
+- Reserve a right-side contextual panel for AI actions and generated outputs.
+- This should become the future home for document chat and contextual study tools.
+
+## 8. Route Map
+
+### Public Routes
+
+- `/` - marketing landing page
+
+### Auth Routes
+
+- `/login`
+- `/signup`
+
+### Protected App Routes
+
+- `/dashboard`
+- `/documents`
+- `/documents/[documentId]`
+- `/flashcards`
+- `/quizzes`
+- `/settings`
+
+### API Route Groups
+
+- `/api/health/*` - health and connectivity checks
+- `/api/auth/*` - auth helpers if needed alongside Supabase flows
+- `/api/documents/*` - document CRUD and metadata actions
+- `/api/uploads/*` - upload orchestration and storage callbacks
+- `/api/ai/summary/*` - summary generation
+- `/api/ai/flashcards/*` - flashcard generation
+- `/api/ai/quizzes/*` - quiz generation
+- `/api/ai/chat/*` - future chat with document
+- `/api/progress/*` - future progress tracking
+
+## 9. Database Plan
+
+### Current Models
+
+| Model | Status | Responsibility |
+| --- | --- | --- |
+| `User` | Present | Application user record and document ownership root |
+| `Document` | Present | User-owned study source with title, content, and relationship to `User` |
+
+### Planned Models
+
+| Model | Responsibility |
+| --- | --- |
+| `Summary` | Stores generated summary output and regeneration metadata for a document |
+| `FlashcardSet` | Groups flashcards generated from a document |
+| `Flashcard` | Stores prompt/answer pairs under a flashcard set |
+| `QuizSet` | Groups quiz generations for a document |
+| `QuizQuestion` | Stores question, choices, answer, and explanation |
+| `QuizAttempt` | Tracks a user attempt and score for a quiz set |
+| `ChatSession` | Future conversation container for document chat |
+| `ChatMessage` | Future per-message record within a chat session |
+| `ProgressEvent` | Future progress tracking record for study activity |
+
+### Modeling Notes
+
+- Keep file upload metadata on `Document` during MVP unless splitting it out becomes necessary.
+- Add generation models only when their corresponding feature phase starts.
+- Avoid introducing chat or progress models before those phases are active.
+
+## 10. Feature Phases
+
+### Phase 0: Foundation and setup
+
+**Goal**
+
+- Establish a working local foundation with verified app, database, and runtime wiring.
+
+**Scope**
+
+- Next.js project bootstrap.
+- Tailwind baseline.
+- Prisma 7 configuration.
+- Supabase database connectivity.
+- Prisma runtime adapter setup.
+- Basic DB health route.
+- Initial `User` and `Document` schema models.
+
+**Deliverables**
+
+- Local app runs.
+- Prisma connects successfully.
+- Supabase Postgres connection works.
+- Prisma runtime singleton is configured.
+- DB health route verifies connectivity.
+- Initial schema contains `User` and `Document`.
+
+**Exit criteria**
+
+- `npm run dev` works locally.
+- Prisma health route returns success.
+- `prisma db push` succeeds.
+- Base schema is stable enough to start product-facing work.
+
+### Phase 1: Design system and app shell
+
+**Goal**
+
+- Build the visual and navigational foundation for the product.
+
+**Scope**
+
+- Replace starter UI with brand-aligned shell.
+- Define typography, spacing, color tokens, and shared components.
+- Create marketing, auth, and protected app layout structure.
+- Add navigation patterns for future dashboard and documents.
+
+**Deliverables**
+
+- Design token setup and theme direction documented in code.
+- Reusable button, card, input, badge, and empty-state primitives.
+- Root app shell and protected app shell.
+- Updated metadata and base page structure.
+
+**Exit criteria**
+
+- No starter scaffold UI remains.
+- Light and dark mode are coherent.
+- Layout primitives are ready for auth and document workflows.
+
+### Phase 2: Auth
+
+**Goal**
+
+- Enable secure user access to protected study workflows.
+
+**Scope**
+
+- Supabase Auth setup.
+- Login and signup routes.
+- Session handling in App Router.
+- Protected route gating.
+
+**Deliverables**
+
+- Sign-in and sign-up flows.
+- Protected layout enforcement.
+- Auth-aware navigation states.
+
+**Exit criteria**
+
+- Anonymous users cannot access protected routes.
+- Signed-in users reach the dashboard reliably.
+
+### Phase 3: Document CRUD
+
+**Goal**
+
+- Let authenticated users create, view, update, and delete their study documents.
+
+**Scope**
+
+- Documents dashboard.
+- Document list and detail pages.
+- Create and edit flows.
+- Ownership-aware server actions or route handlers.
+
+**Deliverables**
+
+- Documents index page.
+- Create document flow.
+- Read/update/delete capability.
+- Empty states and loading states.
+
+**Exit criteria**
+
+- A user can manage only their own documents end to end.
+- Document detail page is ready to host AI outputs later.
+
+### Phase 4: PDF upload pipeline
+
+**Goal**
+
+- Support real uploaded source material instead of manual content only.
+
+**Scope**
+
+- Supabase Storage integration.
+- PDF upload UI.
+- File metadata association with documents.
+- Extraction or ingestion preparation step for later AI processing.
+
+**Deliverables**
+
+- Upload action in the app.
+- Stored file path metadata on the document layer.
+- Basic upload success and failure handling.
+
+**Exit criteria**
+
+- A user can upload a PDF and see it attached to a document record.
+- The document pipeline is ready for summary generation.
+
+### Phase 5: AI summary generation
+
+**Goal**
+
+- Generate useful summaries from a document.
+
+**Scope**
+
+- Gemini integration for summaries.
+- Summary request and response persistence.
+- Summary display in document detail.
+- Regeneration handling.
+
+**Deliverables**
+
+- Generate summary action.
+- Saved summary output.
+- Summary UI state for loading, success, and failure.
+
+**Exit criteria**
+
+- A user can generate and re-view a summary for a document.
+- Summary output is attached to the correct document.
+
+### Phase 6: Flashcards generation
+
+**Goal**
+
+- Turn document content into study flashcards.
+
+**Scope**
+
+- Flashcard generation workflow.
+- Flashcard data persistence.
+- Flashcard browsing UI.
+
+**Deliverables**
+
+- Generate flashcards action.
+- Flashcard set model and storage.
+- Flashcard review surface in app.
+
+**Exit criteria**
+
+- A user can generate and review flashcards from a document.
+- Flashcard content is persisted and re-openable.
+
+### Phase 7: Quiz generation
+
+**Goal**
+
+- Generate self-test quizzes from document content.
+
+**Scope**
+
+- Quiz generation workflow.
+- Quiz question persistence.
+- Quiz answering UI.
+- Basic scoring.
+
+**Deliverables**
+
+- Generate quiz action.
+- Quiz set and question models.
+- Quiz-taking interface.
+- Result summary.
+
+**Exit criteria**
+
+- A user can generate and complete a quiz based on a document.
+- Quiz score and result state are visible.
+
+### Phase 8: Dashboard polish
+
+**Goal**
+
+- Make the dashboard feel cohesive, useful, and product-ready for MVP.
+
+**Scope**
+
+- Organize recent items and study assets.
+- Improve empty states, loading states, and navigation clarity.
+- Tighten visual consistency across dashboard surfaces.
+
+**Deliverables**
+
+- Useful dashboard information architecture.
+- Better hierarchy for recent documents and generated outputs.
+- Refined responsive states.
+
+**Exit criteria**
+
+- Dashboard clearly supports repeat study sessions.
+- The app feels like a connected product instead of separate screens.
+
+### Phase 9: Chat with document
+
+**Goal**
+
+- Let users ask questions about a document directly.
+
+**Scope**
+
+- Chat session model.
+- Message persistence.
+- Document-aware AI interaction.
+- Right-side AI panel integration.
+
+**Deliverables**
+
+- Chat UI inside document context.
+- Stored conversations.
+- Basic source-aware response flow.
+
+**Exit criteria**
+
+- A user can ask document-specific questions and receive persistent responses.
+
+### Phase 10: Progress tracking
+
+**Goal**
+
+- Track study activity and completion over time.
+
+**Scope**
+
+- Study progress event model.
+- Dashboard indicators for completed actions.
+- Lightweight progress summaries.
+
+**Deliverables**
+
+- Progress record creation.
+- Dashboard progress widgets or summaries.
+- Basic tracking for summaries, flashcards, and quizzes.
+
+**Exit criteria**
+
+- Users can see meaningful signals of study activity and completion.
+
+### Phase 11: Production readiness
+
+**Goal**
+
+- Prepare the product for an initial deploy and real user validation.
+
+**Scope**
+
+- Environment validation.
+- Error handling and resilience.
+- Metadata and SEO basics for marketing pages.
+- Deployment configuration.
+- Security and data-handling review.
+
+**Deliverables**
+
+- Production environment checklist.
+- Stable deployment path.
+- Improved error and empty states.
+- Launch-ready polish pass.
+
+**Exit criteria**
+
+- The app can be deployed with confidence for MVP testing.
+- Major functional flows have appropriate guardrails and observability basics.
+
+## 11. Progress Tracker
+
+| Phase | Title | Status | Notes |
+| --- | --- | --- | --- |
+| Phase 0 | Foundation and setup | Completed | Next.js app runs locally, Prisma is connected, Supabase Postgres is connected, Prisma runtime singleton exists, health route works, and initial `User`/`Document` models are present. |
+| Phase 1 | Design system and app shell | Not Started | Current UI is still largely the default Next starter scaffold. |
+| Phase 2 | Auth | Not Started | Supabase Auth is planned but not yet implemented in app flows. |
+| Phase 3 | Document CRUD | Not Started | Database groundwork exists, but user-facing CRUD flows are not yet built. |
+| Phase 4 | PDF upload pipeline | Not Started | No upload workflow or storage orchestration is implemented yet. |
+| Phase 5 | AI summary generation | Not Started | Gemini-backed summary generation has not started. |
+| Phase 6 | Flashcards generation | Not Started | No flashcard generation flow exists yet. |
+| Phase 7 | Quiz generation | Not Started | No quiz generation or answer flow exists yet. |
+| Phase 8 | Dashboard polish | Not Started | Dashboard UI has not been built yet. |
+| Phase 9 | Chat with document | Not Started | Explicitly deferred until after core study outputs are working. |
+| Phase 10 | Progress tracking | Not Started | Deferred until core study loops exist. |
+| Phase 11 | Production readiness | Not Started | Deployment and hardening work are deferred until MVP functionality is stable. |
+
+## 12. Current Completion Snapshot
+
+- Next.js App Router project is bootstrapped and runs locally.
+- Tailwind CSS is configured.
+- Prisma 7 is configured with the PostgreSQL adapter runtime pattern.
+- Supabase Postgres connectivity works.
+- `prisma db push` succeeds.
+- A DB health route exists and works.
+- Initial Prisma models `User` and `Document` are present.
+- A docs system now exists to track product direction and implementation progress.
+
+## 13. Next Recommended Phase
+
+- Build Phase 1 next: design system and app shell.
+- Reason: the current app is still using starter UI, and every upcoming feature phase depends on stable layouts, shared components, navigation patterns, and a consistent premium visual language.
