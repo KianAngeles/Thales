@@ -8,4 +8,5 @@ Use this file as a manual running log of implementation milestones after work is
 
 | Date | Phase | Update |
 | --- | --- | --- |
+| 2026-03-31 | Phase 1 | Replaced the starter UI with shared design tokens, reusable primitives, grouped marketing/auth/app layouts, and placeholder routes for the MVP shell. |
 | YYYY-MM-DD | Phase X | Short implementation note |

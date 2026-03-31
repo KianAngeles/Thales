@@ -537,8 +537,8 @@ If code and docs conflict, update the docs or realign the code.
 | Phase | Title | Status | Notes |
 | --- | --- | --- | --- |
 | Phase 0 | Foundation and setup | Completed | Next.js app runs locally, Prisma is connected, Supabase Postgres is connected, Prisma runtime singleton exists, health route works, and initial `User`/`Document` models are present. |
-| Phase 1 | Design system and app shell | Not Started | Current UI is still largely the default Next starter scaffold. |
-| Phase 2 | Auth | Not Started | Supabase Auth is planned but not yet implemented in app flows. |
+| Phase 1 | Design system and app shell | Completed | Starter UI has been replaced with route-grouped marketing, auth, and protected app shells, shared primitives exist, and light/dark styling is coherent. |
+| Phase 2 | Auth | Not Started | Auth screens and route grouping are in place, but Supabase Auth flows and protected gating are not yet wired. |
 | Phase 3 | Document CRUD | Not Started | Database groundwork exists, but user-facing CRUD flows are not yet built. |
 | Phase 4 | PDF upload pipeline | Not Started | No upload workflow or storage orchestration is implemented yet. |
 | Phase 5 | AI summary generation | Not Started | Gemini-backed summary generation has not started. |
@@ -559,8 +559,10 @@ If code and docs conflict, update the docs or realign the code.
 - A DB health route exists and works.
 - Initial Prisma models `User` and `Document` are present.
 - A docs system now exists to track product direction and implementation progress.
+- Phase 1 design tokens, shared primitives, and grouped layouts for marketing, auth, and the protected app shell are implemented.
+- Placeholder routes now exist for `/login`, `/signup`, `/dashboard`, `/documents`, `/documents/[documentId]`, `/flashcards`, `/quizzes`, and `/settings`.
 
 ## 13. Next Recommended Phase
 
-- Build Phase 1 next: design system and app shell.
-- Reason: the current app is still using starter UI, and every upcoming feature phase depends on stable layouts, shared components, navigation patterns, and a consistent premium visual language.
+- Build Phase 2 next: auth.
+- Reason: the product shell is now established, so the next blocker is wiring Supabase Auth, protected route enforcement, and real session-aware navigation.
