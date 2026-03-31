@@ -15,22 +15,22 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
                 Secure entry for focused, document-driven study sessions.
               </h1>
               <p className="text-lg leading-8 text-muted">
-                This route group establishes the dedicated auth experience before
-                real Supabase session handling is added in Phase 2.
+                This route group now handles the dedicated auth experience with
+                real Supabase session handling and protected-app redirects.
               </p>
             </div>
             <div className="mt-auto grid gap-4">
               <div className="rounded-[28px] border border-border bg-surface/80 p-6">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Planned next
+                  Current auth state
                 </p>
                 <p className="mt-3 text-lg font-semibold text-foreground">
-                  Session gating in the App Router
+                  Session gating with onboarding readiness
                 </p>
                 <p className="mt-2 text-sm leading-7 text-muted">
-                  These routes are already visually separated from the protected app
-                  shell, so real route protection can be added without redesigning
-                  the structure.
+                  These routes now support credentials auth, conditional Google
+                  entry, and an onboarding gate without redesigning the auth
+                  shell.
                 </p>
               </div>
             </div>

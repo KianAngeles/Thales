@@ -305,17 +305,20 @@ If code and docs conflict, update the docs or realign the code.
 - Login and signup routes.
 - Session handling in App Router.
 - Protected route gating.
+- OAuth-ready auth entry points and onboarding-aware redirects.
 
 **Deliverables**
 
 - Sign-in and sign-up flows.
 - Protected layout enforcement.
 - Auth-aware navigation states.
+- Minimal onboarding gate for first-time OAuth users.
 
 **Exit criteria**
 
 - Anonymous users cannot access protected routes.
 - Signed-in users reach the dashboard reliably.
+- Authenticated users with incomplete onboarding are routed to onboarding before full app access.
 
 ### Phase 3: Document CRUD
 
@@ -538,7 +541,7 @@ If code and docs conflict, update the docs or realign the code.
 | --- | --- | --- | --- |
 | Phase 0 | Foundation and setup | Completed | Next.js app runs locally, Prisma is connected, Supabase Postgres is connected, Prisma runtime singleton exists, health route works, and initial `User`/`Document` models are present. |
 | Phase 1 | Design system and app shell | Completed | Starter UI has been replaced with route-grouped marketing, auth, and protected app shells, shared primitives exist, and light/dark styling is coherent. |
-| Phase 2 | Auth | Not Started | Auth screens and route grouping are in place, but Supabase Auth flows and protected gating are not yet wired. |
+| Phase 2 | Auth | Completed | Supabase Auth is wired for login, signup, sign-out, session-aware redirects, protected route gating, and onboarding-ready Google OAuth preparation in the App Router. |
 | Phase 3 | Document CRUD | Not Started | Database groundwork exists, but user-facing CRUD flows are not yet built. |
 | Phase 4 | PDF upload pipeline | Not Started | No upload workflow or storage orchestration is implemented yet. |
 | Phase 5 | AI summary generation | Not Started | Gemini-backed summary generation has not started. |
@@ -561,8 +564,12 @@ If code and docs conflict, update the docs or realign the code.
 - A docs system now exists to track product direction and implementation progress.
 - Phase 1 design tokens, shared primitives, and grouped layouts for marketing, auth, and the protected app shell are implemented.
 - Placeholder routes now exist for `/login`, `/signup`, `/dashboard`, `/documents`, `/documents/[documentId]`, `/flashcards`, `/quizzes`, and `/settings`.
+- Supabase Auth now powers `/login` and `/signup` with server actions and session cookies.
+- Protected app routes redirect anonymous users to `/login`, while authenticated users with incomplete onboarding are sent to `/onboarding` before entering the app shell.
+- The app `User` model now stores an optional `authUserId` bridge plus onboarding completion state for Supabase-authenticated users.
+- `/api/auth/google` and `/api/auth/callback` now provide a conditional Google OAuth preparation path that stays hidden or disabled until provider setup is enabled.
 
 ## 13. Next Recommended Phase
 
-- Build Phase 2 next: auth.
-- Reason: the product shell is now established, so the next blocker is wiring Supabase Auth, protected route enforcement, and real session-aware navigation.
+- Build Phase 3 next: document CRUD.
+- Reason: authenticated access now exists, so the next meaningful product capability is letting each signed-in user create, view, edit, and delete only their own documents.

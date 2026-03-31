@@ -1,0 +1,139 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { getPostAuthRedirect, resolveProtectedNextPath } from "@/app/_lib/auth/redirects";
+import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
+import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+
+export type AuthFormState = {
+  fieldErrors?: {
+    email?: string;
+    password?: string;
+  };
+  message?: string;
+};
+
+function normalizeCredentials(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const password = String(formData.get("password") ?? "");
+
+  return { email, password };
+}
+
+function validateCredentials(
+  email: string,
+  password: string,
+  mode: "login" | "signup",
+): AuthFormState | null {
+  const fieldErrors: NonNullable<AuthFormState["fieldErrors"]> = {};
+
+  if (!email) {
+    fieldErrors.email = "Email is required.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    fieldErrors.email = "Enter a valid email address.";
+  }
+
+  if (!password) {
+    fieldErrors.password = "Password is required.";
+  } else if (mode === "signup" && password.length < 8) {
+    fieldErrors.password = "Password must be at least 8 characters long.";
+  }
+
+  return Object.keys(fieldErrors).length > 0 ? { fieldErrors } : null;
+}
+
+export async function signInAction(
+  _prevState: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const { email, password } = normalizeCredentials(formData);
+  const next = resolveProtectedNextPath(String(formData.get("next") ?? ""), "");
+  const validationError = validateCredentials(email, password, "login");
+
+  if (validationError) {
+    return validationError;
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+
+  if (error || !data.user) {
+    return {
+      message: error?.message ?? "Unable to sign in with those credentials.",
+    };
+  }
+
+  const syncResult = await syncAppUserFromAuth({
+    authUserId: data.user.id,
+    email: data.user.email ?? email,
+    provider: "credentials",
+  });
+
+  if (syncResult.status === "link-conflict") {
+    await supabase.auth.signOut();
+    redirect("/login?notice=google-link-review");
+  }
+
+  redirect(
+    getPostAuthRedirect({
+      next,
+      onboardingCompleted: syncResult.user.onboardingCompleted,
+    }),
+  );
+}
+
+export async function signUpAction(
+  _prevState: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const { email, password } = normalizeCredentials(formData);
+  const next = resolveProtectedNextPath(String(formData.get("next") ?? ""), "");
+  const validationError = validateCredentials(email, password, "signup");
+
+  if (validationError) {
+    return validationError;
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+  });
+
+  if (error || !data.user) {
+    return {
+      message: error?.message ?? "Unable to create your account right now.",
+    };
+  }
+
+  const syncResult = await syncAppUserFromAuth({
+    authUserId: data.user.id,
+    email: data.user.email ?? email,
+    provider: "credentials",
+  });
+
+  if (syncResult.status === "link-conflict") {
+    await supabase.auth.signOut();
+    redirect("/login?notice=google-link-review");
+  }
+
+  if (data.session) {
+    redirect(
+      getPostAuthRedirect({
+        next,
+        onboardingCompleted: syncResult.user.onboardingCompleted,
+      }),
+    );
+  }
+
+  redirect("/login?notice=check-email");
+}
+
+export async function signOutAction() {
+  const supabase = await createServerSupabaseClient();
+  await supabase.auth.signOut();
+  redirect("/login");
+}

@@ -9,4 +9,7 @@ Current focus:
 - App Router structure now uses route groups for `(marketing)`, `(auth)`, and `(app)`
 - protected app routes share a single shell with sidebar navigation and a top-level content frame
 - shared support code now lives under private app folders such as `app/_components` and `app/_lib`
+- Supabase Auth session handling now uses App Router server actions, server helpers, and a root `proxy.ts` for redirect and cookie refresh behavior
+- auth route handlers now include a Google OAuth start/callback path under `app/api/auth/*`, with popup completion signaling back to the auth page
+- onboarding is enforced server-side so incomplete authenticated users are routed through `/onboarding` before the protected app shell
 - Prisma health routing remains separate under `app/api/health/db`, while feature routes stay ready for later Supabase and Gemini integration
