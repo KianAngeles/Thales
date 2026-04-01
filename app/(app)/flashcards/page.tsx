@@ -1,7 +1,10 @@
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
+import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 
-export default function FlashcardsPage() {
+export default async function FlashcardsPage() {
+  await requireOnboardedAppUser();
+
   return (
     <div className="space-y-8">
       <PageIntro

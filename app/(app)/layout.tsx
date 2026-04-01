@@ -1,15 +1,13 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { signOutAction } from "@/app/_actions/auth";
 import { AppSidebar } from "@/app/_components/layout/app-sidebar";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { ProtectedUserBadge } from "@/app/_components/layout/protected-user-badge";
 
-export default async function ProtectedAppLayout({
+export default function ProtectedAppLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const user = await requireOnboardedAppUser();
-
   return (
     <div className="min-h-screen bg-background">
       <div className="mx-auto flex min-h-screen max-w-[1600px] flex-col lg:flex-row">
@@ -25,9 +23,15 @@ export default async function ProtectedAppLayout({
               </p>
             </div>
             <div className="flex items-center gap-3">
-              <div className="hidden rounded-full border border-border bg-surface px-4 py-2 text-sm text-muted sm:block">
-                {user.email}
-              </div>
+              <Suspense
+                fallback={
+                  <div className="hidden rounded-full border border-border bg-surface px-4 py-2 text-sm text-muted sm:block">
+                    Loading account...
+                  </div>
+                }
+              >
+                <ProtectedUserBadge />
+              </Suspense>
               <form action={signOutAction}>
                 <button
                   type="submit"

@@ -6,7 +6,7 @@ If code and docs conflict, update the docs or realign the code.
 
 ## 1. Product Vision
 
-- App summary: Thales AI Study Assistant is a document-centered study workspace that turns uploaded learning materials into summaries, flashcards, quizzes, and later conversational study support.
+- App summary: Thales AI Study Assistant is a document-centered study workspace that turns uploaded learning materials into summaries, flashcards, quizzes, and later conversational study support across document-grounded chat and a universal study-partner workspace.
 - Target user: students and self-directed learners who study from PDFs, notes, and reference materials.
 - Core value proposition: reduce manual study prep by converting raw learning material into structured study outputs inside a calm, premium academic SaaS experience.
 
@@ -31,7 +31,7 @@ If code and docs conflict, update the docs or realign the code.
 - Billing and subscriptions.
 - Mobile app.
 - Advanced analytics and spaced repetition engine.
-- Chat with document.
+- Conversational chat surfaces, including document chat and a universal study-partner page.
 - Progress tracking beyond basic internal planning.
 - Full production hardening beyond what is needed to ship an initial usable MVP.
 
@@ -42,6 +42,7 @@ If code and docs conflict, update the docs or realign the code.
 - Keep the product document-first so users always understand what study output came from which source.
 - Prioritize clarity over density; every page should have a primary action and obvious next step.
 - Design for trust: AI outputs should feel organized, editable, and grounded in the source material.
+- Keep future chat surfaces distinct: document chat should stay source-grounded, while the universal study-partner page can support broader study help without pretending to cite a document.
 - Maintain a premium academic tone rather than a playful consumer tone.
 - Support calm focus in both light and dark mode.
 
@@ -74,7 +75,7 @@ If code and docs conflict, update the docs or realign the code.
 | Database | Supabase Postgres | Primary relational datastore |
 | Auth | Supabase Auth | User sign-up, sign-in, sessions, protected app access |
 | File Storage | Supabase Storage | PDF and document asset storage |
-| AI | Gemini API | Summary, flashcard, quiz, and later chat generation |
+| AI | Gemini API | Summary, flashcard, quiz, and later document chat plus study-partner generation |
 | Runtime DB Driver | `@prisma/adapter-pg` + `pg` | Prisma 7 runtime database adapter pattern |
 | Deployment | Vercel later | Deployment target after MVP is functionally complete |
 
@@ -172,6 +173,12 @@ If code and docs conflict, update the docs or realign the code.
 - Reserve a right-side contextual panel for AI actions and generated outputs.
 - This should become the future home for document chat and contextual study tools.
 
+### Study Partner Page Later
+
+- Add a dedicated protected page for universal AI chat that is not tied to a single document.
+- Keep this separate from document detail so users can choose between source-grounded help and broader study coaching.
+- Allow optional document attachment later, but never imply document grounding when no document is active.
+
 ## 8. Route Map
 
 ### Public Routes
@@ -188,6 +195,7 @@ If code and docs conflict, update the docs or realign the code.
 - `/dashboard`
 - `/documents`
 - `/documents/[documentId]`
+- `/study-partner`
 - `/flashcards`
 - `/quizzes`
 - `/settings`
@@ -201,7 +209,7 @@ If code and docs conflict, update the docs or realign the code.
 - `/api/ai/summary/*` - summary generation
 - `/api/ai/flashcards/*` - flashcard generation
 - `/api/ai/quizzes/*` - quiz generation
-- `/api/ai/chat/*` - future chat with document
+- `/api/ai/chat/*` - future chat endpoints for document-grounded chat and universal study-partner conversations
 - `/api/progress/*` - future progress tracking
 
 ## 9. Database Plan
@@ -223,14 +231,15 @@ If code and docs conflict, update the docs or realign the code.
 | `QuizSet` | Groups quiz generations for a document |
 | `QuizQuestion` | Stores question, choices, answer, and explanation |
 | `QuizAttempt` | Tracks a user attempt and score for a quiz set |
-| `ChatSession` | Future conversation container for document chat |
-| `ChatMessage` | Future per-message record within a chat session |
+| `ChatSession` | Future conversation container shared by document chat and universal study-partner chat, with optional document association |
+| `ChatMessage` | Future per-message record within any chat session |
 | `ProgressEvent` | Future progress tracking record for study activity |
 
 ### Modeling Notes
 
 - Keep file upload metadata on `Document` during MVP unless splitting it out becomes necessary.
 - Add generation models only when their corresponding feature phase starts.
+- Design `ChatSession` to support both `document` and `study-partner` modes before introducing separate chat tables; a nullable document relation plus explicit session mode is enough unless later requirements prove otherwise.
 - Avoid introducing chat or progress models before those phases are active.
 
 ## 10. Feature Phases
@@ -464,28 +473,33 @@ If code and docs conflict, update the docs or realign the code.
 - Dashboard clearly supports repeat study sessions.
 - The app feels like a connected product instead of separate screens.
 
-### Phase 9: Chat with document
+### Phase 9: Conversational study tools
 
 **Goal**
 
-- Let users ask questions about a document directly.
+- Let users ask questions about a document directly and open a separate universal study-partner chat for broader help.
 
 **Scope**
 
-- Chat session model.
+- Shared chat session model with optional document relationship.
 - Message persistence.
-- Document-aware AI interaction.
-- Right-side AI panel integration.
+- Document-aware AI interaction inside the document detail route.
+- Right-side AI panel integration for document chat.
+- Dedicated protected study-partner route for universal chat.
+- Clear mode signaling so users know whether a response is grounded in a document.
 
 **Deliverables**
 
 - Chat UI inside document context.
+- `/study-partner` page for universal conversation.
 - Stored conversations.
-- Basic source-aware response flow.
+- Basic source-aware response flow for document chat.
+- Basic general-purpose study coaching flow for universal chat.
 
 **Exit criteria**
 
-- A user can ask document-specific questions and receive persistent responses.
+- A user can ask document-specific questions and receive persistent responses from the document page.
+- A user can open a universal study-partner page for cross-topic help without ambiguity about whether a document is being used.
 
 ### Phase 10: Progress tracking
 
@@ -542,13 +556,13 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 0 | Foundation and setup | Completed | Next.js app runs locally, Prisma is connected, Supabase Postgres is connected, Prisma runtime singleton exists, health route works, and initial `User`/`Document` models are present. |
 | Phase 1 | Design system and app shell | Completed | Starter UI has been replaced with route-grouped marketing, auth, and protected app shells, shared primitives exist, and light/dark styling is coherent. |
 | Phase 2 | Auth | Completed | Supabase Auth is wired for login, signup, sign-out, session-aware redirects, protected route gating, and onboarding-ready Google OAuth preparation in the App Router. |
-| Phase 3 | Document CRUD | Not Started | Database groundwork exists, but user-facing CRUD flows are not yet built. |
+| Phase 3 | Document CRUD | Completed | Ownership-aware document create, list, detail, edit, and delete flows are now implemented in the protected app. |
 | Phase 4 | PDF upload pipeline | Not Started | No upload workflow or storage orchestration is implemented yet. |
 | Phase 5 | AI summary generation | Not Started | Gemini-backed summary generation has not started. |
 | Phase 6 | Flashcards generation | Not Started | No flashcard generation flow exists yet. |
 | Phase 7 | Quiz generation | Not Started | No quiz generation or answer flow exists yet. |
 | Phase 8 | Dashboard polish | Not Started | Dashboard UI has not been built yet. |
-| Phase 9 | Chat with document | Not Started | Explicitly deferred until after core study outputs are working. |
+| Phase 9 | Conversational study tools | Not Started | Explicitly deferred until after core study outputs are working; includes document chat plus a separate universal study-partner page. |
 | Phase 10 | Progress tracking | Not Started | Deferred until core study loops exist. |
 | Phase 11 | Production readiness | Not Started | Deployment and hardening work are deferred until MVP functionality is stable. |
 
@@ -563,13 +577,14 @@ If code and docs conflict, update the docs or realign the code.
 - Initial Prisma models `User` and `Document` are present.
 - A docs system now exists to track product direction and implementation progress.
 - Phase 1 design tokens, shared primitives, and grouped layouts for marketing, auth, and the protected app shell are implemented.
-- Placeholder routes now exist for `/login`, `/signup`, `/dashboard`, `/documents`, `/documents/[documentId]`, `/flashcards`, `/quizzes`, and `/settings`.
+- `/documents` and `/documents/[documentId]` now provide ownership-aware document CRUD with loading, empty, and not-found states.
 - Supabase Auth now powers `/login` and `/signup` with server actions and session cookies.
 - Protected app routes redirect anonymous users to `/login`, while authenticated users with incomplete onboarding are sent to `/onboarding` before entering the app shell.
 - The app `User` model now stores an optional `authUserId` bridge plus onboarding completion state for Supabase-authenticated users.
 - `/api/auth/google` and `/api/auth/callback` now provide a conditional Google OAuth preparation path that stays hidden or disabled until provider setup is enabled.
+- The protected dashboard now surfaces the current user's document count and recent documents without changing the shell structure.
 
 ## 13. Next Recommended Phase
 
-- Build Phase 3 next: document CRUD.
-- Reason: authenticated access now exists, so the next meaningful product capability is letting each signed-in user create, view, edit, and delete only their own documents.
+- Build Phase 4 next: PDF upload pipeline.
+- Reason: manual document CRUD now exists, so the next meaningful product capability is accepting real uploaded study materials and associating storage-backed files with document records.

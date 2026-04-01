@@ -24,11 +24,11 @@ export function AppSidebar() {
             Workspace
           </p>
           <p className="mt-3 font-serif text-2xl text-foreground">
-            Phase 1 shell
+            Auth and document core
           </p>
           <p className="mt-2 text-sm leading-7 text-muted">
-            Navigation, layout, and component foundations are ready for auth and
-            document workflows.
+            Navigation, protected routes, onboarding, and document CRUD now share
+            a single app shell.
           </p>
         </div>
         <nav className="grid gap-2">
@@ -57,11 +57,11 @@ export function AppSidebar() {
             Next phase
           </p>
           <p className="mt-3 text-lg font-semibold text-foreground">
-            Supabase Auth integration
+            PDF upload pipeline
           </p>
           <p className="mt-2 text-sm leading-7 text-muted">
-            Login, signup, and protected gating are scaffolded visually and ready
-            for real session wiring.
+            After manual document CRUD, the next step is supporting uploaded PDF
+            sources and file metadata.
           </p>
         </div>
       </div>

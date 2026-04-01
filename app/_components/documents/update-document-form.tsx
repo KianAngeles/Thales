@@ -1,0 +1,68 @@
+"use client";
+
+import { useActionState } from "react";
+import {
+  updateDocumentAction,
+  type DocumentFormState,
+} from "@/app/_actions/documents";
+import { Button } from "@/app/_components/ui/button";
+import { Input } from "@/app/_components/ui/input";
+import { Textarea } from "@/app/_components/ui/textarea";
+
+type UpdateDocumentFormProps = {
+  document: {
+    id: string;
+    title: string;
+    content: string;
+  };
+};
+
+export function UpdateDocumentForm({ document }: UpdateDocumentFormProps) {
+  const [state, formAction, pending] = useActionState<DocumentFormState, FormData>(
+    updateDocumentAction,
+    {},
+  );
+
+  return (
+    <form action={formAction} className="space-y-4">
+      <input type="hidden" name="documentId" value={document.id} />
+
+      {state.message ? (
+        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+          {state.message}
+        </div>
+      ) : null}
+
+      <label className="block space-y-2">
+        <span className="text-sm font-semibold text-foreground">Title</span>
+        <Input
+          name="title"
+          defaultValue={document.title}
+          maxLength={120}
+          required
+        />
+        {state.fieldErrors?.title ? (
+          <span className="text-sm text-error">{state.fieldErrors.title}</span>
+        ) : null}
+      </label>
+
+      <label className="block space-y-2">
+        <span className="text-sm font-semibold text-foreground">Content</span>
+        <Textarea name="content" defaultValue={document.content} required />
+        {state.fieldErrors?.content ? (
+          <span className="text-sm text-error">{state.fieldErrors.content}</span>
+        ) : null}
+      </label>
+
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Button type="submit" size="lg" disabled={pending}>
+          {pending ? "Saving changes..." : "Save changes"}
+        </Button>
+        <p className="text-sm leading-7 text-muted">
+          This keeps the document detail route ready for summaries, flashcards,
+          and quizzes later without changing the document editing surface.
+        </p>
+      </div>
+    </form>
+  );
+}

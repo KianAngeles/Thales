@@ -12,4 +12,7 @@ Current focus:
 - Supabase Auth session handling now uses App Router server actions, server helpers, and a root `proxy.ts` for redirect and cookie refresh behavior
 - auth route handlers now include a Google OAuth start/callback path under `app/api/auth/*`, with popup completion signaling back to the auth page
 - onboarding is enforced server-side so incomplete authenticated users are routed through `/onboarding` before the protected app shell
+- document CRUD now uses ownership-scoped Prisma helpers in `app/_lib/documents.ts` and server actions in `app/_actions/documents.ts`
+- document detail routes resolve non-owned records through `notFound()` so only the current user's documents are accessible
 - Prisma health routing remains separate under `app/api/health/db`, while feature routes stay ready for later Supabase and Gemini integration
+- Future conversational UI is intentionally split between the document detail surface for source-grounded chat and a dedicated `/study-partner` protected route for universal study support

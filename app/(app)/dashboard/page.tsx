@@ -1,19 +1,45 @@
+import Link from "next/link";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
+import {
+  getDocumentCountForCurrentUser,
+  getDocumentExcerpt,
+  getRecentDocumentsForCurrentUser,
+} from "@/app/_lib/documents";
 
-const stats = [
-  { label: "Documents in scope", value: "0", note: "CRUD starts in Phase 3" },
-  { label: "Summary runs", value: "0", note: "AI generation starts in Phase 5" },
-  { label: "Quiz attempts", value: "0", note: "Quiz flows start in Phase 7" },
-];
+export default async function DashboardPage() {
+  const [documentCount, recentDocuments] = await Promise.all([
+    getDocumentCountForCurrentUser(),
+    getRecentDocumentsForCurrentUser(),
+  ]);
 
-export default function DashboardPage() {
+  const stats = [
+    {
+      label: "Documents in scope",
+      value: String(documentCount),
+      note:
+        documentCount === 0
+          ? "Create the first source in Documents"
+          : "Manual document CRUD is live",
+    },
+    {
+      label: "Summary runs",
+      value: "0",
+      note: "AI generation starts in Phase 5",
+    },
+    {
+      label: "Quiz attempts",
+      value: "0",
+      note: "Quiz flows start in Phase 7",
+    },
+  ];
+
   return (
     <div className="space-y-8">
       <PageIntro
         eyebrow="Dashboard"
         title="A calm workspace for recurring study sessions."
-        description="The shell is in place for recent documents, generated outputs, and next-study actions. Real data enters after authentication and document flows are wired."
+        description="Authentication and manual document CRUD are now live. This shell can surface active materials today while staying ready for generated outputs later."
       />
 
       <section className="grid gap-4 md:grid-cols-3">
@@ -35,12 +61,34 @@ export default function DashboardPage() {
         <PlaceholderPanel
           meta="Recent documents"
           title="Your reading queue will live here."
-          description="Once document CRUD is added, this panel can surface active materials, last-opened sources, and quick generation actions."
+          description="Recent materials now come from the current user's private workspace."
         >
-          <div className="rounded-[24px] border border-dashed border-border px-5 py-6 text-sm leading-7 text-muted">
-            No documents yet. The layout is ready for ownership-aware document
-            cards, loading states, and empty states.
-          </div>
+          {recentDocuments.length === 0 ? (
+            <div className="rounded-[24px] border border-dashed border-border px-5 py-6 text-sm leading-7 text-muted">
+              No documents yet. Create one in{" "}
+              <Link href="/documents" className="font-semibold text-primary">
+                Documents
+              </Link>{" "}
+              to start building a study library.
+            </div>
+          ) : (
+            <div className="grid gap-3">
+              {recentDocuments.map((document) => (
+                <Link
+                  key={document.id}
+                  href={`/documents/${document.id}`}
+                  className="rounded-[22px] border border-border bg-background/75 px-4 py-4"
+                >
+                  <p className="text-sm font-semibold text-foreground">
+                    {document.title}
+                  </p>
+                  <p className="mt-2 text-sm leading-7 text-muted">
+                    {getDocumentExcerpt(document.content, 110)}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          )}
         </PlaceholderPanel>
         <PlaceholderPanel
           meta="Next actions"

@@ -1,7 +1,10 @@
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
+import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  await requireOnboardedAppUser();
+
   return (
     <div className="space-y-8">
       <PageIntro

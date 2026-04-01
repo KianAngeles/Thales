@@ -30,13 +30,14 @@ export async function proxy(request: NextRequest) {
   });
 
   const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    data: { session },
+  } = await supabase.auth.getSession();
 
   const { pathname } = request.nextUrl;
   const isOnboardingRoute = pathname === "/onboarding";
+  const isAuthenticated = Boolean(session);
 
-  if (!user && (isProtectedAppPath(pathname) || isOnboardingRoute)) {
+  if (!isAuthenticated && (isProtectedAppPath(pathname) || isOnboardingRoute)) {
     const loginUrl = new URL("/login", request.url);
 
     if (isProtectedAppPath(pathname)) {
