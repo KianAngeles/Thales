@@ -11,4 +11,5 @@ Current focus:
 - avoid designing later-phase endpoints until the earlier product phases are implemented
 - Phase 2 auth helpers now include `/api/auth/google` and `/api/auth/callback` as the OAuth preparation surface around Supabase Auth
 - Phase 3 document CRUD currently uses App Router server actions instead of public `/api/documents/*` handlers, keeping ownership checks close to the protected routes
+- Phase 4 upload orchestration now uses a server action for PDF creation plus `/api/uploads/documents/[documentId]/file` for secure attachment access through Supabase Storage
 - Future Phase 9 chat work is planned under `/api/ai/chat/*` for both document-grounded chat and a universal study-partner surface, but detailed request shapes remain deferred until that phase starts

@@ -32,6 +32,7 @@ const phases = [
   "Phase 2: Authentication and route protection",
   "Phase 3: Document CRUD and detail workflows",
   "Phase 4: PDF uploads and document ingestion",
+  "Phase 5: AI summary generation",
 ];
 
 export default function HomePage() {
@@ -40,7 +41,7 @@ export default function HomePage() {
       <section className="grid-fade">
         <div className="mx-auto grid w-full max-w-7xl gap-16 px-6 py-20 lg:grid-cols-[1.2fr_0.8fr] lg:px-10 lg:py-24">
           <div className="space-y-8">
-            <Badge tone="primary">Phase 1 foundation</Badge>
+            <Badge tone="primary">Phase 4 live</Badge>
             <div className="space-y-6">
               <h1 className="text-wrap-balance max-w-4xl text-5xl leading-tight sm:text-6xl lg:text-7xl">
                 A document-centered AI study workspace for serious review.
@@ -140,12 +141,12 @@ export default function HomePage() {
           <Card>
             <Badge tone="success">Current implementation</Badge>
             <CardTitle className="mt-5 text-4xl">
-              The product shell is now ready for real features.
+              The document workflow now accepts real uploaded sources.
             </CardTitle>
             <CardDescription className="mt-4 text-base">
-              Marketing, auth, and protected app surfaces share the same visual
-              language. The next pass can focus on Supabase Auth instead of basic
-              layout work.
+              Marketing, auth, protected navigation, manual document CRUD, and PDF
+              upload now share the same visual language. The next pass can focus on
+              AI summaries instead of storage plumbing.
             </CardDescription>
           </Card>
           <div className="grid gap-6 sm:grid-cols-2">
@@ -155,8 +156,8 @@ export default function HomePage() {
               </p>
               <CardTitle className="mt-3 text-2xl">Buttons, inputs, cards</CardTitle>
               <CardDescription className="mt-3">
-                Reusable patterns are in place for dashboard views, auth forms, and
-                future document actions.
+                Reusable patterns are in place for dashboard views, auth forms,
+                document editing, and upload workflows.
               </CardDescription>
             </Card>
             <Card>
@@ -166,7 +167,7 @@ export default function HomePage() {
               <CardTitle className="mt-3 text-2xl">Sidebar and content frame</CardTitle>
               <CardDescription className="mt-3">
                 Dashboard, documents, flashcards, quizzes, and settings now share a
-                coherent app structure.
+                coherent app structure with room for source files and later AI output.
               </CardDescription>
             </Card>
           </div>
@@ -180,8 +181,9 @@ export default function HomePage() {
               <Badge tone="neutral">Roadmap</Badge>
               <CardTitle className="mt-5 text-4xl">Immediate build order</CardTitle>
               <CardDescription className="mt-4 max-w-2xl text-base">
-                The docs define a phased implementation path. The shell is complete,
-                which leaves authentication as the next concrete delivery target.
+                The docs define a phased implementation path. Document creation and
+                upload are now in place, which leaves summary generation as the next
+                concrete delivery target.
               </CardDescription>
             </div>
             <Link
@@ -191,7 +193,7 @@ export default function HomePage() {
               Review auth screens
             </Link>
           </div>
-          <div className="mt-8 grid gap-4 lg:grid-cols-4">
+          <div className="mt-8 grid gap-4 lg:grid-cols-5">
             {phases.map((phase) => (
               <div
                 key={phase}

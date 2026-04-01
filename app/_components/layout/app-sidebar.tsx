@@ -57,11 +57,11 @@ export function AppSidebar() {
             Next phase
           </p>
           <p className="mt-3 text-lg font-semibold text-foreground">
-            PDF upload pipeline
+            AI summary generation
           </p>
           <p className="mt-2 text-sm leading-7 text-muted">
-            After manual document CRUD, the next step is supporting uploaded PDF
-            sources and file metadata.
+            Uploaded documents now exist, so the next step is reading those
+            sources into a summary workflow.
           </p>
         </div>
       </div>

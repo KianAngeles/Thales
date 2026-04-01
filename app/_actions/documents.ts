@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
 export type DocumentFormState = {
   fieldErrors?: {
@@ -28,8 +29,12 @@ function normalizeDocumentInput(formData: FormData) {
 function validateDocumentInput(
   title: string,
   content: string,
+  options?: {
+    contentRequired?: boolean;
+  },
 ): DocumentFormState | null {
   const fieldErrors: NonNullable<DocumentFormState["fieldErrors"]> = {};
+  const contentRequired = options?.contentRequired ?? true;
 
   if (!title) {
     fieldErrors.title = "Title is required.";
@@ -37,9 +42,9 @@ function validateDocumentInput(
     fieldErrors.title = "Keep the title under 120 characters.";
   }
 
-  if (!content) {
+  if (contentRequired && !content) {
     fieldErrors.content = "Content is required.";
-  } else if (content.length < 40) {
+  } else if (contentRequired && content.length < 40) {
     fieldErrors.content = "Content should be at least 40 characters long.";
   }
 
@@ -61,7 +66,9 @@ export async function createDocumentAction(
 ): Promise<DocumentFormState> {
   const appUser = await requireOnboardedAppUser();
   const { title, content } = normalizeDocumentInput(formData);
-  const validationError = validateDocumentInput(title, content);
+  const validationError = validateDocumentInput(title, content, {
+    contentRequired: true,
+  });
 
   if (validationError) {
     return validationError;
@@ -88,13 +95,33 @@ export async function updateDocumentAction(
 ): Promise<DocumentFormState> {
   const appUser = await requireOnboardedAppUser();
   const { documentId, title, content } = normalizeDocumentInput(formData);
-  const validationError = validateDocumentInput(title, content);
 
   if (!documentId) {
     return {
       message: "Document reference is missing.",
     };
   }
+
+  const existingDocument = await prisma.document.findFirst({
+    where: {
+      id: documentId,
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+      storagePath: true,
+    },
+  });
+
+  if (!existingDocument) {
+    return {
+      message: "Document not found.",
+    };
+  }
+
+  const validationError = validateDocumentInput(title, content, {
+    contentRequired: !existingDocument.storagePath,
+  });
 
   if (validationError) {
     return validationError;
@@ -129,6 +156,22 @@ export async function deleteDocumentAction(formData: FormData) {
     redirect("/documents?notice=missing");
   }
 
+  const existingDocument = await prisma.document.findFirst({
+    where: {
+      id: documentId,
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+      storageBucket: true,
+      storagePath: true,
+    },
+  });
+
+  if (!existingDocument) {
+    redirect("/documents?notice=missing");
+  }
+
   const result = await prisma.document.deleteMany({
     where: {
       id: documentId,
@@ -140,6 +183,17 @@ export async function deleteDocumentAction(formData: FormData) {
 
   if (result.count === 0) {
     redirect("/documents?notice=missing");
+  }
+
+  if (existingDocument.storageBucket && existingDocument.storagePath) {
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.storage
+      .from(existingDocument.storageBucket)
+      .remove([existingDocument.storagePath]);
+
+    if (error) {
+      redirect("/documents?notice=deleted-storage-warning");
+    }
   }
 
   redirect("/documents?notice=deleted");

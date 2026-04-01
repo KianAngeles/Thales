@@ -1,0 +1,64 @@
+"use client";
+
+import { useActionState } from "react";
+import {
+  uploadPdfDocumentAction,
+  type UploadDocumentFormState,
+} from "@/app/_actions/uploads";
+import { Button } from "@/app/_components/ui/button";
+import { Input } from "@/app/_components/ui/input";
+
+export function UploadPdfForm() {
+  const [state, formAction, pending] = useActionState<
+    UploadDocumentFormState,
+    FormData
+  >(uploadPdfDocumentAction, {});
+
+  return (
+    <form action={formAction} className="space-y-4">
+      {state.message ? (
+        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+          {state.message}
+        </div>
+      ) : null}
+
+      <label className="block space-y-2">
+        <span className="text-sm font-semibold text-foreground">
+          Document title
+        </span>
+        <Input
+          name="title"
+          placeholder="Optional. Defaults to the PDF filename."
+          maxLength={120}
+        />
+        {state.fieldErrors?.title ? (
+          <span className="text-sm text-error">{state.fieldErrors.title}</span>
+        ) : null}
+      </label>
+
+      <label className="block space-y-2">
+        <span className="text-sm font-semibold text-foreground">PDF file</span>
+        <Input
+          name="file"
+          type="file"
+          accept="application/pdf,.pdf"
+          required
+          className="h-auto px-3 py-3 file:mr-4 file:rounded-full file:border file:border-border file:bg-surface-strong file:px-4 file:py-2 file:text-sm file:font-semibold file:text-foreground"
+        />
+        {state.fieldErrors?.file ? (
+          <span className="text-sm text-error">{state.fieldErrors.file}</span>
+        ) : null}
+      </label>
+
+      <p className="text-sm leading-7 text-muted">
+        The PDF is stored in Supabase Storage and attached to a new document
+        record. Text extraction is prepared next, so the detail page can hold
+        manual notes while the file metadata is already in place.
+      </p>
+
+      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+        {pending ? "Uploading PDF..." : "Upload PDF"}
+      </Button>
+    </form>
+  );
+}

@@ -14,10 +14,14 @@ type UpdateDocumentFormProps = {
     id: string;
     title: string;
     content: string;
+    storagePath: string | null;
+    originalFileName: string | null;
   };
 };
 
 export function UpdateDocumentForm({ document }: UpdateDocumentFormProps) {
+  const contentRequired = !document.storagePath;
+
   const [state, formAction, pending] = useActionState<DocumentFormState, FormData>(
     updateDocumentAction,
     {},
@@ -47,8 +51,19 @@ export function UpdateDocumentForm({ document }: UpdateDocumentFormProps) {
       </label>
 
       <label className="block space-y-2">
-        <span className="text-sm font-semibold text-foreground">Content</span>
-        <Textarea name="content" defaultValue={document.content} required />
+        <span className="text-sm font-semibold text-foreground">
+          {contentRequired ? "Content" : "Notes and extracted text"}
+        </span>
+        <Textarea
+          name="content"
+          defaultValue={document.content}
+          required={contentRequired}
+          placeholder={
+            contentRequired
+              ? "Paste lecture notes, textbook excerpts, or study material here."
+              : "Add your own notes while the uploaded PDF waits for extraction."
+          }
+        />
         {state.fieldErrors?.content ? (
           <span className="text-sm text-error">{state.fieldErrors.content}</span>
         ) : null}
@@ -59,8 +74,9 @@ export function UpdateDocumentForm({ document }: UpdateDocumentFormProps) {
           {pending ? "Saving changes..." : "Save changes"}
         </Button>
         <p className="text-sm leading-7 text-muted">
-          This keeps the document detail route ready for summaries, flashcards,
-          and quizzes later without changing the document editing surface.
+          {document.storagePath
+            ? `The attached PDF${document.originalFileName ? ` (${document.originalFileName})` : ""} stays on the record while you add optional notes here.`
+            : "This keeps the document detail route ready for summaries, flashcards, and quizzes later without changing the document editing surface."}
         </p>
       </div>
     </form>

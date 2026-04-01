@@ -6,6 +6,16 @@ datasource db {
   provider = "postgresql"
 }
 
+enum DocumentSourceType {
+  MANUAL
+  PDF
+}
+
+enum DocumentIngestionStatus {
+  READY
+  PENDING
+}
+
 model User {
   id                    String    @id @default(cuid())
   authUserId            String?   @unique
@@ -18,11 +28,18 @@ model User {
 }
 
 model Document {
-  id        String   @id @default(cuid())
-  title     String
-  content   String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String                  @id @default(cuid())
+  title           String
+  content         String
+  sourceType      DocumentSourceType      @default(MANUAL)
+  ingestionStatus DocumentIngestionStatus @default(READY)
+  storageBucket   String?
+  storagePath     String?
+  originalFileName String?
+  fileMimeType    String?
+  fileSizeBytes   Int?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
 
   userId String
   user   User @relation(fields: [userId], references: [id])

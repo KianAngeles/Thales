@@ -4,10 +4,13 @@ import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import {
+  getDocumentIngestionLabel,
   getDocumentNotice,
+  getDocumentSourceLabel,
   getDocumentWordCount,
   getOwnedDocumentOrThrow,
 } from "@/app/_lib/documents";
+import { formatFileSize } from "@/app/_lib/uploads";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -30,7 +33,7 @@ export default async function DocumentDetailPage(
       <PageIntro
         eyebrow="Document detail"
         title={document.title}
-        description="This route now holds the editable source material and ownership-aware metadata. The adjacent panels stay ready for summaries, flashcards, and quizzes in later phases."
+        description="This route now holds editable notes, ownership-aware metadata, and optional PDF source attachments. The adjacent panels stay ready for summaries, flashcards, and quizzes in later phases."
       />
 
       {notice ? (
@@ -51,17 +54,32 @@ export default async function DocumentDetailPage(
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
             Metadata
           </p>
-          <CardTitle className="mt-3 text-2xl">Document summary block</CardTitle>
+          <CardTitle className="mt-3 text-2xl">Source status and metadata</CardTitle>
           <CardDescription className="mt-3 text-base">
-            The ownership-scoped document record is live. Upload status and richer
-            ingestion details can slot into this same column later.
+            Manual notes and uploaded PDFs now share a single document record, so
+            the study pipeline can stay grounded in one source of truth.
           </CardDescription>
 
           <div className="mt-6">
             <dl className="grid gap-3 text-sm text-muted">
               <div className="flex items-center justify-between rounded-2xl border border-border bg-background/75 px-4 py-3">
-                <dt>Status</dt>
-                <dd className="font-semibold text-success">Editable</dd>
+                <dt>Source type</dt>
+                <dd className="font-semibold text-foreground">
+                  {getDocumentSourceLabel(document)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between rounded-2xl border border-border bg-background/75 px-4 py-3">
+                <dt>Ingestion</dt>
+                <dd
+                  className={[
+                    "font-semibold",
+                    document.storagePath
+                      ? "text-warning"
+                      : "text-success",
+                  ].join(" ")}
+                >
+                  {getDocumentIngestionLabel(document.ingestionStatus)}
+                </dd>
               </div>
               <div className="flex items-center justify-between rounded-2xl border border-border bg-background/75 px-4 py-3">
                 <dt>Created</dt>
@@ -81,13 +99,50 @@ export default async function DocumentDetailPage(
                   {getDocumentWordCount(document.content)}
                 </dd>
               </div>
+              {document.originalFileName ? (
+                <div className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-background/75 px-4 py-3">
+                  <dt>Attached file</dt>
+                  <dd className="text-right font-semibold text-foreground">
+                    {document.originalFileName}
+                  </dd>
+                </div>
+              ) : null}
+              {document.fileSizeBytes ? (
+                <div className="flex items-center justify-between rounded-2xl border border-border bg-background/75 px-4 py-3">
+                  <dt>File size</dt>
+                  <dd className="font-semibold text-foreground">
+                    {formatFileSize(document.fileSizeBytes)}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
+
+            {document.storagePath ? (
+              <div className="mt-6 rounded-[24px] border border-primary/15 bg-primary/10 px-4 py-4 text-sm leading-7 text-primary">
+                The uploaded PDF is stored and attached to this document record.
+                A later phase will extract and summarize its contents from this
+                same pipeline.
+              </div>
+            ) : null}
 
             <div className="mt-6 rounded-[24px] border border-warning/15 bg-warning/10 px-4 py-4 text-sm leading-7 text-warning">
               Deleting a document removes it from this workspace immediately.
-              AI-generated derivatives are not implemented yet, so there are no
-              dependent records to reconcile in Phase 3.
+              Storage-backed PDFs are part of the same record, so Phase 4 keeps
+              the source material attached while the later AI phases are added.
             </div>
+
+            {document.storagePath ? (
+              <div className="mt-5">
+                <a
+                  href={`/api/uploads/documents/${document.id}/file`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold tracking-[0.02em] text-foreground hover:-translate-y-0.5 hover:bg-surface-strong"
+                >
+                  Open attached PDF
+                </a>
+              </div>
+            ) : null}
 
             <div className="mt-5">
               <DeleteDocumentForm documentId={document.id} />
@@ -101,11 +156,12 @@ export default async function DocumentDetailPage(
               Source content
             </p>
             <CardTitle className="mt-3 text-2xl">
-              Edit the study source
+              Edit notes and source context
             </CardTitle>
             <CardDescription className="mt-3 text-base">
-              This is the canonical source record that later summary,
-              flashcard, and quiz generation will read from.
+              This is the canonical study record. Manual documents can hold full
+              source text here, while uploaded PDFs can accumulate notes until
+              extraction is added in the next AI phase.
             </CardDescription>
 
             <div className="mt-6">

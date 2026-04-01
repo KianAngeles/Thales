@@ -557,7 +557,7 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 1 | Design system and app shell | Completed | Starter UI has been replaced with route-grouped marketing, auth, and protected app shells, shared primitives exist, and light/dark styling is coherent. |
 | Phase 2 | Auth | Completed | Supabase Auth is wired for login, signup, sign-out, session-aware redirects, protected route gating, and onboarding-ready Google OAuth preparation in the App Router. |
 | Phase 3 | Document CRUD | Completed | Ownership-aware document create, list, detail, edit, and delete flows are now implemented in the protected app. |
-| Phase 4 | PDF upload pipeline | Not Started | No upload workflow or storage orchestration is implemented yet. |
+| Phase 4 | PDF upload pipeline | Completed | PDF upload now stores files in Supabase Storage, attaches file metadata to `Document`, and exposes secure access from the document detail route. |
 | Phase 5 | AI summary generation | Not Started | Gemini-backed summary generation has not started. |
 | Phase 6 | Flashcards generation | Not Started | No flashcard generation flow exists yet. |
 | Phase 7 | Quiz generation | Not Started | No quiz generation or answer flow exists yet. |
@@ -578,6 +578,7 @@ If code and docs conflict, update the docs or realign the code.
 - A docs system now exists to track product direction and implementation progress.
 - Phase 1 design tokens, shared primitives, and grouped layouts for marketing, auth, and the protected app shell are implemented.
 - `/documents` and `/documents/[documentId]` now provide ownership-aware document CRUD with loading, empty, and not-found states.
+- PDF uploads now create storage-backed document records, persist file metadata on `Document`, and expose the attached source file from the document detail route.
 - Supabase Auth now powers `/login` and `/signup` with server actions and session cookies.
 - Protected app routes redirect anonymous users to `/login`, while authenticated users with incomplete onboarding are sent to `/onboarding` before entering the app shell.
 - The app `User` model now stores an optional `authUserId` bridge plus onboarding completion state for Supabase-authenticated users.
@@ -586,5 +587,5 @@ If code and docs conflict, update the docs or realign the code.
 
 ## 13. Next Recommended Phase
 
-- Build Phase 4 next: PDF upload pipeline.
-- Reason: manual document CRUD now exists, so the next meaningful product capability is accepting real uploaded study materials and associating storage-backed files with document records.
+- Build Phase 5 next: AI summary generation.
+- Reason: uploaded and manual document sources now share a single record shape, so the next meaningful capability is reading those sources into saved summaries.

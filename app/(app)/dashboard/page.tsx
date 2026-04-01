@@ -3,7 +3,7 @@ import { PageIntro } from "@/app/_components/app/page-intro";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import {
   getDocumentCountForCurrentUser,
-  getDocumentExcerpt,
+  getDocumentPreviewText,
   getRecentDocumentsForCurrentUser,
 } from "@/app/_lib/documents";
 
@@ -20,7 +20,7 @@ export default async function DashboardPage() {
       note:
         documentCount === 0
           ? "Create the first source in Documents"
-          : "Manual document CRUD is live",
+          : "Manual and PDF-backed sources are live",
     },
     {
       label: "Summary runs",
@@ -39,7 +39,7 @@ export default async function DashboardPage() {
       <PageIntro
         eyebrow="Dashboard"
         title="A calm workspace for recurring study sessions."
-        description="Authentication and manual document CRUD are now live. This shell can surface active materials today while staying ready for generated outputs later."
+        description="Authentication, document CRUD, and PDF uploads are now live. This shell can surface active materials today while staying ready for generated outputs later."
       />
 
       <section className="grid gap-4 md:grid-cols-3">
@@ -65,7 +65,7 @@ export default async function DashboardPage() {
         >
           {recentDocuments.length === 0 ? (
             <div className="rounded-[24px] border border-dashed border-border px-5 py-6 text-sm leading-7 text-muted">
-              No documents yet. Create one in{" "}
+              No documents yet. Create or upload one in{" "}
               <Link href="/documents" className="font-semibold text-primary">
                 Documents
               </Link>{" "}
@@ -83,7 +83,7 @@ export default async function DashboardPage() {
                     {document.title}
                   </p>
                   <p className="mt-2 text-sm leading-7 text-muted">
-                    {getDocumentExcerpt(document.content, 110)}
+                    {getDocumentPreviewText(document, 110)}
                   </p>
                 </Link>
               ))}
