@@ -14,6 +14,7 @@ Current focus:
 - onboarding is enforced server-side so incomplete authenticated users are routed through `/onboarding` before the protected app shell
 - document CRUD now uses ownership-scoped Prisma helpers in `app/_lib/documents.ts` and server actions in `app/_actions/documents.ts`
 - Phase 4 PDF uploads now store source files in Supabase Storage, keep file metadata on `Document`, and expose a secure `app/api/uploads/*` route for opening attached PDFs
+- Phase 5 summaries now use a server-side Gemini helper plus a `Summary` Prisma model so each document can store and regenerate a persisted summary in place
 - document detail routes resolve non-owned records through `notFound()` so only the current user's documents are accessible
 - Prisma health routing remains separate under `app/api/health/db`, while feature routes stay ready for later Supabase and Gemini integration
 - Future conversational UI is intentionally split between the document detail surface for source-grounded chat and a dedicated `/study-partner` protected route for universal study support

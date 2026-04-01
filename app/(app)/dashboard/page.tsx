@@ -5,12 +5,14 @@ import {
   getDocumentCountForCurrentUser,
   getDocumentPreviewText,
   getRecentDocumentsForCurrentUser,
+  getSummaryCountForCurrentUser,
 } from "@/app/_lib/documents";
 
 export default async function DashboardPage() {
-  const [documentCount, recentDocuments] = await Promise.all([
+  const [documentCount, recentDocuments, summaryCount] = await Promise.all([
     getDocumentCountForCurrentUser(),
     getRecentDocumentsForCurrentUser(),
+    getSummaryCountForCurrentUser(),
   ]);
 
   const stats = [
@@ -24,8 +26,11 @@ export default async function DashboardPage() {
     },
     {
       label: "Summary runs",
-      value: "0",
-      note: "AI generation starts in Phase 5",
+      value: String(summaryCount),
+      note:
+        summaryCount === 0
+          ? "Generate the first summary from a document"
+          : "Saved summaries are attached to documents",
     },
     {
       label: "Quiz attempts",

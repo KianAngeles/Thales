@@ -52,8 +52,8 @@ export function UploadPdfForm() {
 
       <p className="text-sm leading-7 text-muted">
         The PDF is stored in Supabase Storage and attached to a new document
-        record. Text extraction is prepared next, so the detail page can hold
-        manual notes while the file metadata is already in place.
+        record. The detail page can now summarize the stored file directly while
+        still letting you add manual notes alongside it.
       </p>
 
       <Button type="submit" size="lg" className="w-full" disabled={pending}>

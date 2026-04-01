@@ -22,6 +22,22 @@ const documentListSelect = {
   updatedAt: true,
 } as const;
 
+const summarySelect = {
+  id: true,
+  content: true,
+  model: true,
+  generationCount: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const documentDetailSelect = {
+  ...documentListSelect,
+  summary: {
+    select: summarySelect,
+  },
+} as const;
+
 export const listDocumentsForCurrentUser = cache(async () => {
   const appUser = await requireOnboardedAppUser();
 
@@ -42,6 +58,18 @@ export const getDocumentCountForCurrentUser = cache(async () => {
   return prisma.document.count({
     where: {
       userId: appUser.id,
+    },
+  });
+});
+
+export const getSummaryCountForCurrentUser = cache(async () => {
+  const appUser = await requireOnboardedAppUser();
+
+  return prisma.summary.count({
+    where: {
+      document: {
+        userId: appUser.id,
+      },
     },
   });
 });
@@ -68,7 +96,7 @@ export async function getOwnedDocumentOrThrow(documentId: string) {
       id: documentId,
       userId: appUser.id,
     },
-    select: documentListSelect,
+    select: documentDetailSelect,
   });
 
   if (!document) {
@@ -99,8 +127,8 @@ export function getDocumentPreviewText(document: {
 
   if (document.sourceType === DocumentSourceType.PDF) {
     return document.originalFileName
-      ? `Attached PDF: ${document.originalFileName}. Text extraction is prepared next.`
-      : "Attached PDF uploaded. Text extraction is prepared next.";
+      ? `Attached PDF: ${document.originalFileName}. Summary generation can use the stored file directly.`
+      : "Attached PDF uploaded. Summary generation can use the stored file directly.";
   }
 
   return "No source content added yet.";
@@ -151,6 +179,16 @@ export function getDocumentNotice(notice?: string) {
       return {
         tone: "success" as const,
         message: "Document changes saved.",
+      };
+    case "summary-generated":
+      return {
+        tone: "success" as const,
+        message: "Summary generated and saved to this document.",
+      };
+    case "summary-regenerated":
+      return {
+        tone: "success" as const,
+        message: "Summary regenerated and saved.",
       };
     case "deleted":
       return {

@@ -57,11 +57,11 @@ export function AppSidebar() {
             Next phase
           </p>
           <p className="mt-3 text-lg font-semibold text-foreground">
-            AI summary generation
+            Flashcards generation
           </p>
           <p className="mt-2 text-sm leading-7 text-muted">
-            Uploaded documents now exist, so the next step is reading those
-            sources into a summary workflow.
+            Saved summaries now exist on documents, so the next step is turning
+            the same source material into reusable study cards.
           </p>
         </div>
       </div>

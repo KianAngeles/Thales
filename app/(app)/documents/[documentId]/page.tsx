@@ -1,7 +1,9 @@
 import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-form";
+import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
+import { Badge } from "@/app/_components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import {
   getDocumentIngestionLabel,
@@ -33,7 +35,7 @@ export default async function DocumentDetailPage(
       <PageIntro
         eyebrow="Document detail"
         title={document.title}
-        description="This route now holds editable notes, ownership-aware metadata, and optional PDF source attachments. The adjacent panels stay ready for summaries, flashcards, and quizzes in later phases."
+        description="This route now holds editable notes, ownership-aware metadata, optional PDF source attachments, and persisted summaries tied directly to this document."
       />
 
       {notice ? (
@@ -120,15 +122,15 @@ export default async function DocumentDetailPage(
             {document.storagePath ? (
               <div className="mt-6 rounded-[24px] border border-primary/15 bg-primary/10 px-4 py-4 text-sm leading-7 text-primary">
                 The uploaded PDF is stored and attached to this document record.
-                A later phase will extract and summarize its contents from this
-                same pipeline.
+                Summary generation can now read from this same pipeline without
+                changing the document surface.
               </div>
             ) : null}
 
             <div className="mt-6 rounded-[24px] border border-warning/15 bg-warning/10 px-4 py-4 text-sm leading-7 text-warning">
               Deleting a document removes it from this workspace immediately.
-              Storage-backed PDFs are part of the same record, so Phase 4 keeps
-              the source material attached while the later AI phases are added.
+              Storage-backed PDFs and saved summaries remain tied to this same
+              document record, so later study outputs stay grounded in one source.
             </div>
 
             {document.storagePath ? (
@@ -170,11 +172,58 @@ export default async function DocumentDetailPage(
           </Card>
 
           <div className="grid gap-6 md:grid-cols-2">
-            <PlaceholderPanel
-              meta="Summary panel"
-              title="AI summary output will land here."
-              description="The main reading surface is already separated from metadata so later generated content has room to grow."
-            />
+            <Card>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                    Summary panel
+                  </p>
+                  <CardTitle className="mt-3 text-2xl">
+                    {document.summary ? "Saved AI summary" : "Generate a summary"}
+                  </CardTitle>
+                  <CardDescription className="mt-3 text-base">
+                    {document.summary
+                      ? "This summary is persisted on the document and can be reopened or regenerated later."
+                      : "Gemini can turn this document into a focused study summary without leaving the detail view."}
+                  </CardDescription>
+                </div>
+                {document.summary ? (
+                  <Badge tone="success">Saved</Badge>
+                ) : (
+                  <Badge tone="primary">Ready to generate</Badge>
+                )}
+              </div>
+
+              {document.summary ? (
+                <div className="mt-6 space-y-5">
+                  <div className="flex flex-wrap gap-3 text-xs uppercase tracking-[0.14em] text-muted">
+                    <span>Model {document.summary.model}</span>
+                    <span>Runs {document.summary.generationCount}</span>
+                    <span>
+                      Updated {dateFormatter.format(document.summary.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="rounded-[24px] border border-border bg-background/70 px-5 py-5 text-sm leading-7 text-foreground whitespace-pre-wrap">
+                    {document.summary.content}
+                  </div>
+                  <GenerateSummaryForm
+                    documentId={document.id}
+                    hasSummary={Boolean(document.summary)}
+                  />
+                </div>
+              ) : (
+                <div className="mt-6 space-y-4">
+                  <div className="rounded-[24px] border border-dashed border-border bg-background/70 px-5 py-6 text-sm leading-7 text-muted">
+                    No summary has been generated yet. Use the current notes, attached
+                    PDF, or both to create the first saved summary for this document.
+                  </div>
+                  <GenerateSummaryForm
+                    documentId={document.id}
+                    hasSummary={Boolean(document.summary)}
+                  />
+                </div>
+              )}
+            </Card>
             <PlaceholderPanel
               meta="Flashcards"
               title="Study cards"

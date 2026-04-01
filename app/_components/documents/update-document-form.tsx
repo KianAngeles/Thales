@@ -76,7 +76,7 @@ export function UpdateDocumentForm({ document }: UpdateDocumentFormProps) {
         <p className="text-sm leading-7 text-muted">
           {document.storagePath
             ? `The attached PDF${document.originalFileName ? ` (${document.originalFileName})` : ""} stays on the record while you add optional notes here.`
-            : "This keeps the document detail route ready for summaries, flashcards, and quizzes later without changing the document editing surface."}
+            : "This keeps the document detail route ready for summaries, flashcards, and quizzes without changing the document editing surface."}
         </p>
       </div>
     </form>
