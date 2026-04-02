@@ -31,10 +31,76 @@ const summarySelect = {
   updatedAt: true,
 } as const;
 
+const flashcardSelect = {
+  id: true,
+  prompt: true,
+  answer: true,
+  position: true,
+} as const;
+
+const flashcardSetSelect = {
+  id: true,
+  title: true,
+  model: true,
+  generationCount: true,
+  createdAt: true,
+  updatedAt: true,
+  cards: {
+    orderBy: {
+      position: "asc",
+    },
+    select: flashcardSelect,
+  },
+} as const;
+
+const quizAttemptSummarySelect = {
+  id: true,
+  correctAnswers: true,
+  totalQuestions: true,
+  createdAt: true,
+} as const;
+
+const quizQuestionSelect = {
+  id: true,
+  prompt: true,
+  choices: true,
+  correctChoice: true,
+  explanation: true,
+  position: true,
+} as const;
+
+const quizSetSelect = {
+  id: true,
+  title: true,
+  model: true,
+  generationCount: true,
+  createdAt: true,
+  updatedAt: true,
+  questions: {
+    orderBy: {
+      position: "asc",
+    },
+    select: quizQuestionSelect,
+  },
+  attempts: {
+    orderBy: {
+      createdAt: "desc",
+    },
+    take: 1,
+    select: quizAttemptSummarySelect,
+  },
+} as const;
+
 const documentDetailSelect = {
   ...documentListSelect,
   summary: {
     select: summarySelect,
+  },
+  flashcardSet: {
+    select: flashcardSetSelect,
+  },
+  quizSet: {
+    select: quizSetSelect,
   },
 } as const;
 
@@ -189,6 +255,26 @@ export function getDocumentNotice(notice?: string) {
       return {
         tone: "success" as const,
         message: "Summary regenerated and saved.",
+      };
+    case "flashcards-generated":
+      return {
+        tone: "success" as const,
+        message: "Flashcards generated and saved to this document.",
+      };
+    case "flashcards-regenerated":
+      return {
+        tone: "success" as const,
+        message: "Flashcards regenerated and saved.",
+      };
+    case "quiz-generated":
+      return {
+        tone: "success" as const,
+        message: "Quiz generated and saved to this document.",
+      };
+    case "quiz-regenerated":
+      return {
+        tone: "success" as const,
+        message: "Quiz regenerated and saved.",
       };
     case "deleted":
       return {

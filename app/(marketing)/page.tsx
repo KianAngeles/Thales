@@ -34,6 +34,7 @@ const phases = [
   "Phase 4: PDF uploads and document ingestion",
   "Phase 5: AI summary generation",
   "Phase 6: Flashcards generation",
+  "Phase 7: Quiz generation",
 ];
 
 export default function HomePage() {
@@ -42,7 +43,7 @@ export default function HomePage() {
       <section className="grid-fade">
         <div className="mx-auto grid w-full max-w-7xl gap-16 px-6 py-20 lg:grid-cols-[1.2fr_0.8fr] lg:px-10 lg:py-24">
           <div className="space-y-8">
-            <Badge tone="primary">Phase 5 live</Badge>
+            <Badge tone="primary">Phase 7 live</Badge>
             <div className="space-y-6">
               <h1 className="text-wrap-balance max-w-4xl text-5xl leading-tight sm:text-6xl lg:text-7xl">
                 A document-centered AI study workspace for serious review.
@@ -142,12 +143,12 @@ export default function HomePage() {
           <Card>
             <Badge tone="success">Current implementation</Badge>
             <CardTitle className="mt-5 text-4xl">
-              The document workflow now accepts real uploaded sources.
+              The document workflow now creates reusable study outputs.
             </CardTitle>
             <CardDescription className="mt-4 text-base">
               Marketing, auth, protected navigation, manual document CRUD, and PDF
               upload now share the same visual language. The next pass can focus on
-              AI summaries instead of storage plumbing.
+              dashboard polish instead of core quiz plumbing.
             </CardDescription>
           </Card>
           <div className="grid gap-6 sm:grid-cols-2">
@@ -183,8 +184,8 @@ export default function HomePage() {
               <CardTitle className="mt-5 text-4xl">Immediate build order</CardTitle>
               <CardDescription className="mt-4 max-w-2xl text-base">
                 The docs define a phased implementation path. Documents can now be
-                created, uploaded, and summarized, which leaves flashcard generation
-                as the next concrete delivery target.
+                created, uploaded, summarized, and turned into flashcards and quizzes,
+                which leaves dashboard polish as the next concrete delivery target.
               </CardDescription>
             </div>
             <Link
@@ -194,7 +195,7 @@ export default function HomePage() {
               Review auth screens
             </Link>
           </div>
-          <div className="mt-8 grid gap-4 lg:grid-cols-6">
+          <div className="mt-8 grid gap-4 lg:grid-cols-7">
             {phases.map((phase) => (
               <div
                 key={phase}

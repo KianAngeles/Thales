@@ -7,12 +7,22 @@ import {
   getRecentDocumentsForCurrentUser,
   getSummaryCountForCurrentUser,
 } from "@/app/_lib/documents";
+import { getFlashcardSetCountForCurrentUser } from "@/app/_lib/flashcards";
+import { getQuizSetCountForCurrentUser } from "@/app/_lib/quizzes";
 
 export default async function DashboardPage() {
-  const [documentCount, recentDocuments, summaryCount] = await Promise.all([
+  const [
+    documentCount,
+    recentDocuments,
+    summaryCount,
+    flashcardSetCount,
+    quizSetCount,
+  ] = await Promise.all([
     getDocumentCountForCurrentUser(),
     getRecentDocumentsForCurrentUser(),
     getSummaryCountForCurrentUser(),
+    getFlashcardSetCountForCurrentUser(),
+    getQuizSetCountForCurrentUser(),
   ]);
 
   const stats = [
@@ -33,9 +43,20 @@ export default async function DashboardPage() {
           : "Saved summaries are attached to documents",
     },
     {
-      label: "Quiz attempts",
-      value: "0",
-      note: "Quiz flows start in Phase 7",
+      label: "Flashcard sets",
+      value: String(flashcardSetCount),
+      note:
+        flashcardSetCount === 0
+          ? "Generate the first flashcard deck from a document"
+          : "Saved decks are ready to review",
+    },
+    {
+      label: "Quiz sets",
+      value: String(quizSetCount),
+      note:
+        quizSetCount === 0
+          ? "Generate the first quiz from a document"
+          : "Saved quizzes are ready to take",
     },
   ];
 
@@ -44,10 +65,10 @@ export default async function DashboardPage() {
       <PageIntro
         eyebrow="Dashboard"
         title="A calm workspace for recurring study sessions."
-        description="Authentication, document CRUD, and PDF uploads are now live. This shell can surface active materials today while staying ready for generated outputs later."
+        description="Documents, summaries, flashcards, and quizzes now live in one protected workspace so repeat study sessions can resume from saved source material."
       />
 
-      <section className="grid gap-4 md:grid-cols-3">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => (
           <div
             key={stat.label}
@@ -98,10 +119,10 @@ export default async function DashboardPage() {
         <PlaceholderPanel
           meta="Next actions"
           title="Generation workflows will plug into this shell."
-          description="The dashboard can now host summary, flashcard, and quiz entry points without further shell redesign."
+          description="The dashboard now sits on top of live summary, flashcard, and quiz flows without further shell redesign."
         >
           <div className="grid gap-3">
-            {["Generate summary", "Open flashcards", "Take a quiz"].map((item) => (
+            {["Generate summary", "Review flashcards", "Take a quiz"].map((item) => (
               <div
                 key={item}
                 className="rounded-[22px] border border-border bg-background/75 px-4 py-4 text-sm font-medium text-foreground"

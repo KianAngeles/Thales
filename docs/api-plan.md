@@ -13,4 +13,6 @@ Current focus:
 - Phase 3 document CRUD currently uses App Router server actions instead of public `/api/documents/*` handlers, keeping ownership checks close to the protected routes
 - Phase 4 upload orchestration now uses a server action for PDF creation plus `/api/uploads/documents/[documentId]/file` for secure attachment access through Supabase Storage
 - Phase 5 summary generation now uses a document-scoped server action rather than a public `/api/ai/summary/*` route so ownership checks and UI revalidation stay colocated with the detail page
+- Phase 6 flashcard generation now follows the same document-scoped server action pattern, while the dedicated `/flashcards` route reads persisted sets server-side for review
+- Phase 7 quiz generation now follows the same document-scoped server action pattern, while the dedicated `/quizzes` route reads persisted quiz sets and scored attempts server-side for review
 - Future Phase 9 chat work is planned under `/api/ai/chat/*` for both document-grounded chat and a universal study-partner surface, but detailed request shapes remain deferred until that phase starts

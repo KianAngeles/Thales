@@ -57,11 +57,11 @@ export function AppSidebar() {
             Next phase
           </p>
           <p className="mt-3 text-lg font-semibold text-foreground">
-            Flashcards generation
+            Dashboard polish
           </p>
           <p className="mt-2 text-sm leading-7 text-muted">
-            Saved summaries now exist on documents, so the next step is turning
-            the same source material into reusable study cards.
+            The core study outputs now exist, so the next step is tightening the
+            dashboard into a cohesive repeat-study home instead of separate screens.
           </p>
         </div>
       </div>

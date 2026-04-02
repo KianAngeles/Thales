@@ -44,6 +44,8 @@ model Document {
   userId String
   user   User @relation(fields: [userId], references: [id])
   summary Summary?
+  flashcardSet FlashcardSet?
+  quizSet QuizSet?
 
   @@index([userId, updatedAt])
 }
@@ -58,4 +60,70 @@ model Summary {
 
   documentId String   @unique
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model FlashcardSet {
+  id              String      @id @default(cuid())
+  title           String
+  model           String
+  generationCount Int         @default(1)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  documentId String   @unique
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  cards      Flashcard[]
+}
+
+model Flashcard {
+  id        String   @id @default(cuid())
+  prompt    String
+  answer    String
+  position  Int
+  createdAt DateTime @default(now())
+
+  flashcardSetId String
+  flashcardSet   FlashcardSet @relation(fields: [flashcardSetId], references: [id], onDelete: Cascade)
+
+  @@unique([flashcardSetId, position])
+}
+
+model QuizSet {
+  id              String        @id @default(cuid())
+  title           String
+  model           String
+  generationCount Int           @default(1)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  documentId String       @unique
+  document   Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  questions  QuizQuestion[]
+  attempts   QuizAttempt[]
+}
+
+model QuizQuestion {
+  id            String   @id @default(cuid())
+  prompt        String
+  choices       String[]
+  correctChoice Int
+  explanation   String
+  position      Int
+  createdAt     DateTime @default(now())
+
+  quizSetId String
+  quizSet   QuizSet @relation(fields: [quizSetId], references: [id], onDelete: Cascade)
+
+  @@unique([quizSetId, position])
+}
+
+model QuizAttempt {
+  id             String   @id @default(cuid())
+  correctAnswers Int
+  totalQuestions Int
+  answers        Json
+  createdAt      DateTime @default(now())
+
+  quizSetId String
+  quizSet   QuizSet @relation(fields: [quizSetId], references: [id], onDelete: Cascade)
 }

@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-form";
+import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-flashcards-form";
+import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
 import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
@@ -35,7 +38,7 @@ export default async function DocumentDetailPage(
       <PageIntro
         eyebrow="Document detail"
         title={document.title}
-        description="This route now holds editable notes, ownership-aware metadata, optional PDF source attachments, and persisted summaries tied directly to this document."
+        description="This route now holds editable notes, ownership-aware metadata, optional PDF source attachments, and persisted AI outputs tied directly to this document."
       />
 
       {notice ? (
@@ -226,22 +229,151 @@ export default async function DocumentDetailPage(
             </Card>
             <PlaceholderPanel
               meta="Flashcards"
-              title="Study cards"
-              description="A compact review surface for generated prompt-answer pairs."
-            />
+              title={
+                document.flashcardSet
+                  ? "Saved flashcard set"
+                  : "Generate flashcards"
+              }
+              description={
+                document.flashcardSet
+                  ? "This document already has a persisted flashcard deck that can be reopened on the dedicated review page."
+                  : "Turn this document into reusable prompt-answer cards for active recall."
+              }
+            >
+              {document.flashcardSet ? (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap gap-3 text-xs uppercase tracking-[0.14em] text-muted">
+                    <span>{document.flashcardSet.cards.length} cards</span>
+                    <span>Runs {document.flashcardSet.generationCount}</span>
+                    <span>Model {document.flashcardSet.model}</span>
+                    <span>
+                      Updated {dateFormatter.format(document.flashcardSet.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="grid gap-3">
+                    {document.flashcardSet.cards.slice(0, 3).map((card) => (
+                      <div
+                        key={card.id}
+                        className="rounded-[22px] border border-border bg-background/70 px-4 py-4"
+                      >
+                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                          Card {card.position + 1}
+                        </p>
+                        <p className="mt-2 text-sm font-semibold text-foreground">
+                          {card.prompt}
+                        </p>
+                        <p className="mt-2 text-sm leading-7 text-muted">
+                          {card.answer}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <Link
+                      href={`/flashcards?set=${document.flashcardSet.id}`}
+                      className="inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-white hover:bg-primary-strong"
+                    >
+                      Review flashcards
+                    </Link>
+                    <GenerateFlashcardsForm
+                      documentId={document.id}
+                      hasFlashcards={Boolean(document.flashcardSet)}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="rounded-[24px] border border-dashed border-border bg-background/70 px-5 py-6 text-sm leading-7 text-muted">
+                    No flashcards have been generated yet. Use the current notes,
+                    attached PDF, and saved summary to create the first deck.
+                  </div>
+                  <GenerateFlashcardsForm
+                    documentId={document.id}
+                    hasFlashcards={Boolean(document.flashcardSet)}
+                  />
+                </div>
+              )}
+            </PlaceholderPanel>
           </div>
 
-          <dl className="grid gap-3 text-sm text-muted">
-            <div className="rounded-[28px] border border-border bg-surface px-6 py-5">
-              <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                Quizzes
-              </dt>
-              <dd className="mt-3 text-sm leading-7 text-muted">
-                Self-test generation will attach here in Phase 7 without
-                restructuring the route.
-              </dd>
-            </div>
-          </dl>
+          <PlaceholderPanel
+            meta="Quizzes"
+            title={
+              document.quizSet ? "Saved quiz set" : "Generate a self-test quiz"
+            }
+            description={
+              document.quizSet
+                ? "This document already has a persisted quiz set with scored attempts that can be reopened on the quizzes route."
+                : "Turn this document into a scored multiple-choice review without leaving the source context."
+            }
+          >
+            {document.quizSet ? (
+              <div className="space-y-5">
+                <div className="flex flex-wrap gap-3 text-xs uppercase tracking-[0.14em] text-muted">
+                  <span>{document.quizSet.questions.length} questions</span>
+                  <span>Runs {document.quizSet.generationCount}</span>
+                  <span>Model {document.quizSet.model}</span>
+                  <span>
+                    Updated {dateFormatter.format(document.quizSet.updatedAt)}
+                  </span>
+                </div>
+
+                {document.quizSet.attempts[0] ? (
+                  <div className="rounded-[22px] border border-success/15 bg-success/10 px-4 py-4 text-sm leading-7 text-success">
+                    Latest result: {document.quizSet.attempts[0].correctAnswers}/
+                    {document.quizSet.attempts[0].totalQuestions} correct on{" "}
+                    {dateFormatter.format(document.quizSet.attempts[0].createdAt)}.
+                  </div>
+                ) : (
+                  <div className="rounded-[22px] border border-dashed border-border bg-background/70 px-4 py-4 text-sm leading-7 text-muted">
+                    No quiz attempts have been submitted yet. Generate the quiz
+                    and take it on the dedicated review route.
+                  </div>
+                )}
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  {document.quizSet.questions.slice(0, 2).map((question) => (
+                    <div
+                      key={question.id}
+                      className="rounded-[22px] border border-border bg-background/70 px-4 py-4"
+                    >
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                        Question {question.position + 1}
+                      </p>
+                      <p className="mt-2 text-sm font-semibold leading-7 text-foreground">
+                        {question.prompt}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    href={`/quizzes?set=${document.quizSet.id}`}
+                    className="inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-white hover:bg-primary-strong"
+                  >
+                    Take quiz
+                  </Link>
+                  <GenerateQuizForm
+                    documentId={document.id}
+                    hasQuiz={Boolean(document.quizSet)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="rounded-[24px] border border-dashed border-border bg-background/70 px-5 py-6 text-sm leading-7 text-muted">
+                  No quiz has been generated yet. Use the current notes, attached
+                  PDF, and saved summary to create a scored self-test for this
+                  document.
+                </div>
+                <GenerateQuizForm
+                  documentId={document.id}
+                  hasQuiz={Boolean(document.quizSet)}
+                />
+              </div>
+            )}
+          </PlaceholderPanel>
         </div>
       </section>
     </div>

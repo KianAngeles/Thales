@@ -13,4 +13,6 @@ Use this file as a manual running log of implementation milestones after work is
 | 2026-04-01 | Phase 3 | Replaced the document placeholder routes with ownership-aware create/list/detail/edit/delete flows, added loading and not-found states, and surfaced live document state in the dashboard. |
 | 2026-04-01 | Phase 4 | Added Supabase Storage-backed PDF upload, document file metadata fields, secure attachment access from the detail route, and upload-aware document surfaces in the app shell. |
 | 2026-04-01 | Phase 5 | Added Gemini-backed summary generation with persisted `Summary` records, regenerate handling, and a live summary panel in the document detail route. |
+| 2026-04-02 | Phase 6 | Added Gemini-backed flashcard generation with persisted `FlashcardSet` and `Flashcard` records, document-level regenerate handling, and a dedicated `/flashcards` review surface. |
+| 2026-04-02 | Phase 7 | Added Gemini-backed quiz generation with persisted `QuizSet`, `QuizQuestion`, and `QuizAttempt` records, document-level regenerate handling, and a dedicated `/quizzes` scored review surface. |
 | YYYY-MM-DD | Phase X | Short implementation note |

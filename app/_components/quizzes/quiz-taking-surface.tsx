@@ -1,0 +1,338 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState } from "react";
+import {
+  submitQuizAttemptAction,
+  type QuizAttemptFormState,
+} from "@/app/_actions/quizzes";
+import { Button } from "@/app/_components/ui/button";
+
+const dateFormatter = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+type QuizTakingSurfaceProps = {
+  quizSet: {
+    id: string;
+    title: string;
+    model: string;
+    generationCount: number;
+    document: {
+      id: string;
+      title: string;
+    };
+    questions: Array<{
+      id: string;
+      prompt: string;
+      choices: string[];
+      correctChoice: number;
+      explanation: string;
+      position: number;
+    }>;
+    attempts: Array<{
+      id: string;
+      correctAnswers: number;
+      totalQuestions: number;
+      createdAt: Date | string;
+      answers: unknown;
+    }>;
+  };
+  activeAttemptId?: string;
+};
+
+function getAnswerMap(value: unknown) {
+  if (!value || Array.isArray(value) || typeof value !== "object") {
+    return {} as Record<string, number>;
+  }
+
+  return Object.entries(value).reduce<Record<string, number>>((acc, [key, raw]) => {
+    if (Number.isInteger(raw)) {
+      acc[key] = Number(raw);
+    }
+
+    return acc;
+  }, {});
+}
+
+function getScorePercentage(correctAnswers: number, totalQuestions: number) {
+  if (totalQuestions === 0) {
+    return 0;
+  }
+
+  return Math.round((correctAnswers / totalQuestions) * 100);
+}
+
+function formatAttemptDate(value: Date | string) {
+  return dateFormatter.format(typeof value === "string" ? new Date(value) : value);
+}
+
+export function QuizTakingSurface({
+  quizSet,
+  activeAttemptId,
+}: QuizTakingSurfaceProps) {
+  const [state, formAction, pending] = useActionState<
+    QuizAttemptFormState,
+    FormData
+  >(submitQuizAttemptAction, {});
+
+  const activeAttempt =
+    quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
+  const activeAnswerMap = activeAttempt ? getAnswerMap(activeAttempt.answers) : {};
+
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-3 text-xs uppercase tracking-[0.14em] text-muted">
+          <span>{quizSet.questions.length} questions</span>
+          <span>Runs {quizSet.generationCount}</span>
+          <span>Model {quizSet.model}</span>
+        </div>
+        <div className="text-sm text-muted">
+          {activeAttempt
+            ? `Scored ${activeAttempt.correctAnswers}/${activeAttempt.totalQuestions}`
+            : quizSet.attempts.length > 0
+              ? `${quizSet.attempts.length} saved attempts`
+              : "No attempts submitted yet"}
+        </div>
+      </div>
+
+      {activeAttempt ? (
+        <div className="grid gap-5">
+          <div className="rounded-[28px] border border-primary/15 bg-primary/10 p-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+              Latest score
+            </p>
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="font-serif text-5xl text-foreground">
+                  {getScorePercentage(
+                    activeAttempt.correctAnswers,
+                    activeAttempt.totalQuestions,
+                  )}
+                  %
+                </p>
+                <p className="mt-2 text-sm leading-7 text-muted">
+                  {activeAttempt.correctAnswers} correct out of{" "}
+                  {activeAttempt.totalQuestions} questions.
+                </p>
+              </div>
+              <div className="text-sm leading-7 text-muted">
+                Submitted {formatAttemptDate(activeAttempt.createdAt)}
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link
+                href={`/quizzes?set=${quizSet.id}`}
+                className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
+              >
+                Retake quiz
+              </Link>
+              <Link
+                href={`/documents/${quizSet.document.id}`}
+                className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+              >
+                Back to document
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-4">
+            {quizSet.questions.map((question) => {
+              const selectedChoice = activeAnswerMap[question.id];
+
+              return (
+                <div
+                  key={question.id}
+                  className="rounded-[28px] border border-border bg-background/70 p-6"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                      Question {question.position + 1}
+                    </p>
+                    <span
+                      className={[
+                        "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em]",
+                        selectedChoice === question.correctChoice
+                          ? "border-success/15 bg-success/10 text-success"
+                          : "border-error/15 bg-error/10 text-error",
+                      ].join(" ")}
+                    >
+                      {selectedChoice === question.correctChoice
+                        ? "Correct"
+                        : "Needs review"}
+                    </span>
+                  </div>
+                  <p className="mt-4 text-xl leading-8 text-foreground">
+                    {question.prompt}
+                  </p>
+
+                  <div className="mt-5 grid gap-3">
+                    {question.choices.map((choice, index) => {
+                      const isSelected = selectedChoice === index;
+                      const isCorrect = question.correctChoice === index;
+
+                      return (
+                        <div
+                          key={`${question.id}-${index}`}
+                          className={[
+                            "rounded-[22px] border px-4 py-4 text-sm leading-7",
+                            isCorrect
+                              ? "border-success/15 bg-success/10 text-foreground"
+                              : isSelected
+                                ? "border-error/15 bg-error/10 text-foreground"
+                                : "border-border bg-surface text-muted",
+                          ].join(" ")}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <span className="font-semibold text-foreground">
+                              {choice}
+                            </span>
+                            {isCorrect ? (
+                              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-success">
+                                Correct answer
+                              </span>
+                            ) : null}
+                            {isSelected && !isCorrect ? (
+                              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-error">
+                                Your answer
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-5 rounded-[22px] border border-border bg-surface px-4 py-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                      Explanation
+                    </p>
+                    <p className="mt-3 text-sm leading-7 text-foreground">
+                      {question.explanation}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <form action={formAction} className="grid gap-5">
+          <input type="hidden" name="quizSetId" value={quizSet.id} />
+
+          {state.message ? (
+            <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+              {state.message}
+            </div>
+          ) : null}
+
+          {quizSet.questions.map((question) => (
+            <fieldset
+              key={question.id}
+              className="rounded-[28px] border border-border bg-background/70 p-6"
+            >
+              <legend className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                Question {question.position + 1}
+              </legend>
+              <p className="mt-4 text-xl leading-8 text-foreground">
+                {question.prompt}
+              </p>
+              <div className="mt-5 grid gap-3">
+                {question.choices.map((choice, index) => {
+                  const inputId = `${question.id}-${index}`;
+
+                  return (
+                    <label
+                      key={inputId}
+                      htmlFor={inputId}
+                      className="flex cursor-pointer items-start gap-3 rounded-[22px] border border-border bg-surface px-4 py-4 text-sm leading-7 text-foreground hover:border-primary/20 hover:bg-surface-strong/80"
+                    >
+                      <input
+                        id={inputId}
+                        type="radio"
+                        name={`answer-${question.id}`}
+                        value={index}
+                        className="mt-1 h-4 w-4 border-border text-primary focus:ring-primary"
+                      />
+                      <span>{choice}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ))}
+
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" size="lg" disabled={pending}>
+              {pending ? "Submitting quiz..." : "Submit quiz"}
+            </Button>
+            <Link
+              href={`/documents/${quizSet.document.id}`}
+              className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground hover:bg-surface-strong"
+            >
+              Back to document
+            </Link>
+          </div>
+        </form>
+      )}
+
+      {quizSet.attempts.length > 0 ? (
+        <div className="rounded-[28px] border border-border bg-background/70 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                Recent attempts
+              </p>
+              <p className="mt-3 text-sm leading-7 text-muted">
+                Saved results stay attached to this quiz set until the quiz is regenerated.
+              </p>
+            </div>
+            <Link
+              href={`/quizzes?set=${quizSet.id}`}
+              className="text-sm font-semibold text-primary"
+            >
+              Start a fresh attempt
+            </Link>
+          </div>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            {quizSet.attempts.map((attempt) => {
+              const percentage = getScorePercentage(
+                attempt.correctAnswers,
+                attempt.totalQuestions,
+              );
+              const active = activeAttempt?.id === attempt.id;
+
+              return (
+                <Link
+                  key={attempt.id}
+                  href={`/quizzes?set=${quizSet.id}&attempt=${attempt.id}`}
+                  className={[
+                    "rounded-[22px] border px-4 py-4",
+                    active
+                      ? "border-primary/25 bg-primary/10"
+                      : "border-border bg-surface hover:border-primary/20 hover:bg-surface-strong/80",
+                  ].join(" ")}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-foreground">
+                      {percentage}% score
+                    </p>
+                    <span className="text-xs uppercase tracking-[0.16em] text-muted">
+                      {attempt.correctAnswers}/{attempt.totalQuestions}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm leading-7 text-muted">
+                    Submitted {formatAttemptDate(attempt.createdAt)}
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

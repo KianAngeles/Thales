@@ -559,8 +559,8 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 3 | Document CRUD | Completed | Ownership-aware document create, list, detail, edit, and delete flows are now implemented in the protected app. |
 | Phase 4 | PDF upload pipeline | Completed | PDF upload now stores files in Supabase Storage, attaches file metadata to `Document`, and exposes secure access from the document detail route. |
 | Phase 5 | AI summary generation | Completed | Gemini-backed summaries now persist on documents, support regeneration, and render inside the document detail route. |
-| Phase 6 | Flashcards generation | Not Started | No flashcard generation flow exists yet. |
-| Phase 7 | Quiz generation | Not Started | No quiz generation or answer flow exists yet. |
+| Phase 6 | Flashcards generation | Completed | Gemini-backed flashcards now persist per document, support regeneration, and reopen on the dedicated flashcards review route. |
+| Phase 7 | Quiz generation | Completed | Gemini-backed quizzes now persist per document, support regeneration, save scored attempts, and reopen on the dedicated `/quizzes` review route. |
 | Phase 8 | Dashboard polish | Not Started | Dashboard UI has not been built yet. |
 | Phase 9 | Conversational study tools | Not Started | Explicitly deferred until after core study outputs are working; includes document chat plus a separate universal study-partner page. |
 | Phase 10 | Progress tracking | Not Started | Deferred until core study loops exist. |
@@ -580,6 +580,8 @@ If code and docs conflict, update the docs or realign the code.
 - `/documents` and `/documents/[documentId]` now provide ownership-aware document CRUD with loading, empty, and not-found states.
 - PDF uploads now create storage-backed document records, persist file metadata on `Document`, and expose the attached source file from the document detail route.
 - Gemini-backed summaries now generate from manual document content or attached PDFs, persist on the `Summary` model, and can be regenerated from the document detail route.
+- Gemini-backed flashcards now generate from document source material, persist as `FlashcardSet` and `Flashcard` records, and reopen on `/flashcards`.
+- Gemini-backed quizzes now generate from document source material, persist as `QuizSet` and `QuizQuestion` records, save scored `QuizAttempt` results, and reopen on `/quizzes`.
 - Supabase Auth now powers `/login` and `/signup` with server actions and session cookies.
 - Protected app routes redirect anonymous users to `/login`, while authenticated users with incomplete onboarding are sent to `/onboarding` before entering the app shell.
 - The app `User` model now stores an optional `authUserId` bridge plus onboarding completion state for Supabase-authenticated users.
@@ -588,5 +590,5 @@ If code and docs conflict, update the docs or realign the code.
 
 ## 13. Next Recommended Phase
 
-- Build Phase 6 next: Flashcards generation.
-- Reason: saved summaries now exist on the document detail surface, so the next meaningful study output is turning the same source material into re-openable flashcard sets.
+- Build Phase 8 next: Dashboard polish.
+- Reason: the core study loop now covers documents, summaries, flashcards, and quizzes, so the next meaningful step is tightening the dashboard into a cohesive repeat-study home.
