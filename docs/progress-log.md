@@ -15,4 +15,6 @@ Use this file as a manual running log of implementation milestones after work is
 | 2026-04-01 | Phase 5 | Added Gemini-backed summary generation with persisted `Summary` records, regenerate handling, and a live summary panel in the document detail route. |
 | 2026-04-02 | Phase 6 | Added Gemini-backed flashcard generation with persisted `FlashcardSet` and `Flashcard` records, document-level regenerate handling, and a dedicated `/flashcards` review surface. |
 | 2026-04-02 | Phase 7 | Added Gemini-backed quiz generation with persisted `QuizSet`, `QuizQuestion`, and `QuizAttempt` records, document-level regenerate handling, and a dedicated `/quizzes` scored review surface. |
+| 2026-04-02 | Phase 8 | Rebuilt the protected dashboard around recent documents, saved study outputs, and next-step actions so repeat study sessions have a coherent starting point. |
+| 2026-04-02 | Phase 9 | Added persistent Study Partner chat with optional document attachment, a dedicated `/study-partner` sidebar route, and shared document-grounded conversations from the document detail page. |
 | YYYY-MM-DD | Phase X | Short implementation note |

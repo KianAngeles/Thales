@@ -220,19 +220,19 @@ If code and docs conflict, update the docs or realign the code.
 | --- | --- | --- |
 | `User` | Present | Application user record and document ownership root |
 | `Document` | Present | User-owned study source with title, content, and relationship to `User` |
+| `Summary` | Present | Stores generated summary output and regeneration metadata for a document |
+| `FlashcardSet` | Present | Groups flashcards generated from a document |
+| `Flashcard` | Present | Stores prompt/answer pairs under a flashcard set |
+| `QuizSet` | Present | Groups quiz generations for a document |
+| `QuizQuestion` | Present | Stores question, choices, answer, and explanation |
+| `QuizAttempt` | Present | Tracks a user attempt and score for a quiz set |
+| `ChatSession` | Present | Stores persistent study-partner conversations with optional document attachment |
+| `ChatMessage` | Present | Stores per-message user and assistant chat history within a session |
 
 ### Planned Models
 
 | Model | Responsibility |
 | --- | --- |
-| `Summary` | Stores generated summary output and regeneration metadata for a document |
-| `FlashcardSet` | Groups flashcards generated from a document |
-| `Flashcard` | Stores prompt/answer pairs under a flashcard set |
-| `QuizSet` | Groups quiz generations for a document |
-| `QuizQuestion` | Stores question, choices, answer, and explanation |
-| `QuizAttempt` | Tracks a user attempt and score for a quiz set |
-| `ChatSession` | Future conversation container shared by document chat and universal study-partner chat, with optional document association |
-| `ChatMessage` | Future per-message record within any chat session |
 | `ProgressEvent` | Future progress tracking record for study activity |
 
 ### Modeling Notes
@@ -561,9 +561,9 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 5 | AI summary generation | Completed | Gemini-backed summaries now persist on documents, support regeneration, and render inside the document detail route. |
 | Phase 6 | Flashcards generation | Completed | Gemini-backed flashcards now persist per document, support regeneration, and reopen on the dedicated flashcards review route. |
 | Phase 7 | Quiz generation | Completed | Gemini-backed quizzes now persist per document, support regeneration, save scored attempts, and reopen on the dedicated `/quizzes` review route. |
-| Phase 8 | Dashboard polish | Not Started | Dashboard UI has not been built yet. |
-| Phase 9 | Conversational study tools | Not Started | Explicitly deferred until after core study outputs are working; includes document chat plus a separate universal study-partner page. |
-| Phase 10 | Progress tracking | Not Started | Deferred until core study loops exist. |
+| Phase 8 | Dashboard polish | Completed | The protected dashboard now organizes recent documents, saved study outputs, and next-step actions into a cohesive repeat-study home. |
+| Phase 9 | Conversational study tools | Completed | Shared persistent chat now powers a dedicated `/study-partner` route plus document-attached conversations with explicit attachment state and message history. |
+| Phase 10 | Progress tracking | Not Started | Deferred until core study loops and chat usage exist. |
 | Phase 11 | Production readiness | Not Started | Deployment and hardening work are deferred until MVP functionality is stable. |
 
 ## 12. Current Completion Snapshot
@@ -582,13 +582,14 @@ If code and docs conflict, update the docs or realign the code.
 - Gemini-backed summaries now generate from manual document content or attached PDFs, persist on the `Summary` model, and can be regenerated from the document detail route.
 - Gemini-backed flashcards now generate from document source material, persist as `FlashcardSet` and `Flashcard` records, and reopen on `/flashcards`.
 - Gemini-backed quizzes now generate from document source material, persist as `QuizSet` and `QuizQuestion` records, save scored `QuizAttempt` results, and reopen on `/quizzes`.
+- The protected dashboard now organizes recent documents, saved summaries, flashcard decks, quiz sets, and clear next-step actions for repeat study sessions.
+- Study Partner chat now persists as shared conversation history, supports optional document attachment on `/study-partner`, and also allows grounded follow-up questions directly from the document detail page.
 - Supabase Auth now powers `/login` and `/signup` with server actions and session cookies.
 - Protected app routes redirect anonymous users to `/login`, while authenticated users with incomplete onboarding are sent to `/onboarding` before entering the app shell.
 - The app `User` model now stores an optional `authUserId` bridge plus onboarding completion state for Supabase-authenticated users.
 - `/api/auth/google` and `/api/auth/callback` now provide a conditional Google OAuth preparation path that stays hidden or disabled until provider setup is enabled.
-- The protected dashboard now surfaces the current user's document count and recent documents without changing the shell structure.
 
 ## 13. Next Recommended Phase
 
-- Build Phase 8 next: Dashboard polish.
-- Reason: the core study loop now covers documents, summaries, flashcards, and quizzes, so the next meaningful step is tightening the dashboard into a cohesive repeat-study home.
+- Build Phase 10 next: Progress tracking.
+- Reason: the core study loop now includes documents, saved outputs, dashboard resume states, and persistent chat, so the next meaningful step is tracking study activity and completion over time.

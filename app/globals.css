@@ -110,6 +110,69 @@ h4 {
   backdrop-filter: blur(18px);
 }
 
+.study-partner-shell {
+  background:
+    radial-gradient(
+      circle at top,
+      color-mix(in srgb, var(--primary) 12%, transparent),
+      transparent 36%
+    ),
+    radial-gradient(
+      circle at bottom left,
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      transparent 34%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--surface) 82%, transparent),
+      color-mix(in srgb, var(--background) 94%, transparent)
+    );
+}
+
+.study-partner-rail {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--surface) 92%, transparent),
+      color-mix(in srgb, var(--surface-strong) 78%, transparent)
+    );
+}
+
+.study-partner-stage {
+  background:
+    radial-gradient(
+      circle at top,
+      color-mix(in srgb, var(--primary) 10%, transparent),
+      transparent 42%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--background) 82%, transparent),
+      color-mix(in srgb, var(--surface) 90%, transparent)
+    );
+}
+
+.study-partner-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--primary) 35%, transparent)
+    transparent;
+}
+
+.study-partner-scrollbar::-webkit-scrollbar {
+  width: 10px;
+}
+
+.study-partner-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.study-partner-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
+  background-clip: padding-box;
+}
+
 .grid-fade {
   background-image:
     linear-gradient(to right, rgba(128, 146, 166, 0.08) 1px, transparent 1px),

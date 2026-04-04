@@ -16,6 +16,16 @@ enum DocumentIngestionStatus {
   PENDING
 }
 
+enum ChatSessionMode {
+  GENERAL
+  DOCUMENT
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
 model User {
   id                    String    @id @default(cuid())
   authUserId            String?   @unique
@@ -24,7 +34,8 @@ model User {
   onboardingCompletedAt DateTime?
   createdAt             DateTime  @default(now())
 
-  documents Document[]
+  documents    Document[]
+  chatSessions ChatSession[]
 }
 
 model Document {
@@ -46,6 +57,7 @@ model Document {
   summary Summary?
   flashcardSet FlashcardSet?
   quizSet QuizSet?
+  chatSessions ChatSession[]
 
   @@index([userId, updatedAt])
 }
@@ -126,4 +138,34 @@ model QuizAttempt {
 
   quizSetId String
   quizSet   QuizSet @relation(fields: [quizSetId], references: [id], onDelete: Cascade)
+}
+
+model ChatSession {
+  id        String          @id @default(cuid())
+  title     String
+  mode      ChatSessionMode @default(GENERAL)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  userId     String
+  documentId String?
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document   Document?     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  messages   ChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@index([documentId, updatedAt])
+}
+
+model ChatMessage {
+  id        String          @id @default(cuid())
+  role      ChatMessageRole
+  content   String
+  model     String?
+  createdAt DateTime        @default(now())
+
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
 }

@@ -5,6 +5,8 @@ export const geminiFlashcardModel =
   process.env.GEMINI_FLASHCARD_MODEL?.trim() || "gemini-2.5-flash";
 export const geminiQuizModel =
   process.env.GEMINI_QUIZ_MODEL?.trim() || "gemini-2.5-flash";
+export const geminiChatModel =
+  process.env.GEMINI_CHAT_MODEL?.trim() || "gemini-2.5-flash";
 
 type GenerateGeminiSummaryInput = {
   title: string;
@@ -40,6 +42,28 @@ type GenerateGeminiQuizInput = {
         name: string;
         mimeType: string;
         dataBase64: string;
+      }
+    | undefined;
+};
+
+type GenerateGeminiStudyPartnerReplyInput = {
+  message: string;
+  history: Array<{
+    role: "USER" | "ASSISTANT";
+    content: string;
+  }>;
+  attachedDocument?:
+    | {
+        title: string;
+        content: string;
+        summary?: string | undefined;
+        fileName?: string | null | undefined;
+        file?:
+          | {
+              mimeType: string;
+              dataBase64: string;
+            }
+          | undefined;
       }
     | undefined;
 };
@@ -115,6 +139,43 @@ function buildQuizPrompt(input: GenerateGeminiQuizInput) {
     input.file
       ? `An attached PDF named ${input.file.name} is included. Use it as source material alongside any notes.`
       : "Use the provided notes as the source material.",
+  ].join("\n\n");
+}
+
+function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
+  const transcript = input.history.length
+    ? input.history
+        .map((message) => `${message.role}: ${message.content.trim()}`)
+        .join("\n\n")
+    : "No prior messages in this conversation.";
+
+  const documentContext = input.attachedDocument
+    ? [
+        `Attached document title: ${input.attachedDocument.title}`,
+        input.attachedDocument.summary?.trim()
+          ? `Saved summary:\n${input.attachedDocument.summary.trim()}`
+          : "No saved summary is attached to this document yet.",
+        input.attachedDocument.content.trim()
+          ? `Document notes or extracted text:\n${input.attachedDocument.content.trim()}`
+          : "No manual notes or extracted text are saved on this document.",
+        input.attachedDocument.fileName
+          ? `An attached PDF source named ${input.attachedDocument.fileName} is also included.`
+          : "No PDF source is attached to this document.",
+      ].join("\n\n")
+    : "No document is attached. Answer in general study-partner mode and do not imply a source document is being used.";
+
+  return [
+    "You are Thales Study Partner, an AI study assistant inside a document-centered workspace.",
+    "Be clear, practical, and academically grounded.",
+    "Rules:",
+    "- If a document is attached, stay grounded in that document and say when the answer is not supported by the attached material.",
+    "- If no document is attached, answer in general study mode and do not claim document grounding.",
+    "- Prefer organized, readable responses over long unstructured paragraphs.",
+    "- Use bullets or short sections when it improves clarity.",
+    "- Do not invent citations or pretend you read a document when one is not attached.",
+    documentContext,
+    `Conversation so far:\n${transcript}`,
+    `Latest user message:\n${input.message.trim()}`,
   ].join("\n\n");
 }
 
@@ -479,5 +540,84 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
   return {
     questions,
     model: geminiQuizModel,
+  };
+}
+
+export async function generateGeminiStudyPartnerReply(
+  input: GenerateGeminiStudyPartnerReplyInput,
+) {
+  if (!geminiApiKey) {
+    throw new Error(
+      "Gemini is not configured. Add GEMINI_API_KEY before using study partner chat.",
+    );
+  }
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiChatModel}:generateContent?key=${geminiApiKey}`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: buildStudyPartnerPrompt(input),
+              },
+              ...(input.attachedDocument?.file
+                ? [
+                    {
+                      inlineData: {
+                        mimeType: input.attachedDocument.file.mimeType,
+                        data: input.attachedDocument.file.dataBase64,
+                      },
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.5,
+        },
+      }),
+      signal: AbortSignal.timeout(60_000),
+    },
+  );
+
+  const payload = (await response.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          text?: string;
+        }>;
+      };
+    }>;
+    error?: {
+      message?: string;
+    };
+  };
+
+  if (!response.ok) {
+    throw new Error(
+      payload.error?.message || "Gemini failed to generate a study-partner reply.",
+    );
+  }
+
+  const text = payload.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text ?? "")
+    .join("")
+    .trim();
+
+  if (!text) {
+    throw new Error("Gemini returned an empty study-partner reply.");
+  }
+
+  return {
+    content: text,
+    model: geminiChatModel,
   };
 }

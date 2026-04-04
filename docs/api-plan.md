@@ -15,4 +15,5 @@ Current focus:
 - Phase 5 summary generation now uses a document-scoped server action rather than a public `/api/ai/summary/*` route so ownership checks and UI revalidation stay colocated with the detail page
 - Phase 6 flashcard generation now follows the same document-scoped server action pattern, while the dedicated `/flashcards` route reads persisted sets server-side for review
 - Phase 7 quiz generation now follows the same document-scoped server action pattern, while the dedicated `/quizzes` route reads persisted quiz sets and scored attempts server-side for review
-- Future Phase 9 chat work is planned under `/api/ai/chat/*` for both document-grounded chat and a universal study-partner surface, but detailed request shapes remain deferred until that phase starts
+- Phase 8 dashboard polish keeps the same private server-component data pattern by reading a consolidated dashboard snapshot helper rather than introducing new public `/api/*` endpoints
+- Phase 9 study-partner chat currently uses shared server actions and server-component reads rather than public `/api/ai/chat/*` endpoints, keeping ownership checks and document attachment rules colocated with the UI surfaces

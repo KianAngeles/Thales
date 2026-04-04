@@ -114,6 +114,22 @@ export const listQuizSetsForCurrentUser = cache(async () => {
   });
 });
 
+export const listQuizSetSnapshotsForCurrentUser = cache(async () => {
+  const appUser = await requireOnboardedAppUser();
+
+  return prisma.quizSet.findMany({
+    where: {
+      document: {
+        userId: appUser.id,
+      },
+    },
+    orderBy: {
+      updatedAt: "desc",
+    },
+    select: quizSetDetailSelect,
+  });
+});
+
 export async function getOwnedQuizSetOrThrow(quizSetId: string) {
   const appUser = await requireOnboardedAppUser();
   const quizSet = await prisma.quizSet.findFirst({
@@ -154,3 +170,11 @@ export function getQuizNotice(notice?: string) {
       return undefined;
   }
 }
+
+export type QuizSetSummary = Awaited<
+  ReturnType<typeof listQuizSetsForCurrentUser>
+>[number];
+
+export type QuizSetSnapshot = Awaited<
+  ReturnType<typeof listQuizSetSnapshotsForCurrentUser>
+>[number];

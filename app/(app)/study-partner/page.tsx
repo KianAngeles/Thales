@@ -1,0 +1,40 @@
+import { Suspense } from "react";
+import { notFound } from "next/navigation";
+import { StudyPartnerWorkspace } from "@/app/_components/study-partner/study-partner-workspace";
+import {
+  listDocumentAttachmentOptionsForCurrentUser,
+  listStudyPartnerSessionSnapshotsForCurrentUser,
+} from "@/app/_lib/study-partner";
+
+type StudyPartnerSearchParams = {
+  session?: string;
+  documentId?: string;
+};
+
+export default async function StudyPartnerPage(props: {
+  searchParams: Promise<StudyPartnerSearchParams>;
+}) {
+  const searchParams = await props.searchParams;
+  const requestedSessionId = searchParams.session?.trim();
+  const [sessions, attachmentOptions] = await Promise.all([
+    listStudyPartnerSessionSnapshotsForCurrentUser(),
+    listDocumentAttachmentOptionsForCurrentUser(),
+  ]);
+
+  if (requestedSessionId && !sessions.some((session) => session.id === requestedSessionId)) {
+    notFound();
+  }
+
+  return (
+    <div className="-mx-6 -my-8 lg:-mx-8">
+      <section className="study-partner-shell px-4 py-4 lg:px-6 lg:py-6">
+        <Suspense fallback={null}>
+          <StudyPartnerWorkspace
+            sessions={sessions}
+            attachmentOptions={attachmentOptions}
+          />
+        </Suspense>
+      </section>
+    </div>
+  );
+}

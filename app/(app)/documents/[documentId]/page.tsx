@@ -3,6 +3,8 @@ import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-
 import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-flashcards-form";
 import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
 import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
+import { StudyPartnerComposer } from "@/app/_components/study-partner/study-partner-composer";
+import { StudyPartnerMessageThread } from "@/app/_components/study-partner/study-partner-message-thread";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
@@ -15,6 +17,7 @@ import {
   getDocumentWordCount,
   getOwnedDocumentOrThrow,
 } from "@/app/_lib/documents";
+import { getLatestDocumentChatSessionForCurrentUser } from "@/app/_lib/study-partner";
 import { formatFileSize } from "@/app/_lib/uploads";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
@@ -31,10 +34,21 @@ export default async function DocumentDetailPage(
   const { documentId } = await props.params;
   const searchParams = await props.searchParams;
   const document = await getOwnedDocumentOrThrow(documentId);
+  const studyPartnerSession =
+    await getLatestDocumentChatSessionForCurrentUser(document.id);
   const notice = getDocumentNotice(searchParams.notice);
 
   return (
     <div className="space-y-8">
+      <div>
+        <Link
+          href="/documents"
+          className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+        >
+          Back to documents
+        </Link>
+      </div>
+
       <PageIntro
         eyebrow="Document detail"
         title={document.title}
@@ -374,6 +388,64 @@ export default async function DocumentDetailPage(
               </div>
             )}
           </PlaceholderPanel>
+
+          <Card id="study-partner">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                  Study partner
+                </p>
+                <CardTitle className="mt-3 text-2xl">
+                  Ask grounded questions about this document
+                </CardTitle>
+                <CardDescription className="mt-3 text-base">
+                  This thread stays attached to the current document, while the full
+                  Study Partner workspace can reopen the same conversation in the
+                  sidebar route.
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Badge tone="success">Document-attached mode</Badge>
+                <Link
+                  href={
+                    studyPartnerSession
+                      ? `/study-partner?session=${studyPartnerSession.id}`
+                      : `/study-partner?documentId=${document.id}`
+                  }
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+                >
+                  Open full study partner
+                </Link>
+              </div>
+            </div>
+
+            <div className="mt-6 grid gap-6">
+              <StudyPartnerMessageThread
+                modeLabel="Document-attached mode"
+                modeTone="success"
+                attachedDocumentTitle={document.title}
+                emptyTitle="No document chat yet"
+                emptyDescription="Ask a question here to create a persistent conversation grounded in this document. The same thread can continue later in the Study Partner page."
+                messages={
+                  studyPartnerSession
+                    ? studyPartnerSession.messages.map((message) => ({
+                        ...message,
+                        role: message.role,
+                      }))
+                    : []
+                }
+              />
+
+              <StudyPartnerComposer
+                sessionId={studyPartnerSession?.id}
+                returnTo="document"
+                returnDocumentId={document.id}
+                allowDocumentSelection={false}
+                selectedDocumentId={document.id}
+                placeholder={`Ask a grounded question about ${document.title}.`}
+              />
+            </div>
+          </Card>
         </div>
       </section>
     </div>

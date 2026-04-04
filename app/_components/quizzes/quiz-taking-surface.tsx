@@ -81,6 +81,17 @@ export function QuizTakingSurface({
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
   const activeAnswerMap = activeAttempt ? getAnswerMap(activeAttempt.answers) : {};
 
+  function openQuizAttempt(attemptId?: string) {
+    const params = new URLSearchParams();
+    params.set("set", quizSet.id);
+
+    if (attemptId) {
+      params.set("attempt", attemptId);
+    }
+
+    window.history.pushState(null, "", `/quizzes?${params.toString()}`);
+  }
+
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -123,12 +134,13 @@ export function QuizTakingSurface({
               </div>
             </div>
             <div className="mt-5 flex flex-wrap gap-3">
-              <Link
-                href={`/quizzes?set=${quizSet.id}`}
+              <button
+                type="button"
+                onClick={() => openQuizAttempt()}
                 className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
               >
                 Retake quiz
-              </Link>
+              </button>
               <Link
                 href={`/documents/${quizSet.document.id}`}
                 className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
@@ -279,22 +291,23 @@ export function QuizTakingSurface({
       )}
 
       {quizSet.attempts.length > 0 ? (
-        <div className="rounded-[28px] border border-border bg-background/70 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                Recent attempts
+          <div className="rounded-[28px] border border-border bg-background/70 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                  Recent attempts
               </p>
               <p className="mt-3 text-sm leading-7 text-muted">
                 Saved results stay attached to this quiz set until the quiz is regenerated.
               </p>
             </div>
-            <Link
-              href={`/quizzes?set=${quizSet.id}`}
+            <button
+              type="button"
+              onClick={() => openQuizAttempt()}
               className="text-sm font-semibold text-primary"
             >
               Start a fresh attempt
-            </Link>
+            </button>
           </div>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -306,11 +319,12 @@ export function QuizTakingSurface({
               const active = activeAttempt?.id === attempt.id;
 
               return (
-                <Link
+                <button
                   key={attempt.id}
-                  href={`/quizzes?set=${quizSet.id}&attempt=${attempt.id}`}
+                  type="button"
+                  onClick={() => openQuizAttempt(attempt.id)}
                   className={[
-                    "rounded-[22px] border px-4 py-4",
+                    "rounded-[22px] border px-4 py-4 text-left",
                     active
                       ? "border-primary/25 bg-primary/10"
                       : "border-border bg-surface hover:border-primary/20 hover:bg-surface-strong/80",
@@ -327,7 +341,7 @@ export function QuizTakingSurface({
                   <p className="mt-2 text-sm leading-7 text-muted">
                     Submitted {formatAttemptDate(attempt.createdAt)}
                   </p>
-                </Link>
+                </button>
               );
             })}
           </div>

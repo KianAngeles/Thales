@@ -1,0 +1,275 @@
+"use server";
+
+import { ChatSessionMode, ChatMessageRole } from "@prisma/client";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { prisma } from "@/app/_lib/prisma";
+import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import {
+  generateGeminiStudyPartnerReply,
+  isGeminiConfigured,
+} from "@/app/_lib/gemini";
+
+export type StudyPartnerFormState = {
+  message?: string;
+};
+
+function buildSessionTitle(message: string) {
+  const normalized = message.replace(/\s+/g, " ").trim();
+
+  if (normalized.length <= 64) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, 61).trimEnd()}...`;
+}
+
+function getRedirectTarget(input: {
+  returnTo: string;
+  sessionId: string;
+  documentId?: string | null;
+}) {
+  if (input.returnTo === "document" && input.documentId) {
+    return `/documents/${input.documentId}#study-partner`;
+  }
+
+  return `/study-partner?session=${input.sessionId}`;
+}
+
+function revalidateChatRoutes(documentIds: Array<string | null | undefined>) {
+  revalidatePath("/study-partner");
+
+  for (const documentId of documentIds) {
+    if (documentId) {
+      revalidatePath(`/documents/${documentId}`);
+    }
+  }
+}
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  return "Study partner reply failed. Try again in a moment.";
+}
+
+export async function sendStudyPartnerMessageAction(
+  _prevState: StudyPartnerFormState,
+  formData: FormData,
+): Promise<StudyPartnerFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const message = String(formData.get("message") ?? "").trim();
+  const sessionId = String(formData.get("sessionId") ?? "").trim();
+  const attachedDocumentId = String(formData.get("documentId") ?? "").trim();
+  const documentFieldProvided = formData.has("documentId");
+  const returnTo = String(formData.get("returnTo") ?? "study-partner").trim();
+  const returnDocumentId = String(formData.get("returnDocumentId") ?? "").trim();
+
+  if (!message) {
+    return {
+      message: "Enter a message before sending it to Study Partner.",
+    };
+  }
+
+  if (!isGeminiConfigured()) {
+    return {
+      message:
+        "Gemini is not configured yet. Add GEMINI_API_KEY before using study partner chat.",
+    };
+  }
+
+  const existingSession = sessionId
+    ? await prisma.chatSession.findFirst({
+        where: {
+          id: sessionId,
+          userId: appUser.id,
+        },
+        select: {
+          id: true,
+          title: true,
+          documentId: true,
+          messages: {
+            orderBy: {
+              createdAt: "desc",
+            },
+            take: 12,
+            select: {
+              role: true,
+              content: true,
+            },
+          },
+        },
+      })
+    : null;
+
+  if (sessionId && !existingSession) {
+    return {
+      message: "Conversation not found.",
+    };
+  }
+
+  const resolvedDocumentId = documentFieldProvided
+    ? attachedDocumentId || null
+    : existingSession?.documentId || null;
+
+  const attachedDocument = resolvedDocumentId
+    ? await prisma.document.findFirst({
+        where: {
+          id: resolvedDocumentId,
+          userId: appUser.id,
+        },
+        select: {
+          id: true,
+          title: true,
+          content: true,
+          storageBucket: true,
+          storagePath: true,
+          originalFileName: true,
+          fileMimeType: true,
+          summary: {
+            select: {
+              content: true,
+            },
+          },
+        },
+      })
+    : null;
+
+  if (resolvedDocumentId && !attachedDocument) {
+    return {
+      message: "Attached document not found.",
+    };
+  }
+
+  let file:
+    | {
+        mimeType: string;
+        dataBase64: string;
+      }
+    | undefined;
+
+  let redirectTarget = "";
+
+  try {
+    if (attachedDocument?.storageBucket && attachedDocument.storagePath) {
+      const supabase = await createServerSupabaseClient();
+      const { data, error } = await supabase.storage
+        .from(attachedDocument.storageBucket)
+        .download(attachedDocument.storagePath);
+
+      if (!error && data) {
+        file = {
+          mimeType: attachedDocument.fileMimeType || "application/pdf",
+          dataBase64: Buffer.from(await data.arrayBuffer()).toString("base64"),
+        };
+      }
+    }
+
+    const history = existingSession
+      ? [...existingSession.messages]
+          .reverse()
+          .map((chatMessage) => ({
+            role:
+              chatMessage.role === ChatMessageRole.USER
+                ? ("USER" as const)
+                : ("ASSISTANT" as const),
+            content: chatMessage.content,
+          }))
+      : [];
+
+    const generated = await generateGeminiStudyPartnerReply({
+      message,
+      history,
+      attachedDocument: attachedDocument
+        ? {
+            title: attachedDocument.title,
+            content: attachedDocument.content,
+            summary: attachedDocument.summary?.content,
+            fileName: attachedDocument.originalFileName,
+            file,
+          }
+        : undefined,
+    });
+
+    let targetSessionId = existingSession?.id ?? "";
+
+    if (existingSession) {
+      await prisma.chatSession.update({
+        where: {
+          id: existingSession.id,
+        },
+        data: {
+          title:
+            existingSession.messages.length === 0
+              ? buildSessionTitle(message)
+              : existingSession.title,
+          mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
+          documentId: attachedDocument?.id ?? null,
+          messages: {
+            create: [
+              {
+                role: ChatMessageRole.USER,
+                content: message,
+              },
+              {
+                role: ChatMessageRole.ASSISTANT,
+                content: generated.content,
+                model: generated.model,
+              },
+            ],
+          },
+        },
+        select: {
+          id: true,
+        },
+      });
+      targetSessionId = existingSession.id;
+    } else {
+      const createdSession = await prisma.chatSession.create({
+        data: {
+          userId: appUser.id,
+          title: buildSessionTitle(message),
+          mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
+          documentId: attachedDocument?.id ?? null,
+          messages: {
+            create: [
+              {
+                role: ChatMessageRole.USER,
+                content: message,
+              },
+              {
+                role: ChatMessageRole.ASSISTANT,
+                content: generated.content,
+                model: generated.model,
+              },
+            ],
+          },
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      targetSessionId = createdSession.id;
+    }
+
+    revalidateChatRoutes([
+      existingSession?.documentId,
+      attachedDocument?.id,
+      returnDocumentId || null,
+    ]);
+    redirectTarget = getRedirectTarget({
+      returnTo,
+      sessionId: targetSessionId || existingSession?.id || "",
+      documentId: returnDocumentId || attachedDocument?.id || null,
+    });
+  } catch (error) {
+    return {
+      message: getErrorMessage(error),
+    };
+  }
+
+  redirect(redirectTarget);
+}

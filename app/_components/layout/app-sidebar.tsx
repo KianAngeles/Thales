@@ -7,6 +7,7 @@ import { SiteMark } from "@/app/_components/layout/site-mark";
 const navItems = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/documents", label: "Documents" },
+  { href: "/study-partner", label: "Study Partner" },
   { href: "/flashcards", label: "Flashcards" },
   { href: "/quizzes", label: "Quizzes" },
   { href: "/settings", label: "Settings" },
@@ -24,11 +25,10 @@ export function AppSidebar() {
             Workspace
           </p>
           <p className="mt-3 font-serif text-2xl text-foreground">
-            Auth and document core
+            Study workspace
           </p>
           <p className="mt-2 text-sm leading-7 text-muted">
-            Navigation, protected routes, onboarding, and document CRUD now share
-            a single app shell.
+            Documents, saved outputs, and study-partner chat now share one protected shell.
           </p>
         </div>
         <nav className="grid gap-2">
@@ -57,11 +57,11 @@ export function AppSidebar() {
             Next phase
           </p>
           <p className="mt-3 text-lg font-semibold text-foreground">
-            Dashboard polish
+            Progress tracking
           </p>
           <p className="mt-2 text-sm leading-7 text-muted">
-            The core study outputs now exist, so the next step is tightening the
-            dashboard into a cohesive repeat-study home instead of separate screens.
+            Core study workflows and chat now exist, so the next step is tracking
+            summary, flashcard, quiz, and conversation activity over time.
           </p>
         </div>
       </div>

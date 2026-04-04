@@ -80,6 +80,10 @@ export async function getOwnedFlashcardSetOrThrow(flashcardSetId: string) {
   return flashcardSet;
 }
 
+export type FlashcardSetSnapshot = Awaited<
+  ReturnType<typeof listFlashcardSetsForCurrentUser>
+>[number];
+
 export function getFlashcardNotice(notice?: string) {
   switch (notice) {
     case "flashcards-generated":

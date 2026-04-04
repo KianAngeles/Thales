@@ -17,6 +17,8 @@ Current focus:
 - Phase 5 summaries now use a server-side Gemini helper plus a `Summary` Prisma model so each document can store and regenerate a persisted summary in place
 - Phase 6 flashcards now use a server-side Gemini helper plus `FlashcardSet` and `Flashcard` Prisma models so each document can persist and reopen a study deck on `/flashcards`
 - Phase 7 quizzes now use the same Gemini helper pattern plus `QuizSet`, `QuizQuestion`, and `QuizAttempt` Prisma models so each document can persist self-test questions and scored attempts on `/quizzes`
+- Phase 8 dashboard polish now consolidates recent documents, saved outputs, and next-step actions through a server-side dashboard snapshot helper instead of placeholder panels
+- Phase 9 conversational study tools now use shared `ChatSession` and `ChatMessage` models so a document-attached thread on the document page and the standalone `/study-partner` route can share persistent conversation state
 - document detail routes resolve non-owned records through `notFound()` so only the current user's documents are accessible
 - Prisma health routing remains separate under `app/api/health/db`, while feature routes stay ready for later Supabase and Gemini integration
-- Future conversational UI is intentionally split between the document detail surface for source-grounded chat and a dedicated `/study-partner` protected route for universal study support
+- conversational UI is intentionally split between the document detail surface for source-grounded chat and a dedicated `/study-partner` protected route for universal study support, with explicit document attachment instead of implicit grounding

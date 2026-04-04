@@ -24,7 +24,7 @@ const workflow = [
   "Upload or create a document workspace.",
   "Generate a summary to establish the core concepts.",
   "Create flashcards and quizzes from the same material.",
-  "Return later to continue from the exact same source context.",
+  "Return later to continue from the same source context or a saved study-partner chat.",
 ];
 
 const phases = [
@@ -35,6 +35,8 @@ const phases = [
   "Phase 5: AI summary generation",
   "Phase 6: Flashcards generation",
   "Phase 7: Quiz generation",
+  "Phase 8: Dashboard polish",
+  "Phase 9: Conversational study tools",
 ];
 
 export default function HomePage() {
@@ -43,7 +45,7 @@ export default function HomePage() {
       <section className="grid-fade">
         <div className="mx-auto grid w-full max-w-7xl gap-16 px-6 py-20 lg:grid-cols-[1.2fr_0.8fr] lg:px-10 lg:py-24">
           <div className="space-y-8">
-            <Badge tone="primary">Phase 7 live</Badge>
+            <Badge tone="primary">Phase 9 live</Badge>
             <div className="space-y-6">
               <h1 className="text-wrap-balance max-w-4xl text-5xl leading-tight sm:text-6xl lg:text-7xl">
                 A document-centered AI study workspace for serious review.
@@ -82,7 +84,7 @@ export default function HomePage() {
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
                   Route foundation
                 </p>
-                <p className="mt-3 font-serif text-3xl">7</p>
+                <p className="mt-3 font-serif text-3xl">8</p>
                 <p className="mt-2 text-sm leading-7 text-muted">
                   Public, auth, and protected destinations already scaffolded.
                 </p>
@@ -148,7 +150,7 @@ export default function HomePage() {
             <CardDescription className="mt-4 text-base">
               Marketing, auth, protected navigation, manual document CRUD, and PDF
               upload now share the same visual language. The next pass can focus on
-              dashboard polish instead of core quiz plumbing.
+              progress tracking instead of more core chat scaffolding.
             </CardDescription>
           </Card>
           <div className="grid gap-6 sm:grid-cols-2">
@@ -184,8 +186,9 @@ export default function HomePage() {
               <CardTitle className="mt-5 text-4xl">Immediate build order</CardTitle>
               <CardDescription className="mt-4 max-w-2xl text-base">
                 The docs define a phased implementation path. Documents can now be
-                created, uploaded, summarized, and turned into flashcards and quizzes,
-                which leaves dashboard polish as the next concrete delivery target.
+                created, uploaded, summarized, turned into flashcards and quizzes,
+                and revisited through a dedicated study-partner workspace with optional
+                document grounding.
               </CardDescription>
             </div>
             <Link
@@ -195,7 +198,7 @@ export default function HomePage() {
               Review auth screens
             </Link>
           </div>
-          <div className="mt-8 grid gap-4 lg:grid-cols-7">
+          <div className="mt-8 grid gap-4 lg:grid-cols-9">
             {phases.map((phase) => (
               <div
                 key={phase}
