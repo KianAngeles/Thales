@@ -26,7 +26,7 @@ export default async function LoginPage(props: {
   return (
     <AuthFormShell
       title="Return to your study workspace."
-      description="Sign in connects your saved documents, generated outputs, and dashboard access through the Supabase-backed session flow. Google entry can plug into this same path once provider setup is enabled."
+      description="Sign in reconnects your private documents, saved summaries, flashcards, quizzes, progress history, and Study Partner sessions through the Supabase-backed workspace flow."
       submitLabel="Sign in"
       alternateHref="/signup"
       alternateLabel="Create an account"

@@ -25,6 +25,12 @@ const onboardingHighlights = [
   },
 ];
 
+const onboardingUnlocks = [
+  "Create or upload private study documents.",
+  "Generate saved summaries, flashcards, and quizzes.",
+  "Use Study Partner in general or document-attached mode.",
+];
+
 export default async function OnboardingPage(props: {
   searchParams: Promise<{ next?: string }>;
 }) {
@@ -85,10 +91,26 @@ export default async function OnboardingPage(props: {
           </p>
         </div>
 
+        <div className="mt-6 rounded-[26px] border border-border bg-surface/90 px-5 py-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+            What unlocks next
+          </p>
+          <div className="mt-4 grid gap-3">
+            {onboardingUnlocks.map((item) => (
+              <div
+                key={item}
+                className="rounded-[20px] border border-border bg-background/70 px-4 py-4 text-sm leading-7 text-muted"
+              >
+                {item}
+              </div>
+            ))}
+          </div>
+        </div>
+
         <form action={completeOnboardingAction} className="mt-8">
           {next ? <input type="hidden" name="next" value={next} /> : null}
           <Button type="submit" size="lg" className="w-full sm:w-auto">
-            Continue to workspace
+            Enter study workspace
           </Button>
         </form>
 

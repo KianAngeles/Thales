@@ -234,12 +234,12 @@ export function getDocumentNotice(notice?: string) {
     case "created":
       return {
         tone: "success" as const,
-        message: "Document created. You can refine the content here before AI features are added later.",
+        message: "Document created. Refine the source here before generating summaries, flashcards, or quizzes.",
       };
     case "uploaded":
       return {
         tone: "success" as const,
-        message: "PDF uploaded and attached to the document record. The file is stored and ready for the next ingestion step.",
+        message: "PDF uploaded and attached to the document record. The file is stored and ready for the document-centered study pipeline.",
       };
     case "updated":
       return {

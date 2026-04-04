@@ -52,8 +52,18 @@ export default async function DocumentDetailPage(
       <PageIntro
         eyebrow="Document detail"
         title={document.title}
-        description="This route now holds editable notes, ownership-aware metadata, optional PDF source attachments, and persisted AI outputs tied directly to this document."
+        description="This route holds editable notes, ownership-aware metadata, optional PDF source attachments, saved AI outputs, and grounded study chat tied directly to one document."
       />
+
+      <div className="flex flex-wrap gap-2">
+        <Badge tone="neutral">{getDocumentSourceLabel(document)}</Badge>
+        <Badge tone={document.storagePath ? "success" : "primary"}>
+          {getDocumentIngestionLabel(document.ingestionStatus)}
+        </Badge>
+        <Badge tone="neutral">
+          {getDocumentWordCount(document.content)} words
+        </Badge>
+      </div>
 
       {notice ? (
         <div
@@ -179,8 +189,8 @@ export default async function DocumentDetailPage(
             </CardTitle>
             <CardDescription className="mt-3 text-base">
               This is the canonical study record. Manual documents can hold full
-              source text here, while uploaded PDFs can accumulate notes until
-              extraction is added in the next AI phase.
+              source text here, while uploaded PDFs can accumulate notes alongside
+              the stored file used by the study pipeline.
             </CardDescription>
 
             <div className="mt-6">

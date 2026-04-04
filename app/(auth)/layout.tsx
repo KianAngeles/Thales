@@ -2,6 +2,21 @@ import type { ReactNode } from "react";
 import { Badge } from "@/app/_components/ui/badge";
 import { SiteMark } from "@/app/_components/layout/site-mark";
 
+const authHighlights = [
+  {
+    title: "Private documents",
+    description: "Every source stays scoped to the signed-in workspace.",
+  },
+  {
+    title: "Saved study outputs",
+    description: "Summaries, flashcards, and quizzes reopen instead of disappearing.",
+  },
+  {
+    title: "Grounded chat",
+    description: "Study Partner supports general and document-attached conversations.",
+  },
+];
+
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
@@ -10,13 +25,14 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <div className="relative z-10 flex h-full flex-col">
             <SiteMark />
             <div className="mt-24 max-w-xl space-y-6">
-              <Badge tone="success">Auth foundation</Badge>
+              <Badge tone="success">Workspace access</Badge>
               <h1 className="text-6xl leading-tight">
                 Secure entry for focused, document-driven study sessions.
               </h1>
               <p className="text-lg leading-8 text-muted">
-                This route group now handles the dedicated auth experience with
-                real Supabase session handling and protected-app redirects.
+                Sign-in and sign-up now connect directly to the live document
+                workspace, saved study outputs, progress tracking, and Study Partner
+                chat.
               </p>
             </div>
             <div className="mt-auto grid gap-4">
@@ -25,13 +41,27 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
                   Current auth state
                 </p>
                 <p className="mt-3 text-lg font-semibold text-foreground">
-                  Session gating with onboarding readiness
+                  Credentials, conditional Google auth, and onboarding gate
                 </p>
                 <p className="mt-2 text-sm leading-7 text-muted">
-                  These routes now support credentials auth, conditional Google
-                  entry, and an onboarding gate without redesigning the auth
-                  shell.
+                  Access stays separate from study data, while the protected app
+                  keeps document ownership and saved outputs tied to the right user.
                 </p>
+              </div>
+              <div className="grid gap-4 xl:grid-cols-3">
+                {authHighlights.map((item) => (
+                  <div
+                    key={item.title}
+                    className="rounded-[24px] border border-border bg-surface/70 p-5"
+                  >
+                    <p className="text-sm font-semibold text-foreground">
+                      {item.title}
+                    </p>
+                    <p className="mt-2 text-sm leading-7 text-muted">
+                      {item.description}
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

@@ -37,6 +37,7 @@ const phases = [
   "Phase 7: Quiz generation",
   "Phase 8: Dashboard polish",
   "Phase 9: Conversational study tools",
+  "Phase 10: Progress tracking",
 ];
 
 export default function HomePage() {
@@ -45,15 +46,15 @@ export default function HomePage() {
       <section className="grid-fade">
         <div className="mx-auto grid w-full max-w-7xl gap-16 px-6 py-20 lg:grid-cols-[1.2fr_0.8fr] lg:px-10 lg:py-24">
           <div className="space-y-8">
-            <Badge tone="primary">Phase 9 live</Badge>
+            <Badge tone="primary">Phase 10 live</Badge>
             <div className="space-y-6">
               <h1 className="text-wrap-balance max-w-4xl text-5xl leading-tight sm:text-6xl lg:text-7xl">
                 A document-centered AI study workspace for serious review.
               </h1>
               <p className="max-w-2xl text-lg leading-8 text-muted sm:text-xl">
                 Thales turns PDFs and study notes into structured summaries,
-                flashcards, quizzes, and later contextual chat without losing the
-                academic focus of the source material.
+                flashcards, quizzes, persistent chat, and progress signals without
+                losing the academic focus of the source material.
               </p>
             </div>
             <div className="flex flex-col gap-4 sm:flex-row">
@@ -73,29 +74,29 @@ export default function HomePage() {
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="rounded-[26px] border border-border bg-surface/80 p-5">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Core outputs
+                  Saved outputs
                 </p>
                 <p className="mt-3 font-serif text-3xl">3</p>
                 <p className="mt-2 text-sm leading-7 text-muted">
-                  Summaries, flashcards, and quizzes planned into the MVP.
+                  Summaries, flashcards, and quizzes stay attached to source documents.
                 </p>
               </div>
               <div className="rounded-[26px] border border-border bg-surface/80 p-5">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Route foundation
+                  Delivered phases
                 </p>
-                <p className="mt-3 font-serif text-3xl">8</p>
+                <p className="mt-3 font-serif text-3xl">10</p>
                 <p className="mt-2 text-sm leading-7 text-muted">
-                  Public, auth, and protected destinations already scaffolded.
+                  The full study loop is live before the final production-hardening pass.
                 </p>
               </div>
               <div className="rounded-[26px] border border-border bg-surface/80 p-5">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Design tone
+                  Workspace state
                 </p>
-                <p className="mt-3 font-serif text-3xl">Calm</p>
+                <p className="mt-3 font-serif text-3xl">Active</p>
                 <p className="mt-2 text-sm leading-7 text-muted">
-                  Premium academic styling in both light and dark system themes.
+                  Private documents, saved study assets, and chat now work together.
                 </p>
               </div>
             </div>
@@ -149,8 +150,8 @@ export default function HomePage() {
             </CardTitle>
             <CardDescription className="mt-4 text-base">
               Marketing, auth, protected navigation, manual document CRUD, and PDF
-              upload now share the same visual language. The next pass can focus on
-              progress tracking instead of more core chat scaffolding.
+              upload now share the same visual language. Progress tracking is live,
+              and only the final production-hardening phase remains on the roadmap.
             </CardDescription>
           </Card>
           <div className="grid gap-6 sm:grid-cols-2">
@@ -187,8 +188,8 @@ export default function HomePage() {
               <CardDescription className="mt-4 max-w-2xl text-base">
                 The docs define a phased implementation path. Documents can now be
                 created, uploaded, summarized, turned into flashcards and quizzes,
-                and revisited through a dedicated study-partner workspace with optional
-                document grounding.
+                revisited through a dedicated study-partner workspace, and tracked
+                over time through lightweight progress signals.
               </CardDescription>
             </div>
             <Link

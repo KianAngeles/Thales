@@ -151,11 +151,16 @@ export function AuthFormShell({
 
   return (
     <Card className="w-full max-w-xl rounded-[32px] p-8 sm:p-10">
-      <Badge tone="primary">Phase 2-ready</Badge>
+      <Badge tone="primary">Workspace access</Badge>
       <CardTitle className="mt-6 text-4xl">{title}</CardTitle>
       <CardDescription className="mt-3 max-w-lg text-base">
         {description}
       </CardDescription>
+      <div className="mt-6 flex flex-wrap gap-2">
+        <Badge tone="neutral">Private documents</Badge>
+        <Badge tone="neutral">Saved outputs</Badge>
+        <Badge tone="neutral">Persistent chat</Badge>
+      </div>
 
       {notice ? (
         <div
@@ -192,7 +197,7 @@ export function AuthFormShell({
             disabled={pending || googlePending || !googleAuth.enabled}
             onClick={openGooglePopup}
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background text-xs font-semibold text-foreground">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full border border-primary/15 bg-primary/10 text-xs font-semibold text-primary">
               G
             </span>
             {googlePending ? "Waiting for Google..." : "Continue with Google"}
@@ -238,8 +243,9 @@ export function AuthFormShell({
       </form>
 
       <div className="mt-5 rounded-2xl border border-primary/15 bg-primary/8 px-4 py-3 text-sm text-muted">
-        Email and password forms submit through App Router server actions and
-        set Supabase session cookies for the protected study workspace.
+        Email and password submit through App Router server actions, while OAuth
+        returns through the same protected workspace flow. Authentication stays
+        separate from document and study data ownership.
       </div>
 
       <p className="mt-6 text-sm text-muted">
