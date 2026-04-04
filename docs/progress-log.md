@@ -17,4 +17,5 @@ Use this file as a manual running log of implementation milestones after work is
 | 2026-04-02 | Phase 7 | Added Gemini-backed quiz generation with persisted `QuizSet`, `QuizQuestion`, and `QuizAttempt` records, document-level regenerate handling, and a dedicated `/quizzes` scored review surface. |
 | 2026-04-02 | Phase 8 | Rebuilt the protected dashboard around recent documents, saved study outputs, and next-step actions so repeat study sessions have a coherent starting point. |
 | 2026-04-02 | Phase 9 | Added persistent Study Partner chat with optional document attachment, a dedicated `/study-partner` sidebar route, and shared document-grounded conversations from the document detail page. |
+| 2026-04-04 | Phase 10 | Added a lightweight `ProgressEvent` model, recorded summary/flashcard/quiz activity from existing server actions, and surfaced recent study activity plus completion summaries on the dashboard. |
 | YYYY-MM-DD | Phase X | Short implementation note |

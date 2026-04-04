@@ -1,9 +1,10 @@
 "use server";
 
-import { DocumentIngestionStatus } from "@prisma/client";
+import { DocumentIngestionStatus, ProgressEventType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
+import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { generateGeminiSummary, isGeminiConfigured } from "@/app/_lib/gemini";
@@ -117,8 +118,8 @@ export async function generateSummaryAction(
       file,
     });
 
-    await prisma.$transaction([
-      prisma.summary.upsert({
+    await prisma.$transaction(async (tx) => {
+      await tx.summary.upsert({
         where: {
           documentId: document.id,
         },
@@ -134,8 +135,9 @@ export async function generateSummaryAction(
             increment: 1,
           },
         },
-      }),
-      prisma.document.update({
+      });
+
+      await tx.document.update({
         where: {
           id: document.id,
         },
@@ -144,8 +146,17 @@ export async function generateSummaryAction(
             ? DocumentIngestionStatus.READY
             : document.ingestionStatus,
         },
-      }),
-    ]);
+      });
+
+      await recordProgressEvent(tx, {
+        type: ProgressEventType.SUMMARY_SAVED,
+        userId: appUser.id,
+        documentId: document.id,
+        metadata: {
+          regenerated: Boolean(document.summary),
+        },
+      });
+    });
   } catch (error) {
     return {
       message: getErrorMessage(error),

@@ -14,3 +14,4 @@ Current focus:
 - the protected quiz surface now extends the same language with scored result cards, multiple-choice answer states, and saved-attempt navigation without introducing a second visual system
 - the protected dashboard now uses the same visual language to organize resume-state hero content, recent document cards, saved output cards, and next-step guidance without placeholder-only sections
 - the new study-partner surfaces reuse the same card, badge, and form language for both standalone chat and document-attached chat, with explicit mode labels so general help and grounded help never blur together
+- the dashboard now also includes lightweight progress widgets, recent activity cards, and output-coverage summaries that extend the same visual system instead of introducing analytics-specific chrome

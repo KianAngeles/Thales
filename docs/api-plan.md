@@ -17,3 +17,4 @@ Current focus:
 - Phase 7 quiz generation now follows the same document-scoped server action pattern, while the dedicated `/quizzes` route reads persisted quiz sets and scored attempts server-side for review
 - Phase 8 dashboard polish keeps the same private server-component data pattern by reading a consolidated dashboard snapshot helper rather than introducing new public `/api/*` endpoints
 - Phase 9 study-partner chat currently uses shared server actions and server-component reads rather than public `/api/ai/chat/*` endpoints, keeping ownership checks and document attachment rules colocated with the UI surfaces
+- Phase 10 progress tracking follows the same private server-action pattern, recording `ProgressEvent` rows from existing study actions and reading lightweight summaries through the dashboard snapshot helper instead of adding public `/api/progress/*` endpoints

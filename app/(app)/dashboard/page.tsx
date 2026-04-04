@@ -23,6 +23,14 @@ function getScorePercentage(correctAnswers: number, totalQuestions: number) {
   return Math.round((correctAnswers / totalQuestions) * 100);
 }
 
+function getCompletionPercentage(completed: number, total: number) {
+  if (total === 0) {
+    return 0;
+  }
+
+  return Math.round((completed / total) * 100);
+}
+
 function getDocumentNextStep(document: {
   id: string;
   summary: { id: string } | null;
@@ -68,6 +76,7 @@ export default async function DashboardPage() {
     recentSummaries,
     recentFlashcardSets,
     recentQuizSets,
+    recentProgressEvents,
   } = snapshot;
 
   const latestDocument = recentDocuments[0];
@@ -228,6 +237,72 @@ export default async function DashboardPage() {
     },
   ];
 
+  const progressHighlights = [
+    {
+      label: "Tracked actions",
+      value: String(counts.progressEventCount),
+      note:
+        counts.progressEventCount === 0
+          ? "No study activity recorded yet"
+          : "Saved study actions across summaries, flashcards, and quizzes",
+    },
+    {
+      label: "Last 7 days",
+      value: String(counts.recentProgressEventCount),
+      note:
+        counts.recentProgressEventCount === 0
+          ? "No recent tracked activity"
+          : "Recent study actions recorded this week",
+    },
+    {
+      label: "Completed loops",
+      value: String(counts.completedDocumentCount),
+      note:
+        counts.completedDocumentCount === 0
+          ? "No document has the full study loop yet"
+          : "Documents with summary, flashcards, and quiz saved",
+    },
+    {
+      label: "Quiz attempts",
+      value: String(counts.quizAttemptCount),
+      note:
+        counts.quizAttemptCount === 0
+          ? "No scored quizzes submitted yet"
+          : "Saved completion checkpoints across quiz reviews",
+    },
+  ];
+
+  const outputCoverage = [
+    {
+      label: "Summaries",
+      count: counts.summaryCount,
+      total: counts.documentCount,
+      tone: "bg-primary",
+      description: "Documents with a saved concept summary.",
+    },
+    {
+      label: "Flashcards",
+      count: counts.flashcardSetCount,
+      total: counts.documentCount,
+      tone: "bg-success",
+      description: "Documents with a reusable recall deck.",
+    },
+    {
+      label: "Quizzes",
+      count: counts.quizSetCount,
+      total: counts.documentCount,
+      tone: "bg-primary",
+      description: "Documents with a scored self-test ready to reopen.",
+    },
+    {
+      label: "Full study loop",
+      count: counts.completedDocumentCount,
+      total: counts.documentCount,
+      tone: "bg-success",
+      description: "Documents with summary, flashcards, and quiz all saved.",
+    },
+  ];
+
   return (
     <div className="space-y-8">
       <PageIntro
@@ -362,6 +437,93 @@ export default async function DashboardPage() {
         ))}
       </section>
 
+      <section className="grid gap-6 xl:grid-cols-[0.86fr_1.14fr]">
+        <Card>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+            Progress signals
+          </p>
+          <CardTitle className="mt-3 text-2xl">
+            Study activity is now visible over time
+          </CardTitle>
+          <CardDescription className="mt-3 text-base">
+            Lightweight tracking now records when summaries, flashcards, quizzes,
+            and quiz completions happen across the workspace.
+          </CardDescription>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-2">
+            {progressHighlights.map((item) => (
+              <div
+                key={item.label}
+                className="rounded-[24px] border border-border bg-background/75 px-5 py-5"
+              >
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                  {item.label}
+                </p>
+                <p className="mt-4 font-serif text-4xl text-foreground">
+                  {item.value}
+                </p>
+                <p className="mt-3 text-sm leading-7 text-muted">{item.note}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+            Recent activity
+          </p>
+          <CardTitle className="mt-3 text-2xl">
+            The latest tracked study events
+          </CardTitle>
+          <CardDescription className="mt-3 text-base">
+            Completed actions now surface as a lightweight activity feed instead
+            of disappearing after the immediate success state.
+          </CardDescription>
+
+          <div className="mt-6 grid gap-3">
+            {recentProgressEvents.length === 0 ? (
+              <EmptyState
+                title="No tracked activity yet"
+                description="Generate a summary, save flashcards, or complete a quiz to create the first progress event."
+                action={
+                  <Link
+                    href="/documents"
+                    className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
+                  >
+                    Open documents
+                  </Link>
+                }
+              />
+            ) : (
+              recentProgressEvents.map((event) => (
+                <Link
+                  key={event.id}
+                  href={event.href}
+                  className="rounded-[24px] border border-border bg-background/75 px-5 py-5 hover:border-primary/20 hover:bg-surface-strong/80"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={event.tone}>{event.label}</Badge>
+                        <span className="text-xs uppercase tracking-[0.16em] text-muted">
+                          {dateFormatter.format(event.createdAt)}
+                        </span>
+                      </div>
+                      <p className="mt-3 text-sm leading-7 text-muted">
+                        {event.description}
+                      </p>
+                    </div>
+                    <span className="text-sm font-semibold text-primary">
+                      Open
+                    </span>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
+        </Card>
+      </section>
+
       <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <Card>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
@@ -447,44 +609,48 @@ export default async function DashboardPage() {
 
         <Card>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Workspace guidance
+            Progress by output
           </p>
           <CardTitle className="mt-3 text-2xl">
-            The study loop is now visible end to end
+            Completion signals across the core study loop
           </CardTitle>
           <CardDescription className="mt-3 text-base">
-            Documents create the source of truth, summaries shape understanding,
-            flashcards handle recall, and quizzes test retention.
+            Progress tracking stays lightweight here: one view for coverage across
+            summaries, flashcards, quizzes, and documents with the full saved loop.
           </CardDescription>
 
           <div className="mt-6 grid gap-3">
-            {[
-              {
-                title: "1. Capture the source",
-                description:
-                  "Create manual notes or upload a PDF so every later output stays grounded in one record.",
-              },
-              {
-                title: "2. Generate structured review",
-                description:
-                  "Summaries, flashcards, and quizzes now persist directly against that same document.",
-              },
-              {
-                title: "3. Revisit without rebuilding",
-                description:
-                  "Saved decks and quiz attempts reopen from the dashboard, flashcards, and quizzes routes.",
-              },
-            ].map((item) => (
+            {outputCoverage.map((item) => {
+              const percentage = getCompletionPercentage(item.count, item.total);
+
+              return (
               <div
-                key={item.title}
+                key={item.label}
                 className="rounded-[22px] border border-border bg-background/75 px-4 py-4"
               >
-                <p className="text-sm font-semibold text-foreground">{item.title}</p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm font-semibold text-foreground">
+                    {item.label}
+                  </p>
+                  <span className="text-xs uppercase tracking-[0.16em] text-muted">
+                    {item.count}/{item.total || 0}
+                  </span>
+                </div>
                 <p className="mt-2 text-sm leading-7 text-muted">
                   {item.description}
                 </p>
+                <div className="mt-4 h-2 overflow-hidden rounded-full bg-surface">
+                  <div
+                    className={`h-full rounded-full ${item.tone}`}
+                    style={{ width: `${percentage}%` }}
+                  />
+                </div>
+                <p className="mt-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                  {percentage}% of current documents
+                </p>
               </div>
-            ))}
+              );
+            })}
           </div>
         </Card>
       </section>

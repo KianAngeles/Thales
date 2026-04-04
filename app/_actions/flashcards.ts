@@ -1,9 +1,10 @@
 "use server";
 
-import { DocumentIngestionStatus } from "@prisma/client";
+import { DocumentIngestionStatus, ProgressEventType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
+import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { generateGeminiFlashcards, isGeminiConfigured } from "@/app/_lib/gemini";
@@ -185,6 +186,15 @@ export async function generateFlashcardsAction(
           },
         });
       }
+
+      await recordProgressEvent(tx, {
+        type: ProgressEventType.FLASHCARDS_SAVED,
+        userId: appUser.id,
+        documentId: document.id,
+        metadata: {
+          regenerated: Boolean(document.flashcardSet),
+        },
+      });
     });
   } catch (error) {
     return {

@@ -228,12 +228,11 @@ If code and docs conflict, update the docs or realign the code.
 | `QuizAttempt` | Present | Tracks a user attempt and score for a quiz set |
 | `ChatSession` | Present | Stores persistent study-partner conversations with optional document attachment |
 | `ChatMessage` | Present | Stores per-message user and assistant chat history within a session |
+| `ProgressEvent` | Present | Stores lightweight study activity records for summaries, flashcards, quizzes, and quiz completion |
 
 ### Planned Models
 
-| Model | Responsibility |
-| --- | --- |
-| `ProgressEvent` | Future progress tracking record for study activity |
+- No additional MVP data models are currently planned before production-readiness hardening.
 
 ### Modeling Notes
 
@@ -563,7 +562,7 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 7 | Quiz generation | Completed | Gemini-backed quizzes now persist per document, support regeneration, save scored attempts, and reopen on the dedicated `/quizzes` review route. |
 | Phase 8 | Dashboard polish | Completed | The protected dashboard now organizes recent documents, saved study outputs, and next-step actions into a cohesive repeat-study home. |
 | Phase 9 | Conversational study tools | Completed | Shared persistent chat now powers a dedicated `/study-partner` route plus document-attached conversations with explicit attachment state and message history. |
-| Phase 10 | Progress tracking | Not Started | Deferred until core study loops and chat usage exist. |
+| Phase 10 | Progress tracking | Completed | `ProgressEvent` now records summary, flashcard, quiz, and quiz-completion activity, while the dashboard surfaces recent activity plus lightweight completion signals. |
 | Phase 11 | Production readiness | Not Started | Deployment and hardening work are deferred until MVP functionality is stable. |
 
 ## 12. Current Completion Snapshot
@@ -584,6 +583,7 @@ If code and docs conflict, update the docs or realign the code.
 - Gemini-backed quizzes now generate from document source material, persist as `QuizSet` and `QuizQuestion` records, save scored `QuizAttempt` results, and reopen on `/quizzes`.
 - The protected dashboard now organizes recent documents, saved summaries, flashcard decks, quiz sets, and clear next-step actions for repeat study sessions.
 - Study Partner chat now persists as shared conversation history, supports optional document attachment on `/study-partner`, and also allows grounded follow-up questions directly from the document detail page.
+- Progress tracking now records lightweight study events for summaries, flashcards, quiz generation, and quiz completion, and the dashboard surfaces recent activity plus completion summaries over time.
 - Supabase Auth now powers `/login` and `/signup` with server actions and session cookies.
 - Protected app routes redirect anonymous users to `/login`, while authenticated users with incomplete onboarding are sent to `/onboarding` before entering the app shell.
 - The app `User` model now stores an optional `authUserId` bridge plus onboarding completion state for Supabase-authenticated users.
@@ -591,5 +591,5 @@ If code and docs conflict, update the docs or realign the code.
 
 ## 13. Next Recommended Phase
 
-- Build Phase 10 next: Progress tracking.
-- Reason: the core study loop now includes documents, saved outputs, dashboard resume states, and persistent chat, so the next meaningful step is tracking study activity and completion over time.
+- Build Phase 11 next: Production readiness.
+- Reason: the MVP now includes the full core study loop plus progress visibility, so the next step is hardening environment setup, resilience, launch polish, and deployment confidence.

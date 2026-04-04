@@ -26,6 +26,13 @@ enum ChatMessageRole {
   ASSISTANT
 }
 
+enum ProgressEventType {
+  SUMMARY_SAVED
+  FLASHCARDS_SAVED
+  QUIZ_SAVED
+  QUIZ_COMPLETED
+}
+
 model User {
   id                    String    @id @default(cuid())
   authUserId            String?   @unique
@@ -36,6 +43,7 @@ model User {
 
   documents    Document[]
   chatSessions ChatSession[]
+  progressEvents ProgressEvent[]
 }
 
 model Document {
@@ -58,6 +66,7 @@ model Document {
   flashcardSet FlashcardSet?
   quizSet QuizSet?
   chatSessions ChatSession[]
+  progressEvents ProgressEvent[]
 
   @@index([userId, updatedAt])
 }
@@ -168,4 +177,20 @@ model ChatMessage {
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+}
+
+model ProgressEvent {
+  id        String            @id @default(cuid())
+  type      ProgressEventType
+  metadata  Json?
+  createdAt DateTime          @default(now())
+
+  userId     String
+  documentId String?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document   Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, type, createdAt])
+  @@index([documentId, createdAt])
 }

@@ -1,9 +1,10 @@
 "use server";
 
-import { DocumentIngestionStatus } from "@prisma/client";
+import { DocumentIngestionStatus, ProgressEventType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
+import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { generateGeminiQuiz, isGeminiConfigured } from "@/app/_lib/gemini";
@@ -199,6 +200,15 @@ export async function generateQuizAction(
           },
         });
       }
+
+      await recordProgressEvent(tx, {
+        type: ProgressEventType.QUIZ_SAVED,
+        userId: appUser.id,
+        documentId: document.id,
+        metadata: {
+          regenerated: Boolean(document.quizSet),
+        },
+      });
     });
   } catch (error) {
     return {
@@ -281,16 +291,30 @@ export async function submitQuizAttemptAction(
   let attemptId: string;
 
   try {
-    const attempt = await prisma.quizAttempt.create({
-      data: {
-        quizSetId: quizSet.id,
-        correctAnswers,
-        totalQuestions: quizSet.questions.length,
-        answers,
-      },
-      select: {
-        id: true,
-      },
+    const attempt = await prisma.$transaction(async (tx) => {
+      const createdAttempt = await tx.quizAttempt.create({
+        data: {
+          quizSetId: quizSet.id,
+          correctAnswers,
+          totalQuestions: quizSet.questions.length,
+          answers,
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      await recordProgressEvent(tx, {
+        type: ProgressEventType.QUIZ_COMPLETED,
+        userId: appUser.id,
+        documentId: quizSet.documentId,
+        metadata: {
+          correctAnswers,
+          totalQuestions: quizSet.questions.length,
+        },
+      });
+
+      return createdAttempt;
     });
 
     attemptId = attempt.id;
@@ -303,6 +327,7 @@ export async function submitQuizAttemptAction(
     };
   }
 
+  revalidatePath("/dashboard");
   revalidatePath(`/documents/${quizSet.documentId}`);
   revalidatePath("/quizzes");
   redirect(`/quizzes?set=${quizSet.id}&attempt=${attemptId}&notice=quiz-submitted`);
