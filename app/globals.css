@@ -129,15 +129,6 @@ h4 {
     );
 }
 
-.study-partner-rail {
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--surface) 92%, transparent),
-      color-mix(in srgb, var(--surface-strong) 78%, transparent)
-    );
-}
-
 .study-partner-stage {
   background:
     radial-gradient(

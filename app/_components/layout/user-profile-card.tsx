@@ -1,0 +1,109 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { signOutAction } from "@/app/_actions/auth";
+
+type UserProfileCardProps = {
+  email: string;
+};
+
+export function UserProfileCard({ email }: UserProfileCardProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    function handlePointerDown(event: MouseEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const initial = email.trim().charAt(0).toUpperCase() || "?";
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      <div
+        role="menu"
+        className={[
+          "absolute inset-x-0 bottom-full z-20 mb-2 origin-bottom rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
+          open
+            ? "translate-y-0 scale-100 opacity-100"
+            : "pointer-events-none translate-y-1 scale-95 opacity-0",
+        ].join(" ")}
+      >
+        <Link
+          href="/settings"
+          role="menuitem"
+          onClick={() => setOpen(false)}
+          className="flex items-center rounded-xl px-3 py-2.5 text-sm font-medium text-foreground hover:bg-surface-strong"
+        >
+          Settings
+        </Link>
+        <form action={signOutAction}>
+          <button
+            type="submit"
+            role="menuitem"
+            className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-error hover:bg-error/10"
+          >
+            Sign out
+          </button>
+        </form>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-surface-strong"
+      >
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-sm font-semibold text-primary">
+          {initial}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold text-foreground">
+            {email}
+          </span>
+          <span className="block text-xs text-muted">Manage account</span>
+        </span>
+        <svg
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+          className={[
+            "size-4 shrink-0 text-muted transition-transform duration-150",
+            open ? "rotate-180" : "rotate-0",
+          ].join(" ")}
+        >
+          <path
+            d="M5.5 12l4.5-4.5 4.5 4.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+    </div>
+  );
+}
