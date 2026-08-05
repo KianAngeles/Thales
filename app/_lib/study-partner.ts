@@ -24,6 +24,7 @@ const chatSessionListSelect = {
   id: true,
   title: true,
   mode: true,
+  pinned: true,
   createdAt: true,
   updatedAt: true,
   documentId: true,
@@ -93,9 +94,7 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
     where: {
       userId: appUser.id,
     },
-    orderBy: {
-      updatedAt: "desc",
-    },
+    orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
     select: chatSessionListSelect,
   });
 });

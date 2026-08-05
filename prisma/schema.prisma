@@ -153,6 +153,7 @@ model ChatSession {
   id        String          @id @default(cuid())
   title     String
   mode      ChatSessionMode @default(GENERAL)
+  pinned    Boolean         @default(false)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 
@@ -163,6 +164,7 @@ model ChatSession {
   messages   ChatMessage[]
 
   @@index([userId, updatedAt])
+  @@index([userId, pinned, updatedAt])
   @@index([documentId, updatedAt])
 }
 

@@ -15,6 +15,10 @@ export type StudyPartnerFormState = {
   message?: string;
 };
 
+export type ChatSessionActionResult =
+  | { success: true }
+  | { success: false; message: string };
+
 function buildSessionTitle(message: string) {
   const normalized = message.replace(/\s+/g, " ").trim();
 
@@ -270,4 +274,108 @@ export async function sendStudyPartnerMessageAction(
   }
 
   redirect(redirectTarget);
+}
+
+export async function renameStudyPartnerSessionAction(
+  sessionId: string,
+  title: string,
+): Promise<ChatSessionActionResult> {
+  const appUser = await requireOnboardedAppUser();
+  const trimmedTitle = title.trim().slice(0, 120);
+
+  if (!trimmedTitle) {
+    return { success: false, message: "Enter a title." };
+  }
+
+  const session = await prisma.chatSession.findFirst({
+    where: {
+      id: sessionId,
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!session) {
+    return { success: false, message: "Conversation not found." };
+  }
+
+  await prisma.chatSession.update({
+    where: {
+      id: session.id,
+    },
+    data: {
+      title: trimmedTitle,
+    },
+  });
+
+  revalidatePath("/study-partner");
+
+  return { success: true };
+}
+
+export async function toggleStudyPartnerSessionPinAction(
+  sessionId: string,
+  pinned: boolean,
+): Promise<ChatSessionActionResult> {
+  const appUser = await requireOnboardedAppUser();
+
+  const session = await prisma.chatSession.findFirst({
+    where: {
+      id: sessionId,
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!session) {
+    return { success: false, message: "Conversation not found." };
+  }
+
+  await prisma.chatSession.update({
+    where: {
+      id: session.id,
+    },
+    data: {
+      pinned,
+    },
+  });
+
+  revalidatePath("/study-partner");
+
+  return { success: true };
+}
+
+export async function deleteStudyPartnerSessionAction(
+  sessionId: string,
+): Promise<ChatSessionActionResult> {
+  const appUser = await requireOnboardedAppUser();
+
+  const session = await prisma.chatSession.findFirst({
+    where: {
+      id: sessionId,
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+      documentId: true,
+    },
+  });
+
+  if (!session) {
+    return { success: false, message: "Conversation not found." };
+  }
+
+  await prisma.chatSession.delete({
+    where: {
+      id: session.id,
+    },
+  });
+
+  revalidateChatRoutes([session.documentId]);
+
+  return { success: true };
 }

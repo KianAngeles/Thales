@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { SVGProps } from "react";
 import { SiteMark } from "@/app/_components/layout/site-mark";
 import { UserProfileCard } from "@/app/_components/layout/user-profile-card";
+import {
+  deleteStudyPartnerSessionAction,
+  renameStudyPartnerSessionAction,
+  toggleStudyPartnerSessionPinAction,
+} from "@/app/_actions/study-partner";
 import type { StudyPartnerSessionSummary } from "@/app/_lib/study-partner";
 
 function PlusIcon(props: SVGProps<SVGSVGElement>) {
@@ -104,6 +109,59 @@ function CollapseIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function EllipsisIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
+      <circle cx="5" cy="12" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="19" cy="12" r="1.75" />
+    </svg>
+  );
+}
+
+function PinIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M17.25 9.75c0 5.25-5.25 9.75-5.25 9.75s-5.25-4.5-5.25-9.75a5.25 5.25 0 1 1 10.5 0Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="9.75" r="2" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function PencilIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M15.5 4.5l4 4L9 19H5v-4L15.5 4.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M13.5 6.5l4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function TrashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M5 7h14M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M6.5 7l.7 12a1.5 1.5 0 0 0 1.5 1.4h6.6a1.5 1.5 0 0 0 1.5-1.4l.7-12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M10 11v6M14 11v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: DashboardIcon },
   { href: "/documents", label: "Documents", icon: DocumentsIcon },
@@ -114,6 +172,16 @@ const navItems = [
 const navLinkClassName =
   "flex items-center rounded-xl text-sm font-semibold transition-colors";
 
+const CHAT_TITLE_MAX_LENGTH = 30;
+
+function truncateChatTitle(title: string, maxLength = CHAT_TITLE_MAX_LENGTH) {
+  if (title.length <= maxLength) {
+    return title;
+  }
+
+  return `${title.slice(0, maxLength)}...`;
+}
+
 type AppSidebarProps = {
   chats: StudyPartnerSessionSummary[];
   userEmail: string;
@@ -121,10 +189,30 @@ type AppSidebarProps = {
 
 export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [titleOverrides, setTitleOverrides] = useState<Record<string, string>>({});
+  const [pinnedOverrides, setPinnedOverrides] = useState<Record<string, boolean>>({});
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
+  const [, startTransition] = useTransition();
+
+  // Server data just refreshed — drop optimistic overrides in favor of it.
+  // (Adjusting state during render, not an effect, per React's guidance for
+  // resetting state when a prop identity changes.)
+  const [prevChats, setPrevChats] = useState(chats);
+  if (chats !== prevChats) {
+    setPrevChats(chats);
+    setTitleOverrides({});
+    setPinnedOverrides({});
+    setDeletedIds(new Set());
+  }
 
   useEffect(() => {
     if (searchOpen) {
@@ -132,177 +220,407 @@ export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
     }
   }, [searchOpen]);
 
+  useEffect(() => {
+    if (!openMenuId) {
+      return;
+    }
+
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target as HTMLElement;
+      if (!target.closest('[data-chat-menu-root="true"]')) {
+        setOpenMenuId(null);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpenMenuId(null);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenuId]);
+
   function closeSearch() {
     setSearchOpen(false);
     setSearchQuery("");
   }
 
+  function startRename(chat: StudyPartnerSessionSummary, currentTitle: string) {
+    setOpenMenuId(null);
+    setRenamingId(chat.id);
+    setRenameValue(currentTitle);
+  }
+
+  function cancelRename() {
+    setRenamingId(null);
+    setRenameValue("");
+  }
+
+  function commitRename(chat: StudyPartnerSessionSummary, currentTitle: string) {
+    const trimmed = renameValue.trim();
+    setRenamingId(null);
+
+    if (!trimmed || trimmed === currentTitle) {
+      return;
+    }
+
+    setTitleOverrides((prev) => ({ ...prev, [chat.id]: trimmed }));
+
+    startTransition(async () => {
+      const result = await renameStudyPartnerSessionAction(chat.id, trimmed);
+      if (!result.success) {
+        setTitleOverrides((prev) => {
+          const next = { ...prev };
+          delete next[chat.id];
+          return next;
+        });
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function handleTogglePin(chat: StudyPartnerSessionSummary, nextPinned: boolean) {
+    setOpenMenuId(null);
+    setPinnedOverrides((prev) => ({ ...prev, [chat.id]: nextPinned }));
+
+    startTransition(async () => {
+      const result = await toggleStudyPartnerSessionPinAction(chat.id, nextPinned);
+      if (!result.success) {
+        setPinnedOverrides((prev) => {
+          const next = { ...prev };
+          delete next[chat.id];
+          return next;
+        });
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function handleDelete(chat: StudyPartnerSessionSummary, currentTitle: string) {
+    setOpenMenuId(null);
+
+    const confirmed = window.confirm(`Delete "${currentTitle}"? This can't be undone.`);
+    if (!confirmed) {
+      return;
+    }
+
+    const wasActive =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("session") === chat.id;
+
+    setDeletedIds((prev) => new Set(prev).add(chat.id));
+
+    startTransition(async () => {
+      const result = await deleteStudyPartnerSessionAction(chat.id);
+      if (!result.success) {
+        setDeletedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(chat.id);
+          return next;
+        });
+        return;
+      }
+
+      if (wasActive) {
+        router.replace("/study-partner");
+      } else {
+        router.refresh();
+      }
+    });
+  }
+
+  const effectiveChats = useMemo(() => {
+    return chats
+      .filter((chat) => !deletedIds.has(chat.id))
+      .map((chat) => ({
+        ...chat,
+        title: titleOverrides[chat.id] ?? chat.title,
+        pinned: pinnedOverrides[chat.id] ?? chat.pinned,
+      }))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  }, [chats, deletedIds, titleOverrides, pinnedOverrides]);
+
   const filteredChats = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     if (!query) {
-      return chats;
+      return effectiveChats;
     }
 
-    return chats.filter((chat) => {
+    return effectiveChats.filter((chat) => {
       const latestMessage = chat.messages[0]?.content ?? "";
       return (
         chat.title.toLowerCase().includes(query) ||
         latestMessage.toLowerCase().includes(query)
       );
     });
-  }, [chats, searchQuery]);
+  }, [effectiveChats, searchQuery]);
 
   return (
     <aside
       className={[
-        "flex w-full flex-col border-b border-border/80 bg-surface/80 px-6 pb-4 pt-6 backdrop-blur-xl transition-all duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:self-start lg:border-r lg:border-b-0",
-        collapsed ? "lg:w-[88px] lg:px-3" : "lg:w-80 lg:px-7",
+        "flex w-full flex-col border-b border-border/80 bg-surface/80 pb-4 pt-6 backdrop-blur-xl transition-all duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:self-start lg:border-r lg:border-b-0",
+        collapsed ? "lg:w-[88px]" : "lg:w-80",
       ].join(" ")}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="shrink-0">
-          {collapsed ? (
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
-              className="mx-auto flex size-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 font-serif text-xl font-semibold text-primary transition hover:bg-primary/15"
-            >
-              T
-            </button>
-          ) : (
-            <div className="flex items-center justify-between gap-2">
-              <SiteMark />
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-                  aria-label="Search chats"
-                  aria-pressed={searchOpen}
-                  title="Search chats"
-                  className={[
-                    "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
-                    searchOpen
-                      ? "bg-primary/12 text-primary"
-                      : "text-muted hover:bg-surface-strong hover:text-foreground",
-                  ].join(" ")}
-                >
-                  <SearchIcon className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCollapsed(true)}
-                  aria-label="Collapse sidebar"
-                  title="Collapse sidebar"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-strong hover:text-foreground"
-                >
-                  <CollapseIcon className="size-4" />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className={collapsed ? "mt-4 shrink-0" : "mt-7 shrink-0"}>
-          <nav className="grid gap-1">
-            <Link
-              href="/study-partner"
-              title="New chat"
-              aria-label="New chat"
-              className={[
-                navLinkClassName,
-                "text-muted hover:bg-surface-strong hover:text-foreground",
-                collapsed ? "mx-auto size-10 justify-center" : "gap-3 px-3 py-2",
-              ].join(" ")}
-            >
-              <PlusIcon className="size-[18px] shrink-0" />
-              {!collapsed ? "New chat" : null}
-            </Link>
-
-            {navItems.map((item) => {
-              const active =
-                pathname === item.href || pathname.startsWith(`${item.href}/`);
-              const Icon = item.icon;
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={item.label}
-                  aria-label={item.label}
-                  className={[
-                    navLinkClassName,
-                    active
-                      ? "bg-primary text-white shadow-lg shadow-primary/20"
-                      : "text-muted hover:bg-surface-strong hover:text-foreground",
-                    collapsed ? "mx-auto size-10 justify-center" : "gap-3 px-3 py-2",
-                  ].join(" ")}
-                >
-                  <Icon className="size-[18px] shrink-0" />
-                  {!collapsed ? item.label : null}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {!collapsed ? (
-          <div className="mt-7">
-            {searchOpen ? (
-              <div className="mb-3 flex items-center gap-2 rounded-xl border border-border/70 bg-background/60 px-3 py-2">
-                <SearchIcon className="size-4 shrink-0 text-muted" />
-                <input
-                  ref={searchInputRef}
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search chats..."
-                  aria-label="Search your chats"
-                  className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
-                />
-                <button
-                  type="button"
-                  onClick={closeSearch}
-                  aria-label="Close search"
-                  className="flex size-5 shrink-0 items-center justify-center text-muted hover:text-foreground"
-                >
-                  <XIcon className="size-3.5" />
-                </button>
-              </div>
+      <div className="study-partner-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <div className={collapsed ? "px-3" : "px-6 lg:px-7"}>
+          <div className="shrink-0">
+            {collapsed ? (
+              <button
+                type="button"
+                onClick={() => setCollapsed(false)}
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+                className="mx-auto flex size-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 font-serif text-xl font-semibold text-primary transition hover:bg-primary/15"
+              >
+                T
+              </button>
             ) : (
-              <p className="px-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                Your chats
-              </p>
-            )}
-
-            <div className="mt-3">
-              {filteredChats.length === 0 ? (
-                <p className="px-2 py-3 text-sm leading-6 text-muted">
-                  {chats.length === 0
-                    ? "No conversations yet. Start a new chat to see it here."
-                    : "No chats match your search."}
-                </p>
-              ) : (
-                <div className="grid gap-1">
-                  {filteredChats.map((chat) => (
-                    <Link
-                      key={chat.id}
-                      href={`/study-partner?session=${chat.id}`}
-                      className="truncate rounded-xl px-3 py-2.5 text-sm text-foreground/90 hover:bg-surface-strong hover:text-foreground"
-                      title={chat.title}
-                    >
-                      {chat.title}
-                    </Link>
-                  ))}
+              <div className="flex items-center justify-between gap-2">
+                <SiteMark />
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                    aria-label="Search chats"
+                    aria-pressed={searchOpen}
+                    title="Search chats"
+                    className={[
+                      "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
+                      searchOpen
+                        ? "bg-primary/12 text-primary"
+                        : "text-muted hover:bg-surface-strong hover:text-foreground",
+                    ].join(" ")}
+                  >
+                    <SearchIcon className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(true)}
+                    aria-label="Collapse sidebar"
+                    title="Collapse sidebar"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-strong hover:text-foreground"
+                  >
+                    <CollapseIcon className="size-4" />
+                  </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
-        ) : null}
+
+          <div className={collapsed ? "mt-4 shrink-0" : "mt-7 shrink-0"}>
+            <nav className="grid gap-1">
+              <Link
+                href="/study-partner"
+                title="New chat"
+                aria-label="New chat"
+                className={[
+                  navLinkClassName,
+                  "text-muted hover:bg-surface-strong hover:text-foreground",
+                  collapsed ? "mx-auto size-10 justify-center" : "gap-3 px-3 py-2",
+                ].join(" ")}
+              >
+                <PlusIcon className="size-[18px] shrink-0" />
+                {!collapsed ? "New chat" : null}
+              </Link>
+
+              {navItems.map((item) => {
+                const active =
+                  pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const Icon = item.icon;
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={item.label}
+                    aria-label={item.label}
+                    className={[
+                      navLinkClassName,
+                      active
+                        ? "bg-primary text-white shadow-lg shadow-primary/20"
+                        : "text-muted hover:bg-surface-strong hover:text-foreground",
+                      collapsed ? "mx-auto size-10 justify-center" : "gap-3 px-3 py-2",
+                    ].join(" ")}
+                  >
+                    <Icon className="size-[18px] shrink-0" />
+                    {!collapsed ? item.label : null}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          {!collapsed ? (
+            <div className="mt-7">
+              {searchOpen ? (
+                <div className="mb-3 flex items-center gap-2 rounded-xl border border-border/70 bg-background/60 px-3 py-2">
+                  <SearchIcon className="size-4 shrink-0 text-muted" />
+                  <input
+                    ref={searchInputRef}
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Search chats..."
+                    aria-label="Search your chats"
+                    className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
+                  />
+                  <button
+                    type="button"
+                    onClick={closeSearch}
+                    aria-label="Close search"
+                    className="flex size-5 shrink-0 items-center justify-center text-muted hover:text-foreground"
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <p className="px-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                  Your chats
+                </p>
+              )}
+
+              <div className="mt-3">
+                {filteredChats.length === 0 ? (
+                  <p className="px-2 py-3 text-sm leading-6 text-muted">
+                    {chats.length === 0
+                      ? "No conversations yet. Start a new chat to see it here."
+                      : "No chats match your search."}
+                  </p>
+                ) : (
+                  <div className="grid gap-1">
+                    {filteredChats.map((chat) => {
+                      const isRenaming = renamingId === chat.id;
+                      const isMenuOpen = openMenuId === chat.id;
+
+                      return (
+                        <div
+                          key={chat.id}
+                          className={[
+                            "group/chat relative",
+                            isMenuOpen ? "z-10" : "z-0",
+                          ].join(" ")}
+                        >
+                          {isRenaming ? (
+                            <input
+                              autoFocus
+                              value={renameValue}
+                              onChange={(event) => setRenameValue(event.target.value)}
+                              onBlur={() => commitRename(chat, chat.title)}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  commitRename(chat, chat.title);
+                                }
+                                if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  cancelRename();
+                                }
+                              }}
+                              aria-label="Conversation title"
+                              className="w-full rounded-xl border border-primary/40 bg-background/80 px-3 py-2.5 text-sm text-foreground outline-none"
+                            />
+                          ) : (
+                            <>
+                              <Link
+                                href={`/study-partner?session=${chat.id}`}
+                                className="block truncate rounded-xl py-2.5 pl-3 pr-9 text-sm text-foreground/90 hover:bg-surface-strong hover:text-foreground"
+                                title={chat.title}
+                              >
+                                {chat.pinned ? (
+                                  <PinIcon className="mr-1.5 inline size-3 shrink-0 -translate-y-px text-primary" />
+                                ) : null}
+                                {truncateChatTitle(chat.title)}
+                              </Link>
+
+                              <div
+                                data-chat-menu-root="true"
+                                className="absolute right-1 top-1/2 -translate-y-1/2"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenMenuId((id) => (id === chat.id ? null : chat.id))
+                                  }
+                                  aria-haspopup="menu"
+                                  aria-expanded={isMenuOpen}
+                                  aria-label={`More actions for ${chat.title}`}
+                                  className={[
+                                    "flex size-7 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-strong hover:text-foreground",
+                                    isMenuOpen
+                                      ? "bg-surface-strong text-foreground opacity-100"
+                                      : "opacity-0 focus-visible:opacity-100 group-hover/chat:opacity-100 [@media(hover:none)]:opacity-100",
+                                  ].join(" ")}
+                                >
+                                  <EllipsisIcon className="size-4" />
+                                </button>
+
+                                <div
+                                  role="menu"
+                                  className={[
+                                    "absolute right-0 top-full z-20 mt-1 w-40 origin-top-right rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
+                                    isMenuOpen
+                                      ? "translate-y-0 scale-100 opacity-100"
+                                      : "pointer-events-none -translate-y-1 scale-95 opacity-0",
+                                  ].join(" ")}
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => handleTogglePin(chat, !chat.pinned)}
+                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
+                                  >
+                                    <PinIcon className="size-4 shrink-0" />
+                                    {chat.pinned ? "Unpin" : "Pin"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => startRename(chat, chat.title)}
+                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
+                                  >
+                                    <PencilIcon className="size-4 shrink-0" />
+                                    Rename
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => handleDelete(chat, chat.title)}
+                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-error hover:bg-error/10"
+                                  >
+                                    <TrashIcon className="size-4 shrink-0" />
+                                    Delete
+                                  </button>
+                                </div>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      <div className="shrink-0 border-t border-border/70 pt-2">
+      <div
+        className={[
+          "shrink-0 border-t border-border/70 pt-2",
+          collapsed ? "px-3" : "px-6 lg:px-7",
+        ].join(" ")}
+      >
         <UserProfileCard email={userEmail} collapsed={collapsed} />
       </div>
     </aside>
