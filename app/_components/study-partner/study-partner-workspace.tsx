@@ -1,14 +1,76 @@
 "use client";
 
-import { useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import { useCallback, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { SVGProps } from "react";
 import { StudyPartnerComposer } from "@/app/_components/study-partner/study-partner-composer";
 import { StudyPartnerMessageThread } from "@/app/_components/study-partner/study-partner-message-thread";
-import { Badge } from "@/app/_components/ui/badge";
 import type {
   StudyPartnerAttachmentOption,
   StudyPartnerSessionSnapshot,
 } from "@/app/_lib/study-partner";
+
+function AttachIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M14.5 8.5 9 14a2.5 2.5 0 1 0 3.5 3.5l6-6a4 4 0 1 0-5.5-5.5L7 12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function SummarizeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M5 7h14M5 12h10M5 17h7"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function PlanIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M4 9.5h16M8 3v4M16 3v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function fillComposerPrompt(text: string) {
+  const input = document.getElementById("study-partner-message-input");
+
+  if (input instanceof HTMLTextAreaElement) {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+  }
+}
+
+const suggestionRowClassName =
+  "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-muted hover:bg-surface-strong hover:text-foreground";
+
+type LocalMessage = {
+  id: string;
+  role: "USER" | "ASSISTANT";
+  content: string;
+  createdAt: Date | string;
+};
+
+type StreamEvent =
+  | { type: "chunk"; text: string }
+  | { type: "done"; sessionId: string; sessionTitle: string; documentId: string | null; documentTitle: string | null }
+  | { type: "error"; message: string };
 
 type StudyPartnerWorkspaceProps = {
   sessions: StudyPartnerSessionSnapshot[];
@@ -19,6 +81,7 @@ export function StudyPartnerWorkspace({
   sessions,
   attachmentOptions,
 }: StudyPartnerWorkspaceProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
 
   const requestedSessionId = searchParams.get("session")?.trim() || null;
@@ -38,51 +101,157 @@ export function StudyPartnerWorkspace({
     attachmentOptions.find((document) => document.id === requestedDocumentId) ??
     null;
 
-  const chatTitle = activeSession
-    ? activeSession.title
-    : selectedAttachment
-      ? `New chat with ${selectedAttachment.title}`
-      : "A dedicated workspace for steady study conversations";
+  const viewKey = requestedSessionId ?? `new:${requestedDocumentId ?? "general"}`;
 
-  const chatDescription = activeSession
-    ? activeSession.document
-      ? "This conversation is explicitly grounded in the attached document. Switch attachments only when you want the next message to change context."
-      : "Continue the current general study conversation or attach a document before your next message when you want a grounded reply."
-    : selectedAttachment
-      ? "The next message will start a new conversation with this document attached as explicit source context."
-      : "Start in general study mode for broad help, or attach a document when you want the reply grounded in one source.";
+  const [trackedViewKey, setTrackedViewKey] = useState(viewKey);
+  const [localMessages, setLocalMessages] = useState<LocalMessage[]>(
+    () => activeSession?.messages ?? [],
+  );
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+
+  if (viewKey !== trackedViewKey) {
+    setTrackedViewKey(viewKey);
+    setLocalMessages(activeSession?.messages ?? []);
+    setSendError(null);
+  }
+
+  const activeSessionId = activeSession?.id;
+
+  const handleSendMessage = useCallback(
+    async ({ message, documentId }: { message: string; documentId: string }) => {
+      setSendError(null);
+      setSending(true);
+
+      const userMessageId = `local-user-${Date.now()}`;
+      const assistantMessageId = `local-assistant-${Date.now()}`;
+
+      setLocalMessages((previous) => [
+        ...previous,
+        { id: userMessageId, role: "USER", content: message, createdAt: new Date() },
+        { id: assistantMessageId, role: "ASSISTANT", content: "", createdAt: new Date() },
+      ]);
+
+      let receivedAnyChunk = false;
+
+      try {
+        const response = await fetch("/api/study-partner/messages", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            message,
+            sessionId: activeSessionId ?? "",
+            documentId,
+          }),
+        });
+
+        if (!response.ok || !response.body) {
+          const payload = await response.json().catch(() => null);
+          throw new Error(
+            payload?.message ?? "Study partner reply failed. Try again in a moment.",
+          );
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let doneEvent: Extract<StreamEvent, { type: "done" }> | null = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+
+          if (done) {
+            break;
+          }
+
+          buffer += decoder.decode(value, { stream: true });
+
+          let newlineIndex = buffer.indexOf("\n");
+
+          while (newlineIndex !== -1) {
+            const line = buffer.slice(0, newlineIndex).trim();
+            buffer = buffer.slice(newlineIndex + 1);
+            newlineIndex = buffer.indexOf("\n");
+
+            if (!line) {
+              continue;
+            }
+
+            const event = JSON.parse(line) as StreamEvent;
+
+            if (event.type === "chunk") {
+              receivedAnyChunk = true;
+              setLocalMessages((previous) =>
+                previous.map((existing) =>
+                  existing.id === assistantMessageId
+                    ? { ...existing, content: existing.content + event.text }
+                    : existing,
+                ),
+              );
+            } else if (event.type === "error") {
+              throw new Error(event.message);
+            } else if (event.type === "done") {
+              doneEvent = event;
+            }
+          }
+        }
+
+        if (doneEvent && !activeSessionId) {
+          router.replace(`/study-partner?session=${doneEvent.sessionId}`, { scroll: false });
+        } else {
+          router.refresh();
+        }
+      } catch (error) {
+        setSendError(
+          error instanceof Error
+            ? error.message
+            : "Study partner reply failed. Try again in a moment.",
+        );
+
+        setLocalMessages((previous) => {
+          if (receivedAnyChunk) {
+            return previous;
+          }
+
+          return previous.filter(
+            (existing) => existing.id !== userMessageId && existing.id !== assistantMessageId,
+          );
+        });
+      } finally {
+        setSending(false);
+      }
+    },
+    [activeSessionId, router],
+  );
+
+  const hasMessages = localMessages.length > 0;
+
+  const emptyTitle = selectedAttachment
+    ? `What do you want to understand about ${selectedAttachment.title}?`
+    : "What do you want to study today?";
+
+  const composer = (
+    <StudyPartnerComposer
+      key={requestedSessionId ?? `new:${requestedDocumentId ?? "general"}`}
+      variant="immersive"
+      returnTo="study-partner"
+      allowDocumentSelection
+      selectedDocumentId={selectedAttachment?.id}
+      attachmentOptions={attachmentOptions.map((document) => ({
+        id: document.id,
+        title: document.title,
+      }))}
+      onSendMessage={handleSendMessage}
+      sending={sending}
+      sendError={sendError}
+      placeholder="Ask anything"
+    />
+  );
 
   return (
-    <div className="study-partner-stage flex min-h-[calc(100vh-10rem)] flex-col overflow-hidden rounded-[38px] border border-border/60 shadow-[var(--shadow)] backdrop-blur-2xl">
-        <header className="border-b border-border/50 px-5 py-5 lg:px-8 lg:py-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted">
-                {activeSession?.document
-                  ? "Document-attached mode"
-                  : "General study mode"}
-              </p>
-              <h2 className="mt-4 max-w-4xl font-serif text-3xl leading-tight text-foreground lg:text-4xl">
-                {chatTitle}
-              </h2>
-              <p className="mt-4 max-w-3xl text-sm leading-8 text-muted lg:text-base">
-                {chatDescription}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Badge tone={activeSession?.document ? "success" : "primary"}>
-                {activeSession?.document
-                  ? "Document-attached mode"
-                  : "General study mode"}
-              </Badge>
-              {selectedAttachment ? (
-                <Badge tone="neutral">{selectedAttachment.title}</Badge>
-              ) : null}
-            </div>
-          </div>
-        </header>
-
-        <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-4 lg:px-8 lg:pb-8 lg:pt-6">
+    <div className="study-partner-stage flex min-h-0 flex-1 flex-col overflow-hidden rounded-[38px] shadow-[var(--shadow)] backdrop-blur-2xl">
+      {hasMessages ? (
+        <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-6 lg:px-8 lg:pb-8 lg:pt-8">
           <div className="min-h-0 flex-1">
             <StudyPartnerMessageThread
               variant="immersive"
@@ -95,48 +264,59 @@ export function StudyPartnerWorkspace({
               attachedDocumentTitle={
                 activeSession?.document?.title ?? selectedAttachment?.title
               }
-              emptyTitle={
-                selectedAttachment
-                  ? `What do you want to understand about ${selectedAttachment.title}?`
-                  : "What do you want to study today?"
-              }
-              emptyDescription={
-                selectedAttachment
-                  ? "The next message will create a new conversation with this document attached as explicit source context."
-                  : "Ask for explanations, comparisons, study plans, or broader exam help without attaching a document."
-              }
-              messages={
-                activeSession
-                  ? activeSession.messages.map((message) => ({
-                      ...message,
-                      role: message.role,
-                    }))
-                  : []
-              }
+              emptyTitle={emptyTitle}
+              emptyDescription="Ask for explanations, comparisons, study plans, or broader exam help without attaching a document."
+              messages={localMessages}
             />
           </div>
 
-          <div className="mt-5 lg:mt-6">
-            <StudyPartnerComposer
-              key={requestedSessionId ?? `new:${requestedDocumentId ?? "general"}`}
-              variant="immersive"
-              sessionId={activeSession?.id}
-              returnTo="study-partner"
-              allowDocumentSelection
-              selectedDocumentId={selectedAttachment?.id}
-              attachmentOptions={attachmentOptions.map((document) => ({
-                id: document.id,
-                title: document.title,
-              }))}
-              placeholder={
-                selectedAttachment
-                  ? `Ask about ${selectedAttachment.title} or continue the grounded conversation.`
-                  : "Ask a general study question or attach a document for grounded help."
+          <div className="mt-5 lg:mt-6">{composer}</div>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 pb-10 pt-6 text-center lg:px-8">
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
+            Thales
+          </p>
+          <h2 className="mt-4 max-w-2xl text-balance font-serif text-4xl leading-tight text-foreground lg:text-5xl">
+            {emptyTitle}
+          </h2>
+
+          <div className="mt-8 w-full max-w-xl">{composer}</div>
+
+          <div className="mt-2 flex w-full max-w-xl flex-col items-stretch gap-0.5">
+            <button
+              type="button"
+              onClick={() =>
+                (
+                  document.getElementById(
+                    "study-partner-attach-trigger",
+                  ) as HTMLButtonElement | null
+                )?.click()
               }
-            />
+              className={suggestionRowClassName}
+            >
+              <AttachIcon className="size-4 shrink-0" />
+              Attach a document
+            </button>
+            <button
+              type="button"
+              onClick={() => fillComposerPrompt("Summarize the key points of ")}
+              className={suggestionRowClassName}
+            >
+              <SummarizeIcon className="size-4 shrink-0" />
+              Summarize a topic
+            </button>
+            <button
+              type="button"
+              onClick={() => fillComposerPrompt("Help me build a study plan for ")}
+              className={suggestionRowClassName}
+            >
+              <PlanIcon className="size-4 shrink-0" />
+              Build a study plan
+            </button>
           </div>
         </div>
-      </div>
+      )}
+    </div>
   );
 }
-

@@ -26,8 +26,8 @@ export default async function StudyPartnerPage(props: {
   }
 
   return (
-    <div className="-mx-6 -my-8 lg:-mx-8">
-      <section className="study-partner-shell px-4 py-4 lg:px-6 lg:py-6">
+    <div className="-mx-6 -my-8 flex h-screen flex-col lg:-mx-8">
+      <section className="study-partner-shell flex min-h-0 flex-1 flex-col px-4 py-4 lg:px-6 lg:py-6">
         <Suspense fallback={null}>
           <StudyPartnerWorkspace
             sessions={sessions}

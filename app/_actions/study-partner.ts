@@ -91,9 +91,7 @@ export async function sendStudyPartnerMessageAction(
           title: true,
           documentId: true,
           messages: {
-            orderBy: {
-              createdAt: "desc",
-            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 12,
             select: {
               role: true,

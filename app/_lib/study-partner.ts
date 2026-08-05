@@ -1,8 +1,16 @@
 import { cache } from "react";
-import { ChatSessionMode } from "@prisma/client";
+import { ChatSessionMode, type Prisma } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+
+// Messages created in the same turn share one createdAt (Postgres now()
+// is stable per transaction), so id — a monotonically increasing cuid —
+// breaks ties and keeps chronological order correct.
+const mostRecentMessageFirst: Prisma.ChatMessageOrderByWithRelationInput[] = [
+  { createdAt: "desc" },
+  { id: "desc" },
+];
 
 const chatMessageSelect = {
   id: true,
@@ -26,9 +34,7 @@ const chatSessionListSelect = {
     },
   },
   messages: {
-    orderBy: {
-      createdAt: "desc",
-    },
+    orderBy: mostRecentMessageFirst,
     take: 1,
     select: chatMessageSelect,
   },
@@ -50,9 +56,7 @@ const chatSessionDetailSelect = {
     },
   },
   messages: {
-    orderBy: {
-      createdAt: "desc",
-    },
+    orderBy: mostRecentMessageFirst,
     take: 24,
     select: chatMessageSelect,
   },
@@ -158,9 +162,7 @@ export async function getLatestDocumentChatSessionForCurrentUser(
     select: {
       ...chatSessionDetailSelect,
       messages: {
-        orderBy: {
-          createdAt: "desc",
-        },
+        orderBy: mostRecentMessageFirst,
         take: 8,
         select: chatMessageSelect,
       },

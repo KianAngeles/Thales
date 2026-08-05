@@ -173,6 +173,12 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
     "- Prefer organized, readable responses over long unstructured paragraphs.",
     "- Use bullets or short sections when it improves clarity.",
     "- Do not invent citations or pretend you read a document when one is not attached.",
+    "Formatting (your reply is rendered as Markdown, so use it deliberately, not decoratively):",
+    "- Use **bold** only for key terms or the specific answer to the question, not whole sentences.",
+    "- Use bullet or numbered lists for enumerations of 3 or more items; keep short answers as plain prose.",
+    "- Use ### headings only when the answer genuinely has multiple distinct sections; never use a heading for a short answer.",
+    "- Use a fenced code block only for actual code, commands, or formulas, never for regular prose.",
+    "- Avoid nesting lists more than one level deep.",
     documentContext,
     `Conversation so far:\n${transcript}`,
     `Latest user message:\n${input.message.trim()}`,
@@ -620,4 +626,137 @@ export async function generateGeminiStudyPartnerReply(
     content: text,
     model: geminiChatModel,
   };
+}
+
+export async function* streamGeminiStudyPartnerReply(
+  input: GenerateGeminiStudyPartnerReplyInput,
+): AsyncGenerator<string, void, void> {
+  if (!geminiApiKey) {
+    throw new Error(
+      "Gemini is not configured. Add GEMINI_API_KEY before using study partner chat.",
+    );
+  }
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiChatModel}:streamGenerateContent?alt=sse&key=${geminiApiKey}`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: buildStudyPartnerPrompt(input),
+              },
+              ...(input.attachedDocument?.file
+                ? [
+                    {
+                      inlineData: {
+                        mimeType: input.attachedDocument.file.mimeType,
+                        data: input.attachedDocument.file.dataBase64,
+                      },
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.5,
+          thinkingConfig: {
+            thinkingBudget: 0,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(60_000),
+    },
+  );
+
+  if (!response.ok || !response.body) {
+    let message = "Gemini failed to generate a study-partner reply.";
+
+    try {
+      const payload = (await response.json()) as { error?: { message?: string } };
+      message = payload.error?.message || message;
+    } catch {
+      // Response body wasn't valid JSON; fall back to the default message.
+    }
+
+    throw new Error(message);
+  }
+
+  type StreamChunk = {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          text?: string;
+        }>;
+      };
+    }>;
+    error?: {
+      message?: string;
+    };
+  };
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let sawAnyText = false;
+
+  while (true) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+
+    let newlineIndex = buffer.indexOf("\n");
+
+    while (newlineIndex !== -1) {
+      const line = buffer.slice(0, newlineIndex).trim();
+      buffer = buffer.slice(newlineIndex + 1);
+      newlineIndex = buffer.indexOf("\n");
+
+      if (!line.startsWith("data:")) {
+        continue;
+      }
+
+      const jsonText = line.slice(5).trim();
+
+      if (!jsonText || jsonText === "[DONE]") {
+        continue;
+      }
+
+      let chunk: StreamChunk;
+
+      try {
+        chunk = JSON.parse(jsonText) as StreamChunk;
+      } catch {
+        continue;
+      }
+
+      if (chunk.error?.message) {
+        throw new Error(chunk.error.message);
+      }
+
+      const text = chunk.candidates?.[0]?.content?.parts
+        ?.map((part) => part.text ?? "")
+        .join("");
+
+      if (text) {
+        sawAnyText = true;
+        yield text;
+      }
+    }
+  }
+
+  if (!sawAnyText) {
+    throw new Error("Gemini returned an empty study-partner reply.");
+  }
 }

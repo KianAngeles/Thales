@@ -6,9 +6,10 @@ import { signOutAction } from "@/app/_actions/auth";
 
 type UserProfileCardProps = {
   email: string;
+  collapsed?: boolean;
 };
 
-export function UserProfileCard({ email }: UserProfileCardProps) {
+export function UserProfileCard({ email, collapsed = false }: UserProfileCardProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -45,7 +46,8 @@ export function UserProfileCard({ email }: UserProfileCardProps) {
       <div
         role="menu"
         className={[
-          "absolute inset-x-0 bottom-full z-20 mb-2 origin-bottom rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
+          "absolute bottom-full z-20 mb-2 origin-bottom rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
+          collapsed ? "left-0 w-48" : "inset-x-0",
           open
             ? "translate-y-0 scale-100 opacity-100"
             : "pointer-events-none translate-y-1 scale-95 opacity-0",
@@ -75,34 +77,43 @@ export function UserProfileCard({ email }: UserProfileCardProps) {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-surface-strong"
+        title={collapsed ? email : undefined}
+        aria-label={collapsed ? `Account menu for ${email}` : undefined}
+        className={[
+          "flex items-center rounded-2xl text-left transition-colors hover:bg-surface-strong",
+          collapsed ? "mx-auto size-10 justify-center p-0" : "w-full gap-3 px-3 py-1.5",
+        ].join(" ")}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-sm font-semibold text-primary">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-sm font-semibold text-primary">
           {initial}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-foreground">
-            {email}
-          </span>
-          <span className="block text-xs text-muted">Manage account</span>
-        </span>
-        <svg
-          viewBox="0 0 20 20"
-          fill="none"
-          aria-hidden="true"
-          className={[
-            "size-4 shrink-0 text-muted transition-transform duration-150",
-            open ? "rotate-180" : "rotate-0",
-          ].join(" ")}
-        >
-          <path
-            d="M5.5 12l4.5-4.5 4.5 4.5"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        {!collapsed ? (
+          <>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-foreground">
+                {email}
+              </span>
+              <span className="block text-xs text-muted">Manage account</span>
+            </span>
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+              className={[
+                "size-4 shrink-0 text-muted transition-transform duration-150",
+                open ? "rotate-180" : "rotate-0",
+              ].join(" ")}
+            >
+              <path
+                d="M5.5 12l4.5-4.5 4.5 4.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </>
+        ) : null}
       </button>
     </div>
   );

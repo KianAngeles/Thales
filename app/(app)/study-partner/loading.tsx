@@ -1,42 +1,22 @@
 export default function StudyPartnerLoading() {
   return (
-    <div className="-mx-6 -my-8 lg:-mx-8">
-      <section className="study-partner-shell px-4 py-4 lg:px-6 lg:py-6">
-        <div className="study-partner-stage flex min-h-[calc(100vh-10rem)] flex-col overflow-hidden rounded-[38px] border border-border/60 shadow-[var(--shadow)] backdrop-blur-2xl">
-          <header className="border-b border-border/50 px-5 py-5 lg:px-8 lg:py-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-4">
-                <div className="h-3 w-36 rounded-full bg-primary/10" />
-                <div className="h-12 w-full max-w-2xl rounded-[22px] bg-surface-strong" />
-                <div className="h-5 w-full max-w-3xl rounded-[18px] bg-surface-strong" />
-              </div>
-              <div className="flex gap-2">
-                <div className="h-7 w-40 rounded-full bg-surface-strong" />
-                <div className="h-7 w-32 rounded-full bg-surface-strong" />
-              </div>
-            </div>
-          </header>
+    <div className="-mx-6 -my-8 flex h-screen flex-col lg:-mx-8">
+      <section className="study-partner-shell flex min-h-0 flex-1 flex-col px-4 py-4 lg:px-6 lg:py-6">
+        <div className="study-partner-stage flex min-h-0 flex-1 flex-col overflow-hidden rounded-[38px] shadow-[var(--shadow)] backdrop-blur-2xl">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 pb-10 pt-6 lg:px-8">
+            <div className="h-3 w-16 rounded-full bg-primary/10" />
+            <div className="mt-4 h-10 w-full max-w-md rounded-[18px] bg-surface-strong" />
 
-          <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-4 lg:px-8 lg:pb-8 lg:pt-6">
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
-              <div className="h-3 w-24 rounded-full bg-primary/10" />
-              <div className="mt-8 h-12 w-full max-w-xl rounded-[22px] bg-surface-strong" />
-              <div className="mt-4 h-5 w-full max-w-2xl rounded-[18px] bg-surface-strong" />
+            <div className="mt-8 flex h-[52px] w-full max-w-xl items-center gap-2 rounded-full border border-border/60 bg-surface/85 py-1.5 pl-1.5 pr-2 shadow-[0_18px_50px_rgba(0,0,0,0.14)] backdrop-blur-2xl">
+              <div className="size-8 shrink-0 rounded-full bg-background/70" />
+              <div className="h-4 flex-1 rounded-full bg-background/70" />
+              <div className="size-9 shrink-0 rounded-full bg-primary/20" />
             </div>
 
-            <div className="mt-5 rounded-[32px] border border-border/60 bg-surface/78 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.16)] backdrop-blur-2xl lg:mt-6 lg:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="h-3 w-36 rounded-full bg-primary/10" />
-                  <div className="h-5 w-72 rounded-[18px] bg-surface-strong" />
-                </div>
-                <div className="h-12 w-60 rounded-full bg-background/80" />
-              </div>
-              <div className="mt-4 h-[132px] rounded-[28px] bg-background/78" />
-              <div className="mt-4 flex items-center justify-between gap-3">
-                <div className="h-3 w-72 rounded-full bg-surface-strong" />
-                <div className="h-12 w-36 rounded-full bg-primary/20" />
-              </div>
+            <div className="mt-2 flex w-full max-w-xl flex-col items-stretch gap-1.5">
+              <div className="h-4 w-40 rounded-full bg-surface-strong" />
+              <div className="h-4 w-32 rounded-full bg-surface-strong" />
+              <div className="h-4 w-36 rounded-full bg-surface-strong" />
             </div>
           </div>
         </div>

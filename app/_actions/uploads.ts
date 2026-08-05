@@ -38,10 +38,12 @@ function revalidateDocumentRoutes(documentId?: string) {
   }
 }
 
-export async function uploadPdfDocumentAction(
-  _prevState: UploadDocumentFormState,
-  formData: FormData,
-): Promise<UploadDocumentFormState> {
+type PdfUploadResult =
+  | { status: "invalid"; fieldErrors: NonNullable<UploadDocumentFormState["fieldErrors"]> }
+  | { status: "error"; message: string }
+  | { status: "success"; documentId: string; documentTitle: string };
+
+async function createPdfDocumentFromUpload(formData: FormData): Promise<PdfUploadResult> {
   const appUser = await requireOnboardedAppUser();
   const authUser = await requireUser();
   const title = String(formData.get("title") ?? "").trim();
@@ -61,7 +63,7 @@ export async function uploadPdfDocumentAction(
   }
 
   if (Object.keys(fieldErrors).length > 0 || !(fileEntry instanceof File)) {
-    return { fieldErrors };
+    return { status: "invalid", fieldErrors };
   }
 
   const documentTitle = title || getPdfTitleFromFileName(fileEntry.name);
@@ -76,12 +78,8 @@ export async function uploadPdfDocumentAction(
     });
 
   if (uploadError) {
-    return {
-      message: getStorageUploadErrorMessage(uploadError.message),
-    };
+    return { status: "error", message: getStorageUploadErrorMessage(uploadError.message) };
   }
-
-  let documentId: string;
 
   try {
     const document = await prisma.document.create({
@@ -99,19 +97,67 @@ export async function uploadPdfDocumentAction(
       },
       select: {
         id: true,
+        title: true,
       },
     });
 
-    documentId = document.id;
+    revalidateDocumentRoutes(document.id);
+
+    return { status: "success", documentId: document.id, documentTitle: document.title };
   } catch {
     await supabase.storage.from(documentStorageBucket).remove([storagePath]);
 
     return {
+      status: "error",
       message:
         "The PDF upload succeeded, but the document record could not be created. The file was rolled back.",
     };
   }
+}
 
-  revalidateDocumentRoutes(documentId);
-  redirect(`/documents/${documentId}?notice=uploaded`);
+export async function uploadPdfDocumentAction(
+  _prevState: UploadDocumentFormState,
+  formData: FormData,
+): Promise<UploadDocumentFormState> {
+  const result = await createPdfDocumentFromUpload(formData);
+
+  if (result.status === "invalid") {
+    return { fieldErrors: result.fieldErrors };
+  }
+
+  if (result.status === "error") {
+    return { message: result.message };
+  }
+
+  redirect(`/documents/${result.documentId}?notice=uploaded`);
+}
+
+export type ComposerUploadState = {
+  message?: string;
+  document?: {
+    id: string;
+    title: string;
+  };
+};
+
+export async function uploadPdfForComposerAction(
+  _prevState: ComposerUploadState,
+  formData: FormData,
+): Promise<ComposerUploadState> {
+  const result = await createPdfDocumentFromUpload(formData);
+
+  if (result.status === "invalid") {
+    return {
+      message:
+        result.fieldErrors.file ?? result.fieldErrors.title ?? "Choose a PDF file to upload.",
+    };
+  }
+
+  if (result.status === "error") {
+    return { message: result.message };
+  }
+
+  revalidatePath("/study-partner");
+
+  return { document: { id: result.documentId, title: result.documentTitle } };
 }
