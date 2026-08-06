@@ -45,7 +45,7 @@ export function AttachmentCard({
   onRemove,
 }: AttachmentCardProps) {
   return (
-    <div className="flex max-w-xs items-center gap-3 rounded-2xl border border-border/60 bg-surface px-3 py-2.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
+    <div className="flex max-w-60 items-center gap-3 rounded-2xl border border-border/60 bg-surface px-3 py-2.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
         {loading ? (
           <SpinnerIcon className="size-5 animate-spin" />

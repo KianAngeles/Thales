@@ -285,58 +285,60 @@ export function StudyPartnerComposer({
           </div>
         ) : null}
 
-        {allowDocumentSelection && attachmentCardTitle ? (
-          <div className="mb-3">
-            <AttachmentCard
-              title={attachmentCardTitle}
-              loading={uploading}
-              onRemove={uploading ? undefined : () => selectDocument("")}
-            />
-          </div>
-        ) : null}
-
-        <form
-          onSubmit={handleSendSubmit}
-          className="flex items-center gap-1 rounded-full border border-border/60 bg-surface/85 py-1.5 pl-1.5 pr-2 shadow-[0_18px_50px_rgba(0,0,0,0.14)] backdrop-blur-2xl"
-        >
-          {allowDocumentSelection ? (
-            <button
-              type="button"
-              id="study-partner-attach-trigger"
-              aria-haspopup="menu"
-              aria-expanded={open}
-              onClick={() => setOpen((value) => !value)}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-surface-strong"
-            >
-              <PlusIcon className="size-4 shrink-0 text-muted" />
-            </button>
+        <div className="rounded-[28px] border border-border/60 bg-surface/85 shadow-[0_18px_50px_rgba(0,0,0,0.14)] backdrop-blur-2xl">
+          {allowDocumentSelection && attachmentCardTitle ? (
+            <div className="px-3 pt-3">
+              <AttachmentCard
+                title={attachmentCardTitle}
+                loading={uploading}
+                onRemove={uploading ? undefined : () => selectDocument("")}
+              />
+            </div>
           ) : null}
 
-          <Textarea
-            id="study-partner-message-input"
-            name="message"
-            rows={1}
-            placeholder={placeholder}
-            onKeyDown={handleTextareaKeyDown}
-            onInput={handleTextareaInput}
-            className="flex-1 resize-none bg-transparent px-1.5 py-1.5 text-sm leading-6"
-            style={{ minHeight: 0, border: "none", boxShadow: "none", outline: "none" }}
-            required
-          />
-
-          <button
-            type="submit"
-            disabled={sending}
-            aria-label={sending ? "Sending message" : "Send message"}
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white transition hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-55"
+          <form
+            onSubmit={handleSendSubmit}
+            className="flex items-center gap-1 py-1.5 pl-1.5 pr-2"
           >
-            {sending ? (
-              <SpinnerIcon className="size-4 animate-spin" />
-            ) : (
-              <SendIcon className="size-4" />
-            )}
-          </button>
-        </form>
+            {allowDocumentSelection ? (
+              <button
+                type="button"
+                id="study-partner-attach-trigger"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => setOpen((value) => !value)}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-surface-strong"
+              >
+                <PlusIcon className="size-4 shrink-0 text-muted" />
+              </button>
+            ) : null}
+
+            <Textarea
+              id="study-partner-message-input"
+              name="message"
+              rows={1}
+              placeholder={placeholder}
+              onKeyDown={handleTextareaKeyDown}
+              onInput={handleTextareaInput}
+              className="flex-1 resize-none bg-transparent px-1.5 py-1.5 text-sm leading-6"
+              style={{ minHeight: 0, border: "none", boxShadow: "none", outline: "none" }}
+              required
+            />
+
+            <button
+              type="submit"
+              disabled={sending}
+              aria-label={sending ? "Sending message" : "Send message"}
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white transition hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              {sending ? (
+                <SpinnerIcon className="size-4 animate-spin" />
+              ) : (
+                <SendIcon className="size-4" />
+              )}
+            </button>
+          </form>
+        </div>
 
         {allowDocumentSelection ? (
           <form ref={uploadFormRef} action={uploadAction} className="hidden">
