@@ -204,6 +204,8 @@ export function StudyPartnerComposer({
       documentTitle: selectedId ? selectedTitle : null,
     });
     form.reset();
+    setSelectedId("");
+    setSelectedTitle("");
 
     const textarea = form.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
 
