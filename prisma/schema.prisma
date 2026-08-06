@@ -169,11 +169,13 @@ model ChatSession {
 }
 
 model ChatMessage {
-  id        String          @id @default(cuid())
-  role      ChatMessageRole
-  content   String
-  model     String?
-  createdAt DateTime        @default(now())
+  id                    String          @id @default(cuid())
+  role                  ChatMessageRole
+  content               String
+  model                 String?
+  attachedDocumentId    String?
+  attachedDocumentTitle String?
+  createdAt             DateTime        @default(now())
 
   sessionId String
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)

@@ -10,6 +10,7 @@ import {
   uploadPdfForComposerAction,
   type ComposerUploadState,
 } from "@/app/_actions/uploads";
+import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
 import { Button } from "@/app/_components/ui/button";
 import { Textarea } from "@/app/_components/ui/textarea";
 
@@ -63,28 +64,6 @@ function SpinnerIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-function AttachmentChipIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M7 3.5h6.5L18 8v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5A1 1 0 0 1 7 3.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path d="M13.5 3.5V8H18" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function XIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 const TEXTAREA_MAX_HEIGHT = 200;
 
 export type StudyPartnerComposerHandle = {
@@ -103,7 +82,11 @@ type StudyPartnerComposerProps = {
     title: string;
   }>;
   placeholder?: string;
-  onSendMessage?: (input: { message: string; documentId: string }) => void;
+  onSendMessage?: (input: {
+    message: string;
+    documentId: string;
+    documentTitle: string | null;
+  }) => void;
   sending?: boolean;
   sendError?: string | null;
   ref?: Ref<StudyPartnerComposerHandle>;
@@ -135,6 +118,7 @@ export function StudyPartnerComposer({
   const [open, setOpen] = useState(false);
   const [localOptions, setLocalOptions] = useState(attachmentOptions);
   const [selectedId, setSelectedId] = useState(selectedDocumentId ?? "");
+  const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +133,7 @@ export function StudyPartnerComposer({
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(file);
       fileInputRef.current.files = dataTransfer.files;
+      setUploadingFileName(file.name);
       uploadFormRef.current.requestSubmit();
     },
   }));
@@ -173,6 +158,7 @@ export function StudyPartnerComposer({
 
   if (uploadState !== handledUploadState) {
     setHandledUploadState(uploadState);
+    setUploadingFileName(null);
 
     if (uploadState.document) {
       const uploaded = uploadState.document;
@@ -194,6 +180,8 @@ export function StudyPartnerComposer({
     ? localOptions.find((document) => document.id === selectedId)
     : undefined;
 
+  const attachmentCardTitle = uploading ? uploadingFileName : attachedDocument?.title;
+
   function handleSendSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -205,7 +193,11 @@ export function StudyPartnerComposer({
       return;
     }
 
-    onSendMessage?.({ message, documentId: selectedId });
+    onSendMessage?.({
+      message,
+      documentId: selectedId,
+      documentTitle: attachedDocument?.title ?? null,
+    });
     form.reset();
 
     const textarea = form.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
@@ -293,6 +285,16 @@ export function StudyPartnerComposer({
           </div>
         ) : null}
 
+        {allowDocumentSelection && attachmentCardTitle ? (
+          <div className="mb-3">
+            <AttachmentCard
+              title={attachmentCardTitle}
+              loading={uploading}
+              onRemove={uploading ? undefined : () => selectDocument("")}
+            />
+          </div>
+        ) : null}
+
         <form
           onSubmit={handleSendSubmit}
           className="flex items-center gap-1 rounded-full border border-border/60 bg-surface/85 py-1.5 pl-1.5 pr-2 shadow-[0_18px_50px_rgba(0,0,0,0.14)] backdrop-blur-2xl"
@@ -308,24 +310,6 @@ export function StudyPartnerComposer({
             >
               <PlusIcon className="size-4 shrink-0 text-muted" />
             </button>
-          ) : null}
-
-          {attachedDocument ? (
-            <span
-              title={attachedDocument.title}
-              className="flex max-w-[9rem] shrink-0 items-center gap-1.5 rounded-full bg-primary/10 py-1 pl-2.5 pr-1.5 text-xs font-medium text-primary"
-            >
-              <AttachmentChipIcon className="size-3.5 shrink-0" />
-              <span className="truncate">{attachedDocument.title}</span>
-              <button
-                type="button"
-                onClick={() => selectDocument("")}
-                aria-label={`Remove ${attachedDocument.title} attachment`}
-                className="flex size-4 shrink-0 items-center justify-center rounded-full text-primary/70 hover:bg-primary/15 hover:text-primary"
-              >
-                <XIcon className="size-2.5" />
-              </button>
-            </span>
           ) : null}
 
           <Textarea
@@ -361,7 +345,10 @@ export function StudyPartnerComposer({
               type="file"
               name="file"
               accept="application/pdf,.pdf"
-              onChange={() => uploadFormRef.current?.requestSubmit()}
+              onChange={() => {
+                setUploadingFileName(fileInputRef.current?.files?.[0]?.name ?? null);
+                uploadFormRef.current?.requestSubmit();
+              }}
             />
           </form>
         ) : null}

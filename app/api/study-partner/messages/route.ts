@@ -201,7 +201,12 @@ export async function POST(request: NextRequest) {
               documentId: attachedDocument?.id ?? null,
               messages: {
                 create: [
-                  { role: ChatMessageRole.USER, content: message },
+                  {
+                    role: ChatMessageRole.USER,
+                    content: message,
+                    attachedDocumentId: attachedDocument?.id ?? null,
+                    attachedDocumentTitle: attachedDocument?.title ?? null,
+                  },
                   {
                     role: ChatMessageRole.ASSISTANT,
                     content: fullText,
@@ -221,7 +226,12 @@ export async function POST(request: NextRequest) {
               documentId: attachedDocument?.id ?? null,
               messages: {
                 create: [
-                  { role: ChatMessageRole.USER, content: message },
+                  {
+                    role: ChatMessageRole.USER,
+                    content: message,
+                    attachedDocumentId: attachedDocument?.id ?? null,
+                    attachedDocumentTitle: attachedDocument?.title ?? null,
+                  },
                   {
                     role: ChatMessageRole.ASSISTANT,
                     content: fullText,

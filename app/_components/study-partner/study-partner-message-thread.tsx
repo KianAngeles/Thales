@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
 import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-button";
 import { Badge } from "@/app/_components/ui/badge";
 
@@ -132,6 +133,7 @@ type StudyPartnerMessageThreadProps = {
     role: "USER" | "ASSISTANT";
     content: string;
     createdAt: Date | string;
+    attachedDocumentTitle?: string | null;
   }>;
 };
 
@@ -186,7 +188,10 @@ export function StudyPartnerMessageThread({
               }
 
               return (
-                <div key={message.id} className="flex justify-end">
+                <div key={message.id} className="flex flex-col items-end gap-2">
+                  {message.attachedDocumentTitle ? (
+                    <AttachmentCard title={message.attachedDocumentTitle} />
+                  ) : null}
                   <div className="max-w-[80%] whitespace-pre-wrap rounded-[22px] bg-primary/12 px-5 py-3 text-sm leading-7 text-foreground">
                     {message.content}
                   </div>
@@ -241,6 +246,11 @@ export function StudyPartnerMessageThread({
                     {formatTimestamp(message.createdAt)}
                   </p>
                 </div>
+                {!assistant && message.attachedDocumentTitle ? (
+                  <div className="mt-3">
+                    <AttachmentCard title={message.attachedDocumentTitle} />
+                  </div>
+                ) : null}
                 <div className="mt-3 text-sm leading-7 text-foreground">
                   {assistant ? (
                     <StudyPartnerMarkdown content={message.content} />

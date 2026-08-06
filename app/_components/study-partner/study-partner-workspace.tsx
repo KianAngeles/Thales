@@ -70,6 +70,7 @@ type LocalMessage = {
   role: "USER" | "ASSISTANT";
   content: string;
   createdAt: Date | string;
+  attachedDocumentTitle?: string | null;
 };
 
 type StreamEvent =
@@ -134,7 +135,15 @@ export function StudyPartnerWorkspace({
   });
 
   const handleSendMessage = useCallback(
-    async ({ message, documentId }: { message: string; documentId: string }) => {
+    async ({
+      message,
+      documentId,
+      documentTitle,
+    }: {
+      message: string;
+      documentId: string;
+      documentTitle: string | null;
+    }) => {
       setSendError(null);
       setSending(true);
 
@@ -143,7 +152,13 @@ export function StudyPartnerWorkspace({
 
       setLocalMessages((previous) => [
         ...previous,
-        { id: userMessageId, role: "USER", content: message, createdAt: new Date() },
+        {
+          id: userMessageId,
+          role: "USER",
+          content: message,
+          createdAt: new Date(),
+          attachedDocumentTitle: documentTitle,
+        },
         { id: assistantMessageId, role: "ASSISTANT", content: "", createdAt: new Date() },
       ]);
 

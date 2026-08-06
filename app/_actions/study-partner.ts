@@ -214,6 +214,8 @@ export async function sendStudyPartnerMessageAction(
               {
                 role: ChatMessageRole.USER,
                 content: message,
+                attachedDocumentId: attachedDocument?.id ?? null,
+                attachedDocumentTitle: attachedDocument?.title ?? null,
               },
               {
                 role: ChatMessageRole.ASSISTANT,
@@ -240,6 +242,8 @@ export async function sendStudyPartnerMessageAction(
               {
                 role: ChatMessageRole.USER,
                 content: message,
+                attachedDocumentId: attachedDocument?.id ?? null,
+                attachedDocumentTitle: attachedDocument?.title ?? null,
               },
               {
                 role: ChatMessageRole.ASSISTANT,
