@@ -268,9 +268,11 @@ export function StudyPartnerWorkspace({
       returnTo="study-partner"
       allowDocumentSelection
       selectedDocumentId={selectedAttachment?.id}
+      selectedDocumentTitle={selectedAttachment?.title}
       attachmentOptions={attachmentOptions.map((document) => ({
         id: document.id,
         title: document.title,
+        origin: document.origin,
       }))}
       onSendMessage={handleSendMessage}
       sending={sending}

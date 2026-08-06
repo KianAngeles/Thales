@@ -76,10 +76,12 @@ type StudyPartnerComposerProps = {
   returnDocumentId?: string;
   allowDocumentSelection?: boolean;
   selectedDocumentId?: string;
+  selectedDocumentTitle?: string;
   variant?: "default" | "immersive";
   attachmentOptions?: Array<{
     id: string;
     title: string;
+    origin: "LIBRARY" | "CHAT_ATTACHMENT";
   }>;
   placeholder?: string;
   onSendMessage?: (input: {
@@ -98,6 +100,7 @@ export function StudyPartnerComposer({
   returnDocumentId,
   allowDocumentSelection = true,
   selectedDocumentId,
+  selectedDocumentTitle,
   variant = "default",
   attachmentOptions = [],
   placeholder = "Ask a study question, request an explanation, or continue the conversation.",
@@ -116,9 +119,13 @@ export function StudyPartnerComposer({
   >(uploadPdfForComposerAction, {});
 
   const [open, setOpen] = useState(false);
-  const [localOptions, setLocalOptions] = useState(attachmentOptions);
   const [selectedId, setSelectedId] = useState(selectedDocumentId ?? "");
+  const [selectedTitle, setSelectedTitle] = useState(selectedDocumentTitle ?? "");
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
+
+  const pickableOptions = attachmentOptions.filter(
+    (document) => document.origin === "LIBRARY",
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -162,25 +169,23 @@ export function StudyPartnerComposer({
 
     if (uploadState.document) {
       const uploaded = uploadState.document;
-      setLocalOptions((previous) => [
-        uploaded,
-        ...previous.filter((document) => document.id !== uploaded.id),
-      ]);
       setSelectedId(uploaded.id);
+      setSelectedTitle(uploaded.title);
       setOpen(false);
     }
   }
 
-  function selectDocument(id: string) {
+  function selectDocument(id: string, title: string) {
     setSelectedId(id);
+    setSelectedTitle(title);
     setOpen(false);
   }
 
-  const attachedDocument = selectedId
-    ? localOptions.find((document) => document.id === selectedId)
-    : undefined;
-
-  const attachmentCardTitle = uploading ? uploadingFileName : attachedDocument?.title;
+  const attachmentCardTitle = uploading
+    ? uploadingFileName
+    : selectedId
+      ? selectedTitle
+      : undefined;
 
   function handleSendSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -196,7 +201,7 @@ export function StudyPartnerComposer({
     onSendMessage?.({
       message,
       documentId: selectedId,
-      documentTitle: attachedDocument?.title ?? null,
+      documentTitle: selectedId ? selectedTitle : null,
     });
     form.reset();
 
@@ -240,20 +245,20 @@ export function StudyPartnerComposer({
             <button
               type="button"
               role="menuitem"
-              onClick={() => selectDocument("")}
+              onClick={() => selectDocument("", "")}
               className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
             >
               No document attached
             </button>
 
-            {localOptions.length > 0 ? (
+            {pickableOptions.length > 0 ? (
               <div className="max-h-40 overflow-y-auto">
-                {localOptions.map((document) => (
+                {pickableOptions.map((document) => (
                   <button
                     key={document.id}
                     type="button"
                     role="menuitem"
-                    onClick={() => selectDocument(document.id)}
+                    onClick={() => selectDocument(document.id, document.title)}
                     className="flex w-full items-center truncate rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
                   >
                     {document.title}
@@ -291,7 +296,7 @@ export function StudyPartnerComposer({
               <AttachmentCard
                 title={attachmentCardTitle}
                 loading={uploading}
-                onRemove={uploading ? undefined : () => selectDocument("")}
+                onRemove={uploading ? undefined : () => selectDocument("", "")}
               />
             </div>
           ) : null}
@@ -373,7 +378,7 @@ export function StudyPartnerComposer({
             className="h-12 rounded-[20px] border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
           >
             <option value="">No document attached</option>
-            {attachmentOptions.map((document) => (
+            {pickableOptions.map((document) => (
               <option key={document.id} value={document.id}>
                 {document.title}
               </option>

@@ -69,6 +69,7 @@ const attachmentOptionSelect = {
   id: true,
   title: true,
   sourceType: true,
+  origin: true,
   updatedAt: true,
 } as const;
 

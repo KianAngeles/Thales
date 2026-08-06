@@ -16,6 +16,11 @@ enum DocumentIngestionStatus {
   PENDING
 }
 
+enum DocumentOrigin {
+  LIBRARY
+  CHAT_ATTACHMENT
+}
+
 enum ChatSessionMode {
   GENERAL
   DOCUMENT
@@ -52,6 +57,7 @@ model Document {
   content          String
   sourceType       DocumentSourceType      @default(MANUAL)
   ingestionStatus  DocumentIngestionStatus @default(READY)
+  origin           DocumentOrigin          @default(LIBRARY)
   storageBucket    String?
   storagePath      String?
   originalFileName String?

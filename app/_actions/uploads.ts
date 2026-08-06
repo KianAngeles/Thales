@@ -2,6 +2,7 @@
 
 import {
   DocumentIngestionStatus,
+  DocumentOrigin,
   DocumentSourceType,
 } from "@prisma/client";
 import { revalidatePath } from "next/cache";
@@ -43,7 +44,10 @@ type PdfUploadResult =
   | { status: "error"; message: string }
   | { status: "success"; documentId: string; documentTitle: string };
 
-async function createPdfDocumentFromUpload(formData: FormData): Promise<PdfUploadResult> {
+async function createPdfDocumentFromUpload(
+  formData: FormData,
+  origin: DocumentOrigin = DocumentOrigin.LIBRARY,
+): Promise<PdfUploadResult> {
   const appUser = await requireOnboardedAppUser();
   const authUser = await requireUser();
   const title = String(formData.get("title") ?? "").trim();
@@ -89,6 +93,7 @@ async function createPdfDocumentFromUpload(formData: FormData): Promise<PdfUploa
         userId: appUser.id,
         sourceType: DocumentSourceType.PDF,
         ingestionStatus: DocumentIngestionStatus.PENDING,
+        origin,
         storageBucket: documentStorageBucket,
         storagePath,
         originalFileName: fileEntry.name,
@@ -144,7 +149,7 @@ export async function uploadPdfForComposerAction(
   _prevState: ComposerUploadState,
   formData: FormData,
 ): Promise<ComposerUploadState> {
-  const result = await createPdfDocumentFromUpload(formData);
+  const result = await createPdfDocumentFromUpload(formData, DocumentOrigin.CHAT_ATTACHMENT);
 
   if (result.status === "invalid") {
     return {
