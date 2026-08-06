@@ -1,10 +1,15 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { SVGProps } from "react";
-import { StudyPartnerComposer } from "@/app/_components/study-partner/study-partner-composer";
+import {
+  StudyPartnerComposer,
+  type StudyPartnerComposerHandle,
+} from "@/app/_components/study-partner/study-partner-composer";
 import { StudyPartnerMessageThread } from "@/app/_components/study-partner/study-partner-message-thread";
+import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
+import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
 import type {
   StudyPartnerAttachmentOption,
   StudyPartnerSessionSnapshot,
@@ -117,6 +122,16 @@ export function StudyPartnerWorkspace({
   }
 
   const activeSessionId = activeSession?.id;
+
+  const composerRef = useRef<StudyPartnerComposerHandle>(null);
+
+  const handleDropFile = useCallback((file: File) => {
+    composerRef.current?.submitFile(file);
+  }, []);
+
+  const { isDraggingOver, dragHandlers } = useFileDragAndDrop({
+    onDropFile: handleDropFile,
+  });
 
   const handleSendMessage = useCallback(
     async ({ message, documentId }: { message: string; documentId: string }) => {
@@ -233,6 +248,7 @@ export function StudyPartnerWorkspace({
   const composer = (
     <StudyPartnerComposer
       key={requestedSessionId ?? `new:${requestedDocumentId ?? "general"}`}
+      ref={composerRef}
       variant="immersive"
       returnTo="study-partner"
       allowDocumentSelection
@@ -249,7 +265,16 @@ export function StudyPartnerWorkspace({
   );
 
   return (
-    <div className="study-partner-stage flex min-h-0 flex-1 flex-col overflow-hidden rounded-[38px] shadow-[var(--shadow)] backdrop-blur-2xl">
+    <div
+      {...dragHandlers}
+      className="study-partner-stage flex min-h-0 flex-1 flex-col overflow-hidden rounded-[38px] shadow-[var(--shadow)] backdrop-blur-2xl"
+    >
+      <FileDropOverlay
+        active={isDraggingOver}
+        title="Drop your PDF to attach it"
+        description="Release to attach it to this conversation."
+      />
+
       {hasMessages ? (
         <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-6 lg:px-8 lg:pb-8 lg:pt-8">
           <div className="min-h-0 flex-1">

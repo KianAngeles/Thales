@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { createPortal } from "react-dom";
 import type { SVGProps } from "react";
 import { SiteMark } from "@/app/_components/layout/site-mark";
 import { UserProfileCard } from "@/app/_components/layout/user-profile-card";
@@ -180,6 +188,164 @@ function truncateChatTitle(title: string, maxLength = CHAT_TITLE_MAX_LENGTH) {
   }
 
   return `${title.slice(0, maxLength)}...`;
+}
+
+const MENU_VIEWPORT_MARGIN = 8;
+const MENU_ESTIMATED_HEIGHT = 148;
+const MENU_ESTIMATED_WIDTH = 160;
+
+type ChatActionsMenuProps = {
+  chatTitle: string;
+  pinned: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
+  onTogglePin: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+};
+
+function ChatActionsMenu({
+  chatTitle,
+  pinned,
+  isOpen,
+  onToggle,
+  onTogglePin,
+  onRename,
+  onDelete,
+}: ChatActionsMenuProps) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{
+    top: number;
+    left: number;
+    placement: "down" | "up";
+  } | null>(null);
+
+  // The portal target (document.body) only exists on the client. Gate on a
+  // post-hydration "mounted" flip rather than checking `typeof document`
+  // inline, since that check would itself differ between the server render
+  // and the client's first hydration pass and corrupt the whole subtree.
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional SSR "mounted" gate; there is no render-time equivalent for deferring to post-hydration.
+    setMounted(true);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !buttonRef.current) {
+      return;
+    }
+
+    function updatePosition() {
+      if (!buttonRef.current) {
+        return;
+      }
+
+      const buttonRect = buttonRef.current.getBoundingClientRect();
+      const menuHeight = menuRef.current?.offsetHeight ?? MENU_ESTIMATED_HEIGHT;
+      const menuWidth = menuRef.current?.offsetWidth ?? MENU_ESTIMATED_WIDTH;
+      const spaceBelow = window.innerHeight - buttonRect.bottom;
+      const fitsBelow = spaceBelow >= menuHeight + MENU_VIEWPORT_MARGIN;
+
+      const placement: "down" | "up" = fitsBelow ? "down" : "up";
+      const top = fitsBelow
+        ? buttonRect.bottom + 4
+        : Math.max(MENU_VIEWPORT_MARGIN, buttonRect.top - menuHeight - 4);
+      const left = Math.min(
+        Math.max(MENU_VIEWPORT_MARGIN, buttonRect.right - menuWidth),
+        window.innerWidth - menuWidth - MENU_VIEWPORT_MARGIN,
+      );
+
+      setPosition({ top, left, placement });
+    }
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [isOpen]);
+
+  const menuTransformOrigin =
+    position?.placement === "up" ? "origin-bottom-right" : "origin-top-right";
+
+  return (
+    <div
+      data-chat-menu-root="true"
+      className="absolute right-1 top-1/2 -translate-y-1/2"
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={onToggle}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-label={`More actions for ${chatTitle}`}
+        className={[
+          "flex size-7 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-strong hover:text-foreground",
+          isOpen
+            ? "bg-surface-strong text-foreground opacity-100"
+            : "opacity-0 focus-visible:opacity-100 group-hover/chat:opacity-100 [@media(hover:none)]:opacity-100",
+        ].join(" ")}
+      >
+        <EllipsisIcon className="size-4" />
+      </button>
+
+      {mounted
+        ? createPortal(
+            <div
+              ref={menuRef}
+              data-chat-menu-root="true"
+              role="menu"
+              style={{
+                top: position ? `${position.top}px` : 0,
+                left: position ? `${position.left}px` : 0,
+              }}
+              className={[
+                "fixed z-50 w-40 rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
+                menuTransformOrigin,
+                isOpen && position
+                  ? "translate-y-0 scale-100 opacity-100"
+                  : "pointer-events-none scale-95 opacity-0",
+              ].join(" ")}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={onTogglePin}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
+              >
+                <PinIcon className="size-4 shrink-0" />
+                {pinned ? "Unpin" : "Pin"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={onRename}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
+              >
+                <PencilIcon className="size-4 shrink-0" />
+                Rename
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={onDelete}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-error hover:bg-error/10"
+              >
+                <TrashIcon className="size-4 shrink-0" />
+                Delete
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
 }
 
 type AppSidebarProps = {
@@ -503,13 +669,7 @@ export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
                       const isMenuOpen = openMenuId === chat.id;
 
                       return (
-                        <div
-                          key={chat.id}
-                          className={[
-                            "group/chat relative",
-                            isMenuOpen ? "z-10" : "z-0",
-                          ].join(" ")}
-                        >
+                        <div key={chat.id} className="group/chat relative">
                           {isRenaming ? (
                             <input
                               autoFocus
@@ -542,66 +702,17 @@ export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
                                 {truncateChatTitle(chat.title)}
                               </Link>
 
-                              <div
-                                data-chat-menu-root="true"
-                                className="absolute right-1 top-1/2 -translate-y-1/2"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setOpenMenuId((id) => (id === chat.id ? null : chat.id))
-                                  }
-                                  aria-haspopup="menu"
-                                  aria-expanded={isMenuOpen}
-                                  aria-label={`More actions for ${chat.title}`}
-                                  className={[
-                                    "flex size-7 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-strong hover:text-foreground",
-                                    isMenuOpen
-                                      ? "bg-surface-strong text-foreground opacity-100"
-                                      : "opacity-0 focus-visible:opacity-100 group-hover/chat:opacity-100 [@media(hover:none)]:opacity-100",
-                                  ].join(" ")}
-                                >
-                                  <EllipsisIcon className="size-4" />
-                                </button>
-
-                                <div
-                                  role="menu"
-                                  className={[
-                                    "absolute right-0 top-full z-20 mt-1 w-40 origin-top-right rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
-                                    isMenuOpen
-                                      ? "translate-y-0 scale-100 opacity-100"
-                                      : "pointer-events-none -translate-y-1 scale-95 opacity-0",
-                                  ].join(" ")}
-                                >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => handleTogglePin(chat, !chat.pinned)}
-                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
-                                  >
-                                    <PinIcon className="size-4 shrink-0" />
-                                    {chat.pinned ? "Unpin" : "Pin"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => startRename(chat, chat.title)}
-                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-strong"
-                                  >
-                                    <PencilIcon className="size-4 shrink-0" />
-                                    Rename
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => handleDelete(chat, chat.title)}
-                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-error hover:bg-error/10"
-                                  >
-                                    <TrashIcon className="size-4 shrink-0" />
-                                    Delete
-                                  </button>
-                                </div>
-                              </div>
+                              <ChatActionsMenu
+                                chatTitle={chat.title}
+                                pinned={chat.pinned}
+                                isOpen={isMenuOpen}
+                                onToggle={() =>
+                                  setOpenMenuId((id) => (id === chat.id ? null : chat.id))
+                                }
+                                onTogglePin={() => handleTogglePin(chat, !chat.pinned)}
+                                onRename={() => startRename(chat, chat.title)}
+                                onDelete={() => handleDelete(chat, chat.title)}
+                              />
                             </>
                           )}
                         </div>

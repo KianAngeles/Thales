@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
-import type { SVGProps } from "react";
+import { useActionState, useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { Ref, SVGProps } from "react";
 import {
   sendStudyPartnerMessageAction,
   type StudyPartnerFormState,
@@ -63,7 +63,33 @@ function SpinnerIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function AttachmentChipIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M7 3.5h6.5L18 8v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5A1 1 0 0 1 7 3.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M13.5 3.5V8H18" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function XIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 const TEXTAREA_MAX_HEIGHT = 200;
+
+export type StudyPartnerComposerHandle = {
+  submitFile: (file: File) => void;
+};
 
 type StudyPartnerComposerProps = {
   sessionId?: string;
@@ -80,6 +106,7 @@ type StudyPartnerComposerProps = {
   onSendMessage?: (input: { message: string; documentId: string }) => void;
   sending?: boolean;
   sendError?: string | null;
+  ref?: Ref<StudyPartnerComposerHandle>;
 };
 
 export function StudyPartnerComposer({
@@ -94,6 +121,7 @@ export function StudyPartnerComposer({
   onSendMessage,
   sending = false,
   sendError = null,
+  ref,
 }: StudyPartnerComposerProps) {
   const [state, formAction, pending] = useActionState<
     StudyPartnerFormState,
@@ -111,6 +139,19 @@ export function StudyPartnerComposer({
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadFormRef = useRef<HTMLFormElement>(null);
+
+  useImperativeHandle(ref, () => ({
+    submitFile(file: File) {
+      if (!fileInputRef.current || !uploadFormRef.current) {
+        return;
+      }
+
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(file);
+      fileInputRef.current.files = dataTransfer.files;
+      uploadFormRef.current.requestSubmit();
+    },
+  }));
 
   useEffect(() => {
     if (!open) {
@@ -148,6 +189,10 @@ export function StudyPartnerComposer({
     setSelectedId(id);
     setOpen(false);
   }
+
+  const attachedDocument = selectedId
+    ? localOptions.find((document) => document.id === selectedId)
+    : undefined;
 
   function handleSendSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -263,6 +308,24 @@ export function StudyPartnerComposer({
             >
               <PlusIcon className="size-4 shrink-0 text-muted" />
             </button>
+          ) : null}
+
+          {attachedDocument ? (
+            <span
+              title={attachedDocument.title}
+              className="flex max-w-[9rem] shrink-0 items-center gap-1.5 rounded-full bg-primary/10 py-1 pl-2.5 pr-1.5 text-xs font-medium text-primary"
+            >
+              <AttachmentChipIcon className="size-3.5 shrink-0" />
+              <span className="truncate">{attachedDocument.title}</span>
+              <button
+                type="button"
+                onClick={() => selectDocument("")}
+                aria-label={`Remove ${attachedDocument.title} attachment`}
+                className="flex size-4 shrink-0 items-center justify-center rounded-full text-primary/70 hover:bg-primary/15 hover:text-primary"
+              >
+                <XIcon className="size-2.5" />
+              </button>
+            </span>
           ) : null}
 
           <Textarea

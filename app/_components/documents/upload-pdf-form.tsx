@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useCallback, useRef } from "react";
 import {
   uploadPdfDocumentAction,
   type UploadDocumentFormState,
 } from "@/app/_actions/uploads";
+import { useRegisterDocumentsUploadHandler } from "@/app/_components/documents/documents-upload-context";
 import { Button } from "@/app/_components/ui/button";
 import { Input } from "@/app/_components/ui/input";
 
@@ -14,8 +15,25 @@ export function UploadPdfForm() {
     FormData
   >(uploadPdfDocumentAction, {});
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const attachFile = useCallback((file: File) => {
+    if (!fileInputRef.current) {
+      return;
+    }
+
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(file);
+    fileInputRef.current.files = dataTransfer.files;
+    fileInputRef.current.dispatchEvent(new Event("change", { bubbles: true }));
+    fileInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, []);
+
+  useRegisterDocumentsUploadHandler(attachFile);
+
   return (
-    <form action={formAction} className="space-y-4">
+    <form ref={formRef} action={formAction} className="space-y-4">
       {state.message ? (
         <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
           {state.message}
@@ -39,6 +57,7 @@ export function UploadPdfForm() {
       <label className="block space-y-2">
         <span className="text-sm font-semibold text-foreground">PDF file</span>
         <Input
+          ref={fileInputRef}
           name="file"
           type="file"
           accept="application/pdf,.pdf"
