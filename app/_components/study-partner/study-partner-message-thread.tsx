@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -150,9 +153,52 @@ export function StudyPartnerMessageThread({
   variant = "default",
   messages,
 }: StudyPartnerMessageThreadProps) {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const isPinnedToBottomRef = useRef(true);
+  const previousMessageCountRef = useRef(messages.length);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+
+    if (!container || variant !== "immersive") {
+      return;
+    }
+
+    function handleScroll() {
+      const distanceFromBottom =
+        container!.scrollHeight - container!.scrollTop - container!.clientHeight;
+      isPinnedToBottomRef.current = distanceFromBottom < 120;
+    }
+
+    container.addEventListener("scroll", handleScroll, { passive: true });
+    return () => container.removeEventListener("scroll", handleScroll);
+  }, [variant]);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+
+    if (!container || variant !== "immersive") {
+      return;
+    }
+
+    const isNewMessage = messages.length > previousMessageCountRef.current;
+    previousMessageCountRef.current = messages.length;
+
+    if (isNewMessage) {
+      isPinnedToBottomRef.current = true;
+    }
+
+    if (isPinnedToBottomRef.current) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [messages, variant]);
+
   if (variant === "immersive") {
     return (
-      <div className="study-partner-scrollbar flex h-full min-h-0 flex-col overflow-y-auto">
+      <div
+        ref={scrollContainerRef}
+        className="study-partner-scrollbar flex h-full min-h-0 flex-col overflow-y-auto"
+      >
         {messages.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">

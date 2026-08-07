@@ -102,10 +102,13 @@ export function StudyPartnerWorkspace({
     ? sessionMap.get(requestedSessionId) ?? null
     : null;
 
+  // Intentionally does not fall back to activeSession?.documentId: an
+  // attachment is a per-message action, not something a reopened
+  // conversation should carry forward into the composer. requestedDocumentId
+  // (an explicit ?documentId= navigation, e.g. "ask about this document")
+  // is a fresh intent and still pre-fills.
   const selectedAttachment =
-    attachmentOptions.find((document) => document.id === activeSession?.documentId) ??
-    attachmentOptions.find((document) => document.id === requestedDocumentId) ??
-    null;
+    attachmentOptions.find((document) => document.id === requestedDocumentId) ?? null;
 
   const viewKey = requestedSessionId ?? `new:${requestedDocumentId ?? "general"}`;
 
