@@ -43,6 +43,14 @@ enum ChatSessionMode {
   DOCUMENT
 }
 
+// Where a conversation was started. Widget threads are quick throwaway
+// questions asked from the floating helper: they never appear in the
+// sidebar and are swept once they are a day old.
+enum ChatSessionSurface {
+  WORKSPACE
+  WIDGET
+}
+
 enum ChatMessageRole {
   USER
   ASSISTANT
@@ -75,6 +83,10 @@ model Document {
   sourceType       DocumentSourceType      @default(MANUAL)
   ingestionStatus  DocumentIngestionStatus @default(READY)
   origin           DocumentOrigin          @default(LIBRARY)
+  // SHA-256 of the uploaded file. Re-uploading the same PDF reuses the
+  // existing document instead of creating another row and another copy in
+  // storage, which is easy to trigger by re-attaching a file in chat.
+  contentHash      String?
   extractedText    String?
   extractionStatus DocumentExtractionStatus @default(PENDING)
   extractionCharCount Int?
@@ -95,6 +107,7 @@ model Document {
   chatSessions ChatSession[]
   progressEvents ProgressEvent[]
 
+  @@unique([userId, contentHash])
   @@index([userId, updatedAt])
 }
 
@@ -177,12 +190,13 @@ model QuizAttempt {
 }
 
 model ChatSession {
-  id        String          @id @default(cuid())
+  id        String             @id @default(cuid())
   title     String
-  mode      ChatSessionMode @default(GENERAL)
-  pinned    Boolean         @default(false)
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  mode      ChatSessionMode    @default(GENERAL)
+  surface   ChatSessionSurface @default(WORKSPACE)
+  pinned    Boolean            @default(false)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
 
   userId     String
   documentId String?
@@ -193,6 +207,8 @@ model ChatSession {
   @@index([userId, updatedAt])
   @@index([userId, pinned, updatedAt])
   @@index([documentId, updatedAt])
+  // Resuming a widget thread and sweeping expired ones both filter on this.
+  @@index([userId, surface, documentId, updatedAt])
 }
 
 model ChatMessage {

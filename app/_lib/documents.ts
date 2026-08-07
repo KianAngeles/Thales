@@ -2,6 +2,7 @@ import { cache } from "react";
 import {
   DocumentExtractionStatus,
   DocumentIngestionStatus,
+  DocumentOrigin,
   DocumentSourceType,
 } from "@prisma/client";
 import { notFound } from "next/navigation";
@@ -155,6 +156,10 @@ export const listDocumentsForCurrentUser = cache(async () => {
   return prisma.document.findMany({
     where: {
       userId: appUser.id,
+      // A PDF dropped into a chat is a passing reference, not something the
+      // student chose to keep. It stays reachable from the conversation that
+      // used it, and is promoted to the library if they upload it here.
+      origin: DocumentOrigin.LIBRARY,
     },
     orderBy: {
       updatedAt: "desc",
@@ -354,6 +359,11 @@ export function getDocumentNotice(notice?: string) {
       return {
         tone: "success" as const,
         message: "PDF added to your library. You can summarize it, turn it into flashcards, or ask questions about it.",
+      };
+    case "already-in-library":
+      return {
+        tone: "success" as const,
+        message: "You already had this PDF, so we opened it instead of adding a second copy.",
       };
     case "updated":
       return {

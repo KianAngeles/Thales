@@ -1,6 +1,11 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
-import { ChatMessageRole, ChatReplyProvider, ChatSessionMode } from "@prisma/client";
+import {
+  ChatMessageRole,
+  ChatReplyProvider,
+  ChatSessionMode,
+  ChatSessionSurface,
+} from "@prisma/client";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
 import {
   generateChatTitle,
@@ -62,7 +67,14 @@ export async function POST(request: NextRequest) {
     message?: string;
     sessionId?: string;
     documentId?: string;
+    surface?: string;
   } | null;
+
+  const surface =
+    body?.surface === "WIDGET"
+      ? ChatSessionSurface.WIDGET
+      : ChatSessionSurface.WORKSPACE;
+  const isWidget = surface === ChatSessionSurface.WIDGET;
 
   const message = body?.message?.trim();
 
@@ -179,10 +191,14 @@ export async function POST(request: NextRequest) {
         const isFirstTurn = !existingSession || existingSession.messages.length === 0;
         // Named once from the opening exchange, like ChatGPT. Falls back to
         // the trimmed first message so a naming failure cannot fail the send.
-        const sessionTitle = isFirstTurn
-          ? (await generateChatTitle({ message, reply: fullText })) ??
-            buildSessionTitle(message)
-          : existingSession!.title;
+        // Widget threads are never listed anywhere, so spending a provider
+        // call on naming one would be pure waste.
+        const sessionTitle = !isFirstTurn
+          ? existingSession!.title
+          : isWidget
+            ? buildSessionTitle(message)
+            : ((await generateChatTitle({ message, reply: fullText })) ??
+              buildSessionTitle(message));
 
         let targetSessionId: string;
 
@@ -221,6 +237,7 @@ export async function POST(request: NextRequest) {
               userId: appUser.id,
               title: sessionTitle,
               mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
+              surface,
               documentId: attachedDocument?.id ?? null,
               messages: {
                 create: [
@@ -247,10 +264,14 @@ export async function POST(request: NextRequest) {
           targetSessionId = created.id;
         }
 
-        revalidatePath("/study-partner");
+        // Widget threads appear in neither the sidebar nor any page, so
+        // there is nothing on the server to revalidate for them.
+        if (!isWidget) {
+          revalidatePath("/study-partner");
 
-        if (attachedDocument?.id) {
-          revalidatePath(`/documents/${attachedDocument.id}`);
+          if (attachedDocument?.id) {
+            revalidatePath(`/documents/${attachedDocument.id}`);
+          }
         }
 
         controller.enqueue(

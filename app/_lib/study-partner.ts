@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { ChatSessionMode, type Prisma } from "@prisma/client";
+import { ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
@@ -98,11 +98,66 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
   return prisma.chatSession.findMany({
     where: {
       userId: appUser.id,
+      // Widget threads are throwaway questions with a one-day life; they
+      // would only clutter the saved conversation list.
+      surface: ChatSessionSurface.WORKSPACE,
     },
     orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
     select: chatSessionListSelect,
   });
 });
+
+export const widgetSessionLifetimeMs = 24 * 60 * 60 * 1000;
+
+export function getWidgetSessionCutoff() {
+  return new Date(Date.now() - widgetSessionLifetimeMs);
+}
+
+/**
+ * Drops widget conversations older than a day. There is no scheduler in
+ * this project, so expiry is enforced whenever the widget is used, and
+ * reads are bounded by the same cutoff — nothing past its life can be
+ * shown even if a sweep has not run yet.
+ */
+export async function sweepExpiredWidgetSessions(userId: string) {
+  return prisma.chatSession.deleteMany({
+    where: {
+      userId,
+      surface: ChatSessionSurface.WIDGET,
+      updatedAt: { lt: getWidgetSessionCutoff() },
+    },
+  });
+}
+
+/**
+ * The live widget thread for a page: one per document, plus one for
+ * everywhere else. Returns null when there is nothing recent to resume.
+ */
+export async function getWidgetSessionForContext(input: {
+  userId: string;
+  documentId: string | null;
+}) {
+  const session = await prisma.chatSession.findFirst({
+    where: {
+      userId: input.userId,
+      surface: ChatSessionSurface.WIDGET,
+      documentId: input.documentId,
+      updatedAt: { gte: getWidgetSessionCutoff() },
+    },
+    orderBy: { updatedAt: "desc" },
+    select: {
+      id: true,
+      documentId: true,
+      messages: {
+        orderBy: mostRecentMessageFirst,
+        take: 30,
+        select: chatMessageSelect,
+      },
+    },
+  });
+
+  return session ? reverseMessages(session) : null;
+}
 
 export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async () => {
   const appUser = await requireOnboardedAppUser();

@@ -10,6 +10,10 @@ import {
 import { StudyPartnerMessageThread } from "@/app/_components/study-partner/study-partner-message-thread";
 import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
+import {
+  streamStudyPartnerMessage,
+  type StudyPartnerStreamEvent,
+} from "@/app/_lib/study-partner-stream";
 import type {
   StudyPartnerAttachmentOption,
   StudyPartnerSessionSnapshot,
@@ -75,12 +79,6 @@ type LocalMessage = {
   provider?: string | null;
   degradedGrounding?: boolean;
 };
-
-type StreamEvent =
-  | { type: "chunk"; text: string }
-  | { type: "meta"; provider: string; model: string; degradedGrounding: boolean }
-  | { type: "done"; sessionId: string; sessionTitle: string; documentId: string | null; documentTitle: string | null }
-  | { type: "error"; message: string };
 
 type StudyPartnerWorkspaceProps = {
   sessions: StudyPartnerSessionSnapshot[];
@@ -210,79 +208,39 @@ export function StudyPartnerWorkspace({
       let receivedAnyChunk = false;
 
       try {
-        const response = await fetch("/api/study-partner/messages", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            message,
-            sessionId: activeSessionId ?? "",
-            documentId,
-          }),
-        });
+        let doneEvent: Extract<StudyPartnerStreamEvent, { type: "done" }> | null = null;
 
-        if (!response.ok || !response.body) {
-          const payload = await response.json().catch(() => null);
-          throw new Error(
-            payload?.message ?? "Study partner reply failed. Try again in a moment.",
-          );
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let doneEvent: Extract<StreamEvent, { type: "done" }> | null = null;
-
-        while (true) {
-          const { done, value } = await reader.read();
-
-          if (done) {
-            break;
-          }
-
-          buffer += decoder.decode(value, { stream: true });
-
-          let newlineIndex = buffer.indexOf("\n");
-
-          while (newlineIndex !== -1) {
-            const line = buffer.slice(0, newlineIndex).trim();
-            buffer = buffer.slice(newlineIndex + 1);
-            newlineIndex = buffer.indexOf("\n");
-
-            if (!line) {
-              continue;
-            }
-
-            const event = JSON.parse(line) as StreamEvent;
-
-            if (event.type === "chunk") {
-              receivedAnyChunk = true;
-              setLocalMessages((previous) =>
-                previous.map((existing) =>
-                  existing.id === assistantMessageId
-                    ? { ...existing, content: existing.content + event.text }
-                    : existing,
-                ),
-              );
-            } else if (event.type === "meta") {
-              // Arrives before the first chunk, so the badge is visible for
-              // the whole stream rather than appearing once it finishes.
-              setLocalMessages((previous) =>
-                previous.map((existing) =>
-                  existing.id === assistantMessageId
-                    ? {
-                        ...existing,
-                        provider: event.provider,
-                        model: event.model,
-                        degradedGrounding: event.degradedGrounding,
-                      }
-                    : existing,
-                ),
-              );
-            } else if (event.type === "error") {
-              throw new Error(event.message);
-            } else if (event.type === "done") {
-              doneEvent = event;
-            }
+        for await (const event of streamStudyPartnerMessage({
+          message,
+          sessionId: activeSessionId ?? "",
+          documentId,
+        })) {
+          if (event.type === "chunk") {
+            receivedAnyChunk = true;
+            setLocalMessages((previous) =>
+              previous.map((existing) =>
+                existing.id === assistantMessageId
+                  ? { ...existing, content: existing.content + event.text }
+                  : existing,
+              ),
+            );
+          } else if (event.type === "meta") {
+            // Arrives before the first chunk, so the badge is visible for
+            // the whole stream rather than appearing once it finishes.
+            setLocalMessages((previous) =>
+              previous.map((existing) =>
+                existing.id === assistantMessageId
+                  ? {
+                      ...existing,
+                      provider: event.provider,
+                      model: event.model,
+                      degradedGrounding: event.degradedGrounding,
+                    }
+                  : existing,
+              ),
+            );
+          } else if (event.type === "done") {
+            doneEvent = event;
           }
         }
 

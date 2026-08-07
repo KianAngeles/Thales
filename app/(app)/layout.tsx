@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ChatWidget } from "@/app/_components/chat-widget/chat-widget";
 import { AppSidebar } from "@/app/_components/layout/app-sidebar";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { listStudyPartnerSessionsForCurrentUser } from "@/app/_lib/study-partner";
@@ -19,6 +20,7 @@ export default async function ProtectedAppLayout({
         <AppSidebar chats={chats} userEmail={appUser.email} />
         <main className="flex-1 px-6 py-8 lg:px-8">{children}</main>
       </div>
+      <ChatWidget />
     </div>
   );
 }

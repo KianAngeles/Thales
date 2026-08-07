@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const defaultStorageBucket = "documents";
 const resolvedStorageBucket =
@@ -28,6 +28,15 @@ export function getPdfTitleFromFileName(fileName: string) {
     .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
     .join(" ")
     .slice(0, 120);
+}
+
+/**
+ * Identity of an uploaded file, used to recognise a PDF the user already
+ * has. Byte-identical only: a re-exported PDF is a genuinely different
+ * file and gets its own document.
+ */
+export function computeFileHash(bytes: Uint8Array) {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 export function buildDocumentStoragePath(userId: string, fileName: string) {

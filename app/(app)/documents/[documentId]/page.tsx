@@ -3,8 +3,6 @@ import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-
 import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-flashcards-form";
 import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
 import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
-import { StudyPartnerComposer } from "@/app/_components/study-partner/study-partner-composer";
-import { StudyPartnerMessageThread } from "@/app/_components/study-partner/study-partner-message-thread";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
@@ -399,6 +397,11 @@ export default async function DocumentDetailPage(
             )}
           </PlaceholderPanel>
 
+          {/*
+            Asking about a document now happens in the floating helper, which
+            is already grounded in whatever page you are on. A second chat
+            here would be the same conversation in a worse interface.
+          */}
           <Card id="study-partner">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -406,12 +409,12 @@ export default async function DocumentDetailPage(
                   Study partner
                 </p>
                 <CardTitle className="mt-3 text-2xl">
-                  Ask grounded questions about this document
+                  Ask questions about this document
                 </CardTitle>
                 <CardDescription className="mt-3 text-base">
-                  This thread stays attached to the current document, while the full
-                  Study Partner workspace can reopen the same conversation in the
-                  sidebar route.
+                  Use the helper in the bottom-right corner for quick questions
+                  while you read. For a longer session you can keep, open the
+                  full Study Partner.
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -427,33 +430,6 @@ export default async function DocumentDetailPage(
                   Open full study partner
                 </Link>
               </div>
-            </div>
-
-            <div className="mt-6 grid gap-6">
-              <StudyPartnerMessageThread
-                modeLabel="Document-attached mode"
-                modeTone="success"
-                attachedDocumentTitle={document.title}
-                emptyTitle="No document chat yet"
-                emptyDescription="Ask a question here to create a persistent conversation grounded in this document. The same thread can continue later in the Study Partner page."
-                messages={
-                  studyPartnerSession
-                    ? studyPartnerSession.messages.map((message) => ({
-                        ...message,
-                        role: message.role,
-                      }))
-                    : []
-                }
-              />
-
-              <StudyPartnerComposer
-                sessionId={studyPartnerSession?.id}
-                returnTo="document"
-                returnDocumentId={document.id}
-                allowDocumentSelection={false}
-                selectedDocumentId={document.id}
-                placeholder={`Ask a grounded question about ${document.title}.`}
-              />
             </div>
           </Card>
         </div>

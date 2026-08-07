@@ -93,7 +93,7 @@ const markdownComponents: Components = {
   ),
 };
 
-function StudyPartnerMarkdown({ content }: { content: string }) {
+export function StudyPartnerMarkdown({ content }: { content: string }) {
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
       {content}

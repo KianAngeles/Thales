@@ -4,6 +4,7 @@ import {
   DocumentIngestionStatus,
   DocumentOrigin,
   DocumentSourceType,
+  Prisma,
 } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -16,6 +17,7 @@ import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { extractPdfMarkdown } from "@/app/_lib/pdf-extraction";
 import {
   buildDocumentStoragePath,
+  computeFileHash,
   documentStorageBucket,
   getPdfTitleFromFileName,
   getStorageUploadErrorMessage,
@@ -43,7 +45,56 @@ function revalidateDocumentRoutes(documentId?: string) {
 type PdfUploadResult =
   | { status: "invalid"; fieldErrors: NonNullable<UploadDocumentFormState["fieldErrors"]> }
   | { status: "error"; message: string }
-  | { status: "success"; documentId: string; documentTitle: string };
+  | {
+      status: "success";
+      documentId: string;
+      documentTitle: string;
+      /** The file was already in the library, so nothing new was stored. */
+      reused: boolean;
+    };
+
+/**
+ * Re-uploading a file the user already has should reuse that document
+ * rather than create a second copy — the same PDF re-attached in chat is
+ * the same study material, along with any summary or cards already made
+ * from it. A chat attachment is promoted to a library document if the
+ * user later uploads it deliberately.
+ */
+async function findReusableDocument(input: {
+  userId: string;
+  contentHash: string;
+  origin: DocumentOrigin;
+}) {
+  const existing = await prisma.document.findUnique({
+    where: {
+      userId_contentHash: {
+        userId: input.userId,
+        contentHash: input.contentHash,
+      },
+    },
+    select: {
+      id: true,
+      title: true,
+      origin: true,
+    },
+  });
+
+  if (!existing) {
+    return null;
+  }
+
+  if (
+    input.origin === DocumentOrigin.LIBRARY &&
+    existing.origin === DocumentOrigin.CHAT_ATTACHMENT
+  ) {
+    await prisma.document.update({
+      where: { id: existing.id },
+      data: { origin: DocumentOrigin.LIBRARY },
+    });
+  }
+
+  return existing;
+}
 
 async function createPdfDocumentFromUpload(
   formData: FormData,
@@ -71,6 +122,28 @@ async function createPdfDocumentFromUpload(
     return { status: "invalid", fieldErrors };
   }
 
+  const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+  const contentHash = computeFileHash(bytes);
+
+  // Checked before anything is written, so a duplicate costs no storage
+  // object and leaves nothing to roll back.
+  const reusable = await findReusableDocument({
+    userId: appUser.id,
+    contentHash,
+    origin,
+  });
+
+  if (reusable) {
+    revalidateDocumentRoutes(reusable.id);
+
+    return {
+      status: "success",
+      documentId: reusable.id,
+      documentTitle: reusable.title,
+      reused: true,
+    };
+  }
+
   const documentTitle = title || getPdfTitleFromFileName(fileEntry.name);
   const storagePath = buildDocumentStoragePath(authUser.id, fileEntry.name);
   const supabase = await createServerSupabaseClient();
@@ -89,9 +162,7 @@ async function createPdfDocumentFromUpload(
   // Every provider except Gemini is text-only, so the PDF is converted to
   // structured Markdown now rather than at answer time. Doing it here means
   // a fallback reply is grounded in the same content Gemini would have read.
-  const extraction = await extractPdfMarkdown(
-    new Uint8Array(await fileEntry.arrayBuffer()),
-  );
+  const extraction = await extractPdfMarkdown(bytes);
 
   try {
     const document = await prisma.document.create({
@@ -102,6 +173,7 @@ async function createPdfDocumentFromUpload(
         sourceType: DocumentSourceType.PDF,
         ingestionStatus: DocumentIngestionStatus.PENDING,
         origin,
+        contentHash,
         extractedText: extraction.markdown || null,
         extractionStatus: extraction.status,
         extractionCharCount: extraction.charCount,
@@ -120,9 +192,40 @@ async function createPdfDocumentFromUpload(
 
     revalidateDocumentRoutes(document.id);
 
-    return { status: "success", documentId: document.id, documentTitle: document.title };
-  } catch {
+    return {
+      status: "success",
+      documentId: document.id,
+      documentTitle: document.title,
+      reused: false,
+    };
+  } catch (error) {
+    // Nothing this upload created is worth keeping either way.
     await supabase.storage.from(documentStorageBucket).remove([storagePath]);
+
+    // Two uploads of the same file racing each other: the unique constraint
+    // catches the one that lost, and the winner's document is the answer.
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const winner = await prisma.document.findUnique({
+        where: {
+          userId_contentHash: { userId: appUser.id, contentHash },
+        },
+        select: { id: true, title: true },
+      });
+
+      if (winner) {
+        revalidateDocumentRoutes(winner.id);
+
+        return {
+          status: "success",
+          documentId: winner.id,
+          documentTitle: winner.title,
+          reused: true,
+        };
+      }
+    }
 
     return {
       status: "error",
@@ -146,7 +249,9 @@ export async function uploadPdfDocumentAction(
     return { message: result.message };
   }
 
-  redirect(`/documents/${result.documentId}?notice=uploaded`);
+  redirect(
+    `/documents/${result.documentId}?notice=${result.reused ? "already-in-library" : "uploaded"}`,
+  );
 }
 
 export type ComposerUploadState = {
