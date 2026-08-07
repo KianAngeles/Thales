@@ -10,22 +10,32 @@ import {
 } from "react";
 
 type SubmitFileFn = (file: File) => void;
+type OpenFormFn = () => void;
 
-const DocumentsUploadHandlerContext =
+// Two slots, kept as separate contexts so each value is a plain ref object:
+// the upload form registers how to receive a dropped file, and the "Add
+// document" dialog registers how to reveal that form. A drop needs both,
+// because the form is hidden inside the dialog until it is asked for.
+const SubmitFileContext =
   createContext<MutableRefObject<SubmitFileFn | null> | null>(null);
+const OpenFormContext =
+  createContext<MutableRefObject<OpenFormFn | null> | null>(null);
 
 export function DocumentsUploadHandlerProvider({ children }: { children: ReactNode }) {
-  const handlerRef = useRef<SubmitFileFn | null>(null);
+  const submitFileRef = useRef<SubmitFileFn | null>(null);
+  const openFormRef = useRef<OpenFormFn | null>(null);
 
   return (
-    <DocumentsUploadHandlerContext.Provider value={handlerRef}>
-      {children}
-    </DocumentsUploadHandlerContext.Provider>
+    <SubmitFileContext.Provider value={submitFileRef}>
+      <OpenFormContext.Provider value={openFormRef}>
+        {children}
+      </OpenFormContext.Provider>
+    </SubmitFileContext.Provider>
   );
 }
 
 export function useRegisterDocumentsUploadHandler(handler: SubmitFileFn) {
-  const handlerRef = useContext(DocumentsUploadHandlerContext);
+  const handlerRef = useContext(SubmitFileContext);
 
   useEffect(() => {
     if (!handlerRef) {
@@ -42,6 +52,28 @@ export function useRegisterDocumentsUploadHandler(handler: SubmitFileFn) {
   }, [handlerRef, handler]);
 }
 
+export function useRegisterDocumentsFormOpener(open: OpenFormFn) {
+  const openRef = useContext(OpenFormContext);
+
+  useEffect(() => {
+    if (!openRef) {
+      return;
+    }
+
+    openRef.current = open;
+
+    return () => {
+      if (openRef.current === open) {
+        openRef.current = null;
+      }
+    };
+  }, [openRef, open]);
+}
+
 export function useDocumentsUploadHandlerRef() {
-  return useContext(DocumentsUploadHandlerContext);
+  return useContext(SubmitFileContext);
+}
+
+export function useDocumentsFormOpenerRef() {
+  return useContext(OpenFormContext);
 }

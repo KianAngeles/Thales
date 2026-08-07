@@ -1,5 +1,6 @@
 import { cache } from "react";
 import {
+  DocumentExtractionStatus,
   DocumentIngestionStatus,
   DocumentSourceType,
 } from "@prisma/client";
@@ -104,6 +105,50 @@ const documentDetailSelect = {
   },
 } as const;
 
+// The library list needs more than file metadata: what a student wants to
+// know at a glance is how far along each document is, not when it was
+// uploaded.
+const documentLibrarySelect = {
+  ...documentListSelect,
+  extractionStatus: true,
+  summary: {
+    select: {
+      id: true,
+    },
+  },
+  flashcardSet: {
+    select: {
+      id: true,
+      _count: {
+        select: {
+          cards: true,
+        },
+      },
+    },
+  },
+  quizSet: {
+    select: {
+      id: true,
+      _count: {
+        select: {
+          questions: true,
+        },
+      },
+      attempts: {
+        orderBy: {
+          createdAt: "desc",
+        },
+        take: 1,
+        select: {
+          correctAnswers: true,
+          totalQuestions: true,
+          createdAt: true,
+        },
+      },
+    },
+  },
+} as const;
+
 export const listDocumentsForCurrentUser = cache(async () => {
   const appUser = await requireOnboardedAppUser();
 
@@ -114,9 +159,80 @@ export const listDocumentsForCurrentUser = cache(async () => {
     orderBy: {
       updatedAt: "desc",
     },
-    select: documentListSelect,
+    select: documentLibrarySelect,
   });
 });
+
+export type DocumentLibraryItem = Awaited<
+  ReturnType<typeof listDocumentsForCurrentUser>
+>[number];
+
+export type DocumentStudyState = {
+  hasSummary: boolean;
+  flashcardCount: number;
+  quizQuestionCount: number;
+  lastScorePercent: number | null;
+  lastQuizAt: Date | null;
+  /** Scanned or image-only: only Gemini can read this file's contents. */
+  needsGeminiToRead: boolean;
+  completedSteps: number;
+  totalSteps: number;
+  nextAction: string;
+};
+
+export function getDocumentStudyState(
+  document: DocumentLibraryItem,
+): DocumentStudyState {
+  const hasSummary = Boolean(document.summary);
+  const flashcardCount = document.flashcardSet?._count.cards ?? 0;
+  const quizQuestionCount = document.quizSet?._count.questions ?? 0;
+  const lastAttempt = document.quizSet?.attempts[0] ?? null;
+
+  const lastScorePercent =
+    lastAttempt && lastAttempt.totalQuestions > 0
+      ? Math.round((lastAttempt.correctAnswers / lastAttempt.totalQuestions) * 100)
+      : null;
+
+  const needsGeminiToRead =
+    Boolean(document.storagePath) &&
+    (document.extractionStatus === DocumentExtractionStatus.INSUFFICIENT ||
+      document.extractionStatus === DocumentExtractionStatus.FAILED);
+
+  const completedSteps = [
+    hasSummary,
+    flashcardCount > 0,
+    quizQuestionCount > 0,
+  ].filter(Boolean).length;
+
+  // The next useful thing to do, in the order a study pass actually runs.
+  let nextAction: string;
+
+  if (!hasSummary) {
+    nextAction = "Generate a summary";
+  } else if (flashcardCount === 0) {
+    nextAction = "Make flashcards";
+  } else if (quizQuestionCount === 0) {
+    nextAction = "Create a quiz";
+  } else if (lastScorePercent === null) {
+    nextAction = "Take the quiz";
+  } else if (lastScorePercent < 80) {
+    nextAction = "Review and retake";
+  } else {
+    nextAction = "Review";
+  }
+
+  return {
+    hasSummary,
+    flashcardCount,
+    quizQuestionCount,
+    lastScorePercent,
+    lastQuizAt: lastAttempt?.createdAt ?? null,
+    needsGeminiToRead,
+    completedSteps,
+    totalSteps: 3,
+    nextAction,
+  };
+}
 
 export const getDocumentCountForCurrentUser = cache(async () => {
   const appUser = await requireOnboardedAppUser();
@@ -192,12 +308,10 @@ export function getDocumentPreviewText(document: {
   }
 
   if (document.sourceType === DocumentSourceType.PDF) {
-    return document.originalFileName
-      ? `Attached PDF: ${document.originalFileName}. Summary generation can use the stored file directly.`
-      : "Attached PDF uploaded. Summary generation can use the stored file directly.";
+    return document.originalFileName ?? "PDF";
   }
 
-  return "No source content added yet.";
+  return "No notes added yet.";
 }
 
 export function getDocumentWordCount(content: string) {
@@ -234,12 +348,12 @@ export function getDocumentNotice(notice?: string) {
     case "created":
       return {
         tone: "success" as const,
-        message: "Document created. Refine the source here before generating summaries, flashcards, or quizzes.",
+        message: "Document added. Generate a summary, flashcards, or a quiz whenever you're ready.",
       };
     case "uploaded":
       return {
         tone: "success" as const,
-        message: "PDF uploaded and attached to the document record. The file is stored and ready for the document-centered study pipeline.",
+        message: "PDF added to your library. You can summarize it, turn it into flashcards, or ask questions about it.",
       };
     case "updated":
       return {
@@ -284,17 +398,17 @@ export function getDocumentNotice(notice?: string) {
     case "deleted-storage-warning":
       return {
         tone: "warning" as const,
-        message: "Document deleted, but the attached PDF could not be removed from storage automatically.",
+        message: "Document deleted, but its PDF file could not be removed automatically.",
       };
     case "missing":
       return {
         tone: "warning" as const,
-        message: "That document is no longer available in your workspace.",
+        message: "That document is no longer in your library.",
       };
     case "file-unavailable":
       return {
         tone: "warning" as const,
-        message: "The attached PDF is unavailable right now. Check that the storage bucket and file still exist.",
+        message: "That PDF can't be opened right now. Try again in a moment.",
       };
     default:
       return undefined;

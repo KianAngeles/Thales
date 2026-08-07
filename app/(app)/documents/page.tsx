@@ -1,14 +1,15 @@
-import Link from "next/link";
-import { CreateDocumentForm } from "@/app/_components/documents/create-document-form";
+import { AddDocumentDialog } from "@/app/_components/documents/add-document-dialog";
 import { DocumentsDropZone } from "@/app/_components/documents/documents-drop-zone";
-import { UploadPdfForm } from "@/app/_components/documents/upload-pdf-form";
-import { EmptyState } from "@/app/_components/ui/empty-state";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import {
+  DocumentsLibrary,
+  type DocumentLibraryEntry,
+} from "@/app/_components/documents/documents-library";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import {
   getDocumentNotice,
   getDocumentPreviewText,
   getDocumentSourceLabel,
+  getDocumentStudyState,
   listDocumentsForCurrentUser,
 } from "@/app/_lib/documents";
 
@@ -22,21 +23,62 @@ export default async function DocumentsPage(props: {
   const searchParams = await props.searchParams;
   const documents = await listDocumentsForCurrentUser();
   const notice = getDocumentNotice(searchParams.notice);
-  const pdfDocumentCount = documents.filter((document) => document.storagePath).length;
-  const manualDocumentCount = documents.length - pdfDocumentCount;
-  const sourceReadyCount = documents.filter(
-    (document) => document.storagePath || document.content.trim().length > 0,
+
+  const entries: DocumentLibraryEntry[] = documents.map((document) => {
+    const state = getDocumentStudyState(document);
+
+    return {
+      id: document.id,
+      title: document.title,
+      preview: getDocumentPreviewText(document, 90),
+      sourceLabel: getDocumentSourceLabel(document),
+      isPdf: Boolean(document.storagePath),
+      updatedAt: dateFormatter.format(document.updatedAt),
+      hasSummary: state.hasSummary,
+      flashcardCount: state.flashcardCount,
+      quizQuestionCount: state.quizQuestionCount,
+      lastScorePercent: state.lastScorePercent,
+      needsGeminiToRead: state.needsGeminiToRead,
+      completedSteps: state.completedSteps,
+      totalSteps: state.totalSteps,
+      nextAction: state.nextAction,
+    };
+  });
+
+  // Counts a student can act on, rather than counts that only describe the
+  // shape of the data.
+  const needsSummary = entries.filter((entry) => !entry.hasSummary).length;
+  const needsCards = entries.filter((entry) => entry.flashcardCount === 0).length;
+  const neverQuizzed = entries.filter(
+    (entry) => entry.quizQuestionCount > 0 && entry.lastScorePercent === null,
   ).length;
+  const needsReview = entries.filter(
+    (entry) => entry.lastScorePercent !== null && entry.lastScorePercent < 80,
+  ).length;
+
+  const highlights = [
+    { label: "Waiting on a summary", value: needsSummary },
+    { label: "No flashcards yet", value: needsCards },
+    {
+      label: neverQuizzed > 0 ? "Quiz ready, not taken" : "Scored under 80%",
+      value: neverQuizzed > 0 ? neverQuizzed : needsReview,
+    },
+  ];
 
   return (
     <DocumentsDropZone>
       <div className="space-y-8">
-        <PageIntro
-          eyebrow="Documents"
-          title="A private library for every source you want to study."
-          description="This route now handles manual sources, PDF uploads, and ownership-aware access. It is the source-of-truth library that every summary, flashcard set, quiz, and grounded chat path builds on."
-        />
-  
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <PageIntro
+            eyebrow="Documents"
+            title="Everything you're studying, in one place."
+            description="Add your lecture notes, readings, and slides here. Each one becomes a summary, a set of flashcards, and a quiz you can practise against."
+          />
+          <div className="shrink-0 lg:pt-8">
+            <AddDocumentDialog />
+          </div>
+        </div>
+
         {notice ? (
           <div
             className={[
@@ -49,136 +91,24 @@ export default async function DocumentsPage(props: {
             {notice.message}
           </div>
         ) : null}
-  
-        <section className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-[28px] border border-border bg-surface px-6 py-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              Total documents
-            </p>
-            <p className="mt-4 font-serif text-5xl text-foreground">
-              {documents.length}
-            </p>
-            <p className="mt-3 text-sm leading-7 text-muted">
-              Every source here is private to the current workspace.
-            </p>
-          </div>
-          <div className="rounded-[28px] border border-border bg-surface px-6 py-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              Source mix
-            </p>
-            <p className="mt-4 text-lg font-semibold text-foreground">
-              {manualDocumentCount} manual | {pdfDocumentCount} PDF
-            </p>
-            <p className="mt-3 text-sm leading-7 text-muted">
-              Mix quick note capture with storage-backed source files in the same library.
-            </p>
-          </div>
-          <div className="rounded-[28px] border border-border bg-surface px-6 py-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              Ready to study
-            </p>
-            <p className="mt-4 font-serif text-5xl text-foreground">
-              {sourceReadyCount}
-            </p>
-            <p className="mt-3 text-sm leading-7 text-muted">
-              Documents with stored source material or editable notes ready for the next pass.
-            </p>
-          </div>
-        </section>
-  
-        <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-          <Card className="h-full">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              Collection
-            </p>
-            <CardTitle className="mt-3 text-2xl">
-              Documents in your workspace
-            </CardTitle>
-            <CardDescription className="mt-3 text-base">
-              Every document here belongs to the current signed-in user only.
-              Ownership is enforced in the server actions and the detail route.
-            </CardDescription>
-  
-            <div className="mt-6">
-              {documents.length === 0 ? (
-                <EmptyState
-                  title="No documents yet"
-                  description="Create or upload the first document to start a study library for summaries, flashcards, quizzes, and grounded chat."
-                />
-              ) : (
-                <div className="grid gap-4">
-                  {documents.map((document) => (
-                    <Link
-                      key={document.id}
-                      href={`/documents/${document.id}`}
-                      className="rounded-[24px] border border-border bg-background/75 px-5 py-5 hover:border-primary/30 hover:bg-surface-strong/70"
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <p className="text-lg font-semibold text-foreground">
-                            {document.title}
-                          </p>
-                          <p className="mt-2 text-sm leading-7 text-muted">
-                            {getDocumentPreviewText(document)}
-                          </p>
-                        </div>
-                        <div className="flex flex-col items-end gap-2">
-                          <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-                            {getDocumentSourceLabel(document)}
-                          </span>
-                          <span className="rounded-full border border-primary/15 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-                            Open
-                          </span>
-                        </div>
-                      </div>
-                      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs uppercase tracking-[0.14em] text-muted">
-                        <span>Created {dateFormatter.format(document.createdAt)}</span>
-                        <span>Updated {dateFormatter.format(document.updatedAt)}</span>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          </Card>
-  
-          <div className="grid gap-6">
-            <Card>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                Upload PDF
-              </p>
-              <CardTitle className="mt-3 text-2xl">
-                Add a storage-backed source
-              </CardTitle>
-              <CardDescription className="mt-3 text-base">
-                Upload a PDF into Supabase Storage and create a document record that
-                keeps the file metadata, source attachment, and later study outputs
-                tied to one record.
-              </CardDescription>
-  
-              <div className="mt-6">
-                <UploadPdfForm />
+
+        {entries.length > 0 ? (
+          <section className="grid gap-4 sm:grid-cols-3">
+            {highlights.map((highlight) => (
+              <div
+                key={highlight.label}
+                className="rounded-[24px] border border-border bg-surface px-5 py-4"
+              >
+                <p className="font-serif text-4xl text-foreground">
+                  {highlight.value}
+                </p>
+                <p className="mt-1.5 text-sm text-muted">{highlight.label}</p>
               </div>
-            </Card>
-  
-            <Card>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                Create document
-              </p>
-              <CardTitle className="mt-3 text-2xl">
-                Add a source manually
-              </CardTitle>
-              <CardDescription className="mt-3 text-base">
-                Manual text entry still works for notes, pasted excerpts, and quick
-                study references that do not start as a PDF.
-              </CardDescription>
-  
-              <div className="mt-6">
-                <CreateDocumentForm />
-              </div>
-            </Card>
-          </div>
-        </section>
+            ))}
+          </section>
+        ) : null}
+
+        <DocumentsLibrary documents={entries} />
       </div>
     </DocumentsDropZone>
   );

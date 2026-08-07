@@ -3,19 +3,24 @@
 import { useCallback, type ReactNode } from "react";
 import {
   DocumentsUploadHandlerProvider,
+  useDocumentsFormOpenerRef,
   useDocumentsUploadHandlerRef,
 } from "@/app/_components/documents/documents-upload-context";
 import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
 
 function DocumentsDropZoneSurface({ children }: { children: ReactNode }) {
-  const handlerRef = useDocumentsUploadHandlerRef();
+  const submitFileRef = useDocumentsUploadHandlerRef();
+  const openFormRef = useDocumentsFormOpenerRef();
 
   const handleDropFile = useCallback(
     (file: File) => {
-      handlerRef?.current?.(file);
+      // Reveal the add-document form first, or the file would be attached
+      // to a form the user cannot see.
+      openFormRef?.current?.();
+      submitFileRef?.current?.(file);
     },
-    [handlerRef],
+    [openFormRef, submitFileRef],
   );
 
   const { isDraggingOver, dragHandlers } = useFileDragAndDrop({
@@ -27,8 +32,8 @@ function DocumentsDropZoneSurface({ children }: { children: ReactNode }) {
       {children}
       <FileDropOverlay
         active={isDraggingOver}
-        title="Drop your PDF to attach it"
-        description="Release to add it to the upload form. You'll still confirm the upload."
+        title="Drop your PDF to add it"
+        description="Release to attach it. You'll still confirm before it uploads."
       />
     </div>
   );

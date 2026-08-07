@@ -69,10 +69,9 @@ export function UploadPdfForm() {
         ) : null}
       </label>
 
-      <p className="text-sm leading-7 text-muted">
-        The PDF is stored in Supabase Storage and attached to a new document
-        record. The detail page can now summarize the stored file directly while
-        still letting you add manual notes alongside it.
+      <p className="text-sm leading-6 text-muted">
+        Up to 20 MB. Text is read from the PDF as it uploads so you can search
+        it, summarize it, and ask questions about it.
       </p>
 
       <Button type="submit" size="lg" className="w-full" disabled={pending}>

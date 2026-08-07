@@ -1,0 +1,325 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import type { SVGProps } from "react";
+import { EmptyState } from "@/app/_components/ui/empty-state";
+
+// The card answers "how far along am I with this?" rather than "when was
+// this file uploaded?" — the study state is the reason to open it.
+export type DocumentLibraryEntry = {
+  id: string;
+  title: string;
+  preview: string;
+  sourceLabel: string;
+  isPdf: boolean;
+  updatedAt: string;
+  hasSummary: boolean;
+  flashcardCount: number;
+  quizQuestionCount: number;
+  lastScorePercent: number | null;
+  needsGeminiToRead: boolean;
+  completedSteps: number;
+  totalSteps: number;
+  nextAction: string;
+};
+
+type SortKey = "recent" | "title" | "progress";
+
+type FilterKey = "all" | "unstarted" | "no-quiz" | "needs-review" | "unreadable";
+
+const filters: Array<{ id: FilterKey; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "unstarted", label: "Not started" },
+  { id: "no-quiz", label: "No quiz yet" },
+  { id: "needs-review", label: "Needs review" },
+  { id: "unreadable", label: "Unreadable PDF" },
+];
+
+const sorts: Array<{ id: SortKey; label: string }> = [
+  { id: "recent", label: "Recently updated" },
+  { id: "progress", label: "Least progress" },
+  { id: "title", label: "Title A–Z" },
+];
+
+function SearchIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.6" />
+      <path d="m16 16 4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CheckIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="m5 12.5 4.5 4.5L19 7"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function WarningIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M12 9v4m0 3h.01M10.3 4.3 2.6 17.7A2 2 0 0 0 4.3 21h15.4a2 2 0 0 0 1.7-3.3L13.7 4.3a2 2 0 0 0-3.4 0Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function StudyStep({ done, label }: { done: boolean; label: string }) {
+  return (
+    <span
+      className={[
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
+        done
+          ? "border-success/30 bg-success/10 text-success"
+          : "border-border bg-background/60 text-muted",
+      ].join(" ")}
+    >
+      {done ? (
+        <CheckIcon className="size-3" />
+      ) : (
+        <span className="size-1.5 rounded-full border border-current" />
+      )}
+      {label}
+    </span>
+  );
+}
+
+function scoreTone(score: number) {
+  if (score >= 80) {
+    return "border-success/30 bg-success/10 text-success";
+  }
+
+  if (score >= 50) {
+    return "border-warning/30 bg-warning/10 text-warning";
+  }
+
+  return "border-error/30 bg-error/10 text-error";
+}
+
+export function DocumentsLibrary({
+  documents,
+}: {
+  documents: DocumentLibraryEntry[];
+}) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [sort, setSort] = useState<SortKey>("recent");
+
+  const visible = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+
+    const matched = documents.filter((document) => {
+      if (
+        normalizedQuery &&
+        !document.title.toLowerCase().includes(normalizedQuery) &&
+        !document.preview.toLowerCase().includes(normalizedQuery)
+      ) {
+        return false;
+      }
+
+      switch (filter) {
+        case "unstarted":
+          return document.completedSteps === 0;
+        case "no-quiz":
+          return document.quizQuestionCount === 0;
+        case "needs-review":
+          return document.lastScorePercent !== null && document.lastScorePercent < 80;
+        case "unreadable":
+          return document.needsGeminiToRead;
+        default:
+          return true;
+      }
+    });
+
+    return [...matched].sort((a, b) => {
+      if (sort === "title") {
+        return a.title.localeCompare(b.title);
+      }
+
+      if (sort === "progress") {
+        return a.completedSteps - b.completedSteps || a.title.localeCompare(b.title);
+      }
+
+      return 0; // Already ordered by most recently updated from the server.
+    });
+  }, [documents, query, filter, sort]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <label className="relative flex-1 lg:max-w-sm">
+          <span className="sr-only">Search documents</span>
+          <SearchIcon className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search your documents"
+            className="h-11 w-full rounded-full border border-border bg-surface pl-11 pr-4 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-4 focus:ring-ring"
+          />
+        </label>
+
+        <label className="flex items-center gap-2 text-sm text-muted">
+          <span className="shrink-0">Sort by</span>
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as SortKey)}
+            className="h-11 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
+          >
+            {sorts.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {filters.map((entry) => {
+          const count =
+            entry.id === "all"
+              ? documents.length
+              : documents.filter((document) => {
+                  switch (entry.id) {
+                    case "unstarted":
+                      return document.completedSteps === 0;
+                    case "no-quiz":
+                      return document.quizQuestionCount === 0;
+                    case "needs-review":
+                      return (
+                        document.lastScorePercent !== null &&
+                        document.lastScorePercent < 80
+                      );
+                    case "unreadable":
+                      return document.needsGeminiToRead;
+                    default:
+                      return false;
+                  }
+                }).length;
+
+          // A filter that would show nothing is noise, so it is hidden.
+          if (count === 0 && entry.id !== "all") {
+            return null;
+          }
+
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              onClick={() => setFilter(entry.id)}
+              aria-pressed={filter === entry.id}
+              className={[
+                "rounded-full border px-3.5 py-1.5 text-sm font-medium",
+                filter === entry.id
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-border bg-surface text-muted hover:text-foreground",
+              ].join(" ")}
+            >
+              {entry.label}
+              <span className="ml-1.5 text-xs opacity-70">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {visible.length === 0 ? (
+        documents.length === 0 ? (
+          <EmptyState
+            title="Your library is empty"
+            description="Add a PDF or write your own notes to start building summaries, flashcards, and quizzes."
+          />
+        ) : (
+          <EmptyState
+            title="Nothing matches"
+            description="Try a different search or clear the filter."
+          />
+        )
+      ) : (
+        <div className="grid gap-3">
+          {visible.map((document) => (
+            <Link
+              key={document.id}
+              href={`/documents/${document.id}`}
+              className="block rounded-[24px] border border-border bg-background/75 px-5 py-4 hover:border-primary/30 hover:bg-surface-strong/70"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="truncate text-base font-semibold text-foreground">
+                    {document.title}
+                  </p>
+                  <p className="mt-1 truncate text-sm text-muted">
+                    {document.sourceLabel} · {document.preview}
+                  </p>
+                </div>
+                <span className="shrink-0 text-xs font-semibold text-primary">
+                  {document.nextAction}
+                </span>
+              </div>
+
+              <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                <StudyStep done={document.hasSummary} label="Summary" />
+                <StudyStep
+                  done={document.flashcardCount > 0}
+                  label={
+                    document.flashcardCount > 0
+                      ? `${document.flashcardCount} cards`
+                      : "Flashcards"
+                  }
+                />
+                <StudyStep
+                  done={document.quizQuestionCount > 0}
+                  label={
+                    document.quizQuestionCount > 0
+                      ? `${document.quizQuestionCount} questions`
+                      : "Quiz"
+                  }
+                />
+
+                {document.lastScorePercent !== null ? (
+                  <span
+                    className={[
+                      "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
+                      scoreTone(document.lastScorePercent),
+                    ].join(" ")}
+                  >
+                    Last score {document.lastScorePercent}%
+                  </span>
+                ) : null}
+
+                {document.needsGeminiToRead ? (
+                  <span
+                    title="No text could be extracted from this PDF, so backup models can't read it."
+                    className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning"
+                  >
+                    <WarningIcon className="size-3" />
+                    Text not readable
+                  </span>
+                ) : null}
+
+                <span className="ml-auto text-xs text-muted">
+                  Updated {document.updatedAt}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
