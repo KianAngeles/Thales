@@ -1,0 +1,323 @@
+import { ChatReplyProvider } from "@prisma/client";
+
+// Gemini is the primary provider and is called through app/_lib/gemini.ts
+// because it uses Google's own request shape. Everything below is the
+// OpenAI-compatible /chat/completions shape, which both Groq and
+// OpenRouter speak, so one client covers both fallbacks.
+
+const groqApiKey = process.env.GROQ_API_KEY?.trim();
+const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim();
+
+export const groqChatModel =
+  process.env.GROQ_CHAT_MODEL?.trim() || "llama-3.3-70b-versatile";
+export const openRouterChatModel =
+  process.env.OPENROUTER_CHAT_MODEL?.trim() || "openai/gpt-oss-20b:free";
+
+const requestTimeoutMs = 60_000;
+
+export type OpenAiCompatibleProvider = {
+  id: ChatReplyProvider;
+  label: string;
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  headers: Record<string, string>;
+  extraBody: Record<string, unknown>;
+};
+
+export type ChatCompletionMessage = {
+  role: "system" | "user" | "assistant";
+  content: string;
+};
+
+export function getGroqProvider(): OpenAiCompatibleProvider | null {
+  if (!groqApiKey) {
+    return null;
+  }
+
+  return {
+    id: ChatReplyProvider.GROQ,
+    label: "Groq",
+    endpoint: "https://api.groq.com/openai/v1/chat/completions",
+    apiKey: groqApiKey,
+    model: groqChatModel,
+    headers: {},
+    extraBody: {},
+  };
+}
+
+export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
+  if (!openRouterApiKey) {
+    return null;
+  }
+
+  return {
+    id: ChatReplyProvider.OPENROUTER,
+    label: "OpenRouter",
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    apiKey: openRouterApiKey,
+    model: openRouterChatModel,
+    headers: {
+      "http-referer":
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000",
+      "x-title": "Thales Study AI",
+    },
+    // Several free OpenRouter models are reasoning models that otherwise
+    // stream their scratchpad into the visible answer.
+    extraBody: { reasoning: { exclude: true } },
+  };
+}
+
+async function readErrorMessage(response: Response, fallback: string) {
+  try {
+    const payload = (await response.json()) as {
+      error?: { message?: string } | string;
+      message?: string;
+    };
+
+    if (typeof payload.error === "string") {
+      return payload.error;
+    }
+
+    return payload.error?.message || payload.message || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function buildRequestBody(
+  provider: OpenAiCompatibleProvider,
+  messages: ChatCompletionMessage[],
+  options: { temperature: number; maxTokens: number; stream: boolean },
+) {
+  return JSON.stringify({
+    model: provider.model,
+    messages,
+    temperature: options.temperature,
+    max_tokens: options.maxTokens,
+    stream: options.stream,
+    ...provider.extraBody,
+  });
+}
+
+function buildHeaders(provider: OpenAiCompatibleProvider) {
+  return {
+    "content-type": "application/json",
+    authorization: `Bearer ${provider.apiKey}`,
+    ...provider.headers,
+  };
+}
+
+export async function completeChat(
+  provider: OpenAiCompatibleProvider,
+  messages: ChatCompletionMessage[],
+  options: { temperature?: number; maxTokens?: number } = {},
+) {
+  const response = await fetch(provider.endpoint, {
+    method: "POST",
+    headers: buildHeaders(provider),
+    body: buildRequestBody(provider, messages, {
+      temperature: options.temperature ?? 0.5,
+      maxTokens: options.maxTokens ?? 2048,
+      stream: false,
+    }),
+    signal: AbortSignal.timeout(requestTimeoutMs),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await readErrorMessage(
+        response,
+        `${provider.label} returned ${response.status}.`,
+      ),
+    );
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    error?: { message?: string };
+  };
+
+  if (payload.error?.message) {
+    throw new Error(payload.error.message);
+  }
+
+  const text = stripReasoningTags(payload.choices?.[0]?.message?.content ?? "").trim();
+
+  if (!text) {
+    throw new Error(`${provider.label} returned an empty reply.`);
+  }
+
+  return text;
+}
+
+export async function* streamChat(
+  provider: OpenAiCompatibleProvider,
+  messages: ChatCompletionMessage[],
+  options: { temperature?: number; maxTokens?: number } = {},
+): AsyncGenerator<string, void, void> {
+  const response = await fetch(provider.endpoint, {
+    method: "POST",
+    headers: buildHeaders(provider),
+    body: buildRequestBody(provider, messages, {
+      temperature: options.temperature ?? 0.5,
+      maxTokens: options.maxTokens ?? 2048,
+      stream: true,
+    }),
+    signal: AbortSignal.timeout(requestTimeoutMs),
+  });
+
+  if (!response.ok || !response.body) {
+    throw new Error(
+      await readErrorMessage(
+        response,
+        `${provider.label} returned ${response.status}.`,
+      ),
+    );
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const filter = createReasoningTagFilter();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+
+    let newlineIndex = buffer.indexOf("\n");
+
+    while (newlineIndex !== -1) {
+      const line = buffer.slice(0, newlineIndex).trim();
+      buffer = buffer.slice(newlineIndex + 1);
+      newlineIndex = buffer.indexOf("\n");
+
+      if (!line.startsWith("data:")) {
+        continue;
+      }
+
+      const jsonText = line.slice(5).trim();
+
+      if (!jsonText || jsonText === "[DONE]") {
+        continue;
+      }
+
+      let chunk: {
+        choices?: Array<{ delta?: { content?: string } }>;
+        error?: { message?: string };
+      };
+
+      try {
+        chunk = JSON.parse(jsonText);
+      } catch {
+        continue;
+      }
+
+      if (chunk.error?.message) {
+        throw new Error(chunk.error.message);
+      }
+
+      const text = filter.push(chunk.choices?.[0]?.delta?.content ?? "");
+
+      if (text) {
+        yield text;
+      }
+    }
+  }
+
+  const trailing = filter.flush();
+
+  if (trailing) {
+    yield trailing;
+  }
+}
+
+const reasoningOpenTag = "<think>";
+const reasoningCloseTag = "</think>";
+
+export function stripReasoningTags(text: string) {
+  return text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^\s*<\/?think>\s*/g, "");
+}
+
+// Some free models emit a <think> block before the answer. Streamed deltas
+// can split that tag across chunks, so emitting text requires holding back
+// anything that could still turn out to be the start of a tag.
+function createReasoningTagFilter() {
+  let pending = "";
+  let insideReasoning = false;
+
+  function longestPartialTagSuffix(value: string) {
+    const tag = insideReasoning ? reasoningCloseTag : reasoningOpenTag;
+    const maxLength = Math.min(tag.length - 1, value.length);
+
+    for (let length = maxLength; length > 0; length -= 1) {
+      if (tag.startsWith(value.slice(value.length - length))) {
+        return length;
+      }
+    }
+
+    return 0;
+  }
+
+  return {
+    push(delta: string) {
+      if (!delta) {
+        return "";
+      }
+
+      pending += delta;
+      let output = "";
+
+      while (true) {
+        if (insideReasoning) {
+          const closeIndex = pending.indexOf(reasoningCloseTag);
+
+          if (closeIndex === -1) {
+            break;
+          }
+
+          pending = pending.slice(closeIndex + reasoningCloseTag.length);
+          insideReasoning = false;
+          continue;
+        }
+
+        const openIndex = pending.indexOf(reasoningOpenTag);
+
+        if (openIndex === -1) {
+          break;
+        }
+
+        output += pending.slice(0, openIndex);
+        pending = pending.slice(openIndex + reasoningOpenTag.length);
+        insideReasoning = true;
+      }
+
+      if (insideReasoning) {
+        return output;
+      }
+
+      const holdBack = longestPartialTagSuffix(pending);
+
+      output += pending.slice(0, pending.length - holdBack);
+      pending = pending.slice(pending.length - holdBack);
+
+      return output;
+    },
+    flush() {
+      if (insideReasoning) {
+        pending = "";
+        return "";
+      }
+
+      const remaining = pending;
+      pending = "";
+
+      return remaining;
+    },
+  };
+}

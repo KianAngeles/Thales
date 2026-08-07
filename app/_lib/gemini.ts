@@ -185,6 +185,57 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
   ].join("\n\n");
 }
 
+/** Minimal single-shot text call, for short side tasks like naming a chat. */
+export async function generateGeminiText(
+  prompt: string,
+  options: { temperature?: number; maxOutputTokens?: number } = {},
+) {
+  if (!geminiApiKey) {
+    throw new Error("Gemini is not configured.");
+  }
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiChatModel}:generateContent?key=${geminiApiKey}`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: options.temperature ?? 0.3,
+          maxOutputTokens: options.maxOutputTokens ?? 64,
+          thinkingConfig: {
+            thinkingBudget: 0,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+
+  const payload = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    error?: { message?: string };
+  };
+
+  if (!response.ok) {
+    throw new Error(payload.error?.message || "Gemini request failed.");
+  }
+
+  const text = payload.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text ?? "")
+    .join("")
+    .trim();
+
+  if (!text) {
+    throw new Error("Gemini returned an empty response.");
+  }
+
+  return text;
+}
+
 export async function generateGeminiSummary(
   input: GenerateGeminiSummaryInput,
 ) {

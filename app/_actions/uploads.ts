@@ -13,6 +13,7 @@ import {
 } from "@/app/_lib/auth/session";
 import { prisma } from "@/app/_lib/prisma";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { extractPdfMarkdown } from "@/app/_lib/pdf-extraction";
 import {
   buildDocumentStoragePath,
   documentStorageBucket,
@@ -85,6 +86,13 @@ async function createPdfDocumentFromUpload(
     return { status: "error", message: getStorageUploadErrorMessage(uploadError.message) };
   }
 
+  // Every provider except Gemini is text-only, so the PDF is converted to
+  // structured Markdown now rather than at answer time. Doing it here means
+  // a fallback reply is grounded in the same content Gemini would have read.
+  const extraction = await extractPdfMarkdown(
+    new Uint8Array(await fileEntry.arrayBuffer()),
+  );
+
   try {
     const document = await prisma.document.create({
       data: {
@@ -94,6 +102,10 @@ async function createPdfDocumentFromUpload(
         sourceType: DocumentSourceType.PDF,
         ingestionStatus: DocumentIngestionStatus.PENDING,
         origin,
+        extractedText: extraction.markdown || null,
+        extractionStatus: extraction.status,
+        extractionCharCount: extraction.charCount,
+        extractedAt: new Date(),
         storageBucket: documentStorageBucket,
         storagePath,
         originalFileName: fileEntry.name,

@@ -17,6 +17,8 @@ const chatMessageSelect = {
   role: true,
   content: true,
   model: true,
+  provider: true,
+  degradedGrounding: true,
   attachedDocumentId: true,
   attachedDocumentTitle: true,
   createdAt: true,

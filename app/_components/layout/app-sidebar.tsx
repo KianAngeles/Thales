@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -188,6 +189,55 @@ function truncateChatTitle(title: string, maxLength = CHAT_TITLE_MAX_LENGTH) {
   }
 
   return `${title.slice(0, maxLength)}...`;
+}
+
+const TITLE_TYPING_INTERVAL_MS = 32;
+
+/**
+ * Types a freshly-named conversation into the list one character at a time.
+ * Only used for chats that show up after mount, so an ordinary page load
+ * never animates the whole sidebar.
+ */
+function TypewriterTitle({
+  text,
+  onDone,
+}: {
+  text: string;
+  onDone: () => void;
+}) {
+  const [visibleCount, setVisibleCount] = useState(0);
+
+  // Restart from the first character if the title changes mid-animation,
+  // adjusting state during render rather than in an effect (React's
+  // recommended pattern, matching the prevChats reset below).
+  const [prevText, setPrevText] = useState(text);
+
+  if (text !== prevText) {
+    setPrevText(text);
+    setVisibleCount(0);
+  }
+
+  useEffect(() => {
+    const interval = setInterval(
+      () => setVisibleCount((count) => count + 1),
+      TITLE_TYPING_INTERVAL_MS,
+    );
+
+    return () => clearInterval(interval);
+  }, [text]);
+
+  useEffect(() => {
+    if (visibleCount >= text.length) {
+      onDone();
+    }
+  }, [visibleCount, text.length, onDone]);
+
+  return (
+    <>
+      <span aria-hidden="true">{text.slice(0, visibleCount)}</span>
+      <span className="sr-only">{text}</span>
+    </>
+  );
 }
 
 const MENU_VIEWPORT_MARGIN = 8;
@@ -379,6 +429,36 @@ export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
     setPinnedOverrides({});
     setDeletedIds(new Set());
   }
+
+  // Ids present the last time the list changed. Seeded on mount so the
+  // conversations already on screen are never treated as newly created.
+  const knownChatIdsRef = useRef<Set<string> | null>(null);
+  const [typingChatId, setTypingChatId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const currentIds = new Set(chats.map((chat) => chat.id));
+
+    if (knownChatIdsRef.current === null) {
+      knownChatIdsRef.current = currentIds;
+      return;
+    }
+
+    const known = knownChatIdsRef.current;
+    const appeared = chats.filter((chat) => !known.has(chat.id));
+    knownChatIdsRef.current = currentIds;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Only the single conversation the user just started should animate;
+    // a batch appearing at once means something else refreshed the list.
+    if (appeared.length === 1 && !prefersReducedMotion) {
+      setTypingChatId(appeared[0]!.id);
+    }
+  }, [chats]);
+
+  const stopTypingTitle = useCallback(() => setTypingChatId(null), []);
 
   useEffect(() => {
     if (searchOpen) {
@@ -699,7 +779,14 @@ export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
                                 {chat.pinned ? (
                                   <PinIcon className="mr-1.5 inline size-3 shrink-0 -translate-y-px text-primary" />
                                 ) : null}
-                                {truncateChatTitle(chat.title)}
+                                {typingChatId === chat.id ? (
+                                  <TypewriterTitle
+                                    text={truncateChatTitle(chat.title)}
+                                    onDone={stopTypingTitle}
+                                  />
+                                ) : (
+                                  truncateChatTitle(chat.title)
+                                )}
                               </Link>
 
                               <ChatActionsMenu

@@ -6,6 +6,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
 import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-button";
+import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
 import { Badge } from "@/app/_components/ui/badge";
 
 const markdownComponents: Components = {
@@ -137,6 +138,9 @@ type StudyPartnerMessageThreadProps = {
     content: string;
     createdAt: Date | string;
     attachedDocumentTitle?: string | null;
+    model?: string | null;
+    provider?: string | null;
+    degradedGrounding?: boolean;
   }>;
 };
 
@@ -224,6 +228,11 @@ export function StudyPartnerMessageThread({
                         <div className="mt-3 text-[15px] leading-8 text-foreground">
                           <StudyPartnerMarkdown content={message.content} />
                         </div>
+                        <ReplyProviderBadge
+                          provider={message.provider}
+                          model={message.model}
+                          degradedGrounding={message.degradedGrounding}
+                        />
                         <CopyMessageButton content={message.content} />
                       </>
                     ) : (
@@ -304,7 +313,16 @@ export function StudyPartnerMessageThread({
                     <div className="whitespace-pre-wrap">{message.content}</div>
                   )}
                 </div>
-                {assistant ? <CopyMessageButton content={message.content} /> : null}
+                {assistant ? (
+                  <>
+                    <ReplyProviderBadge
+                      provider={message.provider}
+                      model={message.model}
+                      degradedGrounding={message.degradedGrounding}
+                    />
+                    <CopyMessageButton content={message.content} />
+                  </>
+                ) : null}
               </div>
             );
           })}

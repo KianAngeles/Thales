@@ -71,10 +71,14 @@ type LocalMessage = {
   content: string;
   createdAt: Date | string;
   attachedDocumentTitle?: string | null;
+  model?: string | null;
+  provider?: string | null;
+  degradedGrounding?: boolean;
 };
 
 type StreamEvent =
   | { type: "chunk"; text: string }
+  | { type: "meta"; provider: string; model: string; degradedGrounding: boolean }
   | { type: "done"; sessionId: string; sessionTitle: string; documentId: string | null; documentTitle: string | null }
   | { type: "error"; message: string };
 
@@ -119,13 +123,49 @@ export function StudyPartnerWorkspace({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
+  // Lives here (not in the composer) because the composer remounts the
+  // instant a brand-new chat's first message completes — router.replace
+  // below assigns the session its real ?session= id, which changes the
+  // composer's `key`. Grounding state needs to survive that remount so
+  // follow-up messages ("summarize", "what else does it say") keep using
+  // the document without re-attaching.
+  const [groundedDocumentId, setGroundedDocumentId] = useState(
+    selectedAttachment?.id ?? "",
+  );
+  const [groundedDocumentTitle, setGroundedDocumentTitle] = useState(
+    selectedAttachment?.title ?? "",
+  );
+  // Separate from the grounding above: grounding persists across sends so
+  // follow-ups stay attached, while the visible chip clears on every send.
+  const [attachmentChipVisible, setAttachmentChipVisible] = useState(
+    Boolean(selectedAttachment),
+  );
+  const autoAssignedSessionIdRef = useRef<string | null>(null);
+
   if (viewKey !== trackedViewKey) {
     setTrackedViewKey(viewKey);
     setLocalMessages(activeSession?.messages ?? []);
     setSendError(null);
+
+    if (requestedSessionId !== autoAssignedSessionIdRef.current) {
+      // A genuine navigation to a different conversation (or a fresh blank
+      // chat) — reset grounding. If requestedSessionId DOES match the ref,
+      // this viewKey change was just our own router.replace right after
+      // creating a new session from the first message, so grounding is
+      // deliberately left alone.
+      setGroundedDocumentId(selectedAttachment?.id ?? "");
+      setGroundedDocumentTitle(selectedAttachment?.title ?? "");
+      setAttachmentChipVisible(Boolean(selectedAttachment));
+    }
   }
 
   const activeSessionId = activeSession?.id;
+
+  const handleAttachmentChange = useCallback((id: string, title: string) => {
+    setGroundedDocumentId(id);
+    setGroundedDocumentTitle(title);
+    setAttachmentChipVisible(Boolean(id));
+  }, []);
 
   const composerRef = useRef<StudyPartnerComposerHandle>(null);
 
@@ -149,6 +189,8 @@ export function StudyPartnerWorkspace({
     }) => {
       setSendError(null);
       setSending(true);
+      // The document stays grounded for follow-ups; only the chip goes away.
+      setAttachmentChipVisible(false);
 
       const userMessageId = `local-user-${Date.now()}`;
       const assistantMessageId = `local-assistant-${Date.now()}`;
@@ -221,6 +263,21 @@ export function StudyPartnerWorkspace({
                     : existing,
                 ),
               );
+            } else if (event.type === "meta") {
+              // Arrives before the first chunk, so the badge is visible for
+              // the whole stream rather than appearing once it finishes.
+              setLocalMessages((previous) =>
+                previous.map((existing) =>
+                  existing.id === assistantMessageId
+                    ? {
+                        ...existing,
+                        provider: event.provider,
+                        model: event.model,
+                        degradedGrounding: event.degradedGrounding,
+                      }
+                    : existing,
+                ),
+              );
             } else if (event.type === "error") {
               throw new Error(event.message);
             } else if (event.type === "done") {
@@ -230,7 +287,12 @@ export function StudyPartnerWorkspace({
         }
 
         if (doneEvent && !activeSessionId) {
+          autoAssignedSessionIdRef.current = doneEvent.sessionId;
           router.replace(`/study-partner?session=${doneEvent.sessionId}`, { scroll: false });
+          // replace() only swaps search params, which does not re-run the
+          // shared layout that renders the sidebar's chat list. Without this
+          // the new conversation stays invisible until a manual reload.
+          router.refresh();
         } else {
           router.refresh();
         }
@@ -270,8 +332,10 @@ export function StudyPartnerWorkspace({
       variant="immersive"
       returnTo="study-partner"
       allowDocumentSelection
-      selectedDocumentId={selectedAttachment?.id}
-      selectedDocumentTitle={selectedAttachment?.title}
+      groundedDocumentId={groundedDocumentId}
+      groundedDocumentTitle={groundedDocumentTitle}
+      attachmentChipVisible={attachmentChipVisible}
+      onAttachmentChange={handleAttachmentChange}
       attachmentOptions={attachmentOptions.map((document) => ({
         id: document.id,
         title: document.title,

@@ -7,9 +7,14 @@ import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import {
-  generateGeminiStudyPartnerReply,
-  isGeminiConfigured,
-} from "@/app/_lib/gemini";
+  generateChatTitle,
+  generateStudyPartnerReply,
+  isAnyChatProviderConfigured,
+} from "@/app/_lib/ai/study-partner-chain";
+import {
+  buildDocumentGroundingContext,
+  documentGroundingSelect,
+} from "@/app/_lib/document-grounding";
 
 export type StudyPartnerFormState = {
   message?: string;
@@ -77,10 +82,10 @@ export async function sendStudyPartnerMessageAction(
     };
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isAnyChatProviderConfigured()) {
     return {
       message:
-        "Gemini is not configured yet. Add GEMINI_API_KEY before using study partner chat.",
+        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
     };
   }
 
@@ -122,20 +127,7 @@ export async function sendStudyPartnerMessageAction(
           id: resolvedDocumentId,
           userId: appUser.id,
         },
-        select: {
-          id: true,
-          title: true,
-          content: true,
-          storageBucket: true,
-          storagePath: true,
-          originalFileName: true,
-          fileMimeType: true,
-          summary: {
-            select: {
-              content: true,
-            },
-          },
-        },
+        select: documentGroundingSelect,
       })
     : null;
 
@@ -145,29 +137,15 @@ export async function sendStudyPartnerMessageAction(
     };
   }
 
-  let file:
-    | {
-        mimeType: string;
-        dataBase64: string;
-      }
-    | undefined;
-
   let redirectTarget = "";
 
   try {
-    if (attachedDocument?.storageBucket && attachedDocument.storagePath) {
-      const supabase = await createServerSupabaseClient();
-      const { data, error } = await supabase.storage
-        .from(attachedDocument.storageBucket)
-        .download(attachedDocument.storagePath);
-
-      if (!error && data) {
-        file = {
-          mimeType: attachedDocument.fileMimeType || "application/pdf",
-          dataBase64: Buffer.from(await data.arrayBuffer()).toString("base64"),
-        };
-      }
-    }
+    const documentContext = attachedDocument
+      ? await buildDocumentGroundingContext(
+          attachedDocument,
+          await createServerSupabaseClient(),
+        )
+      : undefined;
 
     const history = existingSession
       ? [...existingSession.messages]
@@ -181,19 +159,19 @@ export async function sendStudyPartnerMessageAction(
           }))
       : [];
 
-    const generated = await generateGeminiStudyPartnerReply({
+    const generated = await generateStudyPartnerReply({
       message,
       history,
-      attachedDocument: attachedDocument
-        ? {
-            title: attachedDocument.title,
-            content: attachedDocument.content,
-            summary: attachedDocument.summary?.content,
-            fileName: attachedDocument.originalFileName,
-            file,
-          }
-        : undefined,
+      document: documentContext,
     });
+
+    const isFirstTurn = !existingSession || existingSession.messages.length === 0;
+    // Named once from the opening exchange; falls back to the trimmed first
+    // message so a naming failure cannot fail the send.
+    const generatedTitle = isFirstTurn
+      ? (await generateChatTitle({ message, reply: generated.content })) ??
+        buildSessionTitle(message)
+      : "";
 
     let targetSessionId = existingSession?.id ?? "";
 
@@ -203,10 +181,7 @@ export async function sendStudyPartnerMessageAction(
           id: existingSession.id,
         },
         data: {
-          title:
-            existingSession.messages.length === 0
-              ? buildSessionTitle(message)
-              : existingSession.title,
+          title: isFirstTurn ? generatedTitle : existingSession.title,
           mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
           documentId: attachedDocument?.id ?? null,
           messages: {
@@ -221,6 +196,8 @@ export async function sendStudyPartnerMessageAction(
                 role: ChatMessageRole.ASSISTANT,
                 content: generated.content,
                 model: generated.model,
+                provider: generated.provider,
+                degradedGrounding: generated.degradedGrounding,
               },
             ],
           },
@@ -234,7 +211,7 @@ export async function sendStudyPartnerMessageAction(
       const createdSession = await prisma.chatSession.create({
         data: {
           userId: appUser.id,
-          title: buildSessionTitle(message),
+          title: generatedTitle,
           mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
           documentId: attachedDocument?.id ?? null,
           messages: {
@@ -249,6 +226,8 @@ export async function sendStudyPartnerMessageAction(
                 role: ChatMessageRole.ASSISTANT,
                 content: generated.content,
                 model: generated.model,
+                provider: generated.provider,
+                degradedGrounding: generated.degradedGrounding,
               },
             ],
           },

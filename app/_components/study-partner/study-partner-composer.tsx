@@ -75,8 +75,23 @@ type StudyPartnerComposerProps = {
   returnTo: "study-partner" | "document";
   returnDocumentId?: string;
   allowDocumentSelection?: boolean;
+  /** Fixed/uncontrolled attachment — only used by the plain "default" variant. */
   selectedDocumentId?: string;
-  selectedDocumentTitle?: string;
+  /**
+   * Controlled grounding document for the "immersive" variant. Lives in the
+   * parent (StudyPartnerWorkspace) rather than as local state here because
+   * this component remounts when a brand-new chat's first message assigns
+   * it a real session id — local state wouldn't survive that.
+   */
+  groundedDocumentId?: string;
+  groundedDocumentTitle?: string;
+  /**
+   * Whether to visibly show the attachment chip. Also parent-owned, and for
+   * the same reason: it is cleared on send, and a remount would otherwise
+   * re-derive it as visible from the grounding that deliberately persists.
+   */
+  attachmentChipVisible?: boolean;
+  onAttachmentChange?: (id: string, title: string) => void;
   variant?: "default" | "immersive";
   attachmentOptions?: Array<{
     id: string;
@@ -100,7 +115,10 @@ export function StudyPartnerComposer({
   returnDocumentId,
   allowDocumentSelection = true,
   selectedDocumentId,
-  selectedDocumentTitle,
+  groundedDocumentId = "",
+  groundedDocumentTitle = "",
+  attachmentChipVisible = false,
+  onAttachmentChange,
   variant = "default",
   attachmentOptions = [],
   placeholder = "Ask a study question, request an explanation, or continue the conversation.",
@@ -119,8 +137,6 @@ export function StudyPartnerComposer({
   >(uploadPdfForComposerAction, {});
 
   const [open, setOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState(selectedDocumentId ?? "");
-  const [selectedTitle, setSelectedTitle] = useState(selectedDocumentTitle ?? "");
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
 
   const pickableOptions = attachmentOptions.filter(
@@ -161,30 +177,26 @@ export function StudyPartnerComposer({
     return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [open]);
 
-  const [handledUploadState, setHandledUploadState] = useState(uploadState);
-
-  if (uploadState !== handledUploadState) {
-    setHandledUploadState(uploadState);
+  useEffect(() => {
     setUploadingFileName(null);
 
     if (uploadState.document) {
       const uploaded = uploadState.document;
-      setSelectedId(uploaded.id);
-      setSelectedTitle(uploaded.title);
+      onAttachmentChange?.(uploaded.id, uploaded.title);
       setOpen(false);
     }
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when a new upload result arrives, not on every onAttachmentChange identity change
+  }, [uploadState]);
 
   function selectDocument(id: string, title: string) {
-    setSelectedId(id);
-    setSelectedTitle(title);
+    onAttachmentChange?.(id, title);
     setOpen(false);
   }
 
   const attachmentCardTitle = uploading
     ? uploadingFileName
-    : selectedId
-      ? selectedTitle
+    : attachmentChipVisible
+      ? groundedDocumentTitle
       : undefined;
 
   function handleSendSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -200,12 +212,10 @@ export function StudyPartnerComposer({
 
     onSendMessage?.({
       message,
-      documentId: selectedId,
-      documentTitle: selectedId ? selectedTitle : null,
+      documentId: groundedDocumentId,
+      documentTitle: groundedDocumentId ? groundedDocumentTitle : null,
     });
     form.reset();
-    setSelectedId("");
-    setSelectedTitle("");
 
     const textarea = form.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
 

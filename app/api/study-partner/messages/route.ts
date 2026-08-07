@@ -1,12 +1,17 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
-import { ChatMessageRole, ChatSessionMode } from "@prisma/client";
+import { ChatMessageRole, ChatReplyProvider, ChatSessionMode } from "@prisma/client";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
 import {
-  geminiChatModel,
-  isGeminiConfigured,
-  streamGeminiStudyPartnerReply,
-} from "@/app/_lib/gemini";
+  generateChatTitle,
+  isAnyChatProviderConfigured,
+  streamStudyPartnerReply,
+} from "@/app/_lib/ai/study-partner-chain";
+import {
+  buildDocumentGroundingContext,
+  documentGroundingSelect,
+} from "@/app/_lib/document-grounding";
+import { geminiChatModel } from "@/app/_lib/gemini";
 import { prisma } from "@/app/_lib/prisma";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
@@ -43,11 +48,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isAnyChatProviderConfigured()) {
     return NextResponse.json(
       {
         message:
-          "Gemini is not configured yet. Add GEMINI_API_KEY before using study partner chat.",
+          "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
       },
       { status: 503 },
     );
@@ -108,20 +113,7 @@ export async function POST(request: NextRequest) {
           id: resolvedDocumentId,
           userId: appUser.id,
         },
-        select: {
-          id: true,
-          title: true,
-          content: true,
-          storageBucket: true,
-          storagePath: true,
-          originalFileName: true,
-          fileMimeType: true,
-          summary: {
-            select: {
-              content: true,
-            },
-          },
-        },
+        select: documentGroundingSelect,
       })
     : null;
 
@@ -132,20 +124,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let file: { mimeType: string; dataBase64: string } | undefined;
-
-  if (attachedDocument?.storageBucket && attachedDocument.storagePath) {
-    const { data, error } = await supabase.storage
-      .from(attachedDocument.storageBucket)
-      .download(attachedDocument.storagePath);
-
-    if (!error && data) {
-      file = {
-        mimeType: attachedDocument.fileMimeType || "application/pdf",
-        dataBase64: Buffer.from(await data.arrayBuffer()).toString("base64"),
-      };
-    }
-  }
+  const documentContext = attachedDocument
+    ? await buildDocumentGroundingContext(attachedDocument, supabase)
+    : undefined;
 
   const history = existingSession
     ? [...existingSession.messages]
@@ -162,31 +143,46 @@ export async function POST(request: NextRequest) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let fullText = "";
+      let replyProvider: ChatReplyProvider = ChatReplyProvider.GEMINI;
+      let replyModel = geminiChatModel;
+      let degradedGrounding = false;
 
       try {
-        for await (const chunk of streamGeminiStudyPartnerReply({
+        for await (const event of streamStudyPartnerReply({
           message,
           history,
-          attachedDocument: attachedDocument
-            ? {
-                title: attachedDocument.title,
-                content: attachedDocument.content,
-                summary: attachedDocument.summary?.content,
-                fileName: attachedDocument.originalFileName,
-                file,
-              }
-            : undefined,
+          document: documentContext,
         })) {
-          fullText += chunk;
-          controller.enqueue(encodeLine({ type: "chunk", text: chunk }));
+          if (event.type === "meta") {
+            replyProvider = event.provider;
+            replyModel = event.model;
+            degradedGrounding = event.degradedGrounding;
+            controller.enqueue(
+              encodeLine({
+                type: "meta",
+                provider: event.provider,
+                model: event.model,
+                degradedGrounding: event.degradedGrounding,
+              }),
+            );
+            continue;
+          }
+
+          fullText += event.text;
+          controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
         }
 
         if (!fullText.trim()) {
-          throw new Error("Gemini returned an empty study-partner reply.");
+          throw new Error("Study partner returned an empty reply.");
         }
 
         const isFirstTurn = !existingSession || existingSession.messages.length === 0;
-        const sessionTitle = isFirstTurn ? buildSessionTitle(message) : existingSession!.title;
+        // Named once from the opening exchange, like ChatGPT. Falls back to
+        // the trimmed first message so a naming failure cannot fail the send.
+        const sessionTitle = isFirstTurn
+          ? (await generateChatTitle({ message, reply: fullText })) ??
+            buildSessionTitle(message)
+          : existingSession!.title;
 
         let targetSessionId: string;
 
@@ -210,7 +206,9 @@ export async function POST(request: NextRequest) {
                   {
                     role: ChatMessageRole.ASSISTANT,
                     content: fullText,
-                    model: geminiChatModel,
+                    model: replyModel,
+                    provider: replyProvider,
+                    degradedGrounding,
                   },
                 ],
               },
@@ -235,7 +233,9 @@ export async function POST(request: NextRequest) {
                   {
                     role: ChatMessageRole.ASSISTANT,
                     content: fullText,
-                    model: geminiChatModel,
+                    model: replyModel,
+                    provider: replyProvider,
+                    degradedGrounding,
                   },
                 ],
               },
