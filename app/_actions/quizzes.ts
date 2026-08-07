@@ -7,7 +7,12 @@ import { prisma } from "@/app/_lib/prisma";
 import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
-import { generateGeminiQuiz, isGeminiConfigured } from "@/app/_lib/gemini";
+import { generateQuizWithFallback } from "@/app/_lib/ai/document-generation";
+import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
+import {
+  buildDocumentGroundingContext,
+  documentGroundingSelect,
+} from "@/app/_lib/document-grounding";
 
 export type QuizGenerationFormState = {
   message?: string;
@@ -45,10 +50,10 @@ export async function generateQuizAction(
     };
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isAnyChatProviderConfigured()) {
     return {
       message:
-        "Gemini is not configured yet. Add GEMINI_API_KEY before generating quizzes.",
+        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating quizzes.",
     };
   }
 
@@ -58,19 +63,8 @@ export async function generateQuizAction(
       userId: appUser.id,
     },
     select: {
-      id: true,
-      title: true,
-      content: true,
+      ...documentGroundingSelect,
       ingestionStatus: true,
-      storageBucket: true,
-      storagePath: true,
-      originalFileName: true,
-      fileMimeType: true,
-      summary: {
-        select: {
-          content: true,
-        },
-      },
       quizSet: {
         select: {
           id: true,
@@ -91,41 +85,12 @@ export async function generateQuizAction(
     };
   }
 
-  let file:
-    | {
-        name: string;
-        mimeType: string;
-        dataBase64: string;
-      }
-    | undefined;
-
   try {
-    if (document.storageBucket && document.storagePath) {
-      const supabase = await createServerSupabaseClient();
-      const { data, error } = await supabase.storage
-        .from(document.storageBucket)
-        .download(document.storagePath);
-
-      if (error || !data) {
-        return {
-          message:
-            "The attached PDF could not be loaded for quiz generation right now.",
-        };
-      }
-
-      file = {
-        name: document.originalFileName || "document.pdf",
-        mimeType: document.fileMimeType || "application/pdf",
-        dataBase64: Buffer.from(await data.arrayBuffer()).toString("base64"),
-      };
-    }
-
-    const generated = await generateGeminiQuiz({
-      title: document.title,
-      content: document.content,
-      summary: document.summary?.content,
-      file,
-    });
+    const source = await buildDocumentGroundingContext(
+      document,
+      await createServerSupabaseClient(),
+    );
+    const generated = await generateQuizWithFallback(source);
 
     await prisma.$transaction(async (tx) => {
       const existingSet = await tx.quizSet.findUnique({
@@ -157,11 +122,13 @@ export async function generateQuizAction(
           data: {
             title: `${document.title} quiz`,
             model: generated.model,
+            provider: generated.provider,
+            degradedGrounding: generated.degradedGrounding,
             generationCount: {
               increment: 1,
             },
             questions: {
-              create: generated.questions.map((question, index) => ({
+              create: generated.value.map((question, index) => ({
                 prompt: question.prompt,
                 choices: question.choices,
                 correctChoice: question.correctChoice,
@@ -177,8 +144,10 @@ export async function generateQuizAction(
             documentId: document.id,
             title: `${document.title} quiz`,
             model: generated.model,
+            provider: generated.provider,
+            degradedGrounding: generated.degradedGrounding,
             questions: {
-              create: generated.questions.map((question, index) => ({
+              create: generated.value.map((question, index) => ({
                 prompt: question.prompt,
                 choices: question.choices,
                 correctChoice: question.correctChoice,
@@ -190,7 +159,7 @@ export async function generateQuizAction(
         });
       }
 
-      if (file && document.ingestionStatus !== DocumentIngestionStatus.READY) {
+      if (source.file && document.ingestionStatus !== DocumentIngestionStatus.READY) {
         await tx.document.update({
           where: {
             id: document.id,

@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   ChatMessageRole,
-  ChatReplyProvider,
+  AiProvider,
   ChatSessionMode,
   ChatSessionSurface,
 } from "@prisma/client";
@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let fullText = "";
-      let replyProvider: ChatReplyProvider = ChatReplyProvider.GEMINI;
+      let replyProvider: AiProvider = AiProvider.GEMINI;
       let replyModel = geminiChatModel;
       let degradedGrounding = false;
 

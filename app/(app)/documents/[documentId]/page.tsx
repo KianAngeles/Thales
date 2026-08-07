@@ -3,6 +3,7 @@ import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-
 import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-flashcards-form";
 import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
 import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
+import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
@@ -228,6 +229,11 @@ export default async function DocumentDetailPage(
                       Updated {dateFormatter.format(document.summary.updatedAt)}
                     </span>
                   </div>
+                  <GenerationProvenance
+                    kind="summary"
+                    provider={document.summary.provider}
+                    degradedGrounding={document.summary.degradedGrounding}
+                  />
                   <div className="rounded-[24px] border border-border bg-background/70 px-5 py-5 text-sm leading-7 text-foreground whitespace-pre-wrap">
                     {document.summary.content}
                   </div>
@@ -272,6 +278,11 @@ export default async function DocumentDetailPage(
                       Updated {dateFormatter.format(document.flashcardSet.updatedAt)}
                     </span>
                   </div>
+                  <GenerationProvenance
+                    kind="flashcards"
+                    provider={document.flashcardSet.provider}
+                    degradedGrounding={document.flashcardSet.degradedGrounding}
+                  />
                   <div className="grid gap-3">
                     {document.flashcardSet.cards.slice(0, 3).map((card) => (
                       <div
@@ -339,6 +350,12 @@ export default async function DocumentDetailPage(
                     Updated {dateFormatter.format(document.quizSet.updatedAt)}
                   </span>
                 </div>
+
+                <GenerationProvenance
+                  kind="quiz"
+                  provider={document.quizSet.provider}
+                  degradedGrounding={document.quizSet.degradedGrounding}
+                />
 
                 {document.quizSet.attempts[0] ? (
                   <div className="rounded-[22px] border border-success/15 bg-success/10 px-4 py-4 text-sm leading-7 text-success">

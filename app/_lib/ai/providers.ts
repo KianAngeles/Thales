@@ -1,4 +1,4 @@
-import { ChatReplyProvider } from "@prisma/client";
+import { AiProvider } from "@prisma/client";
 
 // Gemini is the primary provider and is called through app/_lib/gemini.ts
 // because it uses Google's own request shape. Everything below is the
@@ -13,14 +13,24 @@ export const groqChatModel =
 export const openRouterChatModel =
   process.env.OPENROUTER_CHAT_MODEL?.trim() || "openai/gpt-oss-20b:free";
 
+// Flashcards and quizzes need a guaranteed shape, not merely valid JSON.
+// These are the models on each provider that enforce a JSON schema server
+// side — notably not the same ones used for prose.
+export const groqStructuredModel =
+  process.env.GROQ_STRUCTURED_MODEL?.trim() || "openai/gpt-oss-120b";
+export const openRouterStructuredModel =
+  process.env.OPENROUTER_STRUCTURED_MODEL?.trim() || "openai/gpt-oss-20b:free";
+
 const requestTimeoutMs = 60_000;
 
 export type OpenAiCompatibleProvider = {
-  id: ChatReplyProvider;
+  id: AiProvider;
   label: string;
   endpoint: string;
   apiKey: string;
   model: string;
+  /** Model on this provider that enforces a JSON schema server side. */
+  structuredModel: string;
   headers: Record<string, string>;
   extraBody: Record<string, unknown>;
 };
@@ -36,11 +46,12 @@ export function getGroqProvider(): OpenAiCompatibleProvider | null {
   }
 
   return {
-    id: ChatReplyProvider.GROQ,
+    id: AiProvider.GROQ,
     label: "Groq",
     endpoint: "https://api.groq.com/openai/v1/chat/completions",
     apiKey: groqApiKey,
     model: groqChatModel,
+    structuredModel: groqStructuredModel,
     headers: {},
     extraBody: {},
   };
@@ -52,11 +63,12 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
   }
 
   return {
-    id: ChatReplyProvider.OPENROUTER,
+    id: AiProvider.OPENROUTER,
     label: "OpenRouter",
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
     apiKey: openRouterApiKey,
     model: openRouterChatModel,
+    structuredModel: openRouterStructuredModel,
     headers: {
       "http-referer":
         process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000",
@@ -149,6 +161,75 @@ export async function completeChat(
   }
 
   return text;
+}
+
+/**
+ * Asks for JSON matching a schema the provider enforces server side, so a
+ * flashcard set or quiz comes back in the right shape rather than being
+ * hoped for and validated afterwards. Uses the provider's structured model,
+ * which is not the one used for prose.
+ */
+export async function completeStructured(
+  provider: OpenAiCompatibleProvider,
+  messages: ChatCompletionMessage[],
+  options: {
+    schemaName: string;
+    schema: Record<string, unknown>;
+    temperature?: number;
+    maxTokens?: number;
+  },
+): Promise<unknown> {
+  const response = await fetch(provider.endpoint, {
+    method: "POST",
+    headers: buildHeaders(provider),
+    body: JSON.stringify({
+      model: provider.structuredModel,
+      messages,
+      temperature: options.temperature ?? 0.4,
+      max_tokens: options.maxTokens ?? 4096,
+      stream: false,
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: options.schemaName,
+          schema: options.schema,
+          strict: true,
+        },
+      },
+      ...provider.extraBody,
+    }),
+    signal: AbortSignal.timeout(requestTimeoutMs),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await readErrorMessage(
+        response,
+        `${provider.label} returned ${response.status}.`,
+      ),
+    );
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    error?: { message?: string };
+  };
+
+  if (payload.error?.message) {
+    throw new Error(payload.error.message);
+  }
+
+  const text = stripReasoningTags(payload.choices?.[0]?.message?.content ?? "").trim();
+
+  if (!text) {
+    throw new Error(`${provider.label} returned an empty response.`);
+  }
+
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new Error(`${provider.label} returned invalid JSON.`);
+  }
 }
 
 export async function* streamChat(

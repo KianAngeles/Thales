@@ -32,7 +32,9 @@ enum DocumentExtractionStatus {
   FAILED
 }
 
-enum ChatReplyProvider {
+// Which provider produced a piece of AI output. Used by chat replies and
+// by saved summaries, flashcard sets, and quizzes alike.
+enum AiProvider {
   GEMINI
   GROQ
   OPENROUTER
@@ -115,6 +117,11 @@ model Summary {
   id              String   @id @default(cuid())
   content         String
   model           String
+  provider        AiProvider?
+  // Saved output that a backup model produced from extracted text rather
+  // than the PDF itself. Unlike a chat reply this persists and gets
+  // studied, so where it came from is worth recording.
+  degradedGrounding Boolean @default(false)
   generationCount Int      @default(1)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -127,6 +134,8 @@ model FlashcardSet {
   id              String      @id @default(cuid())
   title           String
   model           String
+  provider        AiProvider?
+  degradedGrounding Boolean   @default(false)
   generationCount Int         @default(1)
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
@@ -153,6 +162,11 @@ model QuizSet {
   id              String        @id @default(cuid())
   title           String
   model           String
+  provider        AiProvider?
+  // A quiz whose answer key was not written by Gemini is flagged as
+  // unverified in the UI: a wrong key teaches the student something false,
+  // and they cannot catch it because they are learning the material.
+  degradedGrounding Boolean     @default(false)
   generationCount Int           @default(1)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -216,7 +230,7 @@ model ChatMessage {
   role                  ChatMessageRole
   content               String
   model                 String?
-  provider              ChatReplyProvider?
+  provider              AiProvider?
   // True when a PDF was in context but the answering provider could only
   // read its extracted text, never the file itself. Drives the stronger
   // "reduced grounding" badge in the thread.

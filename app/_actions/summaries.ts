@@ -7,7 +7,12 @@ import { prisma } from "@/app/_lib/prisma";
 import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
-import { generateGeminiSummary, isGeminiConfigured } from "@/app/_lib/gemini";
+import { generateSummaryWithFallback } from "@/app/_lib/ai/document-generation";
+import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
+import {
+  buildDocumentGroundingContext,
+  documentGroundingSelect,
+} from "@/app/_lib/document-grounding";
 
 export type SummaryFormState = {
   message?: string;
@@ -40,10 +45,10 @@ export async function generateSummaryAction(
     };
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isAnyChatProviderConfigured()) {
     return {
       message:
-        "Gemini is not configured yet. Add GEMINI_API_KEY before generating summaries.",
+        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating summaries.",
     };
   }
 
@@ -53,19 +58,8 @@ export async function generateSummaryAction(
       userId: appUser.id,
     },
     select: {
-      id: true,
-      title: true,
-      content: true,
+      ...documentGroundingSelect,
       ingestionStatus: true,
-      storageBucket: true,
-      storagePath: true,
-      originalFileName: true,
-      fileMimeType: true,
-      summary: {
-        select: {
-          id: true,
-        },
-      },
     },
   });
 
@@ -81,42 +75,14 @@ export async function generateSummaryAction(
     };
   }
 
-  let file:
-    | {
-        name: string;
-        mimeType: string;
-        dataBase64: string;
-      }
-    | undefined;
+  const hadSummary = Boolean(document.summary);
 
   try {
-    if (document.storageBucket && document.storagePath) {
-      const supabase = await createServerSupabaseClient();
-      const { data, error } = await supabase.storage
-        .from(document.storageBucket)
-        .download(document.storagePath);
-
-      if (error || !data) {
-        return {
-          message:
-            "The attached PDF could not be loaded for summary generation right now.",
-        };
-      }
-
-      const bytes = Buffer.from(await data.arrayBuffer()).toString("base64");
-
-      file = {
-        name: document.originalFileName || "document.pdf",
-        mimeType: document.fileMimeType || "application/pdf",
-        dataBase64: bytes,
-      };
-    }
-
-    const generated = await generateGeminiSummary({
-      title: document.title,
-      content: document.content,
-      file,
-    });
+    const source = await buildDocumentGroundingContext(
+      document,
+      await createServerSupabaseClient(),
+    );
+    const generated = await generateSummaryWithFallback(source);
 
     await prisma.$transaction(async (tx) => {
       await tx.summary.upsert({
@@ -125,12 +91,16 @@ export async function generateSummaryAction(
         },
         create: {
           documentId: document.id,
-          content: generated.content,
+          content: generated.value,
           model: generated.model,
+          provider: generated.provider,
+          degradedGrounding: generated.degradedGrounding,
         },
         update: {
-          content: generated.content,
+          content: generated.value,
           model: generated.model,
+          provider: generated.provider,
+          degradedGrounding: generated.degradedGrounding,
           generationCount: {
             increment: 1,
           },
@@ -142,7 +112,7 @@ export async function generateSummaryAction(
           id: document.id,
         },
         data: {
-          ingestionStatus: file
+          ingestionStatus: source.file
             ? DocumentIngestionStatus.READY
             : document.ingestionStatus,
         },
@@ -153,7 +123,7 @@ export async function generateSummaryAction(
         userId: appUser.id,
         documentId: document.id,
         metadata: {
-          regenerated: Boolean(document.summary),
+          regenerated: hadSummary,
         },
       });
     });

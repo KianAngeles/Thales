@@ -7,7 +7,12 @@ import { prisma } from "@/app/_lib/prisma";
 import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
-import { generateGeminiFlashcards, isGeminiConfigured } from "@/app/_lib/gemini";
+import { generateFlashcardsWithFallback } from "@/app/_lib/ai/document-generation";
+import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
+import {
+  buildDocumentGroundingContext,
+  documentGroundingSelect,
+} from "@/app/_lib/document-grounding";
 
 export type FlashcardFormState = {
   message?: string;
@@ -41,10 +46,10 @@ export async function generateFlashcardsAction(
     };
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isAnyChatProviderConfigured()) {
     return {
       message:
-        "Gemini is not configured yet. Add GEMINI_API_KEY before generating flashcards.",
+        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating flashcards.",
     };
   }
 
@@ -54,19 +59,8 @@ export async function generateFlashcardsAction(
       userId: appUser.id,
     },
     select: {
-      id: true,
-      title: true,
-      content: true,
+      ...documentGroundingSelect,
       ingestionStatus: true,
-      storageBucket: true,
-      storagePath: true,
-      originalFileName: true,
-      fileMimeType: true,
-      summary: {
-        select: {
-          content: true,
-        },
-      },
       flashcardSet: {
         select: {
           id: true,
@@ -87,41 +81,12 @@ export async function generateFlashcardsAction(
     };
   }
 
-  let file:
-    | {
-        name: string;
-        mimeType: string;
-        dataBase64: string;
-      }
-    | undefined;
-
   try {
-    if (document.storageBucket && document.storagePath) {
-      const supabase = await createServerSupabaseClient();
-      const { data, error } = await supabase.storage
-        .from(document.storageBucket)
-        .download(document.storagePath);
-
-      if (error || !data) {
-        return {
-          message:
-            "The attached PDF could not be loaded for flashcard generation right now.",
-        };
-      }
-
-      file = {
-        name: document.originalFileName || "document.pdf",
-        mimeType: document.fileMimeType || "application/pdf",
-        dataBase64: Buffer.from(await data.arrayBuffer()).toString("base64"),
-      };
-    }
-
-    const generated = await generateGeminiFlashcards({
-      title: document.title,
-      content: document.content,
-      summary: document.summary?.content,
-      file,
-    });
+    const source = await buildDocumentGroundingContext(
+      document,
+      await createServerSupabaseClient(),
+    );
+    const generated = await generateFlashcardsWithFallback(source);
 
     await prisma.$transaction(async (tx) => {
       const existingSet = await tx.flashcardSet.findUnique({
@@ -147,11 +112,13 @@ export async function generateFlashcardsAction(
           data: {
             title: `${document.title} flashcards`,
             model: generated.model,
+            provider: generated.provider,
+            degradedGrounding: generated.degradedGrounding,
             generationCount: {
               increment: 1,
             },
             cards: {
-              create: generated.cards.map((card, index) => ({
+              create: generated.value.map((card, index) => ({
                 prompt: card.prompt,
                 answer: card.answer,
                 position: index,
@@ -165,8 +132,10 @@ export async function generateFlashcardsAction(
             documentId: document.id,
             title: `${document.title} flashcards`,
             model: generated.model,
+            provider: generated.provider,
+            degradedGrounding: generated.degradedGrounding,
             cards: {
-              create: generated.cards.map((card, index) => ({
+              create: generated.value.map((card, index) => ({
                 prompt: card.prompt,
                 answer: card.answer,
                 position: index,
@@ -176,7 +145,7 @@ export async function generateFlashcardsAction(
         });
       }
 
-      if (file && document.ingestionStatus !== DocumentIngestionStatus.READY) {
+      if (source.file && document.ingestionStatus !== DocumentIngestionStatus.READY) {
         await tx.document.update({
           where: {
             id: document.id,
