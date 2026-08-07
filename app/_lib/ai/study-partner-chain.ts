@@ -38,6 +38,12 @@ export type StudyPartnerChainInput = {
   message: string;
   history: Array<{ role: "USER" | "ASSISTANT"; content: string }>;
   document?: StudyPartnerDocumentContext | undefined;
+  /**
+   * A description of the app's pages and the student's library, so the
+   * helper can answer "where do I find X?" with a link. Only supplied for
+   * the floating widget; the full chat page is not a navigation surface.
+   */
+  navigation?: string | undefined;
 };
 
 export type StudyPartnerChainEvent =
@@ -177,6 +183,10 @@ function buildFallbackDraftMessages(
     );
   }
 
+  if (input.navigation) {
+    systemLines.push("", input.navigation);
+  }
+
   return [
     { role: "system", content: systemLines.join("\n") },
     { role: "user", content: houseStyleExample.question },
@@ -252,6 +262,7 @@ async function* runGeminiAttempt(input: StudyPartnerChainInput) {
   yield* streamGeminiStudyPartnerReply({
     message: input.message,
     history: input.history,
+    navigation: input.navigation,
     attachedDocument: input.document
       ? buildGeminiDocumentInput(input.document)
       : undefined,

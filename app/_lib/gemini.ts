@@ -52,6 +52,8 @@ type GenerateGeminiStudyPartnerReplyInput = {
     role: "USER" | "ASSISTANT";
     content: string;
   }>;
+  /** App pages and the student's library, so replies can link to them. */
+  navigation?: string | undefined;
   attachedDocument?:
     | {
         title: string;
@@ -180,6 +182,7 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
     "- Use a fenced code block only for actual code, commands, or formulas, never for regular prose.",
     "- Avoid nesting lists more than one level deep.",
     documentContext,
+    ...(input.navigation ? [input.navigation] : []),
     `Conversation so far:\n${transcript}`,
     `Latest user message:\n${input.message.trim()}`,
   ].join("\n\n");

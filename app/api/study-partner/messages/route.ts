@@ -7,6 +7,7 @@ import {
   ChatSessionSurface,
 } from "@prisma/client";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
+import { buildNavigationContext } from "@/app/_lib/ai/navigation-context";
 import {
   generateChatTitle,
   isAnyChatProviderConfigured,
@@ -140,6 +141,12 @@ export async function POST(request: NextRequest) {
     ? await buildDocumentGroundingContext(attachedDocument, supabase)
     : undefined;
 
+  // Only the floating helper doubles as a way to get around the app; the
+  // full chat page is already a destination rather than a signpost.
+  const navigation = isWidget
+    ? await buildNavigationContext(appUser.id)
+    : undefined;
+
   const history = existingSession
     ? [...existingSession.messages]
         .reverse()
@@ -164,6 +171,7 @@ export async function POST(request: NextRequest) {
           message,
           history,
           document: documentContext,
+          navigation,
         })) {
           if (event.type === "meta") {
             replyProvider = event.provider;

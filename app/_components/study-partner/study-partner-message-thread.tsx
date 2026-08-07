@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -46,16 +47,33 @@ const markdownComponents: Components = {
     </ol>
   ),
   li: ({ children }) => <li className="pl-1">{children}</li>,
-  a: ({ children, href }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="font-medium text-primary underline underline-offset-2 hover:text-primary-strong"
-    >
-      {children}
-    </a>
-  ),
+  a: ({ children, href }) => {
+    // Links into the app stay in this tab and route client-side; only
+    // genuinely external links open a new one.
+    const isInternal = href?.startsWith("/") ?? false;
+
+    if (isInternal) {
+      return (
+        <Link
+          href={href!}
+          className="font-medium text-primary underline underline-offset-2 hover:text-primary-strong"
+        >
+          {children}
+        </Link>
+      );
+    }
+
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="font-medium text-primary underline underline-offset-2 hover:text-primary-strong"
+      >
+        {children}
+      </a>
+    );
+  },
   blockquote: ({ children }) => (
     <blockquote className="mb-4 border-l-2 border-border pl-4 italic text-muted last:mb-0">
       {children}

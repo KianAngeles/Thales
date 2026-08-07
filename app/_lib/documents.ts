@@ -185,8 +185,28 @@ export type DocumentStudyState = {
   nextAction: string;
 };
 
+/**
+ * Only the fields the study state actually reads, so callers that select a
+ * narrower slice of a document can use it without inventing the rest.
+ * DocumentLibraryItem satisfies this structurally.
+ */
+export type DocumentStudyStateInput = {
+  storagePath: string | null;
+  extractionStatus: DocumentExtractionStatus;
+  summary: { id: string } | null;
+  flashcardSet: { _count: { cards: number } } | null;
+  quizSet: {
+    _count: { questions: number };
+    attempts: Array<{
+      correctAnswers: number;
+      totalQuestions: number;
+      createdAt: Date;
+    }>;
+  } | null;
+};
+
 export function getDocumentStudyState(
-  document: DocumentLibraryItem,
+  document: DocumentStudyStateInput,
 ): DocumentStudyState {
   const hasSummary = Boolean(document.summary);
   const flashcardCount = document.flashcardSet?._count.cards ?? 0;
