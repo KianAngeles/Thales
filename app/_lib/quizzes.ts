@@ -166,6 +166,12 @@ export function getQuizNotice(notice?: string) {
         tone: "success" as const,
         message: "Quiz submitted. Review the score and explanations below.",
       };
+    case "remediation-flashcards-added":
+      return {
+        tone: "success" as const,
+        message:
+          "Flashcards created from your missed questions. Open Flashcards to review them.",
+      };
     default:
       return undefined;
   }

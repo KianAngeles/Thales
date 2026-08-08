@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import {
+  generateRemediationFlashcardsAction,
   submitQuizAttemptAction,
   type QuizAttemptFormState,
+  type RemediationFlashcardsFormState,
 } from "@/app/_actions/quizzes";
 import { Button } from "@/app/_components/ui/button";
 
@@ -77,9 +79,19 @@ export function QuizTakingSurface({
     FormData
   >(submitQuizAttemptAction, {});
 
+  const [remediationState, remediationFormAction, remediationPending] = useActionState<
+    RemediationFlashcardsFormState,
+    FormData
+  >(generateRemediationFlashcardsAction, {});
+
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
   const activeAnswerMap = activeAttempt ? getAnswerMap(activeAttempt.answers) : {};
+  const missedQuestions = activeAttempt
+    ? quizSet.questions.filter(
+        (question) => activeAnswerMap[question.id] !== question.correctChoice,
+      )
+    : [];
 
   function openQuizAttempt(attemptId?: string) {
     const params = new URLSearchParams();
@@ -127,12 +139,22 @@ export function QuizTakingSurface({
                 <p className="mt-2 text-sm leading-7 text-muted">
                   {activeAttempt.correctAnswers} correct out of{" "}
                   {activeAttempt.totalQuestions} questions.
+                  {missedQuestions.length > 0
+                    ? ` ${missedQuestions.length} to review.`
+                    : ""}
                 </p>
               </div>
               <div className="text-sm leading-7 text-muted">
                 Submitted {formatAttemptDate(activeAttempt.createdAt)}
               </div>
             </div>
+
+            {remediationState.message ? (
+              <div className="mt-4 rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+                {remediationState.message}
+              </div>
+            ) : null}
+
             <div className="mt-5 flex flex-wrap gap-3">
               <button
                 type="button"
@@ -147,6 +169,22 @@ export function QuizTakingSurface({
               >
                 Back to document
               </Link>
+              {missedQuestions.length > 0 ? (
+                <form action={remediationFormAction}>
+                  <input type="hidden" name="attemptId" value={activeAttempt.id} />
+                  <button
+                    type="submit"
+                    disabled={remediationPending}
+                    className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong disabled:opacity-60"
+                  >
+                    {remediationPending
+                      ? "Making flashcards..."
+                      : `Make flashcards from ${missedQuestions.length} missed question${
+                          missedQuestions.length === 1 ? "" : "s"
+                        }`}
+                  </button>
+                </form>
+              ) : null}
             </div>
           </div>
 
