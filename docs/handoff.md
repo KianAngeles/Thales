@@ -43,28 +43,46 @@ that look like code bugs and are not.
 
 ---
 
-## 1. In flight — finish this first
+## 1. In flight — verified 8 August 2026
 
-**Fallback for summaries, flashcards, and quizzes.** Code-complete, typechecks
-and lints clean, **never run against a live server**.
+**Fallback for summaries, flashcards, and quizzes.** Verified live against a
+real Supabase user/document and fixed two bugs found in the process (see
+below). Item 4 (scanned-PDF refusal) was checked by code inspection only,
+not driven live — the refusal branch in `grounding.ts` is a deterministic,
+no-API-call path, but it hasn't been exercised with an actual image-only PDF
+upload.
 
 Why it exists: Gemini's free tier is ~20 requests a day. Chat already falls back
 to Groq then OpenRouter, but the generation features still went straight to
 Gemini and threw when it was exhausted — which, in practice, was most of the
 time. This closes that hole.
 
-### What to verify
+### Bugs found during verification (both fixed)
+
+- `completeStructured()` in `providers.ts` did a bare `JSON.parse()` on the
+  model's reply. OpenRouter's free `openai/gpt-oss-20b:free` does **not**
+  reliably honor `response_format: json_schema` — it sometimes wraps the
+  JSON in a markdown code fence, which crashed the chain's last-resort
+  provider outright. Fixed by stripping the fence before parsing.
+- The flashcard provenance badge read "These flashcards **was** written by
+  Groq." Fixed the subject-verb agreement.
+
+### What was verified
 
 1. Generate a summary, a flashcard set, and a quiz while Gemini is exhausted
-   (or force it: set `GEMINI_CHAT_MODEL=gemini-does-not-exist` in `.env` and
-   restart — remember to remove it afterwards).
-2. Each should succeed via Groq rather than erroring.
-3. The document page should show provenance under each panel:
-   - summary / flashcards → a quiet grey line naming the provider
-   - quiz → an amber **"Unverified answer key"** warning
-4. Attach a scanned/image-only PDF with Gemini unavailable → generation must
-   **refuse** with a message about needing Gemini, not invent content.
-5. With Gemini working, no badge should appear anywhere.
+   — force it per-feature, not via `GEMINI_CHAT_MODEL` (that only affects
+   chat). Use `GEMINI_SUMMARY_MODEL` / `GEMINI_FLASHCARD_MODEL` /
+   `GEMINI_QUIZ_MODEL` set to a bogus model name in `.env`, then restart —
+   remember to remove them afterwards.
+2. Each succeeded via Groq (and, once forced past Groq too, via OpenRouter
+   after the fence-parsing fix).
+3. The document page shows provenance under each panel:
+   - summary / flashcards → a quiet grey line naming the provider ✓
+   - quiz → an amber **"Unverified answer key"** warning ✓
+4. Scanned/image-only PDF refusal — verified by reading `grounding.ts`, not
+   live-tested with a real scanned PDF.
+5. With Gemini working, no badge appears anywhere — confirmed on a clean
+   restart with no forced failures.
 
 ### Files involved
 
@@ -80,10 +98,16 @@ time. This closes that hole.
 ### Design notes worth not re-deriving
 
 - Groq's `llama-3.3-70b-versatile` does **not** support `response_format:
-  json_schema`. Groq's `openai/gpt-oss-120b` does, as does OpenRouter's
-  `openai/gpt-oss-20b:free`. That is why each provider carries both a `model`
-  (prose) and a `structuredModel` (flashcards, quizzes). Do not "simplify" these
-  back into one.
+  json_schema`. Groq's `openai/gpt-oss-120b` does. OpenRouter's
+  `openai/gpt-oss-20b:free` is supposed to, but doesn't reliably honor it in
+  practice — verified 8 August 2026, it returned the JSON wrapped in a
+  markdown fence with different field names than requested. `completeStructured`
+  now strips the fence before parsing, but a schema mismatch after that would
+  still surface as "did not return enough usable X" and fall through the chain
+  — which is the correct degrade, just noting it isn't actually enforced here.
+  That is still why each provider carries both a `model` (prose) and a
+  `structuredModel` (flashcards, quizzes) — do not "simplify" these back into
+  one.
 - Chat titles run Groq-first and Gemini-last, the reverse of every other chain.
   Naming a chat is trivial and Gemini's 20/day is better spent on answers.
 
@@ -91,30 +115,24 @@ time. This closes that hole.
 
 ## 2. Loose ends
 
-### Duplicate documents in the live database
+### Duplicate documents in the live database — resolved 8 August 2026
 
-Uploads are deduplicated by SHA-256 now, but files stored before that are still
-duplicated. A dry run found three copies of `API.pdf`.
+`node scripts/dedupe-documents.mjs --apply` has been run. It found the same
+3 copies of `API.pdf` the earlier dry run reported, repointed the 1 chat
+message that referenced a duplicate onto the keeper, deleted the 2 extra
+rows and their storage objects, and backfilled `contentHash` on the 5
+documents that never had one. `scripts/dedupe-documents.mjs` (no `--apply`)
+is still safe to re-run any time as a dry-run health check.
 
-```bash
-node scripts/dedupe-documents.mjs           # reports, changes nothing
-node scripts/dedupe-documents.mjs --apply   # actually merges and deletes
-```
+### Migration history — reconciled 8 August 2026
 
-`--apply` has **never been run**. It repoints chat messages, sessions, and
-progress events onto the keeper before deleting, because `ChatSession.documentId`
-and `ProgressEvent.documentId` both cascade on document delete — a naive delete
-takes conversations and quiz history with it.
-
-### Migration history is drifted
-
-Every schema change this session went through `prisma db push` with a
-hand-written migration file added alongside, because `prisma/migrations/` was
-already inconsistent before the session started.
-
-This works fine against the current database and **will fail on a fresh one**.
-Reconcile it before deploying anywhere new, not after. Options: baseline the
-existing database, or rebuild the folder from the current schema.
+All 16 migrations in `prisma/migrations/` have been marked as applied via
+`prisma migrate resolve --applied <name>` (baselined against the current
+database, schema unchanged — `prisma migrate diff` against the schema comes
+back empty). `prisma migrate status` now reports "Database schema is up to
+date!". Going forward, new schema changes should go through
+`prisma migrate dev` normally instead of the `db push` + hand-written
+migration workaround.
 
 ### Dead code noticed but left alone
 
