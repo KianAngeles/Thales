@@ -51,6 +51,12 @@ const kindNouns = {
   quiz: "This quiz",
 } as const;
 
+const kindVerbs = {
+  summary: "was",
+  flashcards: "were",
+  quiz: "was",
+} as const;
+
 export function GenerationProvenance({
   provider,
   degradedGrounding = false,
@@ -78,7 +84,7 @@ export function GenerationProvenance({
   return (
     <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
       <BackupIcon className="size-3.5 shrink-0" />
-      {`${kindNouns[kind]} was written by ${providerLabel}${
+      {`${kindNouns[kind]} ${kindVerbs[kind]} written by ${providerLabel}${
         degradedGrounding ? " from extracted text, not the PDF itself" : ""
       }.`}
     </p>

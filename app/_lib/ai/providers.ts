@@ -169,6 +169,14 @@ export async function completeChat(
  * hoped for and validated afterwards. Uses the provider's structured model,
  * which is not the one used for prose.
  */
+// response_format: json_schema isn't reliably honored by every free-tier
+// model behind OpenRouter — some still wrap the object in a markdown code
+// fence the way they would for a plain chat reply.
+function stripJsonCodeFence(text: string) {
+  const match = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  return match ? match[1] : text;
+}
+
 export async function completeStructured(
   provider: OpenAiCompatibleProvider,
   messages: ChatCompletionMessage[],
@@ -226,7 +234,7 @@ export async function completeStructured(
   }
 
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(stripJsonCodeFence(text)) as unknown;
   } catch {
     throw new Error(`${provider.label} returned invalid JSON.`);
   }
