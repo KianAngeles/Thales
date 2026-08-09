@@ -74,8 +74,27 @@ model User {
   createdAt             DateTime  @default(now())
 
   documents    Document[]
+  collections  Collection[]
   chatSessions ChatSession[]
   progressEvents ProgressEvent[]
+}
+
+// A user-created grouping for documents (e.g. "Biology 101"). Optional and
+// one level deep on purpose — this is the organizational layer a flat
+// document list needs before any cross-document study feature is possible,
+// not a full folder system.
+model Collection {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents Document[]
+
+  @@unique([userId, name])
+  @@index([userId, updatedAt])
 }
 
 model Document {
@@ -103,6 +122,10 @@ model Document {
 
   userId String
   user   User @relation(fields: [userId], references: [id])
+  // Deleting a collection un-groups its documents rather than deleting them
+  // — the document is the valuable asset, the collection is just a label.
+  collectionId String?
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
   summary Summary?
   flashcardSet FlashcardSet?
   quizSet QuizSet?
@@ -111,6 +134,7 @@ model Document {
 
   @@unique([userId, contentHash])
   @@index([userId, updatedAt])
+  @@index([userId, collectionId])
 }
 
 model Summary {

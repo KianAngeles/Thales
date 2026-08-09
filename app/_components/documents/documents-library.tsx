@@ -1,8 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import type { SVGProps } from "react";
+import {
+  createCollectionAction,
+  deleteCollectionAction,
+  renameCollectionAction,
+  type CollectionFormState,
+} from "@/app/_actions/collections";
+import type { CollectionSummary } from "@/app/_lib/collections";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 
 // The card answers "how far along am I with this?" rather than "when was
@@ -22,6 +29,8 @@ export type DocumentLibraryEntry = {
   completedSteps: number;
   totalSteps: number;
   nextAction: string;
+  collectionId: string | null;
+  collectionName: string | null;
 };
 
 type SortKey = "recent" | "title" | "progress";
@@ -111,19 +120,63 @@ function scoreTone(score: number) {
   return "border-error/30 bg-error/10 text-error";
 }
 
+type CollectionFilter = "all" | "uncategorized" | string;
+
 export function DocumentsLibrary({
   documents,
+  collections,
 }: {
   documents: DocumentLibraryEntry[];
+  collections: CollectionSummary[];
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [sort, setSort] = useState<SortKey>("recent");
+  const [rawActiveCollection, setActiveCollection] = useState<CollectionFilter>("all");
+  const [showCreateCollection, setShowCreateCollection] = useState(false);
+  const [isRenaming, setIsRenaming] = useState(false);
+
+  const [createState, createFormAction, createPending] = useActionState<
+    CollectionFormState,
+    FormData
+  >(createCollectionAction, {});
+
+  const [renameState, renameFormAction, renamePending] = useActionState<
+    CollectionFormState,
+    FormData
+  >(renameCollectionAction, {});
+
+  // If the active chip's collection was deleted, treat it as "All" for this
+  // render rather than showing an empty filter for a chip that no longer
+  // exists — derived here instead of synced back with an effect.
+  const activeCollection =
+    rawActiveCollection === "all" ||
+    rawActiveCollection === "uncategorized" ||
+    collections.some((collection) => collection.id === rawActiveCollection)
+      ? rawActiveCollection
+      : "all";
+
+  const activeCollectionData =
+    activeCollection !== "all" && activeCollection !== "uncategorized"
+      ? (collections.find((collection) => collection.id === activeCollection) ?? null)
+      : null;
+
+  const inCollection = useMemo(() => {
+    if (activeCollection === "all") {
+      return documents;
+    }
+
+    if (activeCollection === "uncategorized") {
+      return documents.filter((document) => !document.collectionId);
+    }
+
+    return documents.filter((document) => document.collectionId === activeCollection);
+  }, [documents, activeCollection]);
 
   const visible = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
 
-    const matched = documents.filter((document) => {
+    const matched = inCollection.filter((document) => {
       if (
         normalizedQuery &&
         !document.title.toLowerCase().includes(normalizedQuery) &&
@@ -157,7 +210,7 @@ export function DocumentsLibrary({
 
       return 0; // Already ordered by most recently updated from the server.
     });
-  }, [documents, query, filter, sort]);
+  }, [inCollection, query, filter, sort]);
 
   return (
     <div className="space-y-5">
@@ -190,12 +243,178 @@ export function DocumentsLibrary({
         </label>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          Collections
+        </span>
+        <button
+          type="button"
+          onClick={() => setActiveCollection("all")}
+          aria-pressed={activeCollection === "all"}
+          className={[
+            "rounded-full border px-3.5 py-1.5 text-sm font-medium",
+            activeCollection === "all"
+              ? "border-primary/40 bg-primary/10 text-primary"
+              : "border-border bg-surface text-muted hover:text-foreground",
+          ].join(" ")}
+        >
+          All
+          <span className="ml-1.5 text-xs opacity-70">{documents.length}</span>
+        </button>
+
+        {collections.length > 0
+          ? (() => {
+              const uncategorizedCount = documents.filter(
+                (document) => !document.collectionId,
+              ).length;
+
+              if (uncategorizedCount === 0) {
+                return null;
+              }
+
+              return (
+                <button
+                  type="button"
+                  onClick={() => setActiveCollection("uncategorized")}
+                  aria-pressed={activeCollection === "uncategorized"}
+                  className={[
+                    "rounded-full border px-3.5 py-1.5 text-sm font-medium",
+                    activeCollection === "uncategorized"
+                      ? "border-primary/40 bg-primary/10 text-primary"
+                      : "border-border bg-surface text-muted hover:text-foreground",
+                  ].join(" ")}
+                >
+                  Uncategorized
+                  <span className="ml-1.5 text-xs opacity-70">{uncategorizedCount}</span>
+                </button>
+              );
+            })()
+          : null}
+
+        {collections.map((collection) => {
+          const count = documents.filter(
+            (document) => document.collectionId === collection.id,
+          ).length;
+
+          return (
+            <button
+              key={collection.id}
+              type="button"
+              onClick={() => {
+                setActiveCollection(collection.id);
+                setIsRenaming(false);
+              }}
+              aria-pressed={activeCollection === collection.id}
+              className={[
+                "rounded-full border px-3.5 py-1.5 text-sm font-medium",
+                activeCollection === collection.id
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-border bg-surface text-muted hover:text-foreground",
+              ].join(" ")}
+            >
+              {collection.name}
+              <span className="ml-1.5 text-xs opacity-70">{count}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => setShowCreateCollection((value) => !value)}
+          className="rounded-full border border-dashed border-border px-3.5 py-1.5 text-sm font-medium text-muted hover:text-foreground"
+        >
+          + New collection
+        </button>
+      </div>
+
+      {showCreateCollection ? (
+        <form
+          key={collections.length}
+          action={createFormAction}
+          className="flex flex-wrap items-start gap-2"
+        >
+          <div>
+            <input
+              name="name"
+              placeholder="Collection name"
+              maxLength={60}
+              className="h-10 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-4 focus:ring-ring"
+            />
+            {createState.fieldErrors?.name ? (
+              <p className="mt-1.5 text-sm text-error">{createState.fieldErrors.name}</p>
+            ) : null}
+          </div>
+          <button
+            type="submit"
+            disabled={createPending}
+            className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong disabled:opacity-60"
+          >
+            {createPending ? "Creating..." : "Create"}
+          </button>
+        </form>
+      ) : null}
+
+      {activeCollectionData ? (
+        <div className="flex flex-wrap items-start gap-3">
+          {isRenaming ? (
+            <form
+              key={activeCollectionData.name}
+              action={renameFormAction}
+              className="flex flex-wrap items-start gap-2"
+            >
+              <input type="hidden" name="collectionId" value={activeCollectionData.id} />
+              <div>
+                <input
+                  name="name"
+                  defaultValue={activeCollectionData.name}
+                  maxLength={60}
+                  className="h-10 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-4 focus:ring-ring"
+                />
+                {renameState.fieldErrors?.name ? (
+                  <p className="mt-1.5 text-sm text-error">{renameState.fieldErrors.name}</p>
+                ) : null}
+              </div>
+              <button
+                type="submit"
+                disabled={renamePending}
+                className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong disabled:opacity-60"
+              >
+                {renamePending ? "Saving..." : "Save"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsRenaming(false)}
+                className="h-10 rounded-full border border-border bg-surface px-4 text-sm font-semibold text-foreground hover:bg-surface-strong"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsRenaming(true)}
+                className="text-sm font-semibold text-primary"
+              >
+                Rename collection
+              </button>
+              <form action={deleteCollectionAction}>
+                <input type="hidden" name="collectionId" value={activeCollectionData.id} />
+                <button type="submit" className="text-sm font-semibold text-error">
+                  Delete collection
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-2">
         {filters.map((entry) => {
           const count =
             entry.id === "all"
-              ? documents.length
-              : documents.filter((document) => {
+              ? inCollection.length
+              : inCollection.filter((document) => {
                   switch (entry.id) {
                     case "unstarted":
                       return document.completedSteps === 0;
@@ -243,6 +462,11 @@ export function DocumentsLibrary({
           <EmptyState
             title="Your library is empty"
             description="Add a PDF or write your own notes to start building summaries, flashcards, and quizzes."
+          />
+        ) : inCollection.length === 0 ? (
+          <EmptyState
+            title="Nothing in this collection yet"
+            description="Move a document here from its detail page, or add a new one straight into it."
           />
         ) : (
           <EmptyState

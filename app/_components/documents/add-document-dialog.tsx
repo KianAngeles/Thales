@@ -6,6 +6,7 @@ import { CreateDocumentForm } from "@/app/_components/documents/create-document-
 import { useRegisterDocumentsFormOpener } from "@/app/_components/documents/documents-upload-context";
 import { UploadPdfForm } from "@/app/_components/documents/upload-pdf-form";
 import { Button } from "@/app/_components/ui/button";
+import type { CollectionSummary } from "@/app/_lib/collections";
 
 function PlusIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -40,7 +41,11 @@ const tabs: Array<{ id: AddDocumentTab; label: string }> = [
   { id: "notes", label: "Write notes" },
 ];
 
-export function AddDocumentDialog() {
+export function AddDocumentDialog({
+  collections,
+}: {
+  collections: CollectionSummary[];
+}) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<AddDocumentTab>("pdf");
 
@@ -139,10 +144,10 @@ export function AddDocumentDialog() {
           {/* Both forms stay mounted so switching tabs never discards typing. */}
           <div className="mt-5">
             <div hidden={tab !== "pdf"}>
-              <UploadPdfForm />
+              <UploadPdfForm collections={collections} />
             </div>
             <div hidden={tab !== "notes"}>
-              <CreateDocumentForm />
+              <CreateDocumentForm collections={collections} />
             </div>
           </div>
         </div>

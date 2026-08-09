@@ -22,6 +22,13 @@ const documentListSelect = {
   fileSizeBytes: true,
   createdAt: true,
   updatedAt: true,
+  collectionId: true,
+  collection: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
 } as const;
 
 const summarySelect = {

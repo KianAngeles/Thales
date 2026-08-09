@@ -5,6 +5,7 @@ import {
   type DocumentLibraryEntry,
 } from "@/app/_components/documents/documents-library";
 import { PageIntro } from "@/app/_components/app/page-intro";
+import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
   getDocumentNotice,
   getDocumentPreviewText,
@@ -21,7 +22,10 @@ export default async function DocumentsPage(props: {
   searchParams: Promise<{ notice?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const documents = await listDocumentsForCurrentUser();
+  const [documents, collections] = await Promise.all([
+    listDocumentsForCurrentUser(),
+    listCollectionsForCurrentUser(),
+  ]);
   const notice = getDocumentNotice(searchParams.notice);
 
   const entries: DocumentLibraryEntry[] = documents.map((document) => {
@@ -42,6 +46,8 @@ export default async function DocumentsPage(props: {
       completedSteps: state.completedSteps,
       totalSteps: state.totalSteps,
       nextAction: state.nextAction,
+      collectionId: document.collectionId,
+      collectionName: document.collection?.name ?? null,
     };
   });
 
@@ -75,7 +81,7 @@ export default async function DocumentsPage(props: {
             description="Add your lecture notes, readings, and slides here. Each one becomes a summary, a set of flashcards, and a quiz you can practise against."
           />
           <div className="shrink-0 lg:pt-8">
-            <AddDocumentDialog />
+            <AddDocumentDialog collections={collections} />
           </div>
         </div>
 
@@ -108,7 +114,7 @@ export default async function DocumentsPage(props: {
           </section>
         ) : null}
 
-        <DocumentsLibrary documents={entries} />
+        <DocumentsLibrary documents={entries} collections={collections} />
       </div>
     </DocumentsDropZone>
   );

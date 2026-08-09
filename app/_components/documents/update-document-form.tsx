@@ -8,6 +8,7 @@ import {
 import { Button } from "@/app/_components/ui/button";
 import { Input } from "@/app/_components/ui/input";
 import { Textarea } from "@/app/_components/ui/textarea";
+import type { CollectionSummary } from "@/app/_lib/collections";
 
 type UpdateDocumentFormProps = {
   document: {
@@ -16,10 +17,12 @@ type UpdateDocumentFormProps = {
     content: string;
     storagePath: string | null;
     originalFileName: string | null;
+    collectionId: string | null;
   };
+  collections: CollectionSummary[];
 };
 
-export function UpdateDocumentForm({ document }: UpdateDocumentFormProps) {
+export function UpdateDocumentForm({ document, collections }: UpdateDocumentFormProps) {
   const contentRequired = !document.storagePath;
 
   const [state, formAction, pending] = useActionState<DocumentFormState, FormData>(
@@ -49,6 +52,24 @@ export function UpdateDocumentForm({ document }: UpdateDocumentFormProps) {
           <span className="text-sm text-error">{state.fieldErrors.title}</span>
         ) : null}
       </label>
+
+      {collections.length > 0 ? (
+        <label className="block space-y-2">
+          <span className="text-sm font-semibold text-foreground">Collection</span>
+          <select
+            name="collectionId"
+            defaultValue={document.collectionId ?? ""}
+            className="h-12 w-full rounded-2xl border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
+          >
+            <option value="">No collection</option>
+            {collections.map((collection) => (
+              <option key={collection.id} value={collection.id}>
+                {collection.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
 
       <label className="block space-y-2">
         <span className="text-sm font-semibold text-foreground">

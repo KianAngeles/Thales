@@ -12,6 +12,7 @@ import {
   requireOnboardedAppUser,
   requireUser,
 } from "@/app/_lib/auth/session";
+import { resolveOwnedCollectionId } from "@/app/_lib/collections";
 import { prisma } from "@/app/_lib/prisma";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { extractPdfMarkdown } from "@/app/_lib/pdf-extraction";
@@ -64,6 +65,7 @@ async function findReusableDocument(input: {
   userId: string;
   contentHash: string;
   origin: DocumentOrigin;
+  collectionId: string | null;
 }) {
   const existing = await prisma.document.findUnique({
     where: {
@@ -76,6 +78,7 @@ async function findReusableDocument(input: {
       id: true,
       title: true,
       origin: true,
+      collectionId: true,
     },
   });
 
@@ -93,6 +96,16 @@ async function findReusableDocument(input: {
     });
   }
 
+  // Filling in a missing collection is a helpful default; moving a document
+  // that's already organized somewhere would be surprising, so that's left
+  // alone.
+  if (!existing.collectionId && input.collectionId) {
+    await prisma.document.update({
+      where: { id: existing.id },
+      data: { collectionId: input.collectionId },
+    });
+  }
+
   return existing;
 }
 
@@ -103,6 +116,8 @@ async function createPdfDocumentFromUpload(
   const appUser = await requireOnboardedAppUser();
   const authUser = await requireUser();
   const title = String(formData.get("title") ?? "").trim();
+  const requestedCollectionId = String(formData.get("collectionId") ?? "").trim() || null;
+  const collectionId = await resolveOwnedCollectionId(appUser.id, requestedCollectionId);
   const fileEntry = formData.get("file");
   const fieldErrors: NonNullable<UploadDocumentFormState["fieldErrors"]> = {};
 
@@ -131,6 +146,7 @@ async function createPdfDocumentFromUpload(
     userId: appUser.id,
     contentHash,
     origin,
+    collectionId,
   });
 
   if (reusable) {
@@ -170,6 +186,7 @@ async function createPdfDocumentFromUpload(
         title: documentTitle,
         content: "",
         userId: appUser.id,
+        collectionId,
         sourceType: DocumentSourceType.PDF,
         ingestionStatus: DocumentIngestionStatus.PENDING,
         origin,

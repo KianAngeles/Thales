@@ -9,6 +9,7 @@ import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { Badge } from "@/app/_components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
   getDocumentIngestionLabel,
   getDocumentNotice,
@@ -32,7 +33,10 @@ export default async function DocumentDetailPage(
 ) {
   const { documentId } = await props.params;
   const searchParams = await props.searchParams;
-  const document = await getOwnedDocumentOrThrow(documentId);
+  const [document, collections] = await Promise.all([
+    getOwnedDocumentOrThrow(documentId),
+    listCollectionsForCurrentUser(),
+  ]);
   const studyPartnerSession =
     await getLatestDocumentChatSessionForCurrentUser(document.id);
   const notice = getDocumentNotice(searchParams.notice);
@@ -223,7 +227,7 @@ export default async function DocumentDetailPage(
             </CardDescription>
 
             <div className="mt-6">
-              <UpdateDocumentForm document={document} />
+              <UpdateDocumentForm document={document} collections={collections} />
             </div>
           </Card>
 

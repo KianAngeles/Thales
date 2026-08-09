@@ -8,8 +8,13 @@ import {
 import { useRegisterDocumentsUploadHandler } from "@/app/_components/documents/documents-upload-context";
 import { Button } from "@/app/_components/ui/button";
 import { Input } from "@/app/_components/ui/input";
+import type { CollectionSummary } from "@/app/_lib/collections";
 
-export function UploadPdfForm() {
+export function UploadPdfForm({
+  collections,
+}: {
+  collections: CollectionSummary[];
+}) {
   const [state, formAction, pending] = useActionState<
     UploadDocumentFormState,
     FormData
@@ -53,6 +58,24 @@ export function UploadPdfForm() {
           <span className="text-sm text-error">{state.fieldErrors.title}</span>
         ) : null}
       </label>
+
+      {collections.length > 0 ? (
+        <label className="block space-y-2">
+          <span className="text-sm font-semibold text-foreground">Collection</span>
+          <select
+            name="collectionId"
+            defaultValue=""
+            className="h-12 w-full rounded-2xl border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
+          >
+            <option value="">No collection</option>
+            {collections.map((collection) => (
+              <option key={collection.id} value={collection.id}>
+                {collection.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
 
       <label className="block space-y-2">
         <span className="text-sm font-semibold text-foreground">PDF file</span>

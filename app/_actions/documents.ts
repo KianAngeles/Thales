@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { resolveOwnedCollectionId } from "@/app/_lib/collections";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
 export type DocumentFormState = {
@@ -18,11 +19,13 @@ function normalizeDocumentInput(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const content = String(formData.get("content") ?? "").trim();
   const documentId = String(formData.get("documentId") ?? "").trim();
+  const collectionId = String(formData.get("collectionId") ?? "").trim() || null;
 
   return {
     title,
     content,
     documentId,
+    collectionId,
   };
 }
 
@@ -65,7 +68,7 @@ export async function createDocumentAction(
   formData: FormData,
 ): Promise<DocumentFormState> {
   const appUser = await requireOnboardedAppUser();
-  const { title, content } = normalizeDocumentInput(formData);
+  const { title, content, collectionId } = normalizeDocumentInput(formData);
   const validationError = validateDocumentInput(title, content, {
     contentRequired: true,
   });
@@ -79,6 +82,7 @@ export async function createDocumentAction(
       title,
       content,
       userId: appUser.id,
+      collectionId: await resolveOwnedCollectionId(appUser.id, collectionId),
     },
     select: {
       id: true,
@@ -94,7 +98,7 @@ export async function updateDocumentAction(
   formData: FormData,
 ): Promise<DocumentFormState> {
   const appUser = await requireOnboardedAppUser();
-  const { documentId, title, content } = normalizeDocumentInput(formData);
+  const { documentId, title, content, collectionId } = normalizeDocumentInput(formData);
 
   if (!documentId) {
     return {
@@ -135,6 +139,7 @@ export async function updateDocumentAction(
     data: {
       title,
       content,
+      collectionId: await resolveOwnedCollectionId(appUser.id, collectionId),
     },
   });
 
