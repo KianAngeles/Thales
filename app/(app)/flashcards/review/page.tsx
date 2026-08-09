@@ -9,6 +9,15 @@ export default async function FlashcardReviewPage() {
 
   return (
     <div className="space-y-8">
+      <div>
+        <Link
+          href="/flashcards"
+          className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+        >
+          Back to flashcards
+        </Link>
+      </div>
+
       <PageIntro
         eyebrow="Due for review"
         title="Today's spaced-repetition queue."
