@@ -213,7 +213,22 @@ Smaller, whenever:
   the batch, including per-document storage cleanup for PDFs. Verified live
   that search/filter state survives the delete (no navigation happens) and
   that a deleted PDF's storage object is actually gone, not just its DB row.
-- Quiz attempt history and score trends.
+- **Quiz attempt history & score trends — done 9 August 2026.** The
+  "history" half already existed (`QuizTakingSurface`'s "Recent attempts"
+  chip grid). Added: the attempt fetch cap went from 5 to 20
+  (`quizSetDetailSelect` in `app/_lib/quizzes.ts`), and a new
+  `QuizScoreTrend` component (Best/Average/Attempts stats, a signed delta
+  vs. the previous attempt, and a single-series sparkline) sits above that
+  grid, computed entirely client-side from data already being fetched — no
+  new query. Reuses this app's existing token system for color (no new
+  palette, so no validator run needed). Hit and fixed a real hydration
+  mismatch along the way: an SVG `<title>` with mixed literal-and-expression
+  JSX children (`{value}% — {date}`) didn't match between server and
+  client; fixed by precomputing a single string and passing it as one
+  child. Verified live with 8 real submitted attempts (a genuine
+  varying-score trend, not synthetic) — Best/Average/delta all matched
+  hand-calculated values, including a correctly-rounded `62.5 → 63%`
+  average.
 - "Ask about this selection" from the PDF or summary.
 
 ---
