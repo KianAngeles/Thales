@@ -154,8 +154,18 @@ AI-layer or schema changes) and appends them onto the document's flashcard
 set rather than replacing it. Verified live, including that regenerating
 twice appends instead of overwriting.
 
-**PDF viewer on the document page.** You can upload a PDF and then never look at
-it again inside the app.
+**PDF viewer on the document page — done 9 August 2026.** Inline `<iframe>`
+on the document detail page pointed at the existing
+`app/api/uploads/documents/[documentId]/file` route — no new dependency,
+browsers render PDFs natively. Bumped that route's signed URL from 60s to
+600s (large-PDF range requests need more than 60s), and added a
+`Sec-Fetch-Dest` check so a signed-URL failure returns a small error when
+embedded instead of redirecting to the full document page (which would
+otherwise nest the page inside its own iframe). Verified with a real
+uploaded PDF using `--channel=chrome` — Playwright's bundled headless
+Chromium doesn't load the PDF viewer plugin by default and renders blank
+even on a correct response, so don't trust a blank headless screenshot here
+as a signal of a real bug.
 
 **Collections / subjects.** One flat document list will not survive a semester.
 Prerequisite for any cross-document study ("quiz me on all four lectures").
