@@ -145,11 +145,14 @@ migration workaround.
 
 ## 3. Next features, in the order I would take them
 
-**Quiz results loop.** The best value for the least work. Every attempt already
-stores per-question answers, and the UI shows only a percentage. Show which
-questions were missed, with the explanation, and offer "make flashcards from
-what I got wrong". This is the difference between generating study material and
-helping someone learn.
+**Quiz results loop — done 8 August 2026.** Per-question review with
+correct/needs-review badges and explanations already existed. Added: a missed-
+question count next to the score, and a "make flashcards from what I got
+wrong" button that generates cards from just the missed questions (via the
+existing `generateFlashcardsWithFallback` chain, fed a synthetic context — no
+AI-layer or schema changes) and appends them onto the document's flashcard
+set rather than replacing it. Verified live, including that regenerating
+twice appends instead of overwriting.
 
 **PDF viewer on the document page.** You can upload a PDF and then never look at
 it again inside the app.
