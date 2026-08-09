@@ -186,10 +186,22 @@ migrate diff --from-empty --to-schema prisma/schema.prisma --script`) and
 re-marking it applied — `prisma migrate dev` now works normally going
 forward, verified by actually using it for the `add_collections` migration.
 
-**Spaced repetition.** The largest gap in the product as a *study* tool —
-flashcards get generated and then never scheduled. Also the biggest build. Worth
-having the quiz results loop first, so there is real signal about what the
-student does not know.
+**Spaced repetition — done 9 August 2026.** Classic SM-2 (`app/_lib/spaced-repetition.ts`,
+a pure function, unit-verified against the textbook 1/6/EF-scaled interval
+progression and the ease-factor drop on failure). Scheduling state
+(`dueAt`/`intervalDays`/`easeFactor`/`repetitions`/`lastReviewedAt`) lives
+denormalized on `Flashcard` — no separate review-history table. A new
+`/flashcards/review` route pulls due cards across every document into one
+mixed queue (client-managed after the initial load, so rating a card never
+waits on a page reload); the existing per-set browser at
+`/flashcards?set=...` is untouched and still has no rating/persistence,
+by design — rating only happens in the due-queue.
+
+Known, deliberate limitation: `generateFlashcardsAction` still
+deletes-and-recreates every `Flashcard` row on regenerate (unchanged), so
+regenerating a set wipes that set's scheduling history — new cards start
+fresh (immediately due, zero repetitions). Verified live that this is
+exactly what happens, not an oversight.
 
 Smaller, whenever: bulk select/delete on documents, quiz attempt history and
 score trends, "ask about this selection" from the PDF or summary.
