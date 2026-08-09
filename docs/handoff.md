@@ -203,8 +203,18 @@ regenerating a set wipes that set's scheduling history — new cards start
 fresh (immediately due, zero repetitions). Verified live that this is
 exactly what happens, not an oversight.
 
-Smaller, whenever: bulk select/delete on documents, quiz attempt history and
-score trends, "ask about this selection" from the PDF or summary.
+Smaller, whenever:
+
+- **Bulk select/delete on documents — done 9 August 2026.** A "Select"
+  toggle on `/documents` turns cards into checkboxes scoped to whatever the
+  current search/filter/collection shows; `deleteDocumentsAction` in
+  `app/_actions/documents.ts` (called directly from the client, no
+  `<form>`/redirect — same pattern as `submitFlashcardReviewAction`) handles
+  the batch, including per-document storage cleanup for PDFs. Verified live
+  that search/filter state survives the delete (no navigation happens) and
+  that a deleted PDF's storage object is actually gone, not just its DB row.
+- Quiz attempt history and score trends.
+- "Ask about this selection" from the PDF or summary.
 
 ---
 
