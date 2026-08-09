@@ -167,8 +167,24 @@ Chromium doesn't load the PDF viewer plugin by default and renders blank
 even on a correct response, so don't trust a blank headless screenshot here
 as a signal of a real bug.
 
-**Collections / subjects.** One flat document list will not survive a semester.
-Prerequisite for any cross-document study ("quiz me on all four lectures").
+**Collections / subjects — done 9 August 2026.** One document belongs to zero
+or one `Collection` (optional, one level, no nesting — not tags). Filtering
+lives inline on `/documents` as a chip row above the existing status filters,
+with create/rename/delete right there too (no separate `/collections` route).
+Deleting a collection un-groups its documents (`onDelete: SetNull`) rather
+than deleting them. Cross-document study itself (the actual "quiz me on all
+four lectures") is still not built — this was just the organizational layer
+for it, and deliberately doesn't touch the study-partner document picker or
+the AI navigation-context.
+
+Hit real migration drift while building this: `prisma migrate dev` replays
+the *entire* migration history against a fresh shadow database, and the
+pre-`migrate dev`-era migrations (hand-written alongside `db push`) didn't
+replay cleanly from empty even after the earlier baseline. Fixed by
+collapsing `prisma/migrations/` down to a single clean baseline (`prisma
+migrate diff --from-empty --to-schema prisma/schema.prisma --script`) and
+re-marking it applied — `prisma migrate dev` now works normally going
+forward, verified by actually using it for the `add_collections` migration.
 
 **Spaced repetition.** The largest gap in the product as a *study* tool —
 flashcards get generated and then never scheduled. Also the biggest build. Worth
