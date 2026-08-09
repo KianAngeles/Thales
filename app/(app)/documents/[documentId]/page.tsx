@@ -77,6 +77,36 @@ export default async function DocumentDetailPage(
         </div>
       ) : null}
 
+      {document.storagePath ? (
+        <Card>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+            Source PDF
+          </p>
+          <CardTitle className="mt-3 text-2xl">
+            {document.originalFileName ?? "Attached PDF"}
+          </CardTitle>
+          <div className="mt-6 overflow-hidden rounded-[24px] border border-border">
+            <iframe
+              src={`/api/uploads/documents/${document.id}/file`}
+              title={`${document.title} — PDF preview`}
+              className="h-[75vh] w-full"
+            />
+          </div>
+          <p className="mt-3 text-xs text-muted">
+            Not loading?{" "}
+            <a
+              href={`/api/uploads/documents/${document.id}/file`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-primary"
+            >
+              Open it in a new tab
+            </a>
+            .
+          </p>
+        </Card>
+      ) : null}
+
       <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
         <Card className="h-fit">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
