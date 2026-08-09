@@ -8,6 +8,7 @@ import {
   type QuizAttemptFormState,
   type RemediationFlashcardsFormState,
 } from "@/app/_actions/quizzes";
+import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
@@ -348,8 +349,11 @@ export function QuizTakingSurface({
             </button>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {quizSet.attempts.map((attempt) => {
+          <div className="mt-5">
+            <QuizScoreTrend attempts={quizSet.attempts} />
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {quizSet.attempts.map((attempt) => {
               const percentage = getScorePercentage(
                 attempt.correctAnswers,
                 attempt.totalQuestions,
@@ -381,7 +385,8 @@ export function QuizTakingSurface({
                   </p>
                 </button>
               );
-            })}
+              })}
+            </div>
           </div>
         </div>
       ) : null}

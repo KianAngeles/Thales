@@ -81,7 +81,7 @@ const quizSetDetailSelect = {
     orderBy: {
       createdAt: "desc",
     },
-    take: 5,
+    take: 20,
     select: quizAttemptDetailSelect,
   },
 } as const;
