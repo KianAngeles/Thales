@@ -13,6 +13,7 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
+import { scheduleNextReview, type ReviewRating } from "@/app/_lib/spaced-repetition";
 
 export type FlashcardFormState = {
   message?: string;
@@ -175,4 +176,53 @@ export async function generateFlashcardsAction(
   redirect(
     `/documents/${document.id}?notice=${document.flashcardSet ? "flashcards-regenerated" : "flashcards-generated"}`,
   );
+}
+
+export async function submitFlashcardReviewAction(
+  flashcardId: string,
+  rating: ReviewRating,
+): Promise<{ success: boolean }> {
+  const appUser = await requireOnboardedAppUser();
+
+  const flashcard = await prisma.flashcard.findFirst({
+    where: {
+      id: flashcardId,
+      flashcardSet: {
+        document: {
+          userId: appUser.id,
+        },
+      },
+    },
+    select: {
+      id: true,
+      intervalDays: true,
+      easeFactor: true,
+      repetitions: true,
+    },
+  });
+
+  if (!flashcard) {
+    return { success: false };
+  }
+
+  const next = scheduleNextReview(flashcard, rating);
+
+  await prisma.flashcard.update({
+    where: {
+      id: flashcard.id,
+    },
+    data: {
+      dueAt: next.dueAt,
+      intervalDays: next.intervalDays,
+      easeFactor: next.easeFactor,
+      repetitions: next.repetitions,
+      lastReviewedAt: new Date(),
+    },
+  });
+
+  revalidatePath("/flashcards");
+  revalidatePath("/flashcards/review");
+  revalidatePath("/dashboard");
+
+  return { success: true };
 }

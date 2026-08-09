@@ -1,0 +1,58 @@
+// Classic SM-2. Quality is mapped from a 4-button Anki-style rating rather
+// than exposed as a raw 0-5 scale, since nobody wants to grade their own
+// recall out of six.
+export type ReviewRating = "again" | "hard" | "good" | "easy";
+
+export type ScheduleState = {
+  intervalDays: number;
+  easeFactor: number;
+  repetitions: number;
+};
+
+const qualityByRating: Record<ReviewRating, number> = {
+  again: 0,
+  hard: 3,
+  good: 4,
+  easy: 5,
+};
+
+const minEaseFactor = 1.3;
+const millisecondsPerDay = 24 * 60 * 60 * 1000;
+
+/**
+ * Failing a card ("again") resets it to a 1-day interval rather than
+ * requeuing it later in the same session — this is textbook SM-2, not
+ * Anki's separate same-session relearning-steps feature.
+ */
+export function scheduleNextReview(
+  current: ScheduleState,
+  rating: ReviewRating,
+  now: Date = new Date(),
+): ScheduleState & { dueAt: Date } {
+  const quality = qualityByRating[rating];
+  let { intervalDays, repetitions } = current;
+
+  if (quality < 3) {
+    repetitions = 0;
+    intervalDays = 1;
+  } else {
+    if (repetitions === 0) {
+      intervalDays = 1;
+    } else if (repetitions === 1) {
+      intervalDays = 6;
+    } else {
+      intervalDays = Math.round(intervalDays * current.easeFactor);
+    }
+
+    repetitions += 1;
+  }
+
+  const easeFactor = Math.max(
+    minEaseFactor,
+    current.easeFactor + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)),
+  );
+
+  const dueAt = new Date(now.getTime() + intervalDays * millisecondsPerDay);
+
+  return { intervalDays, easeFactor, repetitions, dueAt };
+}

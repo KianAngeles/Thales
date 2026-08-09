@@ -176,10 +176,19 @@ model Flashcard {
   position  Int
   createdAt DateTime @default(now())
 
+  // Spaced-repetition state (SM-2). A card is due immediately on creation,
+  // so a freshly generated deck shows up for its first review right away.
+  dueAt          DateTime  @default(now())
+  intervalDays   Int       @default(0)
+  easeFactor     Float     @default(2.5)
+  repetitions    Int       @default(0)
+  lastReviewedAt DateTime?
+
   flashcardSetId String
   flashcardSet   FlashcardSet @relation(fields: [flashcardSetId], references: [id], onDelete: Cascade)
 
   @@unique([flashcardSetId, position])
+  @@index([dueAt])
 }
 
 model QuizSet {

@@ -61,6 +61,66 @@ export const listFlashcardSetsForCurrentUser = cache(async () => {
   });
 });
 
+export const getDueFlashcardCountForCurrentUser = cache(async () => {
+  const appUser = await requireOnboardedAppUser();
+
+  return prisma.flashcard.count({
+    where: {
+      dueAt: {
+        lte: new Date(),
+      },
+      flashcardSet: {
+        document: {
+          userId: appUser.id,
+        },
+      },
+    },
+  });
+});
+
+const dueFlashcardSelect = {
+  id: true,
+  prompt: true,
+  answer: true,
+  flashcardSetId: true,
+  flashcardSet: {
+    select: {
+      document: {
+        select: {
+          id: true,
+          title: true,
+        },
+      },
+    },
+  },
+} as const;
+
+export const listDueFlashcardsForCurrentUser = cache(async (limit = 40) => {
+  const appUser = await requireOnboardedAppUser();
+
+  return prisma.flashcard.findMany({
+    where: {
+      dueAt: {
+        lte: new Date(),
+      },
+      flashcardSet: {
+        document: {
+          userId: appUser.id,
+        },
+      },
+    },
+    orderBy: {
+      dueAt: "asc",
+    },
+    take: limit,
+    select: dueFlashcardSelect,
+  });
+});
+
+export type DueFlashcard = Awaited<
+  ReturnType<typeof listDueFlashcardsForCurrentUser>
+>[number];
+
 export async function getOwnedFlashcardSetOrThrow(flashcardSetId: string) {
   const appUser = await requireOnboardedAppUser();
   const flashcardSet = await prisma.flashcardSet.findFirst({

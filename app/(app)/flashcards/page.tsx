@@ -3,6 +3,7 @@ import { FlashcardsWorkspace } from "@/app/_components/flashcards/flashcards-wor
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 import {
+  getDueFlashcardCountForCurrentUser,
   getFlashcardNotice,
   listFlashcardSetsForCurrentUser,
 } from "@/app/_lib/flashcards";
@@ -11,7 +12,10 @@ export default async function FlashcardsPage(props: {
   searchParams: Promise<{ notice?: string; set?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const flashcardSets = await listFlashcardSetsForCurrentUser();
+  const [flashcardSets, dueCount] = await Promise.all([
+    listFlashcardSetsForCurrentUser(),
+    getDueFlashcardCountForCurrentUser(),
+  ]);
   const notice = getFlashcardNotice(searchParams.notice);
 
   return (
@@ -32,6 +36,20 @@ export default async function FlashcardsPage(props: {
           ].join(" ")}
         >
           {notice.message}
+        </div>
+      ) : null}
+
+      {dueCount > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-primary/15 bg-primary/10 px-5 py-4">
+          <p className="text-sm font-medium text-primary">
+            {dueCount} card{dueCount === 1 ? "" : "s"} due for review.
+          </p>
+          <Link
+            href="/flashcards/review"
+            className="inline-flex h-10 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
+          >
+            Start review
+          </Link>
         </div>
       ) : null}
 

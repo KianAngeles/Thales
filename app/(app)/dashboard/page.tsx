@@ -168,6 +168,15 @@ export default async function DashboardPage() {
     meta: string;
   }> = [];
 
+  if (counts.dueFlashcardCount > 0) {
+    spotlightCards.push({
+      href: "/flashcards/review",
+      label: "Due for review",
+      title: `${counts.dueFlashcardCount} card${counts.dueFlashcardCount === 1 ? "" : "s"} due`,
+      meta: "Spaced-repetition queue",
+    });
+  }
+
   if (latestSummary) {
     spotlightCards.push({
       href: `/documents/${latestSummary.document.id}`,
