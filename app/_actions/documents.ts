@@ -203,3 +203,64 @@ export async function deleteDocumentAction(formData: FormData) {
 
   redirect("/documents?notice=deleted");
 }
+
+export async function deleteDocumentsAction(
+  documentIds: string[],
+): Promise<{ deletedCount: number; storageWarningCount: number }> {
+  const appUser = await requireOnboardedAppUser();
+
+  if (documentIds.length === 0) {
+    return { deletedCount: 0, storageWarningCount: 0 };
+  }
+
+  const ownedDocuments = await prisma.document.findMany({
+    where: {
+      id: {
+        in: documentIds,
+      },
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+      storageBucket: true,
+      storagePath: true,
+    },
+  });
+
+  if (ownedDocuments.length === 0) {
+    return { deletedCount: 0, storageWarningCount: 0 };
+  }
+
+  const ownedIds = ownedDocuments.map((document) => document.id);
+
+  await prisma.document.deleteMany({
+    where: {
+      id: {
+        in: ownedIds,
+      },
+      userId: appUser.id,
+    },
+  });
+
+  let storageWarningCount = 0;
+  const supabase = await createServerSupabaseClient();
+
+  for (const document of ownedDocuments) {
+    if (!document.storageBucket || !document.storagePath) {
+      continue;
+    }
+
+    const { error } = await supabase.storage
+      .from(document.storageBucket)
+      .remove([document.storagePath]);
+
+    if (error) {
+      storageWarningCount += 1;
+    }
+  }
+
+  revalidatePath("/documents");
+  revalidatePath("/dashboard");
+
+  return { deletedCount: ownedIds.length, storageWarningCount };
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useState, useTransition } from "react";
 import type { SVGProps } from "react";
 import {
   createCollectionAction,
@@ -9,6 +9,7 @@ import {
   renameCollectionAction,
   type CollectionFormState,
 } from "@/app/_actions/collections";
+import { deleteDocumentsAction } from "@/app/_actions/documents";
 import type { CollectionSummary } from "@/app/_lib/collections";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 
@@ -108,6 +109,71 @@ function StudyStep({ done, label }: { done: boolean; label: string }) {
   );
 }
 
+function DocumentCardBody({ document }: { document: DocumentLibraryEntry }) {
+  return (
+    <>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="truncate text-base font-semibold text-foreground">
+            {document.title}
+          </p>
+          <p className="mt-1 truncate text-sm text-muted">
+            {document.sourceLabel} · {document.preview}
+          </p>
+        </div>
+        <span className="shrink-0 text-xs font-semibold text-primary">
+          {document.nextAction}
+        </span>
+      </div>
+
+      <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        <StudyStep done={document.hasSummary} label="Summary" />
+        <StudyStep
+          done={document.flashcardCount > 0}
+          label={
+            document.flashcardCount > 0
+              ? `${document.flashcardCount} cards`
+              : "Flashcards"
+          }
+        />
+        <StudyStep
+          done={document.quizQuestionCount > 0}
+          label={
+            document.quizQuestionCount > 0
+              ? `${document.quizQuestionCount} questions`
+              : "Quiz"
+          }
+        />
+
+        {document.lastScorePercent !== null ? (
+          <span
+            className={[
+              "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
+              scoreTone(document.lastScorePercent),
+            ].join(" ")}
+          >
+            Last score {document.lastScorePercent}%
+          </span>
+        ) : null}
+
+        {document.needsGeminiToRead ? (
+          <span
+            title="No text could be extracted from this PDF, so backup models can't read it."
+            className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning"
+          >
+            <WarningIcon className="size-3" />
+            Text not readable
+          </span>
+        ) : null}
+
+        <span className="ml-auto text-xs text-muted">
+          Updated {document.updatedAt}
+        </span>
+      </div>
+    </>
+  );
+}
+
 function scoreTone(score: number) {
   if (score >= 80) {
     return "border-success/30 bg-success/10 text-success";
@@ -135,6 +201,9 @@ export function DocumentsLibrary({
   const [rawActiveCollection, setActiveCollection] = useState<CollectionFilter>("all");
   const [showCreateCollection, setShowCreateCollection] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isDeleting, startDeleteTransition] = useTransition();
 
   const [createState, createFormAction, createPending] = useActionState<
     CollectionFormState,
@@ -212,6 +281,43 @@ export function DocumentsLibrary({
     });
   }, [inCollection, query, filter, sort]);
 
+  function toggleSelectMode() {
+    setSelectMode((value) => !value);
+    setSelectedIds(new Set());
+  }
+
+  function toggleSelected(documentId: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+
+      if (next.has(documentId)) {
+        next.delete(documentId);
+      } else {
+        next.add(documentId);
+      }
+
+      return next;
+    });
+  }
+
+  function selectAllVisible() {
+    setSelectedIds(new Set(visible.map((document) => document.id)));
+  }
+
+  function handleBulkDelete() {
+    const ids = [...selectedIds];
+
+    if (ids.length === 0 || isDeleting) {
+      return;
+    }
+
+    startDeleteTransition(async () => {
+      await deleteDocumentsAction(ids);
+      setSelectedIds(new Set());
+      setSelectMode(false);
+    });
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -241,7 +347,54 @@ export function DocumentsLibrary({
             ))}
           </select>
         </label>
+
+        <button
+          type="button"
+          onClick={toggleSelectMode}
+          className={[
+            "h-11 shrink-0 rounded-full border px-4 text-sm font-medium",
+            selectMode
+              ? "border-primary/40 bg-primary/10 text-primary"
+              : "border-border bg-surface text-muted hover:text-foreground",
+          ].join(" ")}
+        >
+          {selectMode ? "Cancel" : "Select"}
+        </button>
       </div>
+
+      {selectMode ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-[24px] border border-border bg-surface px-5 py-3">
+          <span className="text-sm font-medium text-foreground">
+            {selectedIds.size} selected
+          </span>
+          <button
+            type="button"
+            onClick={selectAllVisible}
+            className="text-sm font-semibold text-primary"
+          >
+            Select all {visible.length} visible
+          </button>
+          {selectedIds.size > 0 ? (
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="text-sm font-semibold text-muted hover:text-foreground"
+            >
+              Clear
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={handleBulkDelete}
+            disabled={selectedIds.size === 0 || isDeleting}
+            className="ml-auto inline-flex h-10 items-center justify-center rounded-full border border-error/30 bg-error/10 px-4 text-sm font-semibold text-error hover:bg-error/20 disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {isDeleting
+              ? "Deleting..."
+              : `Delete ${selectedIds.size} document${selectedIds.size === 1 ? "" : "s"}`}
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
@@ -476,72 +629,52 @@ export function DocumentsLibrary({
         )
       ) : (
         <div className="grid gap-3">
-          {visible.map((document) => (
-            <Link
-              key={document.id}
-              href={`/documents/${document.id}`}
-              className="block rounded-[24px] border border-border bg-background/75 px-5 py-4 hover:border-primary/30 hover:bg-surface-strong/70"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="truncate text-base font-semibold text-foreground">
-                    {document.title}
-                  </p>
-                  <p className="mt-1 truncate text-sm text-muted">
-                    {document.sourceLabel} · {document.preview}
-                  </p>
+          {visible.map((document) => {
+            if (selectMode) {
+              const selected = selectedIds.has(document.id);
+
+              return (
+                <div
+                  key={document.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => toggleSelected(document.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      toggleSelected(document.id);
+                    }
+                  }}
+                  className={[
+                    "flex cursor-pointer items-start gap-4 rounded-[24px] border px-5 py-4",
+                    selected
+                      ? "border-primary/40 bg-primary/5"
+                      : "border-border bg-background/75 hover:border-primary/30 hover:bg-surface-strong/70",
+                  ].join(" ")}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    readOnly
+                    className="mt-1 size-4 shrink-0 rounded border-border text-primary focus:ring-primary"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <DocumentCardBody document={document} />
+                  </div>
                 </div>
-                <span className="shrink-0 text-xs font-semibold text-primary">
-                  {document.nextAction}
-                </span>
-              </div>
+              );
+            }
 
-              <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                <StudyStep done={document.hasSummary} label="Summary" />
-                <StudyStep
-                  done={document.flashcardCount > 0}
-                  label={
-                    document.flashcardCount > 0
-                      ? `${document.flashcardCount} cards`
-                      : "Flashcards"
-                  }
-                />
-                <StudyStep
-                  done={document.quizQuestionCount > 0}
-                  label={
-                    document.quizQuestionCount > 0
-                      ? `${document.quizQuestionCount} questions`
-                      : "Quiz"
-                  }
-                />
-
-                {document.lastScorePercent !== null ? (
-                  <span
-                    className={[
-                      "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
-                      scoreTone(document.lastScorePercent),
-                    ].join(" ")}
-                  >
-                    Last score {document.lastScorePercent}%
-                  </span>
-                ) : null}
-
-                {document.needsGeminiToRead ? (
-                  <span
-                    title="No text could be extracted from this PDF, so backup models can't read it."
-                    className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning"
-                  >
-                    <WarningIcon className="size-3" />
-                    Text not readable
-                  </span>
-                ) : null}
-
-                <span className="ml-auto text-xs text-muted">
-                  Updated {document.updatedAt}
-                </span>
-              </div>
-            </Link>
-          ))}
+            return (
+              <Link
+                key={document.id}
+                href={`/documents/${document.id}`}
+                className="block rounded-[24px] border border-border bg-background/75 px-5 py-4 hover:border-primary/30 hover:bg-surface-strong/70"
+              >
+                <DocumentCardBody document={document} />
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>
