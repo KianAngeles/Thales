@@ -47,10 +47,9 @@ that look like code bugs and are not.
 
 **Fallback for summaries, flashcards, and quizzes.** Verified live against a
 real Supabase user/document and fixed two bugs found in the process (see
-below). Item 4 (scanned-PDF refusal) was checked by code inspection only,
-not driven live — the refusal branch in `grounding.ts` is a deterministic,
-no-API-call path, but it hasn't been exercised with an actual image-only PDF
-upload.
+below). Item 4 (scanned-PDF refusal) was checked by code inspection only at
+the time, not driven live — see the follow-up verification dated 10 August
+2026 below, which closed that gap.
 
 Why it exists: Gemini's free tier is ~20 requests a day. Chat already falls back
 to Groq then OpenRouter, but the generation features still went straight to
@@ -79,10 +78,37 @@ time. This closes that hole.
 3. The document page shows provenance under each panel:
    - summary / flashcards → a quiet grey line naming the provider ✓
    - quiz → an amber **"Unverified answer key"** warning ✓
-4. Scanned/image-only PDF refusal — verified by reading `grounding.ts`, not
-   live-tested with a real scanned PDF.
+4. Scanned/image-only PDF refusal — live-tested 10 August 2026, see below.
 5. With Gemini working, no badge appears anywhere — confirmed on a clean
    restart with no forced failures.
+
+### Scanned-PDF refusal — live-tested 10 August 2026
+
+Closed the one gap left above. Built a synthetic zero-text-layer PDF (a
+content stream with only vector graphics, no text-showing operators —
+confirmed via `unpdf`/pdf.js directly that it yields 0 text items, the same
+as a real scanned page) and drove it through a real Supabase user, forcing
+Gemini out with bogus `GEMINI_SUMMARY_MODEL` / `GEMINI_FLASHCARD_MODEL` /
+`GEMINI_QUIZ_MODEL` / `GEMINI_CHAT_MODEL` values so the refusal branch was
+actually reachable instead of Gemini just answering.
+
+- Real upload through the actual pipeline: `extractionStatus` landed on
+  `INSUFFICIENT` with `extractionCharCount: 0`, exactly as the threshold
+  logic in `pdf-extraction.ts` predicts.
+- Summary, flashcards, quiz, and chat all surfaced the identical
+  `buildScannedPdfMessage()` text in the UI rather than crashing, hanging,
+  or answering ungrounded.
+- Checked the database after all four attempts: `summary`, `flashcardSet`,
+  and `quizSet` were still `null`, and zero `ChatSession` rows existed —
+  nothing partial or hallucinated got persisted.
+
+Test user, test document, and its storage object were deleted afterward;
+`.env` overrides were reverted. One incidental casualty: `rm -rf .next`
+while a second, already-running `next dev` (not started by this session)
+still held the folder broke that server. Next.js 16 only allows one dev
+server per project directory, so the fix was to stop the broken one and run
+the test on a single instance rather than two in parallel — worth knowing
+before reaching for `rm -rf .next` while another dev server might be up.
 
 ### Files involved
 
