@@ -371,6 +371,53 @@ Smaller, whenever:
   4-line selection-quote prefill opens already at ~100px tall with zero
   keystrokes.
 
+- **"Ask about this selection" extended to the chat pages — done 10 August
+  2026.** Same request as the earlier summary-panel feature, this time for
+  `/study-partner`'s assistant replies. Reused the component rather than
+  duplicating it: `AskAboutSelection` took an optional `onAsk` override
+  (defaults to the existing `useAskWidget()` behavior, so the document
+  page's call site needed zero changes) instead of hardcoding the floating
+  widget — the widget doesn't even render on `/study-partner`
+  (`hiddenOnPaths` in `chat-widget.tsx`), so routing a selection there
+  would have been a silent no-op.
+
+  `study-partner-message-thread.tsx`'s immersive assistant-message
+  rendering now wraps `StudyPartnerMarkdown` in `AskAboutSelection` when an
+  `onAskAboutSelection` prop is passed (only the immersive variant is ever
+  actually rendered — the `variant="default"` branch has no call site
+  anywhere in the app, so it was left alone). `study-partner-workspace.tsx`
+  wires the callback to its own pre-existing `fillComposerPrompt` helper —
+  the same DOM-based prefill already used by the "Summarize a topic" and
+  "Build a study plan" suggestion buttons — with a small
+  `buildReplySelectionPrompt` echoing the summary panel's quoting shape
+  ("About this part of the reply:" instead of "...the document:"). The
+  composer textarea is uncontrolled with its own `onInput`-driven
+  auto-resize already, so the multi-line prefill grows it with no extra
+  work needed there.
+
+  Found a real, pre-existing bug in `fillComposerPrompt` while verifying
+  live: `.setSelectionRange(text.length, text.length)` was landing the
+  cursor at position 0, not the end, for ALL callers — not something this
+  feature introduced, but something it made newly visible since a proper
+  before/after check was never run on the two original suggestion buttons.
+  Root cause looks like the focus transition itself resetting the caret
+  after that synchronous call runs. Fixed by reasserting the selection
+  range once more inside a `requestAnimationFrame`. Verified live: a real
+  Gemini reply, real mouse-drag selection across it, click, composer
+  prefilled with the exact expected quote and the cursor now correctly at
+  the end — and reran the two pre-existing suggestion buttons afterward to
+  confirm the caret fix helped them too with no regression. Also reran the
+  original document-summary live test unchanged to confirm the
+  `AskAboutSelection` refactor didn't disturb that path.
+
+  Not done: the floating widget's own message thread (it renders its
+  messages inline in `chat-widget.tsx`, not through
+  `StudyPartnerMessageThread`) doesn't have this yet — only the dedicated
+  `/study-partner` chat page does, since that's what was actually asked
+  for ("the chat pages"). Straightforward follow-up if wanted: wrap the
+  widget's own assistant-message div in `AskAboutSelection` with an `onAsk`
+  that prefills its own `input` state directly.
+
 ---
 
 ## 4. How the AI layer fits together

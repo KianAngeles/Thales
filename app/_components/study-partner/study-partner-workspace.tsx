@@ -63,7 +63,26 @@ function fillComposerPrompt(text: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.focus();
     input.setSelectionRange(text.length, text.length);
+    // The focus transition itself can reset the caret to the start as a
+    // side effect that lands after the synchronous call above — reassert
+    // once the browser settles so a multi-line prefill hands off with the
+    // cursor ready to type, not stuck at position 0.
+    requestAnimationFrame(() => {
+      input.setSelectionRange(text.length, text.length);
+    });
   }
+}
+
+const MAX_QUOTED_REPLY_SELECTION_CHARS = 500;
+
+function buildReplySelectionPrompt(selectedText: string) {
+  const trimmed = selectedText.trim().replace(/\s+/g, " ");
+  const quoted =
+    trimmed.length > MAX_QUOTED_REPLY_SELECTION_CHARS
+      ? `${trimmed.slice(0, MAX_QUOTED_REPLY_SELECTION_CHARS)}…`
+      : trimmed;
+
+  return `About this part of the reply:\n"${quoted}"\n\n`;
 }
 
 const suggestionRowClassName =
@@ -174,6 +193,10 @@ export function StudyPartnerWorkspace({
   const { isDraggingOver, dragHandlers } = useFileDragAndDrop({
     onDropFile: handleDropFile,
   });
+
+  const handleAskAboutReplySelection = useCallback((selectedText: string) => {
+    fillComposerPrompt(buildReplySelectionPrompt(selectedText));
+  }, []);
 
   const handleSendMessage = useCallback(
     async ({
@@ -333,6 +356,7 @@ export function StudyPartnerWorkspace({
               }
               emptyTitle={emptyTitle}
               emptyDescription="Ask for explanations, comparisons, study plans, or broader exam help without attaching a document."
+              onAskAboutSelection={handleAskAboutReplySelection}
               messages={localMessages}
             />
           </div>

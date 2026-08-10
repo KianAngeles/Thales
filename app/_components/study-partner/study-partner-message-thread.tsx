@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
 import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
 import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-button";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
@@ -150,6 +151,8 @@ type StudyPartnerMessageThreadProps = {
   emptyTitle: string;
   emptyDescription: string;
   variant?: "default" | "immersive";
+  /** Selecting a phrase in an assistant reply surfaces "Ask about this". */
+  onAskAboutSelection?: (selectedText: string) => void;
   messages: Array<{
     id: string;
     role: "USER" | "ASSISTANT";
@@ -173,6 +176,7 @@ export function StudyPartnerMessageThread({
   emptyTitle,
   emptyDescription,
   variant = "default",
+  onAskAboutSelection,
   messages,
 }: StudyPartnerMessageThreadProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -244,7 +248,13 @@ export function StudyPartnerMessageThread({
                     {message.content ? (
                       <>
                         <div className="mt-3 text-[15px] leading-8 text-foreground">
-                          <StudyPartnerMarkdown content={message.content} />
+                          {onAskAboutSelection ? (
+                            <AskAboutSelection onAsk={onAskAboutSelection}>
+                              <StudyPartnerMarkdown content={message.content} />
+                            </AskAboutSelection>
+                          ) : (
+                            <StudyPartnerMarkdown content={message.content} />
+                          )}
                         </div>
                         <ReplyProviderBadge
                           provider={message.provider}

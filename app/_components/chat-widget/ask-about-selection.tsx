@@ -21,15 +21,28 @@ function AskIcon(props: SVGProps<SVGSVGElement>) {
 
 type SelectionButtonState = { x: number; y: number; text: string };
 
+type AskAboutSelectionProps = {
+  children: ReactNode;
+  /**
+   * What happens with the quoted text when the button is clicked. Defaults
+   * to opening the floating chat widget (the document-summary use case);
+   * pass an override to hand the quote somewhere else instead — e.g. the
+   * study-partner page prefilling its own, already-open composer rather
+   * than a widget that isn't even mounted there.
+   */
+  onAsk?: (selectedText: string) => void;
+};
+
 /**
- * Wraps read-only text (a saved summary) so selecting a phrase surfaces a
- * floating "Ask about this" button that hands the quote to the chat widget.
- * Scoped to plain DOM text only — the PDF panel is a native browser iframe
- * with no text layer JS can read, so it can't offer the same affordance.
+ * Wraps read-only text (a saved summary, a chat reply) so selecting a
+ * phrase surfaces a floating "Ask about this" button. Scoped to plain DOM
+ * text only — the PDF panel is a native browser iframe with no text layer
+ * JS can read, so it can't offer the same affordance.
  */
-export function AskAboutSelection({ children }: { children: ReactNode }) {
+export function AskAboutSelection({ children, onAsk }: AskAboutSelectionProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const askWidget = useAskWidget();
+  const handleAsk = onAsk ?? askWidget;
   const [button, setButton] = useState<SelectionButtonState | null>(null);
 
   useEffect(() => {
@@ -72,10 +85,10 @@ export function AskAboutSelection({ children }: { children: ReactNode }) {
       return;
     }
 
-    askWidget(button.text);
+    handleAsk(button.text);
     window.getSelection()?.removeAllRanges();
     setButton(null);
-  }, [button, askWidget]);
+  }, [button, handleAsk]);
 
   return (
     <div ref={containerRef} className="relative">
