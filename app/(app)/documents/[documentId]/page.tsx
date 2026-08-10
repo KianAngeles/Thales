@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
 import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-form";
 import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-flashcards-form";
 import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
@@ -7,6 +8,7 @@ import { GenerationProvenance } from "@/app/_components/documents/generation-pro
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
+import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
 import { Badge } from "@/app/_components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
@@ -268,9 +270,11 @@ export default async function DocumentDetailPage(
                     provider={document.summary.provider}
                     degradedGrounding={document.summary.degradedGrounding}
                   />
-                  <div className="rounded-[24px] border border-border bg-background/70 px-5 py-5 text-sm leading-7 text-foreground whitespace-pre-wrap">
-                    {document.summary.content}
-                  </div>
+                  <AskAboutSelection>
+                    <div className="rounded-[24px] border border-border bg-background/70 px-5 py-5 text-sm leading-7 text-foreground">
+                      <StudyPartnerMarkdown content={document.summary.content} />
+                    </div>
+                  </AskAboutSelection>
                   <GenerateSummaryForm
                     documentId={document.id}
                     hasSummary={Boolean(document.summary)}

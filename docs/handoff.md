@@ -255,7 +255,121 @@ Smaller, whenever:
   varying-score trend, not synthetic) — Best/Average/delta all matched
   hand-calculated values, including a correctly-rounded `62.5 → 63%`
   average.
-- "Ask about this selection" from the PDF or summary.
+- **"Ask about this selection" from the summary — done 10 August 2026.**
+  Scoped to the summary panel only, not the PDF: the PDF viewer (9 August)
+  is a native browser `<iframe>` on purpose, with no JS-readable text layer,
+  so there's no selection to hook into there without reintroducing the
+  pdf.js dependency that decision deliberately avoided.
+
+  Selecting text inside a saved summary shows a floating "Ask about this"
+  button (`app/_components/chat-widget/ask-about-selection.tsx`, tracking
+  `selectionchange` scoped to the summary's container via a ref, with
+  `onMouseDown` `preventDefault` on the button so clicking it doesn't first
+  collapse the selection). Clicking it opens the floating chat widget with
+  the quote prefilled and the cursor already at the end, ready to type a
+  question — routed through a new ref-based context
+  (`app/_components/chat-widget/ask-widget-context.tsx`, same shape as
+  `documents-upload-context.tsx`) since the widget and the summary panel are
+  siblings in the layout, not parent/child.
+
+  Found and fixed a real race condition in `ChatWidget` while verifying
+  live: opening the widget kicks off an async fetch to hydrate any existing
+  thread; if a message is sent before that fetch resolves, the fetch's
+  stale (pre-send) response was landing *after* and unconditionally
+  overwriting the just-sent exchange back to empty — the reply had genuinely
+  happened server-side (confirmed via a real session id and saved messages),
+  it was just wiped from the UI. The normal flow (open, read, think, type)
+  gives the fetch time to finish, so this was latent; prefilling a ready-to-send
+  quote makes "open then immediately hit Enter" the common case, so it
+  needed fixing as part of shipping this. Fixed with a `sentSinceOpenRef`
+  guard: the hydration fetch no-ops if a send already started. Also picked
+  up a related miss while in there — the widget's `done` stream event
+  already carried `documentTitle` but the handler wasn't reading it, so the
+  header fell back to generic text after the guard skipped the fetch's
+  `setDocumentTitle` too; now reads it directly off the event.
+
+  Verified live end-to-end with a real Supabase user and a real Gemini
+  reply: select a phrase in a saved summary → floating button appears →
+  click → widget opens prefilled, cursor at end → type a follow-up and
+  press Enter → real grounded reply arrives and stays stable (checked at
+  2s intervals over 16s, not just once). Separately verified the normal
+  path still works: reload the page, reopen the widget from the mascot
+  button (no race in play), confirm the persisted conversation hydrates
+  correctly from the server.
+
+  Second bug found after the initial "done," reported by the user testing
+  it manually: the button wasn't appearing for a real click-drag selection.
+  My first live test had used `selection.addRange()` directly rather than
+  an actual mouse drag, which papered over it. Root cause: cards on this
+  page use `.surface-card` (`app/globals.css`), which sets
+  `backdrop-filter: blur(18px)` — and per the CSS spec, a
+  `backdrop-filter`/`filter`/`transform` ancestor creates a new containing
+  block for `position: fixed` descendants. The button's `position: fixed`
+  was being resolved against the Card's box instead of the viewport, so it
+  rendered nowhere near the selection (confirmed: computed CSS placed it at
+  ~(808, 264), actual render was at (1577, 85) — a different corner of the
+  screen entirely). Fixed by portalling the button into `document.body`
+  via `createPortal`, which escapes the Card's containing block the same
+  way any tooltip/popover library does. Reverified with a real
+  `page.mouse.down/move/up` drag (not the Selection API shortcut) after the
+  fix: button renders directly above the selected text, correct size,
+  correct position, and the request needed `scrollIntoViewIfNeeded()`
+  before computing drag coordinates or Chromium's own auto-scroll-while-
+  selecting behavior throws the coordinates off — a test-harness gotcha
+  worth remembering, not an app bug.
+
+- **Saved summaries were rendering as raw Markdown text — fixed 10 August
+  2026.** The summary panel on the document detail page rendered
+  `document.summary.content` as a plain `whitespace-pre-wrap` string, so a
+  summary containing `**Overview**` or `* bullet` literally showed the
+  asterisks instead of bold text and list markers. The Chat page already
+  had the correct renderer — `StudyPartnerMarkdown` in
+  `study-partner-message-thread.tsx` (`react-markdown` + `remark-gfm`, with
+  a `components` map giving headings/bold/lists/code/tables their styling)
+  — so the fix was reusing that exported component on the document page
+  rather than building a second formatting system. One line changed: the
+  `whitespace-pre-wrap` div now renders `<StudyPartnerMarkdown
+  content={document.summary.content} />` instead of the raw string.
+
+  Confirmed the actual gap by checking a real generated summary's raw DB
+  content: the `summaryStructure` prompt in `document-generation.ts` asks
+  for "plain text... each on its own line as a heading" and doesn't always
+  get `**`/`#` back from the model — that's expected and fine, not a bug to
+  chase, since the whole point here was frontend fidelity to whatever
+  Markdown the model *does* send, not prompting it to send more. Verified
+  bold rendering specifically by seeding a summary row with the same
+  `**Overview**` / `* **Term:** detail` shape a real run had produced
+  elsewhere: renders as real `<strong>` tags and `<li>` bullets, no literal
+  `**` visible anywhere in the page text. Also re-checked that "ask about
+  this selection" (above) still works now that the summary is nested
+  markdown DOM instead of one text node — selecting text that spans a
+  `<strong>` and plain text inside a bullet still produces a clean quote.
+
+- **Floating widget's textarea didn't grow with long messages — fixed 10
+  August 2026.** `ChatWidget`'s composer was `rows={1}` with no resize
+  logic at all — `max-h-28` was already in the className as a cap, but
+  nothing ever grew the box toward it, so typing a long message (or the
+  multi-line "ask about this selection" prefill above) just scrolled
+  invisibly inside one visible line. `StudyPartnerComposer`
+  (`study-partner-composer.tsx`) already had the right pattern for the full
+  `/study-partner` page — reused the same `height:0px` then
+  `scrollHeight`-capped approach, just with a smaller cap
+  (`WIDGET_TEXTAREA_MAX_HEIGHT = 112`, matching the `max-h-28` already
+  declared) since the whole floating widget is only ~520px tall and that
+  composer's 200px cap would eat most of the message thread.
+
+  Three call sites needed it, not just `onInput`: (1) typing, the obvious
+  case; (2) the open-effect that focuses the textarea and moves the cursor
+  to the end — a *programmatic* `setInput(...)` (the selection-quote
+  prefill) never fires an `input` event, so without resizing here too a
+  multi-line quote would open still collapsed to one row until the user's
+  first keystroke; (3) `send()`, which clears `input` via React state but
+  never touched the imperatively-set `style.height`, so a grown box would
+  otherwise stay grown (empty) after sending — reset by hand there.
+  Verified live: typing a long message grows 40px → 112px then switches to
+  internal scrolling past the cap; sending shrinks it back to ~40px; and a
+  4-line selection-quote prefill opens already at ~100px tall with zero
+  keystrokes.
 
 ---
 

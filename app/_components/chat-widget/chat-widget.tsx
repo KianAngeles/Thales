@@ -3,10 +3,36 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SVGProps } from "react";
+import { useRegisterAskWidgetHandler } from "@/app/_components/chat-widget/ask-widget-context";
 import { Mascot } from "@/app/_components/chat-widget/mascot";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
 import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
 import { streamStudyPartnerMessage } from "@/app/_lib/study-partner-stream";
+
+const MAX_QUOTED_SELECTION_CHARS = 500;
+
+function buildSelectionPrompt(selectedText: string) {
+  const trimmed = selectedText.trim().replace(/\s+/g, " ");
+  const quoted =
+    trimmed.length > MAX_QUOTED_SELECTION_CHARS
+      ? `${trimmed.slice(0, MAX_QUOTED_SELECTION_CHARS)}…`
+      : trimmed;
+
+  return `About this part of the document:\n"${quoted}"\n\n`;
+}
+
+// Smaller than StudyPartnerComposer's 200px cap (study-partner-composer.tsx)
+// — the whole floating widget is only ~520px tall, so that cap would eat
+// most of the message thread. Matches the max-h-28 already on the textarea.
+const WIDGET_TEXTAREA_MAX_HEIGHT = 112;
+
+function resizeWidgetTextarea(textarea: HTMLTextAreaElement) {
+  textarea.style.height = "0px";
+  const nextHeight = Math.min(textarea.scrollHeight, WIDGET_TEXTAREA_MAX_HEIGHT);
+  textarea.style.height = `${nextHeight}px`;
+  textarea.style.overflowY =
+    textarea.scrollHeight > WIDGET_TEXTAREA_MAX_HEIGHT ? "auto" : "hidden";
+}
 
 type WidgetMessage = {
   id: string;
@@ -92,6 +118,7 @@ export function ChatWidget() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sentSinceOpenRef = useRef(false);
 
   // Threads are per document, so moving between pages swaps the
   // conversation. Anything older than a day is already gone server-side.
@@ -105,6 +132,7 @@ export function ChatWidget() {
     // quickly would otherwise show one document's thread under another's,
     // or clear the loading state while the current request is still going.
     let cancelled = false;
+    sentSinceOpenRef.current = false;
 
     setLoadingThread(true);
     setError(null);
@@ -121,7 +149,12 @@ export function ChatWidget() {
           response.ok ? await response.json() : null
         ) as WidgetThreadResponse | null;
 
-        if (cancelled) {
+        // A message sent while this load was still in flight (the prefilled
+        // "ask about this selection" flow makes that easy: open, then send
+        // within a second) is authoritative. Applying a load that started
+        // before the send would silently wipe the just-sent exchange back
+        // to whatever the thread looked like before it existed.
+        if (cancelled || sentSinceOpenRef.current) {
           return;
         }
 
@@ -144,10 +177,27 @@ export function ChatWidget() {
   }, [open, documentId]);
 
   useEffect(() => {
-    if (open) {
-      inputRef.current?.focus();
+    const textarea = inputRef.current;
+
+    if (open && textarea) {
+      textarea.focus();
+      // A prefilled selection quote should hand off to the user's cursor at
+      // the end, not select-all or land at position 0.
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+      // A multi-line prefilled quote should open already expanded, not wait
+      // for the user's first keystroke — resizing only fires on input
+      // events, and setting `input` via state doesn't count as one.
+      resizeWidgetTextarea(textarea);
     }
   }, [open, expanded]);
+
+  const openWithSelection = useCallback((selectedText: string) => {
+    setOpen(true);
+    setInput(buildSelectionPrompt(selectedText));
+  }, []);
+
+  useRegisterAskWidgetHandler(openWithSelection);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -184,10 +234,19 @@ export function ChatWidget() {
       return;
     }
 
+    sentSinceOpenRef.current = true;
+
     const userId = `local-user-${Date.now()}`;
     const assistantId = `local-assistant-${Date.now()}`;
 
     setInput("");
+    // Clearing `input` alone leaves the textarea's own inline height style
+    // in place (it was set imperatively, not via a React prop) — reset it
+    // by hand so a grown box shrinks back down for the next message.
+    if (inputRef.current) {
+      inputRef.current.style.height = "";
+      inputRef.current.style.overflowY = "";
+    }
     setError(null);
     setSending(true);
     setMessages((previous) => [
@@ -226,6 +285,7 @@ export function ChatWidget() {
           );
         } else if (event.type === "done") {
           setSessionId(event.sessionId);
+          setDocumentTitle(event.documentTitle);
         }
       }
     } catch (streamError) {
@@ -373,6 +433,7 @@ export function ChatWidget() {
           rows={1}
           value={input}
           onChange={(event) => setInput(event.target.value)}
+          onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
