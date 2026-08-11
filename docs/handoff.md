@@ -464,13 +464,35 @@ Smaller, whenever:
   original document-summary live test unchanged to confirm the
   `AskAboutSelection` refactor didn't disturb that path.
 
-  Not done: the floating widget's own message thread (it renders its
-  messages inline in `chat-widget.tsx`, not through
-  `StudyPartnerMessageThread`) doesn't have this yet — only the dedicated
-  `/study-partner` chat page does, since that's what was actually asked
-  for ("the chat pages"). Straightforward follow-up if wanted: wrap the
-  widget's own assistant-message div in `AskAboutSelection` with an `onAsk`
-  that prefills its own `input` state directly.
+  Not done at the time: the floating widget's own message thread (it
+  renders its messages inline in `chat-widget.tsx`, not through
+  `StudyPartnerMessageThread`) didn't have this yet — see below, now done.
+
+- **"Ask about this selection" extended to the floating widget's own
+  thread — done 11 August 2026.** Closed the gap noted above. The widget's
+  assistant messages are rendered inline in `chat-widget.tsx`, not through
+  `StudyPartnerMessageThread`, so this needed its own wiring rather than
+  reusing a prop that already existed elsewhere — but the same
+  `AskAboutSelection` component from the other two call sites, unchanged.
+
+  The tricky part was `input` here being React state (`useState`), not the
+  uncontrolled-DOM-plus-manual-dispatch pattern `fillComposerPrompt` uses on
+  `/study-partner`. `setInput(...)` alone doesn't update the textarea's
+  height or caret, and the existing focus/caret/resize effect only reruns
+  on `[open, expanded]` — neither of which changes when a selection happens
+  in an already-open widget. Added a `selectionPromptTick` counter, bumped
+  by the new `askAboutReply` handler alongside `setInput`, and added it as
+  a third dependency on that same effect rather than duplicating its body
+  in a second effect.
+
+  Verified live with a real auth user, a real Gemini reply, and an actual
+  Playwright mouse-drag selection (not the Selection API shortcut) over
+  part of the reply: the button appeared within ~130px of the selection
+  midpoint, clicking it prefilled the composer with `About this part of
+  the reply: "..."`, grew the textarea to 100px, and landed the caret at
+  the exact end of the prefilled text (`selectionStart === selectionEnd
+  === value.length`) — all confirmed via `textarea.evaluate(...)`, not
+  just visually. Test user deleted afterward.
 
 ---
 

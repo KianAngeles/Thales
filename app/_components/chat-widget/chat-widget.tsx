@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SVGProps } from "react";
+import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
 import { useRegisterAskWidgetHandler } from "@/app/_components/chat-widget/ask-widget-context";
 import { Mascot } from "@/app/_components/chat-widget/mascot";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
@@ -19,6 +20,16 @@ function buildSelectionPrompt(selectedText: string) {
       : trimmed;
 
   return `About this part of the document:\n"${quoted}"\n\n`;
+}
+
+function buildReplySelectionPrompt(selectedText: string) {
+  const trimmed = selectedText.trim().replace(/\s+/g, " ");
+  const quoted =
+    trimmed.length > MAX_QUOTED_SELECTION_CHARS
+      ? `${trimmed.slice(0, MAX_QUOTED_SELECTION_CHARS)}…`
+      : trimmed;
+
+  return `About this part of the reply:\n"${quoted}"\n\n`;
 }
 
 // Smaller than StudyPartnerComposer's 200px cap (study-partner-composer.tsx)
@@ -120,6 +131,11 @@ export function ChatWidget() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sentSinceOpenRef = useRef(false);
 
+  // Bumped whenever a reply-selection prefill happens while the widget is
+  // already open, so the open/expanded effect below (which only reruns on
+  // those two deps) doesn't miss it.
+  const [selectionPromptTick, setSelectionPromptTick] = useState(0);
+
   // Threads are per document, so moving between pages swaps the
   // conversation. Anything older than a day is already gone server-side.
   useEffect(() => {
@@ -190,7 +206,10 @@ export function ChatWidget() {
       // events, and setting `input` via state doesn't count as one.
       resizeWidgetTextarea(textarea);
     }
-  }, [open, expanded]);
+    // selectionPromptTick: a reply-selection prefill (see askAboutReply
+    // below) needs this same focus/caret/resize handling even when the
+    // widget is already open, so open/expanded alone isn't enough here.
+  }, [open, expanded, selectionPromptTick]);
 
   const openWithSelection = useCallback((selectedText: string) => {
     setOpen(true);
@@ -198,6 +217,11 @@ export function ChatWidget() {
   }, []);
 
   useRegisterAskWidgetHandler(openWithSelection);
+
+  const askAboutReply = useCallback((selectedText: string) => {
+    setInput(buildReplySelectionPrompt(selectedText));
+    setSelectionPromptTick((tick) => tick + 1);
+  }, []);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -400,7 +424,9 @@ export function ChatWidget() {
             <div key={message.id} className="text-sm leading-6 text-foreground">
               {message.content ? (
                 <>
-                  <StudyPartnerMarkdown content={message.content} />
+                  <AskAboutSelection onAsk={askAboutReply}>
+                    <StudyPartnerMarkdown content={message.content} />
+                  </AskAboutSelection>
                   <ReplyProviderBadge
                     provider={message.provider}
                     model={message.model}
