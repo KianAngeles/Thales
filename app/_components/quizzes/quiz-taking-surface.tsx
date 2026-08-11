@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   generateRemediationFlashcardsAction,
   submitQuizAttemptAction,
   type QuizAttemptFormState,
   type RemediationFlashcardsFormState,
 } from "@/app/_actions/quizzes";
+import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-runner";
+import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
 
@@ -84,6 +86,15 @@ export function QuizTakingSurface({
     RemediationFlashcardsFormState,
     FormData
   >(generateRemediationFlashcardsAction, {});
+
+  // Ephemeral, per-attempt UI choice — not persisted. QuizTakingSurface is
+  // remounted (via a key change in quizzes-workspace.tsx) whenever the
+  // active attempt changes, so this naturally resets to the chooser on
+  // every retake without any manual reset logic.
+  const [started, setStarted] = useState<{
+    mode: QuizMode;
+    showCorrectAnswer: boolean;
+  } | null>(null);
 
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
@@ -269,6 +280,20 @@ export function QuizTakingSurface({
             })}
           </div>
         </div>
+      ) : !started ? (
+        <QuizModeChooser
+          onStart={(mode, showCorrectAnswer) => setStarted({ mode, showCorrectAnswer })}
+        />
+      ) : started.mode === "flashcard" ? (
+        <FlashcardQuizRunner
+          quizSetId={quizSet.id}
+          questions={quizSet.questions}
+          showCorrectAnswer={started.showCorrectAnswer}
+          formAction={formAction}
+          pending={pending}
+          submitError={state.message}
+          onExit={() => setStarted(null)}
+        />
       ) : (
         <form action={formAction} className="grid gap-5">
           <input type="hidden" name="quizSetId" value={quizSet.id} />

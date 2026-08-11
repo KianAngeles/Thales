@@ -355,7 +355,7 @@ const quizSchema = {
     questions: {
       type: "array",
       minItems: 4,
-      maxItems: 6,
+      maxItems: 10,
       items: {
         type: "object",
         properties: {
@@ -429,7 +429,8 @@ function buildQuizMessages(
         "Stay grounded in the provided material only.",
         "",
         "Rules:",
-        "- Create 6 questions unless the material is too thin, in which case create 4.",
+        "- Create up to 10 questions, scaled to how much the material supports —",
+        "  fewer for thin material, down to a minimum of 4.",
         "- Every question needs exactly 4 answer choices and only one correct answer.",
         "- correctChoice is the zero-based index of the correct choice. Getting this",
         "  right matters more than anything else: a wrong index teaches the student",

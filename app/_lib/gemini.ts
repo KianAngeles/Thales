@@ -126,7 +126,8 @@ function buildQuizPrompt(input: GenerateGeminiQuizInput) {
     "Stay grounded in the provided material only.",
     "Return multiple-choice questions that check understanding, not trivia.",
     "Rules:",
-    "- Create 6 questions unless the material is too thin, in which case return 4.",
+    "- Create up to 10 questions, scaled to how much the material supports —",
+    "  fewer for thin material, down to a minimum of 4.",
     "- Every question must have exactly 4 answer choices.",
     "- Only one choice may be correct.",
     "- Include a concise explanation for why the correct choice is right.",
@@ -491,7 +492,7 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
               questions: {
                 type: "array",
                 minItems: 4,
-                maxItems: 6,
+                maxItems: 10,
                 items: {
                   type: "object",
                   properties: {

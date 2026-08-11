@@ -1,0 +1,116 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/app/_components/ui/button";
+
+export type QuizMode = "standard" | "flashcard";
+
+type QuizModeChooserProps = {
+  onStart: (mode: QuizMode, showCorrectAnswer: boolean) => void;
+};
+
+const modeOptions: Array<{ id: QuizMode; label: string; description: string }> = [
+  {
+    id: "standard",
+    label: "Standard quiz",
+    description: "See every question at once and submit all your answers together.",
+  },
+  {
+    id: "flashcard",
+    label: "Flashcard quiz",
+    description: "One question at a time — check each answer before moving on.",
+  },
+];
+
+export function QuizModeChooser({ onStart }: QuizModeChooserProps) {
+  const [mode, setMode] = useState<QuizMode>("standard");
+  const [showCorrectAnswer, setShowCorrectAnswer] = useState<boolean | null>(null);
+
+  const canStart = mode === "standard" || showCorrectAnswer !== null;
+
+  return (
+    <div className="rounded-[28px] border border-border bg-background/70 p-6">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+        Quiz mode
+      </p>
+
+      <div
+        role="tablist"
+        aria-label="Quiz mode"
+        className="mt-4 flex gap-1 rounded-full border border-border bg-surface p-1"
+      >
+        {modeOptions.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={mode === option.id}
+            onClick={() => setMode(option.id)}
+            className={[
+              "flex-1 rounded-full px-4 py-2.5 text-sm font-semibold transition",
+              mode === option.id
+                ? "bg-primary text-white shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+                : "text-muted hover:text-foreground",
+            ].join(" ")}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+
+      <p className="mt-3 text-sm leading-7 text-muted">
+        {modeOptions.find((option) => option.id === mode)?.description}
+      </p>
+
+      {mode === "flashcard" ? (
+        <div className="mt-5 rounded-[22px] border border-border bg-surface px-4 py-4">
+          <p className="text-sm font-semibold text-foreground">
+            Show correct answer after answering?
+          </p>
+          <p className="mt-1.5 text-sm leading-6 text-muted">
+            Yes shows the correct choice and explanation right after you check each
+            answer. No only tells you whether you were right or wrong.
+          </p>
+
+          <div
+            role="tablist"
+            aria-label="Show correct answer after answering"
+            className="mt-4 flex gap-1 rounded-full border border-border bg-background/70 p-1"
+          >
+            {[
+              { value: true, label: "Yes" },
+              { value: false, label: "No" },
+            ].map((option) => (
+              <button
+                key={String(option.value)}
+                type="button"
+                role="tab"
+                aria-selected={showCorrectAnswer === option.value}
+                onClick={() => setShowCorrectAnswer(option.value)}
+                className={[
+                  "flex-1 rounded-full px-4 py-2 text-sm font-semibold transition",
+                  showCorrectAnswer === option.value
+                    ? "bg-primary text-white shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+                    : "text-muted hover:text-foreground",
+                ].join(" ")}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="mt-5">
+        <Button
+          type="button"
+          size="lg"
+          disabled={!canStart}
+          onClick={() => onStart(mode, showCorrectAnswer ?? false)}
+        >
+          Start quiz
+        </Button>
+      </div>
+    </div>
+  );
+}

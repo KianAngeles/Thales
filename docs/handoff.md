@@ -371,6 +371,60 @@ Smaller, whenever:
   4-line selection-quote prefill opens already at ~100px tall with zero
   keystrokes.
 
+- **Quiz max raised to 10, plus a flashcard-style quiz mode — done 10
+  August 2026.** Two changes, requested together.
+
+  *Max questions 6 → 10.* There is no frontend question-count selector —
+  quiz size has always been fully AI-decided within a min/max range baked
+  into the prompt and JSON schema, not user-chosen. Confirmed via grep
+  there were exactly four enforcement points, all quiz-specific (the
+  flashcard limits are separate and untouched): `quizSchema.maxItems` and
+  the prompt line in `document-generation.ts`, and the JSON-schema
+  `maxItems` plus prompt line in `gemini.ts`'s direct Gemini path. All four
+  moved to 10. No DB constraint existed to change (`QuizQuestion.choices`
+  is an unbounded `String[]`).
+
+  *Flashcard quiz mode.* Reused the existing architecture end to end rather
+  than building a parallel system: `submitQuizAttemptAction` (grading, the
+  `QuizAttempt` row, the results view, attempt history, score trends) is
+  completely unchanged and shared by both modes. The only new surface is
+  *how the answers get collected* before that same action runs.
+
+  New: `QuizModeChooser` (Standard/Flashcard toggle, tablist style matching
+  `add-document-dialog.tsx`'s existing pattern; picking Flashcard reveals a
+  required Yes/No "show correct answer after answering?" choice that gates
+  the Start button) and `FlashcardQuizRunner` (one question at a time —
+  pick a choice, Check answer, see a reveal styled per the Yes/No choice,
+  Next question; last question's "Finish quiz" builds a `FormData` by hand
+  and calls the *same* `formAction` dispatch from
+  `useActionState(submitQuizAttemptAction, {})` that the standard form's
+  `<form action={formAction}>` already uses — calling that dispatch
+  directly with a constructed FormData is a supported pattern, not a
+  workaround, so this really is the same submission path with a different
+  front end). `quiz-taking-surface.tsx`'s existing standard `<form>` block
+  and the results view are byte-for-byte unchanged, just now gated behind
+  local `started` state (`{ mode, showCorrectAnswer } | null`) that decides
+  which of the three views to render. That state is deliberately plain
+  `useState`, not persisted anywhere — `QuizTakingSurface` already gets
+  fully remounted on every retake (`quizzes-workspace.tsx` keys it on
+  `${activeSet.id}:${requestedAttemptId ?? "fresh"}`), so the mode choice
+  naturally resets each attempt with no manual cleanup needed.
+
+  Verified live end-to-end, all via Playwright — standard mode at 1, 5, 6,
+  and 10 questions (all four scored a real perfect-score attempt
+  correctly); flashcard mode at 10 questions in both Yes and No, alternating
+  correct/incorrect answers question-by-question to exercise both branches,
+  confirming "Question N of 10" tracks correctly, the reveal styling
+  (correct-choice highlight + explanation) is present only when Yes was
+  chosen and completely absent when No was chosen while the correct/
+  incorrect verdict badge still shows either way, and the final score (5/10
+  in both runs, matching the alternating pattern) matches exactly and lands
+  on the identical results view standard mode uses. Also generated a real
+  quiz from real content through live Gemini and got back 8 questions —
+  structurally impossible under the old `maxItems: 6`, confirming the raised
+  ceiling is live in the actual model call, not just in the seeded-data
+  tests.
+
 - **"Ask about this selection" extended to the chat pages — done 10 August
   2026.** Same request as the earlier summary-panel feature, this time for
   `/study-partner`'s assistant replies. Reused the component rather than
