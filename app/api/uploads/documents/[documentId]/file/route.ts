@@ -74,11 +74,12 @@ export async function GET(
     .createSignedUrl(document.storagePath, 600);
 
   if (error || !data?.signedUrl) {
-    // The document page embeds this route in an <iframe> for the inline PDF
-    // viewer. Redirecting to the full document page on failure would load
-    // that same iframe again inside itself, so an embedded request gets a
-    // small error instead of the app shell.
-    if (request.headers.get("sec-fetch-dest") === "iframe") {
+    // The document page's inline viewer fetches this route from JS
+    // (pdf.js's own network layer, sec-fetch-dest "empty") rather than
+    // embedding it in an <iframe>. Redirecting on failure would hand that
+    // fetch an HTML error page it would try and fail to parse as a PDF, so
+    // any non-navigation request gets a small JSON error instead.
+    if (request.headers.get("sec-fetch-dest") !== "document") {
       return NextResponse.json(
         {
           message: "This PDF is temporarily unavailable.",

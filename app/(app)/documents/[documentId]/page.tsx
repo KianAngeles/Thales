@@ -5,6 +5,7 @@ import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-fla
 import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
 import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
 import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
+import { PdfSelectableViewer } from "@/app/_components/documents/pdf-selectable-viewer-lazy";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { PlaceholderPanel } from "@/app/_components/app/placeholder-panel";
 import { PageIntro } from "@/app/_components/app/page-intro";
@@ -92,12 +93,14 @@ export default async function DocumentDetailPage(
             {document.originalFileName ?? "Attached PDF"}
           </CardTitle>
           <div className="mt-6 overflow-hidden rounded-[24px] border border-border">
-            <iframe
-              src={`/api/uploads/documents/${document.id}/file`}
-              title={`${document.title} — PDF preview`}
-              className="h-[75vh] w-full"
+            <PdfSelectableViewer
+              fileUrl={`/api/uploads/documents/${document.id}/file`}
+              title={document.originalFileName ?? "this PDF"}
             />
           </div>
+          <p className="mt-3 text-xs text-muted">
+            Select text in the PDF to ask about it, the same as a saved summary.
+          </p>
           <p className="mt-3 text-xs text-muted">
             Not loading?{" "}
             <a

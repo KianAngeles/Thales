@@ -494,6 +494,78 @@ Smaller, whenever:
   === value.length`) — all confirmed via `textarea.evaluate(...)`, not
   just visually. Test user deleted afterward.
 
+- **PDF text became selectable, so "ask about this selection" now works on
+  the PDF itself — done 11 August 2026.** Reverses a deliberate call made
+  on 9 August: the PDF viewer was a native browser `<iframe>` specifically
+  to avoid a `pdf.js` dependency, but a native-plugin-rendered PDF has no
+  JS-readable text layer, so selection could never reach it. The user
+  explicitly asked to revisit that trade now that "ask about this
+  selection" existed elsewhere — this trades the earlier simplicity for
+  the feature.
+
+  Replaced the iframe with `react-pdf` (`app/_components/documents/
+  pdf-selectable-viewer.tsx`), which renders each page as a canvas plus a
+  real, absolutely-positioned text-layer overlay of selectable `<span>`s —
+  wrapped in the same `AskAboutSelection` component the summary panel and
+  chat surfaces already use, so clicking "Ask about this" over PDF text
+  behaves identically to everywhere else. The pdfjs worker is copied into
+  `public/pdf.worker.min.mjs` at whatever version `react-pdf` currently
+  pins (rather than resolved via a bundler asset import — Turbopack's
+  handling of `new URL(..., import.meta.url)` for a nested dependency's
+  worker file was unproven here, and a static path needed no proving).
+
+  Two real bugs surfaced and got fixed, not just theorized about:
+
+  1. **SSR crash.** `pdfjs-dist` touches `DOMMatrix` (browser-only) at
+     module top level, which breaks Next's SSR pass for the viewer even
+     though it's `"use client"` — that alone doesn't skip SSR, only a
+     `next/dynamic(..., { ssr: false })` does, and `dynamic()` itself has
+     to be called from a Client Component, not the Server Component
+     document page that renders it. Fixed with a one-purpose wrapper,
+     `pdf-selectable-viewer-lazy.tsx`, that the page imports instead.
+  2. **A genuine infinite resize loop**, caught by live-instrumenting the
+     DOM rather than assumed away. The viewer originally measured its own
+     width with a `ResizeObserver` on the same scrollable container that
+     also holds the rendered page. Root cause, confirmed by walking the
+     ancestor chain live in the browser: the canvas's own rendered width
+     could force a flex ancestor (`<main className="flex-1">` in the app
+     shell) to grow past its allotted share to fit the canvas's
+     min-content size, which widened the observed container, which grew
+     `pageWidth` again, which rendered an even wider canvas — unbounded.
+     `scrollbar-gutter: stable` and `min-w-0`/`overflow-x-hidden` on the
+     container reduced but did not eliminate it. The actual fix: stopped
+     observing a box that the rendered content could itself influence.
+     Width is now measured from the container on mount and on the
+     `window` `resize` event only — real viewport changes, which the
+     page's own content can never trigger, so it structurally cannot feed
+     back on itself.
+
+  Verified live end to end, all via Playwright against a real Supabase
+  user and a real uploaded PDF (a hand-built one-page PDF with genuine
+  `Tj` text-showing operators, not vector-only): the text layer populates
+  with real spans matching the source text (confirmed by reading
+  `.textContent`, not just presence), a real mouse-drag selection spanning
+  multiple lines produces the correct multi-line quote, the "Ask about
+  this" button appears correctly positioned, and clicking it opens the
+  widget with that exact quote prefilled. Separately confirmed the fix
+  didn't just hide the loop: instrumented the same page for 12+ seconds
+  post-fix (canvas width, container width, and the observer's own fired
+  values) and it stayed perfectly flat, where the pre-fix version was
+  still visibly growing at the same mark. Also confirmed real window
+  resizes still resize the page responsively (1400px → 900px viewport,
+  canvas shrinks accordingly) and settle without re-looping afterward, and
+  that a full `next build` production build completes cleanly (the SSR
+  crash above would have surfaced there even if dev's Fast Refresh masked
+  it).
+
+  Hit the exact `rm -rf .next` trap already documented below in section
+  1's scanned-PDF entry while doing this: ran it against a stale `.next`
+  while an earlier dev server from the same session was still holding the
+  folder, which broke that server outright (500s, missing build-manifest,
+  a Turbopack persistence error). Fix was the same as before — stop the
+  broken instance, don't run two dev servers against one project
+  directory at once.
+
 ---
 
 ## 4. How the AI layer fits together
