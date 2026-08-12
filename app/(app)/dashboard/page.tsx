@@ -1,5 +1,7 @@
+import type { SVGProps } from "react";
 import { DocumentSourceType } from "@prisma/client";
 import Link from "next/link";
+import { PageIntro } from "@/app/_components/app/page-intro";
 import { Badge } from "@/app/_components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { EmptyState } from "@/app/_components/ui/empty-state";
@@ -9,6 +11,27 @@ import { getDocumentPreviewText } from "@/app/_lib/documents";
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
 });
+
+const primaryLinkClass =
+  "inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const secondaryLinkClass =
+  "inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground transition hover:-translate-y-0.5 hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+function ClockIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M12 7.5V12l3 2"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 function getSourceLabel(sourceType: DocumentSourceType) {
   return sourceType === DocumentSourceType.PDF ? "PDF source" : "Manual notes";
@@ -76,10 +99,10 @@ export default async function DashboardPage() {
   const latestQuizSet = recentQuizSets[0];
   const savedOutputCount =
     counts.summaryCount + counts.flashcardSetCount + counts.quizSetCount;
+  const dueFlashcardCount = counts.dueFlashcardCount;
 
   const hero = latestQuizSet
     ? {
-        eyebrow: "Resume quiz review",
         title: latestQuizSet.document.title,
         description:
           "A saved quiz is ready to reopen, with the source document one click away if you want to refine the material first.",
@@ -90,7 +113,6 @@ export default async function DashboardPage() {
       }
     : latestFlashcardSet
       ? {
-          eyebrow: "Resume flashcards",
           title: latestFlashcardSet.document.title,
           description:
             "The latest saved deck is ready for another active-recall pass.",
@@ -101,7 +123,6 @@ export default async function DashboardPage() {
         }
       : latestSummary
         ? {
-            eyebrow: "Continue from summary",
             title: latestSummary.document.title,
             description:
               "A saved summary already exists, so you can keep building from the same source.",
@@ -112,7 +133,6 @@ export default async function DashboardPage() {
           }
         : latestDocument
           ? {
-              eyebrow: "Continue from source",
               title: latestDocument.title,
               description:
                 "Your latest document is ready for the next study pass.",
@@ -122,7 +142,6 @@ export default async function DashboardPage() {
               secondaryLabel: "Browse documents",
             }
           : {
-              eyebrow: "Start the workspace",
               title: "No study sources yet",
               description:
                 "Create or upload the first document to begin the study flow.",
@@ -168,15 +187,6 @@ export default async function DashboardPage() {
     meta: string;
   }> = [];
 
-  if (counts.dueFlashcardCount > 0) {
-    spotlightCards.push({
-      href: "/flashcards/review",
-      label: "Due for review",
-      title: `${counts.dueFlashcardCount} card${counts.dueFlashcardCount === 1 ? "" : "s"} due`,
-      meta: "Spaced-repetition queue",
-    });
-  }
-
   if (latestSummary) {
     spotlightCards.push({
       href: `/documents/${latestSummary.document.id}`,
@@ -210,131 +220,90 @@ export default async function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_22rem]">
-        <Card className="relative overflow-hidden p-0">
-          <div className="relative overflow-hidden px-6 py-7 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(29,79,134,0.16),transparent_32%),radial-gradient(circle_at_bottom_left,rgba(94,127,143,0.14),transparent_34%)]" />
-            <div className="pointer-events-none absolute -right-16 top-4 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
-            <div className="relative">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="primary">Dashboard</Badge>
-                <Badge tone={counts.documentCount === 0 ? "primary" : "success"}>
-                  {counts.documentCount === 0 ? "Ready to start" : "Workspace active"}
-                </Badge>
-                {counts.recentProgressEventCount > 0 ? (
-                  <Badge tone="neutral">
-                    {counts.recentProgressEventCount} recent actions
-                  </Badge>
-                ) : null}
-              </div>
+    <div className="space-y-10 sm:space-y-12">
+      <PageIntro
+        eyebrow="Dashboard"
+        title="Your study workspace, all in one place."
+        description="Resume your last study session, catch up on anything due, and see what's been saved across your documents."
+      />
 
-              <div className="mt-8 max-w-3xl">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-                  {hero.eyebrow}
-                </p>
-                <h1 className="mt-4 text-wrap-balance font-serif text-4xl leading-tight text-foreground sm:text-5xl">
-                  {hero.title}
-                </h1>
-                <p className="mt-4 max-w-2xl text-base leading-8 text-muted sm:text-lg">
-                  {hero.description}
-                </p>
-              </div>
+      <Card className="relative overflow-hidden p-0">
+        <div className="relative overflow-hidden px-6 py-9 sm:px-9 sm:py-11 lg:px-12 lg:py-12">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(29,79,134,0.16),transparent_36%),radial-gradient(circle_at_bottom_left,rgba(94,127,143,0.14),transparent_38%)]" />
+          <div className="pointer-events-none absolute -right-20 top-0 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
 
-              <div className="mt-7 flex flex-wrap gap-3">
-                <Link
-                  href={hero.primaryHref}
-                  className="inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-white hover:bg-primary-strong"
-                >
-                  {hero.primaryLabel}
-                </Link>
-                <Link
-                  href={hero.secondaryHref}
-                  className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground hover:bg-surface-strong"
-                >
-                  {hero.secondaryLabel}
-                </Link>
-              </div>
+          <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl">
+              <h1 className="text-wrap-balance font-serif text-4xl leading-tight text-foreground sm:text-5xl">
+                {hero.title}
+              </h1>
+              <p className="mt-5 max-w-xl text-base leading-8 text-muted sm:text-lg">
+                {hero.description}
+              </p>
+            </div>
 
-              <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {statTiles.map((tile) => (
-                  <div
-                    key={tile.label}
-                    className="rounded-[24px] border border-border/70 bg-background/68 px-4 py-4 backdrop-blur-xl"
-                  >
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                      {tile.label}
-                    </p>
-                    <p className="mt-3 font-serif text-4xl text-foreground">
-                      {tile.value}
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-muted">{tile.note}</p>
-                  </div>
-                ))}
-              </div>
+            <div className="flex shrink-0 flex-wrap gap-3">
+              <Link href={hero.primaryHref} className={primaryLinkClass}>
+                {hero.primaryLabel}
+              </Link>
+              <Link href={hero.secondaryHref} className={secondaryLinkClass}>
+                {hero.secondaryLabel}
+              </Link>
             </div>
           </div>
-        </Card>
-
-        <div className="grid gap-4">
-          {spotlightCards.length === 0 ? (
-            <Card className="flex h-full flex-col justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Quick access
-                </p>
-                <CardTitle className="mt-3 text-2xl">
-                  Build the first saved output
-                </CardTitle>
-                <CardDescription className="mt-3 text-base">
-                  Once summaries, flashcards, or quizzes exist, the latest ones will
-                  surface here.
-                </CardDescription>
-              </div>
-              <Link
-                href="/documents"
-                className="mt-6 inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-              >
-                Open documents
-              </Link>
-            </Card>
-          ) : (
-            spotlightCards.map((item) => (
-              <Link
-                key={`${item.label}-${item.href}`}
-                href={item.href}
-                className="group rounded-[28px] border border-border bg-surface px-5 py-5 hover:border-primary/20 hover:bg-surface-strong/80"
-              >
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                  {item.label}
-                </p>
-                <p className="mt-3 text-lg font-semibold text-foreground">
-                  {item.title}
-                </p>
-                <p className="mt-2 text-sm leading-7 text-muted">{item.meta}</p>
-                <p className="mt-4 text-sm font-semibold text-primary">
-                  Open
-                </p>
-              </Link>
-            ))
-          )}
         </div>
+      </Card>
+
+      {dueFlashcardCount > 0 ? (
+        <div className="flex flex-col gap-5 rounded-[28px] border border-warning/30 bg-warning/10 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
+          <div className="flex items-start gap-4">
+            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-warning/30 bg-warning/15 text-warning">
+              <ClockIcon className="size-5" />
+            </span>
+            <div>
+              <p className="text-wrap-balance font-serif text-3xl leading-tight text-foreground sm:text-4xl">
+                {dueFlashcardCount}{" "}
+                {dueFlashcardCount === 1 ? "flashcard" : "flashcards"} due for
+                review
+              </p>
+              <p className="mt-2 text-sm leading-6 text-muted">
+                Pulled from every document into one spaced-repetition queue.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/flashcards/review"
+            className={`${primaryLinkClass} shrink-0`}
+          >
+            Review now
+          </Link>
+        </div>
+      ) : null}
+
+      <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {statTiles.map((tile) => (
+          <div
+            key={tile.label}
+            className="rounded-[24px] border border-border bg-surface px-5 py-5"
+          >
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+              {tile.label}
+            </p>
+            <p className="mt-3 font-serif text-4xl text-foreground">
+              {tile.value}
+            </p>
+            <p className="mt-1.5 text-sm leading-6 text-muted">{tile.note}</p>
+          </div>
+        ))}
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_22rem]">
+      <section className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_24rem]">
         <Card>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                Recent documents
-              </p>
-              <CardTitle className="mt-3 text-2xl">
-                Continue from the latest sources
-              </CardTitle>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <CardTitle>Recent documents</CardTitle>
             <Link
               href="/documents"
-              className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+              className="text-sm font-semibold text-primary transition hover:text-primary-strong"
             >
               View all documents
             </Link>
@@ -347,10 +316,7 @@ export default async function DashboardPage() {
                   title="No documents yet"
                   description="Create or upload a source in Documents to start building a reusable study workspace."
                   action={
-                    <Link
-                      href="/documents"
-                      className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-                    >
+                    <Link href="/documents" className={primaryLinkClass}>
                       Go to documents
                     </Link>
                   }
@@ -364,7 +330,7 @@ export default async function DashboardPage() {
                   <Link
                     key={document.id}
                     href={nextStep.href}
-                    className="group rounded-[28px] border border-border bg-background/72 p-5 hover:border-primary/20 hover:bg-surface-strong/70"
+                    className="group flex flex-col rounded-[20px] border border-border bg-background/72 p-5 transition hover:-translate-y-0.5 hover:border-primary/25 hover:bg-surface-strong/70"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone="neutral">
@@ -393,7 +359,7 @@ export default async function DashboardPage() {
                       </Badge>
                     </div>
 
-                    <div className="mt-5 flex items-center justify-between gap-3">
+                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-border/60 pt-4">
                       <span className="text-sm font-semibold text-primary">
                         {nextStep.label}
                       </span>
@@ -408,40 +374,75 @@ export default async function DashboardPage() {
           </div>
         </Card>
 
-        <Card>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Recent activity
-          </p>
-          <CardTitle className="mt-3 text-2xl">Short activity feed</CardTitle>
-          <CardDescription className="mt-3 text-base">
-            Just the latest saved actions, nothing more.
-          </CardDescription>
+        <div className="flex flex-col gap-6">
+          <Card>
+            <CardTitle>Continue from recent output</CardTitle>
 
-          <div className="mt-6 grid gap-3">
-            {recentProgressEvents.length === 0 ? (
-              <EmptyState
-                title="No activity yet"
-                description="Generate a summary, save flashcards, or complete a quiz to create the first event."
-                action={
-                  <Link
-                    href="/documents"
-                    className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-                  >
-                    Open documents
-                  </Link>
-                }
-              />
+            {spotlightCards.length === 0 ? (
+              <>
+                <CardDescription className="mt-3">
+                  Once summaries, flashcards, or quizzes exist, the latest ones
+                  will surface here.
+                </CardDescription>
+                <Link href="/documents" className={`${primaryLinkClass} mt-6`}>
+                  Open documents
+                </Link>
+              </>
             ) : (
-              recentProgressEvents.slice(0, 3).map((event) => (
-                <Link
-                  key={event.id}
-                  href={event.href}
-                  className="rounded-[22px] border border-border bg-background/72 px-4 py-4 hover:border-primary/20 hover:bg-surface-strong/70"
-                >
-                  <div className="flex items-start gap-3">
+              <div className="mt-5 grid gap-3">
+                {spotlightCards.map((item) => (
+                  <Link
+                    key={`${item.label}-${item.href}`}
+                    href={item.href}
+                    className="group rounded-[20px] border border-border bg-surface px-5 py-4 transition hover:-translate-y-0.5 hover:border-primary/25 hover:bg-surface-strong/80"
+                  >
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+                      {item.label}
+                    </p>
+                    <p className="mt-2 text-lg font-semibold text-foreground">
+                      {item.title}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <span className="text-sm text-muted">{item.meta}</span>
+                      <span className="text-sm font-semibold text-primary">
+                        Open
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <CardTitle>Recent activity</CardTitle>
+
+            {recentProgressEvents.length === 0 ? (
+              <div className="mt-5">
+                <EmptyState
+                  title="No activity yet"
+                  description="Generate a summary, save flashcards, or complete a quiz to create the first event."
+                  action={
+                    <Link href="/documents" className={primaryLinkClass}>
+                      Open documents
+                    </Link>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="mt-4 flex flex-col">
+                {recentProgressEvents.slice(0, 3).map((event, index) => (
+                  <Link
+                    key={event.id}
+                    href={event.href}
+                    className={[
+                      "-mx-3 flex items-start gap-3 rounded-[16px] px-3 py-4 transition hover:bg-surface-strong/60",
+                      index === 0 ? "" : "border-t border-border/60",
+                    ].join(" ")}
+                  >
                     <span
                       className={[
-                        "mt-2 h-2.5 w-2.5 rounded-full",
+                        "mt-2 h-2.5 w-2.5 shrink-0 rounded-full",
                         event.tone === "success" ? "bg-success" : "bg-primary",
                       ].join(" ")}
                     />
@@ -452,16 +453,16 @@ export default async function DashboardPage() {
                           {dateFormatter.format(event.createdAt)}
                         </span>
                       </div>
-                      <p className="mt-3 text-sm leading-7 text-muted">
+                      <p className="mt-2 text-sm leading-7 text-muted">
                         {event.description}
                       </p>
                     </div>
-                  </div>
-                </Link>
-              ))
+                  </Link>
+                ))}
+              </div>
             )}
-          </div>
-        </Card>
+          </Card>
+        </div>
       </section>
     </div>
   );
