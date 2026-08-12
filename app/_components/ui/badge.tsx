@@ -1,13 +1,14 @@
 import type { HTMLAttributes } from "react";
 
 type BadgeProps = HTMLAttributes<HTMLSpanElement> & {
-  tone?: "neutral" | "primary" | "success";
+  tone?: "neutral" | "primary" | "success" | "warning";
 };
 
 const toneClassNames: Record<NonNullable<BadgeProps["tone"]>, string> = {
   neutral: "border-border bg-surface text-muted",
   primary: "border-primary/15 bg-primary/10 text-primary",
   success: "border-success/15 bg-success/10 text-success",
+  warning: "border-warning/15 bg-warning/10 text-warning",
 };
 
 export function Badge({
