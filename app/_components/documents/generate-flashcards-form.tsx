@@ -32,7 +32,7 @@ export function GenerateFlashcardsForm({
         </div>
       ) : null}
 
-      <Button type="submit" size="lg" disabled={pending} className="gap-2">
+      <Button type="submit" size="lg" disabled={pending}>
         {pending ? <Spinner className="size-4 animate-spin" /> : null}
         {pending
           ? "Generating flashcards..."

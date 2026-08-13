@@ -16,6 +16,8 @@
   --warning: #9f6a32;
   --error: #ab4a4a;
   --shadow: 0 24px 80px rgba(18, 28, 45, 0.08);
+  --shadow-soft: 0 10px 24px -12px rgba(15, 23, 42, 0.16);
+  --shadow-soft-strong: 0 18px 34px -14px rgba(15, 23, 42, 0.22);
   --font-sans:
     "Aptos", "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Arial,
     sans-serif;
@@ -61,6 +63,8 @@
     --warning: #d6a96a;
     --error: #da8a8a;
     --shadow: 0 30px 90px rgba(0, 0, 0, 0.35);
+    --shadow-soft: 0 12px 26px -12px rgba(0, 0, 0, 0.45);
+    --shadow-soft-strong: 0 20px 38px -14px rgba(0, 0, 0, 0.55);
   }
 }
 

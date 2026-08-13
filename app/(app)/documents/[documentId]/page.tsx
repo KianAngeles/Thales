@@ -13,6 +13,7 @@ import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
 import { Badge } from "@/app/_components/ui/badge";
+import { buttonVariants } from "@/app/_components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
@@ -29,12 +30,6 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeStyle: "short",
 });
-
-const primaryLinkClass =
-  "inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-const secondaryLinkClass =
-  "inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground transition hover:-translate-y-0.5 hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function ArrowLeftIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -130,12 +125,15 @@ export default async function DocumentDetailPage(
               href={`/api/uploads/documents/${document.id}/file`}
               target="_blank"
               rel="noreferrer"
-              className={secondaryLinkClass}
+              className={buttonVariants({ variant: "secondary", size: "lg" })}
             >
               Open attached PDF
             </a>
           ) : null}
-          <Link href={studyPartnerHref} className={primaryLinkClass}>
+          <Link
+            href={studyPartnerHref}
+            className={buttonVariants({ variant: "primary", size: "lg" })}
+          >
             Ask about this document
           </Link>
         </div>
@@ -381,7 +379,7 @@ export default async function DocumentDetailPage(
               <div className="flex flex-wrap gap-3">
                 <Link
                   href={`/flashcards?set=${document.flashcardSet.id}`}
-                  className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-primary-strong"
+                  className={buttonVariants({ variant: "primary", size: "md" })}
                 >
                   Review flashcards
                 </Link>
@@ -477,7 +475,7 @@ export default async function DocumentDetailPage(
             <div className="flex flex-wrap gap-3">
               <Link
                 href={`/quizzes?set=${document.quizSet.id}`}
-                className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-primary-strong"
+                className={buttonVariants({ variant: "primary", size: "md" })}
               >
                 Take quiz
               </Link>
@@ -526,7 +524,7 @@ export default async function DocumentDetailPage(
             <Badge tone="success">Document-attached mode</Badge>
             <Link
               href={studyPartnerHref}
-              className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground transition hover:bg-surface-strong"
+              className={buttonVariants({ variant: "secondary", size: "md" })}
             >
               Open full study partner
             </Link>

@@ -8,7 +8,7 @@ function DeleteDocumentButton() {
   const { pending } = useFormStatus();
 
   return (
-    <Button type="submit" variant="ghost" disabled={pending}>
+    <Button type="submit" variant="danger" disabled={pending}>
       {pending ? "Deleting..." : "Delete document"}
     </Button>
   );
