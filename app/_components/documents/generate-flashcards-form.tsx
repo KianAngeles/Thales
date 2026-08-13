@@ -6,6 +6,7 @@ import {
   type FlashcardFormState,
 } from "@/app/_actions/flashcards";
 import { Button } from "@/app/_components/ui/button";
+import { Spinner } from "@/app/_components/ui/spinner";
 
 type GenerateFlashcardsFormProps = {
   documentId: string;
@@ -31,7 +32,8 @@ export function GenerateFlashcardsForm({
         </div>
       ) : null}
 
-      <Button type="submit" size="lg" disabled={pending}>
+      <Button type="submit" size="lg" disabled={pending} className="gap-2">
+        {pending ? <Spinner className="size-4 animate-spin" /> : null}
         {pending
           ? "Generating flashcards..."
           : hasFlashcards

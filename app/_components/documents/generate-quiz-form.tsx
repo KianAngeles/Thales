@@ -6,6 +6,7 @@ import {
   type QuizGenerationFormState,
 } from "@/app/_actions/quizzes";
 import { Button } from "@/app/_components/ui/button";
+import { Spinner } from "@/app/_components/ui/spinner";
 
 type GenerateQuizFormProps = {
   documentId: string;
@@ -31,7 +32,8 @@ export function GenerateQuizForm({
         </div>
       ) : null}
 
-      <Button type="submit" size="lg" disabled={pending}>
+      <Button type="submit" size="lg" disabled={pending} className="gap-2">
+        {pending ? <Spinner className="size-4 animate-spin" /> : null}
         {pending
           ? "Generating quiz..."
           : hasQuiz
