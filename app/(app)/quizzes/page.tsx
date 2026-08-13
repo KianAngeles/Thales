@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { QuizzesWorkspace } from "@/app/_components/quizzes/quizzes-workspace";
+import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 import {
@@ -27,18 +28,7 @@ export default async function QuizzesPage(props: {
         description="Quizzes now persist per document, save scored attempts, and reopen here for focused multiple-choice review."
       />
 
-      {notice ? (
-        <div
-          className={[
-            "rounded-[24px] border px-5 py-4 text-sm",
-            notice.tone === "success"
-              ? "border-success/15 bg-success/10 text-success"
-              : "border-warning/15 bg-warning/10 text-warning",
-          ].join(" ")}
-        >
-          {notice.message}
-        </div>
-      ) : null}
+      <NoticeToast notice={notice} />
 
       {quizSets.length === 0 ? (
         <EmptyState

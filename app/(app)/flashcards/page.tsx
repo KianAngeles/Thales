@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FlashcardsWorkspace } from "@/app/_components/flashcards/flashcards-workspace";
+import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 import {
@@ -26,18 +27,7 @@ export default async function FlashcardsPage(props: {
         description="Flashcards now persist per document and reopen here for active recall without leaving the protected workspace."
       />
 
-      {notice ? (
-        <div
-          className={[
-            "rounded-[24px] border px-5 py-4 text-sm",
-            notice.tone === "success"
-              ? "border-success/15 bg-success/10 text-success"
-              : "border-warning/15 bg-warning/10 text-warning",
-          ].join(" ")}
-        >
-          {notice.message}
-        </div>
-      ) : null}
+      <NoticeToast notice={notice} />
 
       {dueCount > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-primary/15 bg-primary/10 px-5 py-4">

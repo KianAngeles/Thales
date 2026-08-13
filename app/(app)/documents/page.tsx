@@ -4,6 +4,7 @@ import {
   DocumentsLibrary,
   type DocumentLibraryEntry,
 } from "@/app/_components/documents/documents-library";
+import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
@@ -85,18 +86,7 @@ export default async function DocumentsPage(props: {
           </div>
         </div>
 
-        {notice ? (
-          <div
-            className={[
-              "rounded-[24px] border px-5 py-4 text-sm",
-              notice.tone === "success"
-                ? "border-success/15 bg-success/10 text-success"
-                : "border-warning/15 bg-warning/10 text-warning",
-            ].join(" ")}
-          >
-            {notice.message}
-          </div>
-        ) : null}
+        <NoticeToast notice={notice} />
 
         {entries.length > 0 ? (
           <section className="grid gap-4 sm:grid-cols-3">

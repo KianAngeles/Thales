@@ -5,6 +5,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import type { AuthFormState } from "@/app/_actions/auth";
 import type { AuthNotice } from "@/app/_lib/auth/google";
 import { googleAuthPopupMessageType } from "@/app/_lib/auth/google-popup";
+import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { Badge } from "@/app/_components/ui/badge";
 import { Button } from "@/app/_components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
@@ -31,11 +32,6 @@ type AuthFormShellProps = {
   notice?: AuthNotice;
   next?: string;
   googleAuth?: GoogleAuthConfig;
-};
-
-const noticeToneClassNames: Record<NonNullable<AuthNotice["tone"]>, string> = {
-  success: "border-success/15 bg-success/10 text-success",
-  warning: "border-warning/15 bg-warning/10 text-warning",
 };
 
 export function AuthFormShell({
@@ -162,18 +158,7 @@ export function AuthFormShell({
         <Badge tone="neutral">Persistent chat</Badge>
       </div>
 
-      {notice ? (
-        <div
-          className={[
-            "mt-6 rounded-2xl border px-4 py-3 text-sm",
-            noticeToneClassNames[notice.tone],
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {notice.message}
-        </div>
-      ) : null}
+      <NoticeToast notice={notice} />
 
       {state?.message ? (
         <div className="mt-6 rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">

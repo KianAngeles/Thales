@@ -9,6 +9,7 @@ import { GenerateSummaryForm } from "@/app/_components/documents/generate-summar
 import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
 import { PdfSelectableViewer } from "@/app/_components/documents/pdf-selectable-viewer-lazy";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
+import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
 import { Badge } from "@/app/_components/ui/badge";
@@ -140,18 +141,7 @@ export default async function DocumentDetailPage(
         </div>
       </div>
 
-      {notice ? (
-        <div
-          className={[
-            "rounded-[24px] border px-5 py-4 text-sm",
-            notice.tone === "success"
-              ? "border-success/15 bg-success/10 text-success"
-              : "border-warning/15 bg-warning/10 text-warning",
-          ].join(" ")}
-        >
-          {notice.message}
-        </div>
-      ) : null}
+      <NoticeToast notice={notice} />
 
       <section
         className={[
