@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import type { SVGProps } from "react";
 import {
   createCollectionAction,
@@ -20,6 +27,7 @@ export type DocumentLibraryEntry = {
   title: string;
   preview: string;
   sourceLabel: string;
+  fileName: string | null;
   isPdf: boolean;
   updatedAt: string;
   hasSummary: boolean;
@@ -89,6 +97,61 @@ function WarningIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function FileIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M7 3.5h6.5L18 8v11.5A1.5 1.5 0 0 1 16.5 21h-9A1.5 1.5 0 0 1 6 19.5v-14A1.5 1.5 0 0 1 7 3.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M13.5 3.5V7a1 1 0 0 0 1 1H18"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M9 13h6M9 16.5h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ArrowRightIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M5 12h14M13 6l6 6-6 6"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function FilterIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M4 5h16l-6.3 7.4V18l-3.4 1.8v-7.4L4 5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function SmallCloseIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function StudyStep({ done, label }: { done: boolean; label: string }) {
   return (
     <span
@@ -110,67 +173,92 @@ function StudyStep({ done, label }: { done: boolean; label: string }) {
 }
 
 function DocumentCardBody({ document }: { document: DocumentLibraryEntry }) {
+  const subtitle =
+    document.isPdf && document.fileName ? document.fileName : document.preview;
+
+  // Rendered in two places: a centred side column on wide rows, and folded
+  // into the badge row on mobile where that column would starve the title.
+  const scorePill =
+    document.lastScorePercent !== null ? (
+      <span
+        className={[
+          "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
+          scoreTone(document.lastScorePercent),
+        ].join(" ")}
+      >
+        Last score {document.lastScorePercent}%
+      </span>
+    ) : null;
+
+  const updatedLabel = (
+    <span className="whitespace-nowrap text-xs text-muted">
+      Updated {document.updatedAt}
+    </span>
+  );
+
   return (
-    <>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="truncate text-base font-semibold text-foreground">
-            {document.title}
-          </p>
-          <p className="mt-1 truncate text-sm text-muted">
-            {document.sourceLabel} · {document.preview}
-          </p>
+    <div className="flex items-center gap-4">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-primary/15 bg-primary/10 text-primary">
+        <FileIcon className="size-5" />
+      </span>
+
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-base font-semibold text-foreground">
+          {document.title}
+        </p>
+        <p className="mt-1 truncate text-sm text-muted">
+          {document.sourceLabel} · {subtitle}
+        </p>
+
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <StudyStep done={document.hasSummary} label="Summary" />
+          <StudyStep
+            done={document.flashcardCount > 0}
+            label={
+              document.flashcardCount > 0
+                ? `${document.flashcardCount} cards`
+                : "Flashcards"
+            }
+          />
+          <StudyStep
+            done={document.quizQuestionCount > 0}
+            label={
+              document.quizQuestionCount > 0
+                ? `${document.quizQuestionCount} questions`
+                : "Quiz"
+            }
+          />
+
+          {document.needsGeminiToRead ? (
+            <span
+              title="No text could be extracted from this PDF, so backup models can't read it."
+              className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning"
+            >
+              <WarningIcon className="size-3" />
+              Text not readable
+            </span>
+          ) : null}
+
+          <div className="flex w-full flex-wrap items-center gap-2 sm:hidden">
+            {scorePill}
+            {updatedLabel}
+          </div>
         </div>
-        <span className="shrink-0 text-xs font-semibold text-primary">
-          {document.nextAction}
-        </span>
       </div>
 
-      <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        <StudyStep done={document.hasSummary} label="Summary" />
-        <StudyStep
-          done={document.flashcardCount > 0}
-          label={
-            document.flashcardCount > 0
-              ? `${document.flashcardCount} cards`
-              : "Flashcards"
-          }
-        />
-        <StudyStep
-          done={document.quizQuestionCount > 0}
-          label={
-            document.quizQuestionCount > 0
-              ? `${document.quizQuestionCount} questions`
-              : "Quiz"
-          }
-        />
-
-        {document.lastScorePercent !== null ? (
-          <span
-            className={[
-              "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
-              scoreTone(document.lastScorePercent),
-            ].join(" ")}
-          >
-            Last score {document.lastScorePercent}%
-          </span>
-        ) : null}
-
-        {document.needsGeminiToRead ? (
-          <span
-            title="No text could be extracted from this PDF, so backup models can't read it."
-            className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning"
-          >
-            <WarningIcon className="size-3" />
-            Text not readable
-          </span>
-        ) : null}
-
-        <span className="ml-auto text-xs text-muted">
-          Updated {document.updatedAt}
-        </span>
+      {/* Sits in the outer centered row rather than beside the title, so the
+          score and date stay vertically centred against the icon and the
+          action button no matter how tall the text block gets. */}
+      <div className="hidden shrink-0 flex-col items-center gap-1.5 sm:flex">
+        {scorePill}
+        {updatedLabel}
       </div>
-    </>
+
+      <span className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-primary/30 bg-surface px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:border-primary hover:bg-primary hover:text-white sm:inline-flex">
+        {document.nextAction}
+        <ArrowRightIcon className="size-3.5" />
+      </span>
+    </div>
   );
 }
 
@@ -204,6 +292,8 @@ export function DocumentsLibrary({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isDeleting, startDeleteTransition] = useTransition();
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const filterMenuRef = useRef<HTMLDivElement>(null);
 
   const [createState, createFormAction, createPending] = useActionState<
     CollectionFormState,
@@ -281,6 +371,64 @@ export function DocumentsLibrary({
     });
   }, [inCollection, query, filter, sort]);
 
+  // Counts scoped to the active collection, shared by the filter menu's
+  // per-option counts and the single active-filter chip shown inline.
+  const filterCounts = useMemo(() => {
+    const counts: Record<FilterKey, number> = {
+      all: inCollection.length,
+      unstarted: 0,
+      "no-quiz": 0,
+      "needs-review": 0,
+      unreadable: 0,
+    };
+
+    for (const document of inCollection) {
+      if (document.completedSteps === 0) {
+        counts.unstarted += 1;
+      }
+      if (document.quizQuestionCount === 0) {
+        counts["no-quiz"] += 1;
+      }
+      if (document.lastScorePercent !== null && document.lastScorePercent < 80) {
+        counts["needs-review"] += 1;
+      }
+      if (document.needsGeminiToRead) {
+        counts.unreadable += 1;
+      }
+    }
+
+    return counts;
+  }, [inCollection]);
+
+  const activeFilterEntry =
+    filter !== "all" ? (filters.find((entry) => entry.id === filter) ?? null) : null;
+
+  useEffect(() => {
+    if (!filterMenuOpen) {
+      return;
+    }
+
+    function handlePointerDown(event: MouseEvent) {
+      if (!filterMenuRef.current?.contains(event.target as Node)) {
+        setFilterMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setFilterMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [filterMenuOpen]);
+
   function toggleSelectMode() {
     setSelectMode((value) => !value);
     setSelectedIds(new Set());
@@ -348,6 +496,56 @@ export function DocumentsLibrary({
           </select>
         </label>
 
+        <div ref={filterMenuRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setFilterMenuOpen((value) => !value)}
+            aria-haspopup="menu"
+            aria-expanded={filterMenuOpen}
+            className={[
+              "inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium",
+              filter !== "all"
+                ? "border-primary/40 bg-primary/10 text-primary"
+                : "border-border bg-surface text-muted hover:text-foreground",
+            ].join(" ")}
+          >
+            <FilterIcon className="size-4" />
+            Filter
+          </button>
+
+          <div
+            role="menu"
+            className={[
+              "absolute right-0 top-full z-20 mt-2 w-64 origin-top-right rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
+              filterMenuOpen
+                ? "translate-y-0 scale-100 opacity-100"
+                : "pointer-events-none -translate-y-1 scale-95 opacity-0",
+            ].join(" ")}
+          >
+            {filters.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setFilter(entry.id);
+                  setFilterMenuOpen(false);
+                }}
+                disabled={entry.id !== "all" && filterCounts[entry.id] === 0}
+                className={[
+                  "flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40",
+                  filter === entry.id
+                    ? "bg-primary/10 text-primary"
+                    : "text-foreground hover:bg-surface-strong",
+                ].join(" ")}
+              >
+                <span>{entry.id === "all" ? "All documents" : entry.label}</span>
+                <span className="text-xs opacity-70">{filterCounts[entry.id]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
         <button
           type="button"
           onClick={toggleSelectMode}
@@ -414,6 +612,18 @@ export function DocumentsLibrary({
           All
           <span className="ml-1.5 text-xs opacity-70">{documents.length}</span>
         </button>
+
+        {activeFilterEntry ? (
+          <button
+            type="button"
+            onClick={() => setFilter("all")}
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-1.5 text-sm font-medium text-primary"
+          >
+            {activeFilterEntry.label}
+            <span className="text-xs opacity-70">{filterCounts[activeFilterEntry.id]}</span>
+            <SmallCloseIcon className="size-3" />
+          </button>
+        ) : null}
 
         {collections.length > 0
           ? (() => {
@@ -562,54 +772,6 @@ export function DocumentsLibrary({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        {filters.map((entry) => {
-          const count =
-            entry.id === "all"
-              ? inCollection.length
-              : inCollection.filter((document) => {
-                  switch (entry.id) {
-                    case "unstarted":
-                      return document.completedSteps === 0;
-                    case "no-quiz":
-                      return document.quizQuestionCount === 0;
-                    case "needs-review":
-                      return (
-                        document.lastScorePercent !== null &&
-                        document.lastScorePercent < 80
-                      );
-                    case "unreadable":
-                      return document.needsGeminiToRead;
-                    default:
-                      return false;
-                  }
-                }).length;
-
-          // A filter that would show nothing is noise, so it is hidden.
-          if (count === 0 && entry.id !== "all") {
-            return null;
-          }
-
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              onClick={() => setFilter(entry.id)}
-              aria-pressed={filter === entry.id}
-              className={[
-                "rounded-full border px-3.5 py-1.5 text-sm font-medium",
-                filter === entry.id
-                  ? "border-primary/40 bg-primary/10 text-primary"
-                  : "border-border bg-surface text-muted hover:text-foreground",
-              ].join(" ")}
-            >
-              {entry.label}
-              <span className="ml-1.5 text-xs opacity-70">{count}</span>
-            </button>
-          );
-        })}
-      </div>
-
       {visible.length === 0 ? (
         documents.length === 0 ? (
           <EmptyState
@@ -646,10 +808,10 @@ export function DocumentsLibrary({
                     }
                   }}
                   className={[
-                    "flex cursor-pointer items-start gap-4 rounded-[24px] border px-5 py-4",
+                    "group flex min-w-0 cursor-pointer items-start gap-4 rounded-[24px] border px-5 py-4",
                     selected
                       ? "border-primary/40 bg-primary/5"
-                      : "border-border bg-background/75 hover:border-primary/30 hover:bg-surface-strong/70",
+                      : "border-border bg-surface hover:border-primary/30 hover:bg-surface-strong/70",
                   ].join(" ")}
                 >
                   <input
@@ -669,7 +831,7 @@ export function DocumentsLibrary({
               <Link
                 key={document.id}
                 href={`/documents/${document.id}`}
-                className="block rounded-[24px] border border-border bg-background/75 px-5 py-4 hover:border-primary/30 hover:bg-surface-strong/70"
+                className="group block min-w-0 rounded-[24px] border border-border bg-surface px-5 py-4 hover:border-primary/30 hover:bg-surface-strong/70"
               >
                 <DocumentCardBody document={document} />
               </Link>

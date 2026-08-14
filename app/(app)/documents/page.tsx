@@ -37,6 +37,7 @@ export default async function DocumentsPage(props: {
       title: document.title,
       preview: getDocumentPreviewText(document, 90),
       sourceLabel: getDocumentSourceLabel(document),
+      fileName: document.originalFileName,
       isPdf: Boolean(document.storagePath),
       updatedAt: dateFormatter.format(document.updatedAt),
       hasSummary: state.hasSummary,
@@ -62,14 +63,51 @@ export default async function DocumentsPage(props: {
   const needsReview = entries.filter(
     (entry) => entry.lastScorePercent !== null && entry.lastScorePercent < 80,
   ).length;
+  const totalFlashcards = entries.reduce(
+    (sum, entry) => sum + entry.flashcardCount,
+    0,
+  );
+  const docCountLabel = `${entries.length} doc${entries.length === 1 ? "" : "s"}`;
 
-  const highlights = [
-    { label: "Waiting on a summary", value: needsSummary },
-    { label: "No flashcards yet", value: needsCards },
+  // Each tile only turns urgent (colored label, dot on the note) once there
+  // is something to act on — a zero here is a caught-up state, not a metric.
+  const highlights: Array<{
+    label: string;
+    value: number;
+    note: string;
+    attention: boolean;
+  }> = [
     {
-      label: neverQuizzed > 0 ? "Quiz ready, not taken" : "Scored under 80%",
-      value: neverQuizzed > 0 ? neverQuizzed : needsReview,
+      label: "Waiting on a summary",
+      value: needsSummary,
+      note:
+        needsSummary === 0
+          ? "All caught up"
+          : `${needsSummary} of ${docCountLabel} still need one`,
+      attention: needsSummary > 0,
     },
+    {
+      label: "No flashcards yet",
+      value: needsCards,
+      note:
+        needsCards === 0
+          ? `${totalFlashcards} card${totalFlashcards === 1 ? "" : "s"} across ${docCountLabel}`
+          : `${needsCards} of ${docCountLabel} still need cards`,
+      attention: needsCards > 0,
+    },
+    neverQuizzed > 0
+      ? {
+          label: "Quiz ready, not taken",
+          value: neverQuizzed,
+          note: "waiting on a first attempt",
+          attention: true,
+        }
+      : {
+          label: "Scored under 80%",
+          value: needsReview,
+          note: needsReview === 0 ? "Nothing to review" : "needs review",
+          attention: needsReview > 0,
+        },
   ];
 
   return (
@@ -93,12 +131,25 @@ export default async function DocumentsPage(props: {
             {highlights.map((highlight) => (
               <div
                 key={highlight.label}
-                className="rounded-[24px] border border-border bg-surface px-5 py-4"
+                className="rounded-[24px] border border-border bg-surface px-5 py-5"
               >
-                <p className="font-serif text-4xl text-foreground">
+                <p
+                  className={[
+                    "text-xs font-semibold uppercase tracking-[0.14em]",
+                    highlight.attention ? "text-error" : "text-muted",
+                  ].join(" ")}
+                >
+                  {highlight.label}
+                </p>
+                <p className="mt-3 font-serif text-4xl text-foreground">
                   {highlight.value}
                 </p>
-                <p className="mt-1.5 text-sm text-muted">{highlight.label}</p>
+                <p className="mt-1.5 flex items-center gap-1.5 text-sm leading-6 text-muted">
+                  {highlight.attention ? (
+                    <span className="size-1.5 shrink-0 rounded-full bg-error" />
+                  ) : null}
+                  {highlight.note}
+                </p>
               </div>
             ))}
           </section>
