@@ -4,7 +4,11 @@ import { DocumentIngestionStatus, ProgressEventType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
-import { recordProgressEvent } from "@/app/_lib/progress";
+import {
+  recordFlashcardReviewActivity,
+  recordProgressEvent,
+} from "@/app/_lib/progress";
+import { resolveTimeZone } from "@/app/_lib/time-zone";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { generateFlashcardsWithFallback } from "@/app/_lib/ai/document-generation";
@@ -207,17 +211,27 @@ export async function submitFlashcardReviewAction(
 
   const next = scheduleNextReview(flashcard, rating);
 
-  await prisma.flashcard.update({
-    where: {
-      id: flashcard.id,
-    },
-    data: {
-      dueAt: next.dueAt,
-      intervalDays: next.intervalDays,
-      easeFactor: next.easeFactor,
-      repetitions: next.repetitions,
-      lastReviewedAt: new Date(),
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.flashcard.update({
+      where: {
+        id: flashcard.id,
+      },
+      data: {
+        dueAt: next.dueAt,
+        intervalDays: next.intervalDays,
+        easeFactor: next.easeFactor,
+        repetitions: next.repetitions,
+        lastReviewedAt: new Date(),
+      },
+    });
+
+    // Reviewing is the daily habit the study streak is meant to reward, so it
+    // has to leave a trace the dashboard can count. Card scheduling alone
+    // never did — it only ever keeps the most recent review.
+    await recordFlashcardReviewActivity(tx, {
+      userId: appUser.id,
+      timeZone: resolveTimeZone(appUser.timeZone),
+    });
   });
 
   revalidatePath("/flashcards");

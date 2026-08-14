@@ -63,6 +63,9 @@ enum ProgressEventType {
   FLASHCARDS_SAVED
   QUIZ_SAVED
   QUIZ_COMPLETED
+  // Rolled up to one row per local day rather than one per card, so a
+  // 40-card session is a single point of activity like every other event.
+  FLASHCARDS_REVIEWED
 }
 
 model User {
@@ -71,6 +74,10 @@ model User {
   email                 String    @unique
   onboardingCompleted   Boolean   @default(true)
   onboardingCompletedAt DateTime?
+  // IANA zone detected from the browser. "What day did this happen on?" has
+  // no answer without it, and the study streak is entirely made of that
+  // question. Null falls back to UTC.
+  timeZone              String?
   createdAt             DateTime  @default(now())
 
   documents    Document[]

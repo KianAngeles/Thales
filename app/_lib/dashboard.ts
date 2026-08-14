@@ -3,6 +3,8 @@ import { ProgressEventType } from "@prisma/client";
 import { prisma } from "@/app/_lib/prisma";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
+import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
 
 const dashboardRecentDocumentSelect = {
   id: true,
@@ -146,6 +148,18 @@ function getProgressEventPresentation(event: {
         tone: "primary" as const,
         href: event.document ? `/documents/${event.document.id}` : "/quizzes",
       };
+    case ProgressEventType.FLASHCARDS_REVIEWED: {
+      const cardsReviewed = metadata.cardsReviewed ?? 0;
+
+      return {
+        label: "Flashcards reviewed",
+        description: `Reviewed ${cardsReviewed} ${
+          cardsReviewed === 1 ? "card" : "cards"
+        } from the spaced-repetition queue.`,
+        tone: "success" as const,
+        href: "/flashcards/review",
+      };
+    }
     case ProgressEventType.QUIZ_COMPLETED: {
       const correctAnswers = metadata.correctAnswers ?? 0;
       const totalQuestions = metadata.totalQuestions ?? 0;
@@ -171,7 +185,7 @@ function getProgressEventPresentation(event: {
 
 export const getDashboardSnapshotForCurrentUser = cache(async () => {
   const appUser = await requireOnboardedAppUser();
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const timeZone = resolveTimeZone(appUser.timeZone);
 
   const [
     documentCount,
@@ -181,13 +195,13 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     quizAttemptCount,
     dueFlashcardCount,
     progressEventCount,
-    recentProgressEventCount,
     completedDocumentCount,
     recentDocuments,
     recentSummaries,
     recentFlashcardSets,
     recentQuizSets,
     recentProgressEvents,
+    streakDayCounts,
   ] = await Promise.all([
     prisma.document.count({
       where: {
@@ -239,14 +253,6 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     prisma.progressEvent.count({
       where: {
         userId: appUser.id,
-      },
-    }),
-    prisma.progressEvent.count({
-      where: {
-        userId: appUser.id,
-        createdAt: {
-          gte: sevenDaysAgo,
-        },
       },
     }),
     prisma.document.count({
@@ -319,9 +325,35 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       take: 6,
       select: recentProgressEventSelect,
     }),
+    // One row per day the user did something, in their own calendar. The
+    // column is `timestamp` holding UTC, so it is first stamped as UTC and
+    // only then shifted into their zone — reading it as local time directly
+    // would slide every event by the offset. Bounds stay in SQL rather than
+    // as a Date parameter so no driver-side timestamp conversion applies.
+    prisma.$queryRaw<Array<{ day: string; count: number }>>`
+      SELECT
+        to_char(
+          (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}::text)::date,
+          'YYYY-MM-DD'
+        ) AS day,
+        COUNT(*)::int AS count
+      FROM "ProgressEvent"
+      WHERE "userId" = ${appUser.id}
+        AND "createdAt" >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${STREAK_QUERY_DAYS})
+      GROUP BY 1
+    `,
   ]);
 
+  const streak = buildStudyStreak({
+    today: getZonedDayKey(new Date(), timeZone),
+    counts: new Map(
+      streakDayCounts.map((row) => [row.day, Number(row.count)] as const),
+    ),
+  });
+
   return {
+    timeZone,
+    streak,
     counts: {
       documentCount,
       summaryCount,
@@ -330,7 +362,6 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       quizAttemptCount,
       dueFlashcardCount,
       progressEventCount,
-      recentProgressEventCount,
       completedDocumentCount,
     },
     recentDocuments,

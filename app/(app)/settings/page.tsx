@@ -82,7 +82,7 @@ export default async function SettingsPage() {
             <Badge tone="success">Workspace active</Badge>
           </div>
 
-          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-[24px] border border-border bg-background/75 px-4 py-4">
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
                 Auth method
@@ -105,6 +105,18 @@ export default async function SettingsPage() {
               </p>
               <p className="mt-3 text-base font-semibold text-foreground">
                 Protected shell enabled
+              </p>
+            </div>
+            <div className="rounded-[24px] border border-border bg-background/75 px-4 py-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                Time zone
+              </p>
+              <p className="mt-3 text-base font-semibold text-foreground">
+                {snapshot.timeZone}
+              </p>
+              <p className="mt-2 text-xs leading-5 text-muted">
+                Detected from this browser. Decides which day study activity
+                lands on in the streak grid.
               </p>
             </div>
           </div>

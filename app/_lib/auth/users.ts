@@ -114,6 +114,7 @@ export async function getAppUserByAuthId(authUserId: string) {
       email: true,
       onboardingCompleted: true,
       onboardingCompletedAt: true,
+      timeZone: true,
     },
   });
 }

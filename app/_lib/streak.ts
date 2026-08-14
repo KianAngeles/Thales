@@ -1,0 +1,207 @@
+import type { DayKey } from "@/app/_lib/time-zone";
+
+// A GitHub-shaped contribution grid: 53 columns of 7 days, Sunday at the top,
+// always ending on the Saturday of the current week so the columns stay
+// aligned mid-week.
+export const STREAK_WEEKS = 53;
+const DAYS_PER_WEEK = 7;
+export const STREAK_WINDOW_DAYS = STREAK_WEEKS * DAYS_PER_WEEK;
+
+// Queried slightly wider than the grid so the current streak can be traced
+// back past the first column, and so no time-zone shift can clip the edge.
+export const STREAK_QUERY_DAYS = STREAK_WINDOW_DAYS + 9;
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+export type StreakLevel = 0 | 1 | 2 | 3 | 4;
+
+export type StreakCell = {
+  day: DayKey;
+  count: number;
+  level: StreakLevel;
+  // Days after today in the final column. Rendered blank to hold the grid's
+  // shape rather than dropped, which would ragged the last week.
+  isFuture: boolean;
+};
+
+export type StreakMonthLabel = {
+  label: string;
+  weekIndex: number;
+};
+
+export type StudyStreak = {
+  weeks: StreakCell[][];
+  months: StreakMonthLabel[];
+  currentStreak: number;
+  longestStreak: number;
+  totalActions: number;
+  activeDays: number;
+};
+
+function toUtcDate(day: DayKey) {
+  const [year, month, date] = day.split("-").map(Number);
+
+  return new Date(Date.UTC(year, month - 1, date));
+}
+
+function toDayKey(date: Date): DayKey {
+  return date.toISOString().slice(0, 10);
+}
+
+// Calendar arithmetic is done in UTC on purpose: the day keys already carry
+// the user's local calendar, and UTC has no DST to make "add one day"
+// ambiguous.
+function shiftDays(day: DayKey, amount: number): DayKey {
+  return toDayKey(new Date(toUtcDate(day).getTime() + amount * MS_PER_DAY));
+}
+
+// Fixed thresholds rather than GitHub's quartiles. Study volume is low and
+// lumpy — one or two actions on a normal day — and quartiles over a sparse
+// set darken a square for no reason a person would recognize.
+function getLevel(count: number): StreakLevel {
+  if (count <= 0) {
+    return 0;
+  }
+
+  if (count === 1) {
+    return 1;
+  }
+
+  if (count <= 3) {
+    return 2;
+  }
+
+  if (count <= 6) {
+    return 3;
+  }
+
+  return 4;
+}
+
+function countStreakBackFrom(startDay: DayKey, counts: Map<DayKey, number>) {
+  let streak = 0;
+  let cursor = startDay;
+
+  while ((counts.get(cursor) ?? 0) > 0) {
+    streak += 1;
+    cursor = shiftDays(cursor, -1);
+  }
+
+  return streak;
+}
+
+export function buildStudyStreak({
+  today,
+  counts,
+}: {
+  today: DayKey;
+  counts: Map<DayKey, number>;
+}): StudyStreak {
+  const weekdayOfToday = toUtcDate(today).getUTCDay();
+  const lastSaturday = shiftDays(today, 6 - weekdayOfToday);
+  const firstSunday = shiftDays(lastSaturday, -(STREAK_WINDOW_DAYS - 1));
+
+  const weeks: StreakCell[][] = [];
+  const months: StreakMonthLabel[] = [];
+  let totalActions = 0;
+  let activeDays = 0;
+  let previousMonth = -1;
+  let cursor = firstSunday;
+
+  for (let weekIndex = 0; weekIndex < STREAK_WEEKS; weekIndex += 1) {
+    const week: StreakCell[] = [];
+
+    for (let dayOfWeek = 0; dayOfWeek < DAYS_PER_WEEK; dayOfWeek += 1) {
+      const isFuture = cursor > today;
+      const count = isFuture ? 0 : (counts.get(cursor) ?? 0);
+
+      if (!isFuture) {
+        totalActions += count;
+
+        if (count > 0) {
+          activeDays += 1;
+        }
+      }
+
+      week.push({
+        day: cursor,
+        count,
+        level: getLevel(count),
+        isFuture,
+      });
+
+      cursor = shiftDays(cursor, 1);
+    }
+
+    weeks.push(week);
+
+    // A month is labelled above the first column that starts inside it. The
+    // last column is skipped because its label would run past the grid.
+    const month = toUtcDate(week[0].day).getUTCMonth();
+
+    if (month !== previousMonth && weekIndex < STREAK_WEEKS - 1) {
+      months.push({ label: MONTH_LABELS[month], weekIndex });
+      previousMonth = month;
+    }
+  }
+
+  // Today counts once it has activity, but an empty today does not break the
+  // streak — at 12:01am nobody has studied yet, and showing a zero would read
+  // as a loss rather than a day still ahead of them.
+  const currentStreak =
+    (counts.get(today) ?? 0) > 0
+      ? countStreakBackFrom(today, counts)
+      : countStreakBackFrom(shiftDays(today, -1), counts);
+
+  let longestStreak = 0;
+  let run = 0;
+
+  for (const cell of weeks.flat()) {
+    if (cell.isFuture) {
+      continue;
+    }
+
+    run = cell.count > 0 ? run + 1 : 0;
+    longestStreak = Math.max(longestStreak, run);
+  }
+
+  return {
+    weeks,
+    months,
+    currentStreak,
+    longestStreak: Math.max(longestStreak, currentStreak),
+    totalActions,
+    activeDays,
+  };
+}
+
+export function formatStreakDayLabel(day: DayKey) {
+  const date = toUtcDate(day);
+
+  return `${MONTH_LABELS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+}
+
+export function getStreakCellLabel(cell: StreakCell) {
+  const dayLabel = formatStreakDayLabel(cell.day);
+
+  if (cell.count === 0) {
+    return `No study activity on ${dayLabel}`;
+  }
+
+  return `${cell.count} study ${cell.count === 1 ? "action" : "actions"} on ${dayLabel}`;
+}

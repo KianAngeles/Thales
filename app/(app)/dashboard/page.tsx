@@ -2,6 +2,7 @@ import type { SVGProps } from "react";
 import { DocumentSourceType } from "@prisma/client";
 import Link from "next/link";
 import { PageIntro } from "@/app/_components/app/page-intro";
+import { StudyStreakCard } from "@/app/_components/dashboard/study-streak-card";
 import { Badge } from "@/app/_components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { EmptyState } from "@/app/_components/ui/empty-state";
@@ -86,6 +87,7 @@ export default async function DashboardPage() {
   const snapshot = await getDashboardSnapshotForCurrentUser();
   const {
     counts,
+    streak,
     recentDocuments,
     recentSummaries,
     recentFlashcardSets,
@@ -163,12 +165,12 @@ export default async function DashboardPage() {
       note: savedOutputCount === 0 ? "Nothing saved yet" : "Reusable study assets",
     },
     {
-      label: "Recent actions",
-      value: String(counts.recentProgressEventCount),
+      label: "Active days",
+      value: String(streak.activeDays),
       note:
-        counts.recentProgressEventCount === 0
-          ? "Quiet this week"
-          : "Tracked in the last 7 days",
+        streak.activeDays === 0
+          ? "No study days logged yet"
+          : "Days studied in the last year",
     },
     {
       label: "Completed loops",
@@ -296,6 +298,8 @@ export default async function DashboardPage() {
           </div>
         ))}
       </section>
+
+      {streak.totalActions > 0 ? <StudyStreakCard streak={streak} /> : null}
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_24rem]">
         <Card>
