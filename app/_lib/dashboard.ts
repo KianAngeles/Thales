@@ -192,7 +192,6 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     summaryCount,
     flashcardSetCount,
     quizSetCount,
-    quizAttemptCount,
     dueFlashcardCount,
     progressEventCount,
     completedDocumentCount,
@@ -226,15 +225,6 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       where: {
         document: {
           userId: appUser.id,
-        },
-      },
-    }),
-    prisma.quizAttempt.count({
-      where: {
-        quizSet: {
-          document: {
-            userId: appUser.id,
-          },
         },
       },
     }),
@@ -276,7 +266,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       orderBy: {
         updatedAt: "desc",
       },
-      take: 4,
+      take: 3,
       select: dashboardRecentDocumentSelect,
     }),
     prisma.summary.findMany({
@@ -359,7 +349,6 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       summaryCount,
       flashcardSetCount,
       quizSetCount,
-      quizAttemptCount,
       dueFlashcardCount,
       progressEventCount,
       completedDocumentCount,
