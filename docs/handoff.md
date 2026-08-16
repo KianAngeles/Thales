@@ -199,9 +199,10 @@ lives inline on `/documents` as a chip row above the existing status filters,
 with create/rename/delete right there too (no separate `/collections` route).
 Deleting a collection un-groups its documents (`onDelete: SetNull`) rather
 than deleting them. Cross-document study itself (the actual "quiz me on all
-four lectures") is still not built — this was just the organizational layer
-for it, and deliberately doesn't touch the study-partner document picker or
-the AI navigation-context.
+four lectures") was still not built at this point — this was just the
+organizational layer for it, and deliberately doesn't touch the study-partner
+document picker or the AI navigation-context. Built 17 August 2026, for
+quizzes only — see below.
 
 Hit real migration drift while building this: `prisma migrate dev` replays
 the *entire* migration history against a fresh shadow database, and the
@@ -565,6 +566,107 @@ Smaller, whenever:
   a Turbopack persistence error). Fix was the same as before — stop the
   broken instance, don't run two dev servers against one project
   directory at once.
+
+- **Cross-document study: collection quizzes — done 17 August 2026.** Closes
+  the gap the Collections entry above left open. One quiz generated from every
+  document in a collection, reachable from the collection's row on
+  `/documents` and living at `/quizzes` beside per-document quizzes.
+  **Quizzes only** — summaries and flashcards are deliberately not done (see
+  the end of this entry).
+
+  *Schema.* `QuizSet.documentId` became nullable and gained a nullable
+  `collectionId` (both `@unique`, so one quiz per document and one per
+  collection), plus `sourceDocumentIds String[]` recording what was actually
+  fed to the model. Postgres btree unique indexes are `NULLS DISTINCT` by
+  default, so many rows can leave either column null — the repo already
+  relied on this for `Document.@@unique([userId, contentHash])`.
+
+  Exactly one of the two is enforced by a **raw-SQL CHECK constraint**
+  (`QuizSet_single_source_check`, `num_nonnulls(...) = 1`) because Prisma
+  cannot express CHECKs. It is safe — Prisma never drops what it cannot see —
+  but it *would* be silently lost if `prisma/migrations/` were ever collapsed
+  into a fresh baseline again (as on 9 August). There's a comment on the
+  fields in `schema.prisma` saying so.
+
+  *Ownership was denormalized.* Every quiz/flashcard/summary query
+  authorized through the document (`where: { document: { userId } }`), which
+  a collection-backed row cannot satisfy. Rather than repeat an `OR` across
+  ~13 sites — where one miss is a cross-user data leak — `userId` was added
+  to `Summary`, `FlashcardSet` **and** `QuizSet` and every predicate became
+  `where: { userId }`. Only `QuizSet` got the nullable-`documentId` half;
+  the other two keep a required document until collection summaries/decks are
+  actually built. This also made `orderBy: updatedAt` indexable, which it
+  wasn't through the join. Always source `userId` from the owner-scoped
+  lookup, never from a form field.
+
+  `prisma migrate dev` **cannot** generate this migration: it emits
+  `ADD COLUMN "userId" TEXT NOT NULL` on populated tables, which fails.
+  `prisma/migrations/20260817000000_collection_quiz_sets/migration.sql` is
+  hand-written (add-nullable → backfill from the document → `SET NOT NULL`),
+  and applied with `migrate deploy`. Note Prisma 7 renamed the diff flags:
+  it's `--from-config-datasource --to-schema` now, not
+  `--from-schema-datasource`.
+
+  *Generation reuses the chain untouched.* `buildCollectionGroundingContext`
+  (`app/_lib/ai/collection-grounding.ts`) folds every document into one
+  synthetic `AiDocumentContext` — the same trick
+  `generateRemediationFlashcardsAction` already used. Three things in there
+  are load-bearing and shouldn't be "simplified":
+
+  1. **The extraction backfill.** `buildDocumentGroundingContext` lazily
+     extracts a PENDING PDF *and writes it back*, and
+     `resolveFallbackGrounding` only reads `extractedText` once it is READY.
+     Building the collection context from a plain query would mean every PDF
+     never previously chatted about contributes **nothing, silently**. The
+     extraction half is now `resolveDocumentExtraction`, shared by both paths.
+  2. **The budget is 72,000 chars, not 80,000.** `resolveFallbackGrounding`
+     wraps the assembled text in its own headers and *then* truncates at 80k,
+     so budgeting to the cap loses the tail. Allocation is water-filling —
+     documents wanting less than an equal share get all of it and the
+     remainder is redistributed — because a flat split wastes budget on
+     uneven documents. Verified in isolation: 4 documents of
+     200k/20k/5k/3k chars produce 72.5k total with all four still present,
+     the small ones complete and only the huge one truncated. The Gemini path
+     (`geminiSourceText`) never truncates `notes` at all, so this is the only
+     thing bounding that request.
+  3. **`hasPdfSource` is computed, not hardcoded.** `generateGeminiQuiz` takes
+     a *single* file, so a collection is read as extracted text even on
+     Gemini — which is exactly what `degradedGrounding` exists to say.
+
+  `GenerationProvenance` needed a new branch for this: it returned `null` for
+  Gemini regardless of grounding, so a collection quiz — degraded by
+  construction whenever any source is a PDF — would have shown nothing. It
+  now renders "written from extracted text rather than the source files
+  themselves" for Gemini-and-degraded. `/quizzes` never rendered provenance
+  at all before; it does now.
+
+  *Known gap, deliberate.* "Make flashcards from missed questions" is hidden
+  and server-guarded for collection quizzes: it appends to the source
+  document's own deck, and `FlashcardSet` is still strictly one-per-document.
+
+  *Two client-bundle leaks the production build caught* (and dev did not):
+  `documents-library.tsx` and `quizzes-workspace.tsx` are client components,
+  so importing anything from `_lib/quizzes.ts` or `_lib/ai/collection-grounding.ts`
+  dragged the `pg` driver and the PDF extractor into the browser bundle
+  (`Module not found: Can't resolve 'tls'`). Fixed by splitting the two pure
+  pieces out into `app/_lib/quiz-set-source.ts` and
+  `app/_lib/collection-study-limits.ts`. Worth remembering: a value import
+  from a Prisma-touching module into a `"use client"` file always does this,
+  and `npx next build` is what surfaces it.
+
+  *Verified live* with a real Supabase user, a real "Biology 101" collection
+  of 3 manual documents plus 1 PDF-backed one, and real Gemini generations:
+  questions genuinely span the collection (one asked "How are photosynthesis
+  and cellular respiration related?" — two different lectures — and
+  explanations cite "Document 1 states… Document 3 adds…"); scoring, attempt
+  history and `QuizScoreTrend` all work unchanged on a collection quiz;
+  regenerating cleared attempts and bumped the run count; the provenance
+  badge appeared once a PDF was in the mix and correctly stayed hidden when
+  the collection was all hand-written notes; the remediation button was
+  absent; a 1-document collection kept the button disabled; deleting the
+  collection prompted with "also deletes its collection quiz and 1 saved
+  attempt", and after confirming the quiz and its questions/attempts were
+  gone while all four documents survived un-grouped.
 
 ---
 

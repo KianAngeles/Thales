@@ -38,9 +38,7 @@ export const getFlashcardSetCountForCurrentUser = cache(async () => {
 
   return prisma.flashcardSet.count({
     where: {
-      document: {
-        userId: appUser.id,
-      },
+      userId: appUser.id,
     },
   });
 });
@@ -50,9 +48,7 @@ export const listFlashcardSetsForCurrentUser = cache(async () => {
 
   return prisma.flashcardSet.findMany({
     where: {
-      document: {
-        userId: appUser.id,
-      },
+      userId: appUser.id,
     },
     orderBy: {
       updatedAt: "desc",
@@ -70,9 +66,7 @@ export const getDueFlashcardCountForCurrentUser = cache(async () => {
         lte: new Date(),
       },
       flashcardSet: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     },
   });
@@ -104,9 +98,7 @@ export const listDueFlashcardsForCurrentUser = cache(async (limit = 40) => {
         lte: new Date(),
       },
       flashcardSet: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     },
     orderBy: {
@@ -126,9 +118,7 @@ export async function getOwnedFlashcardSetOrThrow(flashcardSetId: string) {
   const flashcardSet = await prisma.flashcardSet.findFirst({
     where: {
       id: flashcardSetId,
-      document: {
-        userId: appUser.id,
-      },
+      userId: appUser.id,
     },
     select: flashcardSetSelect,
   });

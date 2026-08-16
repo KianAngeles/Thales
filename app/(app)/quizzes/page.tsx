@@ -25,7 +25,7 @@ export default async function QuizzesPage(props: {
       <PageIntro
         eyebrow="Quizzes"
         title="A dedicated review surface for scored self-tests."
-        description="Quizzes now persist per document, save scored attempts, and reopen here for focused multiple-choice review."
+        description="Quizzes persist per document or across a whole collection, save scored attempts, and reopen here for focused multiple-choice review."
       />
 
       <NoticeToast notice={notice} />

@@ -1,5 +1,4 @@
 import { cache } from "react";
-import { notFound } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 
@@ -24,42 +23,12 @@ const quizQuestionSelect = {
   position: true,
 } as const;
 
-const quizSetListSelect = {
-  id: true,
-  title: true,
-  model: true,
-  generationCount: true,
-  createdAt: true,
-  updatedAt: true,
-  documentId: true,
-  document: {
-    select: {
-      id: true,
-      title: true,
-      updatedAt: true,
-    },
-  },
-  questions: {
-    orderBy: {
-      position: "asc",
-    },
-    select: {
-      id: true,
-    },
-  },
-  attempts: {
-    orderBy: {
-      createdAt: "desc",
-    },
-    take: 1,
-    select: quizAttemptSummarySelect,
-  },
-} as const;
-
 const quizSetDetailSelect = {
   id: true,
   title: true,
   model: true,
+  provider: true,
+  degradedGrounding: true,
   generationCount: true,
   createdAt: true,
   updatedAt: true,
@@ -71,6 +40,14 @@ const quizSetDetailSelect = {
       updatedAt: true,
     },
   },
+  collectionId: true,
+  collection: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+  sourceDocumentIds: true,
   questions: {
     orderBy: {
       position: "asc",
@@ -86,42 +63,12 @@ const quizSetDetailSelect = {
   },
 } as const;
 
-export const getQuizSetCountForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
-
-  return prisma.quizSet.count({
-    where: {
-      document: {
-        userId: appUser.id,
-      },
-    },
-  });
-});
-
-export const listQuizSetsForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
-
-  return prisma.quizSet.findMany({
-    where: {
-      document: {
-        userId: appUser.id,
-      },
-    },
-    orderBy: {
-      updatedAt: "desc",
-    },
-    select: quizSetListSelect,
-  });
-});
-
 export const listQuizSetSnapshotsForCurrentUser = cache(async () => {
   const appUser = await requireOnboardedAppUser();
 
   return prisma.quizSet.findMany({
     where: {
-      document: {
-        userId: appUser.id,
-      },
+      userId: appUser.id,
     },
     orderBy: {
       updatedAt: "desc",
@@ -129,25 +76,6 @@ export const listQuizSetSnapshotsForCurrentUser = cache(async () => {
     select: quizSetDetailSelect,
   });
 });
-
-export async function getOwnedQuizSetOrThrow(quizSetId: string) {
-  const appUser = await requireOnboardedAppUser();
-  const quizSet = await prisma.quizSet.findFirst({
-    where: {
-      id: quizSetId,
-      document: {
-        userId: appUser.id,
-      },
-    },
-    select: quizSetDetailSelect,
-  });
-
-  if (!quizSet) {
-    notFound();
-  }
-
-  return quizSet;
-}
 
 export function getQuizNotice(notice?: string) {
   switch (notice) {
@@ -155,6 +83,17 @@ export function getQuizNotice(notice?: string) {
       return {
         tone: "success" as const,
         message: "Quiz generated and saved to this document.",
+      };
+    case "collection-quiz-generated":
+      return {
+        tone: "success" as const,
+        message:
+          "Collection quiz generated from every document in the collection.",
+      };
+    case "collection-quiz-regenerated":
+      return {
+        tone: "success" as const,
+        message: "Collection quiz regenerated from the collection's documents.",
       };
     case "quiz-regenerated":
       return {
@@ -176,10 +115,6 @@ export function getQuizNotice(notice?: string) {
       return undefined;
   }
 }
-
-export type QuizSetSummary = Awaited<
-  ReturnType<typeof listQuizSetsForCurrentUser>
->[number];
 
 export type QuizSetSnapshot = Awaited<
   ReturnType<typeof listQuizSetSnapshotsForCurrentUser>

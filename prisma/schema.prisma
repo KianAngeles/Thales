@@ -84,6 +84,12 @@ model User {
   collections  Collection[]
   chatSessions ChatSession[]
   progressEvents ProgressEvent[]
+  // Study artifacts point back at their owner directly. See the note on
+  // Summary.userId for why this is denormalized rather than reached through
+  // the document.
+  summaries      Summary[]
+  flashcardSets  FlashcardSet[]
+  quizSets       QuizSet[]
 }
 
 // A user-created grouping for documents (e.g. "Biology 101"). Optional and
@@ -99,6 +105,10 @@ model Collection {
   userId    String
   user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   documents Document[]
+  // One cross-document quiz per collection, mirroring the one-per-document
+  // rule. It cascades on delete: a collection quiz has no meaning without
+  // its collection, and QuizSet's single-source check forbids orphaning it.
+  quizSet   QuizSet?
 
   @@unique([userId, name])
   @@index([userId, updatedAt])
@@ -159,6 +169,14 @@ model Summary {
 
   documentId String   @unique
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // Denormalized owner. Ownership used to be reached through the document
+  // (`where: { document: { userId } }`), which a collection-backed artifact
+  // cannot satisfy, and which left `orderBy: updatedAt` unindexable. Always
+  // derived from the owner-scoped document lookup, never from client input.
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
 }
 
 model FlashcardSet {
@@ -173,7 +191,12 @@ model FlashcardSet {
 
   documentId String   @unique
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // See the note on Summary.userId.
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   cards      Flashcard[]
+
+  @@index([userId, updatedAt])
 }
 
 model Flashcard {
@@ -211,10 +234,28 @@ model QuizSet {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  documentId String       @unique
-  document   Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // A quiz is generated either from one document or from every document in
+  // one collection — exactly one of these is set, enforced in the database by
+  // QuizSet_single_source_check. Prisma cannot express CHECK constraints, so
+  // if this migration history is ever collapsed into a fresh baseline (as it
+  // was on 9 August 2026) that constraint must be re-appended by hand.
+  documentId   String?     @unique
+  document     Document?   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  collectionId String?     @unique
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // See the note on Summary.userId.
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Snapshot of the documents actually fed to the model. Deliberately not a
+  // relation: it is a record of what this quiz was written from, so a document
+  // deleted later must leave its id behind rather than quietly rewrite that
+  // history. Empty for document-backed quizzes.
+  sourceDocumentIds String[] @default([])
+
   questions  QuizQuestion[]
   attempts   QuizAttempt[]
+
+  @@index([userId, updatedAt])
 }
 
 model QuizQuestion {

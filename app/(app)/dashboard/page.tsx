@@ -8,6 +8,7 @@ import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
 import { getDocumentPreviewText } from "@/app/_lib/documents";
+import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -99,19 +100,27 @@ export default async function DashboardPage() {
   const latestSummary = recentSummaries[0];
   const latestFlashcardSet = recentFlashcardSets[0];
   const latestQuizSet = recentQuizSets[0];
+  // A quiz is written from one document or from a whole collection, so what
+  // to call it and where to link back to is resolved in one place.
+  const latestQuizSource = latestQuizSet ? getQuizSetSource(latestQuizSet) : null;
   const savedOutputCount =
     counts.summaryCount + counts.flashcardSetCount + counts.quizSetCount;
   const dueFlashcardCount = counts.dueFlashcardCount;
 
-  const hero = latestQuizSet
+  const hero = latestQuizSet && latestQuizSource
     ? {
-        title: latestQuizSet.document.title,
+        title: latestQuizSource.label,
         description:
-          "A saved quiz is ready to reopen, with the source document one click away if you want to refine the material first.",
+          latestQuizSource.kind === "collection"
+            ? "A saved quiz spanning every document in this collection is ready to reopen."
+            : "A saved quiz is ready to reopen, with the source document one click away if you want to refine the material first.",
         primaryHref: `/quizzes?set=${latestQuizSet.id}`,
         primaryLabel: latestQuizSet.attempts[0] ? "Retake quiz" : "Take quiz",
-        secondaryHref: `/documents/${latestQuizSet.document.id}`,
-        secondaryLabel: "Open source",
+        secondaryHref: latestQuizSource.href,
+        secondaryLabel:
+          latestQuizSource.kind === "collection"
+            ? "Browse documents"
+            : "Open source",
       }
     : latestFlashcardSet
       ? {
@@ -207,11 +216,12 @@ export default async function DashboardPage() {
     });
   }
 
-  if (latestQuizSet) {
+  if (latestQuizSet && latestQuizSource) {
     spotlightCards.push({
       href: `/quizzes?set=${latestQuizSet.id}`,
-      label: "Quiz set",
-      title: latestQuizSet.document.title,
+      label:
+        latestQuizSource.kind === "collection" ? "Collection quiz" : "Quiz set",
+      title: latestQuizSource.label,
       meta: latestQuizSet.attempts[0]
         ? `${getScorePercentage(
             latestQuizSet.attempts[0].correctAnswers,

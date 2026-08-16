@@ -17,6 +17,11 @@ import {
   type CollectionFormState,
 } from "@/app/_actions/collections";
 import { deleteDocumentsAction } from "@/app/_actions/documents";
+import { GenerateCollectionQuizForm } from "@/app/_components/documents/generate-collection-quiz-form";
+import {
+  MAX_COLLECTION_DOCUMENTS,
+  MIN_COLLECTION_DOCUMENTS,
+} from "@/app/_lib/collection-study-limits";
 import type { CollectionSummary } from "@/app/_lib/collections";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 
@@ -718,7 +723,22 @@ export function DocumentsLibrary({
       ) : null}
 
       {activeCollectionData ? (
-        <div className="flex flex-wrap items-start gap-3">
+        <div className="flex flex-col gap-3">
+          {/*
+            Above the rename ternary on purpose: renaming a collection should
+            not make the way to study it disappear.
+          */}
+          <GenerateCollectionQuizForm
+            key={activeCollectionData.id}
+            collectionId={activeCollectionData.id}
+            collectionName={activeCollectionData.name}
+            documentCount={inCollection.length}
+            minimumDocuments={MIN_COLLECTION_DOCUMENTS}
+            maximumDocuments={MAX_COLLECTION_DOCUMENTS}
+            hasQuiz={Boolean(activeCollectionData.quizSet)}
+          />
+
+          <div className="flex flex-wrap items-start gap-3">
           {isRenaming ? (
             <form
               key={activeCollectionData.name}
@@ -761,7 +781,30 @@ export function DocumentsLibrary({
               >
                 Rename collection
               </button>
-              <form action={deleteCollectionAction}>
+              <form
+                action={deleteCollectionAction}
+                onSubmit={(event) => {
+                  // Deleting a collection only un-groups its documents, so it
+                  // needs no confirmation — unless it owns a collection quiz,
+                  // which cascades away with it along with every attempt.
+                  const quizSet = activeCollectionData.quizSet;
+
+                  if (!quizSet) {
+                    return;
+                  }
+
+                  const attempts = quizSet._count.attempts;
+                  const confirmed = window.confirm(
+                    `Deleting "${activeCollectionData.name}" also deletes its collection quiz and ${attempts} saved ${
+                      attempts === 1 ? "attempt" : "attempts"
+                    }.\n\nIts documents and their own quizzes are not affected.`,
+                  );
+
+                  if (!confirmed) {
+                    event.preventDefault();
+                  }
+                }}
+              >
                 <input type="hidden" name="collectionId" value={activeCollectionData.id} />
                 <button type="submit" className="text-sm font-semibold text-error">
                   Delete collection
@@ -769,6 +812,7 @@ export function DocumentsLibrary({
               </form>
             </>
           )}
+          </div>
         </div>
       ) : null}
 

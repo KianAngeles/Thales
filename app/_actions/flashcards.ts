@@ -135,6 +135,7 @@ export async function generateFlashcardsAction(
         await tx.flashcardSet.create({
           data: {
             documentId: document.id,
+            userId: appUser.id,
             title: `${document.title} flashcards`,
             model: generated.model,
             provider: generated.provider,

@@ -76,6 +76,12 @@ const recentQuizSetSelect = {
       title: true,
     },
   },
+  collection: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
   questions: {
     select: {
       id: true,
@@ -144,7 +150,9 @@ function getProgressEventPresentation(event: {
         label: metadata.regenerated ? "Quiz regenerated" : "Quiz generated",
         description: event.document
           ? `Saved a quiz set for ${event.document.title}.`
-          : "Saved a quiz set.",
+          : metadata.collectionName
+            ? `Saved a quiz set across the ${metadata.collectionName} collection.`
+            : "Saved a quiz set.",
         tone: "primary" as const,
         href: event.document ? `/documents/${event.document.id}` : "/quizzes",
       };
@@ -168,7 +176,9 @@ function getProgressEventPresentation(event: {
         label: "Quiz completed",
         description: event.document
           ? `Finished ${event.document.title} with ${correctAnswers}/${totalQuestions} correct.`
-          : `Finished a quiz with ${correctAnswers}/${totalQuestions} correct.`,
+          : metadata.collectionName
+            ? `Finished the ${metadata.collectionName} collection quiz with ${correctAnswers}/${totalQuestions} correct.`
+            : `Finished a quiz with ${correctAnswers}/${totalQuestions} correct.`,
         tone: "success" as const,
         href: event.document ? `/documents/${event.document.id}` : "/quizzes",
       };
@@ -209,23 +219,17 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     }),
     prisma.summary.count({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     }),
     prisma.flashcardSet.count({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     }),
     prisma.quizSet.count({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     }),
     prisma.flashcard.count({
@@ -234,9 +238,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
           lte: new Date(),
         },
         flashcardSet: {
-          document: {
-            userId: appUser.id,
-          },
+          userId: appUser.id,
         },
       },
     }),
@@ -271,9 +273,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     }),
     prisma.summary.findMany({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
       orderBy: {
         updatedAt: "desc",
@@ -283,9 +283,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     }),
     prisma.flashcardSet.findMany({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
       orderBy: {
         updatedAt: "desc",
@@ -295,9 +293,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     }),
     prisma.quizSet.findMany({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
       orderBy: {
         updatedAt: "desc",

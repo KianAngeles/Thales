@@ -91,6 +91,7 @@ export async function generateSummaryAction(
         },
         create: {
           documentId: document.id,
+          userId: appUser.id,
           content: generated.value,
           model: generated.model,
           provider: generated.provider,

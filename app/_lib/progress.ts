@@ -8,6 +8,11 @@ export type ProgressEventMetadata = {
   correctAnswers?: number;
   totalQuestions?: number;
   cardsReviewed?: number;
+  // A collection-backed event has no documentId to join a title from, so the
+  // name is denormalized into the event itself. Kept as a name rather than an
+  // id: this is a historical record, and a renamed or deleted collection
+  // should not rewrite what the feed said happened.
+  collectionName?: string;
 };
 
 export async function recordProgressEvent(
@@ -115,6 +120,10 @@ export function readProgressEventMetadata(value: unknown): ProgressEventMetadata
     cardsReviewed:
       typeof metadata.cardsReviewed === "number"
         ? metadata.cardsReviewed
+        : undefined,
+    collectionName:
+      typeof metadata.collectionName === "string"
+        ? metadata.collectionName
         : undefined,
   };
 }

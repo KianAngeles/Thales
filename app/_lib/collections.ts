@@ -11,6 +11,19 @@ const collectionListSelect = {
       documents: true,
     },
   },
+  // Drives the study button's label and the delete confirmation. A collection
+  // quiz cascades away with its collection, so deleting one has to say what
+  // it costs.
+  quizSet: {
+    select: {
+      id: true,
+      _count: {
+        select: {
+          attempts: true,
+        },
+      },
+    },
+  },
 } as const;
 
 // Alphabetical: a collection list is a stable reference a student picks

@@ -62,8 +62,24 @@ export function GenerationProvenance({
   degradedGrounding = false,
   kind,
 }: GenerationProvenanceProps) {
-  if (!provider || provider === "GEMINI") {
+  if (!provider) {
     return null;
+  }
+
+  // Gemini normally reads the source file itself, so it needs no note — but
+  // it cannot when the material spans a whole collection, and a quiz written
+  // from extracted text deserves saying so no matter who wrote it.
+  if (provider === "GEMINI") {
+    if (!degradedGrounding) {
+      return null;
+    }
+
+    return (
+      <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+        <BackupIcon className="size-3.5 shrink-0" />
+        {`${kindNouns[kind]} ${kindVerbs[kind]} written from extracted text rather than the source files themselves.`}
+      </p>
+    );
   }
 
   const providerLabel = providerLabels[provider] ?? "a backup model";
