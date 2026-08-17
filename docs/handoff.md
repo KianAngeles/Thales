@@ -160,12 +160,38 @@ date!". Going forward, new schema changes should go through
 `prisma migrate dev` normally instead of the `db push` + hand-written
 migration workaround.
 
-### Dead code noticed but left alone
+### Dead code — cleared 17 August 2026
 
-- `getDocumentCountForCurrentUser` and `getRecentDocumentsForCurrentUser` in
-  `app/_lib/documents.ts` — no callers.
-- `Document.ingestionStatus` — written as `PENDING`, never read or updated
-  anywhere that matters.
+`getDocumentCountForCurrentUser`, `getRecentDocumentsForCurrentUser` and
+`getSummaryCountForCurrentUser` in `app/_lib/documents.ts` are gone; all three
+had zero callers. (`documentListSelect` stayed — it is still spread into the
+list and detail selects.)
+
+Still there: `Document.ingestionStatus` — written as `PENDING`, never read or
+updated anywhere that matters.
+
+### Bug sweep — 17 August 2026
+
+- **The dashboard counted documents the library hides.** `/documents` filters
+  to `origin: LIBRARY` so a PDF dropped into a chat stays out of the library,
+  but three dashboard queries had no such filter — the "Documents" tile, the
+  "Completed loops" tile, and "Recent documents". With 2 library documents and
+  2 chat attachments the dashboard claimed 4 and could list a document the
+  library would never show. All three now filter. Verified live with exactly
+  that mix: the tile reads 2 and no attachment appears in either surface.
+- **Quiz answers were validated against a hardcoded ceiling of 3.**
+  `submitQuizAttemptAction` rejected any choice index above 3 while
+  `QuizQuestion.choices` is an unbounded `String[]`. Today's generator always
+  emits four, so this was latent — but a five-choice question would have had
+  its last answer rejected as though the question were unanswered, showing
+  "Answer every question before submitting". Now bounded by
+  `question.choices.length`.
+- **Known, not fixed: `Cannot read properties of null (reading 'removeChild')`
+  when submitting a quiz in *flashcard* mode.** Reproduced on the unmodified
+  component (stash the refactor and it still happens), absent in standard
+  mode, and harmless to correctness — the attempt saves and the score renders.
+  Also in that path the post-submit URL loses its `&attempt=` parameter. Both
+  look like the same underlying issue and want their own investigation.
 
 ---
 

@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { ProgressEventType } from "@prisma/client";
+import { DocumentOrigin, ProgressEventType } from "@prisma/client";
 import { prisma } from "@/app/_lib/prisma";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
@@ -217,6 +217,9 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     prisma.document.count({
       where: {
         userId: appUser.id,
+        // The library hides chat attachments, so counting them here made the
+        // dashboard claim more documents than /documents would ever show.
+        origin: DocumentOrigin.LIBRARY,
       },
     }),
     prisma.summary.count({
@@ -252,6 +255,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     prisma.document.count({
       where: {
         userId: appUser.id,
+        origin: DocumentOrigin.LIBRARY,
         summary: {
           isNot: null,
         },
@@ -269,6 +273,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     prisma.document.findMany({
       where: {
         userId: appUser.id,
+        origin: DocumentOrigin.LIBRARY,
       },
       orderBy: {
         updatedAt: "desc",

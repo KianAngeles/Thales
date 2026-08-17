@@ -457,6 +457,7 @@ export async function submitQuizAttemptAction(
         select: {
           id: true,
           correctChoice: true,
+          choices: true,
         },
       },
     },
@@ -480,7 +481,15 @@ export async function submitQuizAttemptAction(
     const submitted = String(formData.get(`answer-${question.id}`) ?? "").trim();
     const selectedChoice = Number.parseInt(submitted, 10);
 
-    if (!Number.isInteger(selectedChoice) || selectedChoice < 0 || selectedChoice > 3) {
+    // Bounded by the question's own choices rather than a hardcoded 3.
+    // `choices` is an unbounded String[], so a question with more than four
+    // options would otherwise have its later answers rejected as if the user
+    // had skipped the question.
+    if (
+      !Number.isInteger(selectedChoice) ||
+      selectedChoice < 0 ||
+      selectedChoice >= question.choices.length
+    ) {
       return {
         message: "Answer every question before submitting the quiz.",
       };
