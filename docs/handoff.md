@@ -240,6 +240,68 @@ Smaller, whenever:
   the batch, including per-document storage cleanup for PDFs. Verified live
   that search/filter state survives the delete (no navigation happens) and
   that a deleted PDF's storage object is actually gone, not just its DB row.
+- **Weak spots — done 17 August 2026.** `/quizzes/weak-spots` lists the
+  questions you missed on the *most recent* attempt of each quiz, grouped by
+  source, with a practice drill. Reachable from a dashboard banner and a
+  persistent line on `/quizzes` (the banner disappears at zero, so it cannot
+  be the only door). Entirely mechanical — no AI call, no new AI cost.
+
+  *Why "missed on the latest attempt" rather than "missed twice or more".*
+  Regenerating a quiz deletes its attempts, so most sets have very little
+  history and a ≥2 rule would show almost nothing. Latest-attempt membership
+  is also self-clearing: fix a question and it leaves the list, which is what
+  makes the page feel like it responds to work. The repeat count rides along
+  as a state badge instead — `repeat` (missed more than once), `slipped`
+  (right before, wrong now), `new` (asked once, missed).
+
+  *The bug worth knowing about, because the idiom invites it.* The miss
+  predicate everywhere in this codebase is `answerMap[q.id] !== correctChoice`,
+  and a **missing** key is `undefined`, which compares unequal. So the natural
+  aggregation loop marks every question of a **never-attempted quiz** as a
+  weak spot. `quiz-taking-surface.tsx` only avoids this via an outer
+  `activeAttempt ? … : []` guard, not via the helper. `weak-spots.ts` skips
+  zero-attempt sets explicitly, and `app/_lib/quiz-answers.ts` now exposes
+  `wasAsked` / `wasMissed` so absence is never scored as a miss in an
+  aggregate. Verified live with a deliberately never-attempted quiz present:
+  it does not appear.
+
+  `getAttemptAnswerMap` had been duplicated in `_actions/quizzes.ts` and in
+  `quiz-taking-surface.tsx`; both now import the shared module. It had to be a
+  **new Prisma-free file** rather than `_lib/quizzes.ts` — the consumer is a
+  client component, and that module imports Prisma. Third time this session
+  that trap has come up; see also `quiz-set-source.ts` and
+  `collection-study-limits.ts`.
+
+  *Query shape*: two flat queries (sets, then attempts) rather than one nested
+  `select` with a `take` on the relation — Prisma does not reliably push a
+  per-parent window into SQL, so a nested take bounds what reaches JS without
+  bounding what the database reads. Attempt ordering carries an `id` tiebreak
+  because `createdAt` defaults to `now()` and "the latest attempt" decides
+  membership outright; without it the page and the dashboard count could
+  disagree.
+
+  *The drill is deliberately not persisted as a `QuizAttempt`.* Its questions
+  can span several quizzes, and a 3-question run scored against a 20-question
+  set would post a bogus 100% onto that quiz's score trend and its activity
+  feed. It is scoped to one source group at a time so there is exactly one
+  quiz to retake afterwards, and the summary screen says plainly that practice
+  is not scored and links to that quiz. Not yet done: crediting a drill toward
+  the study streak, which needs a new `ProgressEventType` enum value.
+
+  *Also fixed, independent of the feature*: `QuizAttempt.quizSetId` is a
+  foreign key that never had an index, so every attempt read and every
+  regenerate-time cascade was a sequential scan. Its own migration.
+
+  Verified live against seeded attempts with hand-computed expectations: a
+  5-question quiz across 3 attempts produced exactly the predicted 3 weak
+  spots with the predicted states and ordering plus 1 "cleared", a
+  zero-attempt quiz and an all-correct quiz were both correctly absent, and
+  scoring a perfect attempt emptied the page and removed the banner. Found a
+  **pre-existing** `Cannot read properties of null (reading 'removeChild')`
+  page error on submitting a *flashcard-mode* quiz — reproduced on the
+  unmodified pre-refactor component, absent in standard mode, and it does not
+  affect scoring (the attempt saves and displays correctly). Not chased here.
+
 - **Bulk move to a collection — done 17 August 2026.** The Select mode on
   `/documents` could only delete; filing an existing document into a
   collection meant opening it and using the dropdown on its detail page, one

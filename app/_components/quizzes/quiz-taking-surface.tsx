@@ -13,6 +13,7 @@ import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-ru
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
+import { getAttemptAnswerMap } from "@/app/_lib/quiz-answers";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -56,19 +57,6 @@ type QuizTakingSurfaceProps = {
   activeAttemptId?: string;
 };
 
-function getAnswerMap(value: unknown) {
-  if (!value || Array.isArray(value) || typeof value !== "object") {
-    return {} as Record<string, number>;
-  }
-
-  return Object.entries(value).reduce<Record<string, number>>((acc, [key, raw]) => {
-    if (Number.isInteger(raw)) {
-      acc[key] = Number(raw);
-    }
-
-    return acc;
-  }, {});
-}
 
 function getScorePercentage(correctAnswers: number, totalQuestions: number) {
   if (totalQuestions === 0) {
@@ -108,7 +96,9 @@ export function QuizTakingSurface({
 
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
-  const activeAnswerMap = activeAttempt ? getAnswerMap(activeAttempt.answers) : {};
+  const activeAnswerMap = activeAttempt
+    ? getAttemptAnswerMap(activeAttempt.answers)
+    : {};
   const missedQuestions = activeAttempt
     ? quizSet.questions.filter(
         (question) => activeAnswerMap[question.id] !== question.correctChoice,

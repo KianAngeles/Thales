@@ -8,12 +8,16 @@ import {
   getQuizNotice,
   listQuizSetSnapshotsForCurrentUser,
 } from "@/app/_lib/quizzes";
+import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
 
 export default async function QuizzesPage(props: {
   searchParams: Promise<{ notice?: string; set?: string; attempt?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const quizSets = await listQuizSetSnapshotsForCurrentUser();
+  const [quizSets, weakSpotCount] = await Promise.all([
+    listQuizSetSnapshotsForCurrentUser(),
+    getWeakSpotCountForCurrentUser(),
+  ]);
   const notice = getQuizNotice(searchParams.notice);
   const requestedSetId = searchParams.set?.trim();
   if (requestedSetId && !quizSets.some((set) => set.id === requestedSetId)) {
@@ -29,6 +33,27 @@ export default async function QuizzesPage(props: {
       />
 
       <NoticeToast notice={notice} />
+
+      {/*
+        The dashboard banner disappears once the count hits zero, so this is
+        the durable way back into the page.
+      */}
+      {weakSpotCount > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-warning/30 bg-warning/10 px-5 py-4">
+          <p className="text-sm leading-7 text-foreground">
+            <span className="font-semibold">
+              {weakSpotCount} {weakSpotCount === 1 ? "question" : "questions"}
+            </span>{" "}
+            you missed on your latest attempts.
+          </p>
+          <Link
+            href="/quizzes/weak-spots"
+            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong"
+          >
+            Review weak spots
+          </Link>
+        </div>
+      ) : null}
 
       {quizSets.length === 0 ? (
         <EmptyState

@@ -4,6 +4,7 @@ import { prisma } from "@/app/_lib/prisma";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
+import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
 import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
 
 const dashboardRecentDocumentSelect = {
@@ -205,6 +206,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     dueFlashcardCount,
     progressEventCount,
     completedDocumentCount,
+    weakSpotCount,
     recentDocuments,
     recentSummaries,
     recentFlashcardSets,
@@ -261,6 +263,9 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
         },
       },
     }),
+    // Inside the Promise.all rather than awaited before it. requireOnboardedAppUser
+    // is cache()d, so the nested session lookup costs nothing extra.
+    getWeakSpotCountForCurrentUser(),
     prisma.document.findMany({
       where: {
         userId: appUser.id,
@@ -348,6 +353,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       dueFlashcardCount,
       progressEventCount,
       completedDocumentCount,
+      weakSpotCount,
     },
     recentDocuments,
     recentSummaries,

@@ -26,6 +26,7 @@ import {
   MIN_COLLECTION_DOCUMENTS,
 } from "@/app/_lib/collection-study-limits";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
+import { getAttemptAnswerMap } from "@/app/_lib/quiz-answers";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import {
   buildDocumentGroundingContext,
@@ -55,6 +56,9 @@ function revalidateQuizRoutes(documentId: string | null) {
   }
 
   revalidatePath("/quizzes");
+  // Submitting an attempt is what changes a weak spot, and regenerating a
+  // quiz empties it — both would otherwise leave this page stale.
+  revalidatePath("/quizzes/weak-spots");
 }
 
 function getErrorMessage(error: unknown) {
@@ -531,20 +535,6 @@ export async function submitQuizAttemptAction(
 
   revalidateQuizRoutes(quizSet.documentId);
   redirect(`/quizzes?set=${quizSet.id}&attempt=${attemptId}&notice=quiz-submitted`);
-}
-
-function getAttemptAnswerMap(value: unknown) {
-  if (!value || Array.isArray(value) || typeof value !== "object") {
-    return {} as Record<string, number>;
-  }
-
-  return Object.entries(value).reduce<Record<string, number>>((acc, [key, raw]) => {
-    if (Number.isInteger(raw)) {
-      acc[key] = Number(raw);
-    }
-
-    return acc;
-  }, {});
 }
 
 export async function generateRemediationFlashcardsAction(

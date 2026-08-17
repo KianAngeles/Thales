@@ -35,6 +35,16 @@ function ClockIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function TargetIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="12" cy="12" r="4.5" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+    </svg>
+  );
+}
+
 function getSourceLabel(sourceType: DocumentSourceType) {
   return sourceType === DocumentSourceType.PDF ? "PDF source" : "Manual notes";
 }
@@ -106,6 +116,7 @@ export default async function DashboardPage() {
   const savedOutputCount =
     counts.summaryCount + counts.flashcardSetCount + counts.quizSetCount;
   const dueFlashcardCount = counts.dueFlashcardCount;
+  const weakSpotCount = counts.weakSpotCount;
 
   const hero = latestQuizSet && latestQuizSource
     ? {
@@ -288,6 +299,35 @@ export default async function DashboardPage() {
             className={`${primaryLinkClass} shrink-0`}
           >
             Review now
+          </Link>
+        </div>
+      ) : null}
+
+      {/*
+        Second to the due queue on purpose: spaced repetition is time-sensitive
+        and decays if skipped, while a weak spot waits.
+      */}
+      {weakSpotCount > 0 ? (
+        <div className="flex flex-col gap-5 rounded-[28px] border border-error/25 bg-error/10 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
+          <div className="flex items-start gap-4">
+            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-error/25 bg-error/15 text-error">
+              <TargetIcon className="size-5" />
+            </span>
+            <div>
+              <p className="text-wrap-balance font-serif text-3xl leading-tight text-foreground sm:text-4xl">
+                {weakSpotCount} {weakSpotCount === 1 ? "question" : "questions"} you
+                keep getting wrong
+              </p>
+              <p className="mt-2 text-sm leading-6 text-muted">
+                Missed on your most recent attempt of each quiz.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/quizzes/weak-spots"
+            className={`${primaryLinkClass} shrink-0`}
+          >
+            Review weak spots
           </Link>
         </div>
       ) : null}
