@@ -16,7 +16,10 @@ import {
   renameCollectionAction,
   type CollectionFormState,
 } from "@/app/_actions/collections";
-import { deleteDocumentsAction } from "@/app/_actions/documents";
+import {
+  deleteDocumentsAction,
+  moveDocumentsToCollectionAction,
+} from "@/app/_actions/documents";
 import { GenerateCollectionQuizForm } from "@/app/_components/documents/generate-collection-quiz-form";
 import {
   MAX_COLLECTION_DOCUMENTS,
@@ -281,6 +284,10 @@ function scoreTone(score: number) {
 
 type CollectionFilter = "all" | "uncategorized" | string;
 
+// A collection id can never be this, so it is safe as the "no collection"
+// option in a <select> whose other values are real ids.
+const UNCATEGORIZED_TARGET = "__uncategorized__";
+
 export function DocumentsLibrary({
   documents,
   collections,
@@ -297,6 +304,11 @@ export function DocumentsLibrary({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isDeleting, startDeleteTransition] = useTransition();
+  const [moveTarget, setMoveTarget] = useState("");
+  const [isMoving, startMoveTransition] = useTransition();
+  // Moving into a collection you are not currently filtered to changes
+  // nothing on screen, so the result has to be stated rather than shown.
+  const [moveNotice, setMoveNotice] = useState<string | null>(null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const filterMenuRef = useRef<HTMLDivElement>(null);
 
@@ -437,9 +449,12 @@ export function DocumentsLibrary({
   function toggleSelectMode() {
     setSelectMode((value) => !value);
     setSelectedIds(new Set());
+    setMoveNotice(null);
+    setMoveTarget("");
   }
 
   function toggleSelected(documentId: string) {
+    setMoveNotice(null);
     setSelectedIds((current) => {
       const next = new Set(current);
 
@@ -454,7 +469,41 @@ export function DocumentsLibrary({
   }
 
   function selectAllVisible() {
+    setMoveNotice(null);
     setSelectedIds(new Set(visible.map((document) => document.id)));
+  }
+
+  function handleBulkMove() {
+    const ids = [...selectedIds];
+
+    if (ids.length === 0 || !moveTarget || isMoving) {
+      return;
+    }
+
+    const target = moveTarget === UNCATEGORIZED_TARGET ? null : moveTarget;
+    const targetName =
+      collections.find((collection) => collection.id === target)?.name ?? "";
+
+    startMoveTransition(async () => {
+      const result = await moveDocumentsToCollectionAction(ids, target);
+
+      if (result.error) {
+        setMoveNotice(result.error);
+        return;
+      }
+
+      const noun = `${result.movedCount} document${result.movedCount === 1 ? "" : "s"}`;
+
+      // Selection clears but select mode stays on: sorting a backlog means
+      // several batches in a row, not one.
+      setSelectedIds(new Set());
+      setMoveTarget("");
+      setMoveNotice(
+        target
+          ? `Moved ${noun} to ${targetName}.`
+          : `Removed ${noun} from their collection.`,
+      );
+    });
   }
 
   function handleBulkDelete() {
@@ -586,6 +635,43 @@ export function DocumentsLibrary({
               Clear
             </button>
           ) : null}
+          {collections.length > 0 ? (
+            <div className="flex items-center gap-2">
+              {/*
+                A bare <select> that acted on change would fire once per
+                option as a keyboard user arrows through it, moving the
+                selection again each time. Hence the explicit button.
+              */}
+              <select
+                value={moveTarget}
+                onChange={(event) => {
+                  setMoveTarget(event.target.value);
+                  setMoveNotice(null);
+                }}
+                disabled={selectedIds.size === 0 || isMoving}
+                aria-label="Collection to move the selected documents into"
+                className="h-10 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <option value="">Move to...</option>
+                {collections.map((collection) => (
+                  <option key={collection.id} value={collection.id}>
+                    {collection.name}
+                  </option>
+                ))}
+                <option value={UNCATEGORIZED_TARGET}>
+                  Remove from collection
+                </option>
+              </select>
+              <button
+                type="button"
+                onClick={handleBulkMove}
+                disabled={selectedIds.size === 0 || !moveTarget || isMoving}
+                className="inline-flex h-10 items-center justify-center rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {isMoving ? "Moving..." : "Move"}
+              </button>
+            </div>
+          ) : null}
           <button
             type="button"
             onClick={handleBulkDelete}
@@ -596,6 +682,12 @@ export function DocumentsLibrary({
               ? "Deleting..."
               : `Delete ${selectedIds.size} document${selectedIds.size === 1 ? "" : "s"}`}
           </button>
+
+          {moveNotice ? (
+            <p className="w-full text-sm text-muted" role="status">
+              {moveNotice}
+            </p>
+          ) : null}
         </div>
       ) : null}
 

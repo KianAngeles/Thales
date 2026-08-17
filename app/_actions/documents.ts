@@ -204,6 +204,59 @@ export async function deleteDocumentAction(formData: FormData) {
   redirect("/documents?notice=deleted");
 }
 
+/**
+ * Files a batch of documents into a collection, or pulls them out of one.
+ *
+ * Called straight from the client rather than through a `<form>`, like
+ * `deleteDocumentsAction` below: the library's search, status filter and
+ * collection chip are local state, and a redirect would throw all of it away
+ * mid-sort.
+ */
+export async function moveDocumentsToCollectionAction(
+  documentIds: string[],
+  collectionId: string | null,
+): Promise<{ movedCount: number; error?: string }> {
+  const appUser = await requireOnboardedAppUser();
+
+  if (documentIds.length === 0) {
+    return { movedCount: 0 };
+  }
+
+  // A null collection is a legitimate destination ("remove from collection"),
+  // which is exactly what resolveOwnedCollectionId returns for an unknown or
+  // foreign id too. Failing loudly here keeps a collection deleted in another
+  // tab from silently un-grouping the whole selection instead.
+  let targetCollectionId: string | null = null;
+
+  if (collectionId) {
+    targetCollectionId = await resolveOwnedCollectionId(appUser.id, collectionId);
+
+    if (!targetCollectionId) {
+      return {
+        movedCount: 0,
+        error: "That collection no longer exists. Refresh and try again.",
+      };
+    }
+  }
+
+  const moved = await prisma.document.updateMany({
+    where: {
+      id: {
+        in: documentIds,
+      },
+      userId: appUser.id,
+    },
+    data: {
+      collectionId: targetCollectionId,
+    },
+  });
+
+  revalidatePath("/documents");
+  revalidatePath("/dashboard");
+
+  return { movedCount: moved.count };
+}
+
 export async function deleteDocumentsAction(
   documentIds: string[],
 ): Promise<{ deletedCount: number; storageWarningCount: number }> {

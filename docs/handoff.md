@@ -240,6 +240,36 @@ Smaller, whenever:
   the batch, including per-document storage cleanup for PDFs. Verified live
   that search/filter state survives the delete (no navigation happens) and
   that a deleted PDF's storage object is actually gone, not just its DB row.
+- **Bulk move to a collection — done 17 August 2026.** The Select mode on
+  `/documents` could only delete; filing an existing document into a
+  collection meant opening it and using the dropdown on its detail page, one
+  at a time. The bulk bar now also carries a "Move to..." select plus a Move
+  button, listing every collection and a "Remove from collection" option so
+  it handles both directions. `moveDocumentsToCollectionAction` in
+  `app/_actions/documents.ts` mirrors `deleteDocumentsAction` — direct-call,
+  owner-scoped `updateMany`, `revalidatePath` and no redirect, which is what
+  keeps the search box, status filter and collection chip alive through the
+  move.
+
+  Three decisions worth not re-litigating: the select needs its own Move
+  button rather than acting on change, because a native `<select>` fires
+  `change` for every option a keyboard user arrows past and would move the
+  selection repeatedly; select mode deliberately stays *on* afterwards (only
+  the selection clears), since sorting a backlog is several batches in a row,
+  unlike delete which exits; and the result is stated in a small inline line
+  because moving documents into a collection you are not currently filtered
+  to changes nothing on screen at all.
+
+  The one real trap: `resolveOwnedCollectionId` returns `null` both for
+  "collection not found" and for the legitimate "remove from collection"
+  destination. Conflating them would let a collection deleted in another tab
+  silently un-group the whole selection, so the action fails loudly instead.
+  Verified live with exactly that race — a document sitting in Biology, its
+  chosen destination deleted between picking it and pressing Move: the error
+  surfaced and the document stayed in Biology. (An earlier version of that
+  test used an already-uncategorised document, where a silent un-group is
+  indistinguishable from correct behaviour — worth avoiding.)
+
 - **Quiz attempt history & score trends — done 9 August 2026.** The
   "history" half already existed (`QuizTakingSurface`'s "Recent attempts"
   chip grid). Added: the attempt fetch cap went from 5 to 20
