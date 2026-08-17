@@ -668,6 +668,39 @@ Smaller, whenever:
   attempt", and after confirming the quiz and its questions/attempts were
   gone while all four documents survived un-grouped.
 
+  *Three follow-up checks, all passed 17 August 2026* — the gaps left open by
+  the first pass:
+
+  - **Cross-user isolation**, the one that mattered given the ownership
+    refactor. Two real users; user B loaded A's collection-quiz id,
+    document-quiz id, document id and deck id directly, plus every list
+    surface — no leak anywhere, and `/quizzes?set=<A's id>` renders the
+    not-found page (note it does so with HTTP 200 in dev, a Next.js quirk,
+    not a leak). Then the *real* server action was exercised with a forged
+    id: B selected their own collection, the hidden `collectionId` input was
+    swapped to A's, and the genuine form was submitted — rejected with
+    "Collection not found."
+  - **Study Partner chat**, which shares the refactored grounding code. A
+    real PDF uploaded, then its extraction manually reset to `PENDING` with
+    `extractedText` cleared, so the backfill branch was actually reachable.
+    Asking the widget a question produced a correctly grounded answer *and*
+    flipped the row back to `READY` with 207 chars — so
+    `resolveDocumentExtraction` writes back through the real chat path, not
+    just the collection one.
+  - **The fallback chain on a collection quiz.** With
+    `GEMINI_QUIZ_MODEL=gemini-bogus-force-fallback` in `.env` (removed
+    afterwards), generation fell through to Groq's `openai/gpt-oss-120b` and
+    the badge read "Unverified answer key. Groq wrote this quiz because
+    Gemini was unavailable" — correctly *without* the extracted-text clause,
+    since that collection held no PDFs.
+
+  Testing gotcha worth keeping: asserting against `body.innerText()` on a
+  document page is meaningless for chat, because the PDF viewer's text layer
+  already renders the document's content — a first attempt "passed" on text
+  that had nothing to do with the reply, while no chat request had been sent
+  at all. Scope chat assertions to the widget panel, and confirm the
+  `POST /api/study-partner/messages` request actually fired.
+
 ---
 
 ## 4. How the AI layer fits together
