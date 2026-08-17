@@ -282,6 +282,11 @@ model QuizAttempt {
 
   quizSetId String
   quizSet   QuizSet @relation(fields: [quizSetId], references: [id], onDelete: Cascade)
+
+  // Postgres does not index a foreign key for you, and this one is read on
+  // every quiz load, every dashboard latest-score lookup, and walked again by
+  // the cascade whenever a quiz is regenerated or its document deleted.
+  @@index([quizSetId, createdAt])
 }
 
 model ChatSession {
