@@ -8,6 +8,7 @@ import {
   type QuizAttemptFormState,
   type RemediationFlashcardsFormState,
 } from "@/app/_actions/quizzes";
+import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
 import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-runner";
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
@@ -30,6 +31,8 @@ type QuizTakingSurfaceProps = {
     id: string;
     title: string;
     model: string;
+    provider: string | null;
+    degradedGrounding: boolean;
     generationCount: number;
     document: {
       id: string;
@@ -165,6 +168,14 @@ export function QuizTakingSurface({
               : "No attempts submitted yet"}
         </div>
       </div>
+
+      {/* Kept above every branch: the warning is most needed while the quiz is
+          actually being answered, which is when a wrong key would be believed. */}
+      <GenerationProvenance
+        kind="quiz"
+        provider={quizSet.provider}
+        degradedGrounding={quizSet.degradedGrounding}
+      />
 
       {activeAttempt && drilling ? (
         <FlashcardQuizRunner
