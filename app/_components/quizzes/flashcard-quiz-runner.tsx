@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/app/_components/ui/button";
+import type { AnswerConfidence } from "@/app/_lib/quiz-answers";
 import {
   clearQuizProgress,
   saveQuizProgress,
@@ -165,6 +166,11 @@ export function FlashcardQuizRunner({
   );
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
+  // How sure the student was, per question. Optional throughout — the quiz is
+  // fully usable for anyone who ignores it.
+  const [confidences, setConfidences] = useState<
+    Record<string, AnswerConfidence>
+  >({});
 
   const { question, choiceOrder } = deck[currentIndex];
   const total = deck.length;
@@ -213,7 +219,15 @@ export function FlashcardQuizRunner({
     setChecked(false);
   }
 
-  function handleNext() {
+  function handleNext(confidence: AnswerConfidence | null = null) {
+    const nextConfidences = confidence
+      ? { ...confidences, [question.id]: confidence }
+      : confidences;
+
+    if (confidence) {
+      setConfidences(nextConfidences);
+    }
+
     if (!isLast) {
       setCurrentIndex((previous) => previous + 1);
       setSelectedChoice(null);
@@ -238,6 +252,12 @@ export function FlashcardQuizRunner({
 
       if (answer !== null && answer !== undefined) {
         formData.set(`answer-${entry.id}`, String(answer));
+      }
+
+      const entryConfidence = nextConfidences[entry.id];
+
+      if (entryConfidence) {
+        formData.set(`confidence-${entry.id}`, entryConfidence);
       }
     }
 
@@ -322,7 +342,17 @@ export function FlashcardQuizRunner({
         return;
       }
 
+      // Once an answer is checked the choices are locked, which frees the
+      // digits to record how sure the student was.
       if (checked) {
+        if (event.key === "1" || event.key === "2") {
+          event.preventDefault();
+          setConfidences((previous) => ({
+            ...previous,
+            [question.id]: event.key === "1" ? "knew" : "guessed",
+          }));
+        }
+
         return;
       }
 
@@ -520,6 +550,42 @@ export function FlashcardQuizRunner({
             >
               {isCorrect ? "Correct" : "Needs review"}
             </span>
+
+            {/* Answering correctly by guessing is a gap a score cannot show, so
+                it is asked for here and used to pick remediation flashcards.
+                Optional — the quiz works fine for anyone who ignores it. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted">How sure were you?</span>
+              {(
+                [
+                  { value: "knew", label: "Knew it", key: "1" },
+                  { value: "guessed", label: "Guessed", key: "2" },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={confidences[question.id] === option.value}
+                  onClick={() =>
+                    setConfidences((previous) => ({
+                      ...previous,
+                      [question.id]: option.value,
+                    }))
+                  }
+                  className={[
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition",
+                    confidences[question.id] === option.value
+                      ? "border-primary/30 bg-primary/10 text-foreground"
+                      : "border-border bg-surface text-muted hover:text-foreground",
+                  ].join(" ")}
+                >
+                  <span aria-hidden className={kbdClassName}>
+                    {option.key}
+                  </span>
+                  {option.label}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
 
@@ -559,7 +625,14 @@ export function FlashcardQuizRunner({
             ) : null}
           </>
         ) : (
-          <Button type="button" size="lg" disabled={pending} onClick={handleNext}>
+          <Button
+            type="button"
+            size="lg"
+            disabled={pending}
+            // Wrapped: passing the handler directly would hand it the click
+            // event as its confidence argument.
+            onClick={() => handleNext()}
+          >
             {pending
               ? "Submitting quiz..."
               : isLast

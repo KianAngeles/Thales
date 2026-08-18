@@ -13,6 +13,7 @@ import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-ru
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
+import { normalizeStoredAnswers } from "@/app/_lib/quiz-answers";
 import {
   clearQuizProgress,
   parseQuizProgress,
@@ -56,20 +57,6 @@ type QuizTakingSurfaceProps = {
   };
   activeAttemptId?: string;
 };
-
-function getAnswerMap(value: unknown) {
-  if (!value || Array.isArray(value) || typeof value !== "object") {
-    return {} as Record<string, number>;
-  }
-
-  return Object.entries(value).reduce<Record<string, number>>((acc, [key, raw]) => {
-    if (Number.isInteger(raw)) {
-      acc[key] = Number(raw);
-    }
-
-    return acc;
-  }, {});
-}
 
 function getScorePercentage(correctAnswers: number, totalQuestions: number) {
   if (totalQuestions === 0) {
@@ -135,10 +122,28 @@ export function QuizTakingSurface({
 
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
-  const activeAnswerMap = activeAttempt ? getAnswerMap(activeAttempt.answers) : {};
+  const activeAnswerMap = activeAttempt
+    ? normalizeStoredAnswers(activeAttempt.answers)
+    : {};
   const missedQuestions = activeAttempt
     ? quizSet.questions.filter(
-        (question) => activeAnswerMap[question.id] !== question.correctChoice,
+        (question) => activeAnswerMap[question.id]?.choice !== question.correctChoice,
+      )
+    : [];
+  // Right, but the student said they guessed — worth drilling even though the
+  // score counted it.
+  const guessedQuestions = activeAttempt
+    ? quizSet.questions.filter(
+        (question) =>
+          activeAnswerMap[question.id]?.choice === question.correctChoice &&
+          activeAnswerMap[question.id]?.confidence === "guessed",
+      )
+    : [];
+  // Everything worth another look, kept in question order.
+  const weakQuestions = activeAttempt
+    ? quizSet.questions.filter(
+        (question) =>
+          missedQuestions.includes(question) || guessedQuestions.includes(question),
       )
     : [];
 
@@ -181,7 +186,7 @@ export function QuizTakingSurface({
       {activeAttempt && drilling ? (
         <FlashcardQuizRunner
           quizSetId={quizSet.id}
-          questions={missedQuestions}
+          questions={weakQuestions}
           // A drill exists to teach the answers that were missed, so the key
           // and explanation are always shown.
           showCorrectAnswer
@@ -214,6 +219,9 @@ export function QuizTakingSurface({
                   {missedQuestions.length > 0
                     ? ` ${missedQuestions.length} to review.`
                     : ""}
+                  {guessedQuestions.length > 0
+                    ? ` ${guessedQuestions.length} you got right by guessing.`
+                    : ""}
                 </p>
               </div>
               <div className="text-sm leading-7 text-muted">
@@ -241,14 +249,14 @@ export function QuizTakingSurface({
               >
                 Back to document
               </Link>
-              {missedQuestions.length > 0 ? (
+              {weakQuestions.length > 0 ? (
                 <>
                   <button
                     type="button"
                     onClick={() => setDrilling(true)}
                     className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
                   >
-                    Drill the {missedQuestions.length} you missed
+                    Drill the {weakQuestions.length} worth another look
                   </button>
                   <form action={remediationFormAction}>
                     <input type="hidden" name="attemptId" value={activeAttempt.id} />
@@ -259,8 +267,8 @@ export function QuizTakingSurface({
                     >
                       {remediationPending
                         ? "Making flashcards..."
-                        : `Make flashcards from ${missedQuestions.length} missed question${
-                            missedQuestions.length === 1 ? "" : "s"
+                        : `Make flashcards from ${weakQuestions.length} weak question${
+                            weakQuestions.length === 1 ? "" : "s"
                           }`}
                     </button>
                   </form>
@@ -271,7 +279,8 @@ export function QuizTakingSurface({
 
           <div className="grid gap-4">
             {quizSet.questions.map((question) => {
-              const selectedChoice = activeAnswerMap[question.id];
+              const answer = activeAnswerMap[question.id];
+              const selectedChoice = answer?.choice;
 
               return (
                 <div
