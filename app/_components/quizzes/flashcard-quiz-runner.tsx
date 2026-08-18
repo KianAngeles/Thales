@@ -83,6 +83,17 @@ export function FlashcardQuizRunner({
   const isLast = currentIndex === total - 1;
   const isCorrect = checked && selectedChoice === question.correctChoice;
 
+  // Running tally over everything checked so far. Safe to show even when
+  // showCorrectAnswer is off: that setting hides the answer key, but the
+  // per-question correct/incorrect verdict is shown either way, so the
+  // tally reveals nothing new.
+  const answered = deck.filter(
+    (entry) => answers[entry.question.id] !== undefined,
+  );
+  const correctCount = answered.filter(
+    (entry) => answers[entry.question.id] === entry.question.correctChoice,
+  ).length;
+
   function handleCheck() {
     if (selectedChoice === null) {
       return;
@@ -177,9 +188,19 @@ export function FlashcardQuizRunner({
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm font-semibold text-foreground">
-          Question {currentIndex + 1} of {total}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm font-semibold text-foreground">
+            Question {currentIndex + 1} of {total}
+          </p>
+          {answered.length > 0 ? (
+            <span
+              aria-live="polite"
+              className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted"
+            >
+              {correctCount}/{answered.length} correct
+            </span>
+          ) : null}
+        </div>
         <button
           type="button"
           onClick={onExit}
