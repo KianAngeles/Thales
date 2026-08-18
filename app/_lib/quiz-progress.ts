@@ -20,6 +20,8 @@ export type SavedQuizProgress = {
   deck: Array<{ questionId: string; choiceOrder: number[] }>;
   currentIndex: number;
   answers: Record<string, number>;
+  // Optional so saves written before skipping existed still load.
+  skippedIds?: string[];
   showCorrectAnswer: boolean;
   shuffle: boolean;
   savedAt: number;
@@ -126,12 +128,21 @@ function parseProgress(raw: string, quizSetId: string): SavedQuizProgress | null
     deck.push({ questionId: deckEntry.questionId, choiceOrder: deckEntry.choiceOrder });
   }
 
+  // Tolerated rather than required: a save from before skipping existed is
+  // still perfectly resumable, just without the "came back to this" marker.
+  const skippedIds =
+    Array.isArray(candidate.skippedIds) &&
+    candidate.skippedIds.every((entry) => typeof entry === "string")
+      ? (candidate.skippedIds as string[])
+      : [];
+
   return {
     quizSetId,
     questionIds: candidate.questionIds as string[],
     deck,
     currentIndex: candidate.currentIndex as number,
     answers: candidate.answers,
+    skippedIds,
     showCorrectAnswer: candidate.showCorrectAnswer,
     shuffle: candidate.shuffle,
     savedAt: candidate.savedAt as number,

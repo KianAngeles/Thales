@@ -135,6 +135,7 @@ export function FlashcardQuizRunner({
         // answer for it is overwritten when they check again.
         currentIndex: initialProgress.currentIndex,
         answers: initialProgress.answers,
+        skippedIds: initialProgress.skippedIds ?? [],
       };
     }
 
@@ -142,17 +143,27 @@ export function FlashcardQuizRunner({
       deck: buildDeck(questions, shuffle),
       currentIndex: 0,
       answers: {} as Record<string, number>,
+      skippedIds: [] as string[],
     };
   });
 
-  const [deck] = useState(initialState.deck);
+  // The deck order is state rather than a constant because skipping rotates a
+  // question to the back of it.
+  const [deck, setDeck] = useState(initialState.deck);
   const [currentIndex, setCurrentIndex] = useState(initialState.currentIndex);
   const [answers, setAnswers] = useState(initialState.answers);
+  const [skippedIds, setSkippedIds] = useState<string[]>(
+    initialState.skippedIds,
+  );
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
 
   const { question, choiceOrder } = deck[currentIndex];
   const total = deck.length;
+  const wasSkipped = skippedIds.includes(question.id);
+  // With shuffle on, the stored position is hidden, so the header row exists
+  // only when something actually occupies it.
+  const hasCardHeader = !shuffle || wasSkipped;
   const isLast = currentIndex === total - 1;
   const isCorrect = checked && selectedChoice === question.correctChoice;
 
@@ -174,6 +185,24 @@ export function FlashcardQuizRunner({
 
     setAnswers((previous) => ({ ...previous, [question.id]: selectedChoice }));
     setChecked(true);
+  }
+
+  // Skipping defers rather than abandons: the question rotates to the back of
+  // the deck and still has to be answered before the quiz can be finished. That
+  // keeps the submitted attempt complete, which is what the server requires and
+  // what keeps every recorded score comparable.
+  function handleSkip() {
+    setDeck((previous) => [
+      ...previous.slice(0, currentIndex),
+      ...previous.slice(currentIndex + 1),
+      previous[currentIndex],
+    ]);
+    setSkippedIds((previous) =>
+      previous.includes(question.id) ? previous : [...previous, question.id],
+    );
+    // The deck shifts left into this slot, so the pointer stays put.
+    setSelectedChoice(null);
+    setChecked(false);
   }
 
   function handleNext() {
@@ -225,6 +254,7 @@ export function FlashcardQuizRunner({
       })),
       currentIndex,
       answers,
+      skippedIds,
       showCorrectAnswer,
       shuffle,
       savedAt: Date.now(),
@@ -236,6 +266,7 @@ export function FlashcardQuizRunner({
     deck,
     currentIndex,
     answers,
+    skippedIds,
     showCorrectAnswer,
     shuffle,
   ]);
@@ -360,15 +391,24 @@ export function FlashcardQuizRunner({
         {/* With shuffle on, the stored position would jump around and only
             confuse — the "Question N of M" counter above already tracks
             progress through the shuffled deck. */}
-        {!shuffle ? (
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Question {question.position + 1}
-          </p>
+        {hasCardHeader ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {!shuffle ? (
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                Question {question.position + 1}
+              </p>
+            ) : null}
+            {wasSkipped ? (
+              <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                Came back to this
+              </span>
+            ) : null}
+          </div>
         ) : null}
         <p
           className={[
             "text-xl leading-8 text-foreground",
-            shuffle ? "" : "mt-4",
+            hasCardHeader ? "mt-4" : "",
           ].join(" ")}
         >
           {question.prompt}
@@ -489,14 +529,27 @@ export function FlashcardQuizRunner({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {!checked ? (
-          <Button
-            type="button"
-            size="lg"
-            disabled={selectedChoice === null}
-            onClick={handleCheck}
-          >
-            Check answer
-          </Button>
+          <>
+            <Button
+              type="button"
+              size="lg"
+              disabled={selectedChoice === null}
+              onClick={handleCheck}
+            >
+              Check answer
+            </Button>
+            {/* Nothing to rotate past on the last card — everything else is
+                already answered, so this one has to be dealt with now. */}
+            {!isLast ? (
+              <button
+                type="button"
+                onClick={handleSkip}
+                className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground hover:bg-surface-strong"
+              >
+                Skip for now
+              </button>
+            ) : null}
+          </>
         ) : (
           <Button type="button" size="lg" disabled={pending} onClick={handleNext}>
             {pending
