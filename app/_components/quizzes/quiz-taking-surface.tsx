@@ -94,6 +94,7 @@ export function QuizTakingSurface({
   const [started, setStarted] = useState<{
     mode: QuizMode;
     showCorrectAnswer: boolean;
+    shuffle: boolean;
   } | null>(null);
 
   const activeAttempt =
@@ -282,13 +283,16 @@ export function QuizTakingSurface({
         </div>
       ) : !started ? (
         <QuizModeChooser
-          onStart={(mode, showCorrectAnswer) => setStarted({ mode, showCorrectAnswer })}
+          onStart={(mode, showCorrectAnswer, shuffle) =>
+            setStarted({ mode, showCorrectAnswer, shuffle })
+          }
         />
       ) : started.mode === "flashcard" ? (
         <FlashcardQuizRunner
           quizSetId={quizSet.id}
           questions={quizSet.questions}
           showCorrectAnswer={started.showCorrectAnswer}
+          shuffle={started.shuffle}
           formAction={formAction}
           pending={pending}
           submitError={state.message}

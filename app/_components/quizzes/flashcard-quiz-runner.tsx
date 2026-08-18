@@ -12,10 +12,44 @@ type FlashcardQuestion = {
   position: number;
 };
 
+// A question paired with the order its choices are shown in. `choiceOrder`
+// maps display position -> stored choice index, so the answer key stays in
+// stored-index space: `selectedChoice`, `answers`, and the submitted FormData
+// all hold stored indices, which is what the server scores against.
+type DeckEntry = {
+  question: FlashcardQuestion;
+  choiceOrder: number[];
+};
+
+function shuffleArray<T>(items: T[]) {
+  const result = [...items];
+
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [result[index], result[swapIndex]] = [result[swapIndex], result[index]];
+  }
+
+  return result;
+}
+
+function buildDeck(questions: FlashcardQuestion[], shuffle: boolean): DeckEntry[] {
+  const ordered = shuffle ? shuffleArray(questions) : questions;
+
+  return ordered.map((question) => {
+    const identityOrder = question.choices.map((_, index) => index);
+
+    return {
+      question,
+      choiceOrder: shuffle ? shuffleArray(identityOrder) : identityOrder,
+    };
+  });
+}
+
 type FlashcardQuizRunnerProps = {
   quizSetId: string;
   questions: FlashcardQuestion[];
   showCorrectAnswer: boolean;
+  shuffle: boolean;
   formAction: (payload: FormData) => void;
   pending: boolean;
   submitError?: string;
@@ -26,18 +60,23 @@ export function FlashcardQuizRunner({
   quizSetId,
   questions,
   showCorrectAnswer,
+  shuffle,
   formAction,
   pending,
   submitError,
   onExit,
 }: FlashcardQuizRunnerProps) {
+  // Shuffled once when the runner mounts, which only happens after the user
+  // starts the quiz — so the random order is never part of a server render
+  // and cannot cause a hydration mismatch.
+  const [deck] = useState(() => buildDeck(questions, shuffle));
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
 
-  const question = questions[currentIndex];
-  const total = questions.length;
+  const { question, choiceOrder } = deck[currentIndex];
+  const total = deck.length;
   const isLast = currentIndex === total - 1;
   const isCorrect = checked && selectedChoice === question.correctChoice;
 
@@ -101,13 +140,26 @@ export function FlashcardQuizRunner({
       ) : null}
 
       <div className="rounded-[28px] border border-border bg-background/70 p-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-          Question {question.position + 1}
+        {/* With shuffle on, the stored position would jump around and only
+            confuse — the "Question N of M" counter above already tracks
+            progress through the shuffled deck. */}
+        {!shuffle ? (
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+            Question {question.position + 1}
+          </p>
+        ) : null}
+        <p
+          className={[
+            "text-xl leading-8 text-foreground",
+            shuffle ? "" : "mt-4",
+          ].join(" ")}
+        >
+          {question.prompt}
         </p>
-        <p className="mt-4 text-xl leading-8 text-foreground">{question.prompt}</p>
 
         <div className="mt-5 grid gap-3">
-          {question.choices.map((choice, index) => {
+          {choiceOrder.map((index) => {
+            const choice = question.choices[index];
             const isSelected = selectedChoice === index;
             const isCorrectChoice = question.correctChoice === index;
 
