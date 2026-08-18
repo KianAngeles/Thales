@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/app/_components/ui/button";
+
+const kbdClassName =
+  "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 px-1.5 font-mono text-xs font-semibold text-muted";
 
 type FlashcardQuestion = {
   id: string;
@@ -111,6 +114,66 @@ export function FlashcardQuizRunner({
     formAction(formData);
   }
 
+  // Drilling one question at a time is a keyboard loop: pick, check, advance.
+  // Digits map to what is on screen, so they follow the shuffled order rather
+  // than the stored one. Deliberately re-subscribed every render: the listener
+  // closes over checked/pending/choiceOrder, and a dep array listing them plus
+  // the two handlers would change every render anyway.
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+
+      // Other surfaces on the page (the chat widget) have text fields —
+      // never swallow a keystroke meant for one.
+      const target = event.target as HTMLElement | null;
+
+      if (
+        target?.isContentEditable ||
+        (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+
+      if (event.key === "Enter") {
+        // Buttons activate on Enter natively, which is already right for the
+        // exit and check/next buttons — leave those alone. A focused choice
+        // button is the exception: its native activation only re-selects the
+        // choice, so Enter would appear to do nothing. Take that one over and
+        // preventDefault to suppress the duplicate click.
+        if (target?.tagName === "BUTTON" && target.dataset.quizChoice === undefined) {
+          return;
+        }
+
+        event.preventDefault();
+
+        if (!checked) {
+          handleCheck();
+        } else if (!pending) {
+          handleNext();
+        }
+
+        return;
+      }
+
+      if (checked) {
+        return;
+      }
+
+      const digit = Number.parseInt(event.key, 10);
+
+      if (Number.isInteger(digit) && digit >= 1 && digit <= choiceOrder.length) {
+        event.preventDefault();
+        setSelectedChoice(choiceOrder[digit - 1]);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -158,7 +221,7 @@ export function FlashcardQuizRunner({
         </p>
 
         <div className="mt-5 grid gap-3">
-          {choiceOrder.map((index) => {
+          {choiceOrder.map((index, displayIndex) => {
             const choice = question.choices[index];
             const isSelected = selectedChoice === index;
             const isCorrectChoice = question.correctChoice === index;
@@ -183,6 +246,7 @@ export function FlashcardQuizRunner({
               <button
                 key={`${question.id}-${index}`}
                 type="button"
+                data-quiz-choice=""
                 disabled={checked}
                 onClick={() => setSelectedChoice(index)}
                 className={[
@@ -191,7 +255,12 @@ export function FlashcardQuizRunner({
                 ].join(" ")}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="font-semibold text-foreground">{choice}</span>
+                  <span className="flex items-center gap-3">
+                    <span aria-hidden className={kbdClassName}>
+                      {displayIndex + 1}
+                    </span>
+                    <span className="font-semibold text-foreground">{choice}</span>
+                  </span>
                   {checked && showCorrectAnswer && isCorrectChoice ? (
                     <span className="text-xs font-semibold uppercase tracking-[0.16em] text-success">
                       Correct answer
@@ -235,7 +304,7 @@ export function FlashcardQuizRunner({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {!checked ? (
           <Button
             type="button"
@@ -254,6 +323,29 @@ export function FlashcardQuizRunner({
                 : "Next question"}
           </Button>
         )}
+
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+          {!checked ? (
+            <>
+              <span className={kbdClassName}>1</span>
+              {choiceOrder.length > 1 ? (
+                <>
+                  <span>–</span>
+                  <span className={kbdClassName}>{choiceOrder.length}</span>
+                </>
+              ) : null}
+              <span>to choose,</span>
+            </>
+          ) : null}
+          <span className={kbdClassName}>Enter</span>
+          <span>
+            {!checked
+              ? "to check"
+              : isLast
+                ? "to finish the quiz"
+                : "for the next question"}
+          </span>
+        </p>
       </div>
     </div>
   );
