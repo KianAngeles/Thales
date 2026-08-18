@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/app/_components/ui/button";
+import { useAskWidget } from "@/app/_components/chat-widget/ask-widget-context";
 import type { AnswerConfidence } from "@/app/_lib/quiz-answers";
 import {
   clearQuizProgress,
@@ -172,6 +173,41 @@ export function FlashcardQuizRunner({
     Record<string, AnswerConfidence>
   >({});
 
+  // Time spent per question, measured from when it was first shown to when its
+  // answer was checked. Held in a ref: it changes constantly and nothing
+  // renders from it mid-question, so it must not drive re-renders.
+  const elapsedRef = useRef<Record<string, number>>({});
+  // Started by the effect below rather than here: reading the clock during
+  // render is impure. The effect runs on mount, well before any answer.
+  const questionShownAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    questionShownAtRef.current = Date.now();
+  }, [currentIndex]);
+
+  const askWidget = useAskWidget();
+
+  // A confusing explanation is the moment a student most wants to ask, so it
+  // hands the question straight to the chat widget rather than making them
+  // retype it. Reuses the selection → ask-about-this path the summary and PDF
+  // surfaces already use.
+  function handleAskAboutQuestion() {
+    askWidget(
+      [
+        `I'm reviewing a quiz question and want to understand it better.`,
+        ``,
+        `Question: ${question.prompt}`,
+        `Correct answer: ${question.choices[question.correctChoice]}`,
+        selectedChoice !== null && selectedChoice !== question.correctChoice
+          ? `I answered: ${question.choices[selectedChoice]}`
+          : null,
+        `Given explanation: ${question.explanation}`,
+      ]
+        .filter((line) => line !== null)
+        .join("\n"),
+    );
+  }
+
   const { question, choiceOrder } = deck[currentIndex];
   const total = deck.length;
   const wasSkipped = skippedIds.includes(question.id);
@@ -197,6 +233,12 @@ export function FlashcardQuizRunner({
       return;
     }
 
+    // Accumulates, so a question that was skipped and returned to counts the
+    // time spent on both visits.
+    elapsedRef.current[question.id] =
+      (elapsedRef.current[question.id] ?? 0) +
+      (Date.now() - questionShownAtRef.current);
+
     setAnswers((previous) => ({ ...previous, [question.id]: selectedChoice }));
     setChecked(true);
   }
@@ -214,6 +256,13 @@ export function FlashcardQuizRunner({
     setSkippedIds((previous) =>
       previous.includes(question.id) ? previous : [...previous, question.id],
     );
+    // Banked now, because the pointer does not move and so the effect keyed on
+    // it will not restart the clock for the question sliding into this slot.
+    elapsedRef.current[question.id] =
+      (elapsedRef.current[question.id] ?? 0) +
+      (Date.now() - questionShownAtRef.current);
+    questionShownAtRef.current = Date.now();
+
     // The deck shifts left into this slot, so the pointer stays put.
     setSelectedChoice(null);
     setChecked(false);
@@ -258,6 +307,12 @@ export function FlashcardQuizRunner({
 
       if (entryConfidence) {
         formData.set(`confidence-${entry.id}`, entryConfidence);
+      }
+
+      const entryElapsed = elapsedRef.current[entry.id];
+
+      if (entryElapsed !== undefined) {
+        formData.set(`elapsed-${entry.id}`, String(Math.round(entryElapsed)));
       }
     }
 
@@ -597,6 +652,16 @@ export function FlashcardQuizRunner({
             <p className="mt-3 text-sm leading-7 text-foreground">
               {question.explanation}
             </p>
+            {/* Only offered once the key is revealed: the message it sends
+                names the correct answer, so showing it while the answer is
+                deliberately hidden would give the game away. */}
+            <button
+              type="button"
+              onClick={handleAskAboutQuestion}
+              className="mt-4 text-sm font-semibold text-primary hover:underline"
+            >
+              Ask about this question
+            </button>
           </div>
         ) : null}
       </div>

@@ -269,12 +269,20 @@ export async function submitQuizAttemptAction(
 
     // Optional: the run stays usable for anyone who ignores the prompt.
     const submittedConfidence = formData.get(`confidence-${question.id}`);
+    const submittedElapsed = Number.parseInt(
+      String(formData.get(`elapsed-${question.id}`) ?? ""),
+      10,
+    );
 
     answers[question.id] = {
       choice: selectedChoice,
       confidence: isAnswerConfidence(submittedConfidence)
         ? submittedConfidence
         : null,
+      elapsedMs:
+        Number.isInteger(submittedElapsed) && submittedElapsed >= 0
+          ? submittedElapsed
+          : null,
     };
   }
 

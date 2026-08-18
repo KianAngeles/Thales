@@ -58,6 +58,16 @@ type QuizTakingSurfaceProps = {
   activeAttemptId?: string;
 };
 
+function formatDuration(milliseconds: number) {
+  const totalSeconds = Math.round(milliseconds / 1000);
+
+  if (totalSeconds < 60) {
+    return `${totalSeconds}s`;
+  }
+
+  return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
+}
+
 function getScorePercentage(correctAnswers: number, totalQuestions: number) {
   if (totalQuestions === 0) {
     return 0;
@@ -139,6 +149,15 @@ export function QuizTakingSurface({
           activeAnswerMap[question.id]?.confidence === "guessed",
       )
     : [];
+  // Only present on attempts submitted since timing was recorded.
+  const timedAnswers = Object.values(activeAnswerMap).filter(
+    (answer) => answer.elapsedMs !== null,
+  );
+  const totalElapsedMs = timedAnswers.reduce(
+    (sum, answer) => sum + (answer.elapsedMs ?? 0),
+    0,
+  );
+
   // Everything worth another look, kept in question order.
   const weakQuestions = activeAttempt
     ? quizSet.questions.filter(
@@ -226,6 +245,14 @@ export function QuizTakingSurface({
               </div>
               <div className="text-sm leading-7 text-muted">
                 Submitted {formatAttemptDate(activeAttempt.createdAt)}
+                {timedAnswers.length > 0 ? (
+                  <>
+                    <br />
+                    Took {formatDuration(totalElapsedMs)}, averaging{" "}
+                    {formatDuration(totalElapsedMs / timedAnswers.length)} a
+                    question
+                  </>
+                ) : null}
               </div>
             </div>
 
@@ -290,6 +317,9 @@ export function QuizTakingSurface({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
                       Question {question.position + 1}
+                      {answer?.elapsedMs != null
+                        ? ` · ${formatDuration(answer.elapsedMs)}`
+                        : ""}
                     </p>
                     <span
                       className={[

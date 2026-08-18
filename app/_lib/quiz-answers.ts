@@ -18,6 +18,8 @@ export type AnswerConfidence = "knew" | "guessed";
 export type StoredAnswer = {
   choice: number;
   confidence: AnswerConfidence | null;
+  /** Milliseconds spent on the question, when it was measured. */
+  elapsedMs: number | null;
 };
 
 export function isAnswerConfidence(value: unknown): value is AnswerConfidence {
@@ -35,7 +37,11 @@ export function normalizeStoredAnswers(
     (accumulator, [questionId, raw]) => {
       // Legacy rows: the value is the choice index itself.
       if (Number.isInteger(raw)) {
-        accumulator[questionId] = { choice: Number(raw), confidence: null };
+        accumulator[questionId] = {
+          choice: Number(raw),
+          confidence: null,
+          elapsedMs: null,
+        };
         return accumulator;
       }
 
@@ -48,6 +54,10 @@ export function normalizeStoredAnswers(
             confidence: isAnswerConfidence(entry.confidence)
               ? entry.confidence
               : null,
+            elapsedMs:
+              Number.isInteger(entry.elapsedMs) && Number(entry.elapsedMs) >= 0
+                ? Number(entry.elapsedMs)
+                : null,
           };
         }
       }
