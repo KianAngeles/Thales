@@ -105,6 +105,7 @@ export function QuizTakingSurface({
     mode: QuizMode;
     showCorrectAnswer: boolean;
     shuffle: boolean;
+    questionCount: number;
   } | null>(null);
 
   // Unscored re-run over just the questions missed on the active attempt.
@@ -186,6 +187,7 @@ export function QuizTakingSurface({
           showCorrectAnswer
           shuffle
           practice
+          practiceLabel="drill"
           exitLabel="Back to results"
           formAction={formAction}
           pending={false}
@@ -369,6 +371,8 @@ export function QuizTakingSurface({
                       mode: "flashcard",
                       showCorrectAnswer: resumable.showCorrectAnswer,
                       shuffle: resumable.shuffle,
+                      // Only full runs are ever saved, so a resume is always one.
+                      questionCount: quizSet.questions.length,
                     });
                   }}
                   className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
@@ -387,8 +391,9 @@ export function QuizTakingSurface({
           ) : null}
 
           <QuizModeChooser
-            onStart={(mode, showCorrectAnswer, shuffle) =>
-              setStarted({ mode, showCorrectAnswer, shuffle })
+            totalQuestions={quizSet.questions.length}
+            onStart={(mode, showCorrectAnswer, shuffle, questionCount) =>
+              setStarted({ mode, showCorrectAnswer, shuffle, questionCount })
             }
           />
         </div>
@@ -398,6 +403,11 @@ export function QuizTakingSurface({
           questions={quizSet.questions}
           showCorrectAnswer={started.showCorrectAnswer}
           shuffle={started.shuffle}
+          limit={started.questionCount}
+          // A run over part of the set cannot be a scored attempt: the server
+          // requires every question answered, and a short run in the history
+          // would not be comparable to a full one.
+          practice={started.questionCount < quizSet.questions.length}
           initialProgress={resumed}
           formAction={formAction}
           pending={pending}

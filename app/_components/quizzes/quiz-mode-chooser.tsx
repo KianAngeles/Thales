@@ -6,12 +6,17 @@ import { Button } from "@/app/_components/ui/button";
 export type QuizMode = "standard" | "flashcard";
 
 type QuizModeChooserProps = {
+  totalQuestions: number;
   onStart: (
     mode: QuizMode,
     showCorrectAnswer: boolean,
     shuffle: boolean,
+    questionCount: number,
   ) => void;
 };
+
+// Offered lengths, narrowed to those that actually shorten this quiz.
+const lengthOptions = [5, 10, 20];
 
 const modeOptions: Array<{ id: QuizMode; label: string; description: string }> = [
   {
@@ -26,13 +31,22 @@ const modeOptions: Array<{ id: QuizMode; label: string; description: string }> =
   },
 ];
 
-export function QuizModeChooser({ onStart }: QuizModeChooserProps) {
+export function QuizModeChooser({
+  totalQuestions,
+  onStart,
+}: QuizModeChooserProps) {
   const [mode, setMode] = useState<QuizMode>("standard");
   const [showCorrectAnswer, setShowCorrectAnswer] = useState<boolean | null>(null);
   // Defaults on: repeating a quiz in a fixed order teaches choice positions
   // rather than the material. Unlike showCorrectAnswer this needs no explicit
   // pick, so it never adds a step before starting.
   const [shuffle, setShuffle] = useState(true);
+  const [questionCount, setQuestionCount] = useState(totalQuestions);
+
+  const availableLengths = lengthOptions.filter(
+    (length) => length < totalQuestions,
+  );
+  const isShortRun = questionCount < totalQuestions;
 
   const canStart = mode === "standard" || showCorrectAnswer !== null;
 
@@ -148,14 +162,52 @@ export function QuizModeChooser({ onStart }: QuizModeChooserProps) {
         </div>
       ) : null}
 
+      {mode === "flashcard" && availableLengths.length > 0 ? (
+        <div className="mt-3 rounded-[22px] border border-border bg-surface px-4 py-4">
+          <p className="text-sm font-semibold text-foreground">How many questions?</p>
+          <p className="mt-1.5 text-sm leading-6 text-muted">
+            A shorter run is for practice — it is not scored and is kept out of
+            your attempt history, so your saved scores stay comparable.
+          </p>
+
+          <div
+            role="tablist"
+            aria-label="How many questions"
+            className="mt-4 flex gap-1 rounded-full border border-border bg-background/70 p-1"
+          >
+            {[...availableLengths, totalQuestions].map((length) => (
+              <button
+                key={length}
+                type="button"
+                role="tab"
+                aria-selected={questionCount === length}
+                onClick={() => setQuestionCount(length)}
+                className={[
+                  "flex-1 rounded-full px-4 py-2 text-sm font-semibold transition",
+                  questionCount === length
+                    ? "bg-primary text-white shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+                    : "text-muted hover:text-foreground",
+                ].join(" ")}
+              >
+                {length === totalQuestions ? `All ${totalQuestions}` : length}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="mt-5">
         <Button
           type="button"
           size="lg"
           disabled={!canStart}
-          onClick={() => onStart(mode, showCorrectAnswer ?? false, shuffle)}
+          onClick={() =>
+            onStart(mode, showCorrectAnswer ?? false, shuffle, questionCount)
+          }
         >
-          Start quiz
+          {isShortRun && mode === "flashcard"
+            ? `Start ${questionCount}-question practice`
+            : "Start quiz"}
         </Button>
       </div>
     </div>

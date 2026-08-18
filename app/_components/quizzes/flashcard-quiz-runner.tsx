@@ -100,6 +100,10 @@ type FlashcardQuizRunnerProps = {
   // score trend. Finishing one just returns to the results.
   practice?: boolean;
   exitLabel?: string;
+  /** What a practice run is called on its finish button. */
+  practiceLabel?: string;
+  /** Caps the deck, for a short practice run over part of the set. */
+  limit?: number;
   initialProgress?: SavedQuizProgress | null;
 };
 
@@ -114,6 +118,8 @@ export function FlashcardQuizRunner({
   onExit,
   practice = false,
   exitLabel = "Change quiz mode",
+  practiceLabel = "practice run",
+  limit,
   initialProgress = null,
 }: FlashcardQuizRunnerProps) {
   // Shuffled once when the runner mounts, which only happens after the user
@@ -140,7 +146,9 @@ export function FlashcardQuizRunner({
     }
 
     return {
-      deck: buildDeck(questions, shuffle),
+      // Sliced after shuffling, so a short run is a random sample of the set
+      // rather than always its opening questions.
+      deck: buildDeck(questions, shuffle).slice(0, limit ?? questions.length),
       currentIndex: 0,
       answers: {} as Record<string, number>,
       skippedIds: [] as string[],
@@ -556,7 +564,7 @@ export function FlashcardQuizRunner({
               ? "Submitting quiz..."
               : isLast
                 ? practice
-                  ? "Finish drill"
+                  ? `Finish ${practiceLabel}`
                   : "Finish quiz"
                 : "Next question"}
           </Button>
@@ -581,7 +589,7 @@ export function FlashcardQuizRunner({
               ? "to check"
               : isLast
                 ? practice
-                  ? "to finish the drill"
+                  ? `to finish the ${practiceLabel}`
                   : "to finish the quiz"
                 : "for the next question"}
           </span>
