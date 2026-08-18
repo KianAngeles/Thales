@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState, useSyncExternalStore } from "react";
 import {
   generateRemediationFlashcardsAction,
   submitQuizAttemptAction,
@@ -13,7 +13,14 @@ import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-ru
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
-import { getAttemptAnswerMap } from "@/app/_lib/quiz-answers";
+import { normalizeStoredAnswers } from "@/app/_lib/quiz-answers";
+import {
+  clearQuizProgress,
+  parseQuizProgress,
+  readRawQuizProgress,
+  subscribeToQuizProgress,
+  type SavedQuizProgress,
+} from "@/app/_lib/quiz-progress";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -25,9 +32,9 @@ type QuizTakingSurfaceProps = {
     id: string;
     title: string;
     model: string;
-    generationCount: number;
     provider: string | null;
     degradedGrounding: boolean;
+    generationCount: number;
     questions: Array<{
       id: string;
       prompt: string;
@@ -57,6 +64,15 @@ type QuizTakingSurfaceProps = {
   activeAttemptId?: string;
 };
 
+function formatDuration(milliseconds: number) {
+  const totalSeconds = Math.round(milliseconds / 1000);
+
+  if (totalSeconds < 60) {
+    return `${totalSeconds}s`;
+  }
+
+  return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
+}
 
 function getScorePercentage(correctAnswers: number, totalQuestions: number) {
   if (totalQuestions === 0) {
@@ -92,16 +108,68 @@ export function QuizTakingSurface({
   const [started, setStarted] = useState<{
     mode: QuizMode;
     showCorrectAnswer: boolean;
+    shuffle: boolean;
+    questionCount: number;
   } | null>(null);
+
+  // Unscored re-run over just the questions missed on the active attempt.
+  const [drilling, setDrilling] = useState(false);
+
+  const [resumed, setResumed] = useState<SavedQuizProgress | null>(null);
+
+  // localStorage is an external store, and the server has none — so it is read
+  // through useSyncExternalStore with a null server snapshot. The snapshot is
+  // the raw string, which stays referentially stable across reads; parsing
+  // happens in a memo, since a fresh object per read would loop forever.
+  const rawProgress = useSyncExternalStore(
+    subscribeToQuizProgress,
+    () => readRawQuizProgress(quizSet.id),
+    () => null,
+  );
+
+  const questionIds = useMemo(
+    () => quizSet.questions.map((question) => question.id),
+    [quizSet.questions],
+  );
+
+  const resumable = useMemo(
+    () => parseQuizProgress(rawProgress, quizSet.id, questionIds),
+    [rawProgress, quizSet.id, questionIds],
+  );
 
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
   const activeAnswerMap = activeAttempt
-    ? getAttemptAnswerMap(activeAttempt.answers)
+    ? normalizeStoredAnswers(activeAttempt.answers)
     : {};
   const missedQuestions = activeAttempt
     ? quizSet.questions.filter(
-        (question) => activeAnswerMap[question.id] !== question.correctChoice,
+        (question) => activeAnswerMap[question.id]?.choice !== question.correctChoice,
+      )
+    : [];
+  // Right, but the student said they guessed — worth drilling even though the
+  // score counted it.
+  const guessedQuestions = activeAttempt
+    ? quizSet.questions.filter(
+        (question) =>
+          activeAnswerMap[question.id]?.choice === question.correctChoice &&
+          activeAnswerMap[question.id]?.confidence === "guessed",
+      )
+    : [];
+  // Only present on attempts submitted since timing was recorded.
+  const timedAnswers = Object.values(activeAnswerMap).filter(
+    (answer) => answer.elapsedMs !== null,
+  );
+  const totalElapsedMs = timedAnswers.reduce(
+    (sum, answer) => sum + (answer.elapsedMs ?? 0),
+    0,
+  );
+
+  // Everything worth another look, kept in question order.
+  const weakQuestions = activeAttempt
+    ? quizSet.questions.filter(
+        (question) =>
+          missedQuestions.includes(question) || guessedQuestions.includes(question),
       )
     : [];
 
@@ -138,6 +206,9 @@ export function QuizTakingSurface({
         collection quiz only ever appears here — and it is degraded by
         construction whenever any source is a PDF, since the model reads
         extracted text rather than the files.
+
+        Kept above every branch: the warning is most needed while the quiz is
+        actually being answered, which is when a wrong key would be believed.
       */}
       <GenerationProvenance
         provider={quizSet.provider}
@@ -145,7 +216,22 @@ export function QuizTakingSurface({
         kind="quiz"
       />
 
-      {activeAttempt ? (
+      {activeAttempt && drilling ? (
+        <FlashcardQuizRunner
+          quizSetId={quizSet.id}
+          questions={weakQuestions}
+          // A drill exists to teach the answers that were missed, so the key
+          // and explanation are always shown.
+          showCorrectAnswer
+          shuffle
+          practice
+          practiceLabel="drill"
+          exitLabel="Back to results"
+          formAction={formAction}
+          pending={false}
+          onExit={() => setDrilling(false)}
+        />
+      ) : activeAttempt ? (
         <div className="grid gap-5">
           <div className="rounded-[28px] border border-primary/15 bg-primary/10 p-6">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
@@ -166,10 +252,21 @@ export function QuizTakingSurface({
                   {missedQuestions.length > 0
                     ? ` ${missedQuestions.length} to review.`
                     : ""}
+                  {guessedQuestions.length > 0
+                    ? ` ${guessedQuestions.length} you got right by guessing.`
+                    : ""}
                 </p>
               </div>
               <div className="text-sm leading-7 text-muted">
                 Submitted {formatAttemptDate(activeAttempt.createdAt)}
+                {timedAnswers.length > 0 ? (
+                  <>
+                    <br />
+                    Took {formatDuration(totalElapsedMs)}, averaging{" "}
+                    {formatDuration(totalElapsedMs / timedAnswers.length)} a
+                    question
+                  </>
+                ) : null}
               </div>
             </div>
 
@@ -197,33 +294,48 @@ export function QuizTakingSurface({
                     : "Back to document"}
                 </Link>
               ) : null}
-              {/*
-                Remediation cards are appended to the source document's own
-                deck, and a deck is still strictly one-per-document — so a
-                collection quiz has nowhere to put them.
-              */}
-              {missedQuestions.length > 0 && source?.kind === "document" ? (
-                <form action={remediationFormAction}>
-                  <input type="hidden" name="attemptId" value={activeAttempt.id} />
+              {weakQuestions.length > 0 ? (
+                <>
+                  {/* The drill runs entirely client-side over questions already
+                      loaded, so a collection quiz can use it too. */}
                   <button
-                    type="submit"
-                    disabled={remediationPending}
-                    className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong disabled:opacity-60"
+                    type="button"
+                    onClick={() => setDrilling(true)}
+                    className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
                   >
-                    {remediationPending
-                      ? "Making flashcards..."
-                      : `Make flashcards from ${missedQuestions.length} missed question${
-                          missedQuestions.length === 1 ? "" : "s"
-                        }`}
+                    Drill the {weakQuestions.length} worth another look
                   </button>
-                </form>
+                  {/*
+                    Remediation cards are appended to the source document's own
+                    deck, and a deck is still strictly one-per-document — so a
+                    collection quiz has nowhere to put them. The server action
+                    enforces the same rule.
+                  */}
+                  {source?.kind === "document" ? (
+                  <form action={remediationFormAction}>
+                    <input type="hidden" name="attemptId" value={activeAttempt.id} />
+                    <button
+                      type="submit"
+                      disabled={remediationPending}
+                      className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong disabled:opacity-60"
+                    >
+                      {remediationPending
+                        ? "Making flashcards..."
+                        : `Make flashcards from ${weakQuestions.length} weak question${
+                            weakQuestions.length === 1 ? "" : "s"
+                          }`}
+                    </button>
+                  </form>
+                  ) : null}
+                </>
               ) : null}
             </div>
           </div>
 
           <div className="grid gap-4">
             {quizSet.questions.map((question) => {
-              const selectedChoice = activeAnswerMap[question.id];
+              const answer = activeAnswerMap[question.id];
+              const selectedChoice = answer?.choice;
 
               return (
                 <div
@@ -233,6 +345,9 @@ export function QuizTakingSurface({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
                       Question {question.position + 1}
+                      {answer?.elapsedMs != null
+                        ? ` · ${formatDuration(answer.elapsedMs)}`
+                        : ""}
                     </p>
                     <span
                       className={[
@@ -302,14 +417,65 @@ export function QuizTakingSurface({
           </div>
         </div>
       ) : !started ? (
-        <QuizModeChooser
-          onStart={(mode, showCorrectAnswer) => setStarted({ mode, showCorrectAnswer })}
-        />
+        <div className="grid gap-5">
+          {resumable ? (
+            <div className="rounded-[28px] border border-primary/15 bg-primary/10 p-6">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+                Unfinished attempt
+              </p>
+              <p className="mt-3 text-sm leading-7 text-foreground">
+                You were on question {resumable.currentIndex + 1} of{" "}
+                {resumable.deck.length}, with{" "}
+                {Object.keys(resumable.answers).length} answered. Picking up
+                keeps the order you already had.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResumed(resumable);
+                    setStarted({
+                      mode: "flashcard",
+                      showCorrectAnswer: resumable.showCorrectAnswer,
+                      shuffle: resumable.shuffle,
+                      // Only full runs are ever saved, so a resume is always one.
+                      questionCount: quizSet.questions.length,
+                    });
+                  }}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
+                >
+                  Resume quiz
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clearQuizProgress(quizSet.id)}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+                >
+                  Discard and start over
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <QuizModeChooser
+            totalQuestions={quizSet.questions.length}
+            onStart={(mode, showCorrectAnswer, shuffle, questionCount) =>
+              setStarted({ mode, showCorrectAnswer, shuffle, questionCount })
+            }
+          />
+        </div>
       ) : started.mode === "flashcard" ? (
         <FlashcardQuizRunner
           quizSetId={quizSet.id}
           questions={quizSet.questions}
           showCorrectAnswer={started.showCorrectAnswer}
+          shuffle={started.shuffle}
+          limit={started.questionCount}
+          // A run over part of the set cannot be a scored attempt: the server
+          // requires every question answered, and a short run in the history
+          // would not be comparable to a full one.
+          practice={started.questionCount < quizSet.questions.length}
+          initialProgress={resumed}
           formAction={formAction}
           pending={pending}
           submitError={state.message}

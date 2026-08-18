@@ -27,6 +27,8 @@ const quizSetDetailSelect = {
   id: true,
   title: true,
   model: true,
+  // Needed on the taking surface: an unverified answer key matters most at
+  // the moment it is being learned from, not only on the document page.
   provider: true,
   degradedGrounding: true,
   generationCount: true,

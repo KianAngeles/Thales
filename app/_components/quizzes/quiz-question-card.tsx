@@ -6,6 +6,9 @@ import type { ReactNode } from "react";
 // weak-spot drill so practising a question you keep missing looks exactly
 // like meeting it in the quiz itself.
 
+const kbdClassName =
+  "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 px-1.5 font-mono text-xs font-semibold text-muted";
+
 export type QuizQuestionCardQuestion = {
   id: string;
   prompt: string;
@@ -16,8 +19,9 @@ export type QuizQuestionCardQuestion = {
 
 type QuizQuestionCardProps = {
   question: QuizQuestionCardQuestion;
-  /** Kicker above the prompt. Callers number questions differently. */
-  label: string;
+  /** Kicker above the prompt. Callers number questions differently. Omitted
+   *  when the caller shuffles, where a stored position would only mislead. */
+  label?: string;
   selectedChoice: number | null;
   checked: boolean;
   /** When false the verdict still shows, but the key stays hidden. */
@@ -25,6 +29,16 @@ type QuizQuestionCardProps = {
   onSelect: (choiceIndex: number) => void;
   /** Extra detail under the kicker, e.g. how often this one is missed. */
   meta?: ReactNode;
+  /** Display position → stored choice index. Defaults to stored order. The
+   *  answer key stays in stored-index space: `selectedChoice` and everything
+   *  the caller submits hold stored indices, which is what the server scores. */
+  choiceOrder?: number[];
+  /** Numbers each choice, for callers that bind digit keys to them. */
+  showChoiceKeys?: boolean;
+  /** Rendered beside the verdict badge, e.g. a confidence control. */
+  afterVerdict?: ReactNode;
+  /** Rendered under the explanation, e.g. an "ask about this" action. */
+  afterExplanation?: ReactNode;
 };
 
 export function QuizQuestionCard({
@@ -35,21 +49,46 @@ export function QuizQuestionCard({
   showCorrectAnswer,
   onSelect,
   meta,
+  choiceOrder,
+  showChoiceKeys = false,
+  afterVerdict,
+  afterExplanation,
 }: QuizQuestionCardProps) {
   const isCorrect = checked && selectedChoice === question.correctChoice;
+  const order = choiceOrder ?? question.choices.map((_, index) => index);
+  const hasHeader = Boolean(label) || Boolean(meta);
 
   return (
     <div className="rounded-[28px] border border-border bg-background/70 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-          {label}
-        </p>
-        {meta}
-      </div>
-      <p className="mt-4 text-xl leading-8 text-foreground">{question.prompt}</p>
+      {hasHeader ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {label ? (
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+              {label}
+            </p>
+          ) : null}
+          {meta}
+        </div>
+      ) : null}
+      <p
+        className={[
+          "text-xl leading-8 text-foreground",
+          hasHeader ? "mt-4" : "",
+        ].join(" ")}
+      >
+        {question.prompt}
+      </p>
 
-      <div className="mt-5 grid gap-3">
-        {question.choices.map((choice, index) => {
+      {/* Single-select from a list of options is a radiogroup; as plain buttons
+          a screen reader announced unrelated controls and never said which was
+          chosen. */}
+      <div
+        role="radiogroup"
+        aria-label={question.prompt}
+        className="mt-5 grid gap-3"
+      >
+        {order.map((index, displayIndex) => {
+          const choice = question.choices[index];
           const isSelected = selectedChoice === index;
           const isCorrectChoice = question.correctChoice === index;
 
@@ -74,6 +113,16 @@ export function QuizQuestionCard({
             <button
               key={`${question.id}-${index}`}
               type="button"
+              role="radio"
+              aria-checked={isSelected}
+              // Roving tabindex: Tab reaches the group once, arrows move within
+              // it. With nothing picked yet the first option is the way in.
+              tabIndex={
+                isSelected || (selectedChoice === null && displayIndex === 0)
+                  ? 0
+                  : -1
+              }
+              data-quiz-choice=""
               disabled={checked}
               onClick={() => onSelect(index)}
               className={[
@@ -82,7 +131,14 @@ export function QuizQuestionCard({
               ].join(" ")}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="font-semibold text-foreground">{choice}</span>
+                <span className="flex items-center gap-3">
+                  {showChoiceKeys ? (
+                    <span aria-hidden className={kbdClassName}>
+                      {displayIndex + 1}
+                    </span>
+                  ) : null}
+                  <span className="font-semibold text-foreground">{choice}</span>
+                </span>
                 {checked && showCorrectAnswer && isCorrectChoice ? (
                   <span className="text-xs font-semibold uppercase tracking-[0.16em] text-success">
                     Correct answer
@@ -99,6 +155,18 @@ export function QuizQuestionCard({
         })}
       </div>
 
+      {/* The verdict is otherwise carried by colour and a badge that appears
+          silently, so it is announced. */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {checked
+          ? `${isCorrect ? "Correct" : "Incorrect"}. ${
+              showCorrectAnswer
+                ? `The correct answer is ${question.choices[question.correctChoice]}. ${question.explanation}`
+                : ""
+            }`
+          : ""}
+      </div>
+
       {checked ? (
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <span
@@ -111,6 +179,7 @@ export function QuizQuestionCard({
           >
             {isCorrect ? "Correct" : "Needs review"}
           </span>
+          {afterVerdict}
         </div>
       ) : null}
 
@@ -122,6 +191,7 @@ export function QuizQuestionCard({
           <p className="mt-3 text-sm leading-7 text-foreground">
             {question.explanation}
           </p>
+          {afterExplanation}
         </div>
       ) : null}
     </div>

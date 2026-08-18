@@ -10,6 +10,11 @@ import {
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
+import {
+  isAnswerConfidence,
+  normalizeStoredAnswers,
+  type StoredAnswer,
+} from "@/app/_lib/quiz-answers";
 import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
@@ -26,7 +31,6 @@ import {
   MIN_COLLECTION_DOCUMENTS,
 } from "@/app/_lib/collection-study-limits";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
-import { getAttemptAnswerMap } from "@/app/_lib/quiz-answers";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import {
   buildDocumentGroundingContext,
@@ -475,7 +479,7 @@ export async function submitQuizAttemptAction(
     };
   }
 
-  const answers: Record<string, number> = {};
+  const answers: Record<string, StoredAnswer> = {};
 
   for (const question of quizSet.questions) {
     const submitted = String(formData.get(`answer-${question.id}`) ?? "").trim();
@@ -495,11 +499,27 @@ export async function submitQuizAttemptAction(
       };
     }
 
-    answers[question.id] = selectedChoice;
+    // Optional: the run stays usable for anyone who ignores the prompt.
+    const submittedConfidence = formData.get(`confidence-${question.id}`);
+    const submittedElapsed = Number.parseInt(
+      String(formData.get(`elapsed-${question.id}`) ?? ""),
+      10,
+    );
+
+    answers[question.id] = {
+      choice: selectedChoice,
+      confidence: isAnswerConfidence(submittedConfidence)
+        ? submittedConfidence
+        : null,
+      elapsedMs:
+        Number.isInteger(submittedElapsed) && submittedElapsed >= 0
+          ? submittedElapsed
+          : null,
+    };
   }
 
   const correctAnswers = quizSet.questions.filter(
-    (question) => answers[question.id] === question.correctChoice,
+    (question) => answers[question.id].choice === question.correctChoice,
   ).length;
 
   let attemptId: string;
@@ -622,10 +642,21 @@ export async function generateRemediationFlashcardsAction(
     };
   }
 
-  const answerMap = getAttemptAnswerMap(attempt.answers);
-  const missedQuestions = attempt.quizSet.questions.filter(
-    (question) => answerMap[question.id] !== question.correctChoice,
-  );
+  const answerMap = normalizeStoredAnswers(attempt.answers);
+  // A right answer the student admits they guessed is a gap the score cannot
+  // see, so it earns a card alongside the ones they got wrong. An unanswered
+  // question is neither — see wasAsked.
+  const missedQuestions = attempt.quizSet.questions.filter((question) => {
+    const answer = answerMap[question.id];
+
+    if (!answer) {
+      return false;
+    }
+
+    return (
+      answer.choice !== question.correctChoice || answer.confidence === "guessed"
+    );
+  });
 
   if (missedQuestions.length === 0) {
     return {
@@ -637,14 +668,20 @@ export async function generateRemediationFlashcardsAction(
 
   const notes = missedQuestions
     .map((question, index) => {
-      const selectedChoice = answerMap[question.id];
-      const yourAnswer = Number.isInteger(selectedChoice)
-        ? question.choices[selectedChoice]
+      const answer = answerMap[question.id];
+      const yourAnswer = answer
+        ? question.choices[answer.choice]
         : "(no answer)";
 
+      // A guessed-but-correct answer is described as such, so the generated
+      // card addresses shaky knowledge rather than a wrong belief.
+      const wasGuessedCorrectly =
+        answer?.choice === question.correctChoice &&
+        answer?.confidence === "guessed";
+
       return [
-        `Missed question ${index + 1}: ${question.prompt}`,
-        `Your answer: ${yourAnswer}`,
+        `${wasGuessedCorrectly ? "Guessed" : "Missed"} question ${index + 1}: ${question.prompt}`,
+        `Your answer: ${yourAnswer}${wasGuessedCorrectly ? " (correct, but guessed)" : ""}`,
         `Correct answer: ${question.choices[question.correctChoice]}`,
         `Why: ${question.explanation}`,
       ].join("\n");
