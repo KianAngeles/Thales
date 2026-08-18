@@ -97,6 +97,9 @@ export function QuizTakingSurface({
     shuffle: boolean;
   } | null>(null);
 
+  // Unscored re-run over just the questions missed on the active attempt.
+  const [drilling, setDrilling] = useState(false);
+
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
   const activeAnswerMap = activeAttempt ? getAnswerMap(activeAttempt.answers) : {};
@@ -134,7 +137,21 @@ export function QuizTakingSurface({
         </div>
       </div>
 
-      {activeAttempt ? (
+      {activeAttempt && drilling ? (
+        <FlashcardQuizRunner
+          quizSetId={quizSet.id}
+          questions={missedQuestions}
+          // A drill exists to teach the answers that were missed, so the key
+          // and explanation are always shown.
+          showCorrectAnswer
+          shuffle
+          practice
+          exitLabel="Back to results"
+          formAction={formAction}
+          pending={false}
+          onExit={() => setDrilling(false)}
+        />
+      ) : activeAttempt ? (
         <div className="grid gap-5">
           <div className="rounded-[28px] border border-primary/15 bg-primary/10 p-6">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
@@ -183,20 +200,29 @@ export function QuizTakingSurface({
                 Back to document
               </Link>
               {missedQuestions.length > 0 ? (
-                <form action={remediationFormAction}>
-                  <input type="hidden" name="attemptId" value={activeAttempt.id} />
+                <>
                   <button
-                    type="submit"
-                    disabled={remediationPending}
-                    className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong disabled:opacity-60"
+                    type="button"
+                    onClick={() => setDrilling(true)}
+                    className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
                   >
-                    {remediationPending
-                      ? "Making flashcards..."
-                      : `Make flashcards from ${missedQuestions.length} missed question${
-                          missedQuestions.length === 1 ? "" : "s"
-                        }`}
+                    Drill the {missedQuestions.length} you missed
                   </button>
-                </form>
+                  <form action={remediationFormAction}>
+                    <input type="hidden" name="attemptId" value={activeAttempt.id} />
+                    <button
+                      type="submit"
+                      disabled={remediationPending}
+                      className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong disabled:opacity-60"
+                    >
+                      {remediationPending
+                        ? "Making flashcards..."
+                        : `Make flashcards from ${missedQuestions.length} missed question${
+                            missedQuestions.length === 1 ? "" : "s"
+                          }`}
+                    </button>
+                  </form>
+                </>
               ) : null}
             </div>
           </div>

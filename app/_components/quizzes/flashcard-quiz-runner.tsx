@@ -57,6 +57,12 @@ type FlashcardQuizRunnerProps = {
   pending: boolean;
   submitError?: string;
   onExit: () => void;
+  // Practice runs drill a subset (the questions missed on an attempt) and are
+  // deliberately not scored: the server requires a full set of answers, and a
+  // perfect run over only the previously-missed questions would distort the
+  // score trend. Finishing one just returns to the results.
+  practice?: boolean;
+  exitLabel?: string;
 };
 
 export function FlashcardQuizRunner({
@@ -68,6 +74,8 @@ export function FlashcardQuizRunner({
   pending,
   submitError,
   onExit,
+  practice = false,
+  exitLabel = "Change quiz mode",
 }: FlashcardQuizRunnerProps) {
   // Shuffled once when the runner mounts, which only happens after the user
   // starts the quiz — so the random order is never part of a server render
@@ -108,6 +116,11 @@ export function FlashcardQuizRunner({
       setCurrentIndex((previous) => previous + 1);
       setSelectedChoice(null);
       setChecked(false);
+      return;
+    }
+
+    if (practice) {
+      onExit();
       return;
     }
 
@@ -206,7 +219,7 @@ export function FlashcardQuizRunner({
           onClick={onExit}
           className="text-sm font-semibold text-muted hover:text-foreground"
         >
-          Change quiz mode
+          {exitLabel}
         </button>
       </div>
 
@@ -340,7 +353,9 @@ export function FlashcardQuizRunner({
             {pending
               ? "Submitting quiz..."
               : isLast
-                ? "Finish quiz"
+                ? practice
+                  ? "Finish drill"
+                  : "Finish quiz"
                 : "Next question"}
           </Button>
         )}
@@ -363,7 +378,9 @@ export function FlashcardQuizRunner({
             {!checked
               ? "to check"
               : isLast
-                ? "to finish the quiz"
+                ? practice
+                  ? "to finish the drill"
+                  : "to finish the quiz"
                 : "for the next question"}
           </span>
         </p>
