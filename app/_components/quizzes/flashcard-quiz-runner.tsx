@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/app/_components/ui/button";
+import {
+  clearQuizProgress,
+  saveQuizProgress,
+  type SavedQuizProgress,
+} from "@/app/_lib/quiz-progress";
 
 const kbdClassName =
   "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 px-1.5 font-mono text-xs font-semibold text-muted";
@@ -35,6 +40,38 @@ function shuffleArray<T>(items: T[]) {
   return result;
 }
 
+// Rebuilds the exact deck a saved attempt was using, so resuming keeps the
+// shuffled order it had rather than reshuffling under the user.
+function restoreDeck(
+  questions: FlashcardQuestion[],
+  progress: SavedQuizProgress,
+): DeckEntry[] | null {
+  const byId = new Map(questions.map((question) => [question.id, question]));
+  const deck: DeckEntry[] = [];
+
+  for (const entry of progress.deck) {
+    const question = byId.get(entry.questionId);
+
+    // A choiceOrder that is not a permutation of this question's choices would
+    // hide or duplicate an option, so fall back to a fresh deck instead.
+    const isPermutation =
+      question !== undefined &&
+      entry.choiceOrder.length === question.choices.length &&
+      new Set(entry.choiceOrder).size === question.choices.length &&
+      entry.choiceOrder.every(
+        (index) => index >= 0 && index < question.choices.length,
+      );
+
+    if (!question || !isPermutation) {
+      return null;
+    }
+
+    deck.push({ question, choiceOrder: entry.choiceOrder });
+  }
+
+  return deck.length === questions.length ? deck : null;
+}
+
 function buildDeck(questions: FlashcardQuestion[], shuffle: boolean): DeckEntry[] {
   const ordered = shuffle ? shuffleArray(questions) : questions;
 
@@ -63,6 +100,7 @@ type FlashcardQuizRunnerProps = {
   // score trend. Finishing one just returns to the results.
   practice?: boolean;
   exitLabel?: string;
+  initialProgress?: SavedQuizProgress | null;
 };
 
 export function FlashcardQuizRunner({
@@ -76,13 +114,40 @@ export function FlashcardQuizRunner({
   onExit,
   practice = false,
   exitLabel = "Change quiz mode",
+  initialProgress = null,
 }: FlashcardQuizRunnerProps) {
   // Shuffled once when the runner mounts, which only happens after the user
   // starts the quiz — so the random order is never part of a server render
-  // and cannot cause a hydration mismatch.
-  const [deck] = useState(() => buildDeck(questions, shuffle));
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+  // and cannot cause a hydration mismatch. A resumed attempt keeps the deck it
+  // was already using.
+  // Resolved together: a save that cannot rebuild its deck is discarded whole,
+  // rather than resuming at an index and answer set the fresh deck never had.
+  const [initialState] = useState(() => {
+    const restoredDeck = initialProgress
+      ? restoreDeck(questions, initialProgress)
+      : null;
+
+    if (initialProgress && restoredDeck) {
+      return {
+        deck: restoredDeck,
+        // Resuming re-presents the question the user was on rather than
+        // trusting a half-finished check, so it starts unanswered; any stored
+        // answer for it is overwritten when they check again.
+        currentIndex: initialProgress.currentIndex,
+        answers: initialProgress.answers,
+      };
+    }
+
+    return {
+      deck: buildDeck(questions, shuffle),
+      currentIndex: 0,
+      answers: {} as Record<string, number>,
+    };
+  });
+
+  const [deck] = useState(initialState.deck);
+  const [currentIndex, setCurrentIndex] = useState(initialState.currentIndex);
+  const [answers, setAnswers] = useState(initialState.answers);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
 
@@ -124,6 +189,10 @@ export function FlashcardQuizRunner({
       return;
     }
 
+    // The attempt is about to become server-side history, so the local
+    // resume cache has nothing left to offer.
+    clearQuizProgress(quizSetId);
+
     const formData = new FormData();
     formData.set("quizSetId", quizSetId);
 
@@ -137,6 +206,39 @@ export function FlashcardQuizRunner({
 
     formAction(formData);
   }
+
+  // Persist after every checked answer so a refresh or a mis-click on the exit
+  // button no longer costs the attempt. Practice drills are excluded: they are
+  // a short unscored detour, and saving one would offer to "resume" a drill in
+  // place of the real quiz.
+  useEffect(() => {
+    if (practice) {
+      return;
+    }
+
+    saveQuizProgress({
+      quizSetId,
+      questionIds: questions.map((entry) => entry.id),
+      deck: deck.map((entry) => ({
+        questionId: entry.question.id,
+        choiceOrder: entry.choiceOrder,
+      })),
+      currentIndex,
+      answers,
+      showCorrectAnswer,
+      shuffle,
+      savedAt: Date.now(),
+    });
+  }, [
+    practice,
+    quizSetId,
+    questions,
+    deck,
+    currentIndex,
+    answers,
+    showCorrectAnswer,
+    shuffle,
+  ]);
 
   // Drilling one question at a time is a keyboard loop: pick, check, advance.
   // Digits map to what is on screen, so they follow the shuffled order rather

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState, useSyncExternalStore } from "react";
 import {
   generateRemediationFlashcardsAction,
   submitQuizAttemptAction,
@@ -12,6 +12,13 @@ import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-ru
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
+import {
+  clearQuizProgress,
+  parseQuizProgress,
+  readRawQuizProgress,
+  subscribeToQuizProgress,
+  type SavedQuizProgress,
+} from "@/app/_lib/quiz-progress";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -99,6 +106,28 @@ export function QuizTakingSurface({
 
   // Unscored re-run over just the questions missed on the active attempt.
   const [drilling, setDrilling] = useState(false);
+
+  const [resumed, setResumed] = useState<SavedQuizProgress | null>(null);
+
+  // localStorage is an external store, and the server has none — so it is read
+  // through useSyncExternalStore with a null server snapshot. The snapshot is
+  // the raw string, which stays referentially stable across reads; parsing
+  // happens in a memo, since a fresh object per read would loop forever.
+  const rawProgress = useSyncExternalStore(
+    subscribeToQuizProgress,
+    () => readRawQuizProgress(quizSet.id),
+    () => null,
+  );
+
+  const questionIds = useMemo(
+    () => quizSet.questions.map((question) => question.id),
+    [quizSet.questions],
+  );
+
+  const resumable = useMemo(
+    () => parseQuizProgress(rawProgress, quizSet.id, questionIds),
+    [rawProgress, quizSet.id, questionIds],
+  );
 
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
@@ -308,17 +337,57 @@ export function QuizTakingSurface({
           </div>
         </div>
       ) : !started ? (
-        <QuizModeChooser
-          onStart={(mode, showCorrectAnswer, shuffle) =>
-            setStarted({ mode, showCorrectAnswer, shuffle })
-          }
-        />
+        <div className="grid gap-5">
+          {resumable ? (
+            <div className="rounded-[28px] border border-primary/15 bg-primary/10 p-6">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+                Unfinished attempt
+              </p>
+              <p className="mt-3 text-sm leading-7 text-foreground">
+                You were on question {resumable.currentIndex + 1} of{" "}
+                {resumable.deck.length}, with{" "}
+                {Object.keys(resumable.answers).length} answered. Picking up
+                keeps the order you already had.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResumed(resumable);
+                    setStarted({
+                      mode: "flashcard",
+                      showCorrectAnswer: resumable.showCorrectAnswer,
+                      shuffle: resumable.shuffle,
+                    });
+                  }}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
+                >
+                  Resume quiz
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clearQuizProgress(quizSet.id)}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+                >
+                  Discard and start over
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <QuizModeChooser
+            onStart={(mode, showCorrectAnswer, shuffle) =>
+              setStarted({ mode, showCorrectAnswer, shuffle })
+            }
+          />
+        </div>
       ) : started.mode === "flashcard" ? (
         <FlashcardQuizRunner
           quizSetId={quizSet.id}
           questions={quizSet.questions}
           showCorrectAnswer={started.showCorrectAnswer}
           shuffle={started.shuffle}
+          initialProgress={resumed}
           formAction={formAction}
           pending={pending}
           submitError={state.message}
