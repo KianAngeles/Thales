@@ -287,6 +287,27 @@ export function FlashcardQuizRunner({
         return;
       }
 
+      // Arrow keys are the expected way to move within a radiogroup.
+      if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) {
+        event.preventDefault();
+
+        const step =
+          event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+        const currentDisplayIndex =
+          selectedChoice === null ? -1 : choiceOrder.indexOf(selectedChoice);
+
+        // From nothing selected, Down picks the first and Up the last.
+        const nextDisplayIndex =
+          currentDisplayIndex === -1
+            ? step === 1
+              ? 0
+              : choiceOrder.length - 1
+            : (currentDisplayIndex + step + choiceOrder.length) % choiceOrder.length;
+
+        setSelectedChoice(choiceOrder[nextDisplayIndex]);
+        return;
+      }
+
       const digit = Number.parseInt(event.key, 10);
 
       if (Number.isInteger(digit) && digit >= 1 && digit <= choiceOrder.length) {
@@ -308,10 +329,7 @@ export function FlashcardQuizRunner({
             Question {currentIndex + 1} of {total}
           </p>
           {answered.length > 0 ? (
-            <span
-              aria-live="polite"
-              className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted"
-            >
+            <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
               {correctCount}/{answered.length} correct
             </span>
           ) : null}
@@ -356,7 +374,14 @@ export function FlashcardQuizRunner({
           {question.prompt}
         </p>
 
-        <div className="mt-5 grid gap-3">
+        {/* Single-select from a list of options is a radiogroup; as plain
+            buttons a screen reader announced four unrelated controls and never
+            said which was chosen. */}
+        <div
+          role="radiogroup"
+          aria-label={question.prompt}
+          className="mt-5 grid gap-3"
+        >
           {choiceOrder.map((index, displayIndex) => {
             const choice = question.choices[index];
             const isSelected = selectedChoice === index;
@@ -382,6 +407,16 @@ export function FlashcardQuizRunner({
               <button
                 key={`${question.id}-${index}`}
                 type="button"
+                role="radio"
+                aria-checked={isSelected}
+                // Roving tabindex: Tab reaches the group once, arrows move
+                // within it. With nothing picked yet the first option is the
+                // way in.
+                tabIndex={
+                  isSelected || (selectedChoice === null && displayIndex === 0)
+                    ? 0
+                    : -1
+                }
                 data-quiz-choice=""
                 disabled={checked}
                 onClick={() => setSelectedChoice(index)}
@@ -411,6 +446,18 @@ export function FlashcardQuizRunner({
               </button>
             );
           })}
+        </div>
+
+        {/* The verdict is otherwise carried by colour and a badge that appears
+            silently, so it is announced. */}
+        <div role="status" aria-live="polite" className="sr-only">
+          {checked
+            ? `${isCorrect ? "Correct" : "Incorrect"}. ${
+                showCorrectAnswer
+                  ? `The correct answer is ${question.choices[question.correctChoice]}. ${question.explanation}`
+                  : ""
+              }`
+            : ""}
         </div>
 
         {checked ? (
