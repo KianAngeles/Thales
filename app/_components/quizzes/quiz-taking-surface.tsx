@@ -35,10 +35,6 @@ type QuizTakingSurfaceProps = {
     provider: string | null;
     degradedGrounding: boolean;
     generationCount: number;
-    document: {
-      id: string;
-      title: string;
-    };
     questions: Array<{
       id: string;
       prompt: string;
@@ -55,6 +51,16 @@ type QuizTakingSurfaceProps = {
       answers: unknown;
     }>;
   };
+  /**
+   * Where this quiz came from. Null-safe because a collection quiz has no
+   * document to go back to — the "Back to document" links and the
+   * make-flashcards-from-misses button only apply to document-backed quizzes.
+   */
+  source: {
+    kind: "document" | "collection";
+    label: string;
+    href: string;
+  } | null;
   activeAttemptId?: string;
 };
 
@@ -82,6 +88,7 @@ function formatAttemptDate(value: Date | string) {
 
 export function QuizTakingSurface({
   quizSet,
+  source,
   activeAttemptId,
 }: QuizTakingSurfaceProps) {
   const [state, formAction, pending] = useActionState<
@@ -194,12 +201,19 @@ export function QuizTakingSurface({
         </div>
       </div>
 
-      {/* Kept above every branch: the warning is most needed while the quiz is
-          actually being answered, which is when a wrong key would be believed. */}
+      {/*
+        The document page shows this under its own quiz panel, but a
+        collection quiz only ever appears here — and it is degraded by
+        construction whenever any source is a PDF, since the model reads
+        extracted text rather than the files.
+
+        Kept above every branch: the warning is most needed while the quiz is
+        actually being answered, which is when a wrong key would be believed.
+      */}
       <GenerationProvenance
-        kind="quiz"
         provider={quizSet.provider}
         degradedGrounding={quizSet.degradedGrounding}
+        kind="quiz"
       />
 
       {activeAttempt && drilling ? (
@@ -270,14 +284,20 @@ export function QuizTakingSurface({
               >
                 Retake quiz
               </button>
-              <Link
-                href={`/documents/${quizSet.document.id}`}
-                className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
-              >
-                Back to document
-              </Link>
+              {source ? (
+                <Link
+                  href={source.href}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+                >
+                  {source.kind === "collection"
+                    ? "Back to documents"
+                    : "Back to document"}
+                </Link>
+              ) : null}
               {weakQuestions.length > 0 ? (
                 <>
+                  {/* The drill runs entirely client-side over questions already
+                      loaded, so a collection quiz can use it too. */}
                   <button
                     type="button"
                     onClick={() => setDrilling(true)}
@@ -285,6 +305,13 @@ export function QuizTakingSurface({
                   >
                     Drill the {weakQuestions.length} worth another look
                   </button>
+                  {/*
+                    Remediation cards are appended to the source document's own
+                    deck, and a deck is still strictly one-per-document — so a
+                    collection quiz has nowhere to put them. The server action
+                    enforces the same rule.
+                  */}
+                  {source?.kind === "document" ? (
                   <form action={remediationFormAction}>
                     <input type="hidden" name="attemptId" value={activeAttempt.id} />
                     <button
@@ -299,6 +326,7 @@ export function QuizTakingSurface({
                           }`}
                     </button>
                   </form>
+                  ) : null}
                 </>
               ) : null}
             </div>
@@ -503,12 +531,16 @@ export function QuizTakingSurface({
             <Button type="submit" size="lg" disabled={pending}>
               {pending ? "Submitting quiz..." : "Submit quiz"}
             </Button>
-            <Link
-              href={`/documents/${quizSet.document.id}`}
-              className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground hover:bg-surface-strong"
-            >
-              Back to document
-            </Link>
+            {source ? (
+              <Link
+                href={source.href}
+                className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground hover:bg-surface-strong"
+              >
+                {source.kind === "collection"
+                  ? "Back to documents"
+                  : "Back to document"}
+              </Link>
+            ) : null}
           </div>
         </form>
       )}

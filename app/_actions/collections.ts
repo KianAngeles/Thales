@@ -118,8 +118,10 @@ export async function deleteCollectionAction(formData: FormData) {
     return;
   }
 
-  // Document.collectionId is a nullable SetNull relation, so this only
-  // un-groups the documents in it — it never deletes them.
+  // Document.collectionId is a nullable SetNull relation, so the documents
+  // in it are only un-grouped, never deleted. A collection quiz is the one
+  // exception: it cascades away with the collection, since it has no meaning
+  // without it. The library confirms before reaching this when one exists.
   await prisma.collection.deleteMany({
     where: {
       id: collectionId,

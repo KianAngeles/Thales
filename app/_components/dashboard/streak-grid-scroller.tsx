@@ -23,7 +23,7 @@ export function StreakGridScroller({ children }: { children: ReactNode }) {
     // enough height to trip a stray vertical scrollbar inside the card.
     <div
       ref={scrollerRef}
-      className="streak-scroller min-w-0 overflow-x-auto overflow-y-hidden pb-2"
+      className="streak-scroller min-w-0 flex-1 overflow-x-auto overflow-y-hidden pb-2"
     >
       {children}
     </div>

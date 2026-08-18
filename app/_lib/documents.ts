@@ -272,43 +272,6 @@ export function getDocumentStudyState(
   };
 }
 
-export const getDocumentCountForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
-
-  return prisma.document.count({
-    where: {
-      userId: appUser.id,
-    },
-  });
-});
-
-export const getSummaryCountForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
-
-  return prisma.summary.count({
-    where: {
-      document: {
-        userId: appUser.id,
-      },
-    },
-  });
-});
-
-export const getRecentDocumentsForCurrentUser = cache(async (limit = 3) => {
-  const appUser = await requireOnboardedAppUser();
-
-  return prisma.document.findMany({
-    where: {
-      userId: appUser.id,
-    },
-    orderBy: {
-      updatedAt: "desc",
-    },
-    take: limit,
-    select: documentListSelect,
-  });
-});
-
 export async function getOwnedDocumentOrThrow(documentId: string) {
   const appUser = await requireOnboardedAppUser();
   const document = await prisma.document.findFirst({

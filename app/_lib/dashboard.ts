@@ -1,9 +1,10 @@
 import { cache } from "react";
-import { ProgressEventType } from "@prisma/client";
+import { DocumentOrigin, ProgressEventType } from "@prisma/client";
 import { prisma } from "@/app/_lib/prisma";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
+import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
 import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
 
 const dashboardRecentDocumentSelect = {
@@ -76,6 +77,12 @@ const recentQuizSetSelect = {
       title: true,
     },
   },
+  collection: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
   questions: {
     select: {
       id: true,
@@ -144,7 +151,9 @@ function getProgressEventPresentation(event: {
         label: metadata.regenerated ? "Quiz regenerated" : "Quiz generated",
         description: event.document
           ? `Saved a quiz set for ${event.document.title}.`
-          : "Saved a quiz set.",
+          : metadata.collectionName
+            ? `Saved a quiz set across the ${metadata.collectionName} collection.`
+            : "Saved a quiz set.",
         tone: "primary" as const,
         href: event.document ? `/documents/${event.document.id}` : "/quizzes",
       };
@@ -168,7 +177,9 @@ function getProgressEventPresentation(event: {
         label: "Quiz completed",
         description: event.document
           ? `Finished ${event.document.title} with ${correctAnswers}/${totalQuestions} correct.`
-          : `Finished a quiz with ${correctAnswers}/${totalQuestions} correct.`,
+          : metadata.collectionName
+            ? `Finished the ${metadata.collectionName} collection quiz with ${correctAnswers}/${totalQuestions} correct.`
+            : `Finished a quiz with ${correctAnswers}/${totalQuestions} correct.`,
         tone: "success" as const,
         href: event.document ? `/documents/${event.document.id}` : "/quizzes",
       };
@@ -192,10 +203,10 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     summaryCount,
     flashcardSetCount,
     quizSetCount,
-    quizAttemptCount,
     dueFlashcardCount,
     progressEventCount,
     completedDocumentCount,
+    weakSpotCount,
     recentDocuments,
     recentSummaries,
     recentFlashcardSets,
@@ -206,36 +217,24 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     prisma.document.count({
       where: {
         userId: appUser.id,
+        // The library hides chat attachments, so counting them here made the
+        // dashboard claim more documents than /documents would ever show.
+        origin: DocumentOrigin.LIBRARY,
       },
     }),
     prisma.summary.count({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     }),
     prisma.flashcardSet.count({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     }),
     prisma.quizSet.count({
       where: {
-        document: {
-          userId: appUser.id,
-        },
-      },
-    }),
-    prisma.quizAttempt.count({
-      where: {
-        quizSet: {
-          document: {
-            userId: appUser.id,
-          },
-        },
+        userId: appUser.id,
       },
     }),
     prisma.flashcard.count({
@@ -244,9 +243,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
           lte: new Date(),
         },
         flashcardSet: {
-          document: {
-            userId: appUser.id,
-          },
+          userId: appUser.id,
         },
       },
     }),
@@ -258,6 +255,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     prisma.document.count({
       where: {
         userId: appUser.id,
+        origin: DocumentOrigin.LIBRARY,
         summary: {
           isNot: null,
         },
@@ -269,21 +267,23 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
         },
       },
     }),
+    // Inside the Promise.all rather than awaited before it. requireOnboardedAppUser
+    // is cache()d, so the nested session lookup costs nothing extra.
+    getWeakSpotCountForCurrentUser(),
     prisma.document.findMany({
       where: {
         userId: appUser.id,
+        origin: DocumentOrigin.LIBRARY,
       },
       orderBy: {
         updatedAt: "desc",
       },
-      take: 4,
+      take: 3,
       select: dashboardRecentDocumentSelect,
     }),
     prisma.summary.findMany({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
       orderBy: {
         updatedAt: "desc",
@@ -293,9 +293,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     }),
     prisma.flashcardSet.findMany({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
       orderBy: {
         updatedAt: "desc",
@@ -305,9 +303,7 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
     }),
     prisma.quizSet.findMany({
       where: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
       orderBy: {
         updatedAt: "desc",
@@ -359,10 +355,10 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       summaryCount,
       flashcardSetCount,
       quizSetCount,
-      quizAttemptCount,
       dueFlashcardCount,
       progressEventCount,
       completedDocumentCount,
+      weakSpotCount,
     },
     recentDocuments,
     recentSummaries,

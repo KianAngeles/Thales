@@ -8,6 +8,7 @@ import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { EmptyState } from "@/app/_components/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
 import { getDocumentPreviewText } from "@/app/_lib/documents";
+import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -30,6 +31,16 @@ function ClockIcon(props: SVGProps<SVGSVGElement>) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function TargetIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="12" cy="12" r="4.5" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" />
     </svg>
   );
 }
@@ -99,19 +110,28 @@ export default async function DashboardPage() {
   const latestSummary = recentSummaries[0];
   const latestFlashcardSet = recentFlashcardSets[0];
   const latestQuizSet = recentQuizSets[0];
+  // A quiz is written from one document or from a whole collection, so what
+  // to call it and where to link back to is resolved in one place.
+  const latestQuizSource = latestQuizSet ? getQuizSetSource(latestQuizSet) : null;
   const savedOutputCount =
     counts.summaryCount + counts.flashcardSetCount + counts.quizSetCount;
   const dueFlashcardCount = counts.dueFlashcardCount;
+  const weakSpotCount = counts.weakSpotCount;
 
-  const hero = latestQuizSet
+  const hero = latestQuizSet && latestQuizSource
     ? {
-        title: latestQuizSet.document.title,
+        title: latestQuizSource.label,
         description:
-          "A saved quiz is ready to reopen, with the source document one click away if you want to refine the material first.",
+          latestQuizSource.kind === "collection"
+            ? "A saved quiz spanning every document in this collection is ready to reopen."
+            : "A saved quiz is ready to reopen, with the source document one click away if you want to refine the material first.",
         primaryHref: `/quizzes?set=${latestQuizSet.id}`,
         primaryLabel: latestQuizSet.attempts[0] ? "Retake quiz" : "Take quiz",
-        secondaryHref: `/documents/${latestQuizSet.document.id}`,
-        secondaryLabel: "Open source",
+        secondaryHref: latestQuizSource.href,
+        secondaryLabel:
+          latestQuizSource.kind === "collection"
+            ? "Browse documents"
+            : "Open source",
       }
     : latestFlashcardSet
       ? {
@@ -207,11 +227,12 @@ export default async function DashboardPage() {
     });
   }
 
-  if (latestQuizSet) {
+  if (latestQuizSet && latestQuizSource) {
     spotlightCards.push({
       href: `/quizzes?set=${latestQuizSet.id}`,
-      label: "Quiz set",
-      title: latestQuizSet.document.title,
+      label:
+        latestQuizSource.kind === "collection" ? "Collection quiz" : "Quiz set",
+      title: latestQuizSource.label,
       meta: latestQuizSet.attempts[0]
         ? `${getScorePercentage(
             latestQuizSet.attempts[0].correctAnswers,
@@ -278,6 +299,35 @@ export default async function DashboardPage() {
             className={`${primaryLinkClass} shrink-0`}
           >
             Review now
+          </Link>
+        </div>
+      ) : null}
+
+      {/*
+        Second to the due queue on purpose: spaced repetition is time-sensitive
+        and decays if skipped, while a weak spot waits.
+      */}
+      {weakSpotCount > 0 ? (
+        <div className="flex flex-col gap-5 rounded-[28px] border border-error/25 bg-error/10 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
+          <div className="flex items-start gap-4">
+            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-error/25 bg-error/15 text-error">
+              <TargetIcon className="size-5" />
+            </span>
+            <div>
+              <p className="text-wrap-balance font-serif text-3xl leading-tight text-foreground sm:text-4xl">
+                {weakSpotCount} {weakSpotCount === 1 ? "question" : "questions"} you
+                keep getting wrong
+              </p>
+              <p className="mt-2 text-sm leading-6 text-muted">
+                Missed on your most recent attempt of each quiz.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/quizzes/weak-spots"
+            className={`${primaryLinkClass} shrink-0`}
+          >
+            Review weak spots
           </Link>
         </div>
       ) : null}

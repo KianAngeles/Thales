@@ -10,9 +10,16 @@ import {
 
 const CELL_SIZE = 12;
 const CELL_GAP = 4;
-const CELL_STEP = CELL_SIZE + CELL_GAP;
-const GRID_WIDTH = STREAK_WEEKS * CELL_STEP - CELL_GAP;
 const MONTH_ROW_HEIGHT = 20;
+
+// The day-cell grid below has no explicit column widths, so its implicit
+// auto columns stretch to fill whatever width this wrapper is given — but
+// never below this floor, past which the wrapper keeps a fixed minimum
+// width and the scroller takes over instead of squeezing cells down to
+// unreadable slivers.
+const MIN_CELL_SIZE = 8;
+const MIN_CELL_STEP = MIN_CELL_SIZE + CELL_GAP;
+const MIN_GRID_WIDTH = STREAK_WEEKS * MIN_CELL_STEP - CELL_GAP;
 
 // Empty days sit on the same neutral the rest of the dashboard uses for
 // recessed surfaces; activity is the product's own blue, deepening as the day
@@ -106,7 +113,7 @@ export function StudyStreakCard({ streak }: { streak: StudyStreak }) {
         </div>
 
         <StreakGridScroller>
-          <div style={{ width: GRID_WIDTH }}>
+          <div className="w-full" style={{ minWidth: MIN_GRID_WIDTH }}>
             <div
               className="relative"
               style={{ height: MONTH_ROW_HEIGHT }}
@@ -116,7 +123,7 @@ export function StudyStreakCard({ streak }: { streak: StudyStreak }) {
                 <span
                   key={`${month.label}-${month.weekIndex}`}
                   className="absolute top-0 text-[11px] text-muted"
-                  style={{ left: month.weekIndex * CELL_STEP }}
+                  style={{ left: `${(month.weekIndex / STREAK_WEEKS) * 100}%` }}
                 >
                   {month.label}
                 </span>

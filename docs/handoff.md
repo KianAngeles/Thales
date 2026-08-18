@@ -160,12 +160,38 @@ date!". Going forward, new schema changes should go through
 `prisma migrate dev` normally instead of the `db push` + hand-written
 migration workaround.
 
-### Dead code noticed but left alone
+### Dead code — cleared 17 August 2026
 
-- `getDocumentCountForCurrentUser` and `getRecentDocumentsForCurrentUser` in
-  `app/_lib/documents.ts` — no callers.
-- `Document.ingestionStatus` — written as `PENDING`, never read or updated
-  anywhere that matters.
+`getDocumentCountForCurrentUser`, `getRecentDocumentsForCurrentUser` and
+`getSummaryCountForCurrentUser` in `app/_lib/documents.ts` are gone; all three
+had zero callers. (`documentListSelect` stayed — it is still spread into the
+list and detail selects.)
+
+Still there: `Document.ingestionStatus` — written as `PENDING`, never read or
+updated anywhere that matters.
+
+### Bug sweep — 17 August 2026
+
+- **The dashboard counted documents the library hides.** `/documents` filters
+  to `origin: LIBRARY` so a PDF dropped into a chat stays out of the library,
+  but three dashboard queries had no such filter — the "Documents" tile, the
+  "Completed loops" tile, and "Recent documents". With 2 library documents and
+  2 chat attachments the dashboard claimed 4 and could list a document the
+  library would never show. All three now filter. Verified live with exactly
+  that mix: the tile reads 2 and no attachment appears in either surface.
+- **Quiz answers were validated against a hardcoded ceiling of 3.**
+  `submitQuizAttemptAction` rejected any choice index above 3 while
+  `QuizQuestion.choices` is an unbounded `String[]`. Today's generator always
+  emits four, so this was latent — but a five-choice question would have had
+  its last answer rejected as though the question were unanswered, showing
+  "Answer every question before submitting". Now bounded by
+  `question.choices.length`.
+- **Known, not fixed: `Cannot read properties of null (reading 'removeChild')`
+  when submitting a quiz in *flashcard* mode.** Reproduced on the unmodified
+  component (stash the refactor and it still happens), absent in standard
+  mode, and harmless to correctness — the attempt saves and the score renders.
+  Also in that path the post-submit URL loses its `&attempt=` parameter. Both
+  look like the same underlying issue and want their own investigation.
 
 ---
 
@@ -199,9 +225,10 @@ lives inline on `/documents` as a chip row above the existing status filters,
 with create/rename/delete right there too (no separate `/collections` route).
 Deleting a collection un-groups its documents (`onDelete: SetNull`) rather
 than deleting them. Cross-document study itself (the actual "quiz me on all
-four lectures") is still not built — this was just the organizational layer
-for it, and deliberately doesn't touch the study-partner document picker or
-the AI navigation-context.
+four lectures") was still not built at this point — this was just the
+organizational layer for it, and deliberately doesn't touch the study-partner
+document picker or the AI navigation-context. Built 17 August 2026, for
+quizzes only — see below.
 
 Hit real migration drift while building this: `prisma migrate dev` replays
 the *entire* migration history against a fresh shadow database, and the
@@ -239,6 +266,98 @@ Smaller, whenever:
   the batch, including per-document storage cleanup for PDFs. Verified live
   that search/filter state survives the delete (no navigation happens) and
   that a deleted PDF's storage object is actually gone, not just its DB row.
+- **Weak spots — done 17 August 2026.** `/quizzes/weak-spots` lists the
+  questions you missed on the *most recent* attempt of each quiz, grouped by
+  source, with a practice drill. Reachable from a dashboard banner and a
+  persistent line on `/quizzes` (the banner disappears at zero, so it cannot
+  be the only door). Entirely mechanical — no AI call, no new AI cost.
+
+  *Why "missed on the latest attempt" rather than "missed twice or more".*
+  Regenerating a quiz deletes its attempts, so most sets have very little
+  history and a ≥2 rule would show almost nothing. Latest-attempt membership
+  is also self-clearing: fix a question and it leaves the list, which is what
+  makes the page feel like it responds to work. The repeat count rides along
+  as a state badge instead — `repeat` (missed more than once), `slipped`
+  (right before, wrong now), `new` (asked once, missed).
+
+  *The bug worth knowing about, because the idiom invites it.* The miss
+  predicate everywhere in this codebase is `answerMap[q.id] !== correctChoice`,
+  and a **missing** key is `undefined`, which compares unequal. So the natural
+  aggregation loop marks every question of a **never-attempted quiz** as a
+  weak spot. `quiz-taking-surface.tsx` only avoids this via an outer
+  `activeAttempt ? … : []` guard, not via the helper. `weak-spots.ts` skips
+  zero-attempt sets explicitly, and `app/_lib/quiz-answers.ts` now exposes
+  `wasAsked` / `wasMissed` so absence is never scored as a miss in an
+  aggregate. Verified live with a deliberately never-attempted quiz present:
+  it does not appear.
+
+  `getAttemptAnswerMap` had been duplicated in `_actions/quizzes.ts` and in
+  `quiz-taking-surface.tsx`; both now import the shared module. It had to be a
+  **new Prisma-free file** rather than `_lib/quizzes.ts` — the consumer is a
+  client component, and that module imports Prisma. Third time this session
+  that trap has come up; see also `quiz-set-source.ts` and
+  `collection-study-limits.ts`.
+
+  *Query shape*: two flat queries (sets, then attempts) rather than one nested
+  `select` with a `take` on the relation — Prisma does not reliably push a
+  per-parent window into SQL, so a nested take bounds what reaches JS without
+  bounding what the database reads. Attempt ordering carries an `id` tiebreak
+  because `createdAt` defaults to `now()` and "the latest attempt" decides
+  membership outright; without it the page and the dashboard count could
+  disagree.
+
+  *The drill is deliberately not persisted as a `QuizAttempt`.* Its questions
+  can span several quizzes, and a 3-question run scored against a 20-question
+  set would post a bogus 100% onto that quiz's score trend and its activity
+  feed. It is scoped to one source group at a time so there is exactly one
+  quiz to retake afterwards, and the summary screen says plainly that practice
+  is not scored and links to that quiz. Not yet done: crediting a drill toward
+  the study streak, which needs a new `ProgressEventType` enum value.
+
+  *Also fixed, independent of the feature*: `QuizAttempt.quizSetId` is a
+  foreign key that never had an index, so every attempt read and every
+  regenerate-time cascade was a sequential scan. Its own migration.
+
+  Verified live against seeded attempts with hand-computed expectations: a
+  5-question quiz across 3 attempts produced exactly the predicted 3 weak
+  spots with the predicted states and ordering plus 1 "cleared", a
+  zero-attempt quiz and an all-correct quiz were both correctly absent, and
+  scoring a perfect attempt emptied the page and removed the banner. Found a
+  **pre-existing** `Cannot read properties of null (reading 'removeChild')`
+  page error on submitting a *flashcard-mode* quiz — reproduced on the
+  unmodified pre-refactor component, absent in standard mode, and it does not
+  affect scoring (the attempt saves and displays correctly). Not chased here.
+
+- **Bulk move to a collection — done 17 August 2026.** The Select mode on
+  `/documents` could only delete; filing an existing document into a
+  collection meant opening it and using the dropdown on its detail page, one
+  at a time. The bulk bar now also carries a "Move to..." select plus a Move
+  button, listing every collection and a "Remove from collection" option so
+  it handles both directions. `moveDocumentsToCollectionAction` in
+  `app/_actions/documents.ts` mirrors `deleteDocumentsAction` — direct-call,
+  owner-scoped `updateMany`, `revalidatePath` and no redirect, which is what
+  keeps the search box, status filter and collection chip alive through the
+  move.
+
+  Three decisions worth not re-litigating: the select needs its own Move
+  button rather than acting on change, because a native `<select>` fires
+  `change` for every option a keyboard user arrows past and would move the
+  selection repeatedly; select mode deliberately stays *on* afterwards (only
+  the selection clears), since sorting a backlog is several batches in a row,
+  unlike delete which exits; and the result is stated in a small inline line
+  because moving documents into a collection you are not currently filtered
+  to changes nothing on screen at all.
+
+  The one real trap: `resolveOwnedCollectionId` returns `null` both for
+  "collection not found" and for the legitimate "remove from collection"
+  destination. Conflating them would let a collection deleted in another tab
+  silently un-group the whole selection, so the action fails loudly instead.
+  Verified live with exactly that race — a document sitting in Biology, its
+  chosen destination deleted between picking it and pressing Move: the error
+  surfaced and the document stayed in Biology. (An earlier version of that
+  test used an already-uncategorised document, where a silent un-group is
+  indistinguishable from correct behaviour — worth avoiding.)
+
 - **Quiz attempt history & score trends — done 9 August 2026.** The
   "history" half already existed (`QuizTakingSurface`'s "Recent attempts"
   chip grid). Added: the attempt fetch cap went from 5 to 20
@@ -565,6 +684,140 @@ Smaller, whenever:
   a Turbopack persistence error). Fix was the same as before — stop the
   broken instance, don't run two dev servers against one project
   directory at once.
+
+- **Cross-document study: collection quizzes — done 17 August 2026.** Closes
+  the gap the Collections entry above left open. One quiz generated from every
+  document in a collection, reachable from the collection's row on
+  `/documents` and living at `/quizzes` beside per-document quizzes.
+  **Quizzes only** — summaries and flashcards are deliberately not done (see
+  the end of this entry).
+
+  *Schema.* `QuizSet.documentId` became nullable and gained a nullable
+  `collectionId` (both `@unique`, so one quiz per document and one per
+  collection), plus `sourceDocumentIds String[]` recording what was actually
+  fed to the model. Postgres btree unique indexes are `NULLS DISTINCT` by
+  default, so many rows can leave either column null — the repo already
+  relied on this for `Document.@@unique([userId, contentHash])`.
+
+  Exactly one of the two is enforced by a **raw-SQL CHECK constraint**
+  (`QuizSet_single_source_check`, `num_nonnulls(...) = 1`) because Prisma
+  cannot express CHECKs. It is safe — Prisma never drops what it cannot see —
+  but it *would* be silently lost if `prisma/migrations/` were ever collapsed
+  into a fresh baseline again (as on 9 August). There's a comment on the
+  fields in `schema.prisma` saying so.
+
+  *Ownership was denormalized.* Every quiz/flashcard/summary query
+  authorized through the document (`where: { document: { userId } }`), which
+  a collection-backed row cannot satisfy. Rather than repeat an `OR` across
+  ~13 sites — where one miss is a cross-user data leak — `userId` was added
+  to `Summary`, `FlashcardSet` **and** `QuizSet` and every predicate became
+  `where: { userId }`. Only `QuizSet` got the nullable-`documentId` half;
+  the other two keep a required document until collection summaries/decks are
+  actually built. This also made `orderBy: updatedAt` indexable, which it
+  wasn't through the join. Always source `userId` from the owner-scoped
+  lookup, never from a form field.
+
+  `prisma migrate dev` **cannot** generate this migration: it emits
+  `ADD COLUMN "userId" TEXT NOT NULL` on populated tables, which fails.
+  `prisma/migrations/20260817000000_collection_quiz_sets/migration.sql` is
+  hand-written (add-nullable → backfill from the document → `SET NOT NULL`),
+  and applied with `migrate deploy`. Note Prisma 7 renamed the diff flags:
+  it's `--from-config-datasource --to-schema` now, not
+  `--from-schema-datasource`.
+
+  *Generation reuses the chain untouched.* `buildCollectionGroundingContext`
+  (`app/_lib/ai/collection-grounding.ts`) folds every document into one
+  synthetic `AiDocumentContext` — the same trick
+  `generateRemediationFlashcardsAction` already used. Three things in there
+  are load-bearing and shouldn't be "simplified":
+
+  1. **The extraction backfill.** `buildDocumentGroundingContext` lazily
+     extracts a PENDING PDF *and writes it back*, and
+     `resolveFallbackGrounding` only reads `extractedText` once it is READY.
+     Building the collection context from a plain query would mean every PDF
+     never previously chatted about contributes **nothing, silently**. The
+     extraction half is now `resolveDocumentExtraction`, shared by both paths.
+  2. **The budget is 72,000 chars, not 80,000.** `resolveFallbackGrounding`
+     wraps the assembled text in its own headers and *then* truncates at 80k,
+     so budgeting to the cap loses the tail. Allocation is water-filling —
+     documents wanting less than an equal share get all of it and the
+     remainder is redistributed — because a flat split wastes budget on
+     uneven documents. Verified in isolation: 4 documents of
+     200k/20k/5k/3k chars produce 72.5k total with all four still present,
+     the small ones complete and only the huge one truncated. The Gemini path
+     (`geminiSourceText`) never truncates `notes` at all, so this is the only
+     thing bounding that request.
+  3. **`hasPdfSource` is computed, not hardcoded.** `generateGeminiQuiz` takes
+     a *single* file, so a collection is read as extracted text even on
+     Gemini — which is exactly what `degradedGrounding` exists to say.
+
+  `GenerationProvenance` needed a new branch for this: it returned `null` for
+  Gemini regardless of grounding, so a collection quiz — degraded by
+  construction whenever any source is a PDF — would have shown nothing. It
+  now renders "written from extracted text rather than the source files
+  themselves" for Gemini-and-degraded. `/quizzes` never rendered provenance
+  at all before; it does now.
+
+  *Known gap, deliberate.* "Make flashcards from missed questions" is hidden
+  and server-guarded for collection quizzes: it appends to the source
+  document's own deck, and `FlashcardSet` is still strictly one-per-document.
+
+  *Two client-bundle leaks the production build caught* (and dev did not):
+  `documents-library.tsx` and `quizzes-workspace.tsx` are client components,
+  so importing anything from `_lib/quizzes.ts` or `_lib/ai/collection-grounding.ts`
+  dragged the `pg` driver and the PDF extractor into the browser bundle
+  (`Module not found: Can't resolve 'tls'`). Fixed by splitting the two pure
+  pieces out into `app/_lib/quiz-set-source.ts` and
+  `app/_lib/collection-study-limits.ts`. Worth remembering: a value import
+  from a Prisma-touching module into a `"use client"` file always does this,
+  and `npx next build` is what surfaces it.
+
+  *Verified live* with a real Supabase user, a real "Biology 101" collection
+  of 3 manual documents plus 1 PDF-backed one, and real Gemini generations:
+  questions genuinely span the collection (one asked "How are photosynthesis
+  and cellular respiration related?" — two different lectures — and
+  explanations cite "Document 1 states… Document 3 adds…"); scoring, attempt
+  history and `QuizScoreTrend` all work unchanged on a collection quiz;
+  regenerating cleared attempts and bumped the run count; the provenance
+  badge appeared once a PDF was in the mix and correctly stayed hidden when
+  the collection was all hand-written notes; the remediation button was
+  absent; a 1-document collection kept the button disabled; deleting the
+  collection prompted with "also deletes its collection quiz and 1 saved
+  attempt", and after confirming the quiz and its questions/attempts were
+  gone while all four documents survived un-grouped.
+
+  *Three follow-up checks, all passed 17 August 2026* — the gaps left open by
+  the first pass:
+
+  - **Cross-user isolation**, the one that mattered given the ownership
+    refactor. Two real users; user B loaded A's collection-quiz id,
+    document-quiz id, document id and deck id directly, plus every list
+    surface — no leak anywhere, and `/quizzes?set=<A's id>` renders the
+    not-found page (note it does so with HTTP 200 in dev, a Next.js quirk,
+    not a leak). Then the *real* server action was exercised with a forged
+    id: B selected their own collection, the hidden `collectionId` input was
+    swapped to A's, and the genuine form was submitted — rejected with
+    "Collection not found."
+  - **Study Partner chat**, which shares the refactored grounding code. A
+    real PDF uploaded, then its extraction manually reset to `PENDING` with
+    `extractedText` cleared, so the backfill branch was actually reachable.
+    Asking the widget a question produced a correctly grounded answer *and*
+    flipped the row back to `READY` with 207 chars — so
+    `resolveDocumentExtraction` writes back through the real chat path, not
+    just the collection one.
+  - **The fallback chain on a collection quiz.** With
+    `GEMINI_QUIZ_MODEL=gemini-bogus-force-fallback` in `.env` (removed
+    afterwards), generation fell through to Groq's `openai/gpt-oss-120b` and
+    the badge read "Unverified answer key. Groq wrote this quiz because
+    Gemini was unavailable" — correctly *without* the extracted-text clause,
+    since that collection held no PDFs.
+
+  Testing gotcha worth keeping: asserting against `body.innerText()` on a
+  document page is meaningless for chat, because the PDF viewer's text layer
+  already renders the document's content — a first attempt "passed" on text
+  that had nothing to do with the reply, while no chat request had been sent
+  at all. Scope chat assertions to the widget panel, and confirm the
+  `POST /api/study-partner/messages` request actually fired.
 
 ---
 

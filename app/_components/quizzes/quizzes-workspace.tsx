@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { QuizTakingSurface } from "@/app/_components/quizzes/quiz-taking-surface";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
 import type { QuizSetSnapshot } from "@/app/_lib/quizzes";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
@@ -37,6 +38,7 @@ export function QuizzesWorkspace({ quizSets }: QuizzesWorkspaceProps) {
   );
   const activeSet =
     (requestedSetId ? setMap.get(requestedSetId) : null) ?? quizSets[0] ?? null;
+  const activeSource = activeSet ? getQuizSetSource(activeSet) : null;
 
   function openSet(setId: string) {
     if (activeSet?.id === setId) {
@@ -52,15 +54,17 @@ export function QuizzesWorkspace({ quizSets }: QuizzesWorkspaceProps) {
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
           Saved sets
         </p>
-        <CardTitle className="mt-3 text-2xl">Review by document</CardTitle>
+        <CardTitle className="mt-3 text-2xl">Review by source</CardTitle>
         <CardDescription className="mt-3 text-base">
-          Each quiz remains attached to the source document that generated it.
+          Each quiz stays attached to what generated it — a single document, or
+          a whole collection.
         </CardDescription>
 
         <div className="mt-6 grid gap-3">
           {quizSets.map((set) => {
             const active = activeSet?.id === set.id;
             const latestAttempt = set.attempts[0];
+            const source = getQuizSetSource(set);
 
             return (
               <button
@@ -77,15 +81,24 @@ export function QuizzesWorkspace({ quizSets }: QuizzesWorkspaceProps) {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-lg font-semibold text-foreground">
-                      {set.document.title}
+                      {source?.label ?? set.title}
                     </p>
                     <p className="mt-2 text-sm leading-7 text-muted">
-                      {set.questions.length} questions saved in this quiz.
+                      {source?.kind === "collection"
+                        ? `${set.questions.length} questions across ${set.sourceDocumentIds.length} documents.`
+                        : `${set.questions.length} questions saved in this quiz.`}
                     </p>
                   </div>
-                  <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-                    {set.generationCount} runs
-                  </span>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    {source?.kind === "collection" ? (
+                      <span className="rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                        Collection
+                      </span>
+                    ) : null}
+                    <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                      {set.generationCount} runs
+                    </span>
+                  </div>
                 </div>
 
                 {latestAttempt ? (
@@ -117,20 +130,26 @@ export function QuizzesWorkspace({ quizSets }: QuizzesWorkspaceProps) {
           </p>
           <CardTitle className="mt-3 text-2xl">{activeSet.title}</CardTitle>
           <CardDescription className="mt-3 text-base">
-            Self-test flow for{" "}
-            <Link
-              href={`/documents/${activeSet.documentId}`}
-              className="font-semibold text-primary"
-            >
-              {activeSet.document.title}
-            </Link>
-            .
+            {activeSource ? (
+              <>
+                {activeSource.kind === "collection"
+                  ? "Self-test flow across the "
+                  : "Self-test flow for "}
+                <Link href={activeSource.href} className="font-semibold text-primary">
+                  {activeSource.label}
+                </Link>
+                {activeSource.kind === "collection" ? " collection." : "."}
+              </>
+            ) : (
+              "Self-test flow."
+            )}
           </CardDescription>
 
           <div className="mt-6">
             <QuizTakingSurface
               key={`${activeSet.id}:${requestedAttemptId ?? "fresh"}`}
               quizSet={activeSet}
+              source={activeSource}
               activeAttemptId={requestedAttemptId ?? undefined}
             />
           </div>

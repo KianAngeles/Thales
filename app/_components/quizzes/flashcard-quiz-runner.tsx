@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { QuizQuestionCard } from "@/app/_components/quizzes/quiz-question-card";
 import { Button } from "@/app/_components/ui/button";
 import { useAskWidget } from "@/app/_components/chat-widget/ask-widget-context";
 import type { AnswerConfidence } from "@/app/_lib/quiz-answers";
@@ -211,11 +212,7 @@ export function FlashcardQuizRunner({
   const { question, choiceOrder } = deck[currentIndex];
   const total = deck.length;
   const wasSkipped = skippedIds.includes(question.id);
-  // With shuffle on, the stored position is hidden, so the header row exists
-  // only when something actually occupies it.
-  const hasCardHeader = !shuffle || wasSkipped;
   const isLast = currentIndex === total - 1;
-  const isCorrect = checked && selectedChoice === question.correctChoice;
 
   // Running tally over everything checked so far. Safe to show even when
   // showCorrectAnswer is off: that setting hides the answer key, but the
@@ -480,191 +477,75 @@ export function FlashcardQuizRunner({
         </div>
       ) : null}
 
-      <div className="rounded-[28px] border border-border bg-background/70 p-6">
-        {/* With shuffle on, the stored position would jump around and only
-            confuse — the "Question N of M" counter above already tracks
-            progress through the shuffled deck. */}
-        {hasCardHeader ? (
-          <div className="flex flex-wrap items-center gap-3">
-            {!shuffle ? (
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                Question {question.position + 1}
-              </p>
-            ) : null}
-            {wasSkipped ? (
-              <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-                Came back to this
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        <p
-          className={[
-            "text-xl leading-8 text-foreground",
-            hasCardHeader ? "mt-4" : "",
-          ].join(" ")}
-        >
-          {question.prompt}
-        </p>
-
-        {/* Single-select from a list of options is a radiogroup; as plain
-            buttons a screen reader announced four unrelated controls and never
-            said which was chosen. */}
-        <div
-          role="radiogroup"
-          aria-label={question.prompt}
-          className="mt-5 grid gap-3"
-        >
-          {choiceOrder.map((index, displayIndex) => {
-            const choice = question.choices[index];
-            const isSelected = selectedChoice === index;
-            const isCorrectChoice = question.correctChoice === index;
-
-            // Before checking: only the user's tentative pick is highlighted.
-            // After checking: reveal styling depends on showCorrectAnswer —
-            // with it on, the correct choice is always shown; with it off,
-            // only the user's own pick is colored so the answer key stays hidden.
-            let toneClassName = "border-border bg-surface text-muted hover:border-primary/20 hover:bg-surface-strong/80";
-
-            if (!checked && isSelected) {
-              toneClassName = "border-primary/30 bg-primary/10 text-foreground";
-            } else if (checked && showCorrectAnswer && isCorrectChoice) {
-              toneClassName = "border-success/15 bg-success/10 text-foreground";
-            } else if (checked && isSelected) {
-              toneClassName = isCorrect
-                ? "border-success/15 bg-success/10 text-foreground"
-                : "border-error/15 bg-error/10 text-foreground";
-            }
-
-            return (
+      <QuizQuestionCard
+        question={question}
+        // With shuffle on, the stored position would jump around and only
+        // confuse — the "Question N of M" counter above already tracks
+        // progress through the shuffled deck.
+        label={shuffle ? undefined : `Question ${question.position + 1}`}
+        meta={
+          wasSkipped ? (
+            <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+              Came back to this
+            </span>
+          ) : null
+        }
+        selectedChoice={selectedChoice}
+        checked={checked}
+        showCorrectAnswer={showCorrectAnswer}
+        onSelect={setSelectedChoice}
+        choiceOrder={choiceOrder}
+        showChoiceKeys
+        afterVerdict={
+          // Answering correctly by guessing is a gap a score cannot show, so
+          // it is asked for here and used to pick remediation flashcards.
+          // Optional — the quiz works fine for anyone who ignores it.
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">How sure were you?</span>
+            {(
+              [
+                { value: "knew", label: "Knew it", key: "1" },
+                { value: "guessed", label: "Guessed", key: "2" },
+              ] as const
+            ).map((option) => (
               <button
-                key={`${question.id}-${index}`}
+                key={option.value}
                 type="button"
-                role="radio"
-                aria-checked={isSelected}
-                // Roving tabindex: Tab reaches the group once, arrows move
-                // within it. With nothing picked yet the first option is the
-                // way in.
-                tabIndex={
-                  isSelected || (selectedChoice === null && displayIndex === 0)
-                    ? 0
-                    : -1
+                aria-pressed={confidences[question.id] === option.value}
+                onClick={() =>
+                  setConfidences((previous) => ({
+                    ...previous,
+                    [question.id]: option.value,
+                  }))
                 }
-                data-quiz-choice=""
-                disabled={checked}
-                onClick={() => setSelectedChoice(index)}
                 className={[
-                  "rounded-[22px] border px-4 py-4 text-left text-sm leading-7 transition disabled:cursor-default",
-                  toneClassName,
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition",
+                  confidences[question.id] === option.value
+                    ? "border-primary/30 bg-primary/10 text-foreground"
+                    : "border-border bg-surface text-muted hover:text-foreground",
                 ].join(" ")}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="flex items-center gap-3">
-                    <span aria-hidden className={kbdClassName}>
-                      {displayIndex + 1}
-                    </span>
-                    <span className="font-semibold text-foreground">{choice}</span>
-                  </span>
-                  {checked && showCorrectAnswer && isCorrectChoice ? (
-                    <span className="text-xs font-semibold uppercase tracking-[0.16em] text-success">
-                      Correct answer
-                    </span>
-                  ) : null}
-                  {checked && isSelected && !isCorrectChoice ? (
-                    <span className="text-xs font-semibold uppercase tracking-[0.16em] text-error">
-                      Your answer
-                    </span>
-                  ) : null}
-                </div>
+                <span aria-hidden className={kbdClassName}>
+                  {option.key}
+                </span>
+                {option.label}
               </button>
-            );
-          })}
-        </div>
-
-        {/* The verdict is otherwise carried by colour and a badge that appears
-            silently, so it is announced. */}
-        <div role="status" aria-live="polite" className="sr-only">
-          {checked
-            ? `${isCorrect ? "Correct" : "Incorrect"}. ${
-                showCorrectAnswer
-                  ? `The correct answer is ${question.choices[question.correctChoice]}. ${question.explanation}`
-                  : ""
-              }`
-            : ""}
-        </div>
-
-        {checked ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <span
-              className={[
-                "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em]",
-                isCorrect
-                  ? "border-success/15 bg-success/10 text-success"
-                  : "border-error/15 bg-error/10 text-error",
-              ].join(" ")}
-            >
-              {isCorrect ? "Correct" : "Needs review"}
-            </span>
-
-            {/* Answering correctly by guessing is a gap a score cannot show, so
-                it is asked for here and used to pick remediation flashcards.
-                Optional — the quiz works fine for anyone who ignores it. */}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-muted">How sure were you?</span>
-              {(
-                [
-                  { value: "knew", label: "Knew it", key: "1" },
-                  { value: "guessed", label: "Guessed", key: "2" },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={confidences[question.id] === option.value}
-                  onClick={() =>
-                    setConfidences((previous) => ({
-                      ...previous,
-                      [question.id]: option.value,
-                    }))
-                  }
-                  className={[
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition",
-                    confidences[question.id] === option.value
-                      ? "border-primary/30 bg-primary/10 text-foreground"
-                      : "border-border bg-surface text-muted hover:text-foreground",
-                  ].join(" ")}
-                >
-                  <span aria-hidden className={kbdClassName}>
-                    {option.key}
-                  </span>
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            ))}
           </div>
-        ) : null}
-
-        {checked && showCorrectAnswer ? (
-          <div className="mt-5 rounded-[22px] border border-border bg-surface px-4 py-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              Explanation
-            </p>
-            <p className="mt-3 text-sm leading-7 text-foreground">
-              {question.explanation}
-            </p>
-            {/* Only offered once the key is revealed: the message it sends
-                names the correct answer, so showing it while the answer is
-                deliberately hidden would give the game away. */}
-            <button
-              type="button"
-              onClick={handleAskAboutQuestion}
-              className="mt-4 text-sm font-semibold text-primary hover:underline"
-            >
-              Ask about this question
-            </button>
-          </div>
-        ) : null}
-      </div>
+        }
+        afterExplanation={
+          // Only offered once the key is revealed: the message it sends names
+          // the correct answer, so showing it while the answer is deliberately
+          // hidden would give the game away.
+          <button
+            type="button"
+            onClick={handleAskAboutQuestion}
+            className="mt-4 text-sm font-semibold text-primary hover:underline"
+          >
+            Ask about this question
+          </button>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {!checked ? (
