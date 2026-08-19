@@ -241,3 +241,219 @@ export async function submitFlashcardReviewAction(
 
   return { success: true };
 }
+
+// --- Hand-editing a saved deck -------------------------------------------
+//
+// Regenerating is the only other way to change a card, and it deletes every
+// row in the deck — taking each card's SM-2 schedule with it. So a single
+// wrong card used to cost either the correction or weeks of review history.
+// These actions change one card at a time and never touch the scheduling
+// columns.
+
+const MAX_FLASHCARD_PROMPT = 500;
+const MAX_FLASHCARD_ANSWER = 2000;
+
+export type FlashcardEditFormState = {
+  message?: string;
+  /** Set only on a completed write, so the form knows to close itself.
+   *  A bare `{}` cannot say that: it is also the initial state. */
+  saved?: boolean;
+  fieldErrors?: {
+    prompt?: string;
+    answer?: string;
+  };
+};
+
+function readFlashcardFields(formData: FormData) {
+  const prompt = String(formData.get("prompt") ?? "").trim();
+  const answer = String(formData.get("answer") ?? "").trim();
+  const fieldErrors: NonNullable<FlashcardEditFormState["fieldErrors"]> = {};
+
+  if (!prompt) {
+    fieldErrors.prompt = "Add a prompt.";
+  } else if (prompt.length > MAX_FLASHCARD_PROMPT) {
+    fieldErrors.prompt = `Keep the prompt under ${MAX_FLASHCARD_PROMPT} characters.`;
+  }
+
+  if (!answer) {
+    fieldErrors.answer = "Add an answer.";
+  } else if (answer.length > MAX_FLASHCARD_ANSWER) {
+    fieldErrors.answer = `Keep the answer under ${MAX_FLASHCARD_ANSWER} characters.`;
+  }
+
+  return {
+    prompt,
+    answer,
+    fieldErrors: Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined,
+  };
+}
+
+export async function updateFlashcardAction(
+  _prevState: FlashcardEditFormState,
+  formData: FormData,
+): Promise<FlashcardEditFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const flashcardId = String(formData.get("flashcardId") ?? "").trim();
+
+  if (!flashcardId) {
+    return { message: "Card reference is missing." };
+  }
+
+  const { prompt, answer, fieldErrors } = readFlashcardFields(formData);
+
+  if (fieldErrors) {
+    return { fieldErrors };
+  }
+
+  // Ownership is checked through the set rather than trusting the posted id:
+  // a Server Action is reachable by direct POST, not only through the UI.
+  const flashcard = await prisma.flashcard.findFirst({
+    where: {
+      id: flashcardId,
+      flashcardSet: {
+        userId: appUser.id,
+      },
+    },
+    select: {
+      id: true,
+      flashcardSet: {
+        select: {
+          documentId: true,
+        },
+      },
+    },
+  });
+
+  if (!flashcard) {
+    return { message: "Card not found." };
+  }
+
+  await prisma.flashcard.update({
+    where: {
+      id: flashcard.id,
+    },
+    data: {
+      prompt,
+      answer,
+      editedAt: new Date(),
+    },
+  });
+
+  revalidateFlashcardRoutes(flashcard.flashcardSet.documentId);
+  revalidatePath("/flashcards/review");
+
+  return { saved: true };
+}
+
+export async function createFlashcardAction(
+  _prevState: FlashcardEditFormState,
+  formData: FormData,
+): Promise<FlashcardEditFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const flashcardSetId = String(formData.get("flashcardSetId") ?? "").trim();
+
+  if (!flashcardSetId) {
+    return { message: "Deck reference is missing." };
+  }
+
+  const { prompt, answer, fieldErrors } = readFlashcardFields(formData);
+
+  if (fieldErrors) {
+    return { fieldErrors };
+  }
+
+  const flashcardSet = await prisma.flashcardSet.findFirst({
+    where: {
+      id: flashcardSetId,
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+      documentId: true,
+    },
+  });
+
+  if (!flashcardSet) {
+    return { message: "Deck not found." };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      // `position` is unique per set, so the next slot has to come from the
+      // current maximum rather than from the card count — deleting a card
+      // leaves a gap, and counting would collide with an existing row.
+      const highest = await tx.flashcard.aggregate({
+        where: {
+          flashcardSetId: flashcardSet.id,
+        },
+        _max: {
+          position: true,
+        },
+      });
+
+      await tx.flashcard.create({
+        data: {
+          flashcardSetId: flashcardSet.id,
+          prompt,
+          answer,
+          position: (highest._max.position ?? -1) + 1,
+          editedAt: new Date(),
+        },
+      });
+    });
+  } catch (error) {
+    return { message: getErrorMessage(error) };
+  }
+
+  revalidateFlashcardRoutes(flashcardSet.documentId);
+  revalidatePath("/flashcards/review");
+
+  return { saved: true };
+}
+
+export async function deleteFlashcardAction(
+  _prevState: FlashcardEditFormState,
+  formData: FormData,
+): Promise<FlashcardEditFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const flashcardId = String(formData.get("flashcardId") ?? "").trim();
+
+  if (!flashcardId) {
+    return { message: "Card reference is missing." };
+  }
+
+  const flashcard = await prisma.flashcard.findFirst({
+    where: {
+      id: flashcardId,
+      flashcardSet: {
+        userId: appUser.id,
+      },
+    },
+    select: {
+      id: true,
+      flashcardSet: {
+        select: {
+          documentId: true,
+        },
+      },
+    },
+  });
+
+  if (!flashcard) {
+    return { message: "Card not found." };
+  }
+
+  // Remaining cards keep their positions. The gap is harmless — every read
+  // orders by position rather than assuming it is dense — and renumbering
+  // would rewrite rows the user did not touch.
+  await prisma.flashcard.delete({
+    where: {
+      id: flashcard.id,
+    },
+  });
+
+  revalidateFlashcardRoutes(flashcard.flashcardSet.documentId);
+  revalidatePath("/flashcards/review");
+
+  return { saved: true };
+}

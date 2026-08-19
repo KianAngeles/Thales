@@ -38,11 +38,31 @@ function WarningIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function CheckedIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="m4 12.5 5 5L20 6.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 type GenerationProvenanceProps = {
   provider?: string | null;
   degradedGrounding?: boolean;
   /** Quizzes get the stronger wording because a wrong key misleads. */
   kind: "summary" | "flashcards" | "quiz";
+  /**
+   * Every question in the set has since been read and saved by the student.
+   * That is what retires the unverified-key warning: the warning exists
+   * because nobody had checked the key, and now somebody has.
+   */
+  checkedByUser?: boolean;
 };
 
 const kindNouns = {
@@ -61,6 +81,7 @@ export function GenerationProvenance({
   provider,
   degradedGrounding = false,
   kind,
+  checkedByUser = false,
 }: GenerationProvenanceProps) {
   if (!provider) {
     return null;
@@ -83,6 +104,15 @@ export function GenerationProvenance({
   }
 
   const providerLabel = providerLabels[provider] ?? "a backup model";
+
+  if (kind === "quiz" && checkedByUser) {
+    return (
+      <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
+        <CheckedIcon className="size-3.5 shrink-0" />
+        {`${providerLabel} wrote this answer key, and you have since checked every question.`}
+      </p>
+    );
+  }
 
   if (kind === "quiz") {
     return (

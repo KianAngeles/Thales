@@ -164,6 +164,10 @@ model Summary {
   // studied, so where it came from is worth recording.
   degradedGrounding Boolean @default(false)
   generationCount Int      @default(1)
+  // Set when the student rewrote this themselves. A regeneration overwrites
+  // the text wholesale, so it clears back to null — the edit it refers to is
+  // gone.
+  editedAt        DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -204,6 +208,10 @@ model Flashcard {
   prompt    String
   answer    String
   position  Int
+  // Hand-corrected by the student. Editing deliberately leaves the SM-2
+  // columns below untouched: fixing a typo is not a reason to lose an
+  // interval built over weeks of review.
+  editedAt  DateTime?
   createdAt DateTime @default(now())
 
   // Spaced-repetition state (SM-2). A card is due immediately on creation,
@@ -265,6 +273,10 @@ model QuizQuestion {
   correctChoice Int
   explanation   String
   position      Int
+  // Hand-corrected by the student, which is what retires the "unverified
+  // answer key" warning a fallback-written quiz carries: once every question
+  // has been checked by a human, the warning has nothing left to warn about.
+  editedAt      DateTime?
   createdAt     DateTime @default(now())
 
   quizSetId String

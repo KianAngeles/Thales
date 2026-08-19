@@ -102,6 +102,9 @@ export async function generateSummaryAction(
           model: generated.model,
           provider: generated.provider,
           degradedGrounding: generated.degradedGrounding,
+          // The text this pointed at has just been replaced wholesale, so the
+          // record of a hand-edit no longer refers to anything.
+          editedAt: null,
           generationCount: {
             increment: 1,
           },
@@ -138,4 +141,84 @@ export async function generateSummaryAction(
   redirect(
     `/documents/${document.id}?notice=${document.summary ? "summary-regenerated" : "summary-generated"}`,
   );
+}
+
+// --- Hand-editing a saved summary ----------------------------------------
+//
+// A summary is the one saved output a student reads straight through, so a
+// wrong sentence in it is read every time. Regenerating rewrites the whole
+// thing and costs a provider request; this rewrites the part that is wrong.
+
+const MAX_SUMMARY_LENGTH = 40000;
+
+export type SummaryEditFormState = {
+  message?: string;
+  /** Set only on a completed write, so the form knows to close itself.
+   *  A bare `{}` cannot say that: it is also the initial state. */
+  saved?: boolean;
+  fieldErrors?: {
+    content?: string;
+  };
+};
+
+export async function updateSummaryAction(
+  _prevState: SummaryEditFormState,
+  formData: FormData,
+): Promise<SummaryEditFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const documentId = String(formData.get("documentId") ?? "").trim();
+
+  if (!documentId) {
+    return { message: "Document reference is missing." };
+  }
+
+  const content = String(formData.get("content") ?? "").trim();
+
+  if (!content) {
+    return {
+      fieldErrors: {
+        content: "A summary cannot be empty. Delete the document instead if that is the intent.",
+      },
+    };
+  }
+
+  if (content.length > MAX_SUMMARY_LENGTH) {
+    return {
+      fieldErrors: {
+        content: `Keep the summary under ${MAX_SUMMARY_LENGTH} characters.`,
+      },
+    };
+  }
+
+  // Scoped by owner rather than by document id alone: a Server Action is
+  // reachable by direct POST, not only through the form that renders it.
+  const summary = await prisma.summary.findFirst({
+    where: {
+      documentId,
+      userId: appUser.id,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!summary) {
+    return { message: "Summary not found." };
+  }
+
+  // `generationCount` is deliberately left alone — it counts model runs, and
+  // this was not one.
+  await prisma.summary.update({
+    where: {
+      id: summary.id,
+    },
+    data: {
+      content,
+      editedAt: new Date(),
+    },
+  });
+
+  revalidateSummaryRoutes(documentId);
+
+  return { saved: true };
 }
