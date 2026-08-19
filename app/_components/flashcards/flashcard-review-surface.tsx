@@ -27,15 +27,29 @@ export function FlashcardReviewSurface({
 }: FlashcardReviewSurfaceProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const activeCard = flashcardSet.cards[activeIndex];
+  // Clamped rather than read directly: a card can be deleted from the deck
+  // editor while an index further along is held here.
+  const activeCard =
+    flashcardSet.cards[Math.min(activeIndex, flashcardSet.cards.length - 1)];
 
   function moveToCard(nextIndex: number) {
     setActiveIndex(nextIndex);
     setRevealed(false);
   }
 
+  // Reachable now that cards can be deleted one at a time.
   if (!activeCard) {
-    return null;
+    return (
+      <div className="rounded-[28px] border border-dashed border-border bg-background/70 px-6 py-10 text-center">
+        <p className="text-base font-semibold text-foreground">
+          This deck has no cards left
+        </p>
+        <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-muted">
+          Add one from the deck editor, or regenerate the deck from its
+          document.
+        </p>
+      </div>
+    );
   }
 
   return (

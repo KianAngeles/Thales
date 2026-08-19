@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { FlashcardDeckEditor } from "@/app/_components/flashcards/flashcard-deck-editor";
 import { FlashcardReviewSurface } from "@/app/_components/flashcards/flashcard-review-surface";
+import { Button } from "@/app/_components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import type { FlashcardSetSnapshot } from "@/app/_lib/flashcards";
 
@@ -31,11 +33,17 @@ export function FlashcardsWorkspace({
   const activeSet =
     (requestedSetId ? setMap.get(requestedSetId) : null) ?? flashcardSets[0] ?? null;
 
+  // Reviewing and fixing are different intents, so they are different views
+  // rather than edit affordances hung off the review card — nothing to
+  // misclick while you are mid-recall.
+  const [editing, setEditing] = useState(false);
+
   function openSet(setId: string) {
     if (activeSet?.id === setId) {
       return;
     }
 
+    setEditing(false);
     window.history.pushState(null, "", `/flashcards?set=${setId}`);
   }
 
@@ -91,12 +99,22 @@ export function FlashcardsWorkspace({
 
       {activeSet ? (
         <Card>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Review surface
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+              {editing ? "Edit deck" : "Review surface"}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditing((value) => !value)}
+            >
+              {editing ? "Done editing" : "Edit deck"}
+            </Button>
+          </div>
           <CardTitle className="mt-3 text-2xl">{activeSet.title}</CardTitle>
           <CardDescription className="mt-3 text-base">
-            Active recall for{" "}
+            {editing ? "Fix a card's wording without losing its review schedule, for " : "Active recall for "}
             <Link
               href={`/documents/${activeSet.documentId}`}
               className="font-semibold text-primary"
@@ -107,10 +125,18 @@ export function FlashcardsWorkspace({
           </CardDescription>
 
           <div className="mt-6">
-            <FlashcardReviewSurface
-              key={activeSet.id}
-              flashcardSet={activeSet}
-            />
+            {editing ? (
+              <FlashcardDeckEditor
+                key={`${activeSet.id}:edit`}
+                flashcardSetId={activeSet.id}
+                cards={activeSet.cards}
+              />
+            ) : (
+              <FlashcardReviewSurface
+                key={activeSet.id}
+                flashcardSet={activeSet}
+              />
+            )}
           </div>
         </Card>
       ) : null}

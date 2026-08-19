@@ -7,6 +7,7 @@ import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-fla
 import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
 import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
 import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
+import { SummaryEditor } from "@/app/_components/documents/summary-editor";
 import { PdfSelectableViewer } from "@/app/_components/documents/pdf-selectable-viewer-lazy";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
 import { NoticeToast } from "@/app/_components/app/notice-toast";
@@ -295,11 +296,17 @@ export default async function DocumentDetailPage(
                 provider={document.summary.provider}
                 degradedGrounding={document.summary.degradedGrounding}
               />
-              <AskAboutSelection>
-                <div className="rounded-[22px] border border-border bg-background/70 px-5 py-5 text-sm leading-7 text-foreground">
-                  <StudyPartnerMarkdown content={document.summary.content} />
-                </div>
-              </AskAboutSelection>
+              <SummaryEditor
+                documentId={document.id}
+                content={document.summary.content}
+                editedAt={document.summary.editedAt}
+              >
+                <AskAboutSelection>
+                  <div className="rounded-[22px] border border-border bg-background/70 px-5 py-5 text-sm leading-7 text-foreground">
+                    <StudyPartnerMarkdown content={document.summary.content} />
+                  </div>
+                </AskAboutSelection>
+              </SummaryEditor>
               <GenerateSummaryForm
                 documentId={document.id}
                 hasSummary={Boolean(document.summary)}
@@ -441,6 +448,12 @@ export default async function DocumentDetailPage(
               kind="quiz"
               provider={document.quizSet.provider}
               degradedGrounding={document.quizSet.degradedGrounding}
+              // Same rule as the quiz surface, so the two pages cannot
+              // disagree about whether the key still needs checking.
+              checkedByUser={
+                document.quizSet.questions.length > 0 &&
+                document.quizSet.questions.every((question) => question.editedAt)
+              }
             />
 
             {document.quizSet.attempts[0] ? (

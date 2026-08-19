@@ -38,6 +38,7 @@ const summarySelect = {
   provider: true,
   degradedGrounding: true,
   generationCount: true,
+  editedAt: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -47,6 +48,7 @@ const flashcardSelect = {
   prompt: true,
   answer: true,
   position: true,
+  editedAt: true,
 } as const;
 
 const flashcardSetSelect = {
@@ -80,6 +82,9 @@ const quizQuestionSelect = {
   correctChoice: true,
   explanation: true,
   position: true,
+  // The document page shows the same unverified-key warning the quiz surface
+  // does, so it needs the same signal for retiring it.
+  editedAt: true,
 } as const;
 
 const quizSetSelect = {

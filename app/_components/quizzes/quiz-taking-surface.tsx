@@ -11,6 +11,7 @@ import {
 import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
 import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-runner";
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
+import { QuizQuestionsEditor } from "@/app/_components/quizzes/quiz-questions-editor";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
 import { normalizeStoredAnswers } from "@/app/_lib/quiz-answers";
@@ -42,6 +43,7 @@ type QuizTakingSurfaceProps = {
       correctChoice: number;
       explanation: string;
       position: number;
+      editedAt: Date | string | null;
     }>;
     attempts: Array<{
       id: string;
@@ -115,6 +117,11 @@ export function QuizTakingSurface({
   // Unscored re-run over just the questions missed on the active attempt.
   const [drilling, setDrilling] = useState(false);
 
+  // Fixing the quiz rather than sitting it. A separate view, not controls
+  // hung off the question cards: the answer key is visible in here, so it
+  // must not be reachable from a run in progress.
+  const [editing, setEditing] = useState(false);
+
   const [resumed, setResumed] = useState<SavedQuizProgress | null>(null);
 
   // localStorage is an external store, and the server has none — so it is read
@@ -136,6 +143,12 @@ export function QuizTakingSurface({
     () => parseQuizProgress(rawProgress, quizSet.id, questionIds),
     [rawProgress, quizSet.id, questionIds],
   );
+
+  // Retires the unverified-answer-key warning. Empty sets do not count as
+  // checked — there would be nothing to have checked.
+  const everyQuestionChecked =
+    quizSet.questions.length > 0 &&
+    quizSet.questions.every((question) => question.editedAt);
 
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
@@ -192,12 +205,24 @@ export function QuizTakingSurface({
           <span>Runs {quizSet.generationCount}</span>
           <span>Model {quizSet.model}</span>
         </div>
-        <div className="text-sm text-muted">
-          {activeAttempt
-            ? `Scored ${activeAttempt.correctAnswers}/${activeAttempt.totalQuestions}`
-            : quizSet.attempts.length > 0
-              ? `${quizSet.attempts.length} saved attempts`
-              : "No attempts submitted yet"}
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="text-sm text-muted">
+            {activeAttempt
+              ? `Scored ${activeAttempt.correctAnswers}/${activeAttempt.totalQuestions}`
+              : quizSet.attempts.length > 0
+                ? `${quizSet.attempts.length} saved attempts`
+                : "No attempts submitted yet"}
+          </span>
+          {/* Hidden mid-run: the editor shows the answer key. */}
+          {!started && !drilling ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditing((value) => !value)}
+            >
+              {editing ? "Done editing" : "Edit questions"}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -214,9 +239,23 @@ export function QuizTakingSurface({
         provider={quizSet.provider}
         degradedGrounding={quizSet.degradedGrounding}
         kind="quiz"
+        checkedByUser={everyQuestionChecked}
       />
 
-      {activeAttempt && drilling ? (
+      {editing ? (
+        <div className="grid gap-5">
+          <QuizQuestionsEditor
+            quizSetId={quizSet.id}
+            questions={quizSet.questions}
+            unverified={quizSet.provider !== null && quizSet.provider !== "GEMINI"}
+          />
+          <div>
+            <Button variant="secondary" onClick={() => setEditing(false)}>
+              Done editing
+            </Button>
+          </div>
+        </div>
+      ) : activeAttempt && drilling ? (
         <FlashcardQuizRunner
           quizSetId={quizSet.id}
           questions={weakQuestions}

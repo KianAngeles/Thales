@@ -8,6 +8,7 @@ const flashcardCardSelect = {
   prompt: true,
   answer: true,
   position: true,
+  editedAt: true,
 } as const;
 
 const flashcardSetSelect = {

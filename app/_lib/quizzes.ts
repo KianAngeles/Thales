@@ -21,6 +21,9 @@ const quizQuestionSelect = {
   correctChoice: true,
   explanation: true,
   position: true,
+  // Drives the per-question "corrected by you" marker, and — once every
+  // question carries one — retires the set-level unverified-key warning.
+  editedAt: true,
 } as const;
 
 const quizSetDetailSelect = {
