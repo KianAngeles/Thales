@@ -6,8 +6,12 @@ import type { SVGProps } from "react";
 import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
 import { useRegisterAskWidgetHandler } from "@/app/_components/chat-widget/ask-widget-context";
 import { Mascot } from "@/app/_components/chat-widget/mascot";
+import { DocumentIcon, SendIcon } from "@/app/_components/study-partner/icons";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
-import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
+import {
+  StudyPartnerMarkdown,
+  TypingIndicator,
+} from "@/app/_components/study-partner/study-partner-message-thread";
 import { streamStudyPartnerMessage } from "@/app/_lib/study-partner-stream";
 
 const MAX_QUOTED_SELECTION_CHARS = 500;
@@ -97,17 +101,31 @@ function CollapseIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-function SendIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path d="M5 12h13M12 5l7 7-7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 // The helper is hidden on the full chat page, where it would just be a
 // second, smaller copy of what is already on screen.
 const hiddenOnPaths = ["/study-partner"];
+
+/**
+ * Openers for the floating helper. Unlike the full workspace these are all
+ * complete questions that send on click — the helper is for the quick ask
+ * you did not want to leave the page for, so a prompt you still have to
+ * finish typing would defeat it.
+ *
+ * The no-document set leans on the navigation context the widget alone is
+ * given: it knows the student's library and what has been generated from
+ * each document, so "what should I study next" has a real answer.
+ */
+const documentQuickAsks = [
+  "Explain this simply",
+  "What are the key points?",
+  "Quiz me on this",
+];
+
+const generalQuickAsks = [
+  "What should I study next?",
+  "Which document needs the most work?",
+  "Where do I find my flashcards?",
+];
 
 function getDocumentIdFromPath(pathname: string) {
   return /^\/documents\/([^/]+)$/.exec(pathname)?.[1] ?? null;
@@ -251,8 +269,8 @@ export function ChatWidget() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open, expanded]);
 
-  const send = useCallback(async () => {
-    const trimmed = input.trim();
+  const send = useCallback(async (override?: string) => {
+    const trimmed = (override ?? input).trim();
 
     if (!trimmed || sending) {
       return;
@@ -341,7 +359,7 @@ export function ChatWidget() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open the study helper"
-          className="rounded-full bg-surface p-1.5 shadow-[var(--shadow)] ring-1 ring-border transition-transform hover:-translate-y-0.5"
+          className="rounded-full bg-surface p-1.5 shadow-[var(--shadow)] ring-1 ring-border transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Mascot className="size-14" />
         </button>
@@ -349,9 +367,7 @@ export function ChatWidget() {
     );
   }
 
-  const contextLabel = documentTitle
-    ? `Asking about ${documentTitle}`
-    : "Ask me anything about your studies";
+  const quickAsks = documentTitle ? documentQuickAsks : generalQuickAsks;
 
   return (
     <div
@@ -364,28 +380,46 @@ export function ChatWidget() {
           : "h-[min(70vh,520px)] w-[min(380px,calc(100vw-2.5rem))]",
       ].join(" ")}
     >
-      <header className="flex items-center gap-3 border-b border-border/70 px-4 py-3">
-        <Mascot className="size-8 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-foreground">Thales</p>
-          <p className="truncate text-xs text-muted">{contextLabel}</p>
+      <header className="border-b border-border/70 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <Mascot className="size-8 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-foreground">Thales</p>
+            <p className="text-xs text-muted">
+              {documentTitle
+                ? "Answering from this page"
+                : "Ask me anything about your studies"}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            aria-label={expanded ? "Shrink the helper" : "Expand the helper"}
+            className="rounded-full p-2 text-muted transition-colors hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {expanded ? <CollapseIcon className="size-4" /> : <ExpandIcon className="size-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Close the helper"
+            className="rounded-full p-2 text-muted transition-colors hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <CloseIcon className="size-4" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setExpanded((value) => !value)}
-          aria-label={expanded ? "Shrink the helper" : "Expand the helper"}
-          className="rounded-full p-2 text-muted hover:bg-surface-strong hover:text-foreground"
-        >
-          {expanded ? <CollapseIcon className="size-4" /> : <ExpandIcon className="size-4" />}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          aria-label="Close the helper"
-          className="rounded-full p-2 text-muted hover:bg-surface-strong hover:text-foreground"
-        >
-          <CloseIcon className="size-4" />
-        </button>
+
+        {/* The helper is grounded in whatever page it was opened on, so the
+            document is stated rather than implied. It is a fact, not a
+            control: detaching happens by leaving the page. */}
+        {documentTitle ? (
+          <p className="mt-2.5 flex items-center gap-2 rounded-xl bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary">
+            <DocumentIcon className="size-3.5 shrink-0" />
+            <span className="truncate" title={documentTitle}>
+              {documentTitle}
+            </span>
+          </p>
+        ) : null}
       </header>
 
       <div
@@ -393,22 +427,38 @@ export function ChatWidget() {
         className="study-partner-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4"
       >
         {loadingThread ? (
-          <div className="flex h-full items-center justify-center gap-1.5" aria-label="Loading">
-            <span className="size-1.5 animate-bounce rounded-full bg-muted" style={{ animationDelay: "0ms" }} />
-            <span className="size-1.5 animate-bounce rounded-full bg-muted" style={{ animationDelay: "120ms" }} />
-            <span className="size-1.5 animate-bounce rounded-full bg-muted" style={{ animationDelay: "240ms" }} />
+          <div className="flex h-full items-center justify-center">
+            <TypingIndicator />
           </div>
         ) : null}
 
         {messages.length === 0 && !loadingThread ? (
-          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+          /* min-h-full rather than h-full: centring inside a fixed height
+             pushes the top of an overgrown block out of reach, whereas a
+             minimum lets the box grow and the panel scroll instead. */
+          <div className="mx-auto flex min-h-full w-full max-w-xs flex-col items-center justify-center px-2 text-center">
             <Mascot className="size-12 opacity-70" />
-            <p className="mt-3 text-sm font-medium text-foreground">
-              {documentTitle ? `Questions about ${documentTitle}?` : "Need a hand?"}
+            <p className="mt-3 text-balance text-sm font-medium text-foreground">
+              {documentTitle
+                ? `Ask me anything about ${documentTitle}.`
+                : "What can I help you study?"}
             </p>
-            <p className="mt-1.5 text-xs leading-5 text-muted">
-              Ask about your material or where to find something. This chat clears
-              itself after a day.
+
+            <div className="mt-4 grid w-full gap-1">
+              {quickAsks.map((ask) => (
+                <button
+                  key={ask}
+                  type="button"
+                  onClick={() => void send(ask)}
+                  className="rounded-xl border border-border/60 px-3 py-2 text-left text-xs font-medium leading-5 text-muted transition-colors hover:border-primary/30 hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {ask}
+                </button>
+              ))}
+            </div>
+
+            <p className="mt-4 text-[11px] leading-5 text-muted">
+              This chat clears itself after a day.
             </p>
           </div>
         ) : null}
@@ -422,6 +472,12 @@ export function ChatWidget() {
             </div>
           ) : (
             <div key={message.id} className="text-sm leading-6 text-foreground">
+              <p className="mb-1.5 flex items-center gap-1.5">
+                <Mascot className="size-4 shrink-0" />
+                <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
+                  Thales
+                </span>
+              </p>
               {message.content ? (
                 <>
                   <AskAboutSelection onAsk={askAboutReply}>
@@ -434,14 +490,17 @@ export function ChatWidget() {
                   />
                 </>
               ) : (
-                <span className="text-muted">Thinking…</span>
+                <TypingIndicator />
               )}
             </div>
           ),
         )}
 
         {error ? (
-          <p className="rounded-2xl border border-error/15 bg-error/10 px-3 py-2 text-xs leading-5 text-error">
+          <p
+            role="alert"
+            className="rounded-2xl border border-error/25 bg-error/10 px-3 py-2 text-xs leading-5 text-error"
+          >
             {error}
           </p>
         ) : null}
@@ -466,14 +525,15 @@ export function ChatWidget() {
               void send();
             }
           }}
-          placeholder="Ask anything"
-          className="max-h-28 flex-1 resize-none rounded-2xl border border-border bg-background/70 px-3.5 py-2.5 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary"
+          placeholder={documentTitle ? "Ask about this page" : "Ask anything"}
+          aria-label="Message Thales"
+          className="max-h-28 flex-1 resize-none rounded-2xl border border-border bg-background/70 px-3.5 py-2.5 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring"
         />
         <button
           type="submit"
           disabled={sending || !input.trim()}
           aria-label={sending ? "Sending" : "Send message"}
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-white disabled:opacity-45"
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-white transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
         >
           <SendIcon className="size-4" />
         </button>

@@ -6,7 +6,9 @@ import type { ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
+import { Mascot } from "@/app/_components/chat-widget/mascot";
 import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
+import { ArrowUpRightIcon } from "@/app/_components/study-partner/icons";
 import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-button";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
 import { Badge } from "@/app/_components/ui/badge";
@@ -54,12 +56,16 @@ const markdownComponents: Components = {
     const isInternal = href?.startsWith("/") ?? false;
 
     if (isInternal) {
+      // A pointer to somewhere in the app is a thing to go and do, not a
+      // citation — and the model can only reach routes the navigation
+      // context listed, so this never dresses up an invented destination.
       return (
         <Link
           href={href!}
-          className="font-medium text-primary underline underline-offset-2 hover:text-primary-strong"
+          className="mx-0.5 inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2 py-0.5 font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {children}
+          <ArrowUpRightIcon className="size-3 shrink-0" />
         </Link>
       );
     }
@@ -120,22 +126,38 @@ export function StudyPartnerMarkdown({ content }: { content: string }) {
   );
 }
 
-function TypingIndicator() {
+export function TypingIndicator({ className = "" }: { className?: string }) {
   return (
-    <div className="mt-3 flex items-center gap-1.5" aria-label="Thales is typing">
+    <div
+      className={`flex items-center gap-1.5 ${className}`}
+      role="status"
+      aria-label="Thales is replying"
+    >
       <span
-        className="size-1.5 animate-bounce rounded-full bg-muted"
+        className="study-typing-dot size-1.5 rounded-full bg-primary/70"
         style={{ animationDelay: "0ms" }}
       />
       <span
-        className="size-1.5 animate-bounce rounded-full bg-muted"
-        style={{ animationDelay: "120ms" }}
+        className="study-typing-dot size-1.5 rounded-full bg-primary/70"
+        style={{ animationDelay: "180ms" }}
       />
       <span
-        className="size-1.5 animate-bounce rounded-full bg-muted"
-        style={{ animationDelay: "240ms" }}
+        className="study-typing-dot size-1.5 rounded-full bg-primary/70"
+        style={{ animationDelay: "360ms" }}
       />
     </div>
+  );
+}
+
+/** The "Thales said this" mark, so a reply is never an anonymous block. */
+function AssistantByline() {
+  return (
+    <p className="flex items-center gap-2">
+      <Mascot className="size-[18px] shrink-0" />
+      <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+        Thales
+      </span>
+    </p>
   );
 }
 
@@ -145,11 +167,17 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", {
 });
 
 type StudyPartnerMessageThreadProps = {
-  modeLabel: string;
+  /**
+   * Mode/empty-state chrome for the "default" variant only. The immersive
+   * variant is always rendered under StudyContextHeader, which states the
+   * same thing once, at the top of the surface, instead of repeating it
+   * above every thread.
+   */
+  modeLabel?: string;
   modeTone?: "primary" | "success" | "neutral";
   attachedDocumentTitle?: string | null;
-  emptyTitle: string;
-  emptyDescription: string;
+  emptyTitle?: string;
+  emptyDescription?: string;
   variant?: "default" | "immersive";
   /** Selecting a phrase in an assistant reply surfaces "Ask about this". */
   onAskAboutSelection?: (selectedText: string) => void;
@@ -170,11 +198,11 @@ function formatTimestamp(value: Date | string) {
 }
 
 export function StudyPartnerMessageThread({
-  modeLabel,
+  modeLabel = "General study mode",
   modeTone = "primary",
   attachedDocumentTitle,
-  emptyTitle,
-  emptyDescription,
+  emptyTitle = "Ask your first question",
+  emptyDescription = "Ask for explanations, comparisons, study plans, or broader exam help.",
   variant = "default",
   onAskAboutSelection,
   messages,
@@ -223,31 +251,36 @@ export function StudyPartnerMessageThread({
     return (
       <div
         ref={scrollContainerRef}
+        // role="log" is the transcript semantic: additions are announced as
+        // they stream in without re-reading the whole conversation.
+        role="log"
+        aria-label="Conversation with Thales"
         className="study-partner-scrollbar flex h-full min-h-0 flex-col overflow-y-auto"
       >
         {messages.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
-              Thales
-            </p>
-            <h2 className="mt-4 max-w-2xl text-balance font-serif text-4xl leading-tight text-foreground lg:text-5xl">
+            <h2 className="max-w-2xl text-balance font-serif text-4xl leading-tight text-foreground lg:text-5xl">
               {emptyTitle}
             </h2>
+            <p className="mt-4 max-w-md text-sm leading-7 text-muted">
+              {emptyDescription}
+            </p>
           </div>
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-1 pb-4 pt-2">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-1 pb-4 pt-2">
             {messages.map((message) => {
               const assistant = message.role === "ASSISTANT";
 
               if (assistant) {
                 return (
                   <div key={message.id}>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-                      Thales
-                    </p>
+                    <AssistantByline />
                     {message.content ? (
                       <>
-                        <div className="mt-3 text-[15px] leading-8 text-foreground">
+                        {/* Held near 70 characters: the thread column is
+                            wider than comfortable reading measure, and prose
+                            is the whole point of an assistant reply. */}
+                        <div className="mt-3 max-w-[70ch] text-[15px] leading-8 text-foreground">
                           {onAskAboutSelection ? (
                             <AskAboutSelection onAsk={onAskAboutSelection}>
                               <StudyPartnerMarkdown content={message.content} />
@@ -264,7 +297,7 @@ export function StudyPartnerMessageThread({
                         <CopyMessageButton content={message.content} />
                       </>
                     ) : (
-                      <TypingIndicator />
+                      <TypingIndicator className="mt-4" />
                     )}
                   </div>
                 );
@@ -275,7 +308,7 @@ export function StudyPartnerMessageThread({
                   {message.attachedDocumentTitle ? (
                     <AttachmentCard title={message.attachedDocumentTitle} />
                   ) : null}
-                  <div className="max-w-[80%] whitespace-pre-wrap rounded-[22px] bg-primary/12 px-5 py-3 text-sm leading-7 text-foreground">
+                  <div className="max-w-[85%] whitespace-pre-wrap rounded-[22px] rounded-br-md bg-primary/12 px-4 py-3 text-sm leading-7 text-foreground sm:max-w-[75%] sm:px-5">
                     {message.content}
                   </div>
                 </div>

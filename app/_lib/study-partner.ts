@@ -1,6 +1,10 @@
 import { cache } from "react";
 import { ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
 import { notFound } from "next/navigation";
+import {
+  getDocumentStudyState,
+  type DocumentStudyStateInput,
+} from "@/app/_lib/documents";
 import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 
@@ -45,6 +49,61 @@ const chatSessionListSelect = {
   },
 } as const;
 
+/**
+ * What has already been made from a document. The chat header states this
+ * back to the student ("Thales is studying this with you, and here is what
+ * exists"), so it is read from the same relations the rest of the app
+ * counts from — never estimated, and omitted entirely when absent.
+ */
+const documentStudyStateSelect = {
+  storagePath: true,
+  extractionStatus: true,
+  summary: { select: { id: true } },
+  flashcardSet: { select: { _count: { select: { cards: true } } } },
+  quizSet: {
+    select: {
+      _count: { select: { questions: true } },
+      attempts: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { correctAnswers: true, totalQuestions: true, createdAt: true },
+      },
+    },
+  },
+} as const;
+
+const documentContextSelect = {
+  id: true,
+  title: true,
+  sourceType: true,
+  updatedAt: true,
+  ...documentStudyStateSelect,
+} as const;
+
+/** The serializable slice of the study state the chat UI actually renders. */
+export type DocumentContextResources = {
+  hasSummary: boolean;
+  flashcardCount: number;
+  quizQuestionCount: number;
+  lastScorePercent: number | null;
+  /** Scanned or image-only: only Gemini can read this file's contents. */
+  needsGeminiToRead: boolean;
+};
+
+function toDocumentContextResources(
+  document: DocumentStudyStateInput,
+): DocumentContextResources {
+  const state = getDocumentStudyState(document);
+
+  return {
+    hasSummary: state.hasSummary,
+    flashcardCount: state.flashcardCount,
+    quizQuestionCount: state.quizQuestionCount,
+    lastScorePercent: state.lastScorePercent,
+    needsGeminiToRead: state.needsGeminiToRead,
+  };
+}
+
 const chatSessionDetailSelect = {
   id: true,
   title: true,
@@ -53,12 +112,7 @@ const chatSessionDetailSelect = {
   updatedAt: true,
   documentId: true,
   document: {
-    select: {
-      id: true,
-      title: true,
-      sourceType: true,
-      updatedAt: true,
-    },
+    select: documentContextSelect,
   },
   messages: {
     orderBy: mostRecentMessageFirst,
@@ -73,6 +127,7 @@ const attachmentOptionSelect = {
   sourceType: true,
   origin: true,
   updatedAt: true,
+  ...documentStudyStateSelect,
 } as const;
 
 function reverseMessages<
@@ -171,13 +226,25 @@ export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async () => 
     select: chatSessionDetailSelect,
   });
 
-  return sessions.map((session) => reverseMessages(session));
+  // The relation rows the study state was counted from are dropped here:
+  // a client component should receive the counts, not the records.
+  return sessions.map((session) => ({
+    ...reverseMessages(session),
+    document: session.document
+      ? {
+          id: session.document.id,
+          title: session.document.title,
+          sourceType: session.document.sourceType,
+          updatedAt: session.document.updatedAt,
+          resources: toDocumentContextResources(session.document),
+        }
+      : null,
+  }));
 });
 
 export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
   const appUser = await requireOnboardedAppUser();
-
-  return prisma.document.findMany({
+  const documents = await prisma.document.findMany({
     where: {
       userId: appUser.id,
     },
@@ -186,6 +253,15 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
     },
     select: attachmentOptionSelect,
   });
+
+  return documents.map((document) => ({
+    id: document.id,
+    title: document.title,
+    sourceType: document.sourceType,
+    origin: document.origin,
+    updatedAt: document.updatedAt,
+    resources: toDocumentContextResources(document),
+  }));
 });
 
 export async function getOwnedStudyPartnerSessionOrThrow(sessionId: string) {

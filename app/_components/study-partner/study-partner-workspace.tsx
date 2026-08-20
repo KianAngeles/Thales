@@ -2,12 +2,16 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { SVGProps } from "react";
 import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,
 } from "@/app/_components/study-partner/study-partner-composer";
 import { StudyPartnerMessageThread } from "@/app/_components/study-partner/study-partner-message-thread";
+import {
+  StudyContextHeader,
+  type StudyContextDocument,
+} from "@/app/_components/study-partner/study-context-header";
+import { StudyIntentPrompts } from "@/app/_components/study-partner/study-intent-prompts";
 import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
 import {
@@ -18,42 +22,6 @@ import type {
   StudyPartnerAttachmentOption,
   StudyPartnerSessionSnapshot,
 } from "@/app/_lib/study-partner";
-
-function AttachIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M14.5 8.5 9 14a2.5 2.5 0 1 0 3.5 3.5l6-6a4 4 0 1 0-5.5-5.5L7 12"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function SummarizeIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M5 7h14M5 12h10M5 17h7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function PlanIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M4 9.5h16M8 3v4M16 3v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 function fillComposerPrompt(text: string) {
   const input = document.getElementById("study-partner-message-input");
@@ -73,6 +41,14 @@ function fillComposerPrompt(text: string) {
   }
 }
 
+function openAttachmentMenu() {
+  const trigger = document.getElementById("study-partner-attach-trigger");
+
+  if (trigger instanceof HTMLButtonElement) {
+    trigger.click();
+  }
+}
+
 const MAX_QUOTED_REPLY_SELECTION_CHARS = 500;
 
 function buildReplySelectionPrompt(selectedText: string) {
@@ -84,9 +60,6 @@ function buildReplySelectionPrompt(selectedText: string) {
 
   return `About this part of the reply:\n"${quoted}"\n\n`;
 }
-
-const suggestionRowClassName =
-  "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-muted hover:bg-surface-strong hover:text-foreground";
 
 type LocalMessage = {
   id: string;
@@ -178,11 +151,54 @@ export function StudyPartnerWorkspace({
 
   const activeSessionId = activeSession?.id;
 
+  const optionMap = useMemo(
+    () => new Map(attachmentOptions.map((option) => [option.id, option])),
+    [attachmentOptions],
+  );
+
+  function toContextDocument(
+    option: StudyPartnerAttachmentOption | undefined | null,
+  ): StudyContextDocument | null {
+    if (!option) {
+      return null;
+    }
+
+    return {
+      id: option.id,
+      title: option.title,
+      sourceType: option.sourceType,
+      resources: option.resources,
+    };
+  }
+
+  // What the NEXT message will actually be grounded in — never what the
+  // conversation once used. A header that claimed a document the following
+  // turn would not read from would be worse than no header at all.
+  const contextDocument = toContextDocument(optionMap.get(groundedDocumentId));
+
+  // Shown only as an offer to reattach, and only when it is not already the
+  // live context.
+  const previousDocument =
+    !contextDocument && activeSession?.document
+      ? toContextDocument(optionMap.get(activeSession.document.id))
+      : null;
+
   const handleAttachmentChange = useCallback((id: string, title: string) => {
     setGroundedDocumentId(id);
     setGroundedDocumentTitle(title);
     setAttachmentChipVisible(Boolean(id));
   }, []);
+
+  const handleDetach = useCallback(() => {
+    handleAttachmentChange("", "");
+  }, [handleAttachmentChange]);
+
+  const handleReattach = useCallback(
+    (document: StudyContextDocument) => {
+      handleAttachmentChange(document.id, document.title);
+    },
+    [handleAttachmentChange],
+  );
 
   const composerRef = useRef<StudyPartnerComposerHandle>(null);
 
@@ -293,6 +309,13 @@ export function StudyPartnerWorkspace({
             (existing) => existing.id !== userMessageId && existing.id !== assistantMessageId,
           );
         });
+
+        // The failed turn is rolled out of the thread above, so without this
+        // the student's typed question is gone with it. A half-streamed reply
+        // is kept, so only the fully-failed case is restored.
+        if (!receivedAnyChunk) {
+          composerRef.current?.restoreDraft(message);
+        }
       } finally {
         setSending(false);
       }
@@ -300,11 +323,18 @@ export function StudyPartnerWorkspace({
     [activeSessionId, router],
   );
 
-  const hasMessages = localMessages.length > 0;
+  const sendPrompt = useCallback(
+    (prompt: string) => {
+      void handleSendMessage({
+        message: prompt,
+        documentId: groundedDocumentId,
+        documentTitle: groundedDocumentId ? groundedDocumentTitle : null,
+      });
+    },
+    [handleSendMessage, groundedDocumentId, groundedDocumentTitle],
+  );
 
-  const emptyTitle = selectedAttachment
-    ? `What do you want to understand about ${selectedAttachment.title}?`
-    : "What do you want to study today?";
+  const hasMessages = localMessages.length > 0;
 
   const composer = (
     <StudyPartnerComposer
@@ -325,7 +355,11 @@ export function StudyPartnerWorkspace({
       onSendMessage={handleSendMessage}
       sending={sending}
       sendError={sendError}
-      placeholder="Ask anything"
+      placeholder={
+        contextDocument
+          ? `Ask about ${contextDocument.title}`
+          : "Ask anything"
+      }
     />
   );
 
@@ -340,74 +374,83 @@ export function StudyPartnerWorkspace({
         description="Release to attach it to this conversation."
       />
 
-      {hasMessages ? (
-        <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-6 lg:px-8 lg:pb-8 lg:pt-8">
-          <div className="min-h-0 flex-1">
+      <StudyContextHeader
+        document={contextDocument}
+        previousDocument={previousDocument}
+        disabled={sending}
+        onDetach={handleDetach}
+        onAttach={openAttachmentMenu}
+        onReattach={handleReattach}
+      />
+
+      {/*
+        One column across both states, with the composer pinned to the same
+        slot in it. Swapping between two separate layouts would unmount and
+        remount the composer the moment a conversation starts — or ends,
+        which is what a first message that fails does — taking the restored
+        draft with it.
+
+        Empty, the auto margins above and below collapse the free space
+        evenly and the whole group reads as one centred block. In
+        conversation, the thread takes the space instead and the composer
+        settles at the bottom. Auto margins rather than justify-center: a
+        centred flex child whose content outgrows a short viewport has its
+        top clipped and unreachable.
+      */}
+      <div
+        className={[
+          "study-partner-scrollbar flex min-h-0 flex-1 flex-col px-4 lg:px-8",
+          hasMessages
+            ? "overflow-hidden pb-4 pt-5 lg:pb-8 lg:pt-6"
+            : "overflow-y-auto pb-8 pt-8",
+        ].join(" ")}
+      >
+        <div className={hasMessages ? "min-h-0 flex-1" : "mt-auto"}>
+          {hasMessages ? (
             <StudyPartnerMessageThread
               variant="immersive"
-              modeLabel={
-                activeSession?.document
-                  ? "Document-attached mode"
-                  : "General study mode"
-              }
-              modeTone={activeSession?.document ? "success" : "primary"}
-              attachedDocumentTitle={
-                activeSession?.document?.title ?? selectedAttachment?.title
-              }
-              emptyTitle={emptyTitle}
-              emptyDescription="Ask for explanations, comparisons, study plans, or broader exam help without attaching a document."
               onAskAboutSelection={handleAskAboutReplySelection}
               messages={localMessages}
             />
-          </div>
-
-          <div className="mt-5 lg:mt-6">{composer}</div>
+          ) : (
+            <div className="mx-auto max-w-2xl pb-8 text-center">
+              <h2 className="text-balance font-serif text-4xl leading-tight text-foreground lg:text-5xl">
+                {contextDocument
+                  ? "Ready when you are."
+                  : "What do you want to study today?"}
+              </h2>
+              <p className="mx-auto mt-4 max-w-lg text-balance text-sm leading-7 text-muted">
+                {contextDocument ? (
+                  <>
+                    Everything I answer here comes from{" "}
+                    <span className="font-semibold text-foreground">
+                      {contextDocument.title}
+                    </span>
+                    .
+                  </>
+                ) : (
+                  "Ask about anything you're studying. Attach a document and answers will come from it instead."
+                )}
+              </p>
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 pb-10 pt-6 text-center lg:px-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
-            Thales
-          </p>
-          <h2 className="mt-4 max-w-2xl text-balance font-serif text-4xl leading-tight text-foreground lg:text-5xl">
-            {emptyTitle}
-          </h2>
 
-          <div className="mt-8 w-full max-w-xl">{composer}</div>
+        <div className={hasMessages ? "mt-5 lg:mt-6" : undefined}>{composer}</div>
 
-          <div className="mt-2 flex w-full max-w-xl flex-col items-stretch gap-0.5">
-            <button
-              type="button"
-              onClick={() =>
-                (
-                  document.getElementById(
-                    "study-partner-attach-trigger",
-                  ) as HTMLButtonElement | null
-                )?.click()
-              }
-              className={suggestionRowClassName}
-            >
-              <AttachIcon className="size-4 shrink-0" />
-              Attach a document
-            </button>
-            <button
-              type="button"
-              onClick={() => fillComposerPrompt("Summarize the key points of ")}
-              className={suggestionRowClassName}
-            >
-              <SummarizeIcon className="size-4 shrink-0" />
-              Summarize a topic
-            </button>
-            <button
-              type="button"
-              onClick={() => fillComposerPrompt("Help me build a study plan for ")}
-              className={suggestionRowClassName}
-            >
-              <PlanIcon className="size-4 shrink-0" />
-              Build a study plan
-            </button>
-          </div>
+        <div className={hasMessages ? undefined : "mb-auto"}>
+          {hasMessages ? null : (
+            <div className="mx-auto mt-8 w-full max-w-2xl border-t border-border/50 pt-6">
+              <StudyIntentPrompts
+                mode={contextDocument ? "grounded" : "open"}
+                onSend={sendPrompt}
+                onPrefill={fillComposerPrompt}
+                disabled={sending}
+              />
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
