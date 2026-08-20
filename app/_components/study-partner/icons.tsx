@@ -204,3 +204,27 @@ export function ReviewIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+/** "Quiz" — a marked answer sheet, for a quiz that now exists. */
+export function QuizIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect
+        x="4"
+        y="3.5"
+        width="16"
+        height="17"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="m7.5 9 1.6 1.6L12 7.8M7.5 15.5l1.6 1.6 2.9-2.8M14.5 10h3M14.5 16.5h3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

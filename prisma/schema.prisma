@@ -262,6 +262,10 @@ model QuizSet {
 
   questions  QuizQuestion[]
   attempts   QuizAttempt[]
+  // Chat replies that created this quiz. A reply keeps pointing at the live
+  // set rather than a snapshot, so a regenerated quiz is never described by
+  // a stale question count in an old conversation.
+  chatMessages ChatMessage[]
 
   @@index([userId, updatedAt])
 }
@@ -335,12 +339,19 @@ model ChatMessage {
   degradedGrounding     Boolean         @default(false)
   attachedDocumentId    String?
   attachedDocumentTitle String?
+  // Set when this reply actually created a quiz, which is what lets the
+  // "Start quiz" action survive a reload. SetNull rather than Cascade: a
+  // deleted quiz must leave the reply that announced it intact, and the
+  // card simply stops rendering.
+  quizSetId             String?
+  quizSet               QuizSet?        @relation(fields: [quizSetId], references: [id], onDelete: SetNull)
   createdAt             DateTime        @default(now())
 
   sessionId String
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+  @@index([quizSetId])
 }
 
 model ProgressEvent {

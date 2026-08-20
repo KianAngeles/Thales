@@ -1,10 +1,22 @@
+import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+
 // The reply endpoint streams newline-delimited JSON. Both the full Study
 // Partner workspace and the floating widget read it, so the wire format is
 // parsed in exactly one place.
+//
+// Events are additive: a surface switches on the types it knows and ignores
+// the rest, so `quiz_pending` and `quiz_created` reach the workspace without
+// anything else having to change to keep working.
 
 export type StudyPartnerStreamEvent =
   | { type: "chunk"; text: string }
   | { type: "meta"; provider: string; model: string; degradedGrounding: boolean }
+  // A quiz is being generated for this turn. Arrives before any text,
+  // because generation takes long enough that silence reads as failure.
+  | { type: "quiz_pending"; documentTitle: string | null }
+  // The quiz exists and is saved. Never emitted otherwise, so the action the
+  // client renders from it can always be started.
+  | { type: "quiz_created"; quiz: QuizChatAction }
   | {
       type: "done";
       sessionId: string;

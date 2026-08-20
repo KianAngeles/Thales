@@ -1,3 +1,8 @@
+import {
+  buildQuizRequestRules,
+  type QuizIntent,
+} from "@/app/_lib/ai/quiz-intent";
+
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
 export const geminiSummaryModel =
   process.env.GEMINI_SUMMARY_MODEL?.trim() || "gemini-2.5-flash";
@@ -37,6 +42,8 @@ type GenerateGeminiQuizInput = {
   title: string;
   content: string;
   summary?: string | undefined;
+  /** What the student asked for, when the quiz was requested in words. */
+  preferences?: QuizIntent | undefined;
   file?:
     | {
         name: string;
@@ -126,8 +133,7 @@ function buildQuizPrompt(input: GenerateGeminiQuizInput) {
     "Stay grounded in the provided material only.",
     "Return multiple-choice questions that check understanding, not trivia.",
     "Rules:",
-    "- Create up to 10 questions, scaled to how much the material supports —",
-    "  fewer for thin material, down to a minimum of 4.",
+    ...buildQuizRequestRules(input.preferences),
     "- Every question must have exactly 4 answer choices.",
     "- Only one choice may be correct.",
     "- Include a concise explanation for why the correct choice is right.",
