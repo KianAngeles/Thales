@@ -1,4 +1,5 @@
 import type { SVGProps } from "react";
+import { WarningIcon } from "@/app/_components/study-partner/icons";
 
 // Fallback replies are never silent. A reply that did not come from Gemini
 // says so, and a reply where a PDF was in context but the answering model
@@ -15,20 +16,6 @@ function BackupIcon(props: SVGProps<SVGSVGElement>) {
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
       <path
         d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4h-4"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function WarningIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M12 9v4m0 3h.01M10.3 4.3 2.6 17.7A2 2 0 0 0 4.3 21h15.4a2 2 0 0 0 1.7-3.3L13.7 4.3a2 2 0 0 0-3.4 0Z"
         stroke="currentColor"
         strokeWidth="1.6"
         strokeLinecap="round"
