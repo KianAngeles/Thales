@@ -10,8 +10,10 @@ import { Mascot } from "@/app/_components/chat-widget/mascot";
 import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
 import { ArrowUpRightIcon } from "@/app/_components/study-partner/icons";
 import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-button";
+import { QuizActionCard } from "@/app/_components/study-partner/quiz-action-card";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
 import { Badge } from "@/app/_components/ui/badge";
+import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 
 const markdownComponents: Components = {
   p: ({ children }) => <p className="mb-4 last:mb-0">{children}</p>,
@@ -126,12 +128,22 @@ export function StudyPartnerMarkdown({ content }: { content: string }) {
   );
 }
 
-export function TypingIndicator({ className = "" }: { className?: string }) {
+export function TypingIndicator({
+  className = "",
+  label,
+}: {
+  className?: string;
+  /**
+   * What is being waited for, when it is not just a reply. Generating a
+   * quiz takes long enough that three anonymous dots read as a hang.
+   */
+  label?: string;
+}) {
   return (
     <div
-      className={`flex items-center gap-1.5 ${className}`}
+      className={`flex items-center gap-2.5 ${className}`}
       role="status"
-      aria-label="Thales is replying"
+      aria-label={label ?? "Thales is replying"}
     >
       <span
         className="study-typing-dot size-1.5 rounded-full bg-primary/70"
@@ -145,6 +157,9 @@ export function TypingIndicator({ className = "" }: { className?: string }) {
         className="study-typing-dot size-1.5 rounded-full bg-primary/70"
         style={{ animationDelay: "360ms" }}
       />
+      {label ? (
+        <span className="text-xs font-medium text-muted">{label}</span>
+      ) : null}
     </div>
   );
 }
@@ -190,6 +205,10 @@ type StudyPartnerMessageThreadProps = {
     model?: string | null;
     provider?: string | null;
     degradedGrounding?: boolean;
+    /** A quiz this reply created, rebuilt from the saved row on reload. */
+    quiz?: QuizChatAction | null;
+    /** That quiz is still being generated. */
+    quizPending?: boolean;
   }>;
 };
 
@@ -289,6 +308,9 @@ export function StudyPartnerMessageThread({
                             <StudyPartnerMarkdown content={message.content} />
                           )}
                         </div>
+                        {message.quiz ? (
+                          <QuizActionCard quiz={message.quiz} />
+                        ) : null}
                         <ReplyProviderBadge
                           provider={message.provider}
                           model={message.model}
@@ -297,7 +319,12 @@ export function StudyPartnerMessageThread({
                         <CopyMessageButton content={message.content} />
                       </>
                     ) : (
-                      <TypingIndicator className="mt-4" />
+                      <TypingIndicator
+                        className="mt-4"
+                        {...(message.quizPending
+                          ? { label: "Creating your quiz..." }
+                          : {})}
+                      />
                     )}
                   </div>
                 );
@@ -376,6 +403,7 @@ export function StudyPartnerMessageThread({
                 </div>
                 {assistant ? (
                   <>
+                    {message.quiz ? <QuizActionCard quiz={message.quiz} /> : null}
                     <ReplyProviderBadge
                       provider={message.provider}
                       model={message.model}

@@ -15,6 +15,12 @@ import {
   type OpenAiCompatibleProvider,
 } from "@/app/_lib/ai/providers";
 import {
+  buildQuizRequestRules,
+  MAX_QUIZ_QUESTIONS,
+  MIN_QUIZ_QUESTIONS,
+  type QuizIntent,
+} from "@/app/_lib/ai/quiz-intent";
+import {
   generateGeminiFlashcards,
   generateGeminiQuiz,
   generateGeminiSummary,
@@ -349,34 +355,41 @@ export async function generateFlashcardsWithFallback(document: AiDocumentContext
 
 // ------------------------------------------------------------------ quiz
 
-const quizSchema = {
-  type: "object",
-  properties: {
-    questions: {
-      type: "array",
-      minItems: 4,
-      maxItems: 10,
-      items: {
-        type: "object",
-        properties: {
-          prompt: { type: "string" },
-          choices: {
-            type: "array",
-            minItems: 4,
-            maxItems: 4,
-            items: { type: "string" },
+// Built per request rather than declared once: a student who asked for 8
+// questions should have the structured-output schema enforce 8, not leave
+// it to the model to remember halfway through the array.
+function buildQuizSchema(preferences?: QuizIntent) {
+  const questionCount = preferences?.questionCount;
+
+  return {
+    type: "object",
+    properties: {
+      questions: {
+        type: "array",
+        minItems: questionCount ?? MIN_QUIZ_QUESTIONS,
+        maxItems: questionCount ?? MAX_QUIZ_QUESTIONS,
+        items: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            choices: {
+              type: "array",
+              minItems: 4,
+              maxItems: 4,
+              items: { type: "string" },
+            },
+            correctChoice: { type: "integer", minimum: 0, maximum: 3 },
+            explanation: { type: "string" },
           },
-          correctChoice: { type: "integer", minimum: 0, maximum: 3 },
-          explanation: { type: "string" },
+          required: ["prompt", "choices", "correctChoice", "explanation"],
+          additionalProperties: false,
         },
-        required: ["prompt", "choices", "correctChoice", "explanation"],
-        additionalProperties: false,
       },
     },
-  },
-  required: ["questions"],
-  additionalProperties: false,
-} as const;
+    required: ["questions"],
+    additionalProperties: false,
+  } as const;
+}
 
 function parseQuizQuestions(payload: unknown): GeneratedQuizQuestion[] {
   const questions = (payload as { questions?: unknown[] })?.questions;
@@ -420,6 +433,7 @@ function parseQuizQuestions(payload: unknown): GeneratedQuizQuestion[] {
 function buildQuizMessages(
   document: AiDocumentContext,
   grounding: FallbackGrounding,
+  preferences?: QuizIntent,
 ): ChatCompletionMessage[] {
   return [
     {
@@ -429,8 +443,7 @@ function buildQuizMessages(
         "Stay grounded in the provided material only.",
         "",
         "Rules:",
-        "- Create up to 10 questions, scaled to how much the material supports —",
-        "  fewer for thin material, down to a minimum of 4.",
+        ...buildQuizRequestRules(preferences),
         "- Every question needs exactly 4 answer choices and only one correct answer.",
         "- correctChoice is the zero-based index of the correct choice. Getting this",
         "  right matters more than anything else: a wrong index teaches the student",
@@ -450,7 +463,16 @@ function buildQuizMessages(
   ];
 }
 
-export async function generateQuizWithFallback(document: AiDocumentContext) {
+/**
+ * @param preferences What the student asked for in words, when the quiz was
+ * requested through chat rather than the document page's button. Every
+ * provider is given the same requirements, so which one answers cannot
+ * change how many questions come back.
+ */
+export async function generateQuizWithFallback(
+  document: AiDocumentContext,
+  preferences?: QuizIntent,
+) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<GeneratedQuizQuestion[]>> = [];
 
@@ -467,6 +489,7 @@ export async function generateQuizWithFallback(document: AiDocumentContext) {
             title: document.title,
             content: geminiSourceText(document),
             summary: document.summary ?? undefined,
+            preferences,
             file: document.file
               ? {
                   name: document.fileName || "document.pdf",
@@ -488,11 +511,15 @@ export async function generateQuizWithFallback(document: AiDocumentContext) {
       requiresFallbackGrounding: true,
       run: async () =>
         parseQuizQuestions(
-          await completeStructured(provider, buildQuizMessages(document, grounding), {
-            schemaName: "quiz",
-            schema: quizSchema,
-            temperature: 0.3,
-          }),
+          await completeStructured(
+            provider,
+            buildQuizMessages(document, grounding, preferences),
+            {
+              schemaName: "quiz",
+              schema: buildQuizSchema(preferences),
+              temperature: 0.3,
+            },
+          ),
         ),
     });
   }

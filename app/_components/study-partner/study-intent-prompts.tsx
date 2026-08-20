@@ -11,9 +11,11 @@ import {
  * Openers grouped by what the student is actually trying to do, rather than
  * by what the model can be told to output.
  *
- * Every one of these resolves to a plain grounded answer, which is the only
- * thing chat produces — nothing here saves a deck, writes a quiz row, or
- * claims a capability that lives on the document page instead.
+ * All but one resolve to a plain grounded answer. "Quiz me" is the
+ * exception: it goes through the same path as typing the words, which
+ * generates and saves a real quiz and answers with a "Start quiz" action —
+ * see app/_lib/ai/quiz-intent.ts. Nothing here saves a deck or claims any
+ * other capability that lives on the document page instead.
  *
  * With a document attached the prompt is a complete question, so it sends on
  * click. Without one there is no "this" to ask about, so the same intent
@@ -68,8 +70,8 @@ const intentGroups: IntentGroup[] = [
       },
       {
         label: "Quiz me",
-        grounded: "Quiz me on this, one question at a time.",
-        open: "Quiz me, one question at a time, on ",
+        grounded: "Quiz me on this.",
+        open: "Quiz me on ",
       },
       {
         label: "Build a study plan",

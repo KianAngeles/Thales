@@ -7,11 +7,13 @@ import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selec
 import { useRegisterAskWidgetHandler } from "@/app/_components/chat-widget/ask-widget-context";
 import { Mascot } from "@/app/_components/chat-widget/mascot";
 import { DocumentIcon, SendIcon } from "@/app/_components/study-partner/icons";
+import { QuizActionCard } from "@/app/_components/study-partner/quiz-action-card";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
 import {
   StudyPartnerMarkdown,
   TypingIndicator,
 } from "@/app/_components/study-partner/study-partner-message-thread";
+import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import { streamStudyPartnerMessage } from "@/app/_lib/study-partner-stream";
 
 const MAX_QUOTED_SELECTION_CHARS = 500;
@@ -56,6 +58,9 @@ type WidgetMessage = {
   model?: string | null;
   provider?: string | null;
   degradedGrounding?: boolean;
+  /** The helper can start a study activity too, not only talk about one. */
+  quiz?: QuizChatAction | null;
+  quizPending?: boolean;
 };
 
 type WidgetThreadResponse = {
@@ -118,6 +123,8 @@ const hiddenOnPaths = ["/study-partner"];
 const documentQuickAsks = [
   "Explain this simply",
   "What are the key points?",
+  // Handled by the quiz generator rather than the reply chain: this one
+  // creates a real saved quiz and hands back a "Start quiz" action.
   "Quiz me on this",
 ];
 
@@ -325,6 +332,22 @@ export function ChatWidget() {
                 : existing,
             ),
           );
+        } else if (event.type === "quiz_pending") {
+          setMessages((previous) =>
+            previous.map((existing) =>
+              existing.id === assistantId
+                ? { ...existing, quizPending: true }
+                : existing,
+            ),
+          );
+        } else if (event.type === "quiz_created") {
+          setMessages((previous) =>
+            previous.map((existing) =>
+              existing.id === assistantId
+                ? { ...existing, quiz: event.quiz, quizPending: false }
+                : existing,
+            ),
+          );
         } else if (event.type === "done") {
           setSessionId(event.sessionId);
           setDocumentTitle(event.documentTitle);
@@ -483,6 +506,9 @@ export function ChatWidget() {
                   <AskAboutSelection onAsk={askAboutReply}>
                     <StudyPartnerMarkdown content={message.content} />
                   </AskAboutSelection>
+                  {message.quiz ? (
+                    <QuizActionCard quiz={message.quiz} compact />
+                  ) : null}
                   <ReplyProviderBadge
                     provider={message.provider}
                     model={message.model}
@@ -490,7 +516,11 @@ export function ChatWidget() {
                   />
                 </>
               ) : (
-                <TypingIndicator />
+                <TypingIndicator
+                  {...(message.quizPending
+                    ? { label: "Creating your quiz..." }
+                    : {})}
+                />
               )}
             </div>
           ),

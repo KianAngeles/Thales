@@ -6,6 +6,7 @@ import {
   type DocumentStudyStateInput,
 } from "@/app/_lib/documents";
 import { prisma } from "@/app/_lib/prisma";
+import { buildQuizHref, type QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 
 // Messages created in the same turn share one createdAt (Postgres now()
@@ -16,7 +17,33 @@ const mostRecentMessageFirst: Prisma.ChatMessageOrderByWithRelationInput[] = [
   { id: "desc" },
 ];
 
-const chatMessageSelect = {
+/**
+ * The quiz a reply created, read live rather than snapshotted onto the
+ * message: a regenerated quiz would otherwise be described by a stale
+ * question count, and a deleted one by a card that leads nowhere. Null
+ * simply stops the action rendering, leaving the reply's text intact.
+ */
+const chatMessageQuizSelect = {
+  id: true,
+  title: true,
+  document: {
+    select: {
+      title: true,
+    },
+  },
+  collection: {
+    select: {
+      name: true,
+    },
+  },
+  _count: {
+    select: {
+      questions: true,
+    },
+  },
+} as const;
+
+const chatMessagePreviewSelect = {
   id: true,
   role: true,
   content: true,
@@ -27,6 +54,50 @@ const chatMessageSelect = {
   attachedDocumentTitle: true,
   createdAt: true,
 } as const;
+
+const chatMessageSelect = {
+  ...chatMessagePreviewSelect,
+  quizSet: {
+    select: chatMessageQuizSelect,
+  },
+} as const;
+
+type ChatMessageQuizRecord = {
+  id: string;
+  title: string;
+  document: { title: string } | null;
+  collection: { name: string } | null;
+  _count: { questions: number };
+};
+
+/** The saved quiz as the thread's "Start quiz" action, or null if it is gone. */
+export function toQuizChatAction(
+  quizSet: ChatMessageQuizRecord | null,
+): QuizChatAction | null {
+  if (!quizSet) {
+    return null;
+  }
+
+  return {
+    quizSetId: quizSet.id,
+    title: quizSet.title,
+    questionCount: quizSet._count.questions,
+    sourceLabel: quizSet.document?.title ?? quizSet.collection?.name ?? null,
+    sourceKind: quizSet.document ? "document" : quizSet.collection ? "collection" : null,
+    href: buildQuizHref(quizSet.id),
+  };
+}
+
+function withQuizAction<
+  T extends { quizSet: ChatMessageQuizRecord | null },
+>(message: T) {
+  const { quizSet, ...rest } = message;
+
+  return {
+    ...rest,
+    quiz: toQuizChatAction(quizSet),
+  };
+}
 
 const chatSessionListSelect = {
   id: true,
@@ -45,7 +116,9 @@ const chatSessionListSelect = {
   messages: {
     orderBy: mostRecentMessageFirst,
     take: 1,
-    select: chatMessageSelect,
+    // The sidebar shows a one-line preview and never renders an action, so
+    // it does not pay for the quiz join.
+    select: chatMessagePreviewSelect,
   },
 } as const;
 
@@ -130,21 +203,15 @@ const attachmentOptionSelect = {
   ...documentStudyStateSelect,
 } as const;
 
-function reverseMessages<
-  T extends {
-    messages: Array<{
-      id: string;
-      role: string;
-      content: string;
-      model: string | null;
-      createdAt: Date;
-    }>;
-  },
->(session: T): T {
-  return {
-    ...session,
-    messages: [...session.messages].reverse(),
-  };
+/**
+ * Oldest first, with each reply's saved quiz turned into the action the
+ * thread renders. The relation rows stop here on purpose: a client
+ * component should receive the action, not the QuizSet record.
+ */
+function toThreadMessages<T extends { quizSet: ChatMessageQuizRecord | null }>(
+  messages: T[],
+) {
+  return [...messages].reverse().map(withQuizAction);
 }
 
 export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
@@ -211,7 +278,9 @@ export async function getWidgetSessionForContext(input: {
     },
   });
 
-  return session ? reverseMessages(session) : null;
+  return session
+    ? { ...session, messages: toThreadMessages(session.messages) }
+    : null;
 }
 
 export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async () => {
@@ -229,7 +298,8 @@ export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async () => 
   // The relation rows the study state was counted from are dropped here:
   // a client component should receive the counts, not the records.
   return sessions.map((session) => ({
-    ...reverseMessages(session),
+    ...session,
+    messages: toThreadMessages(session.messages),
     document: session.document
       ? {
           id: session.document.id,
@@ -278,7 +348,7 @@ export async function getOwnedStudyPartnerSessionOrThrow(sessionId: string) {
     notFound();
   }
 
-  return reverseMessages(session);
+  return { ...session, messages: toThreadMessages(session.messages) };
 }
 
 export async function getLatestDocumentChatSessionForCurrentUser(
@@ -304,7 +374,9 @@ export async function getLatestDocumentChatSessionForCurrentUser(
     },
   });
 
-  return session ? reverseMessages(session) : null;
+  return session
+    ? { ...session, messages: toThreadMessages(session.messages) }
+    : null;
 }
 
 export type StudyPartnerSessionSummary = Awaited<

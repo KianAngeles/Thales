@@ -68,6 +68,9 @@ export async function GET(request: NextRequest) {
         provider: message.provider,
         degradedGrounding: message.degradedGrounding,
         attachedDocumentTitle: message.attachedDocumentTitle,
+        // A quiz started from the helper stays startable when the thread is
+        // resumed on the next page, not just in the tab that made it.
+        quiz: message.quiz,
       })) ?? [],
   });
 }

@@ -2,7 +2,6 @@
 
 import {
   DocumentExtractionStatus,
-  DocumentIngestionStatus,
   DocumentOrigin,
   Prisma,
   ProgressEventType,
@@ -23,6 +22,12 @@ import {
   generateQuizWithFallback,
 } from "@/app/_lib/ai/document-generation";
 import {
+  generateAndSaveDocumentQuiz,
+  getQuizSourceBlocker,
+  quizGenerationDocumentSelect,
+  revalidateQuizRoutes,
+} from "@/app/_lib/quiz-generation";
+import {
   buildCollectionGroundingContext,
   collectionSourceSelect,
 } from "@/app/_lib/ai/collection-grounding";
@@ -32,10 +37,6 @@ import {
 } from "@/app/_lib/collection-study-limits";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
-import {
-  buildDocumentGroundingContext,
-  documentGroundingSelect,
-} from "@/app/_lib/document-grounding";
 
 export type QuizGenerationFormState = {
   message?: string;
@@ -48,22 +49,6 @@ export type QuizAttemptFormState = {
 export type RemediationFlashcardsFormState = {
   message?: string;
 };
-
-// documentId is optional because a collection quiz has no document page to
-// revalidate — passing null must not produce a "/documents/null" path.
-function revalidateQuizRoutes(documentId: string | null) {
-  revalidatePath("/dashboard");
-  revalidatePath("/documents");
-
-  if (documentId) {
-    revalidatePath(`/documents/${documentId}`);
-  }
-
-  revalidatePath("/quizzes");
-  // Submitting an attempt is what changes a weak spot, and regenerating a
-  // quiz empties it — both would otherwise leave this page stale.
-  revalidatePath("/quizzes/weak-spots");
-}
 
 function getErrorMessage(error: unknown) {
   if (error instanceof Error && error.message) {
@@ -98,15 +83,7 @@ export async function generateQuizAction(
       id: documentId,
       userId: appUser.id,
     },
-    select: {
-      ...documentGroundingSelect,
-      ingestionStatus: true,
-      quizSet: {
-        select: {
-          id: true,
-        },
-      },
-    },
+    select: quizGenerationDocumentSelect,
   });
 
   if (!document) {
@@ -115,106 +92,21 @@ export async function generateQuizAction(
     };
   }
 
-  if (!document.content.trim() && !document.storagePath) {
+  const blocker = getQuizSourceBlocker(document);
+
+  if (blocker) {
     return {
-      message: "Add source content or upload a PDF before generating a quiz.",
+      message: blocker,
     };
   }
 
+  const hadQuiz = Boolean(document.quizSet);
+
   try {
-    const source = await buildDocumentGroundingContext(
+    await generateAndSaveDocumentQuiz({
+      userId: appUser.id,
       document,
-      await createServerSupabaseClient(),
-    );
-    const generated = await generateQuizWithFallback(source);
-
-    await prisma.$transaction(async (tx) => {
-      const existingSet = await tx.quizSet.findUnique({
-        where: {
-          documentId: document.id,
-        },
-        select: {
-          id: true,
-        },
-      });
-
-      if (existingSet) {
-        await tx.quizAttempt.deleteMany({
-          where: {
-            quizSetId: existingSet.id,
-          },
-        });
-
-        await tx.quizQuestion.deleteMany({
-          where: {
-            quizSetId: existingSet.id,
-          },
-        });
-
-        await tx.quizSet.update({
-          where: {
-            id: existingSet.id,
-          },
-          data: {
-            title: `${document.title} quiz`,
-            model: generated.model,
-            provider: generated.provider,
-            degradedGrounding: generated.degradedGrounding,
-            generationCount: {
-              increment: 1,
-            },
-            questions: {
-              create: generated.value.map((question, index) => ({
-                prompt: question.prompt,
-                choices: question.choices,
-                correctChoice: question.correctChoice,
-                explanation: question.explanation,
-                position: index,
-              })),
-            },
-          },
-        });
-      } else {
-        await tx.quizSet.create({
-          data: {
-            documentId: document.id,
-            userId: appUser.id,
-            title: `${document.title} quiz`,
-            model: generated.model,
-            provider: generated.provider,
-            degradedGrounding: generated.degradedGrounding,
-            questions: {
-              create: generated.value.map((question, index) => ({
-                prompt: question.prompt,
-                choices: question.choices,
-                correctChoice: question.correctChoice,
-                explanation: question.explanation,
-                position: index,
-              })),
-            },
-          },
-        });
-      }
-
-      if (source.file && document.ingestionStatus !== DocumentIngestionStatus.READY) {
-        await tx.document.update({
-          where: {
-            id: document.id,
-          },
-          data: {
-            ingestionStatus: DocumentIngestionStatus.READY,
-          },
-        });
-      }
-
-      await recordProgressEvent(tx, {
-        type: ProgressEventType.QUIZ_SAVED,
-        userId: appUser.id,
-        documentId: document.id,
-        metadata: {
-          regenerated: Boolean(document.quizSet),
-        },
-      });
+      supabase: await createServerSupabaseClient(),
     });
   } catch (error) {
     return {
@@ -224,7 +116,7 @@ export async function generateQuizAction(
 
   revalidateQuizRoutes(document.id);
   redirect(
-    `/documents/${document.id}?notice=${document.quizSet ? "quiz-regenerated" : "quiz-generated"}`,
+    `/documents/${document.id}?notice=${hadQuiz ? "quiz-regenerated" : "quiz-generated"}`,
   );
 }
 

@@ -14,6 +14,7 @@ import {
 import { StudyIntentPrompts } from "@/app/_components/study-partner/study-intent-prompts";
 import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
+import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
   type StudyPartnerStreamEvent,
@@ -70,6 +71,8 @@ type LocalMessage = {
   model?: string | null;
   provider?: string | null;
   degradedGrounding?: boolean;
+  quiz?: QuizChatAction | null;
+  quizPending?: boolean;
 };
 
 type StudyPartnerWorkspaceProps = {
@@ -275,6 +278,25 @@ export function StudyPartnerWorkspace({
                       model: event.model,
                       degradedGrounding: event.degradedGrounding,
                     }
+                  : existing,
+              ),
+            );
+          } else if (event.type === "quiz_pending") {
+            // Arrives before any text, so the placeholder reply says what
+            // is being waited for instead of showing bare typing dots
+            // through a generation that takes several seconds.
+            setLocalMessages((previous) =>
+              previous.map((existing) =>
+                existing.id === assistantMessageId
+                  ? { ...existing, quizPending: true }
+                  : existing,
+              ),
+            );
+          } else if (event.type === "quiz_created") {
+            setLocalMessages((previous) =>
+              previous.map((existing) =>
+                existing.id === assistantMessageId
+                  ? { ...existing, quiz: event.quiz, quizPending: false }
                   : existing,
               ),
             );

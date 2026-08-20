@@ -13,12 +13,16 @@ import {
   isAnyChatProviderConfigured,
   streamStudyPartnerReply,
 } from "@/app/_lib/ai/study-partner-chain";
-import {
-  buildDocumentGroundingContext,
-  documentGroundingSelect,
-} from "@/app/_lib/document-grounding";
+import { detectQuizIntent } from "@/app/_lib/ai/quiz-intent";
+import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
 import { geminiChatModel } from "@/app/_lib/gemini";
 import { prisma } from "@/app/_lib/prisma";
+import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import { quizGenerationDocumentSelect } from "@/app/_lib/quiz-generation";
+import {
+  createChatQuiz,
+  resolveChatQuizTarget,
+} from "@/app/_lib/study-partner-quiz";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
 function buildSessionTitle(message: string) {
@@ -126,7 +130,10 @@ export async function POST(request: NextRequest) {
           id: resolvedDocumentId,
           userId: appUser.id,
         },
-        select: documentGroundingSelect,
+        // A superset of documentGroundingSelect: the same record answers the
+        // question and, when the message turns out to ask for a quiz, gets
+        // generated from — without a second lookup.
+        select: quizGenerationDocumentSelect,
       })
     : null;
 
@@ -141,11 +148,17 @@ export async function POST(request: NextRequest) {
     ? await buildDocumentGroundingContext(attachedDocument, supabase)
     : undefined;
 
+  // "Quiz me" is a request to build something rather than to answer
+  // something, so it is routed away from the reply chain entirely — see
+  // app/_lib/ai/quiz-intent.ts for why that decision is made with rules
+  // instead of by asking a model.
+  const quizIntent = detectQuizIntent(message);
+
   // Only the floating helper doubles as a way to get around the app; the
-  // full chat page is already a destination rather than a signpost.
-  const navigation = isWidget
-    ? await buildNavigationContext(appUser.id)
-    : undefined;
+  // full chat page is already a destination rather than a signpost. A quiz
+  // turn never reaches the reply chain, so it needs neither.
+  const navigation =
+    isWidget && !quizIntent ? await buildNavigationContext(appUser.id) : undefined;
 
   const history = existingSession
     ? [...existingSession.messages]
@@ -162,34 +175,104 @@ export async function POST(request: NextRequest) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let fullText = "";
-      let replyProvider: AiProvider = AiProvider.GEMINI;
-      let replyModel = geminiChatModel;
+      let replyProvider: AiProvider | null = AiProvider.GEMINI;
+      let replyModel: string | null = geminiChatModel;
       let degradedGrounding = false;
+      let quizAction: QuizChatAction | null = null;
 
       try {
-        for await (const event of streamStudyPartnerReply({
-          message,
-          history,
-          document: documentContext,
-          navigation,
-        })) {
-          if (event.type === "meta") {
-            replyProvider = event.provider;
-            replyModel = event.model;
-            degradedGrounding = event.degradedGrounding;
+        if (quizIntent) {
+          const target = await resolveChatQuizTarget({
+            userId: appUser.id,
+            intent: quizIntent,
+            groundedDocument: attachedDocument,
+          });
+
+          if (target.kind === "document") {
+            // Sent before generation starts: writing a quiz takes long
+            // enough that an empty thread reads as a request that failed.
             controller.enqueue(
               encodeLine({
-                type: "meta",
-                provider: event.provider,
-                model: event.model,
-                degradedGrounding: event.degradedGrounding,
+                type: "quiz_pending",
+                documentTitle: target.document.title,
               }),
             );
-            continue;
+
+            const outcome = await createChatQuiz({
+              userId: appUser.id,
+              document: target.document,
+              intent: quizIntent,
+              supabase,
+              // Already built above when the quiz comes from the document
+              // this conversation is grounded in; rebuilding it would
+              // download and encode the same PDF twice.
+              source:
+                target.document.id === attachedDocument?.id
+                  ? documentContext
+                  : undefined,
+            });
+
+            fullText = outcome.reply;
+
+            if (outcome.status === "created") {
+              quizAction = outcome.quiz;
+              replyProvider = outcome.provider;
+              replyModel = outcome.model;
+              degradedGrounding = outcome.degradedGrounding;
+
+              controller.enqueue(
+                encodeLine({
+                  type: "meta",
+                  provider: outcome.provider,
+                  model: outcome.model,
+                  degradedGrounding: outcome.degradedGrounding,
+                }),
+              );
+            } else {
+              // A failed generation is still a real reply, but nothing
+              // wrote it, so it carries no model badge.
+              replyProvider = null;
+              replyModel = null;
+            }
+          } else {
+            fullText = target.reply;
+            replyProvider = null;
+            replyModel = null;
           }
 
-          fullText += event.text;
-          controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
+          controller.enqueue(encodeLine({ type: "chunk", text: fullText }));
+
+          // Emitted only once the row exists, and built entirely from it —
+          // so the action the thread renders can never point at a route a
+          // model invented.
+          if (quizAction) {
+            controller.enqueue(encodeLine({ type: "quiz_created", quiz: quizAction }));
+          }
+        } else {
+          for await (const event of streamStudyPartnerReply({
+            message,
+            history,
+            document: documentContext,
+            navigation,
+          })) {
+            if (event.type === "meta") {
+              replyProvider = event.provider;
+              replyModel = event.model;
+              degradedGrounding = event.degradedGrounding;
+              controller.enqueue(
+                encodeLine({
+                  type: "meta",
+                  provider: event.provider,
+                  model: event.model,
+                  degradedGrounding: event.degradedGrounding,
+                }),
+              );
+              continue;
+            }
+
+            fullText += event.text;
+            controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
+          }
         }
 
         if (!fullText.trim()) {
@@ -233,6 +316,10 @@ export async function POST(request: NextRequest) {
                     model: replyModel,
                     provider: replyProvider,
                     degradedGrounding,
+                    // What makes "Start quiz" survive a reload: the thread
+                    // rebuilds the action from this row rather than from
+                    // client state the refresh threw away.
+                    quizSetId: quizAction?.quizSetId ?? null,
                   },
                 ],
               },
@@ -261,6 +348,7 @@ export async function POST(request: NextRequest) {
                     model: replyModel,
                     provider: replyProvider,
                     degradedGrounding,
+                    quizSetId: quizAction?.quizSetId ?? null,
                   },
                 ],
               },
