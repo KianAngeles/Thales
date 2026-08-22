@@ -615,7 +615,7 @@ export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
     <aside
       className={[
         "flex w-full flex-col border-b border-border/80 bg-surface/80 pb-4 pt-6 backdrop-blur-xl transition-all duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:self-start lg:border-r lg:border-b-0",
-        collapsed ? "lg:w-[88px]" : "lg:w-80",
+        collapsed ? "lg:w-[88px]" : "lg:w-72",
       ].join(" ")}
     >
       <div className="study-partner-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
