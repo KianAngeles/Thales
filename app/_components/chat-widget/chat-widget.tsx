@@ -17,8 +17,10 @@ import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
+  StudyPartnerLimitError,
 } from "@/app/_lib/study-partner-stream";
 import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
+import { useUsage } from "@/app/_components/usage/usage-context";
 
 const MAX_QUOTED_SELECTION_CHARS = 500;
 
@@ -146,6 +148,7 @@ export function ChatWidget() {
   const pathname = usePathname();
   const documentId = getDocumentIdFromPath(pathname);
   const { requireAuth, promptSignIn } = useSignInPrompt();
+  const { applyUsage } = useUsage();
 
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -358,6 +361,8 @@ export function ChatWidget() {
                 : existing,
             ),
           );
+        } else if (event.type === "usage") {
+          applyUsage(event.usage);
         } else if (event.type === "done") {
           setSessionId(event.sessionId);
           setDocumentTitle(event.documentTitle);
@@ -368,6 +373,12 @@ export function ChatWidget() {
       // the gate above, so it gets the prompt rather than a red string.
       if (streamError instanceof StudyPartnerAuthError) {
         promptSignIn("Your session ended. Sign in again to keep chatting.");
+      } else if (streamError instanceof StudyPartnerLimitError) {
+        setError(streamError.message);
+
+        if (streamError.usage) {
+          applyUsage(streamError.usage);
+        }
       } else {
         setError(
           streamError instanceof Error
@@ -383,7 +394,15 @@ export function ChatWidget() {
     } finally {
       setSending(false);
     }
-  }, [input, sending, sessionId, documentId, requireAuth, promptSignIn]);
+  }, [
+    input,
+    sending,
+    sessionId,
+    documentId,
+    requireAuth,
+    promptSignIn,
+    applyUsage,
+  ]);
 
   if (hiddenOnPaths.some((path) => pathname.startsWith(path))) {
     return null;

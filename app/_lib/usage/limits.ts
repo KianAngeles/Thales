@@ -1,0 +1,77 @@
+// Kept apart from the rest of app/_lib/usage for the same reason as
+// collection-study-limits.ts: this module is imported by client components
+// that render the bar, and the others reach Prisma. Importing a threshold
+// from them would pull the database layer into the browser bundle.
+
+/** Weighted tokens per credit. Keeps credits small enough to read at a glance. */
+export const CREDIT_DIVISOR = 100;
+
+/**
+ * Output tokens cost roughly four times what input tokens do across all
+ * three providers, so an answer is weighted accordingly rather than every
+ * token counting the same.
+ */
+export const INPUT_WEIGHT = 1;
+export const OUTPUT_WEIGHT = 4;
+
+/** Rough characters per token. Only ever used for the pre-flight guess. */
+export const CHARS_PER_TOKEN = 4;
+
+/**
+ * Gemini bills an inlined PDF per page at a flat rate rather than by its
+ * extracted text, so page count is what the estimate has to work from.
+ */
+export const TOKENS_PER_PDF_PAGE = 258;
+
+/** Rough bytes per page, for sizing a PDF we have not extracted text from. */
+export const PDF_BYTES_PER_PAGE = 45_000;
+
+/**
+ * Share of the requested max_tokens a reply is assumed to actually use.
+ * Every call site already passes a maxTokens ceiling, so the output side of
+ * the estimate is a fraction of a known bound rather than a guess.
+ */
+export const OUTPUT_FILL = 0.6;
+
+export const DEFAULT_ALLOWANCE_CREDITS = 1000;
+
+/**
+ * Deliberately under Google's ~20 requests/day free tier, so the app stops
+ * before Gemini does and the student gets an explanation instead of the
+ * "every model failed" error.
+ */
+export const DEFAULT_GEMINI_REQUEST_ALLOWANCE = 18;
+
+/** How long a hold survives before it is assumed orphaned by a dead process. */
+export const RESERVATION_TTL_MS = 5 * 60 * 1000;
+
+export type UsageBand = "low" | "moderate" | "high" | "nearing" | "reached";
+
+const bands: Array<{ upTo: number; band: UsageBand }> = [
+  { upTo: 25, band: "low" },
+  { upTo: 50, band: "moderate" },
+  { upTo: 75, band: "high" },
+  { upTo: 90, band: "nearing" },
+  { upTo: 100, band: "reached" },
+];
+
+export function resolveUsageBand(percent: number): UsageBand {
+  return bands.find((entry) => percent < entry.upTo)?.band ?? "reached";
+}
+
+/** What the bar reads at, and what the account menu says next to it. */
+export const bandLabels: Record<UsageBand, string> = {
+  low: "Low usage",
+  moderate: "Moderate usage",
+  high: "High usage",
+  nearing: "Nearing limit",
+  reached: "Limit reached",
+};
+
+/**
+ * The one sentence shown on hover. Vague about the formula on purpose: the
+ * weights are expected to move as real usage data comes in, and a tooltip
+ * quoting numbers would go stale the first time they do.
+ */
+export const usageTooltip =
+  "Based on how much AI processing your requests use. Longer prompts, attached PDFs, and complex tasks use more.";

@@ -1,4 +1,5 @@
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import type { UsageSnapshot } from "@/app/_lib/usage/period";
 
 // The reply endpoint streams newline-delimited JSON. Both the full Study
 // Partner workspace and the floating widget read it, so the wire format is
@@ -17,6 +18,9 @@ export type StudyPartnerStreamEvent =
   // The quiz exists and is saved. Never emitted otherwise, so the action the
   // client renders from it can always be started.
   | { type: "quiz_created"; quiz: QuizChatAction }
+  // The turn is paid for. Sent last, so the bar moves without the client
+  // having to ask for it.
+  | { type: "usage"; usage: UsageSnapshot }
   | {
       type: "done";
       sessionId: string;
@@ -46,6 +50,17 @@ export class StudyPartnerAuthError extends Error {
   }
 }
 
+/** The daily AI allowance is spent. Carries the snapshot that says so. */
+export class StudyPartnerLimitError extends Error {
+  readonly usage: UsageSnapshot | null;
+
+  constructor(message: string, usage: UsageSnapshot | null) {
+    super(message);
+    this.name = "StudyPartnerLimitError";
+    this.usage = usage;
+  }
+}
+
 export async function* streamStudyPartnerMessage({
   message,
   sessionId = "",
@@ -67,6 +82,7 @@ export async function* streamStudyPartnerMessage({
   if (!response.ok || !response.body) {
     const payload = (await response.json().catch(() => null)) as {
       message?: string;
+      usage?: UsageSnapshot;
     } | null;
 
     // Typed rather than left to a string match on the message. This fires even
@@ -75,6 +91,16 @@ export async function* streamStudyPartnerMessage({
     // finds out.
     if (response.status === 401 || response.status === 403) {
       throw new StudyPartnerAuthError(payload?.message ?? "Sign in to continue.");
+    }
+
+    // Typed for the same reason as the auth case: the composer disables
+    // itself at the limit, but a tab left open can cross it between
+    // renders, so only the request finds out.
+    if (response.status === 429) {
+      throw new StudyPartnerLimitError(
+        payload?.message ?? "You have used your daily AI allowance.",
+        payload?.usage ?? null,
+      );
     }
 
     throw new Error(

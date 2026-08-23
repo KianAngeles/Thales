@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOutAction } from "@/app/_actions/auth";
+import { UsageSummary } from "@/app/_components/usage/usage-summary";
 
 type UserProfileCardProps = {
   /** Null when nobody is signed in — the shell is browsable either way. */
@@ -80,7 +81,6 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
   return (
     <div ref={containerRef} className="relative shrink-0">
       <div
-        role="menu"
         className={[
           "absolute bottom-full z-20 mb-2 origin-bottom rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
           collapsed ? "left-0 w-48" : "inset-x-0",
@@ -89,26 +89,32 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
             : "pointer-events-none translate-y-1 scale-95 opacity-0",
         ].join(" ")}
       >
-        <Link
-          href="/settings"
-          role="menuitem"
-          onClick={() => setOpen(false)}
-          className="flex items-center rounded-xl px-3 py-2.5 text-sm font-medium text-foreground hover:bg-surface-strong"
-        >
-          Settings
-        </Link>
-        <form action={signOutAction}>
-          {/* So signing out leaves you on this page, signed out, rather than
-              at a login form. */}
-          <input type="hidden" name="pathname" value={pathname} />
-          <button
-            type="submit"
+        <UsageSummary />
+
+        <div className="my-1 h-px bg-border/70" />
+
+        <div role="menu">
+          <Link
+            href="/settings"
             role="menuitem"
-            className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-error hover:bg-error/10"
+            onClick={() => setOpen(false)}
+            className="flex items-center rounded-xl px-3 py-2.5 text-sm font-medium text-foreground hover:bg-surface-strong"
           >
-            Sign out
-          </button>
-        </form>
+            Settings
+          </Link>
+          <form action={signOutAction}>
+            {/* So signing out leaves you on this page, signed out, rather than
+                at a login form. */}
+            <input type="hidden" name="pathname" value={pathname} />
+            <button
+              type="submit"
+              role="menuitem"
+              className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-error hover:bg-error/10"
+            >
+              Sign out
+            </button>
+          </form>
+        </div>
       </div>
 
       <button

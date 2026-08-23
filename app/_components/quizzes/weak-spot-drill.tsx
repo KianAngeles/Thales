@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { QuizQuestionCard } from "@/app/_components/quizzes/quiz-question-card";
 import { Button } from "@/app/_components/ui/button";
+import { ProgressBar } from "@/app/_components/ui/usage-meter";
 import type { WeakSpotQuestion } from "@/app/_lib/weak-spots";
 
 // Practice over the questions you are currently getting wrong.
@@ -106,12 +107,13 @@ export function WeakSpotDrill({
         </button>
       </div>
 
-      <div className="h-1.5 overflow-hidden rounded-full bg-surface">
-        <div
-          className="h-full rounded-full bg-primary transition-[width]"
-          style={{ width: `${((currentIndex + (checked ? 1 : 0)) / total) * 100}%` }}
-        />
-      </div>
+      <ProgressBar
+        percent={((currentIndex + (checked ? 1 : 0)) / total) * 100}
+        label="Drill progress"
+        valueText={`${currentIndex + (checked ? 1 : 0)} of ${total} answered`}
+        trackClassName="bg-surface"
+        className="transition-[width]"
+      />
 
       <QuizQuestionCard
         question={question}

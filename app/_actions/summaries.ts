@@ -1,6 +1,10 @@
 "use server";
 
-import { DocumentIngestionStatus, ProgressEventType } from "@prisma/client";
+import {
+  DocumentIngestionStatus,
+  ProgressEventType,
+  UsageFeature,
+} from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
@@ -13,6 +17,8 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
+import { estimateGeneration } from "@/app/_lib/usage/estimates";
+import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
 
 export type SummaryFormState = {
   message?: string;
@@ -25,6 +31,10 @@ function revalidateSummaryRoutes(documentId: string) {
 }
 
 function getErrorMessage(error: unknown) {
+  if (isUsageLimitError(error)) {
+    return error.message;
+  }
+
   if (error instanceof Error && error.message) {
     return error.message;
   }
@@ -82,7 +92,18 @@ export async function generateSummaryAction(
       document,
       await createServerSupabaseClient(),
     );
-    const generated = await generateSummaryWithFallback(source);
+    // Gated here rather than deeper down so the refusal is the same
+    // { message } the form already renders, and so nothing is generated
+    // before the allowance is checked.
+    const { value: generated } = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.SUMMARY,
+        estimate: estimateGeneration({ documents: [source], structured: false }),
+      },
+      () => generateSummaryWithFallback(source),
+    );
 
     await prisma.$transaction(async (tx) => {
       await tx.summary.upsert({

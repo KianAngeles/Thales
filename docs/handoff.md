@@ -19,6 +19,20 @@ of its resilience:
 | `GROQ_API_KEY`       | First fallback. Without it you are back to "Gemini or nothing".     |
 | `OPENROUTER_API_KEY` | Second fallback.                                                    |
 
+#### Check for a space before the `=` in `.env`
+
+As of 24 August 2026 the local `.env` has `GROQ_API_KEY =` and
+`OPENROUTER_API_KEY =` — **with a space before the equals sign**. dotenv reads
+those as variables literally named `"GROQ_API_KEY "` and `"OPENROUTER_API_KEY "`,
+so `process.env.GROQ_API_KEY` is `undefined`, `getGroqProvider()` and
+`getOpenRouterProvider()` both return `null`, and **every request goes to Gemini
+or fails**. Nothing logs a warning; the app just behaves as though the two
+fallbacks were never configured.
+
+Delete the space on both lines. It also matters for usage metering: with only
+Gemini reachable, the Gemini request dial (18/day) is what actually stops you,
+not the credit allowance.
+
 Also needed, and already in `.env`: `DATABASE_URL`, `DIRECT_URL`,
 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH`.
@@ -921,6 +935,90 @@ Key modules:
 | `app/_lib/ai/document-generation.ts` | Summary, flashcards, quiz.                      |
 | `app/_lib/ai/navigation-context.ts`  | App map + library, for the floating helper.     |
 | `app/_lib/study-partner-stream.ts`   | The NDJSON wire format, in one place.           |
+
+
+## 4b. AI usage metering
+
+A daily per-user allowance with a 0–100% bar, enforced server side. Added 24
+August 2026.
+
+### The shape of it
+
+```
+  entry point ──► beginMeteredTurn / runMetered
+                    │
+                    ├─ 1. open today's UsagePeriod   (lazy upsert on userId+dayKey)
+                    ├─ 2. sweep orphaned holds
+                    ├─ 3. RESERVE  ── one conditional UPDATE ── no row ⇒ 429
+                    │
+                    ├─ 4. run the turn inside AsyncLocalStorage ──┐
+                    │        gemini.ts / ai/providers.ts ─────────┤ accumulator
+                    │                                             │
+                    └─ 5. SETTLE, always in a finally ◄───────────┘
+                             reserved -= estimate ; spent += actual
+```
+
+Two numbers, and they are not the same thing:
+
+- **Estimated** — computed before the call from prompt size and shape. Sizes
+  the hold that stops two simultaneous requests both slipping past the last of
+  the allowance. **Never shown to anyone.**
+- **Actual** — the token counts the provider itself returned. This is what the
+  bar is made of.
+
+All three providers report real counts on every path, streaming included, so
+the estimate is reconciled away seconds after it is made. That is why the
+complexity scoring in `usage/credits.ts` is kept small: it sizes a hold, it
+does not decide a charge. If the estimate-versus-actual data ever shows the
+multiplier is not earning its place, delete it rather than tune it.
+
+### Things that will bite you
+
+- **Every write to `UsagePeriod` must stay one self-contained statement.**
+  `DATABASE_URL` is the transaction pooler (6543). Session advisory locks and
+  interactive `prisma.$transaction` callbacks are unsafe there. The conditional
+  `UPDATE` is what makes the gate correct, not lucky.
+- **A turn is not a provider call.** One chat message can be four calls — a
+  failed Gemini attempt, a Groq draft, its reformat pass, and the title. All of
+  them land on one `UsageEntry`. The fallback path genuinely costs ~45% more
+  for the same question; see the note in the plan about absorbing that.
+- **`recordProviderUsage` throws in development when no context is active.**
+  That is the point. A model call outside `runMetered` is a hole in the
+  allowance and is otherwise completely silent — the feature works, the bar
+  just never moves. If you add an AI feature and it throws, wrap the entry
+  point; do not soften the guard.
+- **Two dials, worse one wins.** Credits *and* Gemini requests. Gemini's free
+  tier is capped in requests per day, not tokens, so a purely token-based bar
+  reads 40% while Google is already refusing everything. Expect to see the bar
+  jump on request count with barely any credits spent.
+- **Settling never fails a reply.** If the settle write throws it is logged and
+  swallowed; the hold is left for the sweep to reclaim within 5 minutes.
+
+### Calibration
+
+`UsageEntry` keeps `estimatedCredits` next to `actualCredits` precisely so the
+weights can be fitted from real traffic. First thing worth looking at:
+`OUTPUT_FILL` (0.6) is the largest error source for short chats — a real reply
+of 31 output tokens against a 2048 ceiling currently reserves ~7x what it
+costs. The hold is released immediately, so this is safe, but it makes the gate
+refuse earlier than it needs to under concurrency.
+
+Also watch the share of rows with `tokensMeasured: false`. That is the accuracy
+metric for the whole system; if it climbs, a provider has stopped returning
+usage and the bar is drifting toward guesswork.
+
+Key modules:
+
+| File                                    | Role                                                  |
+| --------------------------------------- | ----------------------------------------------------- |
+| `app/_lib/usage/limits.ts`              | Constants and bands. Client-safe, no Prisma import.   |
+| `app/_lib/usage/credits.ts`             | Pure credit / estimate / complexity math.             |
+| `app/_lib/usage/estimates.ts`           | Turns app inputs into a hold.                         |
+| `app/_lib/usage/period.ts`              | Period lifecycle, the atomic SQL, the snapshot read.  |
+| `app/_lib/usage/meter.ts`               | `runMetered`, `beginMeteredTurn`, `recordProviderUsage`. |
+| `app/api/usage/route.ts`                | `GET` snapshot. Authenticates itself — proxy skips `/api`. |
+| `app/_components/usage/`                | The provider, the popover block, the settings panel.  |
+| `app/_components/ui/usage-meter.tsx`    | `ProgressBar` + `UsageMeter`.                         |
 
 ---
 
