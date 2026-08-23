@@ -4,7 +4,7 @@ import { completeOnboardingAction } from "@/app/_actions/onboarding";
 import { Badge } from "@/app/_components/ui/badge";
 import { Button } from "@/app/_components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
-import { resolveProtectedNextPath } from "@/app/_lib/auth/redirects";
+import { resolveAppNextPath } from "@/app/_lib/auth/redirects";
 import { getCurrentUserState } from "@/app/_lib/auth/session";
 
 const onboardingHighlights = [
@@ -35,7 +35,7 @@ export default async function OnboardingPage(props: {
   searchParams: Promise<{ next?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const next = resolveProtectedNextPath(searchParams.next, "");
+  const next = resolveAppNextPath(searchParams.next, "");
   const currentUser = await getCurrentUserState();
 
   if (!currentUser?.authUser) {

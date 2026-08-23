@@ -2,14 +2,14 @@ import { redirect } from "next/navigation";
 import { signUpAction } from "@/app/_actions/auth";
 import { AuthFormShell } from "@/app/_components/auth/auth-form-shell";
 import { getAuthNotice, getGoogleAuthState } from "@/app/_lib/auth/google";
-import { buildGoogleAuthPath, getPostAuthRedirect, resolveProtectedNextPath } from "@/app/_lib/auth/redirects";
+import { buildGoogleAuthPath, getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
 import { getCurrentUserState } from "@/app/_lib/auth/session";
 
 export default async function SignupPage(props: {
   searchParams: Promise<{ notice?: string; next?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const next = resolveProtectedNextPath(searchParams.next, "");
+  const next = resolveAppNextPath(searchParams.next, "");
   const currentUser = await getCurrentUserState();
 
   if (currentUser?.appUser) {

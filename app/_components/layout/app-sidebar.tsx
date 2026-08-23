@@ -400,7 +400,8 @@ function ChatActionsMenu({
 
 type AppSidebarProps = {
   chats: StudyPartnerSessionSummary[];
-  userEmail: string;
+  /** Null when signed out — the shell still renders, read-only. */
+  userEmail: string | null;
 };
 
 export function AppSidebar({ chats, userEmail }: AppSidebarProps) {

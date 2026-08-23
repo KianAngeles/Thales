@@ -21,6 +21,7 @@ import {
   moveDocumentsToCollectionAction,
 } from "@/app/_actions/documents";
 import { GenerateCollectionQuizForm } from "@/app/_components/documents/generate-collection-quiz-form";
+import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
 import {
   MAX_COLLECTION_DOCUMENTS,
   MIN_COLLECTION_DOCUMENTS,
@@ -295,6 +296,7 @@ export function DocumentsLibrary({
   documents: DocumentLibraryEntry[];
   collections: CollectionSummary[];
 }) {
+  const { requireAuth } = useSignInPrompt();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [sort, setSort] = useState<SortKey>("recent");
@@ -780,7 +782,9 @@ export function DocumentsLibrary({
 
         <button
           type="button"
-          onClick={() => setShowCreateCollection((value) => !value)}
+          onClick={() =>
+            requireAuth(() => setShowCreateCollection((value) => !value))
+          }
           className="rounded-full border border-dashed border-border px-3.5 py-1.5 text-sm font-medium text-muted hover:text-foreground"
         >
           + New collection

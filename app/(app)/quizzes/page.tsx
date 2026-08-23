@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 import { QuizzesWorkspace } from "@/app/_components/quizzes/quizzes-workspace";
 import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";
@@ -21,6 +22,13 @@ export default async function QuizzesPage(props: {
   const notice = getQuizNotice(searchParams.notice);
   const requestedSetId = searchParams.set?.trim();
   if (requestedSetId && !quizSets.some((set) => set.id === requestedSetId)) {
+    // Signed out the list is always empty, so a shared link would 404 for
+    // everyone rather than asking them to sign in. Only a signed-in user
+    // asking for a set they do not own is genuinely not found.
+    if (!(await getOptionalOnboardedAppUser())) {
+      redirect(`/login?next=/quizzes?set=${encodeURIComponent(requestedSetId)}`);
+    }
+
     notFound();
   }
 

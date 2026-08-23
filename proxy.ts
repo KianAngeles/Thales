@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isProtectedAppPath } from "@/app/_lib/auth/redirects";
+import { isAuthRequiredPath } from "@/app/_lib/auth/redirects";
+import { applyResponseCookies } from "@/app/_lib/supabase/route-handler";
 import { supabaseAnonKey, supabaseUrl } from "@/app/_lib/supabase/env";
 
 export async function proxy(request: NextRequest) {
@@ -37,14 +38,19 @@ export async function proxy(request: NextRequest) {
   const isOnboardingRoute = pathname === "/onboarding";
   const isAuthenticated = Boolean(session);
 
-  if (!isAuthenticated && (isProtectedAppPath(pathname) || isOnboardingRoute)) {
+  // Most of the app is browsable read-only while signed out; only the paths
+  // that genuinely cannot render without an account are bounced here.
+  if (!isAuthenticated && (isAuthRequiredPath(pathname) || isOnboardingRoute)) {
     const loginUrl = new URL("/login", request.url);
 
-    if (isProtectedAppPath(pathname)) {
+    if (isAuthRequiredPath(pathname)) {
       loginUrl.searchParams.set("next", pathname);
     }
 
-    return NextResponse.redirect(loginUrl);
+    // A fresh response would drop any refreshed auth cookies `setAll` just
+    // wrote onto `response`, silently losing a token that was rotated during
+    // this very request.
+    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
   }
 
   return response;

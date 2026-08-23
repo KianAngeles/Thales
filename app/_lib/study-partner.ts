@@ -1,13 +1,15 @@
 import { cache } from "react";
 import { ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
-import { notFound } from "next/navigation";
 import {
   getDocumentStudyState,
   type DocumentStudyStateInput,
 } from "@/app/_lib/documents";
 import { prisma } from "@/app/_lib/prisma";
 import { buildQuizHref, type QuizChatAction } from "@/app/_lib/quiz-chat-action";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import {
+  getOptionalOnboardedAppUser,
+  requireOnboardedAppUser,
+} from "@/app/_lib/auth/session";
 
 // Messages created in the same turn share one createdAt (Postgres now()
 // is stable per transaction), so id — a monotonically increasing cuid —
@@ -215,7 +217,13 @@ function toThreadMessages<T extends { quizSet: ChatMessageQuizRecord | null }>(
 }
 
 export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return [];
+  }
 
   return prisma.chatSession.findMany({
     where: {
@@ -284,7 +292,13 @@ export async function getWidgetSessionForContext(input: {
 }
 
 export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return [];
+  }
   const sessions = await prisma.chatSession.findMany({
     where: {
       userId: appUser.id,
@@ -313,7 +327,13 @@ export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async () => 
 });
 
 export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return [];
+  }
   const documents = await prisma.document.findMany({
     where: {
       userId: appUser.id,
@@ -333,23 +353,6 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
     resources: toDocumentContextResources(document),
   }));
 });
-
-export async function getOwnedStudyPartnerSessionOrThrow(sessionId: string) {
-  const appUser = await requireOnboardedAppUser();
-  const session = await prisma.chatSession.findFirst({
-    where: {
-      id: sessionId,
-      userId: appUser.id,
-    },
-    select: chatSessionDetailSelect,
-  });
-
-  if (!session) {
-    notFound();
-  }
-
-  return { ...session, messages: toThreadMessages(session.messages) };
-}
 
 export async function getLatestDocumentChatSessionForCurrentUser(
   documentId: string,

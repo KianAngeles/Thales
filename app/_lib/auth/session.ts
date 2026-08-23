@@ -60,3 +60,55 @@ export const requireOnboardedAppUser = cache(async () => {
 
   return appUser;
 });
+
+/**
+ * The signed-in user, or null when nobody is signed in — for readers that back
+ * pages an anonymous visitor is allowed to browse, which return empty data
+ * rather than redirecting.
+ *
+ * Do not short-circuit before `getCurrentUserState()`. It reads cookies, and
+ * that read is the only thing keeping these pages dynamic. Returning early
+ * without it would let the anonymous render be prerendered at build time and
+ * then served to signed-in users.
+ */
+export const getOptionalOnboardedAppUser = cache(async () => {
+  const currentUser = await getCurrentUserState();
+
+  if (!currentUser?.appUser?.onboardingCompleted) {
+    return null;
+  }
+
+  return currentUser.appUser;
+});
+
+export type AppShellViewer =
+  | { status: "anonymous" }
+  | { status: "signedIn"; appUser: NonNullable<
+      Awaited<ReturnType<typeof getCurrentUserState>>
+    >["appUser"] };
+
+/**
+ * Who the app shell is rendering for.
+ *
+ * Only a genuinely anonymous visitor gets the browsable shell. The two
+ * in-between states redirect instead, because showing someone a "sign in to
+ * continue" prompt while they are already signed in is worse than a redirect —
+ * and one of them is every Google signup, whose onboarding starts incomplete.
+ */
+export const resolveAppShellViewer = cache(async (): Promise<AppShellViewer> => {
+  const currentUser = await getCurrentUserState();
+
+  if (!currentUser?.authUser) {
+    return { status: "anonymous" };
+  }
+
+  if (!currentUser.appUser) {
+    redirect("/login?notice=google-link-review");
+  }
+
+  if (!currentUser.appUser.onboardingCompleted) {
+    redirect("/onboarding");
+  }
+
+  return { status: "signedIn", appUser: currentUser.appUser };
+});

@@ -38,6 +38,14 @@ export type SendStudyPartnerMessageInput = {
  * Posts a message and yields each event as it arrives. An `error` event is
  * thrown rather than yielded, so callers only handle the happy path.
  */
+/** The request was refused because nobody is signed in, or onboarding is incomplete. */
+export class StudyPartnerAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StudyPartnerAuthError";
+  }
+}
+
 export async function* streamStudyPartnerMessage({
   message,
   sessionId = "",
@@ -60,6 +68,14 @@ export async function* streamStudyPartnerMessage({
     const payload = (await response.json().catch(() => null)) as {
       message?: string;
     } | null;
+
+    // Typed rather than left to a string match on the message. This fires even
+    // when the client thinks it is signed in — a refresh token can die while
+    // the tab sits open, so the pre-send gate passes and only the request
+    // finds out.
+    if (response.status === 401 || response.status === 403) {
+      throw new StudyPartnerAuthError(payload?.message ?? "Sign in to continue.");
+    }
 
     throw new Error(
       payload?.message ?? "Study partner reply failed. Try again in a moment.",

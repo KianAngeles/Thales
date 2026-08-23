@@ -1,7 +1,6 @@
 import { cache } from "react";
-import { notFound } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 
 const flashcardCardSelect = {
   id: true,
@@ -34,18 +33,14 @@ const flashcardSetSelect = {
   },
 } as const;
 
-export const getFlashcardSetCountForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
-
-  return prisma.flashcardSet.count({
-    where: {
-      userId: appUser.id,
-    },
-  });
-});
-
 export const listFlashcardSetsForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return [];
+  }
 
   return prisma.flashcardSet.findMany({
     where: {
@@ -59,7 +54,13 @@ export const listFlashcardSetsForCurrentUser = cache(async () => {
 });
 
 export const getDueFlashcardCountForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return 0;
+  }
 
   return prisma.flashcard.count({
     where: {
@@ -91,7 +92,13 @@ const dueFlashcardSelect = {
 } as const;
 
 export const listDueFlashcardsForCurrentUser = cache(async (limit = 40) => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return [];
+  }
 
   return prisma.flashcard.findMany({
     where: {
@@ -113,23 +120,6 @@ export const listDueFlashcardsForCurrentUser = cache(async (limit = 40) => {
 export type DueFlashcard = Awaited<
   ReturnType<typeof listDueFlashcardsForCurrentUser>
 >[number];
-
-export async function getOwnedFlashcardSetOrThrow(flashcardSetId: string) {
-  const appUser = await requireOnboardedAppUser();
-  const flashcardSet = await prisma.flashcardSet.findFirst({
-    where: {
-      id: flashcardSetId,
-      userId: appUser.id,
-    },
-    select: flashcardSetSelect,
-  });
-
-  if (!flashcardSet) {
-    notFound();
-  }
-
-  return flashcardSet;
-}
 
 export type FlashcardSetSnapshot = Awaited<
   ReturnType<typeof listFlashcardSetsForCurrentUser>

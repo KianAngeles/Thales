@@ -14,7 +14,11 @@ import {
   TypingIndicator,
 } from "@/app/_components/study-partner/study-partner-message-thread";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
-import { streamStudyPartnerMessage } from "@/app/_lib/study-partner-stream";
+import {
+  streamStudyPartnerMessage,
+  StudyPartnerAuthError,
+} from "@/app/_lib/study-partner-stream";
+import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
 
 const MAX_QUOTED_SELECTION_CHARS = 500;
 
@@ -141,6 +145,7 @@ function getDocumentIdFromPath(pathname: string) {
 export function ChatWidget() {
   const pathname = usePathname();
   const documentId = getDocumentIdFromPath(pathname);
+  const { requireAuth, promptSignIn } = useSignInPrompt();
 
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -283,6 +288,11 @@ export function ChatWidget() {
       return;
     }
 
+    // Covers the quick-ask buttons too, since they route through here.
+    if (!requireAuth()) {
+      return;
+    }
+
     sentSinceOpenRef.current = true;
 
     const userId = `local-user-${Date.now()}`;
@@ -354,11 +364,18 @@ export function ChatWidget() {
         }
       }
     } catch (streamError) {
-      setError(
-        streamError instanceof Error
-          ? streamError.message
-          : "That didn't go through. Try again in a moment.",
-      );
+      // A session that died while the tab was open reaches here having passed
+      // the gate above, so it gets the prompt rather than a red string.
+      if (streamError instanceof StudyPartnerAuthError) {
+        promptSignIn("Your session ended. Sign in again to keep chatting.");
+      } else {
+        setError(
+          streamError instanceof Error
+            ? streamError.message
+            : "That didn't go through. Try again in a moment.",
+        );
+      }
+
       setMessages((previous) =>
         previous.filter((existing) => existing.id !== userId && existing.id !== assistantId),
       );
@@ -366,7 +383,7 @@ export function ChatWidget() {
     } finally {
       setSending(false);
     }
-  }, [input, sending, sessionId, documentId]);
+  }, [input, sending, sessionId, documentId, requireAuth, promptSignIn]);
 
   if (hiddenOnPaths.some((path) => pathname.startsWith(path))) {
     return null;

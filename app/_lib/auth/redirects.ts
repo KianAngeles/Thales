@@ -1,13 +1,35 @@
 export const defaultAppRedirectPath = "/dashboard";
 export const onboardingPath = "/onboarding";
 
-const protectedAppPrefixes = [
+// Two different questions, deliberately two lists.
+//
+// Anonymous visitors may browse most of the app read-only, so "is this an app
+// path?" and "does this path require a session?" stopped being the same
+// question. Keeping one list meant narrowing the gate would also silently
+// narrow the set of valid post-login destinations, throwing away deep links.
+
+/** Valid `next=` destinations after signing in. The wider list. */
+const appPathPrefixes = [
   "/dashboard",
   "/documents",
   "/flashcards",
   "/quizzes",
   "/settings",
+  // Was missing, so `next=/study-partner` used to be dropped silently.
+  "/study-partner",
 ] as const;
+
+/** Paths an anonymous request is bounced away from. The narrower list. */
+const authRequiredPrefixes = ["/settings"] as const;
+
+function matchesPrefix(
+  pathname: string,
+  prefixes: readonly string[],
+) {
+  return prefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 function resolveRelativePath(candidate: string | null | undefined) {
   if (!candidate) {
@@ -27,19 +49,17 @@ function resolveRelativePath(candidate: string | null | undefined) {
   }
 }
 
-export function isProtectedAppPath(pathname: string) {
-  return protectedAppPrefixes.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+export function isAuthRequiredPath(pathname: string) {
+  return matchesPrefix(pathname, authRequiredPrefixes);
 }
 
-export function resolveProtectedNextPath(
+export function resolveAppNextPath(
   candidate: string | null | undefined,
   fallback = defaultAppRedirectPath,
 ) {
   const relativeUrl = resolveRelativePath(candidate);
 
-  if (!relativeUrl || !isProtectedAppPath(relativeUrl.pathname)) {
+  if (!relativeUrl || !matchesPrefix(relativeUrl.pathname, appPathPrefixes)) {
     return fallback;
   }
 
@@ -47,7 +67,7 @@ export function resolveProtectedNextPath(
 }
 
 export function buildOnboardingRedirect(next?: string | null) {
-  const safeNext = resolveProtectedNextPath(next, "");
+  const safeNext = resolveAppNextPath(next, "");
 
   if (!safeNext) {
     return onboardingPath;
@@ -71,7 +91,7 @@ export function getPostAuthRedirect({
     return buildOnboardingRedirect(next);
   }
 
-  return resolveProtectedNextPath(next);
+  return resolveAppNextPath(next);
 }
 
 export function buildGoogleAuthPath(
@@ -80,7 +100,7 @@ export function buildGoogleAuthPath(
     popup?: boolean;
   },
 ) {
-  const safeNext = resolveProtectedNextPath(next, "");
+  const safeNext = resolveAppNextPath(next, "");
   const searchParams = new URLSearchParams();
 
   if (safeNext) {

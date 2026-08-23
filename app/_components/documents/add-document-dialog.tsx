@@ -6,6 +6,7 @@ import { CreateDocumentForm } from "@/app/_components/documents/create-document-
 import { useRegisterDocumentsFormOpener } from "@/app/_components/documents/documents-upload-context";
 import { UploadPdfForm } from "@/app/_components/documents/upload-pdf-form";
 import { Button } from "@/app/_components/ui/button";
+import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
 import type { CollectionSummary } from "@/app/_lib/collections";
 
 function PlusIcon(props: SVGProps<SVGSVGElement>) {
@@ -48,12 +49,19 @@ export function AddDocumentDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<AddDocumentTab>("pdf");
+  const { requireAuth } = useSignInPrompt();
 
   // A dropped PDF should land in front of the user, on the right tab.
+  //
+  // Gated here rather than on the form's submit: this is also the drop-target
+  // path, and uploads run to 20 MB, so refusing before a file is ever attached
+  // beats refusing after it has been sent.
   const openForUpload = useCallback(() => {
-    setTab("pdf");
-    setOpen(true);
-  }, []);
+    requireAuth(() => {
+      setTab("pdf");
+      setOpen(true);
+    });
+  }, [requireAuth]);
 
   useRegisterDocumentsFormOpener(openForUpload);
 
@@ -75,7 +83,7 @@ export function AddDocumentDialog({
 
   return (
     <>
-      <Button onClick={() => setOpen(true)} className="gap-2">
+      <Button onClick={() => requireAuth(() => setOpen(true))} className="gap-2">
         <PlusIcon className="size-4" />
         Add document
       </Button>

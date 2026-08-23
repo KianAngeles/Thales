@@ -1,6 +1,7 @@
 import type { SVGProps } from "react";
 import { DocumentIngestionStatus } from "@prisma/client";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
 import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-form";
 import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-flashcards-form";
@@ -16,6 +17,7 @@ import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-part
 import { Badge } from "@/app/_components/ui/badge";
 import { buttonVariants } from "@/app/_components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
   getDocumentIngestionLabel,
@@ -76,6 +78,16 @@ export default async function DocumentDetailPage(
 ) {
   const { documentId } = await props.params;
   const searchParams = await props.searchParams;
+
+  // This page cannot render without a real owned document, so unlike the rest
+  // of the shell it stays gated. Redirecting here rather than in the proxy
+  // keeps the routing knowledge next to the route, and preserves the deep link
+  // so signing in returns the visitor to the document they asked for —
+  // getOwnedDocumentOrThrow would otherwise redirect without it.
+  if (!(await getOptionalOnboardedAppUser())) {
+    redirect(`/login?next=/documents/${documentId}`);
+  }
+
   const [document, collections] = await Promise.all([
     getOwnedDocumentOrThrow(documentId),
     listCollectionsForCurrentUser(),

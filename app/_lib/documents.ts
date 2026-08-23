@@ -7,7 +7,10 @@ import {
 } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import {
+  getOptionalOnboardedAppUser,
+  requireOnboardedAppUser,
+} from "@/app/_lib/auth/session";
 
 const documentListSelect = {
   id: true,
@@ -169,7 +172,13 @@ const documentLibrarySelect = {
 } as const;
 
 export const listDocumentsForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return [];
+  }
 
   return prisma.document.findMany({
     where: {

@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
 import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,
@@ -17,6 +18,7 @@ import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
+  StudyPartnerAuthError,
   type StudyPartnerStreamEvent,
 } from "@/app/_lib/study-partner-stream";
 import type {
@@ -115,6 +117,7 @@ export function StudyPartnerWorkspace({
   );
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const { requireAuth, promptSignIn } = useSignInPrompt();
 
   // Lives here (not in the composer) because the composer remounts the
   // instant a brand-new chat's first message completes — router.replace
@@ -227,6 +230,10 @@ export function StudyPartnerWorkspace({
       documentId: string;
       documentTitle: string | null;
     }) => {
+      if (!requireAuth()) {
+        return;
+      }
+
       setSendError(null);
       setSending(true);
       // The document stays grounded for follow-ups; only the chip goes away.
@@ -316,11 +323,17 @@ export function StudyPartnerWorkspace({
           router.refresh();
         }
       } catch (error) {
-        setSendError(
-          error instanceof Error
-            ? error.message
-            : "Study partner reply failed. Try again in a moment.",
-        );
+        // Reached when a session expires with the tab open, so it gets the
+        // prompt rather than a red string the student cannot act on.
+        if (error instanceof StudyPartnerAuthError) {
+          promptSignIn("Your session ended. Sign in again to keep chatting.");
+        } else {
+          setSendError(
+            error instanceof Error
+              ? error.message
+              : "Study partner reply failed. Try again in a moment.",
+          );
+        }
 
         setLocalMessages((previous) => {
           if (receivedAnyChunk) {
@@ -342,7 +355,7 @@ export function StudyPartnerWorkspace({
         setSending(false);
       }
     },
-    [activeSessionId, router],
+    [activeSessionId, router, requireAuth, promptSignIn],
   );
 
   const sendPrompt = useCallback(

@@ -11,7 +11,7 @@ export function MarketingHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-border/60 bg-background/80 backdrop-blur-xl">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-6 px-6 py-4 lg:px-10">
-        <SiteMark />
+        <SiteMark href="/about" />
         <nav className="hidden items-center gap-7 text-sm text-muted md:flex">
           {links.map((link) => (
             <a key={link.href} href={link.href} className="hover:text-foreground">

@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { getPostAuthRedirect, resolveProtectedNextPath } from "@/app/_lib/auth/redirects";
+import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
@@ -47,7 +47,7 @@ export async function signInAction(
   formData: FormData,
 ): Promise<AuthFormState> {
   const { email, password } = normalizeCredentials(formData);
-  const next = resolveProtectedNextPath(String(formData.get("next") ?? ""), "");
+  const next = resolveAppNextPath(String(formData.get("next") ?? ""), "");
   const validationError = validateCredentials(email, password, "login");
 
   if (validationError) {
@@ -90,7 +90,7 @@ export async function signUpAction(
   formData: FormData,
 ): Promise<AuthFormState> {
   const { email, password } = normalizeCredentials(formData);
-  const next = resolveProtectedNextPath(String(formData.get("next") ?? ""), "");
+  const next = resolveAppNextPath(String(formData.get("next") ?? ""), "");
   const validationError = validateCredentials(email, password, "signup");
 
   if (validationError) {

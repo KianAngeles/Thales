@@ -2,16 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { signOutAction } from "@/app/_actions/auth";
 
 type UserProfileCardProps = {
-  email: string;
+  /** Null when nobody is signed in — the shell is browsable either way. */
+  email: string | null;
   collapsed?: boolean;
 };
 
 export function UserProfileCard({ email, collapsed = false }: UserProfileCardProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Called before the signed-out branch below so hook order stays stable.
+  const pathname = usePathname();
 
   useEffect(() => {
     if (!open) {
@@ -38,6 +42,38 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [open]);
+
+  // Signed out, this becomes a way in rather than an account menu. No Settings
+  // link (that route still redirects, so it would be a dead end) and nothing
+  // to sign out of.
+  if (!email) {
+    return (
+      <div className="shrink-0">
+        <Link
+          href={`/login?next=${encodeURIComponent(pathname)}`}
+          title={collapsed ? "Sign in" : undefined}
+          aria-label={collapsed ? "Sign in" : undefined}
+          className={[
+            "flex items-center rounded-2xl border border-primary bg-primary text-white transition-colors hover:bg-primary-strong",
+            collapsed
+              ? "mx-auto size-10 justify-center p-0"
+              : "w-full justify-center gap-2 px-3 py-2.5",
+          ].join(" ")}
+        >
+          {collapsed ? (
+            <span className="text-sm font-semibold">→</span>
+          ) : (
+            <span className="text-sm font-semibold">Sign in</span>
+          )}
+        </Link>
+        {!collapsed ? (
+          <p className="mt-2 text-center text-xs leading-5 text-muted">
+            Sign in to save documents, decks and quizzes.
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
   const initial = email.trim().charAt(0).toUpperCase() || "?";
 

@@ -266,6 +266,77 @@ Smaller, whenever:
   the batch, including per-document storage cleanup for PDFs. Verified live
   that search/filter state survives the delete (no navigation happens) and
   that a deleted PDF's storage object is actually gone, not just its DB row.
+- **Browsable logged-out shell — done 21 August 2026.** `/` now lands on the
+  dashboard instead of the marketing page, which moved to `/about`. Anonymous
+  visitors get the real app shell with empty data across dashboard, documents,
+  flashcards, quizzes, weak-spots and study-partner, and a "Sign in to
+  continue" modal when they try to do anything.
+
+  **The modal is UX, never the security boundary.** All 27 server actions still
+  refuse anonymous callers via `requireOnboardedAppUser()` → `redirect()`, and
+  the chat routes still return 401/403. None of their return shapes were
+  touched. Verified: driving every anonymous entry point produced **zero POST
+  requests** — nothing even reached the server.
+
+  *Why this was tractable*: with no data almost every mutation control never
+  renders (no document cards → no generate/delete buttons, no quiz sets → no
+  quiz controls). Only seven entry points are reachable anonymously, so the
+  client gate is small.
+
+  *Three traps this design exists around, all verified live:*
+
+  1. **`TimeZoneSync` would have broken the whole feature.** It fires
+     `syncTimeZoneAction` from a `useEffect` on every load; anonymously
+     `storedTimeZone` is null and `detected` is always a real IANA string, so
+     its guard never trips. A `redirect()` inside a server action is not a
+     promise rejection — Next serialises it and the client router navigates, so
+     the existing `.catch(() => {})` swallows nothing. A visitor would land on
+     `/dashboard` and be bounced to `/login` by an effect they never triggered.
+     Fixed at both ends: the layout only renders it when signed in, and the
+     action early-returns instead of redirecting. It is the one action invoked
+     without user intent, which is why redirecting is wrong *there* and right
+     everywhere else.
+  2. **`isProtectedAppPath` was doing two unrelated jobs** — "bounce anonymous?"
+     and "is this a valid post-login `next=` target?". Narrowing the single
+     array would have silently discarded every deep link at the login page. Now
+     two arrays in `redirects.ts`: `appPathPrefixes` (wider, for `next=`) and
+     `authRequiredPrefixes` (narrower, `/settings` only), with
+     `isAuthRequiredPath` / `resolveAppNextPath` renamed so the changed
+     semantics cannot be mis-edited. Adding `/study-partner` to the wider list
+     **fixes a pre-existing bug** where `next=/study-partner` was dropped —
+     verified by round-tripping three deep links through sign-in.
+  3. **Signed-in-but-not-onboarded is not anonymous.** A naive optional-user
+     helper returns null for three states, including *every Google signup*
+     (onboarding starts false), so those users would have been shown a browsable
+     shell telling them to sign in while signed in. `resolveAppShellViewer()`
+     is three-state and redirects the in-between cases. Verified by flipping
+     `onboardingCompleted` to false: `/dashboard` → `/onboarding`, not the shell.
+
+  *Still gated*: `/settings` (renders account data) and `/documents/[id]`
+  (needs a real owned document). The latter redirects from the page itself
+  rather than a proxy regex, so the deep link survives into `next=`.
+  `/quizzes?set=` and `/study-partner?session=` used to `notFound()` for
+  anonymous visitors — a shared link hard-404'd — and now redirect to sign-in.
+
+  New: `app/_components/ui/dialog.tsx` (focus trap, initial focus, focus
+  restore — none of which the hand-rolled dialogs had) with a `keepMounted`
+  opt-in, because `add-document-dialog` must stay mounted or drag-and-drop
+  registration breaks; and `app/_components/auth/sign-in-prompt.tsx`
+  (`useSignInPrompt().requireAuth`). The modal **navigates** to `/login?next=…`
+  rather than signing in inline — an inline sign-in that stayed put would leave
+  the reader looking at the same empty page, since the data is server-fetched.
+
+  `StudyPartnerAuthError` is thrown from `study-partner-stream.ts` on 401/403
+  instead of a generic Error distinguishable only by string match. This matters
+  even with the client gate: a session that expires with the tab open renders
+  as signed-in, passes the gate, and only fails at the request. Both chat
+  surfaces roll back their optimistic user+assistant pair and open the modal.
+
+  Note `next build` still reports every app route as `ƒ Dynamic` — that is the
+  invariant holding. `getOptionalOnboardedAppUser` reads cookies first; short-
+  circuiting before that read would let the anonymous render be prerendered and
+  served to signed-in users.
+
 - **Weak spots — done 17 August 2026.** `/quizzes/weak-spots` lists the
   questions you missed on the *most recent* attempt of each quiz, grouped by
   source, with a practice drill. Reachable from a dashboard banner and a

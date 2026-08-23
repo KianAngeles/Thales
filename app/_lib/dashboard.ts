@@ -2,10 +2,14 @@ import { cache } from "react";
 import { DocumentOrigin, ProgressEventType } from "@prisma/client";
 import { prisma } from "@/app/_lib/prisma";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
 import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
-import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
+import {
+  DEFAULT_TIME_ZONE,
+  getZonedDayKey,
+  resolveTimeZone,
+} from "@/app/_lib/time-zone";
 
 const dashboardRecentDocumentSelect = {
   id: true,
@@ -194,8 +198,11 @@ function getProgressEventPresentation(event: {
   }
 }
 
-export const getDashboardSnapshotForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+type DashboardViewer = NonNullable<
+  Awaited<ReturnType<typeof getOptionalOnboardedAppUser>>
+>;
+
+async function loadDashboardSnapshot(appUser: DashboardViewer) {
   const timeZone = resolveTimeZone(appUser.timeZone);
 
   const [
@@ -370,4 +377,57 @@ export const getDashboardSnapshotForCurrentUser = cache(async () => {
       ...getProgressEventPresentation(event),
     })),
   };
-});
+}
+
+/**
+ * Derived from the loader rather than hand-written, so the empty snapshot
+ * below cannot drift out of shape when the real one gains a field.
+ */
+export type DashboardSnapshot = Awaited<ReturnType<typeof loadDashboardSnapshot>>;
+
+/**
+ * What the dashboard shows a signed-out visitor: the real shell, all zeros.
+ *
+ * The streak is built rather than hand-written for the same reason the type
+ * is derived. UTC is fine here — with no activity the grid is never drawn
+ * (the card only renders when `totalActions > 0`), so the only thing the zone
+ * would decide is which column counts as today.
+ */
+function emptyDashboardSnapshot(): DashboardSnapshot {
+  return {
+    timeZone: DEFAULT_TIME_ZONE,
+    streak: buildStudyStreak({
+      today: getZonedDayKey(new Date(), DEFAULT_TIME_ZONE),
+      counts: new Map(),
+    }),
+    counts: {
+      documentCount: 0,
+      summaryCount: 0,
+      flashcardSetCount: 0,
+      quizSetCount: 0,
+      dueFlashcardCount: 0,
+      progressEventCount: 0,
+      completedDocumentCount: 0,
+      weakSpotCount: 0,
+    },
+    recentDocuments: [],
+    recentSummaries: [],
+    recentFlashcardSets: [],
+    recentQuizSets: [],
+    recentProgressEvents: [],
+  };
+}
+
+export const getDashboardSnapshotForCurrentUser = cache(
+  async (): Promise<DashboardSnapshot> => {
+    // Above the loader's Promise.all on purpose: getWeakSpotCountForCurrentUser
+    // is nested inside it and would otherwise run for an anonymous visitor.
+    const appUser = await getOptionalOnboardedAppUser();
+
+    if (!appUser) {
+      return emptyDashboardSnapshot();
+    }
+
+    return loadDashboardSnapshot(appUser);
+  },
+);

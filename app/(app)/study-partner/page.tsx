@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 import { StudyPartnerWorkspace } from "@/app/_components/study-partner/study-partner-workspace";
 import {
   listDocumentAttachmentOptionsForCurrentUser,
@@ -22,6 +23,14 @@ export default async function StudyPartnerPage(props: {
   ]);
 
   if (requestedSessionId && !sessions.some((session) => session.id === requestedSessionId)) {
+    // Same reasoning as /quizzes: signed out there are never any sessions, so
+    // a shared link must ask for a sign-in rather than 404.
+    if (!(await getOptionalOnboardedAppUser())) {
+      redirect(
+        `/login?next=/study-partner?session=${encodeURIComponent(requestedSessionId)}`,
+      );
+    }
+
     notFound();
   }
 

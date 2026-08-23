@@ -9,6 +9,7 @@ import { EmptyState } from "@/app/_components/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
 import { getDocumentPreviewText } from "@/app/_lib/documents";
 import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -95,7 +96,13 @@ function getDocumentNextStep(document: {
 }
 
 export default async function DashboardPage() {
-  const snapshot = await getDashboardSnapshotForCurrentUser();
+  // getOptionalOnboardedAppUser rather than the shell viewer: this decides
+  // copy, and must never redirect on its own.
+  const [snapshot, appUser] = await Promise.all([
+    getDashboardSnapshotForCurrentUser(),
+    getOptionalOnboardedAppUser(),
+  ]);
+  const signedIn = Boolean(appUser);
   const {
     counts,
     streak,
@@ -163,15 +170,29 @@ export default async function DashboardPage() {
               secondaryHref: "/documents",
               secondaryLabel: "Browse documents",
             }
-          : {
-              title: "No study sources yet",
-              description:
-                "Create or upload the first document to begin the study flow.",
-              primaryHref: "/documents",
-              primaryLabel: "Create or upload",
-              secondaryHref: "/settings",
-              secondaryLabel: "Open settings",
-            };
+          : signedIn
+            ? {
+                title: "No study sources yet",
+                description:
+                  "Create or upload the first document to begin the study flow.",
+                primaryHref: "/documents",
+                primaryLabel: "Create or upload",
+                secondaryHref: "/settings",
+                secondaryLabel: "Open settings",
+              }
+            : {
+                // Signed out this is the most common branch, and it is the
+                // first thing a new visitor reads — so it explains the product
+                // rather than implying they already have an empty account.
+                // "Open settings" would be a bounce to /login from here.
+                title: "Turn what you're studying into recall practice.",
+                description:
+                  "Upload a PDF or paste your notes, and Thales writes the summary, the flashcards and the quiz from it. Have a look around — you only need an account to save anything.",
+                primaryHref: "/signup",
+                primaryLabel: "Create an account",
+                secondaryHref: "/about",
+                secondaryLabel: "How it works",
+              };
 
   const statTiles = [
     {

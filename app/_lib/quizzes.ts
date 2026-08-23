@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { prisma } from "@/app/_lib/prisma";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 
 const quizAttemptSummarySelect = {
   id: true,
@@ -69,7 +69,13 @@ const quizSetDetailSelect = {
 } as const;
 
 export const listQuizSetSnapshotsForCurrentUser = cache(async () => {
-  const appUser = await requireOnboardedAppUser();
+  // Signed-out visitors browse this surface read-only, so it returns
+  // empty rather than redirecting.
+  const appUser = await getOptionalOnboardedAppUser();
+
+  if (!appUser) {
+    return [];
+  }
 
   return prisma.quizSet.findMany({
     where: {

@@ -4,7 +4,7 @@ import {
   isGooglePopupFlow,
 } from "@/app/_lib/auth/google-popup";
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
-import { getPostAuthRedirect, resolveProtectedNextPath } from "@/app/_lib/auth/redirects";
+import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
 import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/app/_lib/supabase/route-handler";
 
 export async function GET(request: NextRequest) {
@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   const isPopupFlow = isGooglePopupFlow(
     request.nextUrl.searchParams.get("popup"),
   );
-  const safeNext = resolveProtectedNextPath(
+  const safeNext = resolveAppNextPath(
     request.nextUrl.searchParams.get("next"),
     "",
   );
