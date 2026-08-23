@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { QuizQuestionCard } from "@/app/_components/quizzes/quiz-question-card";
 import { Button } from "@/app/_components/ui/button";
+import { ProgressBar } from "@/app/_components/ui/usage-meter";
 import { useAskWidget } from "@/app/_components/chat-widget/ask-widget-context";
 import type { AnswerConfidence } from "@/app/_lib/quiz-answers";
 import {
@@ -464,12 +465,13 @@ export function FlashcardQuizRunner({
         </button>
       </div>
 
-      <div className="h-1.5 overflow-hidden rounded-full bg-surface">
-        <div
-          className="h-full rounded-full bg-primary transition-[width]"
-          style={{ width: `${((currentIndex + (checked ? 1 : 0)) / total) * 100}%` }}
-        />
-      </div>
+      <ProgressBar
+        percent={((currentIndex + (checked ? 1 : 0)) / total) * 100}
+        label="Quiz progress"
+        valueText={`${currentIndex + (checked ? 1 : 0)} of ${total} answered`}
+        trackClassName="bg-surface"
+        className="transition-[width]"
+      />
 
       {submitError ? (
         <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">

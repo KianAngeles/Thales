@@ -80,9 +80,9 @@ model User {
   timeZone              String?
   createdAt             DateTime  @default(now())
 
-  documents    Document[]
-  collections  Collection[]
-  chatSessions ChatSession[]
+  documents      Document[]
+  collections    Collection[]
+  chatSessions   ChatSession[]
   progressEvents ProgressEvent[]
   // Study artifacts point back at their owner directly. See the note on
   // Summary.userId for why this is denormalized rather than reached through
@@ -90,6 +90,10 @@ model User {
   summaries      Summary[]
   flashcardSets  FlashcardSet[]
   quizSets       QuizSet[]
+  // Daily AI allowance: one period row per local day, plus one entry per
+  // metered turn. See the notes on UsagePeriod for why both exist.
+  usagePeriods   UsagePeriod[]
+  usageEntries   UsageEntry[]
 }
 
 // A user-created grouping for documents (e.g. "Biology 101"). Optional and
@@ -115,38 +119,38 @@ model Collection {
 }
 
 model Document {
-  id               String                  @id @default(cuid())
-  title            String
-  content          String
-  sourceType       DocumentSourceType      @default(MANUAL)
-  ingestionStatus  DocumentIngestionStatus @default(READY)
-  origin           DocumentOrigin          @default(LIBRARY)
+  id                  String                   @id @default(cuid())
+  title               String
+  content             String
+  sourceType          DocumentSourceType       @default(MANUAL)
+  ingestionStatus     DocumentIngestionStatus  @default(READY)
+  origin              DocumentOrigin           @default(LIBRARY)
   // SHA-256 of the uploaded file. Re-uploading the same PDF reuses the
   // existing document instead of creating another row and another copy in
   // storage, which is easy to trigger by re-attaching a file in chat.
-  contentHash      String?
-  extractedText    String?
-  extractionStatus DocumentExtractionStatus @default(PENDING)
+  contentHash         String?
+  extractedText       String?
+  extractionStatus    DocumentExtractionStatus @default(PENDING)
   extractionCharCount Int?
-  extractedAt      DateTime?
-  storageBucket    String?
-  storagePath      String?
-  originalFileName String?
-  fileMimeType     String?
-  fileSizeBytes    Int?
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+  extractedAt         DateTime?
+  storageBucket       String?
+  storagePath         String?
+  originalFileName    String?
+  fileMimeType        String?
+  fileSizeBytes       Int?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 
-  userId String
-  user   User @relation(fields: [userId], references: [id])
+  userId         String
+  user           User            @relation(fields: [userId], references: [id])
   // Deleting a collection un-groups its documents rather than deleting them
   // — the document is the valuable asset, the collection is just a label.
-  collectionId String?
-  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
-  summary Summary?
-  flashcardSet FlashcardSet?
-  quizSet QuizSet?
-  chatSessions ChatSession[]
+  collectionId   String?
+  collection     Collection?     @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  summary        Summary?
+  flashcardSet   FlashcardSet?
+  quizSet        QuizSet?
+  chatSessions   ChatSession[]
   progressEvents ProgressEvent[]
 
   @@unique([userId, contentHash])
@@ -155,21 +159,21 @@ model Document {
 }
 
 model Summary {
-  id              String   @id @default(cuid())
-  content         String
-  model           String
-  provider        AiProvider?
+  id                String      @id @default(cuid())
+  content           String
+  model             String
+  provider          AiProvider?
   // Saved output that a backup model produced from extracted text rather
   // than the PDF itself. Unlike a chat reply this persists and gets
   // studied, so where it came from is worth recording.
-  degradedGrounding Boolean @default(false)
-  generationCount Int      @default(1)
+  degradedGrounding Boolean     @default(false)
+  generationCount   Int         @default(1)
   // Set when the student rewrote this themselves. A regeneration overwrites
   // the text wholesale, so it clears back to null — the edit it refers to is
   // gone.
-  editedAt        DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  editedAt          DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   documentId String   @unique
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
@@ -184,27 +188,27 @@ model Summary {
 }
 
 model FlashcardSet {
-  id              String      @id @default(cuid())
-  title           String
-  model           String
-  provider        AiProvider?
-  degradedGrounding Boolean   @default(false)
-  generationCount Int         @default(1)
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                String      @id @default(cuid())
+  title             String
+  model             String
+  provider          AiProvider?
+  degradedGrounding Boolean     @default(false)
+  generationCount   Int         @default(1)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
-  documentId String   @unique
-  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String      @unique
+  document   Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
   // See the note on Summary.userId.
   userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   cards      Flashcard[]
 
   @@index([userId, updatedAt])
 }
 
 model Flashcard {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   prompt    String
   answer    String
   position  Int
@@ -212,7 +216,7 @@ model Flashcard {
   // columns below untouched: fixing a typo is not a reason to lose an
   // interval built over weeks of review.
   editedAt  DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   // Spaced-repetition state (SM-2). A card is due immediately on creation,
   // so a freshly generated deck shows up for its first review right away.
@@ -230,38 +234,38 @@ model Flashcard {
 }
 
 model QuizSet {
-  id              String        @id @default(cuid())
-  title           String
-  model           String
-  provider        AiProvider?
+  id                String      @id @default(cuid())
+  title             String
+  model             String
+  provider          AiProvider?
   // A quiz whose answer key was not written by Gemini is flagged as
   // unverified in the UI: a wrong key teaches the student something false,
   // and they cannot catch it because they are learning the material.
   degradedGrounding Boolean     @default(false)
-  generationCount Int           @default(1)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  generationCount   Int         @default(1)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   // A quiz is generated either from one document or from every document in
   // one collection — exactly one of these is set, enforced in the database by
   // QuizSet_single_source_check. Prisma cannot express CHECK constraints, so
   // if this migration history is ever collapsed into a fresh baseline (as it
   // was on 9 August 2026) that constraint must be re-appended by hand.
-  documentId   String?     @unique
-  document     Document?   @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  collectionId String?     @unique
-  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  documentId        String?     @unique
+  document          Document?   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  collectionId      String?     @unique
+  collection        Collection? @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   // See the note on Summary.userId.
-  userId       String
-  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   // Snapshot of the documents actually fed to the model. Deliberately not a
   // relation: it is a record of what this quiz was written from, so a document
   // deleted later must leave its id behind rather than quietly rewrite that
   // history. Empty for document-backed quizzes.
-  sourceDocumentIds String[] @default([])
+  sourceDocumentIds String[]    @default([])
 
-  questions  QuizQuestion[]
-  attempts   QuizAttempt[]
+  questions    QuizQuestion[]
+  attempts     QuizAttempt[]
   // Chat replies that created this quiz. A reply keeps pointing at the live
   // set rather than a snapshot, so a regenerated quiz is never described by
   // a stale question count in an old conversation.
@@ -271,7 +275,7 @@ model QuizSet {
 }
 
 model QuizQuestion {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   prompt        String
   choices       String[]
   correctChoice Int
@@ -281,7 +285,7 @@ model QuizQuestion {
   // answer key" warning a fallback-written quiz carries: once every question
   // has been checked by a human, the warning has nothing left to warn about.
   editedAt      DateTime?
-  createdAt     DateTime @default(now())
+  createdAt     DateTime  @default(now())
 
   quizSetId String
   quizSet   QuizSet @relation(fields: [quizSetId], references: [id], onDelete: Cascade)
@@ -368,4 +372,115 @@ model ProgressEvent {
   @@index([userId, createdAt])
   @@index([userId, type, createdAt])
   @@index([documentId, createdAt])
+}
+
+// Which feature spent the allowance. Chat titling is deliberately absent:
+// naming a conversation happens inside a chat turn and is charged to it,
+// because it is part of what sending that message costs.
+enum UsageFeature {
+  CHAT
+  SUMMARY
+  FLASHCARDS
+  QUIZ
+  COLLECTION_QUIZ
+  REMEDIATION_FLASHCARDS
+}
+
+enum UsageEntryStatus {
+  // Budget is held but the turn has not finished.
+  RESERVED
+  // Finished; actualCredits is what the providers actually reported.
+  SETTLED
+  // Nothing was generated, so the hold was handed back in full.
+  RELEASED
+  // The process died mid-turn and the hold was swept. Without this a hard
+  // crash would consume a slice of the day's allowance until midnight.
+  EXPIRED
+}
+
+/// One row per user per local day, and the only thing that gates an AI
+/// call. Every write to it is a single self-contained statement: the
+/// connection string points at Supabase's transaction pooler, where
+/// session-level advisory locks and interactive transactions are unsafe,
+/// so a conditional UPDATE is what makes concurrent requests safe.
+model UsagePeriod {
+  id        String   @id @default(cuid())
+  /// The local calendar day this covers ("2026-08-23"), from the owner's
+  /// stored zone — the same DayKey vocabulary the study streak uses, so
+  /// "today" means one thing across the app.
+  dayKey    String
+  /// Local midnight, stamped at creation. Lets the UI show a reset time
+  /// without redoing zone math, and is what stops a zone change from
+  /// rewinding the day into a second allowance.
+  periodEnd DateTime
+
+  allowanceCredits       Int @default(1000)
+  /// Gemini's free tier is capped in requests per day, not tokens, so a
+  /// purely token-based bar can read 40% while Google is already refusing
+  /// every call. This is the second dial; the bar shows whichever is worse.
+  geminiRequestAllowance Int @default(18)
+
+  spentCredits    Int @default(0)
+  /// Held by turns still in flight. Counts against the limit but is never
+  /// shown: a bar that jumped forward and fell back on failure reads as a
+  /// bug rather than as a refund.
+  reservedCredits Int @default(0)
+  geminiRequests  Int @default(0)
+  turnCount       Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId  String
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries UsageEntry[]
+
+  @@unique([userId, dayKey])
+  @@index([userId, periodEnd])
+}
+
+/// One row per metered turn. Not needed to enforce the limit — that is
+/// UsagePeriod's job — but it is what makes the system tunable: the
+/// estimate that sized the reservation is kept next to what the providers
+/// actually charged, and the gap between them is the only honest way to
+/// calibrate the weights in app/_lib/usage/credits.ts.
+model UsageEntry {
+  id      String           @id @default(cuid())
+  feature UsageFeature
+  status  UsageEntryStatus @default(RESERVED)
+
+  /// What the pre-flight guess reserved. Never shown to the user.
+  estimatedCredits Int
+  /// What the providers actually reported. This is what the bar is made of.
+  actualCredits    Int     @default(0)
+  inputTokens      Int?
+  outputTokens     Int?
+  /// False when a provider returned no usage block and the estimate had to
+  /// stand in. The share of these is the accuracy metric for the whole
+  /// system — if it climbs, the bar is drifting away from reality.
+  tokensMeasured   Boolean @default(false)
+
+  /// Provider and model of the attempt that actually answered. A turn can
+  /// span several calls when the chain falls through; this records the one
+  /// whose output the user saw.
+  provider    AiProvider?
+  model       String?
+  /// Gemini calls this turn made, for the request dial above.
+  geminiCalls Int         @default(0)
+
+  /// A reservation still held past this is assumed orphaned and swept.
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  settledAt DateTime?
+
+  periodId String
+  period   UsagePeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  /// Denormalized owner, for the reason given on Summary.userId. Always
+  /// sourced from the session helper, never from client input.
+  userId   String
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([periodId, feature])
+  @@index([status, expiresAt])
 }

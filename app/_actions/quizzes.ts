@@ -5,6 +5,7 @@ import {
   DocumentOrigin,
   Prisma,
   ProgressEventType,
+  UsageFeature,
 } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -37,6 +38,9 @@ import {
 } from "@/app/_lib/collection-study-limits";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
+import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
+import { estimateGeneration } from "@/app/_lib/usage/estimates";
+import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
 
 export type QuizGenerationFormState = {
   message?: string;
@@ -51,6 +55,10 @@ export type RemediationFlashcardsFormState = {
 };
 
 function getErrorMessage(error: unknown) {
+  if (isUsageLimitError(error)) {
+    return error.message;
+  }
+
   if (error instanceof Error && error.message) {
     return error.message;
   }
@@ -103,11 +111,24 @@ export async function generateQuizAction(
   const hadQuiz = Boolean(document.quizSet);
 
   try {
-    await generateAndSaveDocumentQuiz({
-      userId: appUser.id,
-      document,
-      supabase: await createServerSupabaseClient(),
-    });
+    const supabase = await createServerSupabaseClient();
+    const source = await buildDocumentGroundingContext(document, supabase);
+
+    await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.QUIZ,
+        estimate: estimateGeneration({ documents: [source], structured: true }),
+      },
+      () =>
+        generateAndSaveDocumentQuiz({
+          userId: appUser.id,
+          document,
+          supabase,
+          source,
+        }),
+    );
   } catch (error) {
     return {
       message: getErrorMessage(error),
@@ -210,7 +231,20 @@ export async function generateCollectionQuizAction(
       };
     }
 
-    const generated = await generateQuizWithFallback(grounding.source);
+    // A collection quiz reads every document in the collection, which
+    // makes it the most expensive single action in the app.
+    const { value: generated } = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.COLLECTION_QUIZ,
+        estimate: estimateGeneration({
+          documents: [grounding.source],
+          structured: true,
+        }),
+      },
+      () => generateQuizWithFallback(grounding.source),
+    );
 
     quizSetId = await prisma.$transaction(async (tx) => {
       const existingSet = await tx.quizSet.findUnique({
@@ -592,7 +626,20 @@ export async function generateRemediationFlashcardsAction(
   };
 
   try {
-    const generated = await generateFlashcardsWithFallback(syntheticSource);
+    // Built from the questions the student got wrong, so there is no
+    // document behind it: the synthetic source is the whole prompt.
+    const { value: generated } = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.REMEDIATION_FLASHCARDS,
+        estimate: estimateGeneration({
+          documents: [syntheticSource],
+          structured: true,
+        }),
+      },
+      () => generateFlashcardsWithFallback(syntheticSource),
+    );
 
     await prisma.$transaction(async (tx) => {
       const existingSet = await tx.flashcardSet.findUnique({

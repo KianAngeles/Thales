@@ -1,4 +1,5 @@
 import { AiProvider } from "@prisma/client";
+import { recordProviderUsage } from "@/app/_lib/usage/meter";
 
 // Gemini is the primary provider and is called through app/_lib/gemini.ts
 // because it uses Google's own request shape. Everything below is the
@@ -34,6 +35,43 @@ export type OpenAiCompatibleProvider = {
   headers: Record<string, string>;
   extraBody: Record<string, unknown>;
 };
+
+// Every OpenAI-compatible response carries this, and it is what the usage
+// bar is actually made of. Streaming needs stream_options.include_usage
+// below to get it; without that the final chunk carries no counts at all.
+type OpenAiUsage = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+};
+
+function reportUsage(
+  provider: OpenAiCompatibleProvider,
+  model: string,
+  usage: OpenAiUsage | undefined,
+  fallback: { inputTokens: number; outputTokens: number },
+) {
+  const inputTokens = usage?.prompt_tokens;
+  const outputTokens = usage?.completion_tokens;
+  const measured =
+    typeof inputTokens === "number" && typeof outputTokens === "number";
+
+  recordProviderUsage({
+    provider: provider.id,
+    model,
+    inputTokens: measured ? inputTokens : fallback.inputTokens,
+    outputTokens: measured ? outputTokens : fallback.outputTokens,
+    measured,
+  });
+}
+
+/** Rough stand-in for when a provider reports nothing. See usage/limits.ts. */
+function approximateTokens(chars: number) {
+  return Math.ceil(chars / 4);
+}
+
+function messagesLength(messages: ChatCompletionMessage[]) {
+  return messages.reduce((total, message) => total + message.content.length, 0);
+}
 
 export type ChatCompletionMessage = {
   role: "system" | "user" | "assistant";
@@ -108,6 +146,10 @@ function buildRequestBody(
     temperature: options.temperature,
     max_tokens: options.maxTokens,
     stream: options.stream,
+    // A streamed response reports no token counts unless asked. The
+    // provider then sends one final chunk carrying usage and no choices,
+    // which the reader below already tolerates.
+    ...(options.stream ? { stream_options: { include_usage: true } } : {}),
     ...provider.extraBody,
   });
 }
@@ -147,6 +189,7 @@ export async function completeChat(
 
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
+    usage?: OpenAiUsage;
     error?: { message?: string };
   };
 
@@ -155,6 +198,11 @@ export async function completeChat(
   }
 
   const text = stripReasoningTags(payload.choices?.[0]?.message?.content ?? "").trim();
+
+  reportUsage(provider, provider.model, payload.usage, {
+    inputTokens: approximateTokens(messagesLength(messages)),
+    outputTokens: approximateTokens(text.length),
+  });
 
   if (!text) {
     throw new Error(`${provider.label} returned an empty reply.`);
@@ -220,6 +268,7 @@ export async function completeStructured(
 
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
+    usage?: OpenAiUsage;
     error?: { message?: string };
   };
 
@@ -228,6 +277,13 @@ export async function completeStructured(
   }
 
   const text = stripReasoningTags(payload.choices?.[0]?.message?.content ?? "").trim();
+
+  // Structured output runs on a different model than prose, so the count
+  // is attributed to that one.
+  reportUsage(provider, provider.structuredModel, payload.usage, {
+    inputTokens: approximateTokens(messagesLength(messages)),
+    outputTokens: approximateTokens(text.length),
+  });
 
   if (!text) {
     throw new Error(`${provider.label} returned an empty response.`);
@@ -269,6 +325,8 @@ export async function* streamChat(
   const decoder = new TextDecoder();
   const filter = createReasoningTagFilter();
   let buffer = "";
+  let streamedChars = 0;
+  let usage: OpenAiUsage | undefined;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -298,6 +356,7 @@ export async function* streamChat(
 
       let chunk: {
         choices?: Array<{ delta?: { content?: string } }>;
+        usage?: OpenAiUsage;
         error?: { message?: string };
       };
 
@@ -311,9 +370,15 @@ export async function* streamChat(
         throw new Error(chunk.error.message);
       }
 
+      // Arrives on its own at the end, in a chunk with no choices at all.
+      if (chunk.usage) {
+        usage = chunk.usage;
+      }
+
       const text = filter.push(chunk.choices?.[0]?.delta?.content ?? "");
 
       if (text) {
+        streamedChars += text.length;
         yield text;
       }
     }
@@ -322,8 +387,17 @@ export async function* streamChat(
   const trailing = filter.flush();
 
   if (trailing) {
+    streamedChars += trailing.length;
     yield trailing;
   }
+
+  // Reported after the loop rather than per chunk, so one streamed reply
+  // is one charge. A reader that stops early leaves this unreached, which
+  // is why the turn is settled from a finally rather than from here.
+  reportUsage(provider, provider.model, usage, {
+    inputTokens: approximateTokens(messagesLength(messages)),
+    outputTokens: approximateTokens(streamedChars),
+  });
 }
 
 const reasoningOpenTag = "<think>";

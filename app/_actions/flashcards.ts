@@ -1,6 +1,10 @@
 "use server";
 
-import { DocumentIngestionStatus, ProgressEventType } from "@prisma/client";
+import {
+  DocumentIngestionStatus,
+  ProgressEventType,
+  UsageFeature,
+} from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
@@ -18,6 +22,8 @@ import {
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
 import { scheduleNextReview, type ReviewRating } from "@/app/_lib/spaced-repetition";
+import { estimateGeneration } from "@/app/_lib/usage/estimates";
+import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
 
 export type FlashcardFormState = {
   message?: string;
@@ -31,6 +37,10 @@ function revalidateFlashcardRoutes(documentId: string) {
 }
 
 function getErrorMessage(error: unknown) {
+  if (isUsageLimitError(error)) {
+    return error.message;
+  }
+
   if (error instanceof Error && error.message) {
     return error.message;
   }
@@ -91,7 +101,15 @@ export async function generateFlashcardsAction(
       document,
       await createServerSupabaseClient(),
     );
-    const generated = await generateFlashcardsWithFallback(source);
+    const { value: generated } = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.FLASHCARDS,
+        estimate: estimateGeneration({ documents: [source], structured: true }),
+      },
+      () => generateFlashcardsWithFallback(source),
+    );
 
     await prisma.$transaction(async (tx) => {
       const existingSet = await tx.flashcardSet.findUnique({

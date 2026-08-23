@@ -1,6 +1,6 @@
 "use server";
 
-import { ChatSessionMode, ChatMessageRole } from "@prisma/client";
+import { ChatSessionMode, ChatMessageRole, UsageFeature } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/app/_lib/prisma";
@@ -15,6 +15,8 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
+import { estimateChatTurn } from "@/app/_lib/usage/estimates";
+import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
 
 export type StudyPartnerFormState = {
   message?: string;
@@ -57,6 +59,12 @@ function revalidateChatRoutes(documentIds: Array<string | null | undefined>) {
 }
 
 function getErrorMessage(error: unknown) {
+  // Stated before the generic branch so the allowance message keeps
+  // reaching the form even if the base message wording changes.
+  if (isUsageLimitError(error)) {
+    return error.message;
+  }
+
   if (error instanceof Error && error.message) {
     return error.message;
   }
@@ -159,19 +167,39 @@ export async function sendStudyPartnerMessageAction(
           }))
       : [];
 
-    const generated = await generateStudyPartnerReply({
-      message,
-      history,
-      document: documentContext,
-    });
-
     const isFirstTurn = !existingSession || existingSession.messages.length === 0;
-    // Named once from the opening exchange; falls back to the trimmed first
-    // message so a naming failure cannot fail the send.
-    const generatedTitle = isFirstTurn
-      ? (await generateChatTitle({ message, reply: generated.content })) ??
-        buildSessionTitle(message)
-      : "";
+
+    const { value: turn } = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.CHAT,
+        estimate: estimateChatTurn({
+          message,
+          history,
+          document: documentContext,
+        }),
+      },
+      async () => {
+        const reply = await generateStudyPartnerReply({
+          message,
+          history,
+          document: documentContext,
+        });
+
+        // Named once from the opening exchange; falls back to the trimmed
+        // first message so a naming failure cannot fail the send.
+        const title = isFirstTurn
+          ? ((await generateChatTitle({ message, reply: reply.content })) ??
+            buildSessionTitle(message))
+          : "";
+
+        return { reply, title };
+      },
+    );
+
+    const generated = turn.reply;
+    const generatedTitle = turn.title;
 
     let targetSessionId = existingSession?.id ?? "";
 

@@ -2,11 +2,13 @@ import Link from "next/link";
 import { Badge } from "@/app/_components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { PageIntro } from "@/app/_components/app/page-intro";
+import { UsagePanel } from "@/app/_components/usage/usage-panel";
 import {
   getCurrentUserState,
   requireOnboardedAppUser,
 } from "@/app/_lib/auth/session";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
+import { readUsageSnapshot } from "@/app/_lib/usage/period";
 
 function getProviderLabel(provider: unknown) {
   if (typeof provider !== "string" || provider.length === 0) {
@@ -28,6 +30,10 @@ export default async function SettingsPage() {
   const appUser = await requireOnboardedAppUser();
   const currentUser = await getCurrentUserState();
   const snapshot = await getDashboardSnapshotForCurrentUser();
+  const usage = await readUsageSnapshot({
+    userId: appUser.id,
+    timeZone: appUser.timeZone,
+  });
   const providerLabel = getProviderLabel(
     currentUser?.authUser.app_metadata?.provider,
   );
@@ -166,6 +172,8 @@ export default async function SettingsPage() {
           </div>
         </Card>
       </section>
+
+      <UsagePanel usage={usage} />
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {workspaceHighlights.map((item) => (

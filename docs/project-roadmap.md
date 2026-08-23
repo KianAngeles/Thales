@@ -229,6 +229,8 @@ If code and docs conflict, update the docs or realign the code.
 | `ChatSession` | Present | Stores persistent study-partner conversations with optional document attachment |
 | `ChatMessage` | Present | Stores per-message user and assistant chat history within a session |
 | `ProgressEvent` | Present | Stores lightweight study activity records for summaries, flashcards, quizzes, and quiz completion |
+| `UsagePeriod` | Present | One row per user per local day; the atomic counter that gates every AI call |
+| `UsageEntry` | Present | One row per metered turn, keeping the pre-flight estimate beside the providers' real token counts |
 
 ### Planned Models
 
@@ -240,6 +242,7 @@ If code and docs conflict, update the docs or realign the code.
 - Add generation models only when their corresponding feature phase starts.
 - Design `ChatSession` to support both `document` and `study-partner` modes before introducing separate chat tables; a nullable document relation plus explicit session mode is enough unless later requirements prove otherwise.
 - Avoid introducing chat or progress models before those phases are active.
+- Every write to `UsagePeriod` must stay a single self-contained SQL statement. `DATABASE_URL` points at Supabase's transaction pooler (port 6543), where session-level advisory locks and interactive `prisma.` callbacks are unsafe; the conditional `UPDATE` in `app/_lib/usage/period.ts` is what makes the gate correct under concurrency.
 
 ## 10. Feature Phases
 
@@ -563,7 +566,7 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 8 | Dashboard polish | Completed | The protected dashboard now organizes recent documents, saved study outputs, and next-step actions into a cohesive repeat-study home. |
 | Phase 9 | Conversational study tools | Completed | Shared persistent chat now powers a dedicated `/study-partner` route plus document-attached conversations with explicit attachment state and message history. |
 | Phase 10 | Progress tracking | Completed | `ProgressEvent` now records summary, flashcard, quiz, and quiz-completion activity, while the dashboard surfaces recent activity plus lightweight completion signals. |
-| Phase 11 | Production readiness | Not Started | Deployment and hardening work are deferred until MVP functionality is stable. |
+| Phase 11 | Production readiness | In Progress | AI usage metering has landed: a daily per-user allowance, gated server side before any provider call, with the 0-100% bar in the account menu and a breakdown on `/settings`. Deployment and the rest of hardening are still deferred. |
 
 ## 12. Current Completion Snapshot
 

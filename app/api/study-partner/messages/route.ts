@@ -5,6 +5,7 @@ import {
   AiProvider,
   ChatSessionMode,
   ChatSessionSurface,
+  UsageFeature,
 } from "@prisma/client";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
 import { buildNavigationContext } from "@/app/_lib/ai/navigation-context";
@@ -24,6 +25,8 @@ import {
   resolveChatQuizTarget,
 } from "@/app/_lib/study-partner-quiz";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { estimateChatTurn } from "@/app/_lib/usage/estimates";
+import { beginMeteredTurn, isUsageLimitError } from "@/app/_lib/usage/meter";
 
 function buildSessionTitle(message: string) {
   const normalized = message.replace(/\s+/g, " ").trim();
@@ -172,226 +175,272 @@ export async function POST(request: NextRequest) {
         }))
     : [];
 
+  // Sized from what is actually about to be sent — the message, the history
+  // window, and any attached document — none of which comes from the client
+  // as a number it could shrink.
+  const estimate = estimateChatTurn({
+    message,
+    history,
+    document: documentContext,
+    navigation,
+    quizIntent,
+  });
+
+  let turn;
+
+  try {
+    turn = await beginMeteredTurn({
+      userId: appUser.id,
+      timeZone: appUser.timeZone,
+      feature: UsageFeature.CHAT,
+      estimate,
+    });
+  } catch (error) {
+    if (isUsageLimitError(error)) {
+      return NextResponse.json(
+        { message: error.message, usage: error.snapshot },
+        { status: 429 },
+      );
+    }
+
+    throw error;
+  }
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let fullText = "";
-      let replyProvider: AiProvider | null = AiProvider.GEMINI;
-      let replyModel: string | null = geminiChatModel;
-      let degradedGrounding = false;
-      let quizAction: QuizChatAction | null = null;
+      // The whole turn runs inside the metering context, so every provider
+      // call the chain makes — a fallback draft, its reformat pass, the
+      // title — is charged to this message rather than going unmetered.
+      await turn.run(async () => {
+        let fullText = "";
+        let replyProvider: AiProvider | null = AiProvider.GEMINI;
+        let replyModel: string | null = geminiChatModel;
+        let degradedGrounding = false;
+        let quizAction: QuizChatAction | null = null;
 
-      try {
-        if (quizIntent) {
-          const target = await resolveChatQuizTarget({
-            userId: appUser.id,
-            intent: quizIntent,
-            groundedDocument: attachedDocument,
-          });
-
-          if (target.kind === "document") {
-            // Sent before generation starts: writing a quiz takes long
-            // enough that an empty thread reads as a request that failed.
-            controller.enqueue(
-              encodeLine({
-                type: "quiz_pending",
-                documentTitle: target.document.title,
-              }),
-            );
-
-            const outcome = await createChatQuiz({
+        try {
+          if (quizIntent) {
+            const target = await resolveChatQuizTarget({
               userId: appUser.id,
-              document: target.document,
               intent: quizIntent,
-              supabase,
-              // Already built above when the quiz comes from the document
-              // this conversation is grounded in; rebuilding it would
-              // download and encode the same PDF twice.
-              source:
-                target.document.id === attachedDocument?.id
-                  ? documentContext
-                  : undefined,
+              groundedDocument: attachedDocument,
             });
 
-            fullText = outcome.reply;
-
-            if (outcome.status === "created") {
-              quizAction = outcome.quiz;
-              replyProvider = outcome.provider;
-              replyModel = outcome.model;
-              degradedGrounding = outcome.degradedGrounding;
-
+            if (target.kind === "document") {
+              // Sent before generation starts: writing a quiz takes long
+              // enough that an empty thread reads as a request that failed.
               controller.enqueue(
                 encodeLine({
-                  type: "meta",
-                  provider: outcome.provider,
-                  model: outcome.model,
-                  degradedGrounding: outcome.degradedGrounding,
+                  type: "quiz_pending",
+                  documentTitle: target.document.title,
                 }),
               );
+
+              const outcome = await createChatQuiz({
+                userId: appUser.id,
+                document: target.document,
+                intent: quizIntent,
+                supabase,
+                // Already built above when the quiz comes from the document
+                // this conversation is grounded in; rebuilding it would
+                // download and encode the same PDF twice.
+                source:
+                  target.document.id === attachedDocument?.id
+                    ? documentContext
+                    : undefined,
+              });
+
+              fullText = outcome.reply;
+
+              if (outcome.status === "created") {
+                quizAction = outcome.quiz;
+                replyProvider = outcome.provider;
+                replyModel = outcome.model;
+                degradedGrounding = outcome.degradedGrounding;
+
+                controller.enqueue(
+                  encodeLine({
+                    type: "meta",
+                    provider: outcome.provider,
+                    model: outcome.model,
+                    degradedGrounding: outcome.degradedGrounding,
+                  }),
+                );
+              } else {
+                // A failed generation is still a real reply, but nothing
+                // wrote it, so it carries no model badge.
+                replyProvider = null;
+                replyModel = null;
+              }
             } else {
-              // A failed generation is still a real reply, but nothing
-              // wrote it, so it carries no model badge.
+              fullText = target.reply;
               replyProvider = null;
               replyModel = null;
             }
-          } else {
-            fullText = target.reply;
-            replyProvider = null;
-            replyModel = null;
-          }
 
-          controller.enqueue(encodeLine({ type: "chunk", text: fullText }));
+            controller.enqueue(encodeLine({ type: "chunk", text: fullText }));
 
-          // Emitted only once the row exists, and built entirely from it —
-          // so the action the thread renders can never point at a route a
-          // model invented.
-          if (quizAction) {
-            controller.enqueue(encodeLine({ type: "quiz_created", quiz: quizAction }));
-          }
-        } else {
-          for await (const event of streamStudyPartnerReply({
-            message,
-            history,
-            document: documentContext,
-            navigation,
-          })) {
-            if (event.type === "meta") {
-              replyProvider = event.provider;
-              replyModel = event.model;
-              degradedGrounding = event.degradedGrounding;
-              controller.enqueue(
-                encodeLine({
-                  type: "meta",
-                  provider: event.provider,
-                  model: event.model,
-                  degradedGrounding: event.degradedGrounding,
-                }),
-              );
-              continue;
+            // Emitted only once the row exists, and built entirely from it —
+            // so the action the thread renders can never point at a route a
+            // model invented.
+            if (quizAction) {
+              controller.enqueue(encodeLine({ type: "quiz_created", quiz: quizAction }));
             }
+          } else {
+            for await (const event of streamStudyPartnerReply({
+              message,
+              history,
+              document: documentContext,
+              navigation,
+            })) {
+              if (event.type === "meta") {
+                replyProvider = event.provider;
+                replyModel = event.model;
+                degradedGrounding = event.degradedGrounding;
+                controller.enqueue(
+                  encodeLine({
+                    type: "meta",
+                    provider: event.provider,
+                    model: event.model,
+                    degradedGrounding: event.degradedGrounding,
+                  }),
+                );
+                continue;
+              }
 
-            fullText += event.text;
-            controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
+              fullText += event.text;
+              controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
+            }
           }
-        }
 
-        if (!fullText.trim()) {
-          throw new Error("Study partner returned an empty reply.");
-        }
-
-        const isFirstTurn = !existingSession || existingSession.messages.length === 0;
-        // Named once from the opening exchange, like ChatGPT. Falls back to
-        // the trimmed first message so a naming failure cannot fail the send.
-        // Widget threads are never listed anywhere, so spending a provider
-        // call on naming one would be pure waste.
-        const sessionTitle = !isFirstTurn
-          ? existingSession!.title
-          : isWidget
-            ? buildSessionTitle(message)
-            : ((await generateChatTitle({ message, reply: fullText })) ??
-              buildSessionTitle(message));
-
-        let targetSessionId: string;
-
-        if (existingSession) {
-          await prisma.chatSession.update({
-            where: {
-              id: existingSession.id,
-            },
-            data: {
-              title: sessionTitle,
-              mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
-              documentId: attachedDocument?.id ?? null,
-              messages: {
-                create: [
-                  {
-                    role: ChatMessageRole.USER,
-                    content: message,
-                    attachedDocumentId: attachedDocument?.id ?? null,
-                    attachedDocumentTitle: attachedDocument?.title ?? null,
-                  },
-                  {
-                    role: ChatMessageRole.ASSISTANT,
-                    content: fullText,
-                    model: replyModel,
-                    provider: replyProvider,
-                    degradedGrounding,
-                    // What makes "Start quiz" survive a reload: the thread
-                    // rebuilds the action from this row rather than from
-                    // client state the refresh threw away.
-                    quizSetId: quizAction?.quizSetId ?? null,
-                  },
-                ],
-              },
-            },
-          });
-          targetSessionId = existingSession.id;
-        } else {
-          const created = await prisma.chatSession.create({
-            data: {
-              userId: appUser.id,
-              title: sessionTitle,
-              mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
-              surface,
-              documentId: attachedDocument?.id ?? null,
-              messages: {
-                create: [
-                  {
-                    role: ChatMessageRole.USER,
-                    content: message,
-                    attachedDocumentId: attachedDocument?.id ?? null,
-                    attachedDocumentTitle: attachedDocument?.title ?? null,
-                  },
-                  {
-                    role: ChatMessageRole.ASSISTANT,
-                    content: fullText,
-                    model: replyModel,
-                    provider: replyProvider,
-                    degradedGrounding,
-                    quizSetId: quizAction?.quizSetId ?? null,
-                  },
-                ],
-              },
-            },
-            select: {
-              id: true,
-            },
-          });
-          targetSessionId = created.id;
-        }
-
-        // Widget threads appear in neither the sidebar nor any page, so
-        // there is nothing on the server to revalidate for them.
-        if (!isWidget) {
-          revalidatePath("/study-partner");
-
-          if (attachedDocument?.id) {
-            revalidatePath(`/documents/${attachedDocument.id}`);
+          if (!fullText.trim()) {
+            throw new Error("Study partner returned an empty reply.");
           }
-        }
 
-        controller.enqueue(
-          encodeLine({
-            type: "done",
-            sessionId: targetSessionId,
-            sessionTitle,
-            documentId: attachedDocument?.id ?? null,
-            documentTitle: attachedDocument?.title ?? null,
-          }),
-        );
-      } catch (error) {
-        controller.enqueue(
-          encodeLine({
-            type: "error",
-            message:
-              error instanceof Error
-                ? error.message
-                : "Study partner reply failed. Try again in a moment.",
-          }),
-        );
-      } finally {
-        controller.close();
-      }
+          const isFirstTurn = !existingSession || existingSession.messages.length === 0;
+          // Named once from the opening exchange, like ChatGPT. Falls back to
+          // the trimmed first message so a naming failure cannot fail the send.
+          // Widget threads are never listed anywhere, so spending a provider
+          // call on naming one would be pure waste.
+          const sessionTitle = !isFirstTurn
+            ? existingSession!.title
+            : isWidget
+              ? buildSessionTitle(message)
+              : ((await generateChatTitle({ message, reply: fullText })) ??
+                buildSessionTitle(message));
+
+          let targetSessionId: string;
+
+          if (existingSession) {
+            await prisma.chatSession.update({
+              where: {
+                id: existingSession.id,
+              },
+              data: {
+                title: sessionTitle,
+                mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
+                documentId: attachedDocument?.id ?? null,
+                messages: {
+                  create: [
+                    {
+                      role: ChatMessageRole.USER,
+                      content: message,
+                      attachedDocumentId: attachedDocument?.id ?? null,
+                      attachedDocumentTitle: attachedDocument?.title ?? null,
+                    },
+                    {
+                      role: ChatMessageRole.ASSISTANT,
+                      content: fullText,
+                      model: replyModel,
+                      provider: replyProvider,
+                      degradedGrounding,
+                      // What makes "Start quiz" survive a reload: the thread
+                      // rebuilds the action from this row rather than from
+                      // client state the refresh threw away.
+                      quizSetId: quizAction?.quizSetId ?? null,
+                    },
+                  ],
+                },
+              },
+            });
+            targetSessionId = existingSession.id;
+          } else {
+            const created = await prisma.chatSession.create({
+              data: {
+                userId: appUser.id,
+                title: sessionTitle,
+                mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
+                surface,
+                documentId: attachedDocument?.id ?? null,
+                messages: {
+                  create: [
+                    {
+                      role: ChatMessageRole.USER,
+                      content: message,
+                      attachedDocumentId: attachedDocument?.id ?? null,
+                      attachedDocumentTitle: attachedDocument?.title ?? null,
+                    },
+                    {
+                      role: ChatMessageRole.ASSISTANT,
+                      content: fullText,
+                      model: replyModel,
+                      provider: replyProvider,
+                      degradedGrounding,
+                      quizSetId: quizAction?.quizSetId ?? null,
+                    },
+                  ],
+                },
+              },
+              select: {
+                id: true,
+              },
+            });
+            targetSessionId = created.id;
+          }
+
+          // Widget threads appear in neither the sidebar nor any page, so
+          // there is nothing on the server to revalidate for them.
+          if (!isWidget) {
+            revalidatePath("/study-partner");
+
+            if (attachedDocument?.id) {
+              revalidatePath(`/documents/${attachedDocument.id}`);
+            }
+          }
+
+          controller.enqueue(
+            encodeLine({
+              type: "done",
+              sessionId: targetSessionId,
+              sessionTitle,
+              documentId: attachedDocument?.id ?? null,
+              documentTitle: attachedDocument?.title ?? null,
+            }),
+          );
+        } catch (error) {
+          controller.enqueue(
+            encodeLine({
+              type: "error",
+              message:
+                error instanceof Error
+                  ? error.message
+                  : "Study partner reply failed. Try again in a moment.",
+            }),
+          );
+        } finally {
+          try {
+            const usage = await turn.settle();
+
+            controller.enqueue(encodeLine({ type: "usage", usage }));
+          } catch (error) {
+            // The bar refreshing is never worth failing a delivered reply
+            // over; the client refetches on focus anyway.
+            console.error("[study-partner] could not report usage:", error);
+          }
+
+          controller.close();
+        }
+      });
     },
   });
 

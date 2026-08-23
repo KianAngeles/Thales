@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
+import { useUsage } from "@/app/_components/usage/usage-context";
 import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,
@@ -19,6 +20,7 @@ import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
+  StudyPartnerLimitError,
   type StudyPartnerStreamEvent,
 } from "@/app/_lib/study-partner-stream";
 import type {
@@ -118,6 +120,7 @@ export function StudyPartnerWorkspace({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const { requireAuth, promptSignIn } = useSignInPrompt();
+  const { applyUsage } = useUsage();
 
   // Lives here (not in the composer) because the composer remounts the
   // instant a brand-new chat's first message completes — router.replace
@@ -307,6 +310,10 @@ export function StudyPartnerWorkspace({
                   : existing,
               ),
             );
+          } else if (event.type === "usage") {
+            // The turn has been charged. Applying it here means the meter
+            // moves as the reply lands, with no extra request.
+            applyUsage(event.usage);
           } else if (event.type === "done") {
             doneEvent = event;
           }
@@ -327,6 +334,15 @@ export function StudyPartnerWorkspace({
         // prompt rather than a red string the student cannot act on.
         if (error instanceof StudyPartnerAuthError) {
           promptSignIn("Your session ended. Sign in again to keep chatting.");
+        } else if (error instanceof StudyPartnerLimitError) {
+          // The composer disables itself at the limit, but a tab left open
+          // can cross it between renders, so the refusal still has to be
+          // explainable here.
+          setSendError(error.message);
+
+          if (error.usage) {
+            applyUsage(error.usage);
+          }
         } else {
           setSendError(
             error instanceof Error
@@ -355,7 +371,7 @@ export function StudyPartnerWorkspace({
         setSending(false);
       }
     },
-    [activeSessionId, router, requireAuth, promptSignIn],
+    [activeSessionId, router, requireAuth, promptSignIn, applyUsage],
   );
 
   const sendPrompt = useCallback(

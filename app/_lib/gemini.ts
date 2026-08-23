@@ -1,7 +1,9 @@
+import { AiProvider } from "@prisma/client";
 import {
   buildQuizRequestRules,
   type QuizIntent,
 } from "@/app/_lib/ai/quiz-intent";
+import { recordProviderUsage } from "@/app/_lib/usage/meter";
 
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
 export const geminiSummaryModel =
@@ -76,6 +78,42 @@ type GenerateGeminiStudyPartnerReplyInput = {
       }
     | undefined;
 };
+
+// Gemini reports what a call actually cost here, on both the one-shot and
+// the streamed endpoints. It used to be dropped on the floor by the
+// response types below, which is why nothing in the app could see its own
+// token consumption.
+type GeminiUsageMetadata = {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  // Billed like output even though it never reaches the reader. Every call
+  // here sets thinkingBudget to 0, so it should be absent — counted anyway
+  // so raising that budget later cannot quietly go unmetered.
+  thoughtsTokenCount?: number;
+};
+
+function reportGeminiUsage(
+  model: string,
+  usage: GeminiUsageMetadata | undefined,
+  fallback: { inputChars: number; outputChars: number },
+) {
+  const inputTokens = usage?.promptTokenCount;
+  const outputTokens = usage?.candidatesTokenCount;
+  const measured =
+    typeof inputTokens === "number" && typeof outputTokens === "number";
+
+  recordProviderUsage({
+    provider: AiProvider.GEMINI,
+    model,
+    inputTokens: measured
+      ? inputTokens
+      : Math.ceil(fallback.inputChars / 4),
+    outputTokens: measured
+      ? outputTokens + (usage?.thoughtsTokenCount ?? 0)
+      : Math.ceil(fallback.outputChars / 4),
+    measured,
+  });
+}
 
 export function isGeminiConfigured() {
   return Boolean(geminiApiKey);
@@ -227,6 +265,7 @@ export async function generateGeminiText(
 
   const payload = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: GeminiUsageMetadata;
     error?: { message?: string };
   };
 
@@ -238,6 +277,11 @@ export async function generateGeminiText(
     ?.map((part) => part.text ?? "")
     .join("")
     .trim();
+
+  reportGeminiUsage(geminiChatModel, payload.usageMetadata, {
+    inputChars: prompt.length,
+    outputChars: text?.length ?? 0,
+  });
 
   if (!text) {
     throw new Error("Gemini returned an empty response.");
@@ -299,6 +343,7 @@ export async function generateGeminiSummary(
         }>;
       };
     }>;
+    usageMetadata?: GeminiUsageMetadata;
     error?: {
       message?: string;
     };
@@ -314,6 +359,11 @@ export async function generateGeminiSummary(
     ?.map((part) => part.text ?? "")
     .join("")
     .trim();
+
+  reportGeminiUsage(geminiSummaryModel, payload.usageMetadata, {
+    inputChars: buildSummaryPrompt(input).length,
+    outputChars: text?.length ?? 0,
+  });
 
   if (!text) {
     throw new Error("Gemini returned an empty summary.");
@@ -404,6 +454,7 @@ export async function generateGeminiFlashcards(
         }>;
       };
     }>;
+    usageMetadata?: GeminiUsageMetadata;
     error?: {
       message?: string;
     };
@@ -419,6 +470,11 @@ export async function generateGeminiFlashcards(
     ?.map((part) => part.text ?? "")
     .join("")
     .trim();
+
+  reportGeminiUsage(geminiFlashcardModel, payload.usageMetadata, {
+    inputChars: buildFlashcardPrompt(input).length,
+    outputChars: text?.length ?? 0,
+  });
 
   if (!text) {
     throw new Error("Gemini returned an empty flashcard response.");
@@ -547,6 +603,7 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
         }>;
       };
     }>;
+    usageMetadata?: GeminiUsageMetadata;
     error?: {
       message?: string;
     };
@@ -560,6 +617,11 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
     ?.map((part) => part.text ?? "")
     .join("")
     .trim();
+
+  reportGeminiUsage(geminiQuizModel, payload.usageMetadata, {
+    inputChars: buildQuizPrompt(input).length,
+    outputChars: text?.length ?? 0,
+  });
 
   if (!text) {
     throw new Error("Gemini returned an empty quiz response.");
@@ -663,6 +725,7 @@ export async function generateGeminiStudyPartnerReply(
         }>;
       };
     }>;
+    usageMetadata?: GeminiUsageMetadata;
     error?: {
       message?: string;
     };
@@ -678,6 +741,11 @@ export async function generateGeminiStudyPartnerReply(
     ?.map((part) => part.text ?? "")
     .join("")
     .trim();
+
+  reportGeminiUsage(geminiChatModel, payload.usageMetadata, {
+    inputChars: buildStudyPartnerPrompt(input).length,
+    outputChars: text?.length ?? 0,
+  });
 
   if (!text) {
     throw new Error("Gemini returned an empty study-partner reply.");
@@ -758,6 +826,7 @@ export async function* streamGeminiStudyPartnerReply(
         }>;
       };
     }>;
+    usageMetadata?: GeminiUsageMetadata;
     error?: {
       message?: string;
     };
@@ -767,6 +836,8 @@ export async function* streamGeminiStudyPartnerReply(
   const decoder = new TextDecoder();
   let buffer = "";
   let sawAnyText = false;
+  let streamedChars = 0;
+  let usage: GeminiUsageMetadata | undefined;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -806,16 +877,27 @@ export async function* streamGeminiStudyPartnerReply(
         throw new Error(chunk.error.message);
       }
 
+      // Cumulative rather than per chunk, so the last one wins.
+      if (chunk.usageMetadata) {
+        usage = chunk.usageMetadata;
+      }
+
       const text = chunk.candidates?.[0]?.content?.parts
         ?.map((part) => part.text ?? "")
         .join("");
 
       if (text) {
         sawAnyText = true;
+        streamedChars += text.length;
         yield text;
       }
     }
   }
+
+  reportGeminiUsage(geminiChatModel, usage, {
+    inputChars: buildStudyPartnerPrompt(input).length,
+    outputChars: streamedChars,
+  });
 
   if (!sawAnyText) {
     throw new Error("Gemini returned an empty study-partner reply.");
