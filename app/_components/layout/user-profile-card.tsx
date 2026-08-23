@@ -98,6 +98,9 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
           Settings
         </Link>
         <form action={signOutAction}>
+          {/* So signing out leaves you on this page, signed out, rather than
+              at a login form. */}
+          <input type="hidden" name="pathname" value={pathname} />
           <button
             type="submit"
             role="menuitem"

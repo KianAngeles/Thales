@@ -1,7 +1,11 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
+import {
+  getPostAuthRedirect,
+  resolveAppNextPath,
+  resolveSignedOutPath,
+} from "@/app/_lib/auth/redirects";
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
@@ -132,8 +136,13 @@ export async function signUpAction(
   redirect("/login?notice=check-email");
 }
 
-export async function signOutAction() {
+export async function signOutAction(formData?: FormData) {
   const supabase = await createServerSupabaseClient();
   await supabase.auth.signOut();
-  redirect("/login");
+
+  // Stay where they were rather than landing on a login form. The shell is
+  // browsable signed out, so the page they were reading still renders — just
+  // without their data. Callers that cannot stay (onboarding) send nothing and
+  // get the dashboard.
+  redirect(resolveSignedOutPath(String(formData?.get("pathname") ?? "")));
 }

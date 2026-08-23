@@ -53,6 +53,36 @@ export function isAuthRequiredPath(pathname: string) {
   return matchesPrefix(pathname, authRequiredPrefixes);
 }
 
+/** The document detail page needs a real owned document, so it cannot render signed out. */
+const documentDetailPattern = /^\/documents\/[^/]+$/;
+
+/**
+ * Where to land someone who just signed out.
+ *
+ * Most of the app renders signed out, so staying put is less jarring than
+ * being thrown to a login form — you keep reading whatever you were reading,
+ * minus your data. Only the handful of paths that genuinely cannot render
+ * without an account fall back to the dashboard.
+ *
+ * Takes a pathname, never a full URL: a query string could carry a `?set=` or
+ * `?session=` deep link that only resolves for the signed-in owner, which
+ * would bounce to /login and undo the point of this.
+ */
+export function resolveSignedOutPath(pathname: string | null | undefined) {
+  if (
+    !pathname ||
+    !pathname.startsWith("/") ||
+    pathname.startsWith("//") ||
+    isAuthRequiredPath(pathname) ||
+    documentDetailPattern.test(pathname) ||
+    !matchesPrefix(pathname, appPathPrefixes)
+  ) {
+    return defaultAppRedirectPath;
+  }
+
+  return pathname;
+}
+
 export function resolveAppNextPath(
   candidate: string | null | undefined,
   fallback = defaultAppRedirectPath,
