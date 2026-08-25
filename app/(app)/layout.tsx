@@ -7,12 +7,15 @@ import { TimeZoneSync } from "@/app/_components/app/time-zone-sync";
 import { UsageProvider } from "@/app/_components/usage/usage-context";
 import { resolveAppShellViewer } from "@/app/_lib/auth/session";
 import { listStudyPartnerSessionsForCurrentUser } from "@/app/_lib/study-partner";
-import { readUsageSnapshot } from "@/app/_lib/usage/period";
+import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
 
 export default async function AppShellLayout({
   children,
+  modal,
 }: {
   children: ReactNode;
+  /** The overlay slot. Empty on every URL except an intercepted /settings. */
+  modal: ReactNode;
 }) {
   // Anonymous visitors get this shell read-only. The two in-between states —
   // signed in without an app user, and signed in mid-onboarding — redirect
@@ -29,7 +32,7 @@ export default async function AppShellLayout({
   // has no allowance to read, and opening a period for one would create a
   // row for a user that does not exist.
   const usage = appUser
-    ? await readUsageSnapshot({ userId: appUser.id, timeZone: appUser.timeZone })
+    ? await getUsageSnapshotForUser(appUser.id, appUser.timeZone)
     : null;
 
   return (
@@ -46,6 +49,12 @@ export default async function AppShellLayout({
               <main className="min-w-0 flex-1 px-6 py-8 lg:px-8">{children}</main>
             </div>
             <ChatWidget />
+            {/* Rendered here rather than inside <main>: a modal is fixed to
+                the viewport, and .surface-card sets backdrop-filter, which
+                would make any card an overlay landed in its containing block
+                and pin it to the card instead. Still inside the providers, so
+                anything in the overlay can read usage and the sign-in prompt. */}
+            {modal}
             {/*
               Only for signed-in users. Its effect fires syncTimeZoneAction on
               every load, and anonymously the "already stored" guard can never

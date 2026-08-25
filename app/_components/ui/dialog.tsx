@@ -25,7 +25,19 @@ type DialogProps = {
    * a closed dialog is not sitting in the accessibility tree.
    */
   keepMounted?: boolean;
+  /**
+   * Panel width. `md` suits a prompt with a sentence and two buttons; `lg` is
+   * for a dialog carrying real content, where the default would force a
+   * meter or a grid into a column too narrow to read.
+   */
+  size?: "md" | "lg" | "xl";
 };
+
+const panelWidths = {
+  md: "max-w-lg",
+  lg: "max-w-2xl",
+  xl: "max-w-4xl",
+} as const;
 
 export function Dialog({
   open,
@@ -34,6 +46,7 @@ export function Dialog({
   description,
   children,
   keepMounted = false,
+  size = "md",
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -122,7 +135,12 @@ export function Dialog({
             : "hidden"
         }
       >
-        <div className="relative my-auto w-full max-w-lg rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)]">
+        <div
+          className={[
+            "relative my-auto w-full rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)]",
+            panelWidths[size],
+          ].join(" ")}
+        >
           <h2 className="font-serif text-2xl text-foreground">{title}</h2>
           {description ? (
             <p className="mt-2 text-sm leading-7 text-muted">{description}</p>
