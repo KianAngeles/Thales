@@ -1,0 +1,16 @@
+import { UsagePanel } from "@/app/_components/usage/usage-panel";
+import { SettingsSection } from "@/app/_components/settings/settings-primitives";
+import type { UsageSnapshot } from "@/app/_lib/usage/period";
+
+// The only section that is entirely real. UsagePanel brings its own card, so
+// it sits under the section heading rather than inside a row.
+export function UsageSection({ usage }: { usage: UsageSnapshot }) {
+  return (
+    <SettingsSection
+      title="Usage"
+      description="Every generated summary, deck, quiz, and chat turn draws on one daily allowance."
+    >
+      <UsagePanel usage={usage} />
+    </SettingsSection>
+  );
+}

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { Prisma, UsageEntryStatus, UsageFeature } from "@prisma/client";
 import { prisma } from "@/app/_lib/prisma";
 import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
@@ -317,3 +318,20 @@ export async function readUsageSnapshot(input: {
       .sort((a, b) => b.credits - a.credits),
   };
 }
+
+/**
+ * The same read, memoized for the length of one request.
+ *
+ * The app shell reads the allowance on every render, and so does anything
+ * rendered inside it that shows the meter — /settings and its overlay both
+ * do. Without this they each run the read again, and `openPeriod` is a
+ * write, so a single page was issuing the day's upsert more than once.
+ *
+ * Arguments are positional primitives on purpose: `cache` compares them with
+ * `Object.is`, so the object literal `readUsageSnapshot` takes would be a
+ * fresh miss on every call.
+ */
+export const getUsageSnapshotForUser = cache(
+  (userId: string, timeZone: string | null | undefined) =>
+    readUsageSnapshot({ userId, timeZone }),
+);

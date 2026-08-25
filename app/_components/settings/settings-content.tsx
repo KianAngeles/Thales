@@ -1,0 +1,79 @@
+import { AccountSection } from "@/app/_components/settings/sections/account";
+import { AppearanceSection } from "@/app/_components/settings/sections/appearance";
+import { DataPrivacySection } from "@/app/_components/settings/sections/data-privacy";
+import { GeneralSection } from "@/app/_components/settings/sections/general";
+import { NotificationsSection } from "@/app/_components/settings/sections/notifications";
+import { PlanSection } from "@/app/_components/settings/sections/plan";
+import { StreaksSection } from "@/app/_components/settings/sections/streaks";
+import { StudyPartnerSection } from "@/app/_components/settings/sections/study-partner";
+import { StudyReviewSection } from "@/app/_components/settings/sections/study-review";
+import { UsageSection } from "@/app/_components/settings/sections/usage";
+import { SettingsShell } from "@/app/_components/settings/settings-shell";
+import {
+  getCurrentUserState,
+  requireOnboardedAppUser,
+} from "@/app/_lib/auth/session";
+import { resolveTimeZone } from "@/app/_lib/time-zone";
+import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
+
+// The body of settings, rendered in two places: the /settings page and the
+// overlay that intercepts it.
+//
+// It stays a server component and hands finished panels to the client shell,
+// rather than letting the shell render them. UsagePanel imports the
+// UsageFeature enum from @prisma/client, which cannot cross into a client
+// bundle — and the placeholder sections are disabled markup with no handlers,
+// so there is nothing for them to gain by shipping either.
+
+function getProviderLabel(provider: unknown) {
+  if (typeof provider !== "string" || provider.length === 0) {
+    return "Email and password";
+  }
+
+  if (provider === "email") {
+    return "Email and password";
+  }
+
+  if (provider === "google") {
+    return "Google OAuth";
+  }
+
+  return provider;
+}
+
+export async function SettingsContent({
+  variant = "page",
+}: {
+  variant?: "dialog" | "page";
+}) {
+  const appUser = await requireOnboardedAppUser();
+  // Only for the auth method: the provider lives on the Supabase user, not on
+  // the Prisma record the rest of this reads.
+  const currentUser = await getCurrentUserState();
+  const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
+
+  const providerLabel = getProviderLabel(
+    currentUser?.authUser.app_metadata?.provider,
+  );
+  const timeZone = resolveTimeZone(appUser.timeZone);
+
+  return (
+    <SettingsShell
+      variant={variant}
+      panels={{
+        general: <GeneralSection timeZone={timeZone} />,
+        appearance: <AppearanceSection />,
+        notifications: <NotificationsSection />,
+        "study-review": <StudyReviewSection />,
+        streaks: <StreaksSection timeZone={timeZone} />,
+        "study-partner": <StudyPartnerSection />,
+        account: (
+          <AccountSection email={appUser.email} providerLabel={providerLabel} />
+        ),
+        usage: <UsageSection usage={usage} />,
+        plan: <PlanSection allowanceCredits={usage.allowanceCredits} />,
+        data: <DataPrivacySection />,
+      }}
+    />
+  );
+}
