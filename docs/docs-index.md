@@ -11,6 +11,7 @@ Thales AI Study Assistant is a document-centered AI study product built on Next.
 
 - `docs/handoff.md` - **start here after a break or on a new machine**: work in flight, environment setup, loose ends, and what to build next
 - `docs/project-roadmap.md` - canonical product roadmap, MVP scope, phase planning, and progress tracker
+- `docs/settings-implementation.md` - phase plan for turning the settings sections into working controls
 - `docs/docs-index.md` - lightweight docs entrypoint
 - `docs/design-system.md` - supporting design direction notes
 - `docs/architecture.md` - supporting implementation and systems notes
