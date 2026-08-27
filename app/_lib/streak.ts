@@ -1,8 +1,14 @@
+import {
+  WEEK_START_OFFSET,
+  type WeekStart,
+} from "@/app/_lib/preferences/defaults";
 import type { DayKey } from "@/app/_lib/time-zone";
 
-// A GitHub-shaped contribution grid: 53 columns of 7 days, Sunday at the top,
-// always ending on the Saturday of the current week so the columns stay
-// aligned mid-week.
+// A GitHub-shaped contribution grid: 53 columns of 7 days, always ending on the
+// last day of the current week so the columns stay aligned mid-week.
+//
+// Which day is on top is the user's choice. Only the grouping moves with it —
+// the same days, the same counts, cut into columns one row further along.
 export const STREAK_WEEKS = 53;
 const DAYS_PER_WEEK = 7;
 export const STREAK_WINDOW_DAYS = STREAK_WEEKS * DAYS_PER_WEEK;
@@ -108,20 +114,31 @@ function countStreakBackFrom(startDay: DayKey, counts: Map<DayKey, number>) {
 export function buildStudyStreak({
   today,
   counts,
+  weekStartsOn = "sun",
 }: {
   today: DayKey;
   counts: Map<DayKey, number>;
+  /**
+   * Defaults to Sunday, which is what the grid was built as. Signed-out and
+   * fallback renders have no preference to read and must keep that shape.
+   */
+  weekStartsOn?: WeekStart;
 }): StudyStreak {
+  // getUTCDay counts from Sunday, so a week starting on Monday is the same
+  // number rotated back one place.
   const weekdayOfToday = toUtcDate(today).getUTCDay();
-  const lastSaturday = shiftDays(today, 6 - weekdayOfToday);
-  const firstSunday = shiftDays(lastSaturday, -(STREAK_WINDOW_DAYS - 1));
+  const positionInWeek =
+    (weekdayOfToday - WEEK_START_OFFSET[weekStartsOn] + DAYS_PER_WEEK) %
+    DAYS_PER_WEEK;
+  const lastDay = shiftDays(today, DAYS_PER_WEEK - 1 - positionInWeek);
+  const firstDay = shiftDays(lastDay, -(STREAK_WINDOW_DAYS - 1));
 
   const weeks: StreakCell[][] = [];
   const months: StreakMonthLabel[] = [];
   let totalActions = 0;
   let activeDays = 0;
   let previousMonth = -1;
-  let cursor = firstSunday;
+  let cursor = firstDay;
 
   for (let weekIndex = 0; weekIndex < STREAK_WEEKS; weekIndex += 1) {
     const week: StreakCell[] = [];

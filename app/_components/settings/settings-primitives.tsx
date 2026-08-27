@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/app/_components/ui/badge";
+import {
+  segmentedGroupClasses,
+  segmentedOptionClasses,
+  selectClasses,
+  toggleKnobClasses,
+  toggleTrackClasses,
+} from "@/app/_components/settings/settings-control-styles";
 
 // The row vocabulary every settings section is written in.
 //
@@ -72,8 +79,6 @@ export function SettingsValue({ children }: { children: ReactNode }) {
   );
 }
 
-const disabledControl = "opacity-55";
-
 export function SettingsToggle({
   checked = false,
   disabled = false,
@@ -91,15 +96,9 @@ export function SettingsToggle({
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
-      className={[
-        "inline-flex h-6 w-11 items-center rounded-full border border-border p-0.5 transition-colors",
-        checked ? "justify-end bg-primary" : "justify-start bg-background/70",
-        disabled ? `${disabledControl} cursor-not-allowed` : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={toggleTrackClasses(checked, { disabled })}
     >
-      <span className="size-4 rounded-full bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.2)]" />
+      <span className={toggleKnobClasses} />
     </button>
   );
 }
@@ -126,12 +125,7 @@ export function SettingsSegmented({
     <div
       role="radiogroup"
       aria-label={label}
-      className={[
-        "inline-flex gap-1 rounded-full border border-border bg-background/70 p-1",
-        disabled ? disabledControl : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={segmentedGroupClasses({ disabled })}
     >
       {options.map((option) => (
         <button
@@ -140,13 +134,9 @@ export function SettingsSegmented({
           role="radio"
           aria-checked={option.value === value}
           disabled={disabled}
-          className={[
-            "rounded-full px-3.5 py-1.5 text-sm font-semibold",
-            option.value === value
-              ? "bg-surface text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-              : "text-muted",
-            disabled ? "cursor-not-allowed" : "hover:text-foreground",
-          ].join(" ")}
+          className={segmentedOptionClasses(option.value === value, {
+            disabled,
+          })}
         >
           {option.label}
         </button>
@@ -174,12 +164,7 @@ export function SettingsSelect({
       // controlled field with no onChange.
       defaultValue={value}
       disabled={disabled}
-      className={[
-        "h-11 rounded-2xl border border-border bg-surface px-3 text-sm font-semibold text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring",
-        disabled ? `${disabledControl} cursor-not-allowed` : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={selectClasses({ disabled })}
     >
       {options.map((option) => (
         <option key={option.value} value={option.value}>

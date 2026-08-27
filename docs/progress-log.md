@@ -18,4 +18,5 @@ Use this file as a manual running log of implementation milestones after work is
 | 2026-04-02 | Phase 8 | Rebuilt the protected dashboard around recent documents, saved study outputs, and next-step actions so repeat study sessions have a coherent starting point. |
 | 2026-04-02 | Phase 9 | Added persistent Study Partner chat with optional document attachment, a dedicated `/study-partner` sidebar route, and shared document-grounded conversations from the document detail page. |
 | 2026-04-04 | Phase 10 | Added a lightweight `ProgressEvent` model, recorded summary/flashcard/quiz activity from existing server actions, and surfaced recent study activity plus completion summaries on the dashboard. |
+| 2026-08-27 | Phase 12.1 | Added the `UserPreference` model and made settings General live: editable time zone backed by a `timeZoneAuto` flag that `syncTimeZoneAction` honours, plus language, start page, and week start. The start page now decides where a post-login redirect lands, and the week start groups the dashboard streak grid. |
 | YYYY-MM-DD | Phase X | Short implementation note |

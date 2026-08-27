@@ -231,6 +231,7 @@ If code and docs conflict, update the docs or realign the code.
 | `ProgressEvent` | Present | Stores lightweight study activity records for summaries, flashcards, quizzes, and quiz completion |
 | `UsagePeriod` | Present | One row per user per local day; the atomic counter that gates every AI call |
 | `UsageEntry` | Present | One row per metered turn, keeping the pre-flight estimate beside the providers' real token counts |
+| `UserPreference` | Present | One row per user for settings choices; every column defaults, so a missing row means all defaults |
 
 ### Planned Models
 
@@ -567,7 +568,7 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 9 | Conversational study tools | Completed | Shared persistent chat now powers a dedicated `/study-partner` route plus document-attached conversations with explicit attachment state and message history. |
 | Phase 10 | Progress tracking | Completed | `ProgressEvent` now records summary, flashcard, quiz, and quiz-completion activity, while the dashboard surfaces recent activity plus lightweight completion signals. |
 | Phase 11 | Production readiness | In Progress | AI usage metering has landed: a daily per-user allowance, gated server side before any provider call, with the 0-100% bar in the account menu and a breakdown on `/settings`. Deployment and the rest of hardening are still deferred. |
-| Phase 12 | Settings | Not started | The settings overlay ships ten sections, but only Usage is real and the rest are disabled previews. `docs/settings-implementation.md` breaks the work into nine sub-phases, one per section, starting with the `UserPreference` model the app does not have yet. |
+| Phase 12 | Settings | In Progress | Sub-phase 1 of nine is done: `UserPreference` now backs per-user settings storage, and General is fully live (editable time zone, language, start page, week start). The remaining eight sections are still disabled previews. See `docs/settings-implementation.md`. |
 
 ## 12. Current Completion Snapshot
 

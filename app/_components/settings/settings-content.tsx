@@ -13,6 +13,7 @@ import {
   getCurrentUserState,
   requireOnboardedAppUser,
 } from "@/app/_lib/auth/session";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import { resolveTimeZone } from "@/app/_lib/time-zone";
 import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
 
@@ -24,6 +25,11 @@ import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
 // UsageFeature enum from @prisma/client, which cannot cross into a client
 // bundle — and the placeholder sections are disabled markup with no handlers,
 // so there is nothing for them to gain by shipping either.
+//
+// Activating a section does not change that. General renders live controls, but
+// the client boundary sits on the individual controls in settings-controls.tsx,
+// not on the panel: the section stays server-rendered and reads its values
+// here.
 
 function getProviderLabel(provider: unknown) {
   if (typeof provider !== "string" || provider.length === 0) {
@@ -51,6 +57,7 @@ export async function SettingsContent({
   // the Prisma record the rest of this reads.
   const currentUser = await getCurrentUserState();
   const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
+  const preferences = await readPreferences(appUser.id);
 
   const providerLabel = getProviderLabel(
     currentUser?.authUser.app_metadata?.provider,
@@ -61,7 +68,15 @@ export async function SettingsContent({
     <SettingsShell
       variant={variant}
       panels={{
-        general: <GeneralSection timeZone={timeZone} />,
+        general: (
+          <GeneralSection
+            timeZone={timeZone}
+            timeZoneAuto={preferences.timeZoneAuto}
+            language={preferences.language}
+            startPage={preferences.startPage}
+            weekStartsOn={preferences.weekStartsOn}
+          />
+        ),
         appearance: <AppearanceSection />,
         notifications: <NotificationsSection />,
         "study-review": <StudyReviewSection />,
