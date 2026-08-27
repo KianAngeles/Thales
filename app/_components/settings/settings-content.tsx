@@ -77,7 +77,13 @@ export async function SettingsContent({
             weekStartsOn={preferences.weekStartsOn}
           />
         ),
-        appearance: <AppearanceSection />,
+        appearance: (
+          <AppearanceSection
+            theme={preferences.theme}
+            density={preferences.density}
+            reduceMotion={preferences.reduceMotion}
+          />
+        ),
         notifications: <NotificationsSection />,
         "study-review": <StudyReviewSection />,
         streaks: <StreaksSection timeZone={timeZone} />,

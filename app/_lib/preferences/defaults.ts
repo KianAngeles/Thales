@@ -10,6 +10,8 @@ import { isSupportedTimeZone } from "@/app/_lib/time-zone";
 // the database, so it is safe on either side of the boundary.
 
 export type StartPage = "dashboard" | "documents" | "study-partner";
+export type Theme = "system" | "light" | "dark";
+export type Density = "comfortable" | "compact";
 export type WeekStart = "sun" | "mon";
 export type Language = "en";
 
@@ -31,11 +33,17 @@ export const PREFERENCE_DEFAULTS = {
   startPage: "dashboard",
   weekStartsOn: "mon",
   timeZoneAuto: true,
+  theme: "system",
+  density: "comfortable",
+  reduceMotion: false,
 } as const satisfies {
   language: Language;
   startPage: StartPage;
   weekStartsOn: WeekStart;
   timeZoneAuto: boolean;
+  theme: Theme;
+  density: Density;
+  reduceMotion: boolean;
 };
 
 export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
@@ -54,6 +62,24 @@ export const START_PAGE_OPTIONS: ReadonlyArray<PreferenceOption<StartPage>> = [
   { value: "dashboard", label: "Dashboard" },
   { value: "documents", label: "Documents" },
   { value: "study-partner", label: "Study Partner" },
+];
+
+/**
+ * `system` is the absence of a choice, not a third palette.
+ *
+ * It renders as no `data-theme` attribute at all, which is what lets the
+ * `prefers-color-scheme` media query in globals.css stay in charge. Light and
+ * dark stamp the attribute and take it away from the OS.
+ */
+export const THEME_OPTIONS: ReadonlyArray<PreferenceOption<Theme>> = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+export const DENSITY_OPTIONS: ReadonlyArray<PreferenceOption<Density>> = [
+  { value: "comfortable", label: "Comfortable" },
+  { value: "compact", label: "Compact" },
 ];
 
 export const WEEK_START_OPTIONS: ReadonlyArray<PreferenceOption<WeekStart>> = [
@@ -97,6 +123,16 @@ export function normalizeStartPage(value: unknown): StartPage {
   return isOptionValue(START_PAGE_OPTIONS, value)
     ? value
     : PREFERENCE_DEFAULTS.startPage;
+}
+
+export function normalizeTheme(value: unknown): Theme {
+  return isOptionValue(THEME_OPTIONS, value) ? value : PREFERENCE_DEFAULTS.theme;
+}
+
+export function normalizeDensity(value: unknown): Density {
+  return isOptionValue(DENSITY_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.density;
 }
 
 export function normalizeWeekStart(value: unknown): WeekStart {

@@ -5,6 +5,8 @@ import {
   segmentedGroupClasses,
   segmentedOptionClasses,
   selectClasses,
+  toggleKnobClasses,
+  toggleTrackClasses,
 } from "@/app/_components/settings/settings-control-styles";
 import { useToast } from "@/app/_components/ui/toast-context";
 import {
@@ -22,11 +24,7 @@ import {
 // the write has to feel instant and has to be honest when it fails: the value
 // moves optimistically, then falls back to what the server still has if the
 // action returns a message.
-//
-// There is no live toggle yet. Every General row is a choice between values,
-// and no preference column is a boolean the user can set — `timeZoneAuto` is
-// derived from the zone select rather than exposed. Phase 2 adds the toggle
-// alongside the first column that needs one, where it can actually be tested.
+
 
 type ControlProps<Value extends string> = {
   field: PreferenceField;
@@ -125,5 +123,42 @@ export function PreferenceSegmented<Value extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * A live toggle.
+ *
+ * Booleans travel as "true"/"false" strings rather than getting their own
+ * action signature: one action shape keeps the optimistic handling in
+ * `usePreferenceControl` identical for every control, and the field union on
+ * the server is what decides how the value is read.
+ */
+export function PreferenceToggle({
+  field,
+  checked,
+  label,
+}: {
+  field: PreferenceField;
+  checked: boolean;
+  label: string;
+}) {
+  const { optimisticValue, pending, save } = usePreferenceControl(
+    field,
+    checked ? "true" : "false",
+  );
+  const isChecked = optimisticValue === "true";
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isChecked}
+      aria-label={label}
+      onClick={() => save(isChecked ? "false" : "true")}
+      className={toggleTrackClasses(isChecked, { pending })}
+    >
+      <span className={toggleKnobClasses} />
+    </button>
   );
 }

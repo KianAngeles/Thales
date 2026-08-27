@@ -7,6 +7,7 @@ import {
   resolveSignedOutPath,
 } from "@/app/_lib/auth/redirects";
 import { getStartPathForUser } from "@/app/_lib/preferences/read";
+import { seedAppearanceCookieForUser } from "@/app/_lib/preferences/seed";
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
@@ -81,6 +82,11 @@ export async function signInAction(
     await supabase.auth.signOut();
     redirect("/login?notice=google-link-review");
   }
+
+  // A browser that has never seen this user has no appearance cookie, so it
+  // would render the OS theme no matter what they chose elsewhere. Signing in
+  // is the moment their stored choice becomes knowable again.
+  await seedAppearanceCookieForUser(syncResult.user.id);
 
   redirect(
     getPostAuthRedirect({

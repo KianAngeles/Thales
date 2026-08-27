@@ -25,6 +25,18 @@
     "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
   --font-mono:
     "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  /* Vertical padding for list and settings rows. Spacing only: compact fits
+     more on screen without introducing a second type scale. */
+  --row-padding-y: 1rem;
+}
+
+:root[data-density="compact"] {
+  --row-padding-y: 0.5rem;
+}
+
+.row-density {
+  padding-top: var(--row-padding-y);
+  padding-bottom: var(--row-padding-y);
 }
 
 @theme inline {
@@ -46,8 +58,39 @@
   --font-mono: var(--font-mono);
 }
 
+/* Dark has two triggers, and the declarations below are deliberately written
+   twice rather than shared.
+   
+   `:root[data-theme="dark"]` is an explicit choice, stamped on <html> by the
+   root layout from the appearance cookie. The media query is the System
+   option, and it is guarded by `:not([data-theme])` so that picking Light on a
+   dark OS actually shows light — an unguarded media query would keep winning.
+   System is therefore the *absence* of the attribute, not a third value.
+   
+   Vanilla CSS has no way to share a declaration block between a selector and a
+   media query. If a token changes, it must change in both. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #09111b;
+  --foreground: #eef3f7;
+  --surface: #101b28;
+  --surface-strong: #152435;
+  --muted: #9aaabd;
+  --border: rgba(214, 225, 237, 0.12);
+  --ring: rgba(123, 170, 225, 0.32);
+  --primary: #81aee4;
+  --primary-strong: #a4c5ee;
+  --accent: #7aa09c;
+  --success: #77b18d;
+  --warning: #d6a96a;
+  --error: #da8a8a;
+  --shadow: 0 30px 90px rgba(0, 0, 0, 0.35);
+  --shadow-soft: 0 12px 26px -12px rgba(0, 0, 0, 0.45);
+  --shadow-soft-strong: 0 20px 38px -14px rgba(0, 0, 0, 0.55);
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     color-scheme: dark;
     --background: #09111b;
     --foreground: #eef3f7;
@@ -147,6 +190,12 @@ h4 {
     );
 }
 
+/* Every authored animation below is suppressed by two independent triggers:
+   the OS asking for less motion, and the Appearance preference. The preference
+   only ever adds — it cannot turn motion back on for someone whose system
+   already said no, which is why these are separate rules rather than one
+   condition. */
+
 /* The one authored moment on this surface: when what Thales is reading
    changes, the context line arrives rather than swapping in place. Keyed on
    the document id, so it replays on every genuine change of grounding and
@@ -172,6 +221,10 @@ h4 {
   }
 }
 
+:root[data-reduce-motion="true"] .study-context-swap {
+  animation: none;
+}
+
 /* Thales composing a reply. A calm staggered pulse rather than bouncing
    dots: this is a study tool, and a reply taking a few seconds should read
    as thinking, not as a toy waiting to be played with. */
@@ -194,6 +247,11 @@ h4 {
     animation: none;
     opacity: 0.6;
   }
+}
+
+:root[data-reduce-motion="true"] .study-typing-dot {
+  animation: none;
+  opacity: 0.6;
 }
 
 .study-partner-scrollbar {
@@ -270,6 +328,10 @@ h4 {
   .streak-cell-filled {
     animation: none;
   }
+}
+
+:root[data-reduce-motion="true"] .streak-cell-filled {
+  animation: none;
 }
 
 @keyframes toast-in {
