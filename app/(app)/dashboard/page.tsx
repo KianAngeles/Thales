@@ -106,6 +106,7 @@ export default async function DashboardPage() {
   const {
     counts,
     streak,
+    weekStartsOn,
     recentDocuments,
     recentSummaries,
     recentFlashcardSets,
@@ -370,7 +371,9 @@ export default async function DashboardPage() {
         ))}
       </section>
 
-      {streak.totalActions > 0 ? <StudyStreakCard streak={streak} /> : null}
+      {streak.totalActions > 0 ? (
+          <StudyStreakCard streak={streak} weekStartsOn={weekStartsOn} />
+        ) : null}
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_24rem]">
         <Card>

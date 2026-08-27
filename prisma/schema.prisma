@@ -94,6 +94,44 @@ model User {
   // metered turn. See the notes on UsagePeriod for why both exist.
   usagePeriods   UsagePeriod[]
   usageEntries   UsageEntry[]
+  preference     UserPreference?
+}
+
+/// Everything the settings screen lets a user choose, one row per user.
+///
+/// A sibling table rather than columns on `User` because the two answer
+/// different questions. `User` is identity, and `getAppUserByAuthId` selects it
+/// field by field on every protected request — a preference column added there
+/// would have to be added to that `select` or it never reaches the page, and
+/// the hot path would grow with every settings phase. Nothing here is needed to
+/// decide whether a request is allowed to proceed.
+///
+/// Every column carries a default, so a user with no row has all defaults. That
+/// is the normal state, not an edge case: reads never create a row, only a
+/// write upserts one. Callers go through `readPreferences` in
+/// app/_lib/preferences/read.ts and never see the null.
+model UserPreference {
+  id String @id @default(cuid())
+
+  /// Interface language. Stored, but inert — there is no i18n layer yet and
+  /// "en" is the only option the UI offers.
+  language     String  @default("en")
+  /// Where a post-login redirect lands when the URL carries no `next=`.
+  /// Validated against app/_lib/preferences/defaults.ts, never trusted raw.
+  startPage    String  @default("dashboard")
+  /// Which column the dashboard streak grid starts a week on.
+  weekStartsOn String  @default("mon")
+  /// False once the user picks a zone by hand, which is what stops
+  /// TimeZoneSync from writing the browser's zone back over their choice on
+  /// the next page view. `User.timeZone` still holds the zone itself; this is
+  /// only the question of who last decided it.
+  timeZoneAuto Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // A user-created grouping for documents (e.g. "Biology 101"). Optional and

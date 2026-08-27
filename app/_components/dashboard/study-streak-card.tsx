@@ -1,5 +1,9 @@
 import type { CSSProperties } from "react";
 import { StreakGridScroller } from "@/app/_components/dashboard/streak-grid-scroller";
+import {
+  WEEK_START_OFFSET,
+  type WeekStart,
+} from "@/app/_lib/preferences/defaults";
 import { Card, CardTitle } from "@/app/_components/ui/card";
 import {
   getStreakCellLabel,
@@ -32,7 +36,18 @@ const levelClassNames: Record<StreakLevel, string> = {
   4: "bg-primary",
 };
 
-const weekdayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
+// Every other row is labelled, starting one in from the top so the labels do
+// not crowd the month row above them. Rotated with the week start rather than
+// re-listed, so the labels can never disagree with the rows they sit beside.
+const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function getWeekdayLabels(weekStartsOn: WeekStart) {
+  const offset = WEEK_START_OFFSET[weekStartsOn];
+
+  return WEEKDAY_NAMES.map((_, row) =>
+    row % 2 === 1 ? WEEKDAY_NAMES[(row + offset) % WEEKDAY_NAMES.length] : "",
+  );
+}
 
 function pluralizeDays(count: number) {
   return count === 1 ? "day" : "days";
@@ -47,8 +62,15 @@ function LegendSwatch({ level }: { level: StreakLevel }) {
   );
 }
 
-export function StudyStreakCard({ streak }: { streak: StudyStreak }) {
+export function StudyStreakCard({
+  streak,
+  weekStartsOn,
+}: {
+  streak: StudyStreak;
+  weekStartsOn: WeekStart;
+}) {
   const { currentStreak, longestStreak, totalActions, activeDays } = streak;
+  const weekdayLabels = getWeekdayLabels(weekStartsOn);
 
   return (
     <Card>

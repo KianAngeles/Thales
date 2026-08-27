@@ -6,6 +6,7 @@ import {
   resolveAppNextPath,
   resolveSignedOutPath,
 } from "@/app/_lib/auth/redirects";
+import { getStartPathForUser } from "@/app/_lib/preferences/read";
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 
@@ -85,6 +86,7 @@ export async function signInAction(
     getPostAuthRedirect({
       next,
       onboardingCompleted: syncResult.user.onboardingCompleted,
+      fallback: await getStartPathForUser(syncResult.user.id),
     }),
   );
 }
@@ -129,6 +131,7 @@ export async function signUpAction(
       getPostAuthRedirect({
         next,
         onboardingCompleted: syncResult.user.onboardingCompleted,
+        fallback: await getStartPathForUser(syncResult.user.id),
       }),
     );
   }

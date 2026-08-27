@@ -110,18 +110,35 @@ export function buildOnboardingRedirect(next?: string | null) {
   return `${onboardingPath}?${searchParams.toString()}`;
 }
 
+/**
+ * Where a user lands after signing in.
+ *
+ * `fallback` is the user's start page preference, and it only ever replaces the
+ * default destination — an explicit `next=` still wins, because someone who
+ * followed a link into the app asked to go somewhere specific and a setting
+ * should not override that. Passed in rather than read here: this module is
+ * imported by the proxy and has to stay free of Prisma.
+ */
 export function getPostAuthRedirect({
   next,
   onboardingCompleted,
+  fallback = defaultAppRedirectPath,
 }: {
   next?: string | null;
   onboardingCompleted: boolean;
+  fallback?: string;
 }) {
   if (!onboardingCompleted) {
     return buildOnboardingRedirect(next);
   }
 
-  return resolveAppNextPath(next);
+  // Guarded rather than trusted: a start page that is no longer a valid app
+  // path would otherwise become an open redirect target.
+  const safeFallback = matchesPrefix(fallback, appPathPrefixes)
+    ? fallback
+    : defaultAppRedirectPath;
+
+  return resolveAppNextPath(next, safeFallback);
 }
 
 export function buildGoogleAuthPath(

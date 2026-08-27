@@ -3,6 +3,8 @@ import { DocumentOrigin, ProgressEventType } from "@prisma/client";
 import { prisma } from "@/app/_lib/prisma";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
 import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { PREFERENCE_DEFAULTS } from "@/app/_lib/preferences/defaults";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
 import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
 import {
@@ -204,6 +206,7 @@ type DashboardViewer = NonNullable<
 
 async function loadDashboardSnapshot(appUser: DashboardViewer) {
   const timeZone = resolveTimeZone(appUser.timeZone);
+  const preferences = await readPreferences(appUser.id);
 
   const [
     documentCount,
@@ -352,10 +355,12 @@ async function loadDashboardSnapshot(appUser: DashboardViewer) {
     counts: new Map(
       streakDayCounts.map((row) => [row.day, Number(row.count)] as const),
     ),
+    weekStartsOn: preferences.weekStartsOn,
   });
 
   return {
     timeZone,
+    weekStartsOn: preferences.weekStartsOn,
     streak,
     counts: {
       documentCount,
@@ -396,6 +401,7 @@ export type DashboardSnapshot = Awaited<ReturnType<typeof loadDashboardSnapshot>
 function emptyDashboardSnapshot(): DashboardSnapshot {
   return {
     timeZone: DEFAULT_TIME_ZONE,
+    weekStartsOn: PREFERENCE_DEFAULTS.weekStartsOn,
     streak: buildStudyStreak({
       today: getZonedDayKey(new Date(), DEFAULT_TIME_ZONE),
       counts: new Map(),

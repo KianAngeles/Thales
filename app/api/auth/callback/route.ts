@@ -5,6 +5,7 @@ import {
 } from "@/app/_lib/auth/google-popup";
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
 import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
+import { getStartPathForUser } from "@/app/_lib/preferences/read";
 import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/app/_lib/supabase/route-handler";
 
 export async function GET(request: NextRequest) {
@@ -88,6 +89,7 @@ export async function GET(request: NextRequest) {
   const destinationPath = getPostAuthRedirect({
     next: safeNext,
     onboardingCompleted: syncResult.user.onboardingCompleted,
+    fallback: await getStartPathForUser(syncResult.user.id),
   });
   const destination = new URL(destinationPath, request.url);
 

@@ -1,0 +1,210 @@
+import { isSupportedTimeZone } from "@/app/_lib/time-zone";
+
+// The vocabulary of every stored preference: the defaults, the option lists,
+// and the guards that keep a stale stored string from reaching a render.
+//
+// Deliberately Prisma-free, like app/_lib/usage/limits.ts. Settings sections
+// render on the server but their controls are client components, and both need
+// the same option lists — importing @prisma/client here would make that
+// impossible and force a second copy that drifts. Nothing in this file touches
+// the database, so it is safe on either side of the boundary.
+
+export type StartPage = "dashboard" | "documents" | "study-partner";
+export type WeekStart = "sun" | "mon";
+export type Language = "en";
+
+export type PreferenceOption<Value extends string> = {
+  value: Value;
+  label: string;
+};
+
+/**
+ * What a user with no `UserPreference` row has.
+ *
+ * These must stay in step with the column defaults in prisma/schema.prisma.
+ * They are declared twice on purpose: the database defaults are what a row
+ * created by a partial write gets, and these are what a user with no row at all
+ * reads. Neither can be derived from the other without a query.
+ */
+export const PREFERENCE_DEFAULTS = {
+  language: "en",
+  startPage: "dashboard",
+  weekStartsOn: "mon",
+  timeZoneAuto: true,
+} as const satisfies {
+  language: Language;
+  startPage: StartPage;
+  weekStartsOn: WeekStart;
+  timeZoneAuto: boolean;
+};
+
+export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
+  { value: "en", label: "English" },
+];
+
+/**
+ * Where signing in lands you.
+ *
+ * Every value here is already a valid app path prefix in
+ * app/_lib/auth/redirects.ts, so choosing one introduces no new destination —
+ * it only changes which of the existing ones is the fallback. Adding an entry
+ * means adding it there too, or `resolveAppNextPath` will drop it.
+ */
+export const START_PAGE_OPTIONS: ReadonlyArray<PreferenceOption<StartPage>> = [
+  { value: "dashboard", label: "Dashboard" },
+  { value: "documents", label: "Documents" },
+  { value: "study-partner", label: "Study Partner" },
+];
+
+export const WEEK_START_OPTIONS: ReadonlyArray<PreferenceOption<WeekStart>> = [
+  { value: "sun", label: "Sun" },
+  { value: "mon", label: "Mon" },
+];
+
+/** How many days a week start is offset from Sunday, which is what Date reports. */
+export const WEEK_START_OFFSET: Record<WeekStart, number> = {
+  sun: 0,
+  mon: 1,
+};
+
+/**
+ * The sentinel the time zone select uses for "follow the browser".
+ *
+ * Not a zone, and never stored in `User.timeZone` — picking it sets
+ * `timeZoneAuto` back to true and lets TimeZoneSync write the detected zone on
+ * the next page view. Prefixed so it can never collide with an IANA name.
+ */
+export const TIME_ZONE_AUTO = "__auto__";
+
+function isOptionValue<Value extends string>(
+  options: ReadonlyArray<PreferenceOption<Value>>,
+  value: unknown,
+): value is Value {
+  return options.some((option) => option.value === value);
+}
+
+// One guard per field. Each falls back to the default rather than throwing:
+// these read values that were valid when they were written, and a dropped
+// option or a hand-edited row should cost the user their setting, not the page.
+
+export function normalizeLanguage(value: unknown): Language {
+  return isOptionValue(LANGUAGE_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.language;
+}
+
+export function normalizeStartPage(value: unknown): StartPage {
+  return isOptionValue(START_PAGE_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.startPage;
+}
+
+export function normalizeWeekStart(value: unknown): WeekStart {
+  return isOptionValue(WEEK_START_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.weekStartsOn;
+}
+
+/** The path a signed-in user lands on when the URL carries no `next=`. */
+export function getStartPagePath(startPage: StartPage) {
+  return `/${startPage}`;
+}
+
+/**
+ * The zones the select offers.
+ *
+ * A curated shortlist rather than all ~420 IANA names: this is a settings row,
+ * and a dropdown nobody can scan is worse than one that occasionally misses a
+ * zone. One entry per populated offset, named for the city most people in it
+ * would recognize.
+ *
+ * Checked with `isSupportedTimeZone` rather than trusted, so a name the IANA
+ * database retires drops out on its own and this list can never offer a zone
+ * the rest of the app would reject.
+ */
+const COMMON_TIME_ZONES = [
+  "Pacific/Midway",
+  "Pacific/Honolulu",
+  "America/Anchorage",
+  "America/Los_Angeles",
+  "America/Denver",
+  "America/Chicago",
+  "America/Mexico_City",
+  "America/New_York",
+  "America/Bogota",
+  "America/Halifax",
+  "America/Sao_Paulo",
+  "America/Argentina/Buenos_Aires",
+  "Atlantic/Azores",
+  "UTC",
+  "Europe/London",
+  "Europe/Lisbon",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Europe/Madrid",
+  "Europe/Rome",
+  "Europe/Warsaw",
+  "Europe/Athens",
+  "Europe/Kyiv",
+  "Africa/Lagos",
+  "Africa/Cairo",
+  "Africa/Johannesburg",
+  "Africa/Nairobi",
+  "Europe/Istanbul",
+  "Europe/Moscow",
+  "Asia/Dubai",
+  "Asia/Tehran",
+  "Asia/Karachi",
+  "Asia/Kolkata",
+  "Asia/Kathmandu",
+  "Asia/Dhaka",
+  "Asia/Bangkok",
+  "Asia/Jakarta",
+  "Asia/Shanghai",
+  "Asia/Hong_Kong",
+  "Asia/Singapore",
+  "Asia/Manila",
+  "Asia/Seoul",
+  "Asia/Tokyo",
+  "Australia/Perth",
+  "Australia/Adelaide",
+  "Australia/Brisbane",
+  "Australia/Sydney",
+  "Pacific/Guadalcanal",
+  "Pacific/Auckland",
+  "Pacific/Fiji",
+];
+
+/**
+ * The shortlist above, plus the auto sentinel in front.
+ *
+ * Built on the server and passed to the control as props: the browser's zone
+ * list can differ from Node's, and computing it independently on each side is a
+ * hydration mismatch waiting to happen.
+ *
+ * `selected` is appended when the shortlist does not already contain it, which
+ * is what keeps the row honest for anyone outside these fifty — a zone detected
+ * from their browser, or stored before the shortlist existed, still shows as
+ * chosen rather than being silently swapped for a neighbour.
+ */
+export function getTimeZoneOptions(selected?: string | null) {
+  // Not `Intl.supportedValuesOf`, which lists canonical names only: it omits
+  // Asia/Kolkata, Europe/Kyiv, and UTC itself in favour of their older
+  // spellings, so filtering on that would drop live zones from the shortlist.
+  // isSupportedTimeZone asks the question the app actually cares about — will a
+  // formatter accept this — and is the same check the action validates with.
+  const zones = COMMON_TIME_ZONES.filter(isSupportedTimeZone);
+
+  if (selected && selected !== TIME_ZONE_AUTO && !zones.includes(selected)) {
+    zones.push(selected);
+  }
+
+  return [
+    { value: TIME_ZONE_AUTO, label: "Auto-detect" },
+    ...zones.map((zone) => ({
+      value: zone,
+      // "America/Argentina/Buenos_Aires" reads as a file path otherwise.
+      label: zone.replaceAll("_", " "),
+    })),
+  ];
+}

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
+import { getStartPathForUser } from "@/app/_lib/preferences/read";
 import { prisma } from "@/app/_lib/prisma";
 import { requireAppUser } from "@/app/_lib/auth/session";
 
@@ -21,6 +22,7 @@ export async function completeOnboardingAction(formData: FormData) {
     getPostAuthRedirect({
       next,
       onboardingCompleted: true,
+      fallback: await getStartPathForUser(appUser.id),
     }),
   );
 }
