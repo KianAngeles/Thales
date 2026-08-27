@@ -971,7 +971,7 @@ export function DocumentsLibrary({
               <Link
                 key={document.id}
                 href={`/documents/${document.id}`}
-                className="group block min-w-0 rounded-[24px] border border-border bg-surface px-5 py-4 hover:border-primary/30 hover:bg-surface-strong/70"
+                className="row-density group block min-w-0 rounded-[24px] border border-border bg-surface px-5 hover:border-primary/30 hover:bg-surface-strong/70"
               >
                 <DocumentCardBody document={document} />
               </Link>

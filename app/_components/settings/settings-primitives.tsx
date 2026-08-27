@@ -60,7 +60,9 @@ export function SettingsRow({
   control: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-t border-border/60 py-4 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    // `row-density` carries the padding so compact mode can change it without
+    // this file knowing which density is active.
+    <div className="row-density flex flex-col gap-3 border-t border-border/60 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0 sm:max-w-sm">
         <p className="text-sm font-semibold text-foreground">{label}</p>
         {description ? (

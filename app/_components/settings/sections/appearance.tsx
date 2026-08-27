@@ -1,54 +1,68 @@
 import {
   SettingsRow,
   SettingsSection,
-  SettingsSegmented,
-  SettingsToggle,
 } from "@/app/_components/settings/settings-primitives";
+import {
+  PreferenceSegmented,
+  PreferenceToggle,
+} from "@/app/_components/settings/settings-controls";
+import {
+  DENSITY_OPTIONS,
+  THEME_OPTIONS,
+  type Density,
+  type Theme,
+} from "@/app/_lib/preferences/defaults";
 
-export function AppearanceSection() {
+export function AppearanceSection({
+  theme,
+  density,
+  reduceMotion,
+}: {
+  theme: Theme;
+  density: Density;
+  reduceMotion: boolean;
+}) {
   return (
     <SettingsSection
       title="Appearance"
-      description="Thales currently follows your operating system's light or dark setting. These controls are the shape a real theme picker would take."
-      comingSoon
+      description="How Thales looks. Applied on the server, so a chosen theme is already correct on the first paint rather than arriving a moment later."
     >
       <SettingsRow
         label="Theme"
-        description="How Thales looks on this device."
+        description="System follows your operating system. Light and dark override it."
         control={
-          <SettingsSegmented
+          <PreferenceSegmented
+            field="theme"
             label="Theme"
-            value="system"
-            disabled
-            options={[
-              { value: "system", label: "System" },
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
+            value={theme}
+            options={THEME_OPTIONS}
           />
         }
       />
 
       <SettingsRow
         label="Density"
-        description="Comfortable leaves more air between rows; compact fits more on screen."
+        description="Comfortable leaves more air between rows; compact fits more on screen. Spacing only — text stays the same size."
         control={
-          <SettingsSegmented
+          <PreferenceSegmented
+            field="density"
             label="Density"
-            value="comfortable"
-            disabled
-            options={[
-              { value: "comfortable", label: "Comfortable" },
-              { value: "compact", label: "Compact" },
-            ]}
+            value={density}
+            options={DENSITY_OPTIONS}
           />
         }
       />
 
       <SettingsRow
         label="Reduce motion"
-        description="Skip the chat typing animation and the streak grid's entrance."
-        control={<SettingsToggle label="Reduce motion" disabled />}
+        description="Skip the chat typing animation, the streak grid's entrance, and the study context transition. Already skipped if your system asks for reduced motion."
+        control={
+          <PreferenceToggle
+            field="reduceMotion"
+            label="Reduce motion"
+            checked={reduceMotion}
+          />
+        }
       />
     </SettingsSection>
   );

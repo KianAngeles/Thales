@@ -121,6 +121,15 @@ model UserPreference {
   startPage    String  @default("dashboard")
   /// Which column the dashboard streak grid starts a week on.
   weekStartsOn String  @default("mon")
+  /// "system", "light", or "dark". The durable copy — the cookie the root
+  /// layout reads is what actually renders, and it is per-device, so this is
+  /// what carries the choice to a new browser.
+  theme        String  @default("system")
+  /// "comfortable" or "compact". Row padding only; not a second type scale.
+  density      String  @default("comfortable")
+  /// Suppresses the authored animations for a user whose OS does not already
+  /// say to. The CSS honours `prefers-reduced-motion` regardless.
+  reduceMotion Boolean @default(false)
   /// False once the user picks a zone by hand, which is what stops
   /// TimeZoneSync from writing the browser's zone back over their choice on
   /// the next page view. `User.timeZone` still holds the zone itself; this is

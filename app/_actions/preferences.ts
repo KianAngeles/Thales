@@ -8,10 +8,13 @@ import {
 } from "@/app/_lib/auth/session";
 import {
   TIME_ZONE_AUTO,
+  normalizeDensity,
   normalizeLanguage,
   normalizeStartPage,
+  normalizeTheme,
   normalizeWeekStart,
 } from "@/app/_lib/preferences/defaults";
+import { writeAppearanceCookie } from "@/app/_lib/preferences/appearance-cookie";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { isSupportedTimeZone } from "@/app/_lib/time-zone";
 
@@ -74,7 +77,17 @@ export type PreferenceField =
   | "language"
   | "startPage"
   | "weekStartsOn"
-  | "timeZone";
+  | "timeZone"
+  | "theme"
+  | "density"
+  | "reduceMotion";
+
+/** The three that also have to reach the cookie the root layout renders from. */
+const appearanceFields = new Set<PreferenceField>([
+  "theme",
+  "density",
+  "reduceMotion",
+]);
 
 /**
  * Validate a single field and return the Prisma data for it.
@@ -96,6 +109,20 @@ function resolvePreferenceWrite(field: PreferenceField, value: string) {
 
   if (field === "weekStartsOn") {
     return { weekStartsOn: normalizeWeekStart(value) };
+  }
+
+  if (field === "theme") {
+    return { theme: normalizeTheme(value) };
+  }
+
+  if (field === "density") {
+    return { density: normalizeDensity(value) };
+  }
+
+  // The only boolean a control writes. Sent as a string because every control
+  // shares one action signature; anything but "true" is false.
+  if (field === "reduceMotion") {
+    return { reduceMotion: value === "true" };
   }
 
   // Time zone is the odd one: the zone itself lives on `User`, and what lands
@@ -146,6 +173,23 @@ export async function updatePreferenceAction(
         data: { timeZone: value },
       });
     }
+
+    // Appearance renders from the cookie, so the row alone would save the
+    // choice without applying it. Re-read rather than patched from `data`:
+    // that keeps the cookie a faithful copy of the row even if a write ever
+    // lands from somewhere else.
+    if (appearanceFields.has(field)) {
+      const saved = await prisma.userPreference.findUniqueOrThrow({
+        where: { userId: appUser.id },
+        select: { theme: true, density: true, reduceMotion: true },
+      });
+
+      await writeAppearanceCookie({
+        theme: normalizeTheme(saved.theme),
+        density: normalizeDensity(saved.density),
+        reduceMotion: saved.reduceMotion,
+      });
+    }
   } catch {
     return { message: "Could not save that setting. Try again in a moment." };
   }
@@ -156,6 +200,12 @@ export async function updatePreferenceAction(
   // so its cached render is wrong the moment they land.
   if (field === "weekStartsOn" || field === "timeZone") {
     revalidatePath("/dashboard");
+  }
+
+  // Appearance is stamped on <html> in the root layout, so every route is
+  // stale, not just the one the user is standing on.
+  if (appearanceFields.has(field)) {
+    revalidatePath("/", "layout");
   }
 
   return {};

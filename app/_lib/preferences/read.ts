@@ -4,9 +4,13 @@ import {
   PREFERENCE_DEFAULTS,
   getStartPagePath,
   normalizeLanguage,
+  normalizeDensity,
   normalizeStartPage,
+  normalizeTheme,
   normalizeWeekStart,
+  type Density,
   type Language,
+  type Theme,
   type StartPage,
   type WeekStart,
 } from "@/app/_lib/preferences/defaults";
@@ -16,6 +20,9 @@ export type UserPreferences = {
   startPage: StartPage;
   weekStartsOn: WeekStart;
   timeZoneAuto: boolean;
+  theme: Theme;
+  density: Density;
+  reduceMotion: boolean;
 };
 
 /** What a user with no row reads. Resolved once here so no caller branches on null. */
@@ -24,6 +31,9 @@ const resolvedDefaults: UserPreferences = {
   startPage: PREFERENCE_DEFAULTS.startPage,
   weekStartsOn: PREFERENCE_DEFAULTS.weekStartsOn,
   timeZoneAuto: PREFERENCE_DEFAULTS.timeZoneAuto,
+  theme: PREFERENCE_DEFAULTS.theme,
+  density: PREFERENCE_DEFAULTS.density,
+  reduceMotion: PREFERENCE_DEFAULTS.reduceMotion,
 };
 
 async function loadPreferences(userId: string): Promise<UserPreferences> {
@@ -34,6 +44,9 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
       startPage: true,
       weekStartsOn: true,
       timeZoneAuto: true,
+      theme: true,
+      density: true,
+      reduceMotion: true,
     },
   });
 
@@ -52,6 +65,9 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     startPage: normalizeStartPage(stored.startPage),
     weekStartsOn: normalizeWeekStart(stored.weekStartsOn),
     timeZoneAuto: stored.timeZoneAuto,
+    theme: normalizeTheme(stored.theme),
+    density: normalizeDensity(stored.density),
+    reduceMotion: stored.reduceMotion,
   };
 }
 

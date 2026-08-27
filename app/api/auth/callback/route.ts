@@ -6,6 +6,7 @@ import {
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
 import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
 import { getStartPathForUser } from "@/app/_lib/preferences/read";
+import { appearanceCookieForUser } from "@/app/_lib/preferences/seed";
 import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/app/_lib/supabase/route-handler";
 
 export async function GET(request: NextRequest) {
@@ -85,6 +86,11 @@ export async function GET(request: NextRequest) {
 
     return applyResponseCookies(response, NextResponse.redirect(loginUrl));
   }
+
+  // Same reseed the credential sign-in does, set on the response this route
+  // builds by hand rather than through the request-scoped store.
+  const appearance = await appearanceCookieForUser(syncResult.user.id);
+  response.cookies.set(appearance.name, appearance.value, appearance.options);
 
   const destinationPath = getPostAuthRedirect({
     next: safeNext,
