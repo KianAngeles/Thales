@@ -47,11 +47,19 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
   // Signed out, this becomes a way in rather than an account menu. No Settings
   // link (that route still redirects, so it would be a dead end) and nothing
   // to sign out of.
+  //
+  // Deliberately no `next`. Signing out leaves you where you were, so this
+  // button would otherwise always carry the page you happened to be standing
+  // on — and an explicit `next` outranks the start page preference, which made
+  // that setting unreachable through the only route most people sign in by.
+  // Somewhere the user actually asked for still wins: the bounces off
+  // /documents/[id], /quizzes, and /study-partner build their own `next`, and
+  // so does the sign-in prompt raised mid-task.
   if (!email) {
     return (
       <div className="shrink-0">
         <Link
-          href={`/login?next=${encodeURIComponent(pathname)}`}
+          href="/login"
           title={collapsed ? "Sign in" : undefined}
           aria-label={collapsed ? "Sign in" : undefined}
           className={[

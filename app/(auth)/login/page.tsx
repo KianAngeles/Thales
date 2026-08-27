@@ -4,6 +4,7 @@ import { AuthFormShell } from "@/app/_components/auth/auth-form-shell";
 import { getAuthNotice, getGoogleAuthState } from "@/app/_lib/auth/google";
 import { buildGoogleAuthPath, getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
 import { getCurrentUserState } from "@/app/_lib/auth/session";
+import { getStartPathForUser } from "@/app/_lib/preferences/read";
 
 export default async function LoginPage(props: {
   searchParams: Promise<{ notice?: string; next?: string }>;
@@ -12,11 +13,14 @@ export default async function LoginPage(props: {
   const next = resolveAppNextPath(searchParams.next, "");
   const currentUser = await getCurrentUserState();
 
+  // Already signed in: this page has nothing to offer, so send them on with the
+  // same rules a fresh sign-in follows, start page included.
   if (currentUser?.appUser) {
     redirect(
       getPostAuthRedirect({
         next,
         onboardingCompleted: currentUser.appUser.onboardingCompleted,
+        fallback: await getStartPathForUser(currentUser.appUser.id),
       }),
     );
   }

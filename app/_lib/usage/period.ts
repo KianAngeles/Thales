@@ -91,16 +91,51 @@ const periodSelect = {
 } as const;
 
 /**
+ * Reads the user's live period, if they still have one.
+ *
+ * Earliest-ending rather than furthest. A user should only ever have one live
+ * period, but two can exist: rows minted by the old zone-change behaviour, or a
+ * race between two requests at the moment a day rolls over. In both cases the
+ * earlier-ending row is the one that has actually been spent from, and picking
+ * it means a second row can never be used to escape the first.
+ */
+function findLivePeriod(userId: string, now: Date) {
+  return prisma.usagePeriod.findFirst({
+    where: { userId, periodEnd: { gt: now } },
+    orderBy: { periodEnd: "asc" },
+    select: periodSelect,
+  });
+}
+
+/**
  * The current period for a user, created on first use.
  *
  * There is no scheduler in this app — the widget sweep set that precedent —
  * so a new day is simply a key that does not exist yet.
+ *
+ * A period is opened only when the user has none still running. That, and not
+ * the local date, is what decides: the profile time zone chooses when a day
+ * ends, but it may never end one early. Without that rule a user who had spent
+ * the day's allowance could pick a zone whose local date is already tomorrow,
+ * miss the `userId_dayKey` unique key, and mint a second full allowance —
+ * eastward across the date line at any hour, and the allowance moves with it.
+ * Comparing against `now` instead of against the candidate's own `periodEnd`
+ * closes that in both directions.
+ *
+ * The read happens before the write, so an abusive zone change no longer
+ * leaves a junk row behind either.
  */
 export async function openPeriod(input: {
   userId: string;
   timeZone: string | null | undefined;
 }): Promise<OpenPeriod> {
   const now = new Date();
+  const live = await findLivePeriod(input.userId, now);
+
+  if (live) {
+    return live;
+  }
+
   const timeZone = resolveTimeZone(input.timeZone);
   const dayKey = getZonedDayKey(now, timeZone);
 
@@ -122,16 +157,11 @@ export async function openPeriod(input: {
     select: periodSelect,
   });
 
-  // Moving the profile time zone west lands the user on an earlier local
-  // date, which would otherwise miss the unique key and mint a second full
-  // allowance for a day already spent. The day may move forward, never back.
-  const furthest = await prisma.usagePeriod.findFirst({
-    where: { userId: input.userId },
-    orderBy: { periodEnd: "desc" },
-    select: periodSelect,
-  });
-
-  return furthest && furthest.periodEnd > period.periodEnd ? furthest : period;
+  // Two requests can reach the upsert together when a day rolls over. Each is
+  // safe on its own — the unique key settles it — but a zone change landing
+  // between them can leave two keys. Re-reading collapses that to the same one
+  // answer every caller gets.
+  return (await findLivePeriod(input.userId, now)) ?? period;
 }
 
 /**
