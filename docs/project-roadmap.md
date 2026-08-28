@@ -568,7 +568,7 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 9 | Conversational study tools | Completed | Shared persistent chat now powers a dedicated `/study-partner` route plus document-attached conversations with explicit attachment state and message history. |
 | Phase 10 | Progress tracking | Completed | `ProgressEvent` now records summary, flashcard, quiz, and quiz-completion activity, while the dashboard surfaces recent activity plus lightweight completion signals. |
 | Phase 11 | Production readiness | In Progress | AI usage metering has landed: a daily per-user allowance, gated server side before any provider call, with the 0-100% bar in the account menu and a breakdown on `/settings`. Deployment and the rest of hardening are still deferred. |
-| Phase 12 | Settings | In Progress | Sub-phases 1 and 2 of nine are done: `UserPreference` backs per-user settings storage, General is fully live (editable time zone, language, start page, week start), and Appearance now drives a real theme, density, and reduce-motion setting from a server-read cookie. The remaining seven sections are still disabled previews. See `docs/settings-implementation.md`. |
+| Phase 12 | Settings | In Progress | Sub-phases 1 to 3 of nine are done: `UserPreference` backs per-user settings storage, General is fully live (editable time zone, language, start page, week start), Appearance drives a real theme, density, and reduce-motion setting from a server-read cookie, and Notifications now stores all five choices — saved but not delivered, since there is no mail or push layer. The remaining six sections are still disabled previews. See `docs/settings-implementation.md`. |
 
 ## 12. Current Completion Snapshot
 

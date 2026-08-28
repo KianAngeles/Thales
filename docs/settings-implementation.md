@@ -1,0 +1,385 @@
+# Settings Implementation Plan
+
+Canonical source of truth: `docs/project-roadmap.md`
+
+This file supports the roadmap with the phase plan for the settings surface.
+
+Current focus:
+
+- Turn the ten disabled settings sections shipped in `9571676` into working controls, one section per phase.
+- Build the per-user preference storage the app does not have yet.
+- Defer mail delivery and billing; build export and deletion for real.
+
+## 1. Current State
+
+Commit `9571676` opened settings as an overlay and gave it a rail of ten sections in three groups. The rail, the routing, and the row vocabulary are finished. Almost none of the controls do anything.
+
+### Surface
+
+| File | Role |
+| --- | --- |
+| `app/(app)/settings/page.tsx` | The real, gated, deep-linkable route. A pasted link or a refresh renders this. |
+| `app/(app)/@modal/(.)settings/page.tsx` | Intercepts an in-app navigation into an overlay over the current page. |
+| `app/(app)/@modal/default.tsx` | Returns `null`. Required, or a hard load of a named slot errors. |
+| `app/_components/settings/settings-content.tsx` | Server component. Reads the user and the usage snapshot, hands finished panels down as props. |
+| `app/_components/settings/settings-shell.tsx` | The only client part. Roving-tabindex vertical `tablist`, the `SettingsSectionId` union, arrow/Home/End keys. |
+| `app/_components/settings/settings-dialog.tsx` | Always-open `Dialog`; closing is `router.back()`. |
+| `app/_components/settings/settings-primitives.tsx` | `SettingsSection`, `SettingsRow`, `SettingsValue`, `SettingsToggle`, `SettingsSegmented`, `SettingsSelect`. Server-safe by design. |
+| `app/_components/settings/sections/*.tsx` | Ten section components, one per rail entry. |
+
+Two structural decisions from that commit carry into every phase below.
+
+The active section is deliberately **not** in the URL. `router.back()` is what closes the overlay, so a `?section=` or a child route would push history entries and Back would step through sections instead of closing.
+
+The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enum from `@prisma/client`, which cannot cross into a client bundle. `settings-primitives.tsx` states the rule directly: a section becomes a client component on the day it gains state, and then only that section. Activating a section must not turn the whole panel into a client component.
+
+### Section status
+
+| # | Group | Id | Label | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Workspace | `general` | General | Fully real. All four rows live |
+| 2 | Workspace | `appearance` | Appearance | Fully real. Theme, density, reduce motion all live |
+| 3 | Workspace | `notifications` | Notifications | Fully real. All five rows live; delivery still absent |
+| 4 | Studying | `study-review` | Study & review | All seven rows disabled |
+| 5 | Studying | `streaks` | Streaks & goals | Day boundary row real; other three disabled |
+| 6 | Studying | `study-partner` | Study Partner | All five rows disabled |
+| 7 | Account | `account` | Account | Email, auth method, onboarding real; display name, Google, password disabled |
+| 8 | Account | `usage` | Usage | Fully real. No phase below — there is nothing to build |
+| 9 | Account | `plan` | Plan & limits | Daily allowance real; plan badge hardcoded, upgrade and invoices disabled |
+| 10 | Account | `data` | Data & privacy | All four rows disabled |
+
+`usage` is the one finished section. It wraps `UsagePanel` over the `UsageSnapshot` from `app/_lib/usage/period.ts`, and the phases below skip it.
+
+## 2. Persistence Model
+
+There is no preferences storage in the schema. `User.timeZone` is the only per-user preference that exists anywhere, and every disabled control below has nowhere to write to.
+
+Settings preferences go in a new `UserPreference` model, one row per user, joined one-to-one on a unique `userId`. Not columns on `User`, and not a JSON blob.
+
+- `User` stays about identity. `getAppUserByAuthId` in `app/_lib/auth/users.ts` selects exactly five fields, and any settings column added to `User` would have to be added to that `select` or it never reaches `requireOnboardedAppUser()`. A sibling table leaves that hot path alone.
+- Typed columns match the schema as it stands. There is no JSON column anywhere in `prisma/schema.prisma`.
+- Every column carries a default, so a missing row means "all defaults". Reads never create one; only a write upserts.
+- Each phase adds only its own columns, per the roadmap's rule to keep Prisma schema changes incremental and tied to the active phase.
+
+`User.displayName` is the exception and belongs on `User`. It is identity, not preference, and it is read on every page render by the sidebar.
+
+### Two schema facts that block later phases
+
+`Document.user` at `prisma/schema.prisma:145` declares no `onDelete`, so it defaults to `Restrict`. Every other user relation cascades. `prisma.user.delete()` therefore fails today while the user owns any document, and Phase 9 cannot ship without changing it to `Cascade`.
+
+`User.timeZone` is rewritten on every page view by `app/_components/app/time-zone-sync.tsx`, which reads `Intl.DateTimeFormat().resolvedOptions().timeZone` and calls `syncTimeZoneAction`. That is why the General row is read-only, and why `sections/streaks.tsx:22` telling the user to change it in General currently points at nothing. Phase 1 resolves this with a `timeZoneAuto` flag that the sync action honours.
+
+## 3. Shared Patterns
+
+Written once here; every phase below reuses them.
+
+### Reading
+
+- `app/_lib/preferences/read.ts` exposes `readPreferences(userId)` wrapped in React `cache()`, the same shape as `getUsageSnapshotForUser` in `app/_lib/usage/period.ts`. Positional primitive arguments, because `cache` compares with `Object.is`.
+- `app/_lib/preferences/defaults.ts` holds the default values and the option lists as a pure module with no Prisma import, so it is client-safe. This mirrors `app/_lib/usage/limits.ts`, which is Prisma-free for the same reason.
+
+### Writing
+
+- New actions go in `app/_actions/preferences.ts`. The file already exists and already holds `syncTimeZoneAction`, so it is the natural home.
+- Follow the canonical action shape in `app/_actions/collections.ts`: `"use server"`, then `requireOnboardedAppUser()`, then validate, then Prisma, then `revalidatePath`, returning a `{ fieldErrors, message }` state object.
+- Validation is a hand-written pure function in the action file. The repo has no zod, no react-hook-form, and no state library. Do not introduce one for settings.
+
+### Live controls
+
+- Keep `settings-primitives.tsx` server-safe. Rows that are still disabled previews have no handlers and should not ship JavaScript.
+- Extract the Tailwind class strings from those primitives into `app/_components/settings/settings-control-styles.ts`, a module with no JSX, so the disabled and the live control render identically.
+- Add `app/_components/settings/settings-controls.tsx` with `"use client"`, exporting `PreferenceToggle`, `PreferenceSelect`, and `PreferenceSegmented`. Optimistic through `useOptimistic` plus `useTransition`; failure surfaced through the existing `app/_components/ui/toast-context.tsx`.
+- A section imports from that file only for the rows it has activated, and drops `comingSoon` from `SettingsSection` only once every row in it is live.
+
+### After any schema change, clear `.next`
+
+Seven of the nine phases below touch `prisma/schema.prisma`. When it changes, stop the dev server, remove `.next`, and start again.
+
+```bash
+# stop the dev server first - it holds the folder
+rm -rf .next
+npm run dev
+```
+
+A plain restart is **not** enough. Turbopack serves a stale compiled Prisma client and produces errors like `Unknown field 'theme' for select statement` that look like code bugs and are not.
+
+## 4. Implementation Phases
+
+Nine phases, one per section, in rail order. Phase 1 carries the persistence foundation on top of its own section, so it is substantially larger than the rest.
+
+### Phase 1: General
+
+**Goal**
+
+- Establish per-user preference storage and turn the General section into working controls.
+
+**Scope**
+
+- New `UserPreference` model with `language`, `startPage`, `weekStartsOn`, and `timeZoneAuto`.
+- `app/_lib/preferences/read.ts` and `app/_lib/preferences/defaults.ts`.
+- `updatePreferencesAction` in `app/_actions/preferences.ts`.
+- `settings-control-styles.ts` and the client `settings-controls.tsx`.
+- An editable time zone, with `syncTimeZoneAction` skipping the write when `timeZoneAuto` is false.
+
+**As built**
+
+- The time zone select carries an `Auto-detect` sentinel rather than a separate toggle row. `timeZoneAuto` is derived from the choice, so there is one control instead of two that can disagree.
+- `settings-controls.tsx` ships `PreferenceSelect` and `PreferenceSegmented` only. A `PreferenceToggle` was planned here but no Phase 1 column is a boolean the user sets directly, so it would have been untestable dead code — Phase 2 adds it with the first column that needs one.
+- `getPostAuthRedirect` gained an optional `fallback`, guarded against `appPathPrefixes`, so a stale start page cannot become an open redirect. An explicit `next=` still wins.
+- The streak grid's week start is a `buildStudyStreak` argument defaulting to `sun`, which is what the signed-out fallback snapshot keeps using.
+
+**Deliverables**
+
+- Preferences persist per user and survive a reload.
+- General renders live controls with no `Coming soon` badge.
+- The start page preference decides where a post-login redirect lands.
+- The week start preference groups the dashboard streak grid.
+
+**Exit criteria**
+
+- A user can change the time zone by hand and the next page view does not overwrite it.
+- A user can set a start page and be taken there on the next sign-in.
+- A user with no `UserPreference` row sees defaults rather than an error.
+
+### Phase 2: Appearance
+
+**Goal**
+
+- Let a user choose a theme instead of following the operating system.
+
+**Scope**
+
+- `theme`, `density`, and `reduceMotion` columns.
+- Convert `app/globals.css:49` from a bare `@media (prefers-color-scheme: dark)` into a `:root[data-theme="dark"]` selector plus a `:root:not([data-theme])`-guarded media query for the system option.
+- Stamp `data-theme` on `<html>` in `app/layout.tsx` from a cookie, so there is no flash and no pre-hydration script.
+- Density as a `data-density` attribute driving a row-padding custom property.
+- Reduce motion applied to the chat typing animation and the streak grid entrance.
+
+**As built**
+
+- One `appearance` cookie carries all three, query-string encoded, not a cookie per setting. Density and reduce motion have to apply before first paint too, so the theme could not be the only one that skipped the database on the render path.
+- Reading it in the root layout opts every route into dynamic rendering, including `/` and `/about`, which were static. Accepted deliberately: they fetch no data, and a flash of the wrong theme is the more expensive of the two.
+- The preference is a second, independent trigger beside `prefers-reduced-motion`, never a replacement. It cannot turn motion back on for someone whose OS asked for less.
+- Density is applied through a `.row-density` class on the settings rows and the document library rows. Extending it is a class, not a mechanism.
+
+**Deliverables**
+
+- Light, dark, and system all selectable, with system still following the OS.
+- The choice is written to both the cookie and `UserPreference`, so it survives a new device.
+- Density and reduce motion take effect immediately.
+
+**Exit criteria**
+
+- A user can pick dark on a light OS and see no flash of light on a hard reload.
+- Reduce motion removes the chat typing animation.
+
+### Phase 3: Notifications
+
+**Goal**
+
+- Store notification preferences so they are ready the day a delivery layer exists.
+
+**Scope**
+
+- `dailyReviewReminder`, `reminderHour`, `streakAtRisk`, `weeklySummary`, and `productUpdates` columns.
+- Live controls for all five rows.
+- Replace the `Coming soon` badge with copy stating that the choices are saved but nothing is delivered yet.
+
+**As built**
+
+- The reminder hour is every hour of the day rather than the four the disabled preview offered. A shortlist reads as a mock-up of an idea; as a stored setting it cannot express "before class" for someone whose class is at 07:00. Labelled on a 24-hour clock, because the app has no locale to decide 7 PM from 19:00 — `language` offers only English, and a language is not a region.
+- `reminderHour` is an `Int`, not a `"19:00"` string. A scheduler does arithmetic on it, and a string would only be parsed back.
+- The gate between the two reminder rows is a shared control, not two. `usePreferenceControl` is now exported and `PreferenceToggle` split into a thin wrapper over a new `PreferenceSwitch`, so `notification-reminder-rows.tsx` can hold one control that the switch renders and the select gates on. Reading the stored value instead would leave the select live for a full round trip after the user switched the reminder off.
+- Defaults are split by who asked for the mail. The two study reminders default on; the weekly digest and product updates default off. A digest and a feature announcement arrive whether or not you opened the app, so they are mail a user should opt into rather than mail they have to go and stop.
+- `PreferenceSelect` gained `disabled`. A gated row keeps its value and stays visible — unreachable, not unset — so turning the gate back on restores the choice rather than a default.
+
+**Deliverables**
+
+- All five preferences persist.
+- The reminder time control is disabled while the daily reminder toggle is off.
+
+**Exit criteria**
+
+- A user can set a reminder time, reload, and see it retained.
+- No row in the section claims a notification will actually arrive.
+
+Delivery is out of scope. See section 6.
+
+### Phase 4: Study & review
+
+**Goal**
+
+- Remember the study and quiz choices the app currently re-asks on every session.
+
+**Scope**
+
+- `dailyReviewTarget`, `newCardsPerDay`, `defaultQuizMode`, `defaultQuizLength`, `shuffleQuestions`, and `revealAnswers` columns.
+- Seed `app/_components/quizzes/quiz-mode-chooser.tsx` from the stored defaults instead of its hardcoded ones.
+- Apply the review target and the new-card cap to the flashcard review queue.
+- A working "Reset all cards" action over the scheduling columns added in `20260809070133_add_flashcard_scheduling`, behind a confirmation.
+
+**Deliverables**
+
+- Quiz mode, length, shuffle, and reveal all default from preferences.
+- The daily review queue respects both caps.
+- Resetting scheduling returns every card to its first review without touching deck content.
+
+**Exit criteria**
+
+- A user can start two quizzes in a row without being asked the same four questions twice.
+- A user can reset scheduling and see their decks and edits intact afterwards.
+
+This is the highest-value phase. `QuizModeChooser` re-asks these on every quiz start and then forgets them, which is the most obvious setting the app is missing.
+
+### Phase 5: Streaks & goals
+
+**Goal**
+
+- Let a user decide what counts toward the streak and what a complete week is.
+
+**Scope**
+
+- `weeklyGoalDays` and `streakCountsAs` columns.
+- Filter the `ProgressEvent` query behind the dashboard grid when `streakCountsAs` is review-only.
+- Point the day-boundary row at the now-editable General time zone.
+
+**Deliverables**
+
+- The weekly goal drives the dashboard's week completion signal.
+- Generating material stops counting toward the streak when review-only is chosen.
+
+**Exit criteria**
+
+- A user can set review-only and see a day with only a generated summary drop out of the grid.
+- The day-boundary row's instruction to change the zone in General is now true.
+
+Streak freeze stays disabled. It needs a balance and a ledger, not a toggle. See section 6.
+
+### Phase 6: Study Partner
+
+**Goal**
+
+- Give the student control over which model answers and where the assistant appears.
+
+**Scope**
+
+- `preferredProvider`, `floatingAskWidget`, `askAboutSelection`, `defaultChatMode`, and `grounding` columns.
+- Reorder the existing provider fallback chain in `app/_lib/ai/` so the preference is tried first.
+- Gate the floating widget and the selection shortcut on their toggles.
+- Feed `grounding` into the system prompt for document-attached replies.
+
+**Deliverables**
+
+- The preferred provider is tried first and the chain still falls through on failure.
+- The widget and the selection shortcut can be turned off.
+- A new conversation starts in the chosen mode.
+
+**Exit criteria**
+
+- A user can pick a provider and see it named on the reply, with an unavailable provider still falling back rather than failing.
+- A user can turn off the floating widget and stop seeing it on every page.
+
+The preference reorders the chain. It must not be able to disable fallback.
+
+### Phase 7: Account
+
+**Goal**
+
+- Make the account section editable rather than a readout.
+
+**Scope**
+
+- `User.displayName`, added to the `select` in `getAppUserByAuthId`.
+- Surface the display name in `app/_components/layout/user-profile-card.tsx` and `protected-user-badge.tsx`, falling back to the email.
+- Password change through `supabase.auth.updateUser()` in a dialog.
+- Google linking through `linkIdentity()`, reusing the existing `app/api/auth/google` and `app/api/auth/callback` routes.
+
+**Deliverables**
+
+- A display name that persists and replaces the email in the sidebar.
+- A working password change for email-and-password accounts.
+- A working Google connect for accounts that do not already have it.
+
+**Exit criteria**
+
+- A user can set a display name and see it in the account popover.
+- A user can change their password and sign in again with the new one.
+
+No mail provider is needed. Supabase sends its own confirmation and reset mail.
+
+### Phase 8: Plan & limits
+
+**Goal**
+
+- Tell the truth about the allowance instead of showing controls with nothing behind them.
+
+**Scope**
+
+- Derive the plan badge from `UsagePeriod.allowanceCredits` against the default in `app/_lib/usage/limits.ts` rather than hardcoding `Free`.
+- Add a reset-time row from `UsageSnapshot.resetsAt`, which is already carried.
+- Add a Gemini request allowance row, which means widening `UsageSnapshot` — the dial lives on `UsagePeriod.geminiRequestAllowance` and `readUsageSnapshot` does not currently pass it through.
+- Remove the "See plans" and "View invoices" rows.
+
+**Deliverables**
+
+- Every row in the section reflects real stored state.
+- No disabled control remains in the section.
+
+**Exit criteria**
+
+- A user whose allowance has been raised by hand sees that reflected rather than `Free`.
+- The section carries no button that does nothing.
+
+The smallest phase, and mostly deletion. Billing is out of scope. See section 6.
+
+### Phase 9: Data & privacy
+
+**Goal**
+
+- Let a user take their data out and delete it.
+
+**Scope**
+
+- Change `Document.user` to `onDelete: Cascade`.
+- `app/api/export/route.ts`, a route handler assembling every user-scoped table into JSON. A route handler rather than a server action, because an action cannot set `Content-Disposition`; it authenticates itself, since `proxy.ts` excludes `/api`.
+- Clear chat history, deleting `ChatSession` and cascading `ChatMessage`.
+- Delete study data, removing documents, collections, summaries, decks, quizzes, attempts, and progress events, plus the matching Supabase Storage objects under the user's prefix.
+- Delete account, doing the above and then removing the Prisma user and the Supabase auth user.
+- Type-to-confirm on each destructive row.
+
+**Deliverables**
+
+- A downloadable JSON export covering documents, summaries, decks, quizzes, attempts, and chat history.
+- Three working deletes, each scoped to the signed-in user.
+- No orphaned storage objects left behind by any of them.
+
+**Exit criteria**
+
+- A user can export, then delete study data, and still sign in to an empty library.
+- A user can delete the account and can no longer sign in with it.
+
+Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPABASE_SERVICE_ROLE_KEY`. That key **is** in `.env` as of Phase 3, so the plan now carries no outstanding environment prerequisite. The `Document.user` cascade is the only thing still blocking this phase.
+
+## 5. Progress Tracker
+
+| Phase | Title | Status | Notes |
+| --- | --- | --- | --- |
+| Phase 1 | General | Completed | `UserPreference` landed with `language`, `startPage`, `weekStartsOn`, and `timeZoneAuto`, plus `readPreferences`, `defaults.ts`, `updatePreferenceAction`, `settings-control-styles.ts`, and the client `settings-controls.tsx`. The time zone is editable: picking a zone sets `timeZoneAuto: false` and `syncTimeZoneAction` then leaves it alone, and an "Auto-detect" option hands control back to the browser. |
+| Phase 2 | Appearance | Completed | `theme`, `density`, and `reduceMotion` columns; the dark palette split into `:root[data-theme="dark"]` plus a `:not([data-theme])`-guarded media query; all three stamped on `<html>` in the root layout from one `appearance` cookie. Reseeded from the row on sign-in, which is what carries the choice to a new device. |
+| Phase 3 | Notifications | Completed | `dailyReviewReminder`, `reminderHour`, `streakAtRisk`, `weeklySummary`, and `productUpdates` columns, all five rows live, `Coming soon` dropped for copy that says the choices are saved but nothing is delivered. The reminder hour offers all 24 hours and is gated on the reminder toggle through a control the two rows share. Delivery remains out of scope. |
+| Phase 4 | Study & review | Not started | Highest value: `QuizModeChooser` currently re-asks four questions on every quiz start. |
+| Phase 5 | Streaks & goals | Not started | Streak freeze deferred; it needs a ledger. |
+| Phase 6 | Study Partner | Not started | Reorders the provider fallback chain; must not disable fallback. |
+| Phase 7 | Account | Not started | `displayName` belongs on `User`, not `UserPreference`. |
+| Phase 8 | Plan & limits | Not started | Mostly deletion. No billing. |
+| Phase 9 | Data & privacy | Not started | Blocked on the `Document.user` cascade. `SUPABASE_SERVICE_ROLE_KEY` is now in `.env`. |
+
+`usage` has no phase. It is already complete.
+
+## 6. Out of Scope
+
+- Mail and push delivery. There is no provider, no template layer, and no scheduler in the repo. Phase 3 stores the preferences and stops there.
+- Billing. No payment provider, no subscription model, no invoice history. Phase 8 reports the allowance that already exists and removes the controls that imply more.
+- Streak freeze. A balance, an earn rule, and a spend ledger are a feature, not a settings toggle. Phase 5 leaves the row disabled.
+- Interface language. The `language` column in Phase 1 is stored, but there is no i18n layer and English is the only option until there is one.
+- Density beyond spacing. Phase 2's compact mode changes row padding only; it does not introduce a second type scale.

@@ -36,6 +36,11 @@ export const PREFERENCE_DEFAULTS = {
   theme: "system",
   density: "comfortable",
   reduceMotion: false,
+  dailyReviewReminder: true,
+  reminderHour: 19,
+  streakAtRisk: true,
+  weeklySummary: false,
+  productUpdates: false,
 } as const satisfies {
   language: Language;
   startPage: StartPage;
@@ -44,6 +49,11 @@ export const PREFERENCE_DEFAULTS = {
   theme: Theme;
   density: Density;
   reduceMotion: boolean;
+  dailyReviewReminder: boolean;
+  reminderHour: number;
+  streakAtRisk: boolean;
+  weeklySummary: boolean;
+  productUpdates: boolean;
 };
 
 export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
@@ -94,6 +104,24 @@ export const WEEK_START_OFFSET: Record<WeekStart, number> = {
 };
 
 /**
+ * Every hour of the day, rather than the four the disabled preview offered.
+ *
+ * A shortlist made sense while the row was a mock-up of an idea. As a stored
+ * setting it does not: "before class" and "after dinner" land at different
+ * hours for different people, and a list that cannot express one of them is a
+ * list that gets ignored. Twenty-four entries still fit a select.
+ *
+ * Labelled on a 24-hour clock deliberately. The alternative is guessing
+ * whether this user reads 7 PM or 19:00, and the app has no locale to guess
+ * from — `language` offers only English, and it is not a region anyway.
+ */
+export const REMINDER_HOUR_OPTIONS: ReadonlyArray<PreferenceOption<string>> =
+  Array.from({ length: 24 }, (_, hour) => ({
+    value: String(hour),
+    label: `${String(hour).padStart(2, "0")}:00`,
+  }));
+
+/**
  * The sentinel the time zone select uses for "follow the browser".
  *
  * Not a zone, and never stored in `User.timeZone` — picking it sets
@@ -139,6 +167,27 @@ export function normalizeWeekStart(value: unknown): WeekStart {
   return isOptionValue(WEEK_START_OPTIONS, value)
     ? value
     : PREFERENCE_DEFAULTS.weekStartsOn;
+}
+
+/**
+ * The only numeric preference, so the only one that cannot lean on an option
+ * list to validate itself.
+ *
+ * Takes both shapes on purpose: a number on the way out of Prisma, a string on
+ * the way in from a select. `Number` rather than `parseInt`, because parseInt
+ * reads "19:00" as 19 and would quietly accept a label where a value belongs.
+ */
+export function normalizeReminderHour(value: unknown): number {
+  const hour =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : Number.NaN;
+
+  return Number.isInteger(hour) && hour >= 0 && hour <= 23
+    ? hour
+    : PREFERENCE_DEFAULTS.reminderHour;
 }
 
 /** The path a signed-in user lands on when the URL carries no `next=`. */
