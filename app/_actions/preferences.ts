@@ -10,6 +10,7 @@ import {
   TIME_ZONE_AUTO,
   normalizeDensity,
   normalizeLanguage,
+  normalizeReminderHour,
   normalizeStartPage,
   normalizeTheme,
   normalizeWeekStart,
@@ -80,7 +81,12 @@ export type PreferenceField =
   | "timeZone"
   | "theme"
   | "density"
-  | "reduceMotion";
+  | "reduceMotion"
+  | "dailyReviewReminder"
+  | "reminderHour"
+  | "streakAtRisk"
+  | "weeklySummary"
+  | "productUpdates";
 
 /** The three that also have to reach the cookie the root layout renders from. */
 const appearanceFields = new Set<PreferenceField>([
@@ -119,10 +125,34 @@ function resolvePreferenceWrite(field: PreferenceField, value: string) {
     return { density: normalizeDensity(value) };
   }
 
-  // The only boolean a control writes. Sent as a string because every control
-  // shares one action signature; anything but "true" is false.
+  // Booleans are sent as strings because every control shares one action
+  // signature; anything but "true" is false. Written out one branch per field
+  // rather than looped over a set of names: a computed key would widen the
+  // return type to a string index signature and hand Prisma an object it can
+  // no longer check the field names of, which is the one thing this function
+  // exists to prevent.
   if (field === "reduceMotion") {
     return { reduceMotion: value === "true" };
+  }
+
+  if (field === "dailyReviewReminder") {
+    return { dailyReviewReminder: value === "true" };
+  }
+
+  if (field === "streakAtRisk") {
+    return { streakAtRisk: value === "true" };
+  }
+
+  if (field === "weeklySummary") {
+    return { weeklySummary: value === "true" };
+  }
+
+  if (field === "productUpdates") {
+    return { productUpdates: value === "true" };
+  }
+
+  if (field === "reminderHour") {
+    return { reminderHour: normalizeReminderHour(value) };
   }
 
   // Time zone is the odd one: the zone itself lives on `User`, and what lands

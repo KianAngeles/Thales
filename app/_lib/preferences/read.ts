@@ -5,6 +5,7 @@ import {
   getStartPagePath,
   normalizeLanguage,
   normalizeDensity,
+  normalizeReminderHour,
   normalizeStartPage,
   normalizeTheme,
   normalizeWeekStart,
@@ -23,6 +24,11 @@ export type UserPreferences = {
   theme: Theme;
   density: Density;
   reduceMotion: boolean;
+  dailyReviewReminder: boolean;
+  reminderHour: number;
+  streakAtRisk: boolean;
+  weeklySummary: boolean;
+  productUpdates: boolean;
 };
 
 /** What a user with no row reads. Resolved once here so no caller branches on null. */
@@ -34,6 +40,11 @@ const resolvedDefaults: UserPreferences = {
   theme: PREFERENCE_DEFAULTS.theme,
   density: PREFERENCE_DEFAULTS.density,
   reduceMotion: PREFERENCE_DEFAULTS.reduceMotion,
+  dailyReviewReminder: PREFERENCE_DEFAULTS.dailyReviewReminder,
+  reminderHour: PREFERENCE_DEFAULTS.reminderHour,
+  streakAtRisk: PREFERENCE_DEFAULTS.streakAtRisk,
+  weeklySummary: PREFERENCE_DEFAULTS.weeklySummary,
+  productUpdates: PREFERENCE_DEFAULTS.productUpdates,
 };
 
 async function loadPreferences(userId: string): Promise<UserPreferences> {
@@ -47,6 +58,11 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
       theme: true,
       density: true,
       reduceMotion: true,
+      dailyReviewReminder: true,
+      reminderHour: true,
+      streakAtRisk: true,
+      weeklySummary: true,
+      productUpdates: true,
     },
   });
 
@@ -68,6 +84,13 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     theme: normalizeTheme(stored.theme),
     density: normalizeDensity(stored.density),
     reduceMotion: stored.reduceMotion,
+    dailyReviewReminder: stored.dailyReviewReminder,
+    // The one stored value that is not a boolean or a member of an option
+    // list, so the only one a hand-edited row could put out of range.
+    reminderHour: normalizeReminderHour(stored.reminderHour),
+    streakAtRisk: stored.streakAtRisk,
+    weeklySummary: stored.weeklySummary,
+    productUpdates: stored.productUpdates,
   };
 }
 

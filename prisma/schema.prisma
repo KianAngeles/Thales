@@ -130,6 +130,24 @@ model UserPreference {
   /// Suppresses the authored animations for a user whose OS does not already
   /// say to. The CSS honours `prefers-reduced-motion` regardless.
   reduceMotion Boolean @default(false)
+
+  /// Whether to be nudged when cards are due. On by default: a spaced
+  /// repetition queue that never asks for you is the reason streaks lapse.
+  dailyReviewReminder Boolean @default(true)
+  /// The hour a reminder would go out, 0-23, read in the user's own zone —
+  /// `User.timeZone`, not UTC. An Int rather than a "19:00" string because a
+  /// scheduler does arithmetic on it, and a string would only be parsed back.
+  reminderHour        Int     @default(19)
+  /// A warning late in the day when nothing has been studied yet. On for the
+  /// same reason as the daily reminder: it is the one that saves a streak.
+  streakAtRisk        Boolean @default(true)
+  /// Off by default, unlike the two above. A digest arrives whether or not you
+  /// opened the app that week, so it is mail the user should ask for rather
+  /// than mail they have to go and stop.
+  weeklySummary       Boolean @default(false)
+  /// Off by default. Marketing is opt-in, and nothing about signing up for a
+  /// study app implies consent to be told about features.
+  productUpdates      Boolean @default(false)
   /// False once the user picks a zone by hand, which is what stops
   /// TimeZoneSync from writing the browser's zone back over their choice on
   /// the next page view. `User.timeZone` still holds the zone itself; this is

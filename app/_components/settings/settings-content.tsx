@@ -84,7 +84,15 @@ export async function SettingsContent({
             reduceMotion={preferences.reduceMotion}
           />
         ),
-        notifications: <NotificationsSection />,
+        notifications: (
+          <NotificationsSection
+            dailyReviewReminder={preferences.dailyReviewReminder}
+            reminderHour={preferences.reminderHour}
+            streakAtRisk={preferences.streakAtRisk}
+            weeklySummary={preferences.weeklySummary}
+            productUpdates={preferences.productUpdates}
+          />
+        ),
         "study-review": <StudyReviewSection />,
         streaks: <StreaksSection timeZone={timeZone} />,
         "study-partner": <StudyPartnerSection />,
