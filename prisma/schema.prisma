@@ -185,6 +185,27 @@ model UserPreference {
   /// user already earned, which is a thing to opt into rather than be given.
   streakCountsAs String @default("any")
 
+  /// Which model is asked first, as an `AiProvider` name. A String rather
+  /// than the enum because app/_lib/preferences/defaults.ts owns the option
+  /// list and is deliberately Prisma-free so the client controls can import
+  /// it; `normalizePreferredProvider` maps it back to a known member on read.
+  /// Only the order changes — the rest of the chain still follows, so this
+  /// can never leave a student with no provider at all.
+  preferredProvider String  @default("GEMINI")
+  /// The helper docked bottom-right on every page. On by default because it
+  /// is a feature the student already has, and a settings phase should not
+  /// quietly take one away.
+  floatingAskWidget Boolean @default(true)
+  /// The "Ask about this" pill on selected text in a document or summary. On
+  /// by default, as above.
+  askAboutSelection Boolean @default(true)
+  /// How far a reply may stray from the document it is attached to:
+  /// "strict", "balanced", or "open". Unrelated to `FallbackGrounding` in
+  /// app/_lib/ai/grounding.ts, which is about how much document text a
+  /// provider is given — this is about what it may say once it has it.
+  /// "balanced" is the behaviour that already shipped.
+  grounding         String  @default("balanced")
+
   /// False once the user picks a zone by hand, which is what stops
   /// TimeZoneSync from writing the browser's zone back over their choice on
   /// the next page view. `User.timeZone` still holds the zone itself; this is

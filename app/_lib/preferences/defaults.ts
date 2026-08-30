@@ -31,6 +31,22 @@ export type QuizLength = "5" | "10" | "20" | "all";
  * place that has to know which `ProgressEventType` falls on which side.
  */
 export type StreakCountsAs = "any" | "review";
+/**
+ * Which model the Study Partner asks first.
+ *
+ * The values are `AiProvider` member names, but the enum is deliberately not
+ * imported: this module has to stay Prisma-free so the client controls can
+ * read the option list. The chain maps the name back to a provider.
+ */
+export type PreferredProvider = "GEMINI" | "GROQ" | "OPENROUTER";
+/**
+ * How far a reply may stray from the document it is attached to.
+ *
+ * Not the same axis as `FallbackGrounding` in app/_lib/ai/grounding.ts, which
+ * decides how much document text a provider is handed and whether it is the
+ * PDF itself. This decides what the model may say once it has it.
+ */
+export type GroundingLevel = "strict" | "balanced" | "open";
 
 /**
  * What a card cap stores when the user has asked for no cap at all.
@@ -75,6 +91,10 @@ export const PREFERENCE_DEFAULTS = {
   revealAnswers: false,
   weeklyGoalDays: 5,
   streakCountsAs: "any",
+  preferredProvider: "GEMINI",
+  floatingAskWidget: true,
+  askAboutSelection: true,
+  grounding: "balanced",
 } as const satisfies {
   language: Language;
   startPage: StartPage;
@@ -96,6 +116,10 @@ export const PREFERENCE_DEFAULTS = {
   revealAnswers: boolean;
   weeklyGoalDays: number;
   streakCountsAs: StreakCountsAs;
+  preferredProvider: PreferredProvider;
+  floatingAskWidget: boolean;
+  askAboutSelection: boolean;
+  grounding: GroundingLevel;
 };
 
 export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
@@ -229,6 +253,30 @@ export const STREAK_COUNTS_AS_OPTIONS: ReadonlyArray<
 ];
 
 /**
+ * The three providers, in the order the chain used before this was a choice.
+ *
+ * All three are offered whether or not their key is configured. An absent key
+ * makes a provider unreachable, not unchoosable: the chain skips it and moves
+ * on, exactly as it does when one is rate limited, so a preference for it is
+ * harmless and becomes live the moment the key is added.
+ */
+export const AI_PROVIDER_OPTIONS: ReadonlyArray<
+  PreferenceOption<PreferredProvider>
+> = [
+  { value: "GEMINI", label: "Gemini" },
+  { value: "GROQ", label: "Groq" },
+  { value: "OPENROUTER", label: "OpenRouter" },
+];
+
+export const GROUNDING_OPTIONS: ReadonlyArray<
+  PreferenceOption<GroundingLevel>
+> = [
+  { value: "strict", label: "Strict" },
+  { value: "balanced", label: "Balanced" },
+  { value: "open", label: "Open" },
+];
+
+/**
  * The four answers QuizModeChooser opens with, as one value.
  *
  * Bundled rather than passed as four props because they travel together from
@@ -358,6 +406,18 @@ export function normalizeStreakCountsAs(value: unknown): StreakCountsAs {
   return isOptionValue(STREAK_COUNTS_AS_OPTIONS, value)
     ? value
     : PREFERENCE_DEFAULTS.streakCountsAs;
+}
+
+export function normalizePreferredProvider(value: unknown): PreferredProvider {
+  return isOptionValue(AI_PROVIDER_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.preferredProvider;
+}
+
+export function normalizeGroundingLevel(value: unknown): GroundingLevel {
+  return isOptionValue(GROUNDING_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.grounding;
 }
 
 export function normalizeQuizMode(value: unknown): QuizMode {

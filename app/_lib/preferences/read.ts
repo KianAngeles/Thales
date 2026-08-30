@@ -11,13 +11,17 @@ import {
   normalizeQuizLength,
   normalizeQuizMode,
   normalizeReminderHour,
+  normalizeGroundingLevel,
+  normalizePreferredProvider,
   normalizeStartPage,
   normalizeStreakCountsAs,
   normalizeTheme,
   normalizeWeeklyGoalDays,
   normalizeWeekStart,
   type Density,
+  type GroundingLevel,
   type Language,
+  type PreferredProvider,
   type QuizLength,
   type QuizMode,
   type StreakCountsAs,
@@ -47,6 +51,10 @@ export type UserPreferences = {
   revealAnswers: boolean;
   weeklyGoalDays: number;
   streakCountsAs: StreakCountsAs;
+  preferredProvider: PreferredProvider;
+  floatingAskWidget: boolean;
+  askAboutSelection: boolean;
+  grounding: GroundingLevel;
 };
 
 /** What a user with no row reads. Resolved once here so no caller branches on null. */
@@ -71,6 +79,10 @@ const resolvedDefaults: UserPreferences = {
   revealAnswers: PREFERENCE_DEFAULTS.revealAnswers,
   weeklyGoalDays: PREFERENCE_DEFAULTS.weeklyGoalDays,
   streakCountsAs: PREFERENCE_DEFAULTS.streakCountsAs,
+  preferredProvider: PREFERENCE_DEFAULTS.preferredProvider,
+  floatingAskWidget: PREFERENCE_DEFAULTS.floatingAskWidget,
+  askAboutSelection: PREFERENCE_DEFAULTS.askAboutSelection,
+  grounding: PREFERENCE_DEFAULTS.grounding,
 };
 
 async function loadPreferences(userId: string): Promise<UserPreferences> {
@@ -97,6 +109,10 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
       revealAnswers: true,
       weeklyGoalDays: true,
       streakCountsAs: true,
+      preferredProvider: true,
+      floatingAskWidget: true,
+      askAboutSelection: true,
+      grounding: true,
     },
   });
 
@@ -136,6 +152,10 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     revealAnswers: stored.revealAnswers,
     weeklyGoalDays: normalizeWeeklyGoalDays(stored.weeklyGoalDays),
     streakCountsAs: normalizeStreakCountsAs(stored.streakCountsAs),
+    preferredProvider: normalizePreferredProvider(stored.preferredProvider),
+    floatingAskWidget: stored.floatingAskWidget,
+    askAboutSelection: stored.askAboutSelection,
+    grounding: normalizeGroundingLevel(stored.grounding),
   };
 }
 

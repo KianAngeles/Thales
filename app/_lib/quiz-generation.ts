@@ -7,6 +7,7 @@ import {
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateQuizWithFallback } from "@/app/_lib/ai/document-generation";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import type { QuizIntent } from "@/app/_lib/ai/quiz-intent";
 import {
@@ -102,7 +103,11 @@ export async function generateAndSaveDocumentQuiz(input: {
 
   const source =
     input.source ?? (await buildDocumentGroundingContext(document, input.supabase));
-  const generated = await generateQuizWithFallback(source, input.preferences);
+  const generated = await generateQuizWithFallback(
+    source,
+    input.preferences,
+    (await readPreferences(userId)).preferredProvider,
+  );
 
   const quizFields = {
     title,

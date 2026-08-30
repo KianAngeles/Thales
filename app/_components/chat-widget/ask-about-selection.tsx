@@ -31,15 +31,38 @@ type AskAboutSelectionProps = {
    * than a widget that isn't even mounted there.
    */
   onAsk?: (selectedText: string) => void;
+  /**
+   * The student's "Ask about a selection" setting. Off, the children render
+   * bare — no wrapper, no listener, no pill — rather than being wrapped in
+   * something that has been told to keep quiet.
+   */
+  enabled?: boolean;
 };
 
 /**
- * Wraps read-only text (a saved summary, a chat reply) so selecting a
- * phrase surfaces a floating "Ask about this" button. Scoped to plain DOM
- * text only — the PDF panel is a native browser iframe with no text layer
- * JS can read, so it can't offer the same affordance.
+ * Wraps read-only text (a saved summary, a chat reply, the rendered pages of
+ * a PDF) so selecting a phrase surfaces a floating "Ask about this" button.
+ * Scoped to plain DOM text, which react-pdf's text layer also counts as.
+ *
+ * The `enabled` gate lives out here rather than inside the listener because
+ * hooks cannot be skipped conditionally: off, nothing below is mounted at all.
  */
-export function AskAboutSelection({ children, onAsk }: AskAboutSelectionProps) {
+export function AskAboutSelection({
+  children,
+  onAsk,
+  enabled = true,
+}: AskAboutSelectionProps) {
+  if (!enabled) {
+    return <>{children}</>;
+  }
+
+  return <SelectionListener onAsk={onAsk}>{children}</SelectionListener>;
+}
+
+function SelectionListener({
+  children,
+  onAsk,
+}: Omit<AskAboutSelectionProps, "enabled">) {
   const containerRef = useRef<HTMLDivElement>(null);
   const askWidget = useAskWidget();
   const handleAsk = onAsk ?? askWidget;

@@ -6,6 +6,7 @@ import { SignInPromptProvider } from "@/app/_components/auth/sign-in-prompt";
 import { TimeZoneSync } from "@/app/_components/app/time-zone-sync";
 import { UsageProvider } from "@/app/_components/usage/usage-context";
 import { resolveAppShellViewer } from "@/app/_lib/auth/session";
+import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { listStudyPartnerSessionsForCurrentUser } from "@/app/_lib/study-partner";
 import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
 
@@ -35,6 +36,10 @@ export default async function AppShellLayout({
     ? await getUsageSnapshotForUser(appUser.id, appUser.timeZone)
     : null;
 
+  // An anonymous visitor gets the defaults, which keep the widget on: it is
+  // one of the things this shell is browsable read-only in order to show.
+  const preferences = await readPreferencesForCurrentUser();
+
   return (
     <SignInPromptProvider signedIn={Boolean(appUser)}>
       <UsageProvider initialUsage={usage}>
@@ -48,7 +53,12 @@ export default async function AppShellLayout({
                   its own scroll container handle the overflow. */}
               <main className="min-w-0 flex-1 px-6 py-8 lg:px-8">{children}</main>
             </div>
-            <ChatWidget />
+            {/* Gated by not mounting it, the way TimeZoneSync below is, rather
+                than by hiding it in CSS: turned off, the widget's client code
+                never reaches the browser at all. */}
+            {preferences.floatingAskWidget ? (
+              <ChatWidget preferredProvider={preferences.preferredProvider} />
+            ) : null}
             {/* Rendered here rather than inside <main>: a modal is fixed to
                 the viewport, and .surface-card sets backdrop-filter, which
                 would make any card an overlay landed in its containing block

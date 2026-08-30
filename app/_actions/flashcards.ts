@@ -16,6 +16,7 @@ import { resolveTimeZone } from "@/app/_lib/time-zone";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { generateFlashcardsWithFallback } from "@/app/_lib/ai/document-generation";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import {
   buildDocumentGroundingContext,
@@ -112,7 +113,11 @@ export async function generateFlashcardsAction(
         feature: UsageFeature.FLASHCARDS,
         estimate: estimateGeneration({ documents: [source], structured: true }),
       },
-      () => generateFlashcardsWithFallback(source),
+      async () =>
+        generateFlashcardsWithFallback(
+          source,
+          (await readPreferences(appUser.id)).preferredProvider,
+        ),
     );
 
     await prisma.$transaction(async (tx) => {

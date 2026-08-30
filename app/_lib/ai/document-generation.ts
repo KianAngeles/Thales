@@ -20,6 +20,8 @@ import {
   MIN_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/app/_lib/ai/quiz-intent";
+import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
+import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
 import {
   generateGeminiFlashcards,
   generateGeminiQuiz,
@@ -187,7 +189,10 @@ function buildSummaryMessages(
   ];
 }
 
-export async function generateSummaryWithFallback(document: AiDocumentContext) {
+export async function generateSummaryWithFallback(
+  document: AiDocumentContext,
+  preferredProvider?: PreferredProvider,
+) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<string>> = [];
 
@@ -230,7 +235,12 @@ export async function generateSummaryWithFallback(document: AiDocumentContext) {
     });
   }
 
-  return runChain(attempts, grounding);
+  // Same ordering the Study Partner uses, from the same helper. A preference
+  // honoured in chat but not in a generated summary would read as a bug.
+  return runChain(
+    orderAttemptsByPreference(attempts, preferredProvider),
+    grounding,
+  );
 }
 
 // ------------------------------------------------------------- flashcards
@@ -303,7 +313,10 @@ function buildFlashcardMessages(
   ];
 }
 
-export async function generateFlashcardsWithFallback(document: AiDocumentContext) {
+export async function generateFlashcardsWithFallback(
+  document: AiDocumentContext,
+  preferredProvider?: PreferredProvider,
+) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<GeneratedFlashcard[]>> = [];
 
@@ -350,7 +363,12 @@ export async function generateFlashcardsWithFallback(document: AiDocumentContext
     });
   }
 
-  return runChain(attempts, grounding);
+  // Same ordering the Study Partner uses, from the same helper. A preference
+  // honoured in chat but not in a generated summary would read as a bug.
+  return runChain(
+    orderAttemptsByPreference(attempts, preferredProvider),
+    grounding,
+  );
 }
 
 // ------------------------------------------------------------------ quiz
@@ -472,6 +490,7 @@ function buildQuizMessages(
 export async function generateQuizWithFallback(
   document: AiDocumentContext,
   preferences?: QuizIntent,
+  preferredProvider?: PreferredProvider,
 ) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<GeneratedQuizQuestion[]>> = [];
@@ -524,5 +543,10 @@ export async function generateQuizWithFallback(
     });
   }
 
-  return runChain(attempts, grounding);
+  // Same ordering the Study Partner uses, from the same helper. A preference
+  // honoured in chat but not in a generated summary would read as a bug.
+  return runChain(
+    orderAttemptsByPreference(attempts, preferredProvider),
+    grounding,
+  );
 }

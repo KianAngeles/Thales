@@ -1,32 +1,47 @@
 import {
+  PreferenceSegmented,
+  PreferenceToggle,
+} from "@/app/_components/settings/settings-controls";
+import {
   SettingsRow,
   SettingsSection,
   SettingsSegmented,
-  SettingsToggle,
 } from "@/app/_components/settings/settings-primitives";
+import {
+  AI_PROVIDER_OPTIONS,
+  GROUNDING_OPTIONS,
+  type GroundingLevel,
+  type PreferredProvider,
+} from "@/app/_lib/preferences/defaults";
 
-// Model choice is decided server-side today by a fallback chain the student
-// never sees. The options below are the three AiProvider values.
-export function StudyPartnerSection() {
+export function StudyPartnerSection({
+  preferredProvider,
+  floatingAskWidget,
+  askAboutSelection,
+  grounding,
+}: {
+  preferredProvider: PreferredProvider;
+  floatingAskWidget: boolean;
+  askAboutSelection: boolean;
+  grounding: GroundingLevel;
+}) {
   return (
     <SettingsSection
       title="Study Partner"
       description="Which model answers, and where the assistant is allowed to appear."
-      comingSoon
     >
+      {/* The order only. Every provider stays in the chain behind this one,
+          so a model that is rate limited still falls through to the next
+          rather than failing the message. */}
       <SettingsRow
         label="Preferred model"
         description="Tried first. Thales falls back to the others if it is unavailable or cannot read the document."
         control={
-          <SettingsSegmented
+          <PreferenceSegmented
+            field="preferredProvider"
             label="Preferred model"
-            value="gemini"
-            disabled
-            options={[
-              { value: "gemini", label: "Gemini" },
-              { value: "groq", label: "Groq" },
-              { value: "openrouter", label: "OpenRouter" },
-            ]}
+            value={preferredProvider}
+            options={AI_PROVIDER_OPTIONS}
           />
         }
       />
@@ -34,20 +49,35 @@ export function StudyPartnerSection() {
       <SettingsRow
         label="Floating ask widget"
         description="The helper docked in the bottom-right corner of every page."
-        control={<SettingsToggle label="Floating ask widget" checked disabled />}
+        control={
+          <PreferenceToggle
+            field="floatingAskWidget"
+            label="Floating ask widget"
+            checked={floatingAskWidget}
+          />
+        }
       />
 
       <SettingsRow
         label="Ask about a selection"
         description="Show a shortcut when you select text on a document or summary."
         control={
-          <SettingsToggle label="Ask about a selection" checked disabled />
+          <PreferenceToggle
+            field="askAboutSelection"
+            label="Ask about a selection"
+            checked={askAboutSelection}
+          />
         }
       />
 
+      {/* Left disabled rather than dropped. A conversation's mode is decided
+          by where it was started — the page you were on, or the document you
+          came in from — and "start attached to a document" cannot say which
+          document without the app picking one for you. The copy says that
+          rather than implying a switch is a release away. */}
       <SettingsRow
         label="Default chat mode"
-        description="Whether a new conversation starts attached to a document or open-ended."
+        description="Decided by where you start. Opening chat from a document attaches it; starting from the sidebar does not. There is no default to set until there is a document to default to."
         control={
           <SettingsSegmented
             label="Default chat mode"
@@ -63,17 +93,13 @@ export function StudyPartnerSection() {
 
       <SettingsRow
         label="Grounding"
-        description="How far a reply may stray from the document it is attached to."
+        description="How far a reply may stray from the document it is attached to. Applies only to a chat with a document attached."
         control={
-          <SettingsSegmented
+          <PreferenceSegmented
+            field="grounding"
             label="Grounding"
-            value="balanced"
-            disabled
-            options={[
-              { value: "strict", label: "Strict" },
-              { value: "balanced", label: "Balanced" },
-              { value: "open", label: "Open" },
-            ]}
+            value={grounding}
+            options={GROUNDING_OPTIONS}
           />
         }
       />

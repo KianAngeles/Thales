@@ -18,6 +18,7 @@ import { Badge } from "@/app/_components/ui/badge";
 import { buttonVariants } from "@/app/_components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
 import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
   getDocumentIngestionLabel,
@@ -92,6 +93,7 @@ export default async function DocumentDetailPage(
     getOwnedDocumentOrThrow(documentId),
     listCollectionsForCurrentUser(),
   ]);
+  const preferences = await readPreferencesForCurrentUser();
   const studyPartnerSession =
     await getLatestDocumentChatSessionForCurrentUser(document.id);
   const notice = getDocumentNotice(searchParams.notice);
@@ -184,12 +186,17 @@ export default async function DocumentDetailPage(
               <PdfSelectableViewer
                 fileUrl={`/api/uploads/documents/${document.id}/file`}
                 title={document.originalFileName ?? "this PDF"}
+                askAboutSelection={preferences.askAboutSelection}
               />
             </div>
-            <p className="px-6 py-4 text-xs text-muted">
-              Select text in the PDF to ask about it, the same as a saved
-              summary.
-            </p>
+            {/* Dropped rather than left standing when the shortcut is off:
+                it describes an affordance that is no longer there. */}
+            {preferences.askAboutSelection ? (
+              <p className="px-6 py-4 text-xs text-muted">
+                Select text in the PDF to ask about it, the same as a saved
+                summary.
+              </p>
+            ) : null}
           </Card>
         ) : null}
 
@@ -313,7 +320,7 @@ export default async function DocumentDetailPage(
                 content={document.summary.content}
                 editedAt={document.summary.editedAt}
               >
-                <AskAboutSelection>
+                <AskAboutSelection enabled={preferences.askAboutSelection}>
                   <div className="rounded-[22px] border border-border bg-background/70 px-5 py-5 text-sm leading-7 text-foreground">
                     <StudyPartnerMarkdown content={document.summary.content} />
                   </div>
