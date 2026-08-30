@@ -40,7 +40,7 @@ The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enu
 | 1 | Workspace | `general` | General | Fully real. All four rows live |
 | 2 | Workspace | `appearance` | Appearance | Fully real. Theme, density, reduce motion all live |
 | 3 | Workspace | `notifications` | Notifications | Fully real. All five rows live; delivery still absent |
-| 4 | Studying | `study-review` | Study & review | All seven rows disabled |
+| 4 | Studying | `study-review` | Study & review | Fully real. All seven rows live |
 | 5 | Studying | `streaks` | Streaks & goals | Day boundary row real; other three disabled |
 | 6 | Studying | `study-partner` | Study Partner | All five rows disabled |
 | 7 | Account | `account` | Account | Email, auth method, onboarding real; display name, Google, password disabled |
@@ -59,7 +59,7 @@ Settings preferences go in a new `UserPreference` model, one row per user, joine
 - `User` stays about identity. `getAppUserByAuthId` in `app/_lib/auth/users.ts` selects exactly five fields, and any settings column added to `User` would have to be added to that `select` or it never reaches `requireOnboardedAppUser()`. A sibling table leaves that hot path alone.
 - Typed columns match the schema as it stands. There is no JSON column anywhere in `prisma/schema.prisma`.
 - Every column carries a default, so a missing row means "all defaults". Reads never create one; only a write upserts.
-- Each phase adds only its own columns, per the roadmap's rule to keep Prisma schema changes incremental and tied to the active phase.
+- Each phase adds only its own columns, per the roadmap's rule to keep Prisma schema changes incremental and tied to the active phase. Phase 4 is the one that also needed a column elsewhere — `Flashcard.firstReviewedAt` — because its cap is a question about cards, not about the user.
 
 `User.displayName` is the exception and belongs on `User`. It is identity, not preference, and it is read on every page render by the sidebar.
 
@@ -218,6 +218,19 @@ Delivery is out of scope. See section 6.
 - Apply the review target and the new-card cap to the flashcard review queue.
 - A working "Reset all cards" action over the scheduling columns added in `20260809070133_add_flashcard_scheduling`, behind a confirmation.
 
+**As built**
+
+- The database already had this phase's columns. A migration named `20260828160656_add_study_review_preferences` was recorded as applied in Supabase but its files existed nowhere — not in `prisma/migrations`, not on `main`, not on `origin/dev`. It was reconstructed from the live schema rather than resetting the database, and the recorded checksum was updated to match, because the original file's exact bytes are not recoverable: 21,600 candidate reconstructions were hashed and none matched. `prisma migrate diff --from-config-datasource --to-schema` reports no difference, so the schema is right even though the SQL text is a reconstruction.
+- `defaultQuizLength` is a String — `"5"`, `"10"`, `"20"`, `"all"` — not an Int with a sentinel. `"all"` is not a count: it is however many questions that particular quiz has, which is a different number every time. The two card caps *are* Ints, where `0` means no limit, because there a cap and its absence are both counts.
+- This phase adds a column outside `UserPreference`: `Flashcard.firstReviewedAt`. Without it "new cards per day" could only mean "new cards per queue", which a reload defeats — review your ten new cards, refresh, get ten more. It is stamped on the review that introduces a card and never moved, and it is deliberately *not* backfilled from `lastReviewedAt`, since a card studied for months before the column existed did not start today.
+- A card counts as new by `lastReviewedAt`, not by `firstReviewedAt`. Cards reviewed before the column existed have no first review recorded, and reading that as "never seen" would have put years of known material back in the new queue.
+- Today's introductions are counted by looking back 48 hours and comparing zoned day keys, the same trick `recordFlashcardReviewActivity` uses, rather than by converting local midnight into a UTC instant.
+- The queue is two queries, not one. Due reviews fill it first and new cards take only what is left, so a pile of new cards cannot crowd out material the schedule actually asked for.
+- The due-count banner is capped the same way the queue is. It used to count every due row; a banner offering 137 cards that opens a queue of 20 is the banner lying about the setting.
+- "No limit" resolves to a ceiling of 200, not to unbounded. The old hardcoded take was 40, and falling back to that would have made "No limit" smaller than "50 cards".
+- `QuizModeChooser`'s `showCorrectAnswer` is now a plain boolean. It was `boolean | null`, with the null disabling the start button until the user answered — which was the only way to ask a question that had nowhere to be remembered. It has somewhere now.
+- The reset row is the one control in settings that does not save on change. Every other row is recoverable by flipping it back; weeks of review history are not, so this one keeps a confirmation, an explicit button, and a count of exactly how many cards it is about to touch.
+
 **Deliverables**
 
 - Quiz mode, length, shuffle, and reveal all default from preferences.
@@ -367,7 +380,7 @@ Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPAB
 | Phase 1 | General | Completed | `UserPreference` landed with `language`, `startPage`, `weekStartsOn`, and `timeZoneAuto`, plus `readPreferences`, `defaults.ts`, `updatePreferenceAction`, `settings-control-styles.ts`, and the client `settings-controls.tsx`. The time zone is editable: picking a zone sets `timeZoneAuto: false` and `syncTimeZoneAction` then leaves it alone, and an "Auto-detect" option hands control back to the browser. |
 | Phase 2 | Appearance | Completed | `theme`, `density`, and `reduceMotion` columns; the dark palette split into `:root[data-theme="dark"]` plus a `:not([data-theme])`-guarded media query; all three stamped on `<html>` in the root layout from one `appearance` cookie. Reseeded from the row on sign-in, which is what carries the choice to a new device. |
 | Phase 3 | Notifications | Completed | `dailyReviewReminder`, `reminderHour`, `streakAtRisk`, `weeklySummary`, and `productUpdates` columns, all five rows live, `Coming soon` dropped for copy that says the choices are saved but nothing is delivered. The reminder hour offers all 24 hours and is gated on the reminder toggle through a control the two rows share. Delivery remains out of scope. |
-| Phase 4 | Study & review | Not started | Highest value: `QuizModeChooser` currently re-asks four questions on every quiz start. |
+| Phase 4 | Study & review | Completed | `dailyReviewTarget`, `newCardsPerDay`, `defaultQuizMode`, `defaultQuizLength`, `shuffleQuestions`, and `revealAnswers` columns, plus `Flashcard.firstReviewedAt` so the new-card cap is daily rather than per queue. All seven rows live. `QuizModeChooser` opens already answered and no longer blocks the start button on a question it cannot remember. The review queue and its due-count banner are both capped on the server. Reset scheduling clears the five SM-2 columns behind a confirmation naming the card count, and touches no deck content. |
 | Phase 5 | Streaks & goals | Not started | Streak freeze deferred; it needs a ledger. |
 | Phase 6 | Study Partner | Not started | Reorders the provider fallback chain; must not disable fallback. |
 | Phase 7 | Account | Not started | `displayName` belongs on `User`, not `UserPreference`. |

@@ -9,6 +9,20 @@ export type ScheduleState = {
   repetitions: number;
 };
 
+/**
+ * Where a card starts, and where a scheduling reset sends it back to.
+ *
+ * Written out here rather than left to the column defaults in the schema:
+ * those only apply to a row being created, so an update that restores a card
+ * has to name every value itself. Keep in step with `Flashcard` in
+ * prisma/schema.prisma.
+ */
+export const INITIAL_SCHEDULE_STATE: ScheduleState = {
+  intervalDays: 0,
+  easeFactor: 2.5,
+  repetitions: 0,
+};
+
 const qualityByRating: Record<ReviewRating, number> = {
   again: 0,
   hard: 3,

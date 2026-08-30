@@ -2,11 +2,25 @@
 
 import { useState } from "react";
 import { Button } from "@/app/_components/ui/button";
+import {
+  resolveQuizLength,
+  type QuizDefaults,
+  type QuizMode,
+} from "@/app/_lib/preferences/defaults";
 
-export type QuizMode = "standard" | "flashcard";
+export type { QuizMode };
 
 type QuizModeChooserProps = {
   totalQuestions: number;
+  /**
+   * What the chooser opens with, from the user's settings.
+   *
+   * Seeded into state rather than read on every render: these are defaults,
+   * not a controlled value. Changing something here is a decision about this
+   * one quiz and is deliberately not written back — the durable answer lives
+   * in Settings → Study & review.
+   */
+  defaults: QuizDefaults;
   onStart: (
     mode: QuizMode,
     showCorrectAnswer: boolean,
@@ -33,22 +47,29 @@ const modeOptions: Array<{ id: QuizMode; label: string; description: string }> =
 
 export function QuizModeChooser({
   totalQuestions,
+  defaults,
   onStart,
 }: QuizModeChooserProps) {
-  const [mode, setMode] = useState<QuizMode>("standard");
-  const [showCorrectAnswer, setShowCorrectAnswer] = useState<boolean | null>(null);
-  // Defaults on: repeating a quiz in a fixed order teaches choice positions
-  // rather than the material. Unlike showCorrectAnswer this needs no explicit
-  // pick, so it never adds a step before starting.
-  const [shuffle, setShuffle] = useState(true);
-  const [questionCount, setQuestionCount] = useState(totalQuestions);
+  const [mode, setMode] = useState<QuizMode>(defaults.mode);
+  // Once a plain boolean. It used to be `boolean | null`, with a null that
+  // disabled the start button until the question was answered — the only way
+  // to ask something that had nowhere to be remembered. It has somewhere now,
+  // so the answer arrives already given and the run starts on one click.
+  const [showCorrectAnswer, setShowCorrectAnswer] = useState(
+    defaults.revealAnswers,
+  );
+  const [shuffle, setShuffle] = useState(defaults.shuffle);
+  // Clamped against this quiz: a stored 20 in front of a twelve-question quiz
+  // is the whole quiz, and starting it as a short run would keep a full
+  // attempt out of the score history for nothing.
+  const [questionCount, setQuestionCount] = useState(() =>
+    resolveQuizLength(defaults.length, totalQuestions),
+  );
 
   const availableLengths = lengthOptions.filter(
     (length) => length < totalQuestions,
   );
   const isShortRun = questionCount < totalQuestions;
-
-  const canStart = mode === "standard" || showCorrectAnswer !== null;
 
   return (
     <div className="rounded-[28px] border border-border bg-background/70 p-6">
@@ -200,10 +221,7 @@ export function QuizModeChooser({
         <Button
           type="button"
           size="lg"
-          disabled={!canStart}
-          onClick={() =>
-            onStart(mode, showCorrectAnswer ?? false, shuffle, questionCount)
-          }
+          onClick={() => onStart(mode, showCorrectAnswer, shuffle, questionCount)}
         >
           {isShortRun && mode === "flashcard"
             ? `Start ${questionCount}-question practice`

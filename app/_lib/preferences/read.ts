@@ -1,16 +1,23 @@
 import { cache } from "react";
 import { prisma } from "@/app/_lib/prisma";
+import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 import {
   PREFERENCE_DEFAULTS,
   getStartPagePath,
+  normalizeDailyReviewTarget,
   normalizeLanguage,
   normalizeDensity,
+  normalizeNewCardsPerDay,
+  normalizeQuizLength,
+  normalizeQuizMode,
   normalizeReminderHour,
   normalizeStartPage,
   normalizeTheme,
   normalizeWeekStart,
   type Density,
   type Language,
+  type QuizLength,
+  type QuizMode,
   type Theme,
   type StartPage,
   type WeekStart,
@@ -29,6 +36,12 @@ export type UserPreferences = {
   streakAtRisk: boolean;
   weeklySummary: boolean;
   productUpdates: boolean;
+  dailyReviewTarget: number;
+  newCardsPerDay: number;
+  defaultQuizMode: QuizMode;
+  defaultQuizLength: QuizLength;
+  shuffleQuestions: boolean;
+  revealAnswers: boolean;
 };
 
 /** What a user with no row reads. Resolved once here so no caller branches on null. */
@@ -45,6 +58,12 @@ const resolvedDefaults: UserPreferences = {
   streakAtRisk: PREFERENCE_DEFAULTS.streakAtRisk,
   weeklySummary: PREFERENCE_DEFAULTS.weeklySummary,
   productUpdates: PREFERENCE_DEFAULTS.productUpdates,
+  dailyReviewTarget: PREFERENCE_DEFAULTS.dailyReviewTarget,
+  newCardsPerDay: PREFERENCE_DEFAULTS.newCardsPerDay,
+  defaultQuizMode: PREFERENCE_DEFAULTS.defaultQuizMode,
+  defaultQuizLength: PREFERENCE_DEFAULTS.defaultQuizLength,
+  shuffleQuestions: PREFERENCE_DEFAULTS.shuffleQuestions,
+  revealAnswers: PREFERENCE_DEFAULTS.revealAnswers,
 };
 
 async function loadPreferences(userId: string): Promise<UserPreferences> {
@@ -63,6 +82,12 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
       streakAtRisk: true,
       weeklySummary: true,
       productUpdates: true,
+      dailyReviewTarget: true,
+      newCardsPerDay: true,
+      defaultQuizMode: true,
+      defaultQuizLength: true,
+      shuffleQuestions: true,
+      revealAnswers: true,
     },
   });
 
@@ -91,6 +116,15 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     streakAtRisk: stored.streakAtRisk,
     weeklySummary: stored.weeklySummary,
     productUpdates: stored.productUpdates,
+    // Ints, so out of range the same way `reminderHour` is: these normalize
+    // against their option lists rather than a bound, since the settings
+    // controls can only render a value the list contains.
+    dailyReviewTarget: normalizeDailyReviewTarget(stored.dailyReviewTarget),
+    newCardsPerDay: normalizeNewCardsPerDay(stored.newCardsPerDay),
+    defaultQuizMode: normalizeQuizMode(stored.defaultQuizMode),
+    defaultQuizLength: normalizeQuizLength(stored.defaultQuizLength),
+    shuffleQuestions: stored.shuffleQuestions,
+    revealAnswers: stored.revealAnswers,
   };
 }
 
@@ -105,6 +139,20 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
  * would miss the cache every time.
  */
 export const readPreferences = cache(loadPreferences);
+
+/**
+ * The same, for a surface that does not already have the user in hand.
+ *
+ * Signed out it returns defaults rather than redirecting, matching how
+ * `listFlashcardSetsForCurrentUser` and friends treat an anonymous visitor:
+ * these pages are browsable read-only, and a preference is the last thing that
+ * should be the reason someone is bounced to a login screen.
+ */
+export const readPreferencesForCurrentUser = cache(async () => {
+  const appUser = await getOptionalOnboardedAppUser();
+
+  return appUser ? readPreferences(appUser.id) : resolvedDefaults;
+});
 
 /**
  * The path this user's start page preference points at.

@@ -15,6 +15,7 @@ import { QuizQuestionsEditor } from "@/app/_components/quizzes/quiz-questions-ed
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/app/_components/ui/button";
 import { normalizeStoredAnswers } from "@/app/_lib/quiz-answers";
+import type { QuizDefaults } from "@/app/_lib/preferences/defaults";
 import {
   clearQuizProgress,
   parseQuizProgress,
@@ -63,6 +64,8 @@ type QuizTakingSurfaceProps = {
     label: string;
     href: string;
   } | null;
+  /** What the chooser opens with. Read from settings on the quizzes page. */
+  quizDefaults: QuizDefaults;
   activeAttemptId?: string;
 };
 
@@ -91,6 +94,7 @@ function formatAttemptDate(value: Date | string) {
 export function QuizTakingSurface({
   quizSet,
   source,
+  quizDefaults,
   activeAttemptId,
 }: QuizTakingSurfaceProps) {
   const [state, formAction, pending] = useActionState<
@@ -498,6 +502,7 @@ export function QuizTakingSurface({
 
           <QuizModeChooser
             totalQuestions={quizSet.questions.length}
+            defaults={quizDefaults}
             onStart={(mode, showCorrectAnswer, shuffle, questionCount) =>
               setStarted({ mode, showCorrectAnswer, shuffle, questionCount })
             }

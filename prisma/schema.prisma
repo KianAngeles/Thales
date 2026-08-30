@@ -148,6 +148,32 @@ model UserPreference {
   /// Off by default. Marketing is opt-in, and nothing about signing up for a
   /// study app implies consent to be told about features.
   productUpdates      Boolean @default(false)
+
+  /// How many due cards make a finished day. 0 is "no limit" — a count and
+  /// its own absence share one column rather than needing a nullable Int
+  /// nothing can order by.
+  dailyReviewTarget Int     @default(20)
+  /// How many cards may get their *first* review in one day. 0 is "no limit",
+  /// as above. Counted against `Flashcard.firstReviewedAt`, so a reload cannot
+  /// hand out a second batch the way a per-queue cap would.
+  newCardsPerDay    Int     @default(10)
+  /// Which mode QuizModeChooser opens on: "standard" or "flashcard".
+  defaultQuizMode   String  @default("standard")
+  /// How many questions a flashcard-mode quiz starts with, as the chooser's
+  /// own vocabulary: "5", "10", "20", or "all". A String rather than an Int
+  /// with a sentinel because "all" is not a count — it is however many the
+  /// quiz happens to have, which is a different number for every quiz.
+  /// Anything but "all" starts a practice run: not scored, and kept out of
+  /// attempt history, which is why "all" is the default.
+  defaultQuizLength String  @default("all")
+  /// On by default: repeating a quiz in a fixed order teaches choice positions
+  /// rather than the material.
+  shuffleQuestions  Boolean @default(true)
+  /// Whether a flashcard-mode quiz shows the correct choice after each answer.
+  /// Off by default, which is the harder of the two: being told only right or
+  /// wrong is what makes the second pass worth taking.
+  revealAnswers     Boolean @default(false)
+
   /// False once the user picks a zone by hand, which is what stops
   /// TimeZoneSync from writing the browser's zone back over their choice on
   /// the next page view. `User.timeZone` still holds the zone itself; this is
@@ -290,12 +316,20 @@ model Flashcard {
   easeFactor     Float     @default(2.5)
   repetitions    Int       @default(0)
   lastReviewedAt DateTime?
+  // When this card was seen for the very first time, which is what makes the
+  // `newCardsPerDay` allowance a daily one. `lastReviewedAt` cannot answer it:
+  // it moves on every review, so a card studied for months is indistinguishable
+  // from one met an hour ago, and a per-queue cap would hand out a fresh batch
+  // on every reload. Cleared by a scheduling reset along with the rest.
+  firstReviewedAt DateTime?
 
   flashcardSetId String
   flashcardSet   FlashcardSet @relation(fields: [flashcardSetId], references: [id], onDelete: Cascade)
 
   @@unique([flashcardSetId, position])
   @@index([dueAt])
+  // Read once per review queue, to count how many cards were introduced today.
+  @@index([firstReviewedAt])
 }
 
 model QuizSet {
