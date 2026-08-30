@@ -12,12 +12,15 @@ import {
   normalizeQuizMode,
   normalizeReminderHour,
   normalizeStartPage,
+  normalizeStreakCountsAs,
   normalizeTheme,
+  normalizeWeeklyGoalDays,
   normalizeWeekStart,
   type Density,
   type Language,
   type QuizLength,
   type QuizMode,
+  type StreakCountsAs,
   type Theme,
   type StartPage,
   type WeekStart,
@@ -42,6 +45,8 @@ export type UserPreferences = {
   defaultQuizLength: QuizLength;
   shuffleQuestions: boolean;
   revealAnswers: boolean;
+  weeklyGoalDays: number;
+  streakCountsAs: StreakCountsAs;
 };
 
 /** What a user with no row reads. Resolved once here so no caller branches on null. */
@@ -64,6 +69,8 @@ const resolvedDefaults: UserPreferences = {
   defaultQuizLength: PREFERENCE_DEFAULTS.defaultQuizLength,
   shuffleQuestions: PREFERENCE_DEFAULTS.shuffleQuestions,
   revealAnswers: PREFERENCE_DEFAULTS.revealAnswers,
+  weeklyGoalDays: PREFERENCE_DEFAULTS.weeklyGoalDays,
+  streakCountsAs: PREFERENCE_DEFAULTS.streakCountsAs,
 };
 
 async function loadPreferences(userId: string): Promise<UserPreferences> {
@@ -88,6 +95,8 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
       defaultQuizLength: true,
       shuffleQuestions: true,
       revealAnswers: true,
+      weeklyGoalDays: true,
+      streakCountsAs: true,
     },
   });
 
@@ -125,6 +134,8 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     defaultQuizLength: normalizeQuizLength(stored.defaultQuizLength),
     shuffleQuestions: stored.shuffleQuestions,
     revealAnswers: stored.revealAnswers,
+    weeklyGoalDays: normalizeWeeklyGoalDays(stored.weeklyGoalDays),
+    streakCountsAs: normalizeStreakCountsAs(stored.streakCountsAs),
   };
 }
 

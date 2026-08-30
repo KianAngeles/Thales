@@ -53,6 +53,48 @@ function pluralizeDays(count: number) {
   return count === 1 ? "day" : "days";
 }
 
+/**
+ * This week against the user's weekly goal.
+ *
+ * The dots are decoration and marked `aria-hidden`: the same count is written
+ * out beside them, so a screen reader gets the number rather than a row of
+ * unlabelled shapes. Filled is clamped to the goal because there are only ever
+ * as many dots as the goal asks for, while the sentence keeps the real count —
+ * six active days against a goal of three is worth saying out loud, and
+ * silently reporting it as three would make the goal a ceiling.
+ */
+function WeeklyGoalMeter({
+  activeDays,
+  goalDays,
+}: {
+  activeDays: number;
+  goalDays: number;
+}) {
+  const met = activeDays >= goalDays;
+  const filled = Math.min(activeDays, goalDays);
+
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm text-muted">
+      <span className="font-medium text-foreground">This week</span>
+      <span className="flex gap-1" aria-hidden="true">
+        {Array.from({ length: goalDays }, (_, index) => (
+          <span
+            key={index}
+            className={`size-2.5 rounded-full ${
+              index < filled ? "bg-primary" : "bg-surface-strong"
+            }`}
+          />
+        ))}
+      </span>
+      <span>
+        {met
+          ? `Goal met — ${activeDays} active ${pluralizeDays(activeDays)}.`
+          : `${activeDays} of ${goalDays} ${pluralizeDays(goalDays)}.`}
+      </span>
+    </p>
+  );
+}
+
 function LegendSwatch({ level }: { level: StreakLevel }) {
   return (
     <span
@@ -65,11 +107,19 @@ function LegendSwatch({ level }: { level: StreakLevel }) {
 export function StudyStreakCard({
   streak,
   weekStartsOn,
+  weeklyGoalDays,
 }: {
   streak: StudyStreak;
   weekStartsOn: WeekStart;
+  weeklyGoalDays: number;
 }) {
-  const { currentStreak, longestStreak, totalActions, activeDays } = streak;
+  const {
+    currentStreak,
+    longestStreak,
+    totalActions,
+    activeDays,
+    currentWeekActiveDays,
+  } = streak;
   const weekdayLabels = getWeekdayLabels(weekStartsOn);
 
   return (
@@ -90,6 +140,10 @@ export function StudyStreakCard({
               ? `Nothing running right now — one study action today starts a new streak. Longest run so far: ${longestStreak} ${pluralizeDays(longestStreak)}.`
               : `Longest run ${longestStreak} ${pluralizeDays(longestStreak)} · ${totalActions} study actions across ${activeDays} ${pluralizeDays(activeDays)} this year.`}
           </p>
+          <WeeklyGoalMeter
+            activeDays={currentWeekActiveDays}
+            goalDays={weeklyGoalDays}
+          />
         </div>
 
         <div
@@ -110,8 +164,9 @@ export function StudyStreakCard({
 
       <p className="sr-only">
         {activeDays} {pluralizeDays(activeDays)} of study activity in the last
-        year, {totalActions} actions in total. Days with activity are listed
-        below.
+        year, {totalActions} actions in total. {currentWeekActiveDays} of a goal
+        of {weeklyGoalDays} {pluralizeDays(weeklyGoalDays)} so far this week.
+        Days with activity are listed below.
       </p>
 
       <div className="mt-8 flex gap-2.5">
