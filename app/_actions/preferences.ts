@@ -8,8 +8,12 @@ import {
 } from "@/app/_lib/auth/session";
 import {
   TIME_ZONE_AUTO,
+  normalizeDailyReviewTarget,
   normalizeDensity,
   normalizeLanguage,
+  normalizeNewCardsPerDay,
+  normalizeQuizLength,
+  normalizeQuizMode,
   normalizeReminderHour,
   normalizeStartPage,
   normalizeTheme,
@@ -86,7 +90,27 @@ export type PreferenceField =
   | "reminderHour"
   | "streakAtRisk"
   | "weeklySummary"
-  | "productUpdates";
+  | "productUpdates"
+  | "dailyReviewTarget"
+  | "newCardsPerDay"
+  | "defaultQuizMode"
+  | "defaultQuizLength"
+  | "shuffleQuestions"
+  | "revealAnswers";
+
+/** The two that decide how big tomorrow's review queue is. */
+const reviewQueueFields = new Set<PreferenceField>([
+  "dailyReviewTarget",
+  "newCardsPerDay",
+]);
+
+/** The four QuizModeChooser opens with, read on the quizzes page. */
+const quizDefaultFields = new Set<PreferenceField>([
+  "defaultQuizMode",
+  "defaultQuizLength",
+  "shuffleQuestions",
+  "revealAnswers",
+]);
 
 /** The three that also have to reach the cookie the root layout renders from. */
 const appearanceFields = new Set<PreferenceField>([
@@ -151,8 +175,32 @@ function resolvePreferenceWrite(field: PreferenceField, value: string) {
     return { productUpdates: value === "true" };
   }
 
+  if (field === "shuffleQuestions") {
+    return { shuffleQuestions: value === "true" };
+  }
+
+  if (field === "revealAnswers") {
+    return { revealAnswers: value === "true" };
+  }
+
   if (field === "reminderHour") {
     return { reminderHour: normalizeReminderHour(value) };
+  }
+
+  if (field === "dailyReviewTarget") {
+    return { dailyReviewTarget: normalizeDailyReviewTarget(value) };
+  }
+
+  if (field === "newCardsPerDay") {
+    return { newCardsPerDay: normalizeNewCardsPerDay(value) };
+  }
+
+  if (field === "defaultQuizMode") {
+    return { defaultQuizMode: normalizeQuizMode(value) };
+  }
+
+  if (field === "defaultQuizLength") {
+    return { defaultQuizLength: normalizeQuizLength(value) };
   }
 
   // Time zone is the odd one: the zone itself lives on `User`, and what lands
@@ -230,6 +278,20 @@ export async function updatePreferenceAction(
   // so its cached render is wrong the moment they land.
   if (field === "weekStartsOn" || field === "timeZone") {
     revalidatePath("/dashboard");
+  }
+
+  // The queue is assembled on the server from these two, so the review page
+  // and the due-count banner in front of it are both wrong until they refetch.
+  if (reviewQueueFields.has(field)) {
+    revalidatePath("/flashcards");
+    revalidatePath("/flashcards/review");
+    revalidatePath("/dashboard");
+  }
+
+  // The chooser is seeded from props the quizzes page reads, not from state it
+  // fetches, so a saved default only reaches it through a fresh render.
+  if (quizDefaultFields.has(field)) {
+    revalidatePath("/quizzes");
   }
 
   // Appearance is stamped on <html> in the root layout, so every route is

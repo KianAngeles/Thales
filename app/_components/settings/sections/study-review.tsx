@@ -1,88 +1,96 @@
-import { Button } from "@/app/_components/ui/button";
+import { ResetSchedulingRow } from "@/app/_components/settings/reset-scheduling-row";
 import {
   SettingsRow,
   SettingsSection,
-  SettingsSelect,
-  SettingsSegmented,
-  SettingsToggle,
 } from "@/app/_components/settings/settings-primitives";
+import {
+  PreferenceSegmented,
+  PreferenceSelect,
+  PreferenceToggle,
+} from "@/app/_components/settings/settings-controls";
+import {
+  DAILY_REVIEW_TARGET_OPTIONS,
+  NEW_CARDS_PER_DAY_OPTIONS,
+  QUIZ_LENGTH_OPTIONS,
+  QUIZ_MODE_OPTIONS,
+  type QuizLength,
+  type QuizMode,
+} from "@/app/_lib/preferences/defaults";
 
-// The four quiz rows mirror the choices QuizModeChooser puts in front of you
-// every single time you start a quiz, and then forgets. Remembering them here
-// is the most obvious setting this app is missing.
-export function StudyReviewSection() {
+// The four quiz rows are the choices QuizModeChooser used to put in front of
+// you every single time you started a quiz, and then forget. They are answered
+// here once instead. The chooser still shows them, so a single quiz can still
+// be run differently — what changed is that it opens already answered.
+export function StudyReviewSection({
+  dailyReviewTarget,
+  newCardsPerDay,
+  defaultQuizMode,
+  defaultQuizLength,
+  shuffleQuestions,
+  revealAnswers,
+  flashcardCount,
+}: {
+  dailyReviewTarget: number;
+  newCardsPerDay: number;
+  defaultQuizMode: QuizMode;
+  defaultQuizLength: QuizLength;
+  shuffleQuestions: boolean;
+  revealAnswers: boolean;
+  flashcardCount: number;
+}) {
   return (
     <SettingsSection
       title="Study & review"
-      description="Defaults for flashcard scheduling and for starting a quiz. Today both are decided per session and never remembered."
-      comingSoon
+      description="Defaults for flashcard scheduling and for starting a quiz. Both caps are applied on the server, so the queue you are handed is already the size you asked for."
     >
       <SettingsRow
         label="Daily review target"
-        description="How many due cards make a finished day."
+        description="How many due cards make a finished day. Cards the schedule has asked for fill the queue first."
         control={
-          <SettingsSelect
+          <PreferenceSelect
+            field="dailyReviewTarget"
             label="Daily review target"
-            value="20"
-            disabled
-            options={[
-              { value: "10", label: "10 cards" },
-              { value: "20", label: "20 cards" },
-              { value: "50", label: "50 cards" },
-              { value: "0", label: "No limit" },
-            ]}
+            value={String(dailyReviewTarget)}
+            options={DAILY_REVIEW_TARGET_OPTIONS}
           />
         }
       />
 
       <SettingsRow
         label="New cards per day"
-        description="Caps how many freshly generated cards enter the rotation at once."
+        description="Caps how many cards you meet for the first time each day, counted across every deck. Spent for the day once you have seen them, so reloading does not hand out more."
         control={
-          <SettingsSelect
+          <PreferenceSelect
+            field="newCardsPerDay"
             label="New cards per day"
-            value="10"
-            disabled
-            options={[
-              { value: "5", label: "5" },
-              { value: "10", label: "10" },
-              { value: "20", label: "20" },
-              { value: "0", label: "No limit" },
-            ]}
+            value={String(newCardsPerDay)}
+            options={NEW_CARDS_PER_DAY_OPTIONS}
           />
         }
       />
 
       <SettingsRow
         label="Default quiz mode"
-        description="Standard shows every question at once; flashcard goes one at a time."
+        description="Standard shows every question at once; flashcard goes one at a time. The three rows below only apply to flashcard mode."
         control={
-          <SettingsSegmented
+          <PreferenceSegmented
+            field="defaultQuizMode"
             label="Default quiz mode"
-            value="standard"
-            disabled
-            options={[
-              { value: "standard", label: "Standard" },
-              { value: "flashcard", label: "Flashcard" },
-            ]}
+            value={defaultQuizMode}
+            options={QUIZ_MODE_OPTIONS}
           />
         }
       />
 
       <SettingsRow
         label="Default quiz length"
-        description="Shorter runs are offered whenever the quiz has more questions than this."
+        description="Anything shorter than the whole quiz is a practice run: not scored, and kept out of your attempt history so saved scores stay comparable."
         control={
-          <SettingsSegmented
+          <PreferenceSegmented
+            field="defaultQuizLength"
             label="Default quiz length"
-            value="all"
-            disabled
-            options={[
-              { value: "5", label: "5" },
-              { value: "10", label: "10" },
-              { value: "20", label: "20" },
-              { value: "all", label: "All" },
-            ]}
+            value={defaultQuizLength}
+            options={QUIZ_LENGTH_OPTIONS}
           />
         }
       />
@@ -90,24 +98,28 @@ export function StudyReviewSection() {
       <SettingsRow
         label="Shuffle questions"
         description="Repeating a quiz in a fixed order teaches choice positions rather than the material."
-        control={<SettingsToggle label="Shuffle questions" checked disabled />}
+        control={
+          <PreferenceToggle
+            field="shuffleQuestions"
+            label="Shuffle questions"
+            checked={shuffleQuestions}
+          />
+        }
       />
 
       <SettingsRow
         label="Reveal answers as you go"
-        description="Check each answer before moving on, instead of scoring at the end."
-        control={<SettingsToggle label="Reveal answers as you go" disabled />}
-      />
-
-      <SettingsRow
-        label="Reset scheduling"
-        description="Sends every card back to its first review. Your decks and edits are kept."
+        description="Shows the correct choice and its explanation after each answer, instead of only telling you right or wrong."
         control={
-          <Button variant="danger" size="sm" disabled>
-            Reset all cards
-          </Button>
+          <PreferenceToggle
+            field="revealAnswers"
+            label="Reveal answers as you go"
+            checked={revealAnswers}
+          />
         }
       />
+
+      <ResetSchedulingRow cardCount={flashcardCount} />
     </SettingsSection>
   );
 }

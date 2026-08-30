@@ -5,6 +5,7 @@ import { QuizzesWorkspace } from "@/app/_components/quizzes/quizzes-workspace";
 import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";
 import { EmptyState } from "@/app/_components/ui/empty-state";
+import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import {
   getQuizNotice,
   listQuizSetSnapshotsForCurrentUser,
@@ -15,9 +16,10 @@ export default async function QuizzesPage(props: {
   searchParams: Promise<{ notice?: string; set?: string; attempt?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const [quizSets, weakSpotCount] = await Promise.all([
+  const [quizSets, weakSpotCount, preferences] = await Promise.all([
     listQuizSetSnapshotsForCurrentUser(),
     getWeakSpotCountForCurrentUser(),
+    readPreferencesForCurrentUser(),
   ]);
   const notice = getQuizNotice(searchParams.notice);
   const requestedSetId = searchParams.set?.trim();
@@ -77,7 +79,15 @@ export default async function QuizzesPage(props: {
           }
         />
       ) : (
-        <QuizzesWorkspace quizSets={quizSets} />
+        <QuizzesWorkspace
+          quizSets={quizSets}
+          quizDefaults={{
+            mode: preferences.defaultQuizMode,
+            length: preferences.defaultQuizLength,
+            shuffle: preferences.shuffleQuestions,
+            revealAnswers: preferences.revealAnswers,
+          }}
+        />
       )}
     </div>
   );

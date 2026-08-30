@@ -14,6 +14,23 @@ export type Theme = "system" | "light" | "dark";
 export type Density = "comfortable" | "compact";
 export type WeekStart = "sun" | "mon";
 export type Language = "en";
+export type QuizMode = "standard" | "flashcard";
+/**
+ * How long a quiz runs, in the chooser's own vocabulary rather than as a
+ * number. "all" is not a count — it is however many questions this particular
+ * quiz has, which is a different number for every quiz — so the preference
+ * cannot be an Int without inventing a sentinel that means "ask the quiz".
+ */
+export type QuizLength = "5" | "10" | "20" | "all";
+
+/**
+ * What a card cap stores when the user has asked for no cap at all.
+ *
+ * Zero rather than null: a limit and its own absence live in one non-null Int
+ * column, and "review zero cards a day" is not a setting anyone wants, so the
+ * value is free to mean the opposite.
+ */
+export const NO_LIMIT = 0;
 
 export type PreferenceOption<Value extends string> = {
   value: Value;
@@ -41,6 +58,12 @@ export const PREFERENCE_DEFAULTS = {
   streakAtRisk: true,
   weeklySummary: false,
   productUpdates: false,
+  dailyReviewTarget: 20,
+  newCardsPerDay: 10,
+  defaultQuizMode: "standard",
+  defaultQuizLength: "all",
+  shuffleQuestions: true,
+  revealAnswers: false,
 } as const satisfies {
   language: Language;
   startPage: StartPage;
@@ -54,6 +77,12 @@ export const PREFERENCE_DEFAULTS = {
   streakAtRisk: boolean;
   weeklySummary: boolean;
   productUpdates: boolean;
+  dailyReviewTarget: number;
+  newCardsPerDay: number;
+  defaultQuizMode: QuizMode;
+  defaultQuizLength: QuizLength;
+  shuffleQuestions: boolean;
+  revealAnswers: boolean;
 };
 
 export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
@@ -122,6 +151,65 @@ export const REMINDER_HOUR_OPTIONS: ReadonlyArray<PreferenceOption<string>> =
   }));
 
 /**
+ * How many due cards make a finished day.
+ *
+ * Offered as a shortlist rather than every hour's worth of options, unlike the
+ * reminder hour: this is a target someone picks once and lives with, and the
+ * difference between 20 and 22 is not a difference anybody can feel.
+ */
+export const DAILY_REVIEW_TARGET_OPTIONS: ReadonlyArray<
+  PreferenceOption<string>
+> = [
+  { value: "10", label: "10 cards" },
+  { value: "20", label: "20 cards" },
+  { value: "50", label: "50 cards" },
+  { value: String(NO_LIMIT), label: "No limit" },
+];
+
+/**
+ * How many cards may be met for the first time in one day.
+ *
+ * Smaller numbers than the review target on purpose. A new card is a card you
+ * will see again tomorrow, and the day after, so twenty new cards today is a
+ * commitment to a much longer queue all week — which is exactly the trap this
+ * cap exists to stop.
+ */
+export const NEW_CARDS_PER_DAY_OPTIONS: ReadonlyArray<PreferenceOption<string>> =
+  [
+    { value: "5", label: "5 cards" },
+    { value: "10", label: "10 cards" },
+    { value: "20", label: "20 cards" },
+    { value: String(NO_LIMIT), label: "No limit" },
+  ];
+
+export const QUIZ_MODE_OPTIONS: ReadonlyArray<PreferenceOption<QuizMode>> = [
+  { value: "standard", label: "Standard" },
+  { value: "flashcard", label: "Flashcard" },
+];
+
+export const QUIZ_LENGTH_OPTIONS: ReadonlyArray<PreferenceOption<QuizLength>> = [
+  { value: "5", label: "5" },
+  { value: "10", label: "10" },
+  { value: "20", label: "20" },
+  { value: "all", label: "All" },
+];
+
+/**
+ * The four answers QuizModeChooser opens with, as one value.
+ *
+ * Bundled rather than passed as four props because they travel together from
+ * the quizzes page, through the workspace and the taking surface, to the
+ * chooser — and four props threaded through three components that care about
+ * none of them is four chances to drop one.
+ */
+export type QuizDefaults = {
+  mode: QuizMode;
+  length: QuizLength;
+  shuffle: boolean;
+  revealAnswers: boolean;
+};
+
+/**
  * The sentinel the time zone select uses for "follow the browser".
  *
  * Not a zone, and never stored in `User.timeZone` — picking it sets
@@ -188,6 +276,67 @@ export function normalizeReminderHour(value: unknown): number {
   return Number.isInteger(hour) && hour >= 0 && hour <= 23
     ? hour
     : PREFERENCE_DEFAULTS.reminderHour;
+}
+
+/**
+ * A card cap, which is a count in a fixed list rather than any integer.
+ *
+ * Shares `normalizeReminderHour`'s tolerance of both shapes — a number out of
+ * Prisma, a string in from a select — but validates against the option list
+ * instead of a range, because 37 cards a day is not a setting the UI can
+ * render even though it is a perfectly good number.
+ */
+function normalizeCardCount(
+  options: ReadonlyArray<PreferenceOption<string>>,
+  value: unknown,
+  fallback: number,
+): number {
+  const asString = typeof value === "number" ? String(value) : value;
+
+  return isOptionValue(options, asString) ? Number(asString) : fallback;
+}
+
+export function normalizeDailyReviewTarget(value: unknown): number {
+  return normalizeCardCount(
+    DAILY_REVIEW_TARGET_OPTIONS,
+    value,
+    PREFERENCE_DEFAULTS.dailyReviewTarget,
+  );
+}
+
+export function normalizeNewCardsPerDay(value: unknown): number {
+  return normalizeCardCount(
+    NEW_CARDS_PER_DAY_OPTIONS,
+    value,
+    PREFERENCE_DEFAULTS.newCardsPerDay,
+  );
+}
+
+export function normalizeQuizMode(value: unknown): QuizMode {
+  return isOptionValue(QUIZ_MODE_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.defaultQuizMode;
+}
+
+export function normalizeQuizLength(value: unknown): QuizLength {
+  return isOptionValue(QUIZ_LENGTH_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.defaultQuizLength;
+}
+
+/**
+ * The stored length as a question count for one specific quiz.
+ *
+ * Clamped rather than trusted: a stored 20 against a twelve-question quiz is
+ * not a short run, it is the whole thing, and starting it as a practice run
+ * would keep a full attempt out of the score history for no reason.
+ */
+export function resolveQuizLength(length: QuizLength, totalQuestions: number) {
+  if (length === "all") {
+    return totalQuestions;
+  }
+
+  return Math.min(Number(length), totalQuestions);
 }
 
 /** The path a signed-in user lands on when the URL carries no `next=`. */

@@ -13,6 +13,7 @@ import {
   getCurrentUserState,
   requireOnboardedAppUser,
 } from "@/app/_lib/auth/session";
+import { getFlashcardCountForCurrentUser } from "@/app/_lib/flashcards";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { resolveTimeZone } from "@/app/_lib/time-zone";
 import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
@@ -58,6 +59,9 @@ export async function SettingsContent({
   const currentUser = await getCurrentUserState();
   const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
   const preferences = await readPreferences(appUser.id);
+  // Only for the reset row's confirmation, which has to name what it is about
+  // to touch rather than say "all cards" over an unknown number.
+  const flashcardCount = await getFlashcardCountForCurrentUser();
 
   const providerLabel = getProviderLabel(
     currentUser?.authUser.app_metadata?.provider,
@@ -93,7 +97,17 @@ export async function SettingsContent({
             productUpdates={preferences.productUpdates}
           />
         ),
-        "study-review": <StudyReviewSection />,
+        "study-review": (
+          <StudyReviewSection
+            dailyReviewTarget={preferences.dailyReviewTarget}
+            newCardsPerDay={preferences.newCardsPerDay}
+            defaultQuizMode={preferences.defaultQuizMode}
+            defaultQuizLength={preferences.defaultQuizLength}
+            shuffleQuestions={preferences.shuffleQuestions}
+            revealAnswers={preferences.revealAnswers}
+            flashcardCount={flashcardCount}
+          />
+        ),
         streaks: <StreaksSection timeZone={timeZone} />,
         "study-partner": <StudyPartnerSection />,
         account: (

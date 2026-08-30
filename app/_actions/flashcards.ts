@@ -21,7 +21,11 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
-import { scheduleNextReview, type ReviewRating } from "@/app/_lib/spaced-repetition";
+import {
+  INITIAL_SCHEDULE_STATE,
+  scheduleNextReview,
+  type ReviewRating,
+} from "@/app/_lib/spaced-repetition";
 import { estimateGeneration } from "@/app/_lib/usage/estimates";
 import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
 
@@ -221,6 +225,7 @@ export async function submitFlashcardReviewAction(
       intervalDays: true,
       easeFactor: true,
       repetitions: true,
+      lastReviewedAt: true,
     },
   });
 
@@ -229,6 +234,8 @@ export async function submitFlashcardReviewAction(
   }
 
   const next = scheduleNextReview(flashcard, rating);
+  const reviewedAt = new Date();
+  const isFirstReview = flashcard.lastReviewedAt === null;
 
   await prisma.$transaction(async (tx) => {
     await tx.flashcard.update({
@@ -240,7 +247,14 @@ export async function submitFlashcardReviewAction(
         intervalDays: next.intervalDays,
         easeFactor: next.easeFactor,
         repetitions: next.repetitions,
-        lastReviewedAt: new Date(),
+        lastReviewedAt: reviewedAt,
+        // Stamped on the review that introduces the card and never moved
+        // after, which is what makes `newCardsPerDay` a daily allowance
+        // instead of a per-queue one. Conditional rather than
+        // `firstReviewedAt ?? reviewedAt`: a card studied for months before
+        // this column existed has no first review recorded, and backfilling
+        // today would spend one of today's new-card slots on old material.
+        firstReviewedAt: isFirstReview ? reviewedAt : undefined,
       },
     });
 
@@ -258,6 +272,53 @@ export async function submitFlashcardReviewAction(
   revalidatePath("/dashboard");
 
   return { success: true };
+}
+
+export type FlashcardResetFormState = {
+  message?: string;
+  /** Set only on a completed reset, so the row can report what it did. */
+  resetCount?: number;
+};
+
+/**
+ * Send every card back to its first review.
+ *
+ * Scoped through the deck's owner rather than taking an id, because this is
+ * the one flashcard action with no target to check: it is deliberately every
+ * card the user has. Deck content is untouched — only the five SM-2 columns
+ * are written, so prompts, answers, and hand edits all survive.
+ */
+export async function resetFlashcardSchedulingAction(): Promise<FlashcardResetFormState> {
+  const appUser = await requireOnboardedAppUser();
+
+  try {
+    const { count } = await prisma.flashcard.updateMany({
+      where: {
+        flashcardSet: {
+          userId: appUser.id,
+        },
+      },
+      data: {
+        // Due now rather than at some future date: a reset is a request to
+        // start over today, not to be told to come back tomorrow.
+        dueAt: new Date(),
+        ...INITIAL_SCHEDULE_STATE,
+        lastReviewedAt: null,
+        // Cleared with the rest, so a reset deck is genuinely new again and
+        // meters back in at `newCardsPerDay` instead of arriving all at once.
+        firstReviewedAt: null,
+      },
+    });
+
+    revalidatePath("/flashcards");
+    revalidatePath("/flashcards/review");
+    revalidatePath("/dashboard");
+    revalidatePath("/settings");
+
+    return { resetCount: count };
+  } catch {
+    return { message: "Could not reset scheduling. Try again in a moment." };
+  }
 }
 
 // --- Hand-editing a saved deck -------------------------------------------
