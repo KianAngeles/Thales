@@ -3,6 +3,8 @@ import {
   buildQuizRequestRules,
   type QuizIntent,
 } from "@/app/_lib/ai/quiz-intent";
+import { groundingRule } from "@/app/_lib/ai/grounding-level";
+import type { GroundingLevel } from "@/app/_lib/preferences/defaults";
 import { recordProviderUsage } from "@/app/_lib/usage/meter";
 
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
@@ -63,6 +65,8 @@ type GenerateGeminiStudyPartnerReplyInput = {
   }>;
   /** App pages and the student's library, so replies can link to them. */
   navigation?: string | undefined;
+  /** How far this student lets a reply stray from the attached document. */
+  grounding?: GroundingLevel | undefined;
   attachedDocument?:
     | {
         title: string;
@@ -217,6 +221,10 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
     "Rules:",
     "- If a document is attached, stay grounded in that document and say when the answer is not supported by the attached material.",
     "- If no document is attached, answer in general study mode and do not claim document grounding.",
+    // The student's own choice about how far a reply may stray. Stated only
+    // when a document is attached; with nothing attached it would be an
+    // instruction about a source that does not exist.
+    ...(input.attachedDocument ? [groundingRule(input.grounding)] : []),
     "- Prefer organized, readable responses over long unstructured paragraphs.",
     "- Use bullets or short sections when it improves clarity.",
     "- Do not invent citations or pretend you read a document when one is not attached.",

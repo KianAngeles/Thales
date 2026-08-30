@@ -3,6 +3,7 @@
 import { ChatSessionMode, ChatMessageRole, UsageFeature } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import { prisma } from "@/app/_lib/prisma";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
@@ -181,10 +182,13 @@ export async function sendStudyPartnerMessageAction(
         }),
       },
       async () => {
+        const preferences = await readPreferences(appUser.id);
         const reply = await generateStudyPartnerReply({
           message,
           history,
           document: documentContext,
+          preferredProvider: preferences.preferredProvider,
+          grounding: preferences.grounding,
         });
 
         // Named once from the opening exchange; falls back to the trimmed

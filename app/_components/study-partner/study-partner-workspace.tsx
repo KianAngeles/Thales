@@ -16,6 +16,7 @@ import {
 import { StudyIntentPrompts } from "@/app/_components/study-partner/study-intent-prompts";
 import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
+import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
@@ -82,11 +83,17 @@ type LocalMessage = {
 type StudyPartnerWorkspaceProps = {
   sessions: StudyPartnerSessionSnapshot[];
   attachmentOptions: StudyPartnerAttachmentOption[];
+  /** The student's "Ask about a selection" setting. */
+  askAboutSelection: boolean;
+  /** Which model they asked for, so a reply can say whether it obliged. */
+  preferredProvider: PreferredProvider;
 };
 
 export function StudyPartnerWorkspace({
   sessions,
   attachmentOptions,
+  askAboutSelection,
+  preferredProvider,
 }: StudyPartnerWorkspaceProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -460,7 +467,12 @@ export function StudyPartnerWorkspace({
           {hasMessages ? (
             <StudyPartnerMessageThread
               variant="immersive"
-              onAskAboutSelection={handleAskAboutReplySelection}
+              // Not passed at all when the setting is off: the thread already
+              // renders the pill only for a caller that hands it a handler.
+              onAskAboutSelection={
+                askAboutSelection ? handleAskAboutReplySelection : undefined
+              }
+              preferredProvider={preferredProvider}
               messages={localMessages}
             />
           ) : (

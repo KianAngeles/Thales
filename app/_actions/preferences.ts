@@ -11,7 +11,9 @@ import {
   normalizeDailyReviewTarget,
   normalizeDensity,
   normalizeLanguage,
+  normalizeGroundingLevel,
   normalizeNewCardsPerDay,
+  normalizePreferredProvider,
   normalizeQuizLength,
   normalizeQuizMode,
   normalizeReminderHour,
@@ -100,7 +102,11 @@ export type PreferenceField =
   | "shuffleQuestions"
   | "revealAnswers"
   | "weeklyGoalDays"
-  | "streakCountsAs";
+  | "streakCountsAs"
+  | "preferredProvider"
+  | "floatingAskWidget"
+  | "askAboutSelection"
+  | "grounding";
 
 /** The two that decide how big tomorrow's review queue is. */
 const reviewQueueFields = new Set<PreferenceField>([
@@ -120,6 +126,14 @@ const quizDefaultFields = new Set<PreferenceField>([
 const streakFields = new Set<PreferenceField>([
   "weeklyGoalDays",
   "streakCountsAs",
+]);
+
+/** The four the Study Partner reads: who answers, how, and where it appears. */
+const studyPartnerFields = new Set<PreferenceField>([
+  "preferredProvider",
+  "floatingAskWidget",
+  "askAboutSelection",
+  "grounding",
 ]);
 
 /** The three that also have to reach the cookie the root layout renders from. */
@@ -221,6 +235,22 @@ function resolvePreferenceWrite(field: PreferenceField, value: string) {
     return { streakCountsAs: normalizeStreakCountsAs(value) };
   }
 
+  if (field === "floatingAskWidget") {
+    return { floatingAskWidget: value === "true" };
+  }
+
+  if (field === "askAboutSelection") {
+    return { askAboutSelection: value === "true" };
+  }
+
+  if (field === "preferredProvider") {
+    return { preferredProvider: normalizePreferredProvider(value) };
+  }
+
+  if (field === "grounding") {
+    return { grounding: normalizeGroundingLevel(value) };
+  }
+
   // Time zone is the odd one: the zone itself lives on `User`, and what lands
   // in `UserPreference` is only the question of whether the browser is still
   // allowed to change it.
@@ -316,6 +346,13 @@ export async function updatePreferenceAction(
   // rewrites the squares and the streak numbers rather than only the goal line.
   if (streakFields.has(field)) {
     revalidatePath("/dashboard");
+  }
+
+  // The widget is mounted in the app-wide layout, so turning it off is a
+  // layout-level change rather than a page one. The workspace and the document
+  // page read the other three when they render.
+  if (studyPartnerFields.has(field)) {
+    revalidatePath("/", "layout");
   }
 
   // Appearance is stamped on <html> in the root layout, so every route is

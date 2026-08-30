@@ -13,6 +13,7 @@ import {
   StudyPartnerMarkdown,
   TypingIndicator,
 } from "@/app/_components/study-partner/study-partner-message-thread";
+import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
@@ -144,7 +145,12 @@ function getDocumentIdFromPath(pathname: string) {
   return /^\/documents\/([^/]+)$/.exec(pathname)?.[1] ?? null;
 }
 
-export function ChatWidget() {
+export function ChatWidget({
+  preferredProvider,
+}: {
+  /** Which model was asked for, so a reply can say whether it obliged. */
+  preferredProvider?: PreferredProvider;
+}) {
   const pathname = usePathname();
   const documentId = getDocumentIdFromPath(pathname);
   const { requireAuth, promptSignIn } = useSignInPrompt();
@@ -549,6 +555,7 @@ export function ChatWidget() {
                     provider={message.provider}
                     model={message.model}
                     degradedGrounding={message.degradedGrounding}
+                    preferredProvider={preferredProvider}
                   />
                 </>
               ) : (

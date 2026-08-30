@@ -20,6 +20,12 @@ import {
   type ChatCompletionMessage,
   type OpenAiCompatibleProvider,
 } from "@/app/_lib/ai/providers";
+import { groundingRule } from "@/app/_lib/ai/grounding-level";
+import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
+import type {
+  GroundingLevel,
+  PreferredProvider,
+} from "@/app/_lib/preferences/defaults";
 
 // Gemini answers first because it is the only provider here that can read
 // an uploaded PDF directly. Groq and OpenRouter are text-only stand-ins
@@ -40,6 +46,14 @@ export type StudyPartnerChainInput = {
    * the floating widget; the full chat page is not a navigation surface.
    */
   navigation?: string | undefined;
+  /**
+   * The student's settings choices, passed in rather than read here so the AI
+   * layer stays free of `readPreferences` and of a user id. Both callers
+   * already have the user in hand. Omitted, the chain behaves exactly as it
+   * did before either setting existed.
+   */
+  preferredProvider?: PreferredProvider | undefined;
+  grounding?: GroundingLevel | undefined;
 };
 
 export type StudyPartnerChainEvent =
@@ -93,6 +107,10 @@ function buildFallbackDraftMessages(
     "- If document material is provided below, stay grounded in it and say plainly when the answer is not supported by that material.",
     "- If no document material is provided, answer in general study mode and do not claim to have read a document.",
     "- Never invent citations or facts.",
+    // The student's own choice about how far a reply may stray. Only stated
+    // when there is a document to stray from; with nothing attached it would
+    // be an instruction about a source that does not exist.
+    ...(grounding.kind === "text" ? [groundingRule(input.grounding)] : []),
     "",
     "Your reply is rendered as Markdown. Match the formatting of the example exchange:",
     ...houseStyleRules,
@@ -187,6 +205,7 @@ async function* runGeminiAttempt(input: StudyPartnerChainInput) {
     message: input.message,
     history: input.history,
     navigation: input.navigation,
+    grounding: input.grounding,
     attachedDocument: input.document
       ? buildGeminiDocumentInput(input.document)
       : undefined,
@@ -273,7 +292,10 @@ function buildAttempts(input: StudyPartnerChainInput, grounding: FallbackGroundi
     });
   }
 
-  return attempts;
+  // Sorted, not assembled in order: the preference moves the queue and cannot
+  // shorten it. Turning fallback off is the one thing this setting must never
+  // be able to do.
+  return orderAttemptsByPreference(attempts, input.preferredProvider);
 }
 
 function toMessage(error: unknown) {
@@ -435,6 +457,11 @@ function sanitizeTitle(raw: string) {
  *
  * Returns null if every provider is unavailable; naming must never be able
  * to fail a message send.
+ *
+ * `preferredProvider` deliberately does not reach here. The setting is about
+ * which model answers the student, and a chat title is not an answer — routing
+ * it through Gemini because that is the preference would spend the quota this
+ * ordering exists to protect.
  */
 export async function generateChatTitle(input: { message: string; reply: string }) {
   const prompt = buildTitlePrompt(input.message, input.reply);

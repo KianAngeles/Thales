@@ -115,7 +115,14 @@ export async function SettingsContent({
             streakCountsAs={preferences.streakCountsAs}
           />
         ),
-        "study-partner": <StudyPartnerSection />,
+        "study-partner": (
+          <StudyPartnerSection
+            preferredProvider={preferences.preferredProvider}
+            floatingAskWidget={preferences.floatingAskWidget}
+            askAboutSelection={preferences.askAboutSelection}
+            grounding={preferences.grounding}
+          />
+        ),
         account: (
           <AccountSection email={appUser.email} providerLabel={providerLabel} />
         ),

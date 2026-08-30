@@ -17,6 +17,7 @@ import {
 import { detectQuizIntent } from "@/app/_lib/ai/quiz-intent";
 import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
 import { geminiChatModel } from "@/app/_lib/gemini";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import { prisma } from "@/app/_lib/prisma";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import { quizGenerationDocumentSelect } from "@/app/_lib/quiz-generation";
@@ -163,6 +164,11 @@ export async function POST(request: NextRequest) {
   const navigation =
     isWidget && !quizIntent ? await buildNavigationContext(appUser.id) : undefined;
 
+  // Which model is asked first, and how far its reply may stray from the
+  // attached document. Read once here rather than inside the chain, so the AI
+  // layer stays free of preference reads.
+  const chatPreferences = await readPreferences(appUser.id);
+
   const history = existingSession
     ? [...existingSession.messages]
         .reverse()
@@ -292,6 +298,8 @@ export async function POST(request: NextRequest) {
               history,
               document: documentContext,
               navigation,
+              preferredProvider: chatPreferences.preferredProvider,
+              grounding: chatPreferences.grounding,
             })) {
               if (event.type === "meta") {
                 replyProvider = event.provider;

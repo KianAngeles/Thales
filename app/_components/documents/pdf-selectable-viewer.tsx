@@ -16,11 +16,17 @@ pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 type PdfSelectableViewerProps = {
   fileUrl: string;
   title: string;
+  /** The student's "Ask about a selection" setting. */
+  askAboutSelection: boolean;
 };
 
 const PAGE_GAP_PX = 16;
 
-export function PdfSelectableViewer({ fileUrl, title }: PdfSelectableViewerProps) {
+export function PdfSelectableViewer({
+  fileUrl,
+  title,
+  askAboutSelection,
+}: PdfSelectableViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pageWidth, setPageWidth] = useState(0);
   const [numPages, setNumPages] = useState<number | null>(null);
@@ -73,7 +79,7 @@ export function PdfSelectableViewer({ fileUrl, title }: PdfSelectableViewerProps
           </a>
         </div>
       ) : (
-        <AskAboutSelection>
+        <AskAboutSelection enabled={askAboutSelection}>
           <Document
             file={fileUrl}
             onLoadSuccess={(document) => setNumPages(document.numPages)}

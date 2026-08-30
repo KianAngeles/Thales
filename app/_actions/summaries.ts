@@ -12,6 +12,7 @@ import { recordProgressEvent } from "@/app/_lib/progress";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
 import { generateSummaryWithFallback } from "@/app/_lib/ai/document-generation";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import {
   buildDocumentGroundingContext,
@@ -102,7 +103,11 @@ export async function generateSummaryAction(
         feature: UsageFeature.SUMMARY,
         estimate: estimateGeneration({ documents: [source], structured: false }),
       },
-      () => generateSummaryWithFallback(source),
+      async () =>
+        generateSummaryWithFallback(
+          source,
+          (await readPreferences(appUser.id)).preferredProvider,
+        ),
     );
 
     await prisma.$transaction(async (tx) => {

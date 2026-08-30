@@ -22,6 +22,7 @@ import {
   generateFlashcardsWithFallback,
   generateQuizWithFallback,
 } from "@/app/_lib/ai/document-generation";
+import { readPreferences } from "@/app/_lib/preferences/read";
 import {
   generateAndSaveDocumentQuiz,
   getQuizSourceBlocker,
@@ -243,7 +244,12 @@ export async function generateCollectionQuizAction(
           structured: true,
         }),
       },
-      () => generateQuizWithFallback(grounding.source),
+      async () =>
+        generateQuizWithFallback(
+          grounding.source,
+          undefined,
+          (await readPreferences(appUser.id)).preferredProvider,
+        ),
     );
 
     quizSetId = await prisma.$transaction(async (tx) => {
@@ -638,7 +644,11 @@ export async function generateRemediationFlashcardsAction(
           structured: true,
         }),
       },
-      () => generateFlashcardsWithFallback(syntheticSource),
+      async () =>
+        generateFlashcardsWithFallback(
+          syntheticSource,
+          (await readPreferences(appUser.id)).preferredProvider,
+        ),
     );
 
     await prisma.$transaction(async (tx) => {

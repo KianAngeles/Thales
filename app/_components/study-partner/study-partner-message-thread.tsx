@@ -13,6 +13,7 @@ import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-
 import { QuizActionCard } from "@/app/_components/study-partner/quiz-action-card";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
 import { Badge } from "@/app/_components/ui/badge";
+import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 
 const markdownComponents: Components = {
@@ -194,8 +195,13 @@ type StudyPartnerMessageThreadProps = {
   emptyTitle?: string;
   emptyDescription?: string;
   variant?: "default" | "immersive";
-  /** Selecting a phrase in an assistant reply surfaces "Ask about this". */
+  /**
+   * Selecting a phrase in an assistant reply surfaces "Ask about this".
+   * Omitted entirely when the student has turned that shortcut off.
+   */
   onAskAboutSelection?: (selectedText: string) => void;
+  /** Which model was asked for, so a reply can say whether it obliged. */
+  preferredProvider?: PreferredProvider;
   messages: Array<{
     id: string;
     role: "USER" | "ASSISTANT";
@@ -224,6 +230,7 @@ export function StudyPartnerMessageThread({
   emptyDescription = "Ask for explanations, comparisons, study plans, or broader exam help.",
   variant = "default",
   onAskAboutSelection,
+  preferredProvider,
   messages,
 }: StudyPartnerMessageThreadProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -315,6 +322,7 @@ export function StudyPartnerMessageThread({
                           provider={message.provider}
                           model={message.model}
                           degradedGrounding={message.degradedGrounding}
+                          preferredProvider={preferredProvider}
                         />
                         <CopyMessageButton content={message.content} />
                       </>
@@ -408,6 +416,7 @@ export function StudyPartnerMessageThread({
                       provider={message.provider}
                       model={message.model}
                       degradedGrounding={message.degradedGrounding}
+                      preferredProvider={preferredProvider}
                     />
                     <CopyMessageButton content={message.content} />
                   </>

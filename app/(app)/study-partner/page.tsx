@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { StudyPartnerWorkspace } from "@/app/_components/study-partner/study-partner-workspace";
 import {
   listDocumentAttachmentOptionsForCurrentUser,
@@ -17,9 +18,10 @@ export default async function StudyPartnerPage(props: {
 }) {
   const searchParams = await props.searchParams;
   const requestedSessionId = searchParams.session?.trim();
-  const [sessions, attachmentOptions] = await Promise.all([
+  const [sessions, attachmentOptions, preferences] = await Promise.all([
     listStudyPartnerSessionSnapshotsForCurrentUser(),
     listDocumentAttachmentOptionsForCurrentUser(),
+    readPreferencesForCurrentUser(),
   ]);
 
   if (requestedSessionId && !sessions.some((session) => session.id === requestedSessionId)) {
@@ -41,6 +43,8 @@ export default async function StudyPartnerPage(props: {
           <StudyPartnerWorkspace
             sessions={sessions}
             attachmentOptions={attachmentOptions}
+            askAboutSelection={preferences.askAboutSelection}
+            preferredProvider={preferences.preferredProvider}
           />
         </Suspense>
       </section>
