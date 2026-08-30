@@ -3,7 +3,10 @@ import { DocumentOrigin, ProgressEventType } from "@prisma/client";
 import { prisma } from "@/app/_lib/prisma";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
 import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
-import { PREFERENCE_DEFAULTS } from "@/app/_lib/preferences/defaults";
+import {
+  PREFERENCE_DEFAULTS,
+  type StreakCountsAs,
+} from "@/app/_lib/preferences/defaults";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
 import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
@@ -12,6 +15,34 @@ import {
   getZonedDayKey,
   resolveTimeZone,
 } from "@/app/_lib/time-zone";
+
+/**
+ * Which events light a square, per the user's `streakCountsAs`.
+ *
+ * The split is here rather than in defaults.ts because this is the only module
+ * that has to know the `ProgressEventType` members, and defaults.ts is
+ * deliberately Prisma-free so the settings controls can import it on the
+ * client.
+ *
+ * "Review" is the two events that are a study session. The other three record
+ * material being produced — a summary saved, a deck generated, a quiz written —
+ * which is work, but not the work the schedule is asking for. Every value is
+ * listed rather than deriving one side by exclusion, so a sixth event type
+ * added later has to be classified on purpose instead of silently counting.
+ */
+const STREAK_EVENT_TYPES: Record<StreakCountsAs, ProgressEventType[]> = {
+  any: [
+    ProgressEventType.SUMMARY_SAVED,
+    ProgressEventType.FLASHCARDS_SAVED,
+    ProgressEventType.QUIZ_SAVED,
+    ProgressEventType.QUIZ_COMPLETED,
+    ProgressEventType.FLASHCARDS_REVIEWED,
+  ],
+  review: [
+    ProgressEventType.QUIZ_COMPLETED,
+    ProgressEventType.FLASHCARDS_REVIEWED,
+  ],
+};
 
 const dashboardRecentDocumentSelect = {
   id: true,
@@ -336,6 +367,11 @@ async function loadDashboardSnapshot(appUser: DashboardViewer) {
     // only then shifted into their zone — reading it as local time directly
     // would slide every event by the offset. Bounds stay in SQL rather than
     // as a Date parameter so no driver-side timestamp conversion applies.
+    //
+    // The allowed types are a parameter rather than two query bodies: with
+    // "any" the list is simply every member, so the filter is a no-op and
+    // there is one piece of SQL to keep correct instead of two. `type` is an
+    // enum, so it needs the ::text cast before it will meet a text array.
     prisma.$queryRaw<Array<{ day: string; count: number }>>`
       SELECT
         to_char(
@@ -345,6 +381,7 @@ async function loadDashboardSnapshot(appUser: DashboardViewer) {
         COUNT(*)::int AS count
       FROM "ProgressEvent"
       WHERE "userId" = ${appUser.id}
+        AND "type"::text = ANY(${STREAK_EVENT_TYPES[preferences.streakCountsAs]}::text[])
         AND "createdAt" >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${STREAK_QUERY_DAYS})
       GROUP BY 1
     `,
@@ -361,6 +398,7 @@ async function loadDashboardSnapshot(appUser: DashboardViewer) {
   return {
     timeZone,
     weekStartsOn: preferences.weekStartsOn,
+    weeklyGoalDays: preferences.weeklyGoalDays,
     streak,
     counts: {
       documentCount,
@@ -402,6 +440,7 @@ function emptyDashboardSnapshot(): DashboardSnapshot {
   return {
     timeZone: DEFAULT_TIME_ZONE,
     weekStartsOn: PREFERENCE_DEFAULTS.weekStartsOn,
+    weeklyGoalDays: PREFERENCE_DEFAULTS.weeklyGoalDays,
     streak: buildStudyStreak({
       today: getZonedDayKey(new Date(), DEFAULT_TIME_ZONE),
       counts: new Map(),

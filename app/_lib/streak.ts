@@ -57,6 +57,17 @@ export type StudyStreak = {
   longestStreak: number;
   totalActions: number;
   activeDays: number;
+  /**
+   * Active days in the week the user is standing in, which the weekly goal is
+   * measured against.
+   *
+   * Read off the last column rather than counted separately: the grid always
+   * ends on the last day of the current week, so that column already is this
+   * week, cut on whichever day the user chose to start it. Counting it again
+   * from the raw map would be a second definition of "this week" to keep in
+   * step with `weekStartsOn`.
+   */
+  currentWeekActiveDays: number;
 };
 
 function toUtcDate(day: DayKey) {
@@ -197,6 +208,13 @@ export function buildStudyStreak({
     longestStreak = Math.max(longestStreak, run);
   }
 
+  // The last column is the current week by construction — `lastDay` above is
+  // the end of it — so the days still ahead are already marked `isFuture` and
+  // drop out without any second look at today.
+  const currentWeekActiveDays = weeks[STREAK_WEEKS - 1].filter(
+    (cell) => !cell.isFuture && cell.count > 0,
+  ).length;
+
   return {
     weeks,
     months,
@@ -204,6 +222,7 @@ export function buildStudyStreak({
     longestStreak: Math.max(longestStreak, currentStreak),
     totalActions,
     activeDays,
+    currentWeekActiveDays,
   };
 }
 

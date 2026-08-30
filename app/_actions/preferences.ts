@@ -16,7 +16,9 @@ import {
   normalizeQuizMode,
   normalizeReminderHour,
   normalizeStartPage,
+  normalizeStreakCountsAs,
   normalizeTheme,
+  normalizeWeeklyGoalDays,
   normalizeWeekStart,
 } from "@/app/_lib/preferences/defaults";
 import { writeAppearanceCookie } from "@/app/_lib/preferences/appearance-cookie";
@@ -96,7 +98,9 @@ export type PreferenceField =
   | "defaultQuizMode"
   | "defaultQuizLength"
   | "shuffleQuestions"
-  | "revealAnswers";
+  | "revealAnswers"
+  | "weeklyGoalDays"
+  | "streakCountsAs";
 
 /** The two that decide how big tomorrow's review queue is. */
 const reviewQueueFields = new Set<PreferenceField>([
@@ -110,6 +114,12 @@ const quizDefaultFields = new Set<PreferenceField>([
   "defaultQuizLength",
   "shuffleQuestions",
   "revealAnswers",
+]);
+
+/** The two the dashboard's streak grid and week signal are built from. */
+const streakFields = new Set<PreferenceField>([
+  "weeklyGoalDays",
+  "streakCountsAs",
 ]);
 
 /** The three that also have to reach the cookie the root layout renders from. */
@@ -203,6 +213,14 @@ function resolvePreferenceWrite(field: PreferenceField, value: string) {
     return { defaultQuizLength: normalizeQuizLength(value) };
   }
 
+  if (field === "weeklyGoalDays") {
+    return { weeklyGoalDays: normalizeWeeklyGoalDays(value) };
+  }
+
+  if (field === "streakCountsAs") {
+    return { streakCountsAs: normalizeStreakCountsAs(value) };
+  }
+
   // Time zone is the odd one: the zone itself lives on `User`, and what lands
   // in `UserPreference` is only the question of whether the browser is still
   // allowed to change it.
@@ -292,6 +310,12 @@ export async function updatePreferenceAction(
   // fetches, so a saved default only reaches it through a fresh render.
   if (quizDefaultFields.has(field)) {
     revalidatePath("/quizzes");
+  }
+
+  // `streakCountsAs` changes which events the grid query counts at all, so it
+  // rewrites the squares and the streak numbers rather than only the goal line.
+  if (streakFields.has(field)) {
+    revalidatePath("/dashboard");
   }
 
   // Appearance is stamped on <html> in the root layout, so every route is

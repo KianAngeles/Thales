@@ -108,7 +108,13 @@ export async function SettingsContent({
             flashcardCount={flashcardCount}
           />
         ),
-        streaks: <StreaksSection timeZone={timeZone} />,
+        streaks: (
+          <StreaksSection
+            timeZone={timeZone}
+            weeklyGoalDays={preferences.weeklyGoalDays}
+            streakCountsAs={preferences.streakCountsAs}
+          />
+        ),
         "study-partner": <StudyPartnerSection />,
         account: (
           <AccountSection email={appUser.email} providerLabel={providerLabel} />

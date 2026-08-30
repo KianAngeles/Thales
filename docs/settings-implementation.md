@@ -41,7 +41,7 @@ The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enu
 | 2 | Workspace | `appearance` | Appearance | Fully real. Theme, density, reduce motion all live |
 | 3 | Workspace | `notifications` | Notifications | Fully real. All five rows live; delivery still absent |
 | 4 | Studying | `study-review` | Study & review | Fully real. All seven rows live |
-| 5 | Studying | `streaks` | Streaks & goals | Day boundary row real; other three disabled |
+| 5 | Studying | `streaks` | Streaks & goals | Day boundary, weekly goal, and what-counts live; streak freeze deferred |
 | 6 | Studying | `study-partner` | Study Partner | All five rows disabled |
 | 7 | Account | `account` | Account | Email, auth method, onboarding real; display name, Google, password disabled |
 | 8 | Account | `usage` | Usage | Fully real. No phase below — there is nothing to build |
@@ -256,6 +256,18 @@ This is the highest-value phase. `QuizModeChooser` re-asks these on every quiz s
 - Filter the `ProgressEvent` query behind the dashboard grid when `streakCountsAs` is review-only.
 - Point the day-boundary row at the now-editable General time zone.
 
+**As built**
+
+- There was no week completion signal to drive. The scope assumed one existed; the dashboard had a streak card with current run, longest run, and yearly totals, and nothing weekly at all. The phase builds it: a `This week ● ● ● ○ ○ · 3 of 5` line under the streak headline, inside `StudyStreakCard` rather than as a fourth stat tile, so the goal sits with the grid it is counted from.
+- `currentWeekActiveDays` is read off the last column of the grid, not counted again from the day-key map. `buildStudyStreak` already ends the grid on the last day of the current week, so that column *is* this week, cut on whichever day `weekStartsOn` says. Counting it separately would have been a second definition of "this week" to keep in step with a preference.
+- The filter is one query with a parameter, not two query bodies. `STREAK_EVENT_TYPES` in `app/_lib/dashboard.ts` maps each choice to a list, and `"any"` is simply every member, so the `= ANY(...)` clause is a no-op rather than a branch. The column needs an explicit `::text` cast: `type` is the `ProgressEventType` enum and will not compare against a text array without one.
+- Both sides of the split are listed rather than deriving one by exclusion, so a sixth `ProgressEventType` has to be classified on purpose instead of silently counting toward every streak.
+- The split itself lives in `dashboard.ts`, not `defaults.ts`. `defaults.ts` is deliberately Prisma-free so the client controls can import it, and `ProgressEventType` is a Prisma import.
+- `streakCountsAs` reaches backwards. It filters the same query the whole 53-week grid is drawn from, so choosing review-only redraws the year and shortens `currentStreak` and `longestStreak` too. That is the intent, and it is why the row's description says so — but it is also why nothing is deleted, which keeps it an ordinary save-on-change control rather than a confirmed one like reset scheduling.
+- `weeklyGoalDays` is an Int with a string-backed option list, the shape `dailyReviewTarget` already uses, but with no `NO_LIMIT` entry: the absence of a goal is not a goal of zero. `normalizeCardCount` was renamed `normalizeCountOption`, since it is no longer only about cards.
+- The section drops `comingSoon` with one row still disabled, which the rule in section 3 does not literally allow. Streak freeze is deferred indefinitely, so the badge would have been permanent, and it would have told users the two live controls above it do nothing. Phase 3's precedent applies: replace the badge with copy that is honest about the one row, which now says outright that a freeze needs a balance to draw on rather than a switch.
+- The day boundary row needed no code. Phase 1 made the General time zone editable, so its instruction became true on its own.
+
 **Deliverables**
 
 - The weekly goal drives the dashboard's week completion signal.
@@ -381,7 +393,7 @@ Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPAB
 | Phase 2 | Appearance | Completed | `theme`, `density`, and `reduceMotion` columns; the dark palette split into `:root[data-theme="dark"]` plus a `:not([data-theme])`-guarded media query; all three stamped on `<html>` in the root layout from one `appearance` cookie. Reseeded from the row on sign-in, which is what carries the choice to a new device. |
 | Phase 3 | Notifications | Completed | `dailyReviewReminder`, `reminderHour`, `streakAtRisk`, `weeklySummary`, and `productUpdates` columns, all five rows live, `Coming soon` dropped for copy that says the choices are saved but nothing is delivered. The reminder hour offers all 24 hours and is gated on the reminder toggle through a control the two rows share. Delivery remains out of scope. |
 | Phase 4 | Study & review | Completed | `dailyReviewTarget`, `newCardsPerDay`, `defaultQuizMode`, `defaultQuizLength`, `shuffleQuestions`, and `revealAnswers` columns, plus `Flashcard.firstReviewedAt` so the new-card cap is daily rather than per queue. All seven rows live. `QuizModeChooser` opens already answered and no longer blocks the start button on a question it cannot remember. The review queue and its due-count banner are both capped on the server. Reset scheduling clears the five SM-2 columns behind a confirmation naming the card count, and touches no deck content. |
-| Phase 5 | Streaks & goals | Not started | Streak freeze deferred; it needs a ledger. |
+| Phase 5 | Streaks & goals | Completed | `weeklyGoalDays` and `streakCountsAs` columns. The dashboard grid query now filters on `ProgressEventType`, so review-only counts `FLASHCARDS_REVIEWED` and `QUIZ_COMPLETED` and drops the three generation events — retroactively, since it is the same query the whole 53-week grid is drawn from. `buildStudyStreak` returns `currentWeekActiveDays` off its last column, which feeds a new week-goal line in `StudyStreakCard`; there was no week completion signal before this phase. Streak freeze stays disabled, but the section drops `comingSoon` and says plainly that a freeze needs a balance rather than a switch. |
 | Phase 6 | Study Partner | Not started | Reorders the provider fallback chain; must not disable fallback. |
 | Phase 7 | Account | Not started | `displayName` belongs on `User`, not `UserPreference`. |
 | Phase 8 | Plan & limits | Not started | Mostly deletion. No billing. |

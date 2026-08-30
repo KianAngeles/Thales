@@ -22,6 +22,15 @@ export type QuizMode = "standard" | "flashcard";
  * cannot be an Int without inventing a sentinel that means "ask the quiz".
  */
 export type QuizLength = "5" | "10" | "20" | "all";
+/**
+ * What lights a square on the streak grid.
+ *
+ * "review" means the two events that are a study session — reviewing cards and
+ * completing a quiz — as opposed to the three that only produce material to
+ * study later. The split lives in app/_lib/dashboard.ts, since it is the only
+ * place that has to know which `ProgressEventType` falls on which side.
+ */
+export type StreakCountsAs = "any" | "review";
 
 /**
  * What a card cap stores when the user has asked for no cap at all.
@@ -64,6 +73,8 @@ export const PREFERENCE_DEFAULTS = {
   defaultQuizLength: "all",
   shuffleQuestions: true,
   revealAnswers: false,
+  weeklyGoalDays: 5,
+  streakCountsAs: "any",
 } as const satisfies {
   language: Language;
   startPage: StartPage;
@@ -83,6 +94,8 @@ export const PREFERENCE_DEFAULTS = {
   defaultQuizLength: QuizLength;
   shuffleQuestions: boolean;
   revealAnswers: boolean;
+  weeklyGoalDays: number;
+  streakCountsAs: StreakCountsAs;
 };
 
 export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
@@ -195,6 +208,27 @@ export const QUIZ_LENGTH_OPTIONS: ReadonlyArray<PreferenceOption<QuizLength>> = 
 ];
 
 /**
+ * How many active days make a complete week.
+ *
+ * Three, five, or seven, and no "no limit" entry — unlike a card cap, the
+ * absence of a goal is not a goal of zero, it is a different feature. Seven is
+ * offered but not the default: a week you can only complete perfectly is one
+ * that reports failure every time life happens.
+ */
+export const WEEKLY_GOAL_OPTIONS: ReadonlyArray<PreferenceOption<string>> = [
+  { value: "3", label: "3 days" },
+  { value: "5", label: "5 days" },
+  { value: "7", label: "7 days" },
+];
+
+export const STREAK_COUNTS_AS_OPTIONS: ReadonlyArray<
+  PreferenceOption<StreakCountsAs>
+> = [
+  { value: "any", label: "Any activity" },
+  { value: "review", label: "Review only" },
+];
+
+/**
  * The four answers QuizModeChooser opens with, as one value.
  *
  * Bundled rather than passed as four props because they travel together from
@@ -279,14 +313,14 @@ export function normalizeReminderHour(value: unknown): number {
 }
 
 /**
- * A card cap, which is a count in a fixed list rather than any integer.
+ * An Int column whose options are a fixed list rather than any integer.
  *
  * Shares `normalizeReminderHour`'s tolerance of both shapes — a number out of
  * Prisma, a string in from a select — but validates against the option list
  * instead of a range, because 37 cards a day is not a setting the UI can
  * render even though it is a perfectly good number.
  */
-function normalizeCardCount(
+function normalizeCountOption(
   options: ReadonlyArray<PreferenceOption<string>>,
   value: unknown,
   fallback: number,
@@ -297,7 +331,7 @@ function normalizeCardCount(
 }
 
 export function normalizeDailyReviewTarget(value: unknown): number {
-  return normalizeCardCount(
+  return normalizeCountOption(
     DAILY_REVIEW_TARGET_OPTIONS,
     value,
     PREFERENCE_DEFAULTS.dailyReviewTarget,
@@ -305,11 +339,25 @@ export function normalizeDailyReviewTarget(value: unknown): number {
 }
 
 export function normalizeNewCardsPerDay(value: unknown): number {
-  return normalizeCardCount(
+  return normalizeCountOption(
     NEW_CARDS_PER_DAY_OPTIONS,
     value,
     PREFERENCE_DEFAULTS.newCardsPerDay,
   );
+}
+
+export function normalizeWeeklyGoalDays(value: unknown): number {
+  return normalizeCountOption(
+    WEEKLY_GOAL_OPTIONS,
+    value,
+    PREFERENCE_DEFAULTS.weeklyGoalDays,
+  );
+}
+
+export function normalizeStreakCountsAs(value: unknown): StreakCountsAs {
+  return isOptionValue(STREAK_COUNTS_AS_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.streakCountsAs;
 }
 
 export function normalizeQuizMode(value: unknown): QuizMode {
