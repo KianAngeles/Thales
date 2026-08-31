@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import {
   getWidgetSessionForContext,
   sweepExpiredWidgetSessions,
 } from "@/app/_lib/study-partner";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 /**
  * The floating helper's thread for whatever page the user is on: one per

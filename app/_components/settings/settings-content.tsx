@@ -10,14 +10,14 @@ import { StudyReviewSection } from "@/app/_components/settings/sections/study-re
 import { UsageSection } from "@/app/_components/settings/sections/usage";
 import { SettingsShell } from "@/app/_components/settings/settings-shell";
 import { getGoogleAuthState } from "@/app/_lib/auth/google";
-import { isSupabaseAdminConfigured } from "@/app/_lib/supabase/admin";
+import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
 import {
   getCurrentUserState,
   requireOnboardedAppUser,
 } from "@/app/_lib/auth/session";
 import { getFlashcardCountForCurrentUser } from "@/app/_lib/flashcards";
 import { readPreferences } from "@/app/_lib/preferences/read";
-import { resolveTimeZone } from "@/app/_lib/time-zone";
+import { resolveTimeZone } from "@/src/lib/time/zone";
 import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
 
 // The body of settings, rendered in two places: the /settings page and the

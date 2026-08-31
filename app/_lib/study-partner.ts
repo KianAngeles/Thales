@@ -4,7 +4,7 @@ import {
   getDocumentStudyState,
   type DocumentStudyStateInput,
 } from "@/app/_lib/documents";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   getOptionalOnboardedAppUser,

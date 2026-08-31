@@ -2,7 +2,7 @@
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 
 export type CollectionFormState = {

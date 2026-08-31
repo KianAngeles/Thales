@@ -2,7 +2,7 @@ import { DocumentOrigin, type AiProvider } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import type { QuizIntent } from "@/app/_lib/ai/quiz-intent";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   generateAndSaveDocumentQuiz,

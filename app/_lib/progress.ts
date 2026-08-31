@@ -1,5 +1,5 @@
 import { ProgressEventType, type Prisma, type PrismaClient } from "@prisma/client";
-import { getZonedDayKey } from "@/app/_lib/time-zone";
+import { getZonedDayKey } from "@/src/lib/time/zone";
 
 type ProgressWriter = Pick<PrismaClient, "progressEvent"> | Prisma.TransactionClient;
 

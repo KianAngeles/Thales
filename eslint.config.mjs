@@ -12,6 +12,13 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored third-party artifacts, not project source. `pdf.worker.min.mjs`
+    // is a minified pdf.js build shipped for react-pdf; linting it produced
+    // 1,477 of the 1,628 problems `npm run lint` reported — including every
+    // error — which is why the script had been failing on main and everyone had
+    // fallen back to linting `app/` by hand.
+    "public/**",
+    ".claude/**",
   ]),
 ]);
 

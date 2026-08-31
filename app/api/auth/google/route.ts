@@ -4,7 +4,7 @@ import {
   createGoogleAuthPopupResponse,
   isGooglePopupFlow,
 } from "@/app/_lib/auth/google-popup";
-import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/app/_lib/supabase/route-handler";
+import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/src/lib/supabase/route-handler";
 import { resolveAppNextPath } from "@/app/_lib/auth/redirects";
 
 export async function GET(request: NextRequest) {

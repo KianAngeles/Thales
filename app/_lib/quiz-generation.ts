@@ -14,7 +14,7 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/app/_lib/progress";
 
 // Writing a document's quiz, extracted from generateQuizAction so that

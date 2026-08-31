@@ -1,9 +1,9 @@
 import { cache } from "react";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 import { NO_LIMIT } from "@/app/_lib/preferences/defaults";
 import { readPreferences } from "@/app/_lib/preferences/read";
-import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
+import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 
 const flashcardCardSelect = {
   id: true,

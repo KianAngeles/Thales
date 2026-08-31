@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { supabaseAnonKey, supabaseUrl } from "@/app/_lib/supabase/env";
+import { supabaseAnonKey, supabaseUrl } from "@/src/lib/config/public-env";
 
 export function createRouteHandlerSupabaseClient(
   request: NextRequest,

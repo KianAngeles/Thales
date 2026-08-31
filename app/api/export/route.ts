@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildOnboardingRedirect } from "@/app/_lib/auth/redirects";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import {
   applyResponseCookies,
   createRouteHandlerSupabaseClient,
-} from "@/app/_lib/supabase/route-handler";
-import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
+} from "@/src/lib/supabase/route-handler";
+import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 
 // A route handler rather than a server action, for one reason: an action
 // cannot set `Content-Disposition`, and without it the browser renders the

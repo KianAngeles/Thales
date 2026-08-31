@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
 import { normalizeDisplayName } from "@/app/_lib/auth/display-name";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 /** Matches the minimum the signup form already enforces. */
 const MIN_PASSWORD_LENGTH = 8;

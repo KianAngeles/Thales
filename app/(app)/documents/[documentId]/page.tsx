@@ -28,7 +28,7 @@ import {
   getOwnedDocumentOrThrow,
 } from "@/app/_lib/documents";
 import { getLatestDocumentChatSessionForCurrentUser } from "@/app/_lib/study-partner";
-import { formatFileSize } from "@/app/_lib/uploads";
+import { formatFileSize } from "@/src/lib/storage/documents";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",

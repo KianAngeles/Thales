@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildOnboardingRedirect } from "@/app/_lib/auth/redirects";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import {
   applyResponseCookies,
   createRouteHandlerSupabaseClient,
-} from "@/app/_lib/supabase/route-handler";
+} from "@/src/lib/supabase/route-handler";
 
 export async function GET(
   request: NextRequest,

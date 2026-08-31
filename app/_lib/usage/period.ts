@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { Prisma, UsageEntryStatus, UsageFeature } from "@prisma/client";
-import { prisma } from "@/app/_lib/prisma";
-import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
+import { prisma } from "@/src/lib/db/client";
+import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { usagePercent } from "@/app/_lib/usage/credits";
 import {
   DEFAULT_ALLOWANCE_CREDITS,

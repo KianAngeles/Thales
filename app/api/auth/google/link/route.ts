@@ -3,7 +3,7 @@ import { getGoogleAuthState } from "@/app/_lib/auth/google";
 import {
   applyResponseCookies,
   createRouteHandlerSupabaseClient,
-} from "@/app/_lib/supabase/route-handler";
+} from "@/src/lib/supabase/route-handler";
 
 // Attaching Google to an account that already exists, which is a different
 // thing from signing in with it. `signInWithOAuth` in ../route.ts starts a new

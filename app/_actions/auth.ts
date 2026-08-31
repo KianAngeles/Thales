@@ -9,7 +9,7 @@ import {
 import { getStartPathForUser } from "@/app/_lib/preferences/read";
 import { seedAppearanceCookieForUser } from "@/app/_lib/preferences/seed";
 import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 export type AuthFormState = {
   fieldErrors?: {

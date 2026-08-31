@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { supabaseAnonKey, supabaseUrl } from "@/app/_lib/supabase/env";
+import { supabaseAnonKey, supabaseUrl } from "@/src/lib/config/public-env";
 
 export async function createServerSupabaseClient() {
   const cookieStore = await cookies();

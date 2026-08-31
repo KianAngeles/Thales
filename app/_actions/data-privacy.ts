@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import {
   getOptionalUser,
   requireOnboardedAppUser,
@@ -13,8 +13,8 @@ import {
   phraseMatches,
   type DestructiveResult,
 } from "@/app/_lib/data-privacy";
-import { createSupabaseAdminClient } from "@/app/_lib/supabase/admin";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createSupabaseAdminClient } from "@/src/lib/supabase/admin";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 // The three destructive rows in Data & privacy.
 //

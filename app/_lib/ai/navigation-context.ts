@@ -1,6 +1,6 @@
 import { DocumentOrigin } from "@prisma/client";
 import { getDocumentStudyState } from "@/app/_lib/documents";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 
 // The floating helper is expected to answer "where do I find X?" as well as
 // questions about the material, which means it needs to know what pages

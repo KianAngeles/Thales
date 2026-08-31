@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 export const getOptionalUser = cache(async () => {
   const supabase = await createServerSupabaseClient();

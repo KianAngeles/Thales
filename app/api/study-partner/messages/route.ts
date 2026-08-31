@@ -18,14 +18,14 @@ import { detectQuizIntent } from "@/app/_lib/ai/quiz-intent";
 import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
 import { geminiChatModel } from "@/app/_lib/gemini";
 import { readPreferences } from "@/app/_lib/preferences/read";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import { quizGenerationDocumentSelect } from "@/app/_lib/quiz-generation";
 import {
   createChatQuiz,
   resolveChatQuizTarget,
 } from "@/app/_lib/study-partner-quiz";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { estimateChatTurn } from "@/app/_lib/usage/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/app/_lib/usage/meter";
 

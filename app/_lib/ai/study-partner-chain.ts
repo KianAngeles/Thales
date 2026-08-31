@@ -31,7 +31,7 @@ import type {
 // Gemini answers first because it is the only provider here that can read
 // an uploaded PDF directly. Groq and OpenRouter are text-only stand-ins
 // for when Gemini is rate limited, and they answer from the extraction
-// captured at upload time (see app/_lib/pdf-extraction.ts).
+// captured at upload time (see src/lib/pdf/extraction.ts).
 
 /** Kept as a name for the many call sites; the shape is shared with the
  * generation chain, which grounds its providers the same way. */

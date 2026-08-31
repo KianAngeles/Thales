@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import {
   getCurrentUserState,
   requireOnboardedAppUser,
@@ -25,7 +25,7 @@ import {
 } from "@/app/_lib/preferences/defaults";
 import { writeAppearanceCookie } from "@/app/_lib/preferences/appearance-cookie";
 import { readPreferences } from "@/app/_lib/preferences/read";
-import { isSupportedTimeZone } from "@/app/_lib/time-zone";
+import { isSupportedTimeZone } from "@/src/lib/time/zone";
 
 // Called from the browser because the server has no other way to learn where
 // the user is. Runs on every protected page load but only writes when the

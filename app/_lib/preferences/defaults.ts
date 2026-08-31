@@ -1,4 +1,4 @@
-import { isSupportedTimeZone } from "@/app/_lib/time-zone";
+import { isSupportedTimeZone } from "@/src/lib/time/zone";
 
 // The vocabulary of every stored preference: the defaults, the option lists,
 // and the guards that keep a stale stored string from reaching a render.

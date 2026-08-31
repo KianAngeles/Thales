@@ -1,10 +1,14 @@
+import "server-only";
+
 import { createHash, randomUUID } from "node:crypto";
+import { env } from "@/src/lib/config/env";
 
-const defaultStorageBucket = "documents";
-const resolvedStorageBucket =
-  process.env.SUPABASE_STORAGE_BUCKET?.trim() || defaultStorageBucket;
+// Kept whole rather than split into infra and document helpers. Both consumers
+// — the upload action and the document detail page — are server code, so the
+// client-safety argument for splitting does not apply, and two modules with two
+// callers between them would be filing for its own sake.
 
-export const documentStorageBucket = resolvedStorageBucket;
+export const documentStorageBucket = env.supabaseStorageBucket;
 export const maxPdfUploadBytes = 20 * 1024 * 1024;
 
 function sanitizeFileName(fileName: string) {

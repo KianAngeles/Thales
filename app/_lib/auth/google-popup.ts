@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { applyResponseCookies } from "@/app/_lib/supabase/route-handler";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 
 export const googleAuthPopupMessageType = "thales:google-auth:complete";
 

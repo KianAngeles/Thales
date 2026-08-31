@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { DocumentOrigin, ProgressEventType } from "@prisma/client";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { readProgressEventMetadata } from "@/app/_lib/progress";
 import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
 import {
@@ -14,7 +14,7 @@ import {
   DEFAULT_TIME_ZONE,
   getZonedDayKey,
   resolveTimeZone,
-} from "@/app/_lib/time-zone";
+} from "@/src/lib/time/zone";
 
 /**
  * Which events light a square, per the user's `streakCountsAs`.

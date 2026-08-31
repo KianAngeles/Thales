@@ -1,3 +1,5 @@
+import "server-only";
+
 import { DocumentExtractionStatus } from "@prisma/client";
 import { getDocumentProxy } from "unpdf";
 

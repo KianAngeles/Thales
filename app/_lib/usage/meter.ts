@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AiProvider, UsageEntryStatus, type UsageFeature } from "@prisma/client";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import { creditsFor, type UsageEstimate } from "@/app/_lib/usage/credits";
 import { RESERVATION_TTL_MS } from "@/app/_lib/usage/limits";
 import {

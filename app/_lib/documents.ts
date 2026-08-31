@@ -6,7 +6,7 @@ import {
   DocumentSourceType,
 } from "@prisma/client";
 import { notFound } from "next/navigation";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import {
   getOptionalOnboardedAppUser,
   requireOnboardedAppUser,

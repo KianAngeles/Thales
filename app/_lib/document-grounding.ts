@@ -1,8 +1,8 @@
 import { DocumentExtractionStatus } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StudyPartnerDocumentContext } from "@/app/_lib/ai/study-partner-chain";
-import { extractPdfMarkdown } from "@/app/_lib/pdf-extraction";
-import { prisma } from "@/app/_lib/prisma";
+import { extractPdfMarkdown } from "@/src/lib/pdf/extraction";
+import { prisma } from "@/src/lib/db/client";
 
 // Shared by the streaming route and the server action so both build the
 // exact same grounding for a chat turn: the raw PDF for Gemini, plus the

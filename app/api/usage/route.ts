@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAppUserByAuthId } from "@/app/_lib/auth/users";
 import { readUsageSnapshot, sweepExpiredReservations } from "@/app/_lib/usage/period";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 /**
  * The signed-in user's own AI allowance for today.

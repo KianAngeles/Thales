@@ -7,14 +7,14 @@ import {
 } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 import {
   recordFlashcardReviewActivity,
   recordProgressEvent,
 } from "@/app/_lib/progress";
-import { resolveTimeZone } from "@/app/_lib/time-zone";
+import { resolveTimeZone } from "@/src/lib/time/zone";
 import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { generateFlashcardsWithFallback } from "@/app/_lib/ai/document-generation";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";

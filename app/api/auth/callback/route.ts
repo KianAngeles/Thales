@@ -7,7 +7,7 @@ import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
 import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
 import { getStartPathForUser } from "@/app/_lib/preferences/read";
 import { appearanceCookieForUser } from "@/app/_lib/preferences/seed";
-import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/app/_lib/supabase/route-handler";
+import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/src/lib/supabase/route-handler";
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");

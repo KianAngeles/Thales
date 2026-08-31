@@ -13,9 +13,9 @@ import {
   requireUser,
 } from "@/app/_lib/auth/session";
 import { resolveOwnedCollectionId } from "@/app/_lib/collections";
-import { prisma } from "@/app/_lib/prisma";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
-import { extractPdfMarkdown } from "@/app/_lib/pdf-extraction";
+import { prisma } from "@/src/lib/db/client";
+import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import { extractPdfMarkdown } from "@/src/lib/pdf/extraction";
 import {
   buildDocumentStoragePath,
   computeFileHash,
@@ -24,7 +24,7 @@ import {
   getStorageUploadErrorMessage,
   isPdfFile,
   maxPdfUploadBytes,
-} from "@/app/_lib/uploads";
+} from "@/src/lib/storage/documents";
 
 export type UploadDocumentFormState = {
   fieldErrors?: {
