@@ -3,23 +3,23 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SVGProps } from "react";
-import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
-import { useRegisterAskWidgetHandler } from "@/app/_components/chat-widget/ask-widget-context";
-import { Mascot } from "@/app/_components/chat-widget/mascot";
-import { DocumentIcon, SendIcon } from "@/app/_components/study-partner/icons";
-import { QuizActionCard } from "@/app/_components/study-partner/quiz-action-card";
-import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
+import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
+import { useRegisterAskWidgetHandler } from "@/src/features/study-partner/ui/widget/ask-widget-context";
+import { Mascot } from "@/src/features/study-partner/ui/widget/mascot";
+import { DocumentIcon, SendIcon } from "@/src/features/study-partner/ui/icons";
+import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
+import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
 import {
   StudyPartnerMarkdown,
   TypingIndicator,
-} from "@/app/_components/study-partner/study-partner-message-thread";
+} from "@/src/features/study-partner/ui/study-partner-message-thread";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
-import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
   StudyPartnerLimitError,
-} from "@/app/_lib/study-partner-stream";
+} from "@/src/features/study-partner/ui/stream";
 import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
 

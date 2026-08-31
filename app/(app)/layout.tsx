@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
-import { AskWidgetProvider } from "@/app/_components/chat-widget/ask-widget-context";
-import { ChatWidget } from "@/app/_components/chat-widget/chat-widget";
+import { AskWidgetProvider } from "@/src/features/study-partner/ui/widget/ask-widget-context";
+import { ChatWidget } from "@/src/features/study-partner/ui/widget/chat-widget";
 import { AppSidebar } from "@/src/ui/layout/app-sidebar";
 import { SignInPromptProvider } from "@/app/_components/auth/sign-in-prompt";
 import { TimeZoneSync } from "@/src/ui/app/time-zone-sync";
 import { UsageProvider } from "@/src/features/usage/ui/usage-context";
 import { resolveAppShellViewer } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
-import { listStudyPartnerSessionsForCurrentUser } from "@/app/_lib/study-partner";
+import { listStudyPartnerSessionsForCurrentUser } from "@/src/features/study-partner/server/sessions";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 
 export default async function AppShellLayout({

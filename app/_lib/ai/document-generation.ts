@@ -19,7 +19,7 @@ import {
   MAX_QUIZ_QUESTIONS,
   MIN_QUIZ_QUESTIONS,
   type QuizIntent,
-} from "@/app/_lib/ai/quiz-intent";
+} from "@/src/features/study-partner/domain/quiz-intent";
 import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {

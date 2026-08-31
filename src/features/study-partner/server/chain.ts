@@ -1,3 +1,5 @@
+import "server-only";
+
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
   buildScannedPdfMessage,

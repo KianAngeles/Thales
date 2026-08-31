@@ -1,5 +1,5 @@
 import type { SVGProps } from "react";
-import { WarningIcon } from "@/app/_components/study-partner/icons";
+import { WarningIcon } from "@/src/features/study-partner/ui/icons";
 
 // Fallback replies are never silent. A reply that did not come from Gemini
 // says so, and a reply where a PDF was in context but the answering model

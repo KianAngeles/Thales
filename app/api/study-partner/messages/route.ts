@@ -8,23 +8,23 @@ import {
   UsageFeature,
 } from "@prisma/client";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
-import { buildNavigationContext } from "@/app/_lib/ai/navigation-context";
+import { buildNavigationContext } from "@/src/features/study-partner/server/navigation-context";
 import {
   generateChatTitle,
   isAnyChatProviderConfigured,
   streamStudyPartnerReply,
-} from "@/app/_lib/ai/study-partner-chain";
-import { detectQuizIntent } from "@/app/_lib/ai/quiz-intent";
+} from "@/src/features/study-partner/server/chain";
+import { detectQuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { geminiChatModel } from "@/app/_lib/gemini";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
-import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import { quizGenerationDocumentSelect } from "@/src/features/quizzes/server/generation";
 import {
   createChatQuiz,
   resolveChatQuizTarget,
-} from "@/app/_lib/study-partner-quiz";
+} from "@/src/features/study-partner/server/quiz";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 

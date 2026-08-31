@@ -2,7 +2,7 @@ import {
   DocumentIcon,
   SpinnerIcon,
   XIcon,
-} from "@/app/_components/study-partner/icons";
+} from "@/src/features/study-partner/ui/icons";
 
 type AttachmentCardProps = {
   title: string;

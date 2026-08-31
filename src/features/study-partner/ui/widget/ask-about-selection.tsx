@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ReactNode, SVGProps } from "react";
-import { useAskWidget } from "@/app/_components/chat-widget/ask-widget-context";
+import { useAskWidget } from "@/src/features/study-partner/ui/widget/ask-widget-context";
 
 function AskIcon(props: SVGProps<SVGSVGElement>) {
   return (

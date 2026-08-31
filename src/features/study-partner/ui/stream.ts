@@ -1,4 +1,4 @@
-import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The reply endpoint streams newline-delimited JSON. Both the full Study

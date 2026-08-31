@@ -1,3 +1,5 @@
+import "server-only";
+
 import { DocumentOrigin } from "@prisma/client";
 import { getDocumentStudyState } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";

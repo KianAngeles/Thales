@@ -11,7 +11,7 @@ import {
   generateChatTitle,
   generateStudyPartnerReply,
   isAnyChatProviderConfigured,
-} from "@/app/_lib/ai/study-partner-chain";
+} from "@/src/features/study-partner/server/chain";
 import {
   buildDocumentGroundingContext,
   documentGroundingSelect,

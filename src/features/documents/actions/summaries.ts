@@ -13,7 +13,7 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { generateSummaryWithFallback } from "@/app/_lib/ai/document-generation";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
+import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import {
   buildDocumentGroundingContext,
   documentGroundingSelect,

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
-import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
+import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
 
 // Copied into /public at the pdfjs-dist version react-pdf currently pins
 // (see package.json) rather than resolved via a bundler asset import —

@@ -2,11 +2,11 @@ import Link from "next/link";
 import {
   ArrowUpRightIcon,
   QuizIcon,
-} from "@/app/_components/study-partner/icons";
+} from "@/src/features/study-partner/ui/icons";
 import {
   describeQuizSource,
   type QuizChatAction,
-} from "@/app/_lib/quiz-chat-action";
+} from "@/src/features/study-partner/domain/quiz-chat-action";
 
 // The one thing in the thread that is not talk: a quiz that now exists.
 //

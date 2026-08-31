@@ -2,7 +2,7 @@ import type { SVGProps } from "react";
 import { DocumentIngestionStatus } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
+import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
 import { DeleteDocumentForm } from "@/src/features/documents/ui/delete-document-form";
 import { GenerateFlashcardsForm } from "@/src/features/documents/ui/generate-flashcards-form";
 import { GenerateQuizForm } from "@/src/features/documents/ui/generate-quiz-form";
@@ -13,7 +13,7 @@ import { PdfSelectableViewer } from "@/src/features/documents/ui/pdf-selectable-
 import { UpdateDocumentForm } from "@/src/features/documents/ui/update-document-form";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { PageIntro } from "@/src/ui/app/page-intro";
-import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
+import { StudyPartnerMarkdown } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import { Badge } from "@/src/ui/badge";
 import { buttonVariants } from "@/src/ui/button";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
@@ -27,7 +27,7 @@ import {
   getDocumentWordCount,
   getOwnedDocumentOrThrow,
 } from "@/src/features/documents/server/documents";
-import { getLatestDocumentChatSessionForCurrentUser } from "@/app/_lib/study-partner";
+import { getLatestDocumentChatSessionForCurrentUser } from "@/src/features/study-partner/server/sessions";
 import { formatFileSize } from "@/src/lib/storage/documents";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {

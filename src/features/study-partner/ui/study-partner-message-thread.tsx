@@ -5,16 +5,16 @@ import { useEffect, useRef } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
-import { Mascot } from "@/app/_components/chat-widget/mascot";
-import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
-import { ArrowUpRightIcon } from "@/app/_components/study-partner/icons";
-import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-button";
-import { QuizActionCard } from "@/app/_components/study-partner/quiz-action-card";
-import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
+import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
+import { Mascot } from "@/src/features/study-partner/ui/widget/mascot";
+import { AttachmentCard } from "@/src/features/study-partner/ui/attachment-card";
+import { ArrowUpRightIcon } from "@/src/features/study-partner/ui/icons";
+import { CopyMessageButton } from "@/src/features/study-partner/ui/copy-message-button";
+import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
+import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
 import { Badge } from "@/src/ui/badge";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
-import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 
 const markdownComponents: Components = {
   p: ({ children }) => <p className="mb-4 last:mb-0">{children}</p>,

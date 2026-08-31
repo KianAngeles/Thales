@@ -2,7 +2,7 @@ import { AiProvider } from "@prisma/client";
 import {
   buildQuizRequestRules,
   type QuizIntent,
-} from "@/app/_lib/ai/quiz-intent";
+} from "@/src/features/study-partner/domain/quiz-intent";
 import { groundingRule } from "@/app/_lib/ai/grounding-level";
 import { studentNameRule } from "@/app/_lib/ai/student-name";
 import type { GroundingLevel } from "@/src/features/settings/domain/defaults";

@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { Mascot } from "@/app/_components/chat-widget/mascot";
+import { Mascot } from "@/src/features/study-partner/ui/widget/mascot";
 import {
   DocumentIcon,
   PlusIcon,
   WarningIcon,
   XIcon,
-} from "@/app/_components/study-partner/icons";
-import type { DocumentContextResources } from "@/app/_lib/study-partner";
+} from "@/src/features/study-partner/ui/icons";
+import type { DocumentContextResources } from "@/src/features/study-partner/server/sessions";
 
 export type StudyContextDocument = {
   id: string;

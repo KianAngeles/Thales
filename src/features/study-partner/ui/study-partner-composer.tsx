@@ -5,19 +5,19 @@ import type { Ref } from "react";
 import {
   sendStudyPartnerMessageAction,
   type StudyPartnerFormState,
-} from "@/app/_actions/study-partner";
+} from "@/src/features/study-partner/actions/study-partner";
 import {
   uploadPdfForComposerAction,
   type ComposerUploadState,
 } from "@/src/features/documents/actions/uploads";
-import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
+import { AttachmentCard } from "@/src/features/study-partner/ui/attachment-card";
 import {
   CheckIcon,
   PlusIcon,
   SendIcon,
   SpinnerIcon,
   UploadIcon,
-} from "@/app/_components/study-partner/icons";
+} from "@/src/features/study-partner/ui/icons";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
 

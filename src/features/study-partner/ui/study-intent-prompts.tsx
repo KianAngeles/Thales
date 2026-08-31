@@ -5,7 +5,7 @@ import {
   ReviewIcon,
   StudyIcon,
   UnderstandIcon,
-} from "@/app/_components/study-partner/icons";
+} from "@/src/features/study-partner/ui/icons";
 
 /**
  * Openers grouped by what the student is actually trying to do, rather than

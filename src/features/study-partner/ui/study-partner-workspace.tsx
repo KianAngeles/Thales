@@ -7,27 +7,27 @@ import { useUsage } from "@/src/features/usage/ui/usage-context";
 import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,
-} from "@/app/_components/study-partner/study-partner-composer";
-import { StudyPartnerMessageThread } from "@/app/_components/study-partner/study-partner-message-thread";
+} from "@/src/features/study-partner/ui/study-partner-composer";
+import { StudyPartnerMessageThread } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import {
   StudyContextHeader,
   type StudyContextDocument,
-} from "@/app/_components/study-partner/study-context-header";
-import { StudyIntentPrompts } from "@/app/_components/study-partner/study-intent-prompts";
+} from "@/src/features/study-partner/ui/study-context-header";
+import { StudyIntentPrompts } from "@/src/features/study-partner/ui/study-intent-prompts";
 import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
-import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
   StudyPartnerLimitError,
   type StudyPartnerStreamEvent,
-} from "@/app/_lib/study-partner-stream";
+} from "@/src/features/study-partner/ui/stream";
 import type {
   StudyPartnerAttachmentOption,
   StudyPartnerSessionSnapshot,
-} from "@/app/_lib/study-partner";
+} from "@/src/features/study-partner/server/sessions";
 
 function fillComposerPrompt(text: string) {
   const input = document.getElementById("study-partner-message-input");

@@ -3,7 +3,7 @@ import { prisma } from "@/src/lib/db/client";
 import {
   getWidgetSessionForContext,
   sweepExpiredWidgetSessions,
-} from "@/app/_lib/study-partner";
+} from "@/src/features/study-partner/server/sessions";
 import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 

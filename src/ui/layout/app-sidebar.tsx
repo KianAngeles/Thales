@@ -19,8 +19,8 @@ import {
   deleteStudyPartnerSessionAction,
   renameStudyPartnerSessionAction,
   toggleStudyPartnerSessionPinAction,
-} from "@/app/_actions/study-partner";
-import type { StudyPartnerSessionSummary } from "@/app/_lib/study-partner";
+} from "@/src/features/study-partner/actions/study-partner";
+import type { StudyPartnerSessionSummary } from "@/src/features/study-partner/server/sessions";
 
 function PlusIcon(props: SVGProps<SVGSVGElement>) {
   return (

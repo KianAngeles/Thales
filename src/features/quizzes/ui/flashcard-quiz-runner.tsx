@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
 import { Button } from "@/src/ui/button";
 import { ProgressBar } from "@/src/ui/usage-meter";
-import { useAskWidget } from "@/app/_components/chat-widget/ask-widget-context";
+import { useAskWidget } from "@/src/features/study-partner/ui/widget/ask-widget-context";
 import type { AnswerConfidence } from "@/src/features/quizzes/domain/answers";
 import {
   clearQuizProgress,

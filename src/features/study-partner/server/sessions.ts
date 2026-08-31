@@ -1,3 +1,5 @@
+import "server-only";
+
 import { cache } from "react";
 import { ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
 import {
@@ -5,7 +7,7 @@ import {
   type DocumentStudyStateInput,
 } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
-import { buildQuizHref, type QuizChatAction } from "@/app/_lib/quiz-chat-action";
+import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
   getOptionalOnboardedAppUser,
   requireOnboardedAppUser,
