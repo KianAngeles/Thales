@@ -1,0 +1,40 @@
+import { createClient } from "@supabase/supabase-js";
+import { supabaseUrl } from "@/app/_lib/supabase/env";
+
+// The service role key bypasses RLS and can act on any user, so this client is
+// kept apart from the two that carry a session and is never constructed on a
+// path that does not need it. One caller today: deleting the Supabase auth
+// user, which `auth.admin` is the only API for.
+//
+// Unlike env.ts this does not throw on a missing key. The app runs fine
+// without it — every other feature is session-scoped — and a module-level
+// throw here would take down the whole server for want of a key that only one
+// row in settings uses.
+
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+/** Whether account deletion can work at all, for the UI to read before offering it. */
+export function isSupabaseAdminConfigured() {
+  return Boolean(serviceRoleKey);
+}
+
+/**
+ * An admin client, or null when no service role key is configured.
+ *
+ * Returns null rather than throwing so the caller has to decide what to tell
+ * the user, which is the only place that knows what they were trying to do.
+ */
+export function createSupabaseAdminClient() {
+  if (!serviceRoleKey) {
+    return null;
+  }
+
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: {
+      // No cookies, no refresh loop: this client exists for the length of one
+      // server call and must never be mistaken for the user's own session.
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}

@@ -10,6 +10,7 @@ import { StudyReviewSection } from "@/app/_components/settings/sections/study-re
 import { UsageSection } from "@/app/_components/settings/sections/usage";
 import { SettingsShell } from "@/app/_components/settings/settings-shell";
 import { getGoogleAuthState } from "@/app/_lib/auth/google";
+import { isSupabaseAdminConfigured } from "@/app/_lib/supabase/admin";
 import {
   getCurrentUserState,
   requireOnboardedAppUser,
@@ -150,7 +151,11 @@ export async function SettingsContent({
         ),
         usage: <UsageSection usage={usage} timeZone={timeZone} />,
         plan: <PlanSection usage={usage} timeZone={timeZone} />,
-        data: <DataPrivacySection />,
+        data: (
+          <DataPrivacySection
+            accountDeletionEnabled={isSupabaseAdminConfigured()}
+          />
+        ),
       }}
     />
   );
