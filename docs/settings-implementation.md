@@ -46,7 +46,7 @@ The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enu
 | 7 | Account | `account` | Account | Fully real. Display name, Google linking, and password change all live |
 | 8 | Account | `usage` | Usage | Fully real. No phase below — there is nothing to build |
 | 9 | Account | `plan` | Plan & limits | Fully real. Both dials, a derived badge, and a reset time; no billing controls |
-| 10 | Account | `data` | Data & privacy | All four rows disabled |
+| 10 | Account | `data` | Data & privacy | Fully real. Export, clear chats, delete study data, delete account |
 
 `usage` is the one finished section. It wraps `UsagePanel` over the `UsageSnapshot` from `app/_lib/usage/period.ts`, and the phases below skip it.
 
@@ -63,9 +63,9 @@ Settings preferences go in a new `UserPreference` model, one row per user, joine
 
 `User.displayName` is the exception and belongs on `User`. It is identity, not preference, and it is read on every page render by the sidebar.
 
-### Two schema facts that block later phases
+### Two schema facts that blocked later phases
 
-`Document.user` at `prisma/schema.prisma:145` declares no `onDelete`, so it defaults to `Restrict`. Every other user relation cascades. `prisma.user.delete()` therefore fails today while the user owns any document, and Phase 9 cannot ship without changing it to `Cascade`.
+`Document.user` declared no `onDelete`, so it defaulted to `Restrict` while every other user relation cascaded. `prisma.user.delete()` therefore failed while the user owned any document — which is to say, for anyone who had ever used the app. **Resolved in Phase 9** by `20260831055743_cascade_documents_on_user_delete`; all ten `userId` foreign keys now read `CASCADE`.
 
 `User.timeZone` is rewritten on every page view by `app/_components/app/time-zone-sync.tsx`, which reads `Intl.DateTimeFormat().resolvedOptions().timeZone` and calls `syncTimeZoneAction`. That is why the General row is read-only, and why `sections/streaks.tsx:22` telling the user to change it in General currently points at nothing. Phase 1 resolves this with a `timeZoneAuto` flag that the sync action honours.
 
@@ -423,12 +423,36 @@ The smallest phase, and mostly deletion. Billing is out of scope. See section 6.
 - Three working deletes, each scoped to the signed-in user.
 - No orphaned storage objects left behind by any of them.
 
+**As built**
+
+- The blocker was one line. `Document.user` had no `onDelete` and so defaulted to `Restrict`; migration `20260831055743_cascade_documents_on_user_delete` drops and re-adds the constraint as `CASCADE`. Checked against the database rather than assumed — all ten `userId` foreign keys now report `CASCADE` in `information_schema`.
+
+- The export is flat top-level arrays, not one tree. Artifacts carry `userId` as well as `documentId` — see the note on `Summary.userId` — and a collection-backed quiz hangs off a `Collection` and no document at all, so nesting everything under documents would have silently dropped it. Children with no independent identity stay nested: flashcards under their set, messages under their session.
+
+- The export says what it does **not** contain. `storagePath` names a PDF whose bytes live in Supabase Storage and are not in the JSON, and a file that listed those paths while omitting what they point at would read as complete when it is not. The payload carries a `note` field saying so, and the row's copy repeats it.
+
+- The phrases could not live with the actions. A `"use server"` module may export only server functions; the shared constants and result type made the whole module fail to load, and the build said "The module has no exports at all" — which names the symptom and not the cause. They moved to `app/_lib/data-privacy.ts`, and the client imports `phraseMatches` from there rather than reimplementing the comparison, so the button cannot enable on something the action will then reject.
+
+- Every action re-checks the typed phrase. The dialog is the usability half; a server action is a public endpoint, and "the client would not have called it" is not an authorization check.
+
+- `deleteStudyDataAction` sweeps each table explicitly rather than leaning on the document cascade. A collection-backed quiz and a progress event with a null `documentId` are both reachable from the user and from no document, so deleting documents alone would leave them. Documents go second to last and collections last, each cascade already narrowed by the sweep above it.
+
+- Deleting study data also takes the conversations attached to those documents, because `ChatSession.document` cascades. Correct rather than incidental — a conversation about a document that no longer exists cannot be resumed — and the dialog says so outright rather than leaving it to be discovered.
+
+- Account deletion orders storage, then Prisma, then the auth user, and the failure directions are the reason. Removing the login first would leave a Prisma row nobody can ever sign in to reach: data the user asked to have destroyed, kept, and now unreachable. This order's failure leaves the opposite — a login with nothing behind it — which leaks nothing and can be finished by hand. The service role key is checked before anything is touched, so a missing key refuses the whole operation instead of half-doing it.
+
+- Storage is cleared from the stored `storagePath` values, not by listing the user's prefix. Those paths are what the app itself wrote, so the delete is exactly scoped and cannot catch an object that merely shares a prefix. Failures are counted and surfaced as a warning toast rather than thrown: the rows are already gone, and reporting failure over an orphaned object would tell the user their data is still there when it is not.
+
+- The delete-account row is disabled, not hidden, when no service role key is configured. A Data & privacy section with no way to close an account reads as a policy; this is a deployment gap, and the row says which.
+
+- **The three destructive paths were never executed.** Verification is the type checker, the build, and a direct read of the database's foreign keys. Running them would have meant deleting a real account's real library, and there is no seeded test account to do it against.
+
 **Exit criteria**
 
 - A user can export, then delete study data, and still sign in to an empty library.
 - A user can delete the account and can no longer sign in with it.
 
-Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPABASE_SERVICE_ROLE_KEY`. That key **is** in `.env` as of Phase 3, so the plan now carries no outstanding environment prerequisite. The `Document.user` cascade is the only thing still blocking this phase.
+Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPABASE_SERVICE_ROLE_KEY`. That key **is** in `.env` as of Phase 3, so the plan carried no outstanding environment prerequisite.
 
 ## 5. Progress Tracker
 
@@ -442,7 +466,7 @@ Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPAB
 | Phase 6 | Study Partner | Completed | `preferredProvider`, `floatingAskWidget`, `askAboutSelection`, and `grounding` columns. `app/_lib/ai/provider-order.ts` is now the one place either chain decides who answers first, so the preference reaches generated summaries, flashcards, and quizzes as well as chat. Attempts are sorted rather than assembled in order, which is what makes disabling fallback structurally impossible. Grounding adds a strict/balanced/open rule to both system prompts, stated only when a document is attached. The reply badge distinguishes a chosen model from a fallback instead of apologising for both. `defaultChatMode` got no column: mode is inferred from where a chat was started, and there is no last-used document to attach. |
 | Phase 7 | Account | Completed | `User.displayName`, the first column this plan added outside `UserPreference` and the first addition to the `getAppUserByAuthId` select. The name replaces the email in the sidebar trigger and the avatar letter, with the email moved into the popover so the account is still identifiable; it also reaches both Study Partner prompts through `studentNameRule`, since the chat was the only place the app could actually address anyone. Password change is a dialog that verifies the current password by signing in with it first, because `updateUser` alone trusts the session. Google connect is a new `/api/auth/google/link` route using `linkIdentity`, which closes the linking TODO in `app/_lib/auth/users.ts`; disconnect is refused while Google is the only identity. All rows read their state from `authUser.identities`, so a Google-only account is told it has no password rather than shown a dead button. |
 | Phase 8 | Plan & limits | Completed | No schema change: both dials already existed on `UsagePeriod`. `UsageSnapshot` was widened with `geminiRequests` and `geminiRequestAllowance`, which is what lets the section name the second cap the meter has always folded into its percentage without ever showing. The plan badge is computed from `allowanceCredits` against `DEFAULT_ALLOWANCE_CREDITS` — `Free`, `Extended`, or `Limited` — rather than hardcoded. A reset row states the day boundary in the student's own zone, and the same fix was carried into `usage-panel.tsx`, which formatted it in the server's zone and would have read 4:00 PM for a Manila user on a UTC deployment. "See plans" and "View invoices" are gone and `comingSoon` with them; no disabled control remains. |
-| Phase 9 | Data & privacy | Not started | Blocked on the `Document.user` cascade. `SUPABASE_SERVICE_ROLE_KEY` is now in `.env`. |
+| Phase 9 | Data & privacy | Completed | `Document.user` now cascades, which is what unblocked the rest — verified against `information_schema`, where all ten `userId` foreign keys read `CASCADE`. `app/api/export/route.ts` returns every user-scoped table as flat JSON behind a `Content-Disposition`, and names the uploaded PDFs it does not carry. Three destructive actions in `app/_actions/data-privacy.ts`, each re-checking the phrase the dialog made the user type, because a server action is a public endpoint. Study data is swept table by table rather than left to the document cascade, which would miss a collection-backed quiz and an untethered progress event. Account deletion runs storage, then Prisma, then the Supabase auth user, so a failure leaves a login with nothing behind it rather than data the user asked to destroy that nobody can now reach. The destructive paths were never executed against real data. |
 
 `usage` has no phase. It is already complete.
 

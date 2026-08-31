@@ -275,7 +275,12 @@ model Document {
   updatedAt           DateTime                 @updatedAt
 
   userId         String
-  user           User            @relation(fields: [userId], references: [id])
+  // Cascades, like every other user relation. It was the one that did not:
+  // omitting `onDelete` defaults to `Restrict`, so `prisma.user.delete()`
+  // failed outright while the user still owned a document — which is to say,
+  // for anyone who had ever used the app. Deleting an account is the whole
+  // point of the Data & privacy section, and this was what blocked it.
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   // Deleting a collection un-groups its documents rather than deleting them
   // — the document is the valuable asset, the collection is just a label.
   collectionId   String?

@@ -1,0 +1,241 @@
+"use client";
+
+import { useId, useState, useTransition } from "react";
+import {
+  clearChatHistoryAction,
+  deleteAccountAction,
+  deleteStudyDataAction,
+} from "@/app/_actions/data-privacy";
+import {
+  CLEAR_CHATS_PHRASE,
+  DELETE_ACCOUNT_PHRASE,
+  DELETE_DATA_PHRASE,
+  phraseMatches,
+  type DestructiveResult,
+} from "@/app/_lib/data-privacy";
+import { SettingsRow } from "@/app/_components/settings/settings-primitives";
+import { Button } from "@/app/_components/ui/button";
+import { Dialog } from "@/app/_components/ui/dialog";
+import { Input } from "@/app/_components/ui/input";
+import { useToast } from "@/app/_components/ui/toast-context";
+
+// The three rows that destroy something.
+//
+// `ResetSchedulingRow` set the precedent — a dialog, an explicit button, and a
+// count of what is about to go — and these go one step further and make the
+// user type the phrase. Reset scheduling loses a schedule; these lose the
+// material itself, and a misplaced click on the wrong side of a modal should
+// not be enough.
+
+function DestructiveRow({
+  label,
+  description,
+  buttonLabel,
+  dialogTitle,
+  dialogDescription,
+  confirmPhrase,
+  disabled = false,
+  action,
+  onDone,
+}: {
+  label: string;
+  description: string;
+  buttonLabel: string;
+  dialogTitle: string;
+  dialogDescription: string;
+  confirmPhrase: string;
+  disabled?: boolean;
+  action: (confirmation: string) => Promise<DestructiveResult>;
+  /** What to say, or where to go, once it has actually happened. */
+  onDone: (result: DestructiveResult) => void;
+}) {
+  const { show } = useToast();
+  const inputId = useId();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [pending, startTransition] = useTransition();
+
+  // Literally the function the server compares with, so the button can never
+  // enable on something the action will then reject.
+  const matches = phraseMatches(typed, confirmPhrase);
+
+  function close() {
+    setOpen(false);
+    // The dialog unmounts, but this state does not, so a second visit would
+    // otherwise open onto the last attempt's half-typed phrase.
+    setTyped("");
+    setError(undefined);
+  }
+
+  function confirm() {
+    startTransition(async () => {
+      const result = await action(typed);
+
+      if (!result.ok) {
+        setError(result.message ?? "That did not work. Try again in a moment.");
+        return;
+      }
+
+      // Warned about rather than hidden: the rows are gone either way, and a
+      // silent success would leave the user believing a file was removed that
+      // is still sitting in storage.
+      if (result.storageWarningCount) {
+        show({
+          tone: "warning",
+          message: `${result.storageWarningCount} uploaded ${
+            result.storageWarningCount === 1 ? "file" : "files"
+          } could not be removed from storage. Everything else is gone.`,
+        });
+      }
+
+      close();
+      onDone(result);
+    });
+  }
+
+  return (
+    <>
+      <SettingsRow
+        label={label}
+        description={description}
+        control={
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={disabled}
+            onClick={() => setOpen(true)}
+          >
+            {buttonLabel}
+          </Button>
+        }
+      />
+
+      <Dialog
+        open={open}
+        onClose={close}
+        title={dialogTitle}
+        description={dialogDescription}
+      >
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor={inputId}
+              className="mb-1.5 block text-sm font-semibold text-foreground"
+            >
+              Type <span className="font-mono">{confirmPhrase}</span> to confirm
+            </label>
+            <Input
+              id={inputId}
+              value={typed}
+              autoComplete="off"
+              // A password manager offering to fill a confirmation box is
+              // noise, and autocapitalise on a phone would fight the phrase.
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(event) => {
+                setTyped(event.target.value);
+                setError(undefined);
+              }}
+            />
+          </div>
+
+          {error ? <p className="text-sm text-error">{error}</p> : null}
+
+          <div className="flex flex-wrap gap-3 pt-1">
+            <Button
+              variant="danger"
+              disabled={pending || !matches}
+              onClick={confirm}
+            >
+              {pending ? "Working…" : buttonLabel}
+            </Button>
+            <Button variant="secondary" disabled={pending} onClick={close}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </>
+  );
+}
+
+export function DataPrivacyRows({
+  accountDeletionEnabled,
+}: {
+  /**
+   * False when no service role key is configured. The row is disabled rather
+   * than hidden: a Data & privacy section with no way to close an account
+   * would look like a policy, and this is a deployment gap.
+   */
+  accountDeletionEnabled: boolean;
+}) {
+  const { show } = useToast();
+
+  return (
+    <>
+      <DestructiveRow
+        label="Clear chat history"
+        description="Removes every Study Partner conversation. Documents and saved outputs are kept."
+        buttonLabel="Clear chats"
+        dialogTitle="Clear chat history?"
+        dialogDescription="Every conversation and message is deleted, including the ones attached to a document. Your documents, summaries, decks, and quizzes are untouched. This cannot be undone."
+        confirmPhrase={CLEAR_CHATS_PHRASE}
+        action={clearChatHistoryAction}
+        onDone={(result) =>
+          show({
+            tone: "success",
+            message:
+              result.deletedCount === 0
+                ? "There were no conversations to clear."
+                : `${result.deletedCount} ${
+                    result.deletedCount === 1 ? "conversation" : "conversations"
+                  } deleted.`,
+          })
+        }
+      />
+
+      <DestructiveRow
+        label="Delete study data"
+        description="Removes documents, collections, summaries, decks, quizzes, and progress. Your account stays."
+        buttonLabel="Delete data"
+        dialogTitle="Delete all study data?"
+        dialogDescription="Every document and uploaded PDF goes, along with the summaries, decks, quizzes, attempts, and progress history built from them — and the conversations attached to those documents, which cannot be resumed without them. Your account, settings, and general chats stay. This cannot be undone. Export first if you want a copy."
+        confirmPhrase={DELETE_DATA_PHRASE}
+        action={deleteStudyDataAction}
+        onDone={(result) =>
+          show({
+            tone: "success",
+            message:
+              result.deletedCount === 0
+                ? "There was no study data to delete."
+                : `${result.deletedCount} ${
+                    result.deletedCount === 1 ? "document" : "documents"
+                  } and everything generated from them are gone.`,
+          })
+        }
+      />
+
+      <DestructiveRow
+        label="Delete account"
+        description={
+          accountDeletionEnabled
+            ? "Removes the account and everything attached to it. Cannot be undone."
+            : "Unavailable in this environment: closing an account needs a Supabase service role key, which is not configured here."
+        }
+        buttonLabel="Delete account"
+        dialogTitle="Delete your account?"
+        dialogDescription="Your documents, decks, quizzes, chats, progress, settings, and the sign-in itself are all deleted. Nothing is recoverable and support cannot restore it. Export first if you want a copy. This cannot be undone."
+        confirmPhrase={DELETE_ACCOUNT_PHRASE}
+        disabled={!accountDeletionEnabled}
+        action={deleteAccountAction}
+        onDone={() => {
+          // A full document load, not a router push. The account behind every
+          // cached server component and every client cache is gone, and only a
+          // fresh page has none of it left.
+          window.location.href = "/login?notice=account-deleted";
+        }}
+      />
+    </>
+  );
+}
