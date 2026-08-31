@@ -6,7 +6,7 @@ import {
   deleteFlashcardAction,
   updateFlashcardAction,
   type FlashcardEditFormState,
-} from "@/app/_actions/flashcards";
+} from "@/src/features/flashcards/actions/flashcards";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";

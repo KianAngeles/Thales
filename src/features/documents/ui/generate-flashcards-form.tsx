@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import {
   generateFlashcardsAction,
   type FlashcardFormState,
-} from "@/app/_actions/flashcards";
+} from "@/src/features/flashcards/actions/flashcards";
 import { Button } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
 

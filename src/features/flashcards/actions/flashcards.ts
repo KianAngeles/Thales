@@ -26,7 +26,7 @@ import {
   INITIAL_SCHEDULE_STATE,
   scheduleNextReview,
   type ReviewRating,
-} from "@/app/_lib/spaced-repetition";
+} from "@/src/features/flashcards/domain/spaced-repetition";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 

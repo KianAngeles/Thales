@@ -15,7 +15,7 @@ import {
   getCurrentUserState,
   requireOnboardedAppUser,
 } from "@/src/server/auth/session";
-import { getFlashcardCountForCurrentUser } from "@/app/_lib/flashcards";
+import { getFlashcardCountForCurrentUser } from "@/src/features/flashcards/server/flashcards";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";

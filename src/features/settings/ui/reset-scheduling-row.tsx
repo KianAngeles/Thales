@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { resetFlashcardSchedulingAction } from "@/app/_actions/flashcards";
+import { resetFlashcardSchedulingAction } from "@/src/features/flashcards/actions/flashcards";
 import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";

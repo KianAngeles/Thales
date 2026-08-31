@@ -3,11 +3,11 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { FlashcardDeckEditor } from "@/app/_components/flashcards/flashcard-deck-editor";
-import { FlashcardReviewSurface } from "@/app/_components/flashcards/flashcard-review-surface";
+import { FlashcardDeckEditor } from "@/src/features/flashcards/ui/flashcard-deck-editor";
+import { FlashcardReviewSurface } from "@/src/features/flashcards/ui/flashcard-review-surface";
 import { Button } from "@/src/ui/button";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
-import type { FlashcardSetSnapshot } from "@/app/_lib/flashcards";
+import type { FlashcardSetSnapshot } from "@/src/features/flashcards/server/flashcards";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",

@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { submitFlashcardReviewAction } from "@/app/_actions/flashcards";
-import type { ReviewRating } from "@/app/_lib/spaced-repetition";
-import type { DueFlashcard } from "@/app/_lib/flashcards";
+import { submitFlashcardReviewAction } from "@/src/features/flashcards/actions/flashcards";
+import type { ReviewRating } from "@/src/features/flashcards/domain/spaced-repetition";
+import type { DueFlashcard } from "@/src/features/flashcards/server/flashcards";
 
 const ratingButtons: Array<{
   id: ReviewRating;
