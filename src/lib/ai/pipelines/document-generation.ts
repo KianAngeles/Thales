@@ -33,6 +33,7 @@ import {
   geminiSummaryModel,
   isGeminiConfigured,
 } from "@/src/lib/ai/gemini/index";
+import { toMessage } from "@/src/lib/errors";
 
 // Saved study material follows the same chain as chat: Gemini reads the raw
 // PDF, and the text-only providers work from the extraction captured at
@@ -63,10 +64,6 @@ type Attempt<T> = {
   requiresFallbackGrounding: boolean;
   run: () => Promise<T>;
 };
-
-function toMessage(error: unknown) {
-  return error instanceof Error && error.message ? error.message : "the request failed";
-}
 
 /**
  * Gemini first, then each text-only provider. Throws only once every

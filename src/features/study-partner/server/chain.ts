@@ -29,6 +29,7 @@ import type {
   GroundingLevel,
   PreferredProvider,
 } from "@/src/features/settings/domain/defaults";
+import { toMessage } from "@/src/lib/errors";
 
 // Gemini answers first because it is the only provider here that can read
 // an uploaded PDF directly. Groq and OpenRouter are text-only stand-ins
@@ -309,12 +310,6 @@ function buildAttempts(input: StudyPartnerChainInput, grounding: FallbackGroundi
   // shorten it. Turning fallback off is the one thing this setting must never
   // be able to do.
   return orderAttemptsByPreference(attempts, input.preferredProvider);
-}
-
-function toMessage(error: unknown) {
-  return error instanceof Error && error.message
-    ? error.message
-    : "the request failed";
 }
 
 export async function* streamStudyPartnerReply(

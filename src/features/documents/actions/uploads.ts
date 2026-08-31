@@ -25,6 +25,7 @@ import {
   isPdfFile,
   maxPdfUploadBytes,
 } from "@/src/lib/storage/documents";
+import { revalidateDocumentRoutes } from "@/src/features/documents/actions/revalidate";
 
 export type UploadDocumentFormState = {
   fieldErrors?: {
@@ -33,15 +34,6 @@ export type UploadDocumentFormState = {
   };
   message?: string;
 };
-
-function revalidateDocumentRoutes(documentId?: string) {
-  revalidatePath("/documents");
-  revalidatePath("/dashboard");
-
-  if (documentId) {
-    revalidatePath(`/documents/${documentId}`);
-  }
-}
 
 type PdfUploadResult =
   | { status: "invalid"; fieldErrors: NonNullable<UploadDocumentFormState["fieldErrors"]> }

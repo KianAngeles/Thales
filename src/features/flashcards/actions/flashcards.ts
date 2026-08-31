@@ -28,7 +28,8 @@ import {
   type ReviewRating,
 } from "@/src/features/flashcards/domain/spaced-repetition";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
-import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
+import { runMetered } from "@/src/features/usage/server/meter";
+import { getErrorMessage } from "@/src/lib/errors";
 
 export type FlashcardFormState = {
   message?: string;
@@ -39,18 +40,6 @@ function revalidateFlashcardRoutes(documentId: string) {
   revalidatePath("/documents");
   revalidatePath(`/documents/${documentId}`);
   revalidatePath("/flashcards");
-}
-
-function getErrorMessage(error: unknown) {
-  if (isUsageLimitError(error)) {
-    return error.message;
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "Flashcard generation failed. Try again in a moment.";
 }
 
 export async function generateFlashcardsAction(
@@ -200,7 +189,7 @@ export async function generateFlashcardsAction(
     });
   } catch (error) {
     return {
-      message: getErrorMessage(error),
+      message: getErrorMessage(error, "Flashcard generation failed. Try again in a moment."),
     };
   }
 
@@ -486,7 +475,7 @@ export async function createFlashcardAction(
       });
     });
   } catch (error) {
-    return { message: getErrorMessage(error) };
+    return { message: getErrorMessage(error, "Flashcard generation failed. Try again in a moment.") };
   }
 
   revalidateFlashcardRoutes(flashcardSet.documentId);

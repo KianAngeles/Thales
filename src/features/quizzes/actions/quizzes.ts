@@ -41,7 +41,8 @@ import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
-import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
+import { runMetered } from "@/src/features/usage/server/meter";
+import { getErrorMessage } from "@/src/lib/errors";
 
 export type QuizGenerationFormState = {
   message?: string;
@@ -54,18 +55,6 @@ export type QuizAttemptFormState = {
 export type RemediationFlashcardsFormState = {
   message?: string;
 };
-
-function getErrorMessage(error: unknown) {
-  if (isUsageLimitError(error)) {
-    return error.message;
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "Quiz generation failed. Try again in a moment.";
-}
 
 export async function generateQuizAction(
   _prevState: QuizGenerationFormState,
@@ -132,7 +121,7 @@ export async function generateQuizAction(
     );
   } catch (error) {
     return {
-      message: getErrorMessage(error),
+      message: getErrorMessage(error, "Quiz generation failed. Try again in a moment."),
     };
   }
 
@@ -350,7 +339,7 @@ export async function generateCollectionQuizAction(
     }
 
     return {
-      message: getErrorMessage(error),
+      message: getErrorMessage(error, "Quiz generation failed. Try again in a moment."),
     };
   }
 
@@ -932,7 +921,7 @@ export async function updateQuizQuestionAction(
       }
     });
   } catch (error) {
-    return { message: getErrorMessage(error) };
+    return { message: getErrorMessage(error, "Quiz generation failed. Try again in a moment.") };
   }
 
   revalidateQuizRoutes(question.quizSet.documentId);
@@ -999,7 +988,7 @@ export async function createQuizQuestionAction(
       });
     });
   } catch (error) {
-    return { message: getErrorMessage(error) };
+    return { message: getErrorMessage(error, "Quiz generation failed. Try again in a moment.") };
   }
 
   revalidateQuizRoutes(quizSet.documentId);

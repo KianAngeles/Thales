@@ -17,7 +17,9 @@ import {
   documentGroundingSelect,
 } from "@/src/features/documents/server/grounding";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
-import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
+import { runMetered } from "@/src/features/usage/server/meter";
+import { getErrorMessage } from "@/src/lib/errors";
+import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 
 export type StudyPartnerFormState = {
   message?: string;
@@ -26,16 +28,6 @@ export type StudyPartnerFormState = {
 export type ChatSessionActionResult =
   | { success: true }
   | { success: false; message: string };
-
-function buildSessionTitle(message: string) {
-  const normalized = message.replace(/\s+/g, " ").trim();
-
-  if (normalized.length <= 64) {
-    return normalized;
-  }
-
-  return `${normalized.slice(0, 61).trimEnd()}...`;
-}
 
 function getRedirectTarget(input: {
   returnTo: string;
@@ -57,20 +49,6 @@ function revalidateChatRoutes(documentIds: Array<string | null | undefined>) {
       revalidatePath(`/documents/${documentId}`);
     }
   }
-}
-
-function getErrorMessage(error: unknown) {
-  // Stated before the generic branch so the allowance message keeps
-  // reaching the form even if the base message wording changes.
-  if (isUsageLimitError(error)) {
-    return error.message;
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "Study partner reply failed. Try again in a moment.";
 }
 
 export async function sendStudyPartnerMessageAction(
@@ -284,7 +262,7 @@ export async function sendStudyPartnerMessageAction(
     });
   } catch (error) {
     return {
-      message: getErrorMessage(error),
+      message: getErrorMessage(error, "Study partner reply failed. Try again in a moment."),
     };
   }
 

@@ -27,16 +27,7 @@ import {
 } from "@/src/features/study-partner/server/quiz";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
-
-function buildSessionTitle(message: string) {
-  const normalized = message.replace(/\s+/g, " ").trim();
-
-  if (normalized.length <= 64) {
-    return normalized;
-  }
-
-  return `${normalized.slice(0, 61).trimEnd()}...`;
-}
+import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);

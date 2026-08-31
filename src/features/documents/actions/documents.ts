@@ -6,6 +6,7 @@ import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { resolveOwnedCollectionId } from "@/src/features/documents/server/collections";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import { revalidateDocumentRoutes } from "@/src/features/documents/actions/revalidate";
 
 export type DocumentFormState = {
   fieldErrors?: {
@@ -52,15 +53,6 @@ function validateDocumentInput(
   }
 
   return Object.keys(fieldErrors).length > 0 ? { fieldErrors } : null;
-}
-
-function revalidateDocumentRoutes(documentId?: string) {
-  revalidatePath("/documents");
-  revalidatePath("/dashboard");
-
-  if (documentId) {
-    revalidatePath(`/documents/${documentId}`);
-  }
 }
 
 export async function createDocumentAction(

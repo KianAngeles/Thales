@@ -19,7 +19,8 @@ import {
   documentGroundingSelect,
 } from "@/src/features/documents/server/grounding";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
-import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
+import { runMetered } from "@/src/features/usage/server/meter";
+import { getErrorMessage } from "@/src/lib/errors";
 
 export type SummaryFormState = {
   message?: string;
@@ -29,18 +30,6 @@ function revalidateSummaryRoutes(documentId: string) {
   revalidatePath("/dashboard");
   revalidatePath("/documents");
   revalidatePath(`/documents/${documentId}`);
-}
-
-function getErrorMessage(error: unknown) {
-  if (isUsageLimitError(error)) {
-    return error.message;
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "Summary generation failed. Try again in a moment.";
 }
 
 export async function generateSummaryAction(
@@ -159,7 +148,7 @@ export async function generateSummaryAction(
     });
   } catch (error) {
     return {
-      message: getErrorMessage(error),
+      message: getErrorMessage(error, "Summary generation failed. Try again in a moment."),
     };
   }
 
