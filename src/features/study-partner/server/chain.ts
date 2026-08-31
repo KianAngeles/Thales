@@ -12,8 +12,8 @@ import {
   geminiChatModel,
   generateGeminiText,
   isGeminiConfigured,
-  streamGeminiStudyPartnerReply,
-} from "@/src/lib/ai/gemini/index";
+} from "@/src/lib/ai/gemini/client";
+import { streamGeminiStudyPartnerReply } from "@/src/lib/ai/gemini/chat";
 import {
   completeChat,
   getGroqProvider,

@@ -16,7 +16,7 @@ import {
 } from "@/src/features/study-partner/server/chain";
 import { detectQuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
-import { geminiChatModel } from "@/src/lib/ai/gemini/index";
+import { geminiChatModel } from "@/src/lib/ai/gemini/client";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";

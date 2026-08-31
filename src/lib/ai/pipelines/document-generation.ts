@@ -25,14 +25,14 @@ import {
 import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
-  generateGeminiFlashcards,
-  generateGeminiQuiz,
-  generateGeminiSummary,
   geminiFlashcardModel,
   geminiQuizModel,
   geminiSummaryModel,
   isGeminiConfigured,
-} from "@/src/lib/ai/gemini/index";
+} from "@/src/lib/ai/gemini/client";
+import { generateGeminiFlashcards } from "@/src/lib/ai/gemini/flashcards";
+import { generateGeminiQuiz } from "@/src/lib/ai/gemini/quiz";
+import { generateGeminiSummary } from "@/src/lib/ai/gemini/summary";
 import { toMessage } from "@/src/lib/errors";
 
 // Saved study material follows the same chain as chat: Gemini reads the raw
