@@ -13,7 +13,7 @@ import {
   StudyPartnerMarkdown,
   TypingIndicator,
 } from "@/app/_components/study-partner/study-partner-message-thread";
-import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
+import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,

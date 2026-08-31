@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { syncTimeZoneAction } from "@/app/_actions/preferences";
+import { syncTimeZoneAction } from "@/src/features/settings/actions/preferences";
 
 export function TimeZoneSync({ storedTimeZone }: { storedTimeZone: string | null }) {
   useEffect(() => {

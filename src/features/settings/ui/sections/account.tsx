@@ -1,12 +1,12 @@
 import { Badge } from "@/src/ui/badge";
-import { DisplayNameRow } from "@/app/_components/settings/display-name-row";
-import { GoogleConnectionRow } from "@/app/_components/settings/google-connection-row";
-import { PasswordRow } from "@/app/_components/settings/password-row";
+import { DisplayNameRow } from "@/src/features/settings/ui/display-name-row";
+import { GoogleConnectionRow } from "@/src/features/settings/ui/google-connection-row";
+import { PasswordRow } from "@/src/features/settings/ui/password-row";
 import {
   SettingsRow,
   SettingsSection,
   SettingsValue,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 
 export function AccountSection({
   email,

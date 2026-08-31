@@ -6,8 +6,8 @@ import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import {
   PREFERENCE_DEFAULTS,
   type StreakCountsAs,
-} from "@/app/_lib/preferences/defaults";
-import { readPreferences } from "@/app/_lib/preferences/read";
+} from "@/src/features/settings/domain/defaults";
+import { readPreferences } from "@/src/features/settings/server/read";
 import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
 import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
 import {

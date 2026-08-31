@@ -13,7 +13,7 @@ import { CopyMessageButton } from "@/app/_components/study-partner/copy-message-
 import { QuizActionCard } from "@/app/_components/study-partner/quiz-action-card";
 import { ReplyProviderBadge } from "@/app/_components/study-partner/reply-provider-badge";
 import { Badge } from "@/src/ui/badge";
-import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
+import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 
 const markdownComponents: Components = {

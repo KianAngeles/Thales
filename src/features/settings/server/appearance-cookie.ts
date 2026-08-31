@@ -1,3 +1,5 @@
+import "server-only";
+
 import { cookies } from "next/headers";
 import {
   PREFERENCE_DEFAULTS,
@@ -5,7 +7,7 @@ import {
   normalizeTheme,
   type Density,
   type Theme,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 // How appearance reaches the first paint.
 //

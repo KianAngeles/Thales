@@ -1,13 +1,13 @@
-import { ResetSchedulingRow } from "@/app/_components/settings/reset-scheduling-row";
+import { ResetSchedulingRow } from "@/src/features/settings/ui/reset-scheduling-row";
 import {
   SettingsRow,
   SettingsSection,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 import {
   PreferenceSegmented,
   PreferenceSelect,
   PreferenceToggle,
-} from "@/app/_components/settings/settings-controls";
+} from "@/src/features/settings/ui/settings-controls";
 import {
   DAILY_REVIEW_TARGET_OPTIONS,
   NEW_CARDS_PER_DAY_OPTIONS,
@@ -15,7 +15,7 @@ import {
   QUIZ_MODE_OPTIONS,
   type QuizLength,
   type QuizMode,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 // The four quiz rows are the choices QuizModeChooser used to put in front of
 // you every single time you started a quiz, and then forget. They are answered

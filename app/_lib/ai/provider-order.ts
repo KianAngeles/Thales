@@ -2,7 +2,7 @@ import { AiProvider } from "@prisma/client";
 import {
   PREFERENCE_DEFAULTS,
   type PreferredProvider,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 // Who gets asked first, for every chain in the app.
 //

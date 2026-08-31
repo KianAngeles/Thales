@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { updateDisplayNameAction } from "@/app/_actions/account";
+import { updateDisplayNameAction } from "@/src/features/settings/actions/account";
 import {
   DISPLAY_NAME_MAX_LENGTH,
   normalizeDisplayName,
 } from "@/src/features/settings/domain/display-name";
-import { SettingsRow } from "@/app/_components/settings/settings-primitives";
+import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
 import { Input } from "@/src/ui/input";
 import { useToast } from "@/src/ui/toast-context";
 

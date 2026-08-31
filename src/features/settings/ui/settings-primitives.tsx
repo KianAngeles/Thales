@@ -6,7 +6,7 @@ import {
   selectClasses,
   toggleKnobClasses,
   toggleTrackClasses,
-} from "@/app/_components/settings/settings-control-styles";
+} from "@/src/features/settings/ui/settings-control-styles";
 
 // The row vocabulary every settings section is written in.
 //

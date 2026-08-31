@@ -3,7 +3,7 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsValue,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 import { DEFAULT_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 

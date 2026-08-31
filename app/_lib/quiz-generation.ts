@@ -7,7 +7,7 @@ import {
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateQuizWithFallback } from "@/app/_lib/ai/document-generation";
-import { readPreferences } from "@/app/_lib/preferences/read";
+import { readPreferences } from "@/src/features/settings/server/read";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import type { QuizIntent } from "@/app/_lib/ai/quiz-intent";
 import {

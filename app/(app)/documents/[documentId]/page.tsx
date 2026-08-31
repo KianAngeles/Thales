@@ -18,7 +18,7 @@ import { Badge } from "@/src/ui/badge";
 import { buttonVariants } from "@/src/ui/button";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
-import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
+import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
   getDocumentIngestionLabel,

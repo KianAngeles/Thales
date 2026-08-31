@@ -1,18 +1,18 @@
 import {
   PreferenceSegmented,
   PreferenceSelect,
-} from "@/app/_components/settings/settings-controls";
+} from "@/src/features/settings/ui/settings-controls";
 import {
   SettingsRow,
   SettingsSection,
   SettingsToggle,
   SettingsValue,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 import {
   STREAK_COUNTS_AS_OPTIONS,
   WEEKLY_GOAL_OPTIONS,
   type StreakCountsAs,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 export function StreaksSection({
   timeZone,

@@ -22,9 +22,9 @@ import {
   normalizeTheme,
   normalizeWeeklyGoalDays,
   normalizeWeekStart,
-} from "@/app/_lib/preferences/defaults";
-import { writeAppearanceCookie } from "@/app/_lib/preferences/appearance-cookie";
-import { readPreferences } from "@/app/_lib/preferences/read";
+} from "@/src/features/settings/domain/defaults";
+import { writeAppearanceCookie } from "@/src/features/settings/server/appearance-cookie";
+import { readPreferences } from "@/src/features/settings/server/read";
 import { isSupportedTimeZone } from "@/src/lib/time/zone";
 
 // Called from the browser because the server has no other way to learn where

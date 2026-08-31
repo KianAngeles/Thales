@@ -1,7 +1,7 @@
 import {
   PREFERENCE_DEFAULTS,
   type GroundingLevel,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 // How far a reply may stray from the document it is attached to.
 //

@@ -5,7 +5,7 @@ import {
 } from "@/app/_lib/ai/quiz-intent";
 import { groundingRule } from "@/app/_lib/ai/grounding-level";
 import { studentNameRule } from "@/app/_lib/ai/student-name";
-import type { GroundingLevel } from "@/app/_lib/preferences/defaults";
+import type { GroundingLevel } from "@/src/features/settings/domain/defaults";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
 
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();

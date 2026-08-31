@@ -5,8 +5,8 @@ import {
 } from "@/src/server/auth/google-popup";
 import { syncAppUserFromAuth } from "@/src/server/auth/users";
 import { getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
-import { getStartPathForUser } from "@/app/_lib/preferences/read";
-import { appearanceCookieForUser } from "@/app/_lib/preferences/seed";
+import { getStartPathForUser } from "@/src/features/settings/server/read";
+import { appearanceCookieForUser } from "@/src/features/settings/server/seed";
 import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/src/lib/supabase/route-handler";
 
 export async function GET(request: NextRequest) {

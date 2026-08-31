@@ -1,12 +1,12 @@
 "use client";
 
-import { SettingsRow } from "@/app/_components/settings/settings-primitives";
+import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
 import {
   PreferenceSelect,
   PreferenceSwitch,
   usePreferenceControl,
-} from "@/app/_components/settings/settings-controls";
-import { REMINDER_HOUR_OPTIONS } from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/ui/settings-controls";
+import { REMINDER_HOUR_OPTIONS } from "@/src/features/settings/domain/defaults";
 
 // The daily reminder and the hour it would be sent at, as one component.
 //

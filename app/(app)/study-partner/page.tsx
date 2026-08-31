@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
-import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
+import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { StudyPartnerWorkspace } from "@/app/_components/study-partner/study-partner-workspace";
 import {
   listDocumentAttachmentOptionsForCurrentUser,

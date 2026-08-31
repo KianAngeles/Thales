@@ -1,9 +1,11 @@
+import "server-only";
+
 import {
   appearanceCookie,
   writeAppearanceCookie,
   type Appearance,
-} from "@/app/_lib/preferences/appearance-cookie";
-import { readPreferences } from "@/app/_lib/preferences/read";
+} from "@/src/features/settings/server/appearance-cookie";
+import { readPreferences } from "@/src/features/settings/server/read";
 
 // Reseeding the appearance cookie from the stored row.
 //

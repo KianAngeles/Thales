@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
-import { getStartPathForUser } from "@/app/_lib/preferences/read";
+import { getStartPathForUser } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 import { requireAppUser } from "@/src/server/auth/session";
 

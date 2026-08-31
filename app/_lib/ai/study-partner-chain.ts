@@ -26,7 +26,7 @@ import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
 import type {
   GroundingLevel,
   PreferredProvider,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 // Gemini answers first because it is the only provider here that can read
 // an uploaded PDF directly. Groq and OpenRouter are text-only stand-ins

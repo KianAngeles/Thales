@@ -16,7 +16,7 @@ import { resolveTimeZone } from "@/src/lib/time/zone";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { generateFlashcardsWithFallback } from "@/app/_lib/ai/document-generation";
-import { readPreferences } from "@/app/_lib/preferences/read";
+import { readPreferences } from "@/src/features/settings/server/read";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import {
   buildDocumentGroundingContext,

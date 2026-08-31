@@ -6,7 +6,7 @@ import {
   resolveQuizLength,
   type QuizDefaults,
   type QuizMode,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 export type { QuizMode };
 

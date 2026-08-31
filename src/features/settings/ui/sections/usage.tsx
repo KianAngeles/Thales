@@ -1,5 +1,5 @@
 import { UsagePanel } from "@/src/features/usage/ui/usage-panel";
-import { SettingsSection } from "@/app/_components/settings/settings-primitives";
+import { SettingsSection } from "@/src/features/settings/ui/settings-primitives";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The only section that is entirely real. UsagePanel brings its own card, so

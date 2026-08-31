@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { unlinkGoogleAction } from "@/app/_actions/account";
-import { SettingsRow } from "@/app/_components/settings/settings-primitives";
+import { unlinkGoogleAction } from "@/src/features/settings/actions/account";
+import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
 import { Button } from "@/src/ui/button";
 import { useToast } from "@/src/ui/toast-context";
 

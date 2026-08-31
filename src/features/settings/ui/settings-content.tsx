@@ -1,14 +1,14 @@
-import { AccountSection } from "@/app/_components/settings/sections/account";
-import { AppearanceSection } from "@/app/_components/settings/sections/appearance";
-import { DataPrivacySection } from "@/app/_components/settings/sections/data-privacy";
-import { GeneralSection } from "@/app/_components/settings/sections/general";
-import { NotificationsSection } from "@/app/_components/settings/sections/notifications";
-import { PlanSection } from "@/app/_components/settings/sections/plan";
-import { StreaksSection } from "@/app/_components/settings/sections/streaks";
-import { StudyPartnerSection } from "@/app/_components/settings/sections/study-partner";
-import { StudyReviewSection } from "@/app/_components/settings/sections/study-review";
-import { UsageSection } from "@/app/_components/settings/sections/usage";
-import { SettingsShell } from "@/app/_components/settings/settings-shell";
+import { AccountSection } from "@/src/features/settings/ui/sections/account";
+import { AppearanceSection } from "@/src/features/settings/ui/sections/appearance";
+import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
+import { GeneralSection } from "@/src/features/settings/ui/sections/general";
+import { NotificationsSection } from "@/src/features/settings/ui/sections/notifications";
+import { PlanSection } from "@/src/features/settings/ui/sections/plan";
+import { StreaksSection } from "@/src/features/settings/ui/sections/streaks";
+import { StudyPartnerSection } from "@/src/features/settings/ui/sections/study-partner";
+import { StudyReviewSection } from "@/src/features/settings/ui/sections/study-review";
+import { UsageSection } from "@/src/features/settings/ui/sections/usage";
+import { SettingsShell } from "@/src/features/settings/ui/settings-shell";
 import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
 import {
@@ -16,7 +16,7 @@ import {
   requireOnboardedAppUser,
 } from "@/src/server/auth/session";
 import { getFlashcardCountForCurrentUser } from "@/app/_lib/flashcards";
-import { readPreferences } from "@/app/_lib/preferences/read";
+import { readPreferences } from "@/src/features/settings/server/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 

@@ -6,8 +6,8 @@ import {
   resolveAppNextPath,
   resolveSignedOutPath,
 } from "@/src/server/auth/redirects";
-import { getStartPathForUser } from "@/app/_lib/preferences/read";
-import { seedAppearanceCookieForUser } from "@/app/_lib/preferences/seed";
+import { getStartPathForUser } from "@/src/features/settings/server/read";
+import { seedAppearanceCookieForUser } from "@/src/features/settings/server/seed";
 import { syncAppUserFromAuth } from "@/src/server/auth/users";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 

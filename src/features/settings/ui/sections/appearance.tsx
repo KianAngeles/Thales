@@ -1,17 +1,17 @@
 import {
   SettingsRow,
   SettingsSection,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 import {
   PreferenceSegmented,
   PreferenceToggle,
-} from "@/app/_components/settings/settings-controls";
+} from "@/src/features/settings/ui/settings-controls";
 import {
   DENSITY_OPTIONS,
   THEME_OPTIONS,
   type Density,
   type Theme,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 export function AppearanceSection({
   theme,

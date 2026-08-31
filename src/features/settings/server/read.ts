@@ -1,3 +1,5 @@
+import "server-only";
+
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
@@ -28,7 +30,7 @@ import {
   type Theme,
   type StartPage,
   type WeekStart,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 export type UserPreferences = {
   language: Language;

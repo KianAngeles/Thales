@@ -5,15 +5,15 @@ import {
   clearChatHistoryAction,
   deleteAccountAction,
   deleteStudyDataAction,
-} from "@/app/_actions/data-privacy";
+} from "@/src/features/settings/actions/data-privacy";
 import {
   CLEAR_CHATS_PHRASE,
   DELETE_ACCOUNT_PHRASE,
   DELETE_DATA_PHRASE,
   phraseMatches,
   type DestructiveResult,
-} from "@/app/_lib/data-privacy";
-import { SettingsRow } from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/domain/data-privacy";
+import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Input } from "@/src/ui/input";

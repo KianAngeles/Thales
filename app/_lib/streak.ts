@@ -1,7 +1,7 @@
 import {
   WEEK_START_OFFSET,
   type WeekStart,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 import type { DayKey } from "@/src/lib/time/zone";
 
 // A GitHub-shaped contribution grid: 53 columns of 7 days, always ending on the

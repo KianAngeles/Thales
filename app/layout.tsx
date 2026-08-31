@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ToastProvider } from "@/src/ui/toast-context";
-import { readAppearanceCookie } from "@/app/_lib/preferences/appearance-cookie";
+import { readAppearanceCookie } from "@/src/features/settings/server/appearance-cookie";
 import "./globals.css";
 
 export const metadata: Metadata = {

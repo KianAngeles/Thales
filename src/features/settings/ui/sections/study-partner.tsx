@@ -1,18 +1,18 @@
 import {
   PreferenceSegmented,
   PreferenceToggle,
-} from "@/app/_components/settings/settings-controls";
+} from "@/src/features/settings/ui/settings-controls";
 import {
   SettingsRow,
   SettingsSection,
   SettingsSegmented,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 import {
   AI_PROVIDER_OPTIONS,
   GROUNDING_OPTIONS,
   type GroundingLevel,
   type PreferredProvider,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 export function StudyPartnerSection({
   preferredProvider,

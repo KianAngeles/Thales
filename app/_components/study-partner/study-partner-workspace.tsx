@@ -16,7 +16,7 @@ import {
 import { StudyIntentPrompts } from "@/app/_components/study-partner/study-intent-prompts";
 import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
-import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
+import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {
   streamStudyPartnerMessage,

@@ -12,7 +12,7 @@ import {
   DELETE_DATA_PHRASE,
   phraseMatches,
   type DestructiveResult,
-} from "@/app/_lib/data-privacy";
+} from "@/src/features/settings/domain/data-privacy";
 import { createSupabaseAdminClient } from "@/src/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 

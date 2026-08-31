@@ -1,9 +1,9 @@
 import {
   SettingsRow,
   SettingsSection,
-} from "@/app/_components/settings/settings-primitives";
-import { NotificationReminderRows } from "@/app/_components/settings/notification-reminder-rows";
-import { PreferenceToggle } from "@/app/_components/settings/settings-controls";
+} from "@/src/features/settings/ui/settings-primitives";
+import { NotificationReminderRows } from "@/src/features/settings/ui/notification-reminder-rows";
+import { PreferenceToggle } from "@/src/features/settings/ui/settings-controls";
 
 export function NotificationsSection({
   dailyReviewReminder,

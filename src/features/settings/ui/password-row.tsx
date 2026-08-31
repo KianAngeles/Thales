@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 import {
   changePasswordAction,
   type PasswordFormState,
-} from "@/app/_actions/account";
-import { SettingsRow } from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/actions/account";
+import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Input } from "@/src/ui/input";

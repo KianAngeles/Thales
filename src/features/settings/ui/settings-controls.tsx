@@ -7,12 +7,12 @@ import {
   selectClasses,
   toggleKnobClasses,
   toggleTrackClasses,
-} from "@/app/_components/settings/settings-control-styles";
+} from "@/src/features/settings/ui/settings-control-styles";
 import { useToast } from "@/src/ui/toast-context";
 import {
   updatePreferenceAction,
   type PreferenceField,
-} from "@/app/_actions/preferences";
+} from "@/src/features/settings/actions/preferences";
 
 // The live counterparts to the previews in settings-primitives.tsx.
 //

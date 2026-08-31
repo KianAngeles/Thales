@@ -21,7 +21,7 @@ import {
   type QuizIntent,
 } from "@/app/_lib/ai/quiz-intent";
 import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
-import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
+import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   generateGeminiFlashcards,
   generateGeminiQuiz,

@@ -1,8 +1,8 @@
-import { DataPrivacyRows } from "@/app/_components/settings/data-privacy-rows";
+import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
 import {
   SettingsRow,
   SettingsSection,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 import { buttonVariants } from "@/src/ui/button";
 
 // Export stays server-rendered: it is a link to a route handler, and a plain

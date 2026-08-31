@@ -15,7 +15,7 @@ import { QuizQuestionsEditor } from "@/app/_components/quizzes/quiz-questions-ed
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
 import { Button } from "@/src/ui/button";
 import { normalizeStoredAnswers } from "@/app/_lib/quiz-answers";
-import type { QuizDefaults } from "@/app/_lib/preferences/defaults";
+import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
 import {
   clearQuizProgress,
   parseQuizProgress,

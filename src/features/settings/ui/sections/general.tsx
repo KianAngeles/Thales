@@ -1,11 +1,11 @@
 import {
   SettingsRow,
   SettingsSection,
-} from "@/app/_components/settings/settings-primitives";
+} from "@/src/features/settings/ui/settings-primitives";
 import {
   PreferenceSegmented,
   PreferenceSelect,
-} from "@/app/_components/settings/settings-controls";
+} from "@/src/features/settings/ui/settings-controls";
 import {
   LANGUAGE_OPTIONS,
   START_PAGE_OPTIONS,
@@ -15,7 +15,7 @@ import {
   type Language,
   type StartPage,
   type WeekStart,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 
 export function GeneralSection({
   timeZone,

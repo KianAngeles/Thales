@@ -1,8 +1,8 @@
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
-import { NO_LIMIT } from "@/app/_lib/preferences/defaults";
-import { readPreferences } from "@/app/_lib/preferences/read";
+import { NO_LIMIT } from "@/src/features/settings/domain/defaults";
+import { readPreferences } from "@/src/features/settings/server/read";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 
 const flashcardCardSelect = {

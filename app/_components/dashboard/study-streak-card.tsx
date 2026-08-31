@@ -3,7 +3,7 @@ import { StreakGridScroller } from "@/app/_components/dashboard/streak-grid-scro
 import {
   WEEK_START_OFFSET,
   type WeekStart,
-} from "@/app/_lib/preferences/defaults";
+} from "@/src/features/settings/domain/defaults";
 import { Card, CardTitle } from "@/src/ui/card";
 import {
   getStreakCellLabel,

@@ -5,7 +5,7 @@ import { QuizzesWorkspace } from "@/app/_components/quizzes/quizzes-workspace";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { PageIntro } from "@/src/ui/app/page-intro";
 import { EmptyState } from "@/src/ui/empty-state";
-import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
+import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import {
   getQuizNotice,
   listQuizSetSnapshotsForCurrentUser,

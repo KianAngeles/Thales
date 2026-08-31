@@ -5,7 +5,7 @@ import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import { getAuthNotice } from "@/src/features/auth/domain/notices";
 import { buildGoogleAuthPath, getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
 import { getCurrentUserState } from "@/src/server/auth/session";
-import { getStartPathForUser } from "@/app/_lib/preferences/read";
+import { getStartPathForUser } from "@/src/features/settings/server/read";
 
 export default async function LoginPage(props: {
   searchParams: Promise<{ notice?: string; next?: string }>;

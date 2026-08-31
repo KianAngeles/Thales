@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { resetFlashcardSchedulingAction } from "@/app/_actions/flashcards";
-import { SettingsRow } from "@/app/_components/settings/settings-primitives";
+import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { useToast } from "@/src/ui/toast-context";

@@ -22,7 +22,7 @@ import {
   generateFlashcardsWithFallback,
   generateQuizWithFallback,
 } from "@/app/_lib/ai/document-generation";
-import { readPreferences } from "@/app/_lib/preferences/read";
+import { readPreferences } from "@/src/features/settings/server/read";
 import {
   generateAndSaveDocumentQuiz,
   getQuizSourceBlocker,
