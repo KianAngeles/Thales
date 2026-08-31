@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
-import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
-import { StudyPartnerWorkspace } from "@/app/_components/study-partner/study-partner-workspace";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
+import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
+import { StudyPartnerWorkspace } from "@/src/features/study-partner/ui/study-partner-workspace";
 import {
   listDocumentAttachmentOptionsForCurrentUser,
   listStudyPartnerSessionSnapshotsForCurrentUser,
-} from "@/app/_lib/study-partner";
+} from "@/src/features/study-partner/server/sessions";
 
 type StudyPartnerSearchParams = {
   session?: string;

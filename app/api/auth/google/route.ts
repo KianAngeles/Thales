@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getGoogleAuthState } from "@/app/_lib/auth/google";
+import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import {
   createGoogleAuthPopupResponse,
   isGooglePopupFlow,
-} from "@/app/_lib/auth/google-popup";
-import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/app/_lib/supabase/route-handler";
-import { resolveAppNextPath } from "@/app/_lib/auth/redirects";
+} from "@/src/server/auth/google-popup";
+import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/src/lib/supabase/route-handler";
+import { resolveAppNextPath } from "@/src/server/auth/redirects";
 
 export async function GET(request: NextRequest) {
   const googleAuthState = getGoogleAuthState();

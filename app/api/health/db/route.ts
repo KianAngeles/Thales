@@ -1,4 +1,4 @@
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
 
 export async function GET() {
   try {

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { FlashcardReviewSession } from "@/app/_components/flashcards/flashcard-review-session";
-import { PageIntro } from "@/app/_components/app/page-intro";
-import { EmptyState } from "@/app/_components/ui/empty-state";
+import { FlashcardReviewSession } from "@/src/features/flashcards/ui/flashcard-review-session";
+import { PageIntro } from "@/src/ui/app/page-intro";
+import { EmptyState } from "@/src/ui/empty-state";
 import {
   getHeldBackFlashcardCountForCurrentUser,
   listDueFlashcardsForCurrentUser,
-} from "@/app/_lib/flashcards";
+} from "@/src/features/flashcards/server/flashcards";
 
 export default async function FlashcardReviewPage() {
   const [dueCards, heldBack] = await Promise.all([

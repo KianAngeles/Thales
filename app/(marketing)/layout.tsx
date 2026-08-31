@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { MarketingHeader } from "@/app/_components/layout/marketing-header";
+import { MarketingHeader } from "@/src/ui/layout/marketing-header";
 
 export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (

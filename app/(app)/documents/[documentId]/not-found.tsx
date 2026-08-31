@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 
 export default function DocumentNotFound() {
   return (

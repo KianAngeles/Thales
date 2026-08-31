@@ -1,8 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAuthRequiredPath } from "@/app/_lib/auth/redirects";
-import { applyResponseCookies } from "@/app/_lib/supabase/route-handler";
-import { supabaseAnonKey, supabaseUrl } from "@/app/_lib/supabase/env";
+import { isAuthRequiredPath } from "@/src/server/auth/redirects";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
+import { supabaseAnonKey, supabaseUrl } from "@/src/lib/config/public-env";
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({

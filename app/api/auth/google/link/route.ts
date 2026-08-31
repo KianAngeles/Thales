@@ -1,16 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getGoogleAuthState } from "@/app/_lib/auth/google";
+import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import {
   applyResponseCookies,
   createRouteHandlerSupabaseClient,
-} from "@/app/_lib/supabase/route-handler";
+} from "@/src/lib/supabase/route-handler";
 
 // Attaching Google to an account that already exists, which is a different
 // thing from signing in with it. `signInWithOAuth` in ../route.ts starts a new
 // session for whoever comes back; `linkIdentity` adds a provider to the session
 // already in flight, and fails rather than switching accounts.
 //
-// This is the explicit flow the TODO in app/_lib/auth/users.ts asks for. Until
+// This is the explicit flow the TODO in src/server/auth/users.ts asks for. Until
 // it existed, a Google sign-in landing on an email that already belonged to
 // another identity could only be refused as a `link-conflict`.
 

@@ -1,5 +1,5 @@
-import { PageIntro } from "@/app/_components/app/page-intro";
-import { SettingsContent } from "@/app/_components/settings/settings-content";
+import { PageIntro } from "@/src/ui/app/page-intro";
+import { SettingsContent } from "@/src/features/settings/ui/settings-content";
 
 // The full-page form of settings, reached by a pasted link, a refresh, or a
 // post-login redirect. Every navigation from inside the app shell is

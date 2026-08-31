@@ -1,0 +1,83 @@
+import "server-only";
+
+import { z } from "zod";
+
+// Every server-side environment variable, read and checked in one place.
+//
+// Before this module they were read from nine scattered files, mostly without
+// validation, so a missing key surfaced at the call site — a failed generation
+// or a broken upload — rather than at startup.
+//
+// The required/optional split is deliberate and mirrors what the app already
+// does rather than tightening it. `DATABASE_URL` throws because nothing works
+// without it. Every provider key is optional because the app is designed to run
+// with some of them missing: the AI chain skips a provider it has no key for,
+// and Google sign-in hides itself. Making those required here would break a
+// working local setup for no reason.
+//
+// `server-only` is what makes the split with `public-env.ts` meaningful:
+// importing this from a client component is a build error, not a code review
+// note.
+
+const optionalString = z.string().trim().min(1).optional();
+
+const schema = z.object({
+  databaseUrl: z.string().min(1, "DATABASE_URL is not set."),
+
+  supabaseServiceRoleKey: optionalString,
+  supabaseStorageBucket: z.string().trim().min(1).default("documents"),
+
+  geminiApiKey: optionalString,
+  geminiSummaryModel: optionalString,
+  geminiFlashcardModel: optionalString,
+  geminiQuizModel: optionalString,
+  geminiChatModel: optionalString,
+
+  groqApiKey: optionalString,
+  groqChatModel: optionalString,
+  groqStructuredModel: optionalString,
+
+  openrouterApiKey: optionalString,
+  openrouterChatModel: optionalString,
+  openrouterStructuredModel: optionalString,
+
+  googleClientId: optionalString,
+  googleClientSecret: optionalString,
+});
+
+const parsed = schema.safeParse({
+  databaseUrl: process.env.DATABASE_URL,
+
+  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  supabaseStorageBucket: process.env.SUPABASE_STORAGE_BUCKET,
+
+  geminiApiKey: process.env.GEMINI_API_KEY,
+  geminiSummaryModel: process.env.GEMINI_SUMMARY_MODEL,
+  geminiFlashcardModel: process.env.GEMINI_FLASHCARD_MODEL,
+  geminiQuizModel: process.env.GEMINI_QUIZ_MODEL,
+  geminiChatModel: process.env.GEMINI_CHAT_MODEL,
+
+  groqApiKey: process.env.GROQ_API_KEY,
+  groqChatModel: process.env.GROQ_CHAT_MODEL,
+  groqStructuredModel: process.env.GROQ_STRUCTURED_MODEL,
+
+  openrouterApiKey: process.env.OPENROUTER_API_KEY,
+  openrouterChatModel: process.env.OPENROUTER_CHAT_MODEL,
+  openrouterStructuredModel: process.env.OPENROUTER_STRUCTURED_MODEL,
+
+  googleClientId: process.env.GOOGLE_CLIENT_ID,
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+});
+
+if (!parsed.success) {
+  const missing = parsed.error.issues
+    .map((issue) => issue.path.join("."))
+    .join(", ");
+
+  throw new Error(`Server environment is not configured: ${missing}`);
+}
+
+export const env = parsed.data;
+
+/** Whether the app is running outside production, for dev-only branches. */
+export const isProduction = process.env.NODE_ENV === "production";

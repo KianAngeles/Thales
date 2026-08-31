@@ -1,5 +1,5 @@
-import { SettingsContent } from "@/app/_components/settings/settings-content";
-import { SettingsDialog } from "@/app/_components/settings/settings-dialog";
+import { SettingsContent } from "@/src/features/settings/ui/settings-content";
+import { SettingsDialog } from "@/src/features/settings/ui/settings-dialog";
 
 // Intercepts /settings when it is reached by a client-side navigation from
 // inside the app shell, so the page underneath stays put behind the overlay.

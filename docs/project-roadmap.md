@@ -597,4 +597,9 @@ If code and docs conflict, update the docs or realign the code.
 ## 13. Next Recommended Phase
 
 - Build Phase 11 next: Production readiness.
+- Note: the codebase was restructured after Phase 12. `app/` now holds routes
+  only; everything else lives under `src/` in feature modules. Some of Phase 11
+  has landed with it — HTTP rate limiting, security headers, centralized and
+  validated environment configuration, and a server/client boundary the compiler
+  enforces. See `docs/architecture/overview.md`.
 - Reason: the MVP now includes the full core study loop plus progress visibility, so the next step is hardening environment setup, resilience, launch polish, and deployment confidence.

@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Badge } from "@/app/_components/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { Badge } from "@/src/ui/badge";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 
 const pillars = [
   {

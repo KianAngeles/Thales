@@ -1,11 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { buildOnboardingRedirect } from "@/app/_lib/auth/redirects";
-import { getAppUserByAuthId } from "@/app/_lib/auth/users";
-import { prisma } from "@/app/_lib/prisma";
-import {
-  applyResponseCookies,
-  createRouteHandlerSupabaseClient,
-} from "@/app/_lib/supabase/route-handler";
+import { prisma } from "@/src/lib/db/client";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 export async function GET(
   request: NextRequest,
@@ -14,38 +10,18 @@ export async function GET(
   },
 ) {
   const { documentId } = await props.params;
-  const response = NextResponse.next({
-    request,
+  // `next` is the document the file belongs to, so signing in resumes where
+  // the link was clicked rather than dumping the user on the dashboard.
+  const auth = await requireApiUser(request, {
+    mode: "redirect",
+    next: `/documents/${documentId}`,
   });
-  const supabase = createRouteHandlerSupabaseClient(request, response);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
-  if (!user) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", `/documents/${documentId}`);
-
-    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
-
-  if (!appUser) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("notice", "google-link-review");
-
-    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
-  }
-
-  if (!appUser.onboardingCompleted) {
-    const onboardingUrl = new URL(
-      buildOnboardingRedirect(`/documents/${documentId}`),
-      request.url,
-    );
-
-    return applyResponseCookies(response, NextResponse.redirect(onboardingUrl));
-  }
+  const { appUser, response, supabase } = auth;
 
   const document = await prisma.document.findFirst({
     where: {

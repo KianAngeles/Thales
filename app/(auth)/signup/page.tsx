@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
-import { signUpAction } from "@/app/_actions/auth";
-import { AuthFormShell } from "@/app/_components/auth/auth-form-shell";
-import { getAuthNotice, getGoogleAuthState } from "@/app/_lib/auth/google";
-import { buildGoogleAuthPath, getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
-import { getCurrentUserState } from "@/app/_lib/auth/session";
+import { signUpAction } from "@/src/features/auth/actions/auth";
+import { AuthFormShell } from "@/src/features/auth/ui/auth-form-shell";
+import { getGoogleAuthState } from "@/src/server/auth/google-config";
+import { getAuthNotice } from "@/src/features/auth/domain/notices";
+import { buildGoogleAuthPath, getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
+import { getCurrentUserState } from "@/src/server/auth/session";
 
 export default async function SignupPage(props: {
   searchParams: Promise<{ notice?: string; next?: string }>;

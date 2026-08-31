@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
-import { AskWidgetProvider } from "@/app/_components/chat-widget/ask-widget-context";
-import { ChatWidget } from "@/app/_components/chat-widget/chat-widget";
-import { AppSidebar } from "@/app/_components/layout/app-sidebar";
-import { SignInPromptProvider } from "@/app/_components/auth/sign-in-prompt";
-import { TimeZoneSync } from "@/app/_components/app/time-zone-sync";
-import { UsageProvider } from "@/app/_components/usage/usage-context";
-import { resolveAppShellViewer } from "@/app/_lib/auth/session";
-import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
-import { listStudyPartnerSessionsForCurrentUser } from "@/app/_lib/study-partner";
-import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
+import { AskWidgetProvider } from "@/src/features/study-partner/ui/widget/ask-widget-context";
+import { ChatWidget } from "@/src/features/study-partner/ui/widget/chat-widget";
+import { AppSidebar } from "@/src/ui/layout/app-sidebar";
+import { SignInPromptProvider } from "@/src/features/auth/ui/sign-in-prompt";
+import { TimeZoneSync } from "@/src/ui/app/time-zone-sync";
+import { UsageProvider } from "@/src/features/usage/ui/usage-context";
+import { resolveAppShellViewer } from "@/src/server/auth/session";
+import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
+import { listStudyPartnerSessionsForCurrentUser } from "@/src/features/study-partner/server/sessions";
+import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 
 export default async function AppShellLayout({
   children,

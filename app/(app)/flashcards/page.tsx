@@ -1,13 +1,13 @@
 import Link from "next/link";
-import { FlashcardsWorkspace } from "@/app/_components/flashcards/flashcards-workspace";
-import { NoticeToast } from "@/app/_components/app/notice-toast";
-import { PageIntro } from "@/app/_components/app/page-intro";
-import { EmptyState } from "@/app/_components/ui/empty-state";
+import { FlashcardsWorkspace } from "@/src/features/flashcards/ui/flashcards-workspace";
+import { NoticeToast } from "@/src/ui/app/notice-toast";
+import { PageIntro } from "@/src/ui/app/page-intro";
+import { EmptyState } from "@/src/ui/empty-state";
 import {
   getDueFlashcardCountForCurrentUser,
   getFlashcardNotice,
   listFlashcardSetsForCurrentUser,
-} from "@/app/_lib/flashcards";
+} from "@/src/features/flashcards/server/flashcards";
 
 export default async function FlashcardsPage(props: {
   searchParams: Promise<{ notice?: string; set?: string }>;

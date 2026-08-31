@@ -7,58 +7,59 @@ import {
   ChatSessionSurface,
   UsageFeature,
 } from "@prisma/client";
-import { getAppUserByAuthId } from "@/app/_lib/auth/users";
-import { buildNavigationContext } from "@/app/_lib/ai/navigation-context";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
+import {
+  checkRateLimit,
+  rateLimits,
+  retryAfterSeconds,
+} from "@/src/server/guards/rate-limit";
+import { buildNavigationContext } from "@/src/features/study-partner/server/navigation-context";
 import {
   generateChatTitle,
   isAnyChatProviderConfigured,
   streamStudyPartnerReply,
-} from "@/app/_lib/ai/study-partner-chain";
-import { detectQuizIntent } from "@/app/_lib/ai/quiz-intent";
-import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
-import { geminiChatModel } from "@/app/_lib/gemini";
-import { readPreferences } from "@/app/_lib/preferences/read";
-import { prisma } from "@/app/_lib/prisma";
-import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
-import { quizGenerationDocumentSelect } from "@/app/_lib/quiz-generation";
+} from "@/src/features/study-partner/server/chain";
+import { detectQuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
+import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
+import { geminiChatModel } from "@/src/lib/ai/gemini/client";
+import { readPreferences } from "@/src/features/settings/server/read";
+import { prisma } from "@/src/lib/db/client";
+import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import { quizGenerationDocumentSelect } from "@/src/features/quizzes/server/generation";
 import {
   createChatQuiz,
   resolveChatQuizTarget,
-} from "@/app/_lib/study-partner-quiz";
-import { createServerSupabaseClient } from "@/app/_lib/supabase/server";
-import { estimateChatTurn } from "@/app/_lib/usage/estimates";
-import { beginMeteredTurn, isUsageLimitError } from "@/app/_lib/usage/meter";
-
-function buildSessionTitle(message: string) {
-  const normalized = message.replace(/\s+/g, " ").trim();
-
-  if (normalized.length <= 64) {
-    return normalized;
-  }
-
-  return `${normalized.slice(0, 61).trimEnd()}...`;
-}
+} from "@/src/features/study-partner/server/quiz";
+import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
+import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
+import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const auth = await requireApiUser(request, { mode: "json" });
 
-  if (!user) {
-    return NextResponse.json({ message: "Not authenticated." }, { status: 401 });
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
+  const { appUser, supabase } = auth;
 
-  if (!appUser || !appUser.onboardingCompleted) {
+  // The credit allowance already caps what chat costs over a day. This caps
+  // how fast it can be asked, which is a different failure: a runaway client
+  // can burn a whole day's allowance in seconds, and the student gets no
+  // explanation beyond "limit reached".
+  const limit = await checkRateLimit(rateLimits.chat, appUser.id);
+
+  if (!limit.ok) {
     return NextResponse.json(
-      { message: "Account setup is not complete." },
-      { status: 403 },
+      { message: "You are sending messages too quickly. Wait a moment." },
+      {
+        status: 429,
+        headers: { "retry-after": String(retryAfterSeconds(limit)) },
+      },
     );
   }
 
@@ -154,7 +155,7 @@ export async function POST(request: NextRequest) {
 
   // "Quiz me" is a request to build something rather than to answer
   // something, so it is routed away from the reply chain entirely — see
-  // app/_lib/ai/quiz-intent.ts for why that decision is made with rules
+  // src/features/study-partner/domain/quiz-intent.ts for why that decision is made with rules
   // instead of by asking a model.
   const quizIntent = detectQuizIntent(message);
 

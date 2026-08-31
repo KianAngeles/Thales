@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { buildOnboardingRedirect } from "@/app/_lib/auth/redirects";
-import { getAppUserByAuthId } from "@/app/_lib/auth/users";
-import { prisma } from "@/app/_lib/prisma";
+import { prisma } from "@/src/lib/db/client";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
+import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
 import {
-  applyResponseCookies,
-  createRouteHandlerSupabaseClient,
-} from "@/app/_lib/supabase/route-handler";
-import { getZonedDayKey, resolveTimeZone } from "@/app/_lib/time-zone";
+  checkRateLimit,
+  rateLimits,
+  retryAfterSeconds,
+} from "@/src/server/guards/rate-limit";
 
 // A route handler rather than a server action, for one reason: an action
 // cannot set `Content-Disposition`, and without it the browser renders the
@@ -111,33 +112,31 @@ async function buildExport(userId: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const response = NextResponse.next({ request });
-  const supabase = createRouteHandlerSupabaseClient(request, response);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const auth = await requireApiUser(request, {
+    mode: "redirect",
+    next: "/settings",
+  });
 
-  if (!user) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", "/settings");
-
-    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
+  const { appUser, response } = auth;
 
-  if (!appUser) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("notice", "google-link-review");
+  // Ten unbounded queries over the whole library on every call, and no credit
+  // is spent doing it — so the usage meter never sees this endpoint. It is the
+  // most expensive thing an authenticated user can do for free.
+  const limit = await checkRateLimit(rateLimits.export, appUser.id);
 
-    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
-  }
-
-  if (!appUser.onboardingCompleted) {
+  if (!limit.ok) {
     return applyResponseCookies(
       response,
-      NextResponse.redirect(
-        new URL(buildOnboardingRedirect("/settings"), request.url),
+      NextResponse.json(
+        { message: "Too many exports. Try again later." },
+        {
+          status: 429,
+          headers: { "retry-after": String(retryAfterSeconds(limit)) },
+        },
       ),
     );
   }

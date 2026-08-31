@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
-import { QuizzesWorkspace } from "@/app/_components/quizzes/quizzes-workspace";
-import { NoticeToast } from "@/app/_components/app/notice-toast";
-import { PageIntro } from "@/app/_components/app/page-intro";
-import { EmptyState } from "@/app/_components/ui/empty-state";
-import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
+import { QuizzesWorkspace } from "@/src/features/quizzes/ui/quizzes-workspace";
+import { NoticeToast } from "@/src/ui/app/notice-toast";
+import { PageIntro } from "@/src/ui/app/page-intro";
+import { EmptyState } from "@/src/ui/empty-state";
+import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import {
   getQuizNotice,
   listQuizSetSnapshotsForCurrentUser,
-} from "@/app/_lib/quizzes";
-import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
+} from "@/src/features/quizzes/server/quizzes";
+import { getWeakSpotCountForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
 
 export default async function QuizzesPage(props: {
   searchParams: Promise<{ notice?: string; set?: string; attempt?: string }>;

@@ -2,12 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   createGoogleAuthPopupResponse,
   isGooglePopupFlow,
-} from "@/app/_lib/auth/google-popup";
-import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
-import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
-import { getStartPathForUser } from "@/app/_lib/preferences/read";
-import { appearanceCookieForUser } from "@/app/_lib/preferences/seed";
-import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/app/_lib/supabase/route-handler";
+} from "@/src/server/auth/google-popup";
+import { syncAppUserFromAuth } from "@/src/server/auth/users";
+import { getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
+import { getStartPathForUser } from "@/src/features/settings/server/read";
+import { appearanceCookieForUser } from "@/src/features/settings/server/seed";
+import { applyResponseCookies, createRouteHandlerSupabaseClient } from "@/src/lib/supabase/route-handler";
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
