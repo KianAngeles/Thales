@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { QuizzesWorkspace } from "@/app/_components/quizzes/quizzes-workspace";
 import { NoticeToast } from "@/app/_components/app/notice-toast";
 import { PageIntro } from "@/app/_components/app/page-intro";

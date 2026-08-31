@@ -10,7 +10,7 @@ import { prisma } from "@/src/lib/db/client";
 import {
   getOptionalOnboardedAppUser,
   requireOnboardedAppUser,
-} from "@/app/_lib/auth/session";
+} from "@/src/server/auth/session";
 
 const documentListSelect = {
   id: true,

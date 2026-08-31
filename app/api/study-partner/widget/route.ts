@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getAppUserByAuthId } from "@/app/_lib/auth/users";
 import { prisma } from "@/src/lib/db/client";
 import {
   getWidgetSessionForContext,
   sweepExpiredWidgetSessions,
 } from "@/app/_lib/study-partner";
-import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 /**
  * The floating helper's thread for whatever page the user is on: one per
@@ -13,23 +13,13 @@ import { createServerSupabaseClient } from "@/src/lib/supabase/server";
  * are swept on the way through, which is what enforces the 24-hour life.
  */
 export async function GET(request: NextRequest) {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const auth = await requireApiUser(request, { mode: "json" });
 
-  if (!user) {
-    return NextResponse.json({ message: "Not authenticated." }, { status: 401 });
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
-
-  if (!appUser || !appUser.onboardingCompleted) {
-    return NextResponse.json(
-      { message: "Account setup is not complete." },
-      { status: 403 },
-    );
-  }
+  const { appUser } = auth;
 
   await sweepExpiredWidgetSessions(appUser.id);
 
@@ -54,7 +44,7 @@ export async function GET(request: NextRequest) {
     documentId: document?.id ?? null,
   });
 
-  return NextResponse.json({
+  const payload = {
     sessionId: session?.id ?? null,
     documentId: document?.id ?? null,
     documentTitle: document?.title ?? null,
@@ -72,5 +62,7 @@ export async function GET(request: NextRequest) {
         // resumed on the next page, not just in the tab that made it.
         quiz: message.quiz,
       })) ?? [],
-  });
+  };
+
+  return applyResponseCookies(auth.response, NextResponse.json(payload));
 }

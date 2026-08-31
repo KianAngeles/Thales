@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db/client";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { resolveOwnedCollectionId } from "@/app/_lib/collections";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 

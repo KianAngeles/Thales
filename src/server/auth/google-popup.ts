@@ -1,7 +1,13 @@
+import "server-only";
+
 import { NextResponse } from "next/server";
 import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
+import { googleAuthPopupMessageType } from "@/src/features/auth/domain/popup-message";
 
-export const googleAuthPopupMessageType = "thales:google-auth:complete";
+// Builds the page the OAuth popup lands on. The message type it posts is
+// shared with the browser listener and lives in the feature's domain folder,
+// because this module imports `next/server` and must never reach a client
+// bundle to hand over one string.
 
 type GoogleAuthPopupPayload = {
   redirectTo: string;

@@ -17,7 +17,7 @@ import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-part
 import { Badge } from "@/app/_components/ui/badge";
 import { buttonVariants } from "@/app/_components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {

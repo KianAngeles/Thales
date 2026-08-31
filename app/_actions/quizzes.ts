@@ -15,8 +15,8 @@ import {
   normalizeStoredAnswers,
   type StoredAnswer,
 } from "@/app/_lib/quiz-answers";
-import { recordProgressEvent } from "@/app/_lib/progress";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { recordProgressEvent } from "@/src/server/progress";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import {
   generateFlashcardsWithFallback,

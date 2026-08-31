@@ -5,7 +5,7 @@ import { prisma } from "@/src/lib/db/client";
 import {
   getOptionalUser,
   requireOnboardedAppUser,
-} from "@/app/_lib/auth/session";
+} from "@/src/server/auth/session";
 import {
   CLEAR_CHATS_PHRASE,
   DELETE_ACCOUNT_PHRASE,

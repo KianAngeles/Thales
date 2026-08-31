@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { NO_LIMIT } from "@/app/_lib/preferences/defaults";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOutAction } from "@/app/_actions/auth";
-import { displayNameOrEmail } from "@/app/_lib/auth/display-name";
+import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
 import { UsageSummary } from "@/app/_components/usage/usage-summary";
 
 type UserProfileCardProps = {

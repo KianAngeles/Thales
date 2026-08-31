@@ -9,7 +9,7 @@ import { EmptyState } from "@/app/_components/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
 import { getDocumentPreviewText } from "@/app/_lib/documents";
 import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",

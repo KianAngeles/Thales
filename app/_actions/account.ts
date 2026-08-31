@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/src/lib/db/client";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
-import { normalizeDisplayName } from "@/app/_lib/auth/display-name";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { normalizeDisplayName } from "@/src/features/settings/domain/display-name";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 /** Matches the minimum the signup form already enforces. */

@@ -5,7 +5,7 @@ import { prisma } from "@/src/lib/db/client";
 import {
   getCurrentUserState,
   requireOnboardedAppUser,
-} from "@/app/_lib/auth/session";
+} from "@/src/server/auth/session";
 import {
   TIME_ZONE_AUTO,
   normalizeDailyReviewTarget,

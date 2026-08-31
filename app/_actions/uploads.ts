@@ -11,7 +11,7 @@ import { redirect } from "next/navigation";
 import {
   requireOnboardedAppUser,
   requireUser,
-} from "@/app/_lib/auth/session";
+} from "@/src/server/auth/session";
 import { resolveOwnedCollectionId } from "@/app/_lib/collections";
 import { prisma } from "@/src/lib/db/client";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";

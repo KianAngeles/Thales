@@ -5,7 +5,7 @@ import { updateDisplayNameAction } from "@/app/_actions/account";
 import {
   DISPLAY_NAME_MAX_LENGTH,
   normalizeDisplayName,
-} from "@/app/_lib/auth/display-name";
+} from "@/src/features/settings/domain/display-name";
 import { SettingsRow } from "@/app/_components/settings/settings-primitives";
 import { Input } from "@/app/_components/ui/input";
 import { useToast } from "@/app/_components/ui/toast-context";

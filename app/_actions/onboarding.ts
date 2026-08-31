@@ -1,10 +1,10 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { getPostAuthRedirect, resolveAppNextPath } from "@/app/_lib/auth/redirects";
+import { getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
 import { getStartPathForUser } from "@/app/_lib/preferences/read";
 import { prisma } from "@/src/lib/db/client";
-import { requireAppUser } from "@/app/_lib/auth/session";
+import { requireAppUser } from "@/src/server/auth/session";
 
 export async function completeOnboardingAction(formData: FormData) {
   const appUser = await requireAppUser();

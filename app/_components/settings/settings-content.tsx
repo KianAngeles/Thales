@@ -9,12 +9,12 @@ import { StudyPartnerSection } from "@/app/_components/settings/sections/study-p
 import { StudyReviewSection } from "@/app/_components/settings/sections/study-review";
 import { UsageSection } from "@/app/_components/settings/sections/usage";
 import { SettingsShell } from "@/app/_components/settings/settings-shell";
-import { getGoogleAuthState } from "@/app/_lib/auth/google";
+import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
 import {
   getCurrentUserState,
   requireOnboardedAppUser,
-} from "@/app/_lib/auth/session";
+} from "@/src/server/auth/session";
 import { getFlashcardCountForCurrentUser } from "@/app/_lib/flashcards";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";

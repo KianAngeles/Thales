@@ -1,12 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { buildOnboardingRedirect } from "@/app/_lib/auth/redirects";
-import { getAppUserByAuthId } from "@/app/_lib/auth/users";
 import { prisma } from "@/src/lib/db/client";
-import {
-  applyResponseCookies,
-  createRouteHandlerSupabaseClient,
-} from "@/src/lib/supabase/route-handler";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 // A route handler rather than a server action, for one reason: an action
 // cannot set `Content-Disposition`, and without it the browser renders the
@@ -111,36 +107,16 @@ async function buildExport(userId: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const response = NextResponse.next({ request });
-  const supabase = createRouteHandlerSupabaseClient(request, response);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const auth = await requireApiUser(request, {
+    mode: "redirect",
+    next: "/settings",
+  });
 
-  if (!user) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", "/settings");
-
-    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
-
-  if (!appUser) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("notice", "google-link-review");
-
-    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
-  }
-
-  if (!appUser.onboardingCompleted) {
-    return applyResponseCookies(
-      response,
-      NextResponse.redirect(
-        new URL(buildOnboardingRedirect("/settings"), request.url),
-      ),
-    );
-  }
+  const { appUser, response } = auth;
 
   const payload = await buildExport(appUser.id);
   // Dated in the student's own zone, so a file saved late on Sunday night is

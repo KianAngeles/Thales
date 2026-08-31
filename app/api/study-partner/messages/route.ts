@@ -7,7 +7,7 @@ import {
   ChatSessionSurface,
   UsageFeature,
 } from "@prisma/client";
-import { getAppUserByAuthId } from "@/app/_lib/auth/users";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { buildNavigationContext } from "@/app/_lib/ai/navigation-context";
 import {
   generateChatTitle,
@@ -25,7 +25,6 @@ import {
   createChatQuiz,
   resolveChatQuizTarget,
 } from "@/app/_lib/study-partner-quiz";
-import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { estimateChatTurn } from "@/app/_lib/usage/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/app/_lib/usage/meter";
 
@@ -44,23 +43,13 @@ function encodeLine(payload: Record<string, unknown>) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const auth = await requireApiUser(request, { mode: "json" });
 
-  if (!user) {
-    return NextResponse.json({ message: "Not authenticated." }, { status: 401 });
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
-
-  if (!appUser || !appUser.onboardingCompleted) {
-    return NextResponse.json(
-      { message: "Account setup is not complete." },
-      { status: 403 },
-    );
-  }
+  const { appUser, supabase } = auth;
 
   if (!isAnyChatProviderConfigured()) {
     return NextResponse.json(

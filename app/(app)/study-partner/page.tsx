@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { StudyPartnerWorkspace } from "@/app/_components/study-partner/study-partner-workspace";
 import {

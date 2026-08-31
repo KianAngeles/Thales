@@ -5,7 +5,7 @@ import { AppSidebar } from "@/app/_components/layout/app-sidebar";
 import { SignInPromptProvider } from "@/app/_components/auth/sign-in-prompt";
 import { TimeZoneSync } from "@/app/_components/app/time-zone-sync";
 import { UsageProvider } from "@/app/_components/usage/usage-context";
-import { resolveAppShellViewer } from "@/app/_lib/auth/session";
+import { resolveAppShellViewer } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { listStudyPartnerSessionsForCurrentUser } from "@/app/_lib/study-partner";
 import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";

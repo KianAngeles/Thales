@@ -9,7 +9,7 @@ import { buildQuizHref, type QuizChatAction } from "@/app/_lib/quiz-chat-action"
 import {
   getOptionalOnboardedAppUser,
   requireOnboardedAppUser,
-} from "@/app/_lib/auth/session";
+} from "@/src/server/auth/session";
 
 // Messages created in the same turn share one createdAt (Postgres now()
 // is stable per transaction), so id — a monotonically increasing cuid —

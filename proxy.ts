@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAuthRequiredPath } from "@/app/_lib/auth/redirects";
+import { isAuthRequiredPath } from "@/src/server/auth/redirects";
 import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { supabaseAnonKey, supabaseUrl } from "@/src/lib/config/public-env";
 

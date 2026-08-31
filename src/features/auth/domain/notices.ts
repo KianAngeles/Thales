@@ -1,32 +1,27 @@
+// The banner the auth pages show above the form.
+//
+// Split out of what is now `src/server/auth/google-config.ts`, which reads
+// `GOOGLE_CLIENT_SECRET`. These two lived in one module because both were "the
+// Google auth file", and the consequence was a client component —
+// `auth-form-shell.tsx` — importing from a module that reads a secret. It was
+// `import type`, so nothing ever leaked, but the module's shape was what forced
+// the boundary crossing in the first place.
+//
+// Nothing here touches the environment, so a client component can import it
+// without qualification, and `google-config.ts` can be `server-only`.
+
 export type AuthNotice = {
   tone: "success" | "warning";
   message: string;
 };
 
-type GoogleAuthState = {
-  enabled: boolean;
-  disabledReason?: string;
-};
-
-export function getGoogleAuthState(): GoogleAuthState {
-  const explicitFlag = process.env.NEXT_PUBLIC_ENABLE_GOOGLE_AUTH === "true";
-  const envHint =
-    Boolean(process.env.GOOGLE_CLIENT_ID) &&
-    Boolean(process.env.GOOGLE_CLIENT_SECRET);
-
-  const enabled = explicitFlag || envHint;
-
-  if (enabled) {
-    return { enabled: true };
-  }
-
-  return {
-    enabled: false,
-    disabledReason:
-      "Google sign-in will appear once Google OAuth is enabled for the project.",
-  };
-}
-
+/**
+ * Turns a `?notice=` value into something a person can read.
+ *
+ * Unknown values return undefined rather than a generic banner: the query
+ * string is user-editable, and echoing an unrecognised value back as a message
+ * is how a page starts rendering text an attacker chose.
+ */
 export function getAuthNotice(notice?: string): AuthNotice | undefined {
   switch (notice) {
     case "check-email":

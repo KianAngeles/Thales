@@ -1,34 +1,27 @@
+import { type NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { getAppUserByAuthId } from "@/app/_lib/auth/users";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { readUsageSnapshot, sweepExpiredReservations } from "@/app/_lib/usage/period";
-import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 /**
  * The signed-in user's own AI allowance for today.
  *
- * Authenticates itself rather than leaning on proxy.ts, whose matcher
- * excludes /api entirely — the same reason the study-partner routes do their
- * own check. Orphaned holds are swept on the way through, which is what
- * stops a crashed turn from tying up part of the day until midnight.
+ * Authenticates itself rather than leaning on proxy.ts, whose matcher excludes
+ * /api entirely. The check is `requireApiUser` rather than a hand-written
+ * preamble, which is what it used to be here and in five other routes.
+ *
+ * Orphaned holds are swept on the way through, which is what stops a crashed
+ * turn from tying up part of the day until midnight.
  */
-export async function GET() {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export async function GET(request: NextRequest) {
+  const auth = await requireApiUser(request, { mode: "json" });
 
-  if (!user) {
-    return NextResponse.json({ message: "Not authenticated." }, { status: 401 });
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
-
-  if (!appUser || !appUser.onboardingCompleted) {
-    return NextResponse.json(
-      { message: "Account setup is not complete." },
-      { status: 403 },
-    );
-  }
+  const { appUser } = auth;
 
   await sweepExpiredReservations(appUser.id);
 
@@ -37,8 +30,11 @@ export async function GET() {
     timeZone: appUser.timeZone,
   });
 
-  return NextResponse.json(usage, {
-    // A cached allowance is a wrong allowance.
-    headers: { "cache-control": "no-store" },
-  });
+  return applyResponseCookies(
+    auth.response,
+    NextResponse.json(usage, {
+      // A cached allowance is a wrong allowance.
+      headers: { "cache-control": "no-store" },
+    }),
+  );
 }

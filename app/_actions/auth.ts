@@ -5,10 +5,10 @@ import {
   getPostAuthRedirect,
   resolveAppNextPath,
   resolveSignedOutPath,
-} from "@/app/_lib/auth/redirects";
+} from "@/src/server/auth/redirects";
 import { getStartPathForUser } from "@/app/_lib/preferences/read";
 import { seedAppearanceCookieForUser } from "@/app/_lib/preferences/seed";
-import { syncAppUserFromAuth } from "@/app/_lib/auth/users";
+import { syncAppUserFromAuth } from "@/src/server/auth/users";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
 export type AuthFormState = {

@@ -15,7 +15,7 @@ import {
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
 import { prisma } from "@/src/lib/db/client";
-import { recordProgressEvent } from "@/app/_lib/progress";
+import { recordProgressEvent } from "@/src/server/progress";
 
 // Writing a document's quiz, extracted from generateQuizAction so that
 // Chat with Thales creates quizzes through the same generation chain, the

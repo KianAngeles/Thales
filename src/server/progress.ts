@@ -1,3 +1,5 @@
+import "server-only";
+
 import { ProgressEventType, type Prisma, type PrismaClient } from "@prisma/client";
 import { getZonedDayKey } from "@/src/lib/time/zone";
 

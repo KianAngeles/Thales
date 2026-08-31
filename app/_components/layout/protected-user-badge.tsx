@@ -1,5 +1,5 @@
-import { displayNameOrEmail } from "@/app/_lib/auth/display-name";
-import { getCurrentUserState } from "@/app/_lib/auth/session";
+import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
+import { getCurrentUserState } from "@/src/server/auth/session";
 
 export async function ProtectedUserBadge() {
   const currentUser = await getCurrentUserState();

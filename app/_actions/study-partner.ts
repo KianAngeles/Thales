@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { prisma } from "@/src/lib/db/client";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import {
   generateChatTitle,

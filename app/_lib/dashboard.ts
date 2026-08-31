@@ -1,8 +1,8 @@
 import { cache } from "react";
 import { DocumentOrigin, ProgressEventType } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
-import { readProgressEventMetadata } from "@/app/_lib/progress";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { readProgressEventMetadata } from "@/src/server/progress";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import {
   PREFERENCE_DEFAULTS,
   type StreakCountsAs,

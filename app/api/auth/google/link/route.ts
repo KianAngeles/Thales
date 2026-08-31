@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getGoogleAuthState } from "@/app/_lib/auth/google";
+import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import {
   applyResponseCookies,
   createRouteHandlerSupabaseClient,

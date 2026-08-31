@@ -11,9 +11,9 @@ import { prisma } from "@/src/lib/db/client";
 import {
   recordFlashcardReviewActivity,
   recordProgressEvent,
-} from "@/app/_lib/progress";
+} from "@/src/server/progress";
 import { resolveTimeZone } from "@/src/lib/time/zone";
-import { requireOnboardedAppUser } from "@/app/_lib/auth/session";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { generateFlashcardsWithFallback } from "@/app/_lib/ai/document-generation";
 import { readPreferences } from "@/app/_lib/preferences/read";

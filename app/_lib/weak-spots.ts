@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
-import { getOptionalOnboardedAppUser } from "@/app/_lib/auth/session";
+import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { getAttemptAnswerMap, wasAsked, wasMissed } from "@/app/_lib/quiz-answers";
 import { getQuizSetSource, type QuizSetSource } from "@/app/_lib/quiz-set-source";
 

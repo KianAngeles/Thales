@@ -1,3 +1,5 @@
+import "server-only";
+
 import { prisma } from "@/src/lib/db/client";
 
 export type AuthProvider = "credentials" | "google";
