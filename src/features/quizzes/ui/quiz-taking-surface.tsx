@@ -7,14 +7,14 @@ import {
   submitQuizAttemptAction,
   type QuizAttemptFormState,
   type RemediationFlashcardsFormState,
-} from "@/app/_actions/quizzes";
+} from "@/src/features/quizzes/actions/quizzes";
 import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
-import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-runner";
-import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
-import { QuizQuestionsEditor } from "@/app/_components/quizzes/quiz-questions-editor";
-import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
+import { FlashcardQuizRunner } from "@/src/features/quizzes/ui/flashcard-quiz-runner";
+import { QuizModeChooser, type QuizMode } from "@/src/features/quizzes/ui/quiz-mode-chooser";
+import { QuizQuestionsEditor } from "@/src/features/quizzes/ui/quiz-questions-editor";
+import { QuizScoreTrend } from "@/src/features/quizzes/ui/quiz-score-trend";
 import { Button } from "@/src/ui/button";
-import { normalizeStoredAnswers } from "@/app/_lib/quiz-answers";
+import { normalizeStoredAnswers } from "@/src/features/quizzes/domain/answers";
 import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
 import {
   clearQuizProgress,
@@ -22,7 +22,7 @@ import {
   readRawQuizProgress,
   subscribeToQuizProgress,
   type SavedQuizProgress,
-} from "@/app/_lib/quiz-progress";
+} from "@/src/features/quizzes/domain/progress";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",

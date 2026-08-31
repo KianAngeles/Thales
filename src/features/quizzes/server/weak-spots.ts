@@ -1,8 +1,10 @@
+import "server-only";
+
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
-import { getAttemptAnswerMap, wasAsked, wasMissed } from "@/app/_lib/quiz-answers";
-import { getQuizSetSource, type QuizSetSource } from "@/app/_lib/quiz-set-source";
+import { getAttemptAnswerMap, wasAsked, wasMissed } from "@/src/features/quizzes/domain/answers";
+import { getQuizSetSource, type QuizSetSource } from "@/src/features/quizzes/domain/source";
 
 // "Weak spots" are the questions a user got wrong the last time they sat each
 // quiz, weighted by how often they have missed them before.

@@ -10,7 +10,7 @@ import {
   quizGenerationDocumentSelect,
   revalidateQuizRoutes,
   type QuizGenerationDocument,
-} from "@/app/_lib/quiz-generation";
+} from "@/src/features/quizzes/server/generation";
 
 // Chat with Thales asking the rest of the app to make something.
 //

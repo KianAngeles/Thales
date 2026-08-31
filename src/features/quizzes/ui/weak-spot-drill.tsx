@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { QuizQuestionCard } from "@/app/_components/quizzes/quiz-question-card";
+import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
 import { Button } from "@/src/ui/button";
 import { ProgressBar } from "@/src/ui/usage-meter";
-import type { WeakSpotQuestion } from "@/app/_lib/weak-spots";
+import type { WeakSpotQuestion } from "@/src/features/quizzes/server/weak-spots";
 
 // Practice over the questions you are currently getting wrong.
 //

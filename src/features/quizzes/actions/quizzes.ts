@@ -14,7 +14,7 @@ import {
   isAnswerConfidence,
   normalizeStoredAnswers,
   type StoredAnswer,
-} from "@/app/_lib/quiz-answers";
+} from "@/src/features/quizzes/domain/answers";
 import { recordProgressEvent } from "@/src/server/progress";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
@@ -28,7 +28,7 @@ import {
   getQuizSourceBlocker,
   quizGenerationDocumentSelect,
   revalidateQuizRoutes,
-} from "@/app/_lib/quiz-generation";
+} from "@/src/features/quizzes/server/generation";
 import {
   buildCollectionGroundingContext,
   collectionSourceSelect,

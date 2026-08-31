@@ -20,7 +20,7 @@ import { geminiChatModel } from "@/app/_lib/gemini";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
-import { quizGenerationDocumentSelect } from "@/app/_lib/quiz-generation";
+import { quizGenerationDocumentSelect } from "@/src/features/quizzes/server/generation";
 import {
   createChatQuiz,
   resolveChatQuizTarget,

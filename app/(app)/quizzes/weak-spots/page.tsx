@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { PageIntro } from "@/src/ui/app/page-intro";
-import { WeakSpotGroups } from "@/app/_components/quizzes/weak-spot-groups";
+import { WeakSpotGroups } from "@/src/features/quizzes/ui/weak-spot-groups";
 import { EmptyState } from "@/src/ui/empty-state";
-import { listWeakSpotsForCurrentUser } from "@/app/_lib/weak-spots";
+import { listWeakSpotsForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
 
 export default async function WeakSpotsPage() {
   const groups = await listWeakSpotsForCurrentUser();

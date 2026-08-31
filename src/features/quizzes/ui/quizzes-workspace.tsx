@@ -3,11 +3,11 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { QuizTakingSurface } from "@/app/_components/quizzes/quiz-taking-surface";
+import { QuizTakingSurface } from "@/src/features/quizzes/ui/quiz-taking-surface";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
-import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
-import type { QuizSetSnapshot } from "@/app/_lib/quizzes";
+import { getQuizSetSource } from "@/src/features/quizzes/domain/source";
+import type { QuizSetSnapshot } from "@/src/features/quizzes/server/quizzes";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",

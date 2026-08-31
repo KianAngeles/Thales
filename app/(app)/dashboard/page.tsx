@@ -8,7 +8,7 @@ import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { EmptyState } from "@/src/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
 import { getDocumentPreviewText } from "@/src/features/documents/server/documents";
-import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
+import { getQuizSetSource } from "@/src/features/quizzes/domain/source";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {

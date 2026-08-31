@@ -9,7 +9,7 @@ import {
 } from "@/src/features/settings/domain/defaults";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
-import { getWeakSpotCountForCurrentUser } from "@/app/_lib/weak-spots";
+import { getWeakSpotCountForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
 import {
   DEFAULT_TIME_ZONE,
   getZonedDayKey,

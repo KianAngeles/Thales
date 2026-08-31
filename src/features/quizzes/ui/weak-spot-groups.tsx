@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { WeakSpotDrill } from "@/app/_components/quizzes/weak-spot-drill";
+import { WeakSpotDrill } from "@/src/features/quizzes/ui/weak-spot-drill";
 import { Card, CardTitle } from "@/src/ui/card";
-import type { WeakSpotGroup, WeakSpotState } from "@/app/_lib/weak-spots";
+import type { WeakSpotGroup, WeakSpotState } from "@/src/features/quizzes/server/weak-spots";
 
 const stateLabels: Record<WeakSpotState, string> = {
   repeat: "Keeps coming back",

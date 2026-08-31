@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { QuizQuestionCard } from "@/app/_components/quizzes/quiz-question-card";
+import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
 import { Button } from "@/src/ui/button";
 import { ProgressBar } from "@/src/ui/usage-meter";
 import { useAskWidget } from "@/app/_components/chat-widget/ask-widget-context";
-import type { AnswerConfidence } from "@/app/_lib/quiz-answers";
+import type { AnswerConfidence } from "@/src/features/quizzes/domain/answers";
 import {
   clearQuizProgress,
   saveQuizProgress,
   type SavedQuizProgress,
-} from "@/app/_lib/quiz-progress";
+} from "@/src/features/quizzes/domain/progress";
 
 const kbdClassName =
   "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 px-1.5 font-mono text-xs font-semibold text-muted";
