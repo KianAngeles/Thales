@@ -402,9 +402,15 @@ type AppSidebarProps = {
   chats: StudyPartnerSessionSummary[];
   /** Null when signed out — the shell still renders, read-only. */
   userEmail: string | null;
+  /** Null when signed out, and also when the user has not chosen one. */
+  userDisplayName: string | null;
 };
 
-export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
+export function AppSidebar({
+  chats,
+  userEmail,
+  userDisplayName,
+}: AppSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
@@ -820,7 +826,11 @@ export function AppSidebar({ chats, userEmail }: AppSidebarProps) {
           collapsed ? "px-3" : "px-6 lg:px-7",
         ].join(" ")}
       >
-        <UserProfileCard email={userEmail} collapsed={collapsed} />
+        <UserProfileCard
+          email={userEmail}
+          displayName={userDisplayName}
+          collapsed={collapsed}
+        />
       </div>
     </aside>
   );

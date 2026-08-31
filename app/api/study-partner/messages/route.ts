@@ -300,6 +300,9 @@ export async function POST(request: NextRequest) {
               navigation,
               preferredProvider: chatPreferences.preferredProvider,
               grounding: chatPreferences.grounding,
+              // From `User`, not `UserPreference` — this route already holds
+              // the app user, so it costs no extra read.
+              displayName: appUser.displayName,
             })) {
               if (event.type === "meta") {
                 replyProvider = event.provider;

@@ -115,6 +115,7 @@ export async function getAppUserByAuthId(authUserId: string) {
       onboardingCompleted: true,
       onboardingCompletedAt: true,
       timeZone: true,
+      displayName: true,
     },
   });
 }

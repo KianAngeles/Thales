@@ -21,6 +21,7 @@ import {
   type OpenAiCompatibleProvider,
 } from "@/app/_lib/ai/providers";
 import { groundingRule } from "@/app/_lib/ai/grounding-level";
+import { studentNameRule } from "@/app/_lib/ai/student-name";
 import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
 import type {
   GroundingLevel,
@@ -54,6 +55,12 @@ export type StudyPartnerChainInput = {
    */
   preferredProvider?: PreferredProvider | undefined;
   grounding?: GroundingLevel | undefined;
+  /**
+   * What the student asked to be called, from `User.displayName`. Undefined
+   * when they have not set one, which is the state the prompts were written
+   * for and the one they fall back to.
+   */
+  displayName?: string | null | undefined;
 };
 
 export type StudyPartnerChainEvent =
@@ -99,6 +106,7 @@ function buildFallbackDraftMessages(
   input: StudyPartnerChainInput,
   grounding: FallbackGrounding,
 ): ChatCompletionMessage[] {
+  const nameRule = studentNameRule(input.displayName);
   const systemLines = [
     "You are Thales Study Partner, an AI study assistant inside a document-centered workspace.",
     "Be clear, practical, and academically grounded.",
@@ -111,6 +119,8 @@ function buildFallbackDraftMessages(
     // when there is a document to stray from; with nothing attached it would
     // be an instruction about a source that does not exist.
     ...(grounding.kind === "text" ? [groundingRule(input.grounding)] : []),
+    // Unlike grounding, this holds whether or not a document is attached.
+    ...(nameRule ? [nameRule] : []),
     "",
     "Your reply is rendered as Markdown. Match the formatting of the example exchange:",
     ...houseStyleRules,
@@ -206,6 +216,7 @@ async function* runGeminiAttempt(input: StudyPartnerChainInput) {
     history: input.history,
     navigation: input.navigation,
     grounding: input.grounding,
+    displayName: input.displayName,
     attachedDocument: input.document
       ? buildGeminiDocumentInput(input.document)
       : undefined,
