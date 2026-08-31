@@ -9,6 +9,7 @@ import { StudyPartnerSection } from "@/app/_components/settings/sections/study-p
 import { StudyReviewSection } from "@/app/_components/settings/sections/study-review";
 import { UsageSection } from "@/app/_components/settings/sections/usage";
 import { SettingsShell } from "@/app/_components/settings/settings-shell";
+import { getGoogleAuthState } from "@/app/_lib/auth/google";
 import {
   getCurrentUserState,
   requireOnboardedAppUser,
@@ -65,6 +66,13 @@ export async function SettingsContent({
 
   const providerLabel = getProviderLabel(
     currentUser?.authUser.app_metadata?.provider,
+  );
+  // Every way into this account, which is what the password and Google rows
+  // are really about. `app_metadata.provider` names only the one this session
+  // came in through, so it cannot answer either question.
+  const identities = currentUser?.authUser.identities ?? [];
+  const googleIdentity = identities.find(
+    (identity) => identity.provider === "google",
   );
   const timeZone = resolveTimeZone(appUser.timeZone);
 
@@ -124,7 +132,21 @@ export async function SettingsContent({
           />
         ),
         account: (
-          <AccountSection email={appUser.email} providerLabel={providerLabel} />
+          <AccountSection
+            email={appUser.email}
+            displayName={appUser.displayName}
+            providerLabel={providerLabel}
+            hasPassword={identities.some(
+              (identity) => identity.provider === "email",
+            )}
+            googleEmail={
+              typeof googleIdentity?.identity_data?.email === "string"
+                ? googleIdentity.identity_data.email
+                : (googleIdentity ? appUser.email : null)
+            }
+            identityCount={identities.length}
+            googleEnabled={getGoogleAuthState().enabled}
+          />
         ),
         usage: <UsageSection usage={usage} />,
         plan: <PlanSection allowanceCredits={usage.allowanceCredits} />,

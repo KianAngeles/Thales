@@ -4,6 +4,7 @@ import {
   type QuizIntent,
 } from "@/app/_lib/ai/quiz-intent";
 import { groundingRule } from "@/app/_lib/ai/grounding-level";
+import { studentNameRule } from "@/app/_lib/ai/student-name";
 import type { GroundingLevel } from "@/app/_lib/preferences/defaults";
 import { recordProviderUsage } from "@/app/_lib/usage/meter";
 
@@ -67,6 +68,8 @@ type GenerateGeminiStudyPartnerReplyInput = {
   navigation?: string | undefined;
   /** How far this student lets a reply stray from the attached document. */
   grounding?: GroundingLevel | undefined;
+  /** What the student asked to be called. Undefined when they have not said. */
+  displayName?: string | null | undefined;
   attachedDocument?:
     | {
         title: string;
@@ -215,6 +218,8 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
       ].join("\n\n")
     : "No document is attached. Answer in general study-partner mode and do not imply a source document is being used.";
 
+  const nameRule = studentNameRule(input.displayName);
+
   return [
     "You are Thales Study Partner, an AI study assistant inside a document-centered workspace.",
     "Be clear, practical, and academically grounded.",
@@ -225,6 +230,8 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
     // when a document is attached; with nothing attached it would be an
     // instruction about a source that does not exist.
     ...(input.attachedDocument ? [groundingRule(input.grounding)] : []),
+    // Unlike grounding, this holds whether or not a document is attached.
+    ...(nameRule ? [nameRule] : []),
     "- Prefer organized, readable responses over long unstructured paragraphs.",
     "- Use bullets or short sections when it improves clarity.",
     "- Do not invent citations or pretend you read a document when one is not attached.",

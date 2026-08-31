@@ -1,6 +1,7 @@
 import { Badge } from "@/app/_components/ui/badge";
-import { Button } from "@/app/_components/ui/button";
-import { Input } from "@/app/_components/ui/input";
+import { DisplayNameRow } from "@/app/_components/settings/display-name-row";
+import { GoogleConnectionRow } from "@/app/_components/settings/google-connection-row";
+import { PasswordRow } from "@/app/_components/settings/password-row";
 import {
   SettingsRow,
   SettingsSection,
@@ -9,10 +10,21 @@ import {
 
 export function AccountSection({
   email,
+  displayName,
   providerLabel,
+  hasPassword,
+  googleEmail,
+  identityCount,
+  googleEnabled,
 }: {
   email: string;
+  displayName: string | null;
   providerLabel: string;
+  /** Whether an email-and-password identity exists to change a password on. */
+  hasPassword: boolean;
+  googleEmail: string | null;
+  identityCount: number;
+  googleEnabled: boolean;
 }) {
   return (
     <SettingsSection
@@ -35,38 +47,26 @@ export function AccountSection({
         control={<Badge tone="success">Complete</Badge>}
       />
 
-      <SettingsRow
-        label="Display name"
-        description="Shown instead of your email address. Not yet stored."
-        control={
-          <Input
-            aria-label="Display name"
-            placeholder="Not set"
-            disabled
-            className="h-11 w-56 opacity-55"
-          />
-        }
+      <DisplayNameRow displayName={displayName} email={email} />
+
+      <GoogleConnectionRow
+        googleEmail={googleEmail}
+        identityCount={identityCount}
+        enabled={googleEnabled}
       />
 
-      <SettingsRow
-        label="Connected accounts"
-        description="Sign in with Google alongside your email and password."
-        control={
-          <Button variant="secondary" size="sm" disabled>
-            Connect Google
-          </Button>
-        }
-      />
-
-      <SettingsRow
-        label="Password"
-        description="Send a reset link to the address above."
-        control={
-          <Button variant="secondary" size="sm" disabled>
-            Change password
-          </Button>
-        }
-      />
+      {/* A Google-only account has no password to change, and a disabled
+          button would only invite the question. The Phase 5 and 6 precedent:
+          say the true thing instead of showing a dead control. */}
+      {hasPassword ? (
+        <PasswordRow />
+      ) : (
+        <SettingsRow
+          label="Password"
+          description="You sign in with Google, so this account has no password to change."
+          control={<SettingsValue>Not set</SettingsValue>}
+        />
+      )}
     </SettingsSection>
   );
 }

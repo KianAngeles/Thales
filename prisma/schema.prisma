@@ -78,6 +78,16 @@ model User {
   // no answer without it, and the study streak is entirely made of that
   // question. Null falls back to UTC.
   timeZone              String?
+  // What the student wants to be called — a salutation, not a handle. Nobody
+  // else ever sees it, so there is no uniqueness constraint and no reserved
+  // names. Nullable rather than defaulted because there is no sensible name to
+  // pick on someone's behalf: null means "use the email", and clearing the
+  // field is how you go back to it.
+  //
+  // On `User` rather than `UserPreference` because it is identity, which is
+  // also why it earns a place in the `getAppUserByAuthId` select that the note
+  // on UserPreference warns against growing.
+  displayName           String?
   createdAt             DateTime  @default(now())
 
   documents      Document[]

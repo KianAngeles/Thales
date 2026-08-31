@@ -43,7 +43,7 @@ The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enu
 | 4 | Studying | `study-review` | Study & review | Fully real. All seven rows live |
 | 5 | Studying | `streaks` | Streaks & goals | Day boundary, weekly goal, and what-counts live; streak freeze deferred |
 | 6 | Studying | `study-partner` | Study Partner | Four rows live; default chat mode deferred |
-| 7 | Account | `account` | Account | Email, auth method, onboarding real; display name, Google, password disabled |
+| 7 | Account | `account` | Account | Fully real. Display name, Google linking, and password change all live |
 | 8 | Account | `usage` | Usage | Fully real. No phase below — there is nothing to build |
 | 9 | Account | `plan` | Plan & limits | Daily allowance real; plan badge hardcoded, upgrade and invoices disabled |
 | 10 | Account | `data` | Data & privacy | All four rows disabled |
@@ -344,6 +344,25 @@ The preference reorders the chain. It must not be able to disable fallback.
 
 No mail provider is needed. Supabase sends its own confirmation and reset mail.
 
+**Notes from the build**
+
+- The display name reaches the Study Partner as well as the sidebar, which was not in the original scope. It is the only place the app addresses the student at all, so a name that stopped at the chrome would have been a label rather than a salutation. `studentNameRule` in `app/_lib/ai/student-name.ts` states it once for both prompts, the way `groundingRule` does, and phrases it as permission so the model does not open every reply with it.
+- `normalizeDisplayName` collapses whitespace rather than only trimming it. The string is interpolated into a system prompt, and a name carrying newlines could read as an added instruction line. The blast radius is the author's own chats, but the fix is one regex.
+- The password change verifies the current password by signing in with it before calling `updateUser`. Supabase trusts the session and never asks, which would make an unlocked screen enough to take an account.
+- Google linking needed a route of its own rather than the existing `/api/auth/google`. `signInWithOAuth` starts a session for whoever comes back; `linkIdentity` adds a provider to the session already in flight. The new `/api/auth/google/link` is the explicit flow the TODO in `app/_lib/auth/users.ts` asked for, and it reuses the existing callback by carrying its notice on `next`.
+- The row states are read from `authUser.identities`, not `app_metadata.provider`. The latter names only the provider this session came in through, so it cannot say whether a password exists or whether Google is already attached.
+- `app/_components/layout/protected-user-badge.tsx` was updated as the plan specified, then found to have no importers anywhere in the repo. It is dead code, and this phase did not delete it.
+
+**Deployment prerequisite**
+
+Connecting and disconnecting Google both require **Enable Manual Linking** on the Supabase project (Authentication → Sign In / Providers). It is off by default, and with it off `linkIdentity` and `unlinkIdentity` both fail — the rows render correctly and the actions refuse. This joins `SUPABASE_SERVICE_ROLE_KEY` as a thing a fresh environment has to be given; it is not something the code can detect in advance.
+
+**Known gap: a Google-only account cannot set a password**
+
+A user who signed up with Google has one identity, so the Connected accounts row disables Disconnect and says it cannot be disconnected until a password is set — and Phase 7 gives them no way to set one. The Password row reports "Not set" and offers nothing. The copy therefore points at a door that does not exist, which is the same anti-pattern Phases 5 and 6 went out of their way to avoid.
+
+The fix is a second mode on `PasswordRow` and a `setPasswordAction` beside `changePasswordAction`. It needs no current-password check: on a Google-only account the live session is already the proof of identity, so it is `updateUser({ password })` and nothing else. Setting one gives the account a second identity, which unlocks Disconnect on its own. Deferred rather than done, and recorded here so it is a decision rather than an oversight.
+
 ### Phase 8: Plan & limits
 
 **Goal**
@@ -407,7 +426,7 @@ Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPAB
 | Phase 4 | Study & review | Completed | `dailyReviewTarget`, `newCardsPerDay`, `defaultQuizMode`, `defaultQuizLength`, `shuffleQuestions`, and `revealAnswers` columns, plus `Flashcard.firstReviewedAt` so the new-card cap is daily rather than per queue. All seven rows live. `QuizModeChooser` opens already answered and no longer blocks the start button on a question it cannot remember. The review queue and its due-count banner are both capped on the server. Reset scheduling clears the five SM-2 columns behind a confirmation naming the card count, and touches no deck content. |
 | Phase 5 | Streaks & goals | Completed | `weeklyGoalDays` and `streakCountsAs` columns. The dashboard grid query now filters on `ProgressEventType`, so review-only counts `FLASHCARDS_REVIEWED` and `QUIZ_COMPLETED` and drops the three generation events — retroactively, since it is the same query the whole 53-week grid is drawn from. `buildStudyStreak` returns `currentWeekActiveDays` off its last column, which feeds a new week-goal line in `StudyStreakCard`; there was no week completion signal before this phase. Streak freeze stays disabled, but the section drops `comingSoon` and says plainly that a freeze needs a balance rather than a switch. |
 | Phase 6 | Study Partner | Completed | `preferredProvider`, `floatingAskWidget`, `askAboutSelection`, and `grounding` columns. `app/_lib/ai/provider-order.ts` is now the one place either chain decides who answers first, so the preference reaches generated summaries, flashcards, and quizzes as well as chat. Attempts are sorted rather than assembled in order, which is what makes disabling fallback structurally impossible. Grounding adds a strict/balanced/open rule to both system prompts, stated only when a document is attached. The reply badge distinguishes a chosen model from a fallback instead of apologising for both. `defaultChatMode` got no column: mode is inferred from where a chat was started, and there is no last-used document to attach. |
-| Phase 7 | Account | Not started | `displayName` belongs on `User`, not `UserPreference`. |
+| Phase 7 | Account | Completed | `User.displayName`, the first column this plan added outside `UserPreference` and the first addition to the `getAppUserByAuthId` select. The name replaces the email in the sidebar trigger and the avatar letter, with the email moved into the popover so the account is still identifiable; it also reaches both Study Partner prompts through `studentNameRule`, since the chat was the only place the app could actually address anyone. Password change is a dialog that verifies the current password by signing in with it first, because `updateUser` alone trusts the session. Google connect is a new `/api/auth/google/link` route using `linkIdentity`, which closes the linking TODO in `app/_lib/auth/users.ts`; disconnect is refused while Google is the only identity. All rows read their state from `authUser.identities`, so a Google-only account is told it has no password rather than shown a dead button. |
 | Phase 8 | Plan & limits | Not started | Mostly deletion. No billing. |
 | Phase 9 | Data & privacy | Not started | Blocked on the `Document.user` cascade. `SUPABASE_SERVICE_ROLE_KEY` is now in `.env`. |
 

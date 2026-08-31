@@ -4,15 +4,22 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOutAction } from "@/app/_actions/auth";
+import { displayNameOrEmail } from "@/app/_lib/auth/display-name";
 import { UsageSummary } from "@/app/_components/usage/usage-summary";
 
 type UserProfileCardProps = {
   /** Null when nobody is signed in — the shell is browsable either way. */
   email: string | null;
+  /** What the user asked to be called. Null falls back to the email. */
+  displayName?: string | null;
   collapsed?: boolean;
 };
 
-export function UserProfileCard({ email, collapsed = false }: UserProfileCardProps) {
+export function UserProfileCard({
+  email,
+  displayName = null,
+  collapsed = false,
+}: UserProfileCardProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   // Called before the signed-out branch below so hook order stays stable.
@@ -84,7 +91,12 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
     );
   }
 
-  const initial = email.trim().charAt(0).toUpperCase() || "?";
+  // The name is what the user chose to be called, so it is what the trigger
+  // shows and what the avatar letter comes from. The email still has to be
+  // reachable — it is how you tell two accounts apart — so the popover prints
+  // it, which is also the only place it can appear while the rail is collapsed.
+  const label = displayNameOrEmail(displayName, email);
+  const initial = label.trim().charAt(0).toUpperCase() || "?";
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -97,6 +109,12 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
             : "pointer-events-none translate-y-1 scale-95 opacity-0",
         ].join(" ")}
       >
+        <p className="truncate px-3 pb-1.5 pt-2 text-xs leading-5 text-muted">
+          {email}
+        </p>
+
+        <div className="my-1 h-px bg-border/70" />
+
         <UsageSummary />
 
         <div className="my-1 h-px bg-border/70" />
@@ -130,8 +148,8 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="menu"
-        title={collapsed ? email : undefined}
-        aria-label={collapsed ? `Account menu for ${email}` : undefined}
+        title={collapsed ? label : undefined}
+        aria-label={collapsed ? `Account menu for ${label}` : undefined}
         className={[
           "flex items-center rounded-2xl text-left transition-colors hover:bg-surface-strong",
           collapsed ? "mx-auto size-10 justify-center p-0" : "w-full gap-3 px-3 py-1.5",
@@ -144,7 +162,7 @@ export function UserProfileCard({ email, collapsed = false }: UserProfileCardPro
           <>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold text-foreground">
-                {email}
+                {label}
               </span>
               <span className="block text-xs text-muted">Manage account</span>
             </span>

@@ -46,7 +46,11 @@ export default async function AppShellLayout({
         <AskWidgetProvider>
           <div className="min-h-screen bg-background">
             <div className="flex min-h-screen w-full flex-col lg:flex-row">
-              <AppSidebar chats={chats} userEmail={appUser?.email ?? null} />
+              <AppSidebar
+                chats={chats}
+                userEmail={appUser?.email ?? null}
+                userDisplayName={appUser?.displayName ?? null}
+              />
               {/* min-w-0 is load-bearing: a flex item defaults to min-width:auto,
                   so without it any wide child (a scrolling grid, a code block, a
                   table) pushes this column past the viewport instead of letting
