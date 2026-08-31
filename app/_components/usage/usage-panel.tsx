@@ -26,7 +26,18 @@ const bandTones: Record<UsageBand, "success" | "primary" | "warning" | "error"> 
   reached: "error",
 };
 
-export function UsagePanel({ usage }: { usage: UsageSnapshot }) {
+export function UsagePanel({
+  usage,
+  timeZone,
+}: {
+  usage: UsageSnapshot;
+  /**
+   * The student's zone, not the runtime's. This renders on the server, where
+   * leaving the zone to the formatter meant a deployment in UTC told a Manila
+   * user their day resets at 4:00 PM.
+   */
+  timeZone: string;
+}) {
   const resets = new Date(usage.resetsAt);
 
   return (
@@ -69,6 +80,7 @@ export function UsagePanel({ usage }: { usage: UsageSnapshot }) {
             {Number.isNaN(resets.getTime())
               ? "At midnight"
               : resets.toLocaleTimeString(undefined, {
+                  timeZone,
                   hour: "numeric",
                   minute: "2-digit",
                 })}

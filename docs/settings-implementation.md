@@ -45,7 +45,7 @@ The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enu
 | 6 | Studying | `study-partner` | Study Partner | Four rows live; default chat mode deferred |
 | 7 | Account | `account` | Account | Fully real. Display name, Google linking, and password change all live |
 | 8 | Account | `usage` | Usage | Fully real. No phase below — there is nothing to build |
-| 9 | Account | `plan` | Plan & limits | Daily allowance real; plan badge hardcoded, upgrade and invoices disabled |
+| 9 | Account | `plan` | Plan & limits | Fully real. Both dials, a derived badge, and a reset time; no billing controls |
 | 10 | Account | `data` | Data & privacy | All four rows disabled |
 
 `usage` is the one finished section. It wraps `UsagePanel` over the `UsageSnapshot` from `app/_lib/usage/period.ts`, and the phases below skip it.
@@ -381,6 +381,20 @@ The fix is a second mode on `PasswordRow` and a `setPasswordAction` beside `chan
 - Every row in the section reflects real stored state.
 - No disabled control remains in the section.
 
+**As built**
+
+- The badge is derived, not picked from a list. `describeAllowance` compares the period's `allowanceCredits` against `DEFAULT_ALLOWANCE_CREDITS` and reads `Free`, `Extended`, or `Limited`. There is no plan table to name a tier from, so the three words describe the one number the app actually enforces — a ceiling raised by hand now shows as `Extended` where the hardcoded badge went on saying `Free` no matter what the row held.
+
+- `UsageSnapshot` gained `geminiRequests` as well as `geminiRequestAllowance`. The scope asked only for the cap, but a row reading "18 requests" cannot say how many are left, and the used count is the figure nothing in the app surfaces anywhere. `usagePercent` reports whichever of the two dials is worse, so a meter sitting at 100% on a barely touched credit balance had no explanation on any screen; the row now reads "6 of 18" and is that explanation.
+
+- Both limit rows report used-of-cap, which repeats one figure the Usage panel already shows. Deliberate: they are separate rail sections a student may never open together, and a section called "Plan & limits" that names a limit without saying where you stand against it answers half the question.
+
+- The reset time is formatted in the student's zone, passed in rather than left to the formatter. This renders on the server, where `undefined` means the *server's* zone — which is a live bug in `usage-panel.tsx`, not a hypothetical one: on a UTC deployment a Manila user's "Resets" reads 4:00 PM. Fixed there too rather than left to contradict the new row two sections away. `usage-summary.tsx` in the account menu is untouched, because it is a client component and `undefined` there is already the student's own device.
+
+- A weekday, not a bare clock time. `periodEnd` is midnight of the zone in force when the period opened and is deliberately never rewritten, so a student who has since moved zones sees a time that is not midnight. "Wed 12:00 AM" says which day that is; "12:00 AM" alone would not.
+
+- `comingSoon` is dropped and no disabled control remains. "See plans" and "View invoices" were deleted rather than re-copied, which is where this phase parts company with Phases 5 and 6: Streak freeze and default chat mode each have a real thing behind them worth explaining as deferred, and these two have nothing — there is no billing to describe.
+
 **Exit criteria**
 
 - A user whose allowance has been raised by hand sees that reflected rather than `Free`.
@@ -427,7 +441,7 @@ Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPAB
 | Phase 5 | Streaks & goals | Completed | `weeklyGoalDays` and `streakCountsAs` columns. The dashboard grid query now filters on `ProgressEventType`, so review-only counts `FLASHCARDS_REVIEWED` and `QUIZ_COMPLETED` and drops the three generation events — retroactively, since it is the same query the whole 53-week grid is drawn from. `buildStudyStreak` returns `currentWeekActiveDays` off its last column, which feeds a new week-goal line in `StudyStreakCard`; there was no week completion signal before this phase. Streak freeze stays disabled, but the section drops `comingSoon` and says plainly that a freeze needs a balance rather than a switch. |
 | Phase 6 | Study Partner | Completed | `preferredProvider`, `floatingAskWidget`, `askAboutSelection`, and `grounding` columns. `app/_lib/ai/provider-order.ts` is now the one place either chain decides who answers first, so the preference reaches generated summaries, flashcards, and quizzes as well as chat. Attempts are sorted rather than assembled in order, which is what makes disabling fallback structurally impossible. Grounding adds a strict/balanced/open rule to both system prompts, stated only when a document is attached. The reply badge distinguishes a chosen model from a fallback instead of apologising for both. `defaultChatMode` got no column: mode is inferred from where a chat was started, and there is no last-used document to attach. |
 | Phase 7 | Account | Completed | `User.displayName`, the first column this plan added outside `UserPreference` and the first addition to the `getAppUserByAuthId` select. The name replaces the email in the sidebar trigger and the avatar letter, with the email moved into the popover so the account is still identifiable; it also reaches both Study Partner prompts through `studentNameRule`, since the chat was the only place the app could actually address anyone. Password change is a dialog that verifies the current password by signing in with it first, because `updateUser` alone trusts the session. Google connect is a new `/api/auth/google/link` route using `linkIdentity`, which closes the linking TODO in `app/_lib/auth/users.ts`; disconnect is refused while Google is the only identity. All rows read their state from `authUser.identities`, so a Google-only account is told it has no password rather than shown a dead button. |
-| Phase 8 | Plan & limits | Not started | Mostly deletion. No billing. |
+| Phase 8 | Plan & limits | Completed | No schema change: both dials already existed on `UsagePeriod`. `UsageSnapshot` was widened with `geminiRequests` and `geminiRequestAllowance`, which is what lets the section name the second cap the meter has always folded into its percentage without ever showing. The plan badge is computed from `allowanceCredits` against `DEFAULT_ALLOWANCE_CREDITS` — `Free`, `Extended`, or `Limited` — rather than hardcoded. A reset row states the day boundary in the student's own zone, and the same fix was carried into `usage-panel.tsx`, which formatted it in the server's zone and would have read 4:00 PM for a Manila user on a UTC deployment. "See plans" and "View invoices" are gone and `comingSoon` with them; no disabled control remains. |
 | Phase 9 | Data & privacy | Not started | Blocked on the `Document.user` cascade. `SUPABASE_SERVICE_ROLE_KEY` is now in `.env`. |
 
 `usage` has no phase. It is already complete.

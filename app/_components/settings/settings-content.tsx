@@ -148,8 +148,8 @@ export async function SettingsContent({
             googleEnabled={getGoogleAuthState().enabled}
           />
         ),
-        usage: <UsageSection usage={usage} />,
-        plan: <PlanSection allowanceCredits={usage.allowanceCredits} />,
+        usage: <UsageSection usage={usage} timeZone={timeZone} />,
+        plan: <PlanSection usage={usage} timeZone={timeZone} />,
         data: <DataPrivacySection />,
       }}
     />
