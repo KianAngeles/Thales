@@ -4,8 +4,8 @@ import {
   DocumentsLibrary,
   type DocumentLibraryEntry,
 } from "@/app/_components/documents/documents-library";
-import { NoticeToast } from "@/app/_components/app/notice-toast";
-import { PageIntro } from "@/app/_components/app/page-intro";
+import { NoticeToast } from "@/src/ui/app/notice-toast";
+import { PageIntro } from "@/src/ui/app/page-intro";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
 import {
   getDocumentNotice,

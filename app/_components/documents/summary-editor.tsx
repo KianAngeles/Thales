@@ -5,9 +5,9 @@ import {
   updateSummaryAction,
   type SummaryEditFormState,
 } from "@/app/_actions/summaries";
-import { Button } from "@/app/_components/ui/button";
-import { Textarea } from "@/app/_components/ui/textarea";
-import { useOpenUntilSaved } from "@/app/_lib/hooks/use-open-until-saved";
+import { Button } from "@/src/ui/button";
+import { Textarea } from "@/src/ui/textarea";
+import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 // A summary is the one saved output read straight through rather than sampled,
 // so a wrong sentence in it gets read every time. Regenerating replaces the

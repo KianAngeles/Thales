@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useState } from "react";
 import type { ReactNode } from "react";
-import { ToastViewport } from "@/app/_components/ui/toaster";
+import { ToastViewport } from "@/src/ui/toaster";
 
 export type ToastTone = "success" | "warning" | "error";
 

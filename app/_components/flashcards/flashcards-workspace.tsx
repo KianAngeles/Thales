@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FlashcardDeckEditor } from "@/app/_components/flashcards/flashcard-deck-editor";
 import { FlashcardReviewSurface } from "@/app/_components/flashcards/flashcard-review-surface";
-import { Button } from "@/app/_components/ui/button";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { Button } from "@/src/ui/button";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import type { FlashcardSetSnapshot } from "@/app/_lib/flashcards";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SiteMark } from "@/app/_components/layout/site-mark";
+import { SiteMark } from "@/src/ui/layout/site-mark";
 
 const links = [
   { href: "#platform", label: "Platform" },

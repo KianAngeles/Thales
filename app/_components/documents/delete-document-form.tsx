@@ -2,7 +2,7 @@
 
 import { useFormStatus } from "react-dom";
 import { deleteDocumentAction } from "@/app/_actions/documents";
-import { Button } from "@/app/_components/ui/button";
+import { Button } from "@/src/ui/button";
 
 function DeleteDocumentButton() {
   const { pending } = useFormStatus();

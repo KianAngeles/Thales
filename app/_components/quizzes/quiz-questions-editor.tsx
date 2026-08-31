@@ -7,10 +7,10 @@ import {
   updateQuizQuestionAction,
   type QuizQuestionEditFormState,
 } from "@/app/_actions/quizzes";
-import { Button } from "@/app/_components/ui/button";
-import { Input } from "@/app/_components/ui/input";
-import { Textarea } from "@/app/_components/ui/textarea";
-import { useOpenUntilSaved } from "@/app/_lib/hooks/use-open-until-saved";
+import { Button } from "@/src/ui/button";
+import { Input } from "@/src/ui/input";
+import { Textarea } from "@/src/ui/textarea";
+import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 // Correcting a quiz by hand — the missing half of the "unverified answer key"
 // warning a fallback-written quiz carries. Until now the only way to act on

@@ -1,4 +1,4 @@
-import { Badge } from "@/app/_components/ui/badge";
+import { Badge } from "@/src/ui/badge";
 import { DisplayNameRow } from "@/app/_components/settings/display-name-row";
 import { GoogleConnectionRow } from "@/app/_components/settings/google-connection-row";
 import { PasswordRow } from "@/app/_components/settings/password-row";

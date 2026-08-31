@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FlashcardReviewSession } from "@/app/_components/flashcards/flashcard-review-session";
-import { PageIntro } from "@/app/_components/app/page-intro";
-import { EmptyState } from "@/app/_components/ui/empty-state";
+import { PageIntro } from "@/src/ui/app/page-intro";
+import { EmptyState } from "@/src/ui/empty-state";
 import {
   getHeldBackFlashcardCountForCurrentUser,
   listDueFlashcardsForCurrentUser,

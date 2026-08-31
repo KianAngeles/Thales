@@ -8,7 +8,7 @@ import {
   toggleKnobClasses,
   toggleTrackClasses,
 } from "@/app/_components/settings/settings-control-styles";
-import { useToast } from "@/app/_components/ui/toast-context";
+import { useToast } from "@/src/ui/toast-context";
 import {
   updatePreferenceAction,
   type PreferenceField,

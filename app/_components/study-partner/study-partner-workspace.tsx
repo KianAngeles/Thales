@@ -14,8 +14,8 @@ import {
   type StudyContextDocument,
 } from "@/app/_components/study-partner/study-context-header";
 import { StudyIntentPrompts } from "@/app/_components/study-partner/study-intent-prompts";
-import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
-import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
+import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
+import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 import type { PreferredProvider } from "@/app/_lib/preferences/defaults";
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {

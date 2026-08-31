@@ -10,7 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Dialog } from "@/app/_components/ui/dialog";
+import { Dialog } from "@/src/ui/dialog";
 
 // The app shell is browsable signed out, so anything that would write asks for
 // a sign-in here instead of failing.

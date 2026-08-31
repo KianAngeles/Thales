@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { unlinkGoogleAction } from "@/app/_actions/account";
 import { SettingsRow } from "@/app/_components/settings/settings-primitives";
-import { Button } from "@/app/_components/ui/button";
-import { useToast } from "@/app/_components/ui/toast-context";
+import { Button } from "@/src/ui/button";
+import { useToast } from "@/src/ui/toast-context";
 
 // Connecting is a full navigation, not an action: linking bounces through
 // Google and back, so it has to be a real page load rather than a fetch. That

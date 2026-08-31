@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Badge } from "@/app/_components/ui/badge";
+import { Badge } from "@/src/ui/badge";
 import {
   segmentedGroupClasses,
   segmentedOptionClasses,

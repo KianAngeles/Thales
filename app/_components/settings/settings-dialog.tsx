@@ -2,7 +2,7 @@
 
 import { useCallback, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Dialog } from "@/app/_components/ui/dialog";
+import { Dialog } from "@/src/ui/dialog";
 
 /**
  * The overlay shell around settings, opened by the route that intercepts

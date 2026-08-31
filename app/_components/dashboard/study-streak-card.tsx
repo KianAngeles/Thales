@@ -4,7 +4,7 @@ import {
   WEEK_START_OFFSET,
   type WeekStart,
 } from "@/app/_lib/preferences/defaults";
-import { Card, CardTitle } from "@/app/_components/ui/card";
+import { Card, CardTitle } from "@/src/ui/card";
 import {
   getStreakCellLabel,
   STREAK_WEEKS,

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QuizQuestionCard } from "@/app/_components/quizzes/quiz-question-card";
-import { Button } from "@/app/_components/ui/button";
-import { ProgressBar } from "@/app/_components/ui/usage-meter";
+import { Button } from "@/src/ui/button";
+import { ProgressBar } from "@/src/ui/usage-meter";
 import { useAskWidget } from "@/app/_components/chat-widget/ask-widget-context";
 import type { AnswerConfidence } from "@/app/_lib/quiz-answers";
 import {

@@ -13,7 +13,7 @@ import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-ru
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizQuestionsEditor } from "@/app/_components/quizzes/quiz-questions-editor";
 import { QuizScoreTrend } from "@/app/_components/quizzes/quiz-score-trend";
-import { Button } from "@/app/_components/ui/button";
+import { Button } from "@/src/ui/button";
 import { normalizeStoredAnswers } from "@/app/_lib/quiz-answers";
 import type { QuizDefaults } from "@/app/_lib/preferences/defaults";
 import {

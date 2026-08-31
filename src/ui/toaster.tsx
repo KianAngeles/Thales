@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ToastItem, ToastTone } from "@/app/_components/ui/toast-context";
+import type { ToastItem, ToastTone } from "@/src/ui/toast-context";
 
 const DEFAULT_DURATION = 5000;
 

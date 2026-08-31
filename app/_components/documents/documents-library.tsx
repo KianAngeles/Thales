@@ -27,7 +27,7 @@ import {
   MIN_COLLECTION_DOCUMENTS,
 } from "@/app/_lib/collection-study-limits";
 import type { CollectionSummary } from "@/app/_lib/collections";
-import { EmptyState } from "@/app/_components/ui/empty-state";
+import { EmptyState } from "@/src/ui/empty-state";
 
 // The card answers "how far along am I with this?" rather than "when was
 // this file uploaded?" — the study state is the reason to open it.

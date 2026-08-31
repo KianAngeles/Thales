@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import { signOutAction } from "@/app/_actions/auth";
 import { completeOnboardingAction } from "@/app/_actions/onboarding";
-import { Badge } from "@/app/_components/ui/badge";
-import { Button } from "@/app/_components/ui/button";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { Badge } from "@/src/ui/badge";
+import { Button } from "@/src/ui/button";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { resolveAppNextPath } from "@/src/server/auth/redirects";
 import { getCurrentUserState } from "@/src/server/auth/session";
 

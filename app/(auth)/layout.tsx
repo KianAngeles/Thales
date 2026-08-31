@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Badge } from "@/app/_components/ui/badge";
-import { SiteMark } from "@/app/_components/layout/site-mark";
+import { Badge } from "@/src/ui/badge";
+import { SiteMark } from "@/src/ui/layout/site-mark";
 
 const authHighlights = [
   {

@@ -1,4 +1,4 @@
-import { Badge } from "@/app/_components/ui/badge";
+import { Badge } from "@/src/ui/badge";
 
 type PageIntroProps = {
   eyebrow: string;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useToast } from "@/app/_components/ui/toast-context";
+import { useToast } from "@/src/ui/toast-context";
 
 type Notice = {
   tone: "success" | "warning";

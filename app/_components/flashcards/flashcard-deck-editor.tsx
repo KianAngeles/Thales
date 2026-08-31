@@ -7,9 +7,9 @@ import {
   updateFlashcardAction,
   type FlashcardEditFormState,
 } from "@/app/_actions/flashcards";
-import { Button } from "@/app/_components/ui/button";
-import { Textarea } from "@/app/_components/ui/textarea";
-import { useOpenUntilSaved } from "@/app/_lib/hooks/use-open-until-saved";
+import { Button } from "@/src/ui/button";
+import { Textarea } from "@/src/ui/textarea";
+import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 // Correcting a deck by hand. The alternative the app used to offer was
 // regenerating, which deletes every card and every card's SM-2 schedule with

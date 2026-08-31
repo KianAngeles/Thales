@@ -1,11 +1,11 @@
 import type { SVGProps } from "react";
 import { DocumentSourceType } from "@prisma/client";
 import Link from "next/link";
-import { PageIntro } from "@/app/_components/app/page-intro";
+import { PageIntro } from "@/src/ui/app/page-intro";
 import { StudyStreakCard } from "@/app/_components/dashboard/study-streak-card";
-import { Badge } from "@/app/_components/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
-import { EmptyState } from "@/app/_components/ui/empty-state";
+import { Badge } from "@/src/ui/badge";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
+import { EmptyState } from "@/src/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
 import { getDocumentPreviewText } from "@/app/_lib/documents";
 import { getQuizSetSource } from "@/app/_lib/quiz-set-source";

@@ -6,8 +6,8 @@ import {
   useDocumentsFormOpenerRef,
   useDocumentsUploadHandlerRef,
 } from "@/app/_components/documents/documents-upload-context";
-import { FileDropOverlay } from "@/app/_components/ui/file-drop-overlay";
-import { useFileDragAndDrop } from "@/app/_lib/hooks/use-file-drag-and-drop";
+import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
+import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 
 function DocumentsDropZoneSurface({ children }: { children: ReactNode }) {
   const submitFileRef = useDocumentsUploadHandlerRef();

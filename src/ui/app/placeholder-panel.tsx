@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 
 type PlaceholderPanelProps = {
   title: string;

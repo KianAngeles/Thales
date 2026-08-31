@@ -5,11 +5,11 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import type { AuthFormState } from "@/app/_actions/auth";
 import type { AuthNotice } from "@/src/features/auth/domain/notices";
 import { googleAuthPopupMessageType } from "@/src/features/auth/domain/popup-message";
-import { NoticeToast } from "@/app/_components/app/notice-toast";
-import { Badge } from "@/app/_components/ui/badge";
-import { Button } from "@/app/_components/ui/button";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
-import { Input } from "@/app/_components/ui/input";
+import { NoticeToast } from "@/src/ui/app/notice-toast";
+import { Badge } from "@/src/ui/badge";
+import { Button } from "@/src/ui/button";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
+import { Input } from "@/src/ui/input";
 
 type GoogleAuthConfig = {
   enabled: boolean;

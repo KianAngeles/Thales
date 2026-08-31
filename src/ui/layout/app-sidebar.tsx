@@ -13,8 +13,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { SVGProps } from "react";
-import { SiteMark } from "@/app/_components/layout/site-mark";
-import { UserProfileCard } from "@/app/_components/layout/user-profile-card";
+import { SiteMark } from "@/src/ui/layout/site-mark";
+import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 import {
   deleteStudyPartnerSessionAction,
   renameStudyPartnerSessionAction,

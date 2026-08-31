@@ -1,6 +1,6 @@
 "use client";
 
-import { UsageMeter } from "@/app/_components/ui/usage-meter";
+import { UsageMeter } from "@/src/ui/usage-meter";
 import { useUsage } from "@/app/_components/usage/usage-context";
 import { bandLabels, usageTooltip } from "@/app/_lib/usage/limits";
 

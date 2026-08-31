@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { QuizzesWorkspace } from "@/app/_components/quizzes/quizzes-workspace";
-import { NoticeToast } from "@/app/_components/app/notice-toast";
-import { PageIntro } from "@/app/_components/app/page-intro";
-import { EmptyState } from "@/app/_components/ui/empty-state";
+import { NoticeToast } from "@/src/ui/app/notice-toast";
+import { PageIntro } from "@/src/ui/app/page-intro";
+import { EmptyState } from "@/src/ui/empty-state";
 import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import {
   getQuizNotice,

@@ -5,7 +5,7 @@ import {
   generateCollectionQuizAction,
   type QuizGenerationFormState,
 } from "@/app/_actions/quizzes";
-import { Spinner } from "@/app/_components/ui/spinner";
+import { Spinner } from "@/src/ui/spinner";
 
 type GenerateCollectionQuizFormProps = {
   collectionId: string;

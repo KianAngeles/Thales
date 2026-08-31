@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ToastProvider } from "@/app/_components/ui/toast-context";
+import { ToastProvider } from "@/src/ui/toast-context";
 import { readAppearanceCookie } from "@/app/_lib/preferences/appearance-cookie";
 import "./globals.css";
 

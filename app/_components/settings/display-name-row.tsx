@@ -7,8 +7,8 @@ import {
   normalizeDisplayName,
 } from "@/src/features/settings/domain/display-name";
 import { SettingsRow } from "@/app/_components/settings/settings-primitives";
-import { Input } from "@/app/_components/ui/input";
-import { useToast } from "@/app/_components/ui/toast-context";
+import { Input } from "@/src/ui/input";
+import { useToast } from "@/src/ui/toast-context";
 
 // The one settings control that cannot save as it changes.
 //

@@ -1,4 +1,4 @@
-import { PageIntro } from "@/app/_components/app/page-intro";
+import { PageIntro } from "@/src/ui/app/page-intro";
 import { SettingsContent } from "@/app/_components/settings/settings-content";
 
 // The full-page form of settings, reached by a pasted link, a refresh, or a

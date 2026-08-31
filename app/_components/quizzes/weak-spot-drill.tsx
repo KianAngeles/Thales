@@ -3,8 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { QuizQuestionCard } from "@/app/_components/quizzes/quiz-question-card";
-import { Button } from "@/app/_components/ui/button";
-import { ProgressBar } from "@/app/_components/ui/usage-meter";
+import { Button } from "@/src/ui/button";
+import { ProgressBar } from "@/src/ui/usage-meter";
 import type { WeakSpotQuestion } from "@/app/_lib/weak-spots";
 
 // Practice over the questions you are currently getting wrong.

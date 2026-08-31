@@ -1,7 +1,7 @@
 import { UsageFeature } from "@prisma/client";
-import { Badge } from "@/app/_components/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
-import { UsageMeter } from "@/app/_components/ui/usage-meter";
+import { Badge } from "@/src/ui/badge";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
+import { UsageMeter } from "@/src/ui/usage-meter";
 import { bandLabels, usageTooltip, type UsageBand } from "@/app/_lib/usage/limits";
 import type { UsageSnapshot } from "@/app/_lib/usage/period";
 

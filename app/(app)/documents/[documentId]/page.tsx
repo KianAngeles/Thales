@@ -11,12 +11,12 @@ import { GenerationProvenance } from "@/app/_components/documents/generation-pro
 import { SummaryEditor } from "@/app/_components/documents/summary-editor";
 import { PdfSelectableViewer } from "@/app/_components/documents/pdf-selectable-viewer-lazy";
 import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
-import { NoticeToast } from "@/app/_components/app/notice-toast";
-import { PageIntro } from "@/app/_components/app/page-intro";
+import { NoticeToast } from "@/src/ui/app/notice-toast";
+import { PageIntro } from "@/src/ui/app/page-intro";
 import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
-import { Badge } from "@/app/_components/ui/badge";
-import { buttonVariants } from "@/app/_components/ui/button";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { Badge } from "@/src/ui/badge";
+import { buttonVariants } from "@/src/ui/button";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { listCollectionsForCurrentUser } from "@/app/_lib/collections";

@@ -5,8 +5,8 @@ import {
   generateQuizAction,
   type QuizGenerationFormState,
 } from "@/app/_actions/quizzes";
-import { Button } from "@/app/_components/ui/button";
-import { Spinner } from "@/app/_components/ui/spinner";
+import { Button } from "@/src/ui/button";
+import { Spinner } from "@/src/ui/spinner";
 
 type GenerateQuizFormProps = {
   documentId: string;

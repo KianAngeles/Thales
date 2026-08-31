@@ -6,8 +6,8 @@ import {
   type UploadDocumentFormState,
 } from "@/app/_actions/uploads";
 import { useRegisterDocumentsUploadHandler } from "@/app/_components/documents/documents-upload-context";
-import { Button } from "@/app/_components/ui/button";
-import { Input } from "@/app/_components/ui/input";
+import { Button } from "@/src/ui/button";
+import { Input } from "@/src/ui/input";
 import type { CollectionSummary } from "@/app/_lib/collections";
 
 export function UploadPdfForm({

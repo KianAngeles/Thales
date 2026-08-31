@@ -3,9 +3,9 @@
 import { useState, useTransition } from "react";
 import { resetFlashcardSchedulingAction } from "@/app/_actions/flashcards";
 import { SettingsRow } from "@/app/_components/settings/settings-primitives";
-import { Button } from "@/app/_components/ui/button";
-import { Dialog } from "@/app/_components/ui/dialog";
-import { useToast } from "@/app/_components/ui/toast-context";
+import { Button } from "@/src/ui/button";
+import { Dialog } from "@/src/ui/dialog";
+import { useToast } from "@/src/ui/toast-context";
 
 // The only row in settings that destroys something.
 //

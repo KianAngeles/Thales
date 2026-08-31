@@ -3,7 +3,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "@/app/_components/settings/settings-primitives";
-import { buttonVariants } from "@/app/_components/ui/button";
+import { buttonVariants } from "@/src/ui/button";
 
 // Export stays server-rendered: it is a link to a route handler, and a plain
 // anchor is the only thing that lets the browser save the response rather than

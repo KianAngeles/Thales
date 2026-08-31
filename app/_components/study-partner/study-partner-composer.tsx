@@ -18,8 +18,8 @@ import {
   SpinnerIcon,
   UploadIcon,
 } from "@/app/_components/study-partner/icons";
-import { Button } from "@/app/_components/ui/button";
-import { Textarea } from "@/app/_components/ui/textarea";
+import { Button } from "@/src/ui/button";
+import { Textarea } from "@/src/ui/textarea";
 
 const TEXTAREA_MAX_HEIGHT = 200;
 

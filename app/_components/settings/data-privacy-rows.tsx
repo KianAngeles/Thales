@@ -14,10 +14,10 @@ import {
   type DestructiveResult,
 } from "@/app/_lib/data-privacy";
 import { SettingsRow } from "@/app/_components/settings/settings-primitives";
-import { Button } from "@/app/_components/ui/button";
-import { Dialog } from "@/app/_components/ui/dialog";
-import { Input } from "@/app/_components/ui/input";
-import { useToast } from "@/app/_components/ui/toast-context";
+import { Button } from "@/src/ui/button";
+import { Dialog } from "@/src/ui/dialog";
+import { Input } from "@/src/ui/input";
+import { useToast } from "@/src/ui/toast-context";
 
 // The three rows that destroy something.
 //

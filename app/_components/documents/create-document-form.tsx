@@ -5,9 +5,9 @@ import {
   createDocumentAction,
   type DocumentFormState,
 } from "@/app/_actions/documents";
-import { Button } from "@/app/_components/ui/button";
-import { Input } from "@/app/_components/ui/input";
-import { Textarea } from "@/app/_components/ui/textarea";
+import { Button } from "@/src/ui/button";
+import { Input } from "@/src/ui/input";
+import { Textarea } from "@/src/ui/textarea";
 import type { CollectionSummary } from "@/app/_lib/collections";
 
 export function CreateDocumentForm({

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { AskWidgetProvider } from "@/app/_components/chat-widget/ask-widget-context";
 import { ChatWidget } from "@/app/_components/chat-widget/chat-widget";
-import { AppSidebar } from "@/app/_components/layout/app-sidebar";
+import { AppSidebar } from "@/src/ui/layout/app-sidebar";
 import { SignInPromptProvider } from "@/app/_components/auth/sign-in-prompt";
-import { TimeZoneSync } from "@/app/_components/app/time-zone-sync";
+import { TimeZoneSync } from "@/src/ui/app/time-zone-sync";
 import { UsageProvider } from "@/app/_components/usage/usage-context";
 import { resolveAppShellViewer } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { QuizTakingSurface } from "@/app/_components/quizzes/quiz-taking-surface";
-import { Card, CardDescription, CardTitle } from "@/app/_components/ui/card";
+import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import type { QuizDefaults } from "@/app/_lib/preferences/defaults";
 import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
 import type { QuizSetSnapshot } from "@/app/_lib/quizzes";

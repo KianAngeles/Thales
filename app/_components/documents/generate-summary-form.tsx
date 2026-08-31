@@ -5,8 +5,8 @@ import {
   generateSummaryAction,
   type SummaryFormState,
 } from "@/app/_actions/summaries";
-import { Button } from "@/app/_components/ui/button";
-import { Spinner } from "@/app/_components/ui/spinner";
+import { Button } from "@/src/ui/button";
+import { Spinner } from "@/src/ui/spinner";
 
 type GenerateSummaryFormProps = {
   documentId: string;
