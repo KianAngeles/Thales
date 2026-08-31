@@ -4,13 +4,19 @@ import type { UsageSnapshot } from "@/app/_lib/usage/period";
 
 // The only section that is entirely real. UsagePanel brings its own card, so
 // it sits under the section heading rather than inside a row.
-export function UsageSection({ usage }: { usage: UsageSnapshot }) {
+export function UsageSection({
+  usage,
+  timeZone,
+}: {
+  usage: UsageSnapshot;
+  timeZone: string;
+}) {
   return (
     <SettingsSection
       title="Usage"
       description="Every generated summary, deck, quiz, and chat turn draws on one daily allowance."
     >
-      <UsagePanel usage={usage} />
+      <UsagePanel usage={usage} timeZone={timeZone} />
     </SettingsSection>
   );
 }

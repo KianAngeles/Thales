@@ -275,6 +275,13 @@ export type UsageSnapshot = {
   usedCredits: number;
   allowanceCredits: number;
   remainingCredits: number;
+  /**
+   * The second dial. `percent` already folds this in — it reports whichever
+   * of the two is worse — so a bar reading 100% with barely any credits spent
+   * has no explanation anywhere until these two are carried out with it.
+   */
+  geminiRequests: number;
+  geminiRequestAllowance: number;
   /** Null until there is enough history to say anything honest. */
   estimatedRequestsRemaining: number | null;
   resetsAt: string;
@@ -337,6 +344,8 @@ export async function readUsageSnapshot(input: {
     usedCredits: period.spentCredits,
     allowanceCredits: period.allowanceCredits,
     remainingCredits,
+    geminiRequests: period.geminiRequests,
+    geminiRequestAllowance: period.geminiRequestAllowance,
     estimatedRequestsRemaining,
     resetsAt: period.periodEnd.toISOString(),
     breakdown: breakdown
