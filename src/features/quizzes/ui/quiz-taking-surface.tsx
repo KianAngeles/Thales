@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useActionState, useMemo, useState, useSyncExternalStore } from "react";
 import {
-  generateRemediationFlashcardsAction,
   submitQuizAttemptAction,
   type QuizAttemptFormState,
+} from "@/src/features/quizzes/actions/attempts";
+import {
+  generateRemediationFlashcardsAction,
   type RemediationFlashcardsFormState,
-} from "@/src/features/quizzes/actions/quizzes";
+} from "@/src/features/flashcards/actions/remediation";
 import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
 import { FlashcardQuizRunner } from "@/src/features/quizzes/ui/flashcard-quiz-runner";
 import { QuizModeChooser, type QuizMode } from "@/src/features/quizzes/ui/quiz-mode-chooser";

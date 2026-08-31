@@ -6,7 +6,7 @@ import {
   deleteQuizQuestionAction,
   updateQuizQuestionAction,
   type QuizQuestionEditFormState,
-} from "@/src/features/quizzes/actions/quizzes";
+} from "@/src/features/quizzes/actions/questions";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import { Textarea } from "@/src/ui/textarea";

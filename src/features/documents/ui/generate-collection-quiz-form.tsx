@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import {
   generateCollectionQuizAction,
   type QuizGenerationFormState,
-} from "@/src/features/quizzes/actions/quizzes";
+} from "@/src/features/quizzes/actions/generate";
 import { Spinner } from "@/src/ui/spinner";
 
 type GenerateCollectionQuizFormProps = {
