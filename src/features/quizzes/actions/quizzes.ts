@@ -21,7 +21,7 @@ import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import {
   generateFlashcardsWithFallback,
   generateQuizWithFallback,
-} from "@/app/_lib/ai/document-generation";
+} from "@/src/lib/ai/pipelines/document-generation";
 import { readPreferences } from "@/src/features/settings/server/read";
 import {
   generateAndSaveDocumentQuiz,
@@ -37,7 +37,7 @@ import {
   MAX_COLLECTION_DOCUMENTS,
   MIN_COLLECTION_DOCUMENTS,
 } from "@/src/features/documents/domain/study-limits";
-import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
+import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";

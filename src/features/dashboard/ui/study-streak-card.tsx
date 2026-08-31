@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { StreakGridScroller } from "@/app/_components/dashboard/streak-grid-scroller";
+import { StreakGridScroller } from "@/src/features/dashboard/ui/streak-grid-scroller";
 import {
   WEEK_START_OFFSET,
   type WeekStart,
@@ -10,7 +10,7 @@ import {
   STREAK_WEEKS,
   type StreakLevel,
   type StudyStreak,
-} from "@/app/_lib/streak";
+} from "@/src/features/dashboard/domain/streak";
 
 const CELL_SIZE = 12;
 const CELL_GAP = 4;

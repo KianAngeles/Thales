@@ -2,7 +2,7 @@ import "server-only";
 
 import { DocumentOrigin, type AiProvider } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
+import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import type { QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
 import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";

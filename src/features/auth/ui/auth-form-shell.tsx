@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
-import type { AuthFormState } from "@/app/_actions/auth";
+import type { AuthFormState } from "@/src/features/auth/actions/auth";
 import type { AuthNotice } from "@/src/features/auth/domain/notices";
 import { googleAuthPopupMessageType } from "@/src/features/auth/domain/popup-message";
 import { NoticeToast } from "@/src/ui/app/notice-toast";

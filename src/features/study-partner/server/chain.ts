@@ -7,13 +7,13 @@ import {
   truncateGrounding,
   type AiDocumentContext,
   type FallbackGrounding,
-} from "@/app/_lib/ai/grounding";
+} from "@/src/lib/ai/grounding/fallback";
 import {
   geminiChatModel,
   generateGeminiText,
   isGeminiConfigured,
   streamGeminiStudyPartnerReply,
-} from "@/app/_lib/gemini";
+} from "@/src/lib/ai/gemini/index";
 import {
   completeChat,
   getGroqProvider,
@@ -21,10 +21,10 @@ import {
   streamChat,
   type ChatCompletionMessage,
   type OpenAiCompatibleProvider,
-} from "@/app/_lib/ai/providers";
-import { groundingRule } from "@/app/_lib/ai/grounding-level";
-import { studentNameRule } from "@/app/_lib/ai/student-name";
-import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
+} from "@/src/lib/ai/providers/index";
+import { groundingRule } from "@/src/lib/ai/grounding/level";
+import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
+import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
 import type {
   GroundingLevel,
   PreferredProvider,

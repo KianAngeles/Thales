@@ -1,8 +1,8 @@
 import { AiProvider } from "@prisma/client";
-import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
-import { getGroqProvider, getOpenRouterProvider } from "@/app/_lib/ai/providers";
+import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
+import { getGroqProvider, getOpenRouterProvider } from "@/src/lib/ai/providers/index";
 import { MAX_QUIZ_QUESTIONS, type QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
-import { isGeminiConfigured } from "@/app/_lib/gemini";
+import { isGeminiConfigured } from "@/src/lib/ai/gemini/index";
 import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
 
 // Turns the app's own inputs into the hold a turn needs before it runs.

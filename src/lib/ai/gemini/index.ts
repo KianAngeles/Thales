@@ -1,22 +1,26 @@
+import "server-only";
+
+import { env } from "@/src/lib/config/env";
+
 import { AiProvider } from "@prisma/client";
 import {
   buildQuizRequestRules,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
-import { groundingRule } from "@/app/_lib/ai/grounding-level";
-import { studentNameRule } from "@/app/_lib/ai/student-name";
+import { groundingRule } from "@/src/lib/ai/grounding/level";
+import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
 import type { GroundingLevel } from "@/src/features/settings/domain/defaults";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
 
-const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+const geminiApiKey = env.geminiApiKey?.trim();
 export const geminiSummaryModel =
-  process.env.GEMINI_SUMMARY_MODEL?.trim() || "gemini-2.5-flash";
+  env.geminiSummaryModel?.trim() || "gemini-2.5-flash";
 export const geminiFlashcardModel =
-  process.env.GEMINI_FLASHCARD_MODEL?.trim() || "gemini-2.5-flash";
+  env.geminiFlashcardModel?.trim() || "gemini-2.5-flash";
 export const geminiQuizModel =
-  process.env.GEMINI_QUIZ_MODEL?.trim() || "gemini-2.5-flash";
+  env.geminiQuizModel?.trim() || "gemini-2.5-flash";
 export const geminiChatModel =
-  process.env.GEMINI_CHAT_MODEL?.trim() || "gemini-2.5-flash";
+  env.geminiChatModel?.trim() || "gemini-2.5-flash";
 
 type GenerateGeminiSummaryInput = {
   title: string;

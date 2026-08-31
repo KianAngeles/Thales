@@ -2,7 +2,7 @@ import "server-only";
 
 import { DocumentExtractionStatus } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
+import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { resolveDocumentExtraction } from "@/src/features/documents/server/grounding";
 
 // Generating across a whole collection reuses the single-document chain

@@ -1,3 +1,5 @@
+import "server-only";
+
 import { cache } from "react";
 import { DocumentOrigin, ProgressEventType } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
@@ -8,7 +10,7 @@ import {
   type StreakCountsAs,
 } from "@/src/features/settings/domain/defaults";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/app/_lib/streak";
+import { buildStudyStreak, STREAK_QUERY_DAYS } from "@/src/features/dashboard/domain/streak";
 import { getWeakSpotCountForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
 import {
   DEFAULT_TIME_ZONE,

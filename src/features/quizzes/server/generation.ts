@@ -8,9 +8,9 @@ import {
 } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { generateQuizWithFallback } from "@/app/_lib/ai/document-generation";
+import { generateQuizWithFallback } from "@/src/lib/ai/pipelines/document-generation";
 import { readPreferences } from "@/src/features/settings/server/read";
-import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
+import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import type { QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
 import {
   buildDocumentGroundingContext,

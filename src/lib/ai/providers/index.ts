@@ -1,3 +1,8 @@
+import "server-only";
+
+import { env } from "@/src/lib/config/env";
+import { publicEnv } from "@/src/lib/config/public-env";
+
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
 
@@ -6,21 +11,21 @@ import { recordProviderUsage } from "@/src/features/usage/server/meter";
 // OpenAI-compatible /chat/completions shape, which both Groq and
 // OpenRouter speak, so one client covers both fallbacks.
 
-const groqApiKey = process.env.GROQ_API_KEY?.trim();
-const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim();
+const groqApiKey = env.groqApiKey?.trim();
+const openRouterApiKey = env.openrouterApiKey?.trim();
 
 export const groqChatModel =
-  process.env.GROQ_CHAT_MODEL?.trim() || "llama-3.3-70b-versatile";
+  env.groqChatModel?.trim() || "llama-3.3-70b-versatile";
 export const openRouterChatModel =
-  process.env.OPENROUTER_CHAT_MODEL?.trim() || "openai/gpt-oss-20b:free";
+  env.openrouterChatModel?.trim() || "openai/gpt-oss-20b:free";
 
 // Flashcards and quizzes need a guaranteed shape, not merely valid JSON.
 // These are the models on each provider that enforce a JSON schema server
 // side — notably not the same ones used for prose.
 export const groqStructuredModel =
-  process.env.GROQ_STRUCTURED_MODEL?.trim() || "openai/gpt-oss-120b";
+  env.groqStructuredModel?.trim() || "openai/gpt-oss-120b";
 export const openRouterStructuredModel =
-  process.env.OPENROUTER_STRUCTURED_MODEL?.trim() || "openai/gpt-oss-20b:free";
+  env.openrouterStructuredModel?.trim() || "openai/gpt-oss-20b:free";
 
 const requestTimeoutMs = 60_000;
 
@@ -109,7 +114,7 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
     structuredModel: openRouterStructuredModel,
     headers: {
       "http-referer":
-        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000",
+        publicEnv.siteUrl?.trim() || "http://localhost:3000",
       "x-title": "Thales Study AI",
     },
     // Several free OpenRouter models are reasoning models that otherwise

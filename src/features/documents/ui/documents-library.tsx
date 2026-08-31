@@ -21,7 +21,7 @@ import {
   moveDocumentsToCollectionAction,
 } from "@/src/features/documents/actions/documents";
 import { GenerateCollectionQuizForm } from "@/src/features/documents/ui/generate-collection-quiz-form";
-import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
+import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import {
   MAX_COLLECTION_DOCUMENTS,
   MIN_COLLECTION_DOCUMENTS,

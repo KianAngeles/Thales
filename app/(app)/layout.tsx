@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AskWidgetProvider } from "@/src/features/study-partner/ui/widget/ask-widget-context";
 import { ChatWidget } from "@/src/features/study-partner/ui/widget/chat-widget";
 import { AppSidebar } from "@/src/ui/layout/app-sidebar";
-import { SignInPromptProvider } from "@/app/_components/auth/sign-in-prompt";
+import { SignInPromptProvider } from "@/src/features/auth/ui/sign-in-prompt";
 import { TimeZoneSync } from "@/src/ui/app/time-zone-sync";
 import { UsageProvider } from "@/src/features/usage/ui/usage-context";
 import { resolveAppShellViewer } from "@/src/server/auth/session";

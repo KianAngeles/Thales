@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { signOutAction } from "@/app/_actions/auth";
-import { completeOnboardingAction } from "@/app/_actions/onboarding";
+import { signOutAction } from "@/src/features/auth/actions/auth";
+import { completeOnboardingAction } from "@/src/features/auth/actions/onboarding";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";

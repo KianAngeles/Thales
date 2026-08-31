@@ -1,3 +1,5 @@
+import "server-only";
+
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
   buildScannedPdfMessage,
@@ -5,7 +7,7 @@ import {
   truncateGrounding,
   type AiDocumentContext,
   type FallbackGrounding,
-} from "@/app/_lib/ai/grounding";
+} from "@/src/lib/ai/grounding/fallback";
 import {
   completeChat,
   completeStructured,
@@ -13,14 +15,14 @@ import {
   getOpenRouterProvider,
   type ChatCompletionMessage,
   type OpenAiCompatibleProvider,
-} from "@/app/_lib/ai/providers";
+} from "@/src/lib/ai/providers/index";
 import {
   buildQuizRequestRules,
   MAX_QUIZ_QUESTIONS,
   MIN_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
-import { orderAttemptsByPreference } from "@/app/_lib/ai/provider-order";
+import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   generateGeminiFlashcards,
@@ -30,7 +32,7 @@ import {
   geminiQuizModel,
   geminiSummaryModel,
   isGeminiConfigured,
-} from "@/app/_lib/gemini";
+} from "@/src/lib/ai/gemini/index";
 
 // Saved study material follows the same chain as chat: Gemini reads the raw
 // PDF, and the text-only providers work from the extraction captured at

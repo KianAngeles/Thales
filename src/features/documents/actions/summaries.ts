@@ -11,7 +11,7 @@ import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
-import { generateSummaryWithFallback } from "@/app/_lib/ai/document-generation";
+import { generateSummaryWithFallback } from "@/src/lib/ai/pipelines/document-generation";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import {
