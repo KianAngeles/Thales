@@ -1,6 +1,5 @@
-const dateFormatter = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-});
+import { formatDisplayDate, formatShortDate } from "@/src/ui/format/dates";
+import { getScorePercentage } from "@/src/features/quizzes/domain/library";
 
 type Attempt = {
   correctAnswers: number;
@@ -9,47 +8,85 @@ type Attempt = {
 };
 
 function getPercentage(attempt: Attempt) {
-  if (attempt.totalQuestions === 0) {
-    return 0;
-  }
-
-  return Math.round((attempt.correctAnswers / attempt.totalQuestions) * 100);
+  return getScorePercentage(attempt.correctAnswers, attempt.totalQuestions);
 }
 
-function formatDate(value: Date | string) {
-  return dateFormatter.format(typeof value === "string" ? new Date(value) : value);
-}
-
-// viewBox coordinates, not pixels — the SVG scales to whatever width its
-// container gives it.
-const viewWidth = 100;
-const viewHeight = 32;
-const paddingX = 4;
-const paddingY = 5;
-
-export function QuizScoreTrend({ attempts }: { attempts: Attempt[] }) {
-  if (attempts.length < 2) {
+/**
+ * Best, average and the change since last time — the numbers both the setup
+ * card and the attempt-history screen put above the chart. Pure, so the two
+ * surfaces cannot drift into reporting different figures for the same set.
+ */
+export function summarizeAttemptScores(attempts: Attempt[]) {
+  if (attempts.length === 0) {
     return null;
   }
 
   // Fetched most-recent-first; a trend reads left-to-right as "over time."
   const chronological = [...attempts].reverse();
   const percentages = chronological.map(getPercentage);
-
-  const best = Math.max(...percentages);
-  const average = Math.round(
-    percentages.reduce((sum, value) => sum + value, 0) / percentages.length,
-  );
-
   const latest = percentages[percentages.length - 1];
-  const previous = percentages[percentages.length - 2];
-  const delta = latest - previous;
-  const deltaTone =
-    delta > 0 ? "text-success" : delta < 0 ? "text-error" : "text-muted";
-  const deltaLabel =
-    delta === 0
-      ? "Even with last attempt"
-      : `${delta > 0 ? "+" : ""}${delta}% vs last attempt`;
+  const previous =
+    percentages.length > 1 ? percentages[percentages.length - 2] : null;
+
+  return {
+    chronological,
+    percentages,
+    best: Math.max(...percentages),
+    average: Math.round(
+      percentages.reduce((sum, value) => sum + value, 0) / percentages.length,
+    ),
+    latest,
+    delta: previous === null ? null : latest - previous,
+    attemptCount: attempts.length,
+  };
+}
+
+export function getDeltaLabel(delta: number) {
+  if (delta === 0) {
+    return "Even with last attempt";
+  }
+
+  return `${delta > 0 ? "+" : ""}${delta}% vs last attempt`;
+}
+
+export function getDeltaToneClassName(delta: number) {
+  if (delta > 0) {
+    return "text-success";
+  }
+
+  return delta < 0 ? "text-error" : "text-muted";
+}
+
+// viewBox coordinates, not pixels — the SVG scales to whatever width its
+// container gives it.
+const viewWidth = 100;
+const paddingX = 4;
+
+type QuizScoreChartProps = {
+  attempts: Attempt[];
+  /**
+   * `compact` is the sparkline that sits in a side panel. `full` is the
+   * charted version on the attempt-history screen: gridlines, taller, and
+   * with the dates written underneath.
+   */
+  variant?: "compact" | "full";
+};
+
+export function QuizScoreChart({
+  attempts,
+  variant = "compact",
+}: QuizScoreChartProps) {
+  const summary = summarizeAttemptScores(attempts);
+
+  // One attempt is a dot, not a trend, and there is nothing to compare it to.
+  if (!summary || summary.percentages.length < 2) {
+    return null;
+  }
+
+  const full = variant === "full";
+  const viewHeight = full ? 40 : 32;
+  const paddingY = full ? 6 : 5;
+  const { percentages, chronological } = summary;
 
   const min = Math.min(...percentages);
   const max = Math.max(...percentages);
@@ -57,69 +94,54 @@ export function QuizScoreTrend({ attempts }: { attempts: Attempt[] }) {
   const plotWidth = viewWidth - paddingX * 2;
   const plotHeight = viewHeight - paddingY * 2;
 
-  const points = percentages.map((value, index) => {
-    const x =
-      percentages.length === 1
-        ? viewWidth / 2
-        : paddingX + (index / (percentages.length - 1)) * plotWidth;
-    const y =
+  const points = percentages.map((value, index) => ({
+    x: paddingX + (index / (percentages.length - 1)) * plotWidth,
+    // A flat run has no range to spread over, so it draws down the middle
+    // rather than dividing by zero.
+    y:
       range === 0
         ? viewHeight / 2
-        : paddingY + (1 - (value - min) / range) * plotHeight;
-
-    return {
-      x,
-      y,
-      value,
-      tooltip: `${value}% — ${formatDate(chronological[index].createdAt)}`,
-    };
-  });
+        : paddingY + (1 - (value - min) / range) * plotHeight,
+    value,
+    tooltip: `${value}% — ${formatDisplayDate(chronological[index].createdAt)}`,
+  }));
 
   const linePath = points
-    .map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+    .map(
+      (point, index) =>
+        `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${point.y.toFixed(2)}`,
+    )
     .join(" ");
 
   return (
-    <div className="mb-5 space-y-4">
-      <div className="grid grid-cols-3 gap-3 sm:flex sm:flex-wrap sm:gap-6">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-            Best
-          </p>
-          <p className="mt-1 font-serif text-2xl text-foreground">{best}%</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-            Average
-          </p>
-          <p className="mt-1 font-serif text-2xl text-foreground">{average}%</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-            Attempts
-          </p>
-          <p className="mt-1 font-serif text-2xl text-foreground">
-            {attempts.length}
-          </p>
-        </div>
-        <div className="col-span-3 sm:ml-auto sm:self-end">
-          <span className={["text-sm font-semibold", deltaTone].join(" ")}>
-            {deltaLabel}
-          </span>
-        </div>
-      </div>
-
+    <div>
       <svg
         viewBox={`0 0 ${viewWidth} ${viewHeight}`}
         preserveAspectRatio="none"
-        className="h-10 w-full text-primary"
+        className={[
+          "w-full text-primary",
+          full ? "h-36" : "h-11",
+        ].join(" ")}
         aria-hidden="true"
       >
+        {full
+          ? [0.25, 0.5, 0.75].map((fraction) => (
+              <line
+                key={fraction}
+                x1="0"
+                x2={viewWidth}
+                y1={viewHeight * fraction}
+                y2={viewHeight * fraction}
+                stroke="color-mix(in srgb, var(--foreground) 8%, transparent)"
+                strokeWidth="0.4"
+              />
+            ))
+          : null}
         <path
           d={linePath}
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth={full ? "1.2" : "2"}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -127,10 +149,20 @@ export function QuizScoreTrend({ attempts }: { attempts: Attempt[] }) {
           <g key={index}>
             <title>{point.tooltip}</title>
             <circle cx={point.x} cy={point.y} r="3.5" fill="transparent" />
-            <circle cx={point.x} cy={point.y} r="1.6" fill="currentColor" />
+            <circle cx={point.x} cy={point.y} r={full ? "1.4" : "1.6"} fill="currentColor" />
           </g>
         ))}
       </svg>
+
+      {full ? (
+        <div className="mt-2 flex justify-between text-xs text-muted">
+          {chronological.map((attempt, index) => (
+            <span key={index}>
+              {formatShortDate(attempt.createdAt)} · {percentages[index]}%
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 // Reading a stored quiz attempt, shared by the server actions that grade and
 // aggregate and by the client surfaces that render a scored attempt.
 //
-// Deliberately free of Prisma imports: `quiz-taking-surface.tsx` is a client
+// Deliberately free of Prisma imports: the quiz screens are client
 // component, and pulling this out of `quizzes.ts` would drag the Postgres
 // driver into the browser bundle — the same trap `quiz-set-source.ts` exists
 // to avoid.

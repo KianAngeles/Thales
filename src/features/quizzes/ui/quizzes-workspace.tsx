@@ -1,167 +1,145 @@
 "use client";
 
-import { useMemo } from "react";
-import Link from "next/link";
+import { useMemo, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
-import { QuizTakingSurface } from "@/src/features/quizzes/ui/quiz-taking-surface";
-import { Card, CardDescription, CardTitle } from "@/src/ui/card";
-import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
+import { QuizLibrary } from "@/src/features/quizzes/ui/quiz-library";
+import {
+  QuizSetScreens,
+  type QuizSetView,
+} from "@/src/features/quizzes/ui/quiz-set-screens";
 import { getQuizSetSource } from "@/src/features/quizzes/domain/source";
+import {
+  parseQuizProgressBundle,
+  readRawQuizProgressBundle,
+  subscribeToQuizProgress,
+} from "@/src/features/quizzes/domain/progress";
+import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
 import type { QuizSetSnapshot } from "@/src/features/quizzes/domain/types";
-
-const dateFormatter = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-});
-
-function formatDisplayDate(value: Date | string) {
-  return dateFormatter.format(typeof value === "string" ? new Date(value) : value);
-}
-
-function getScorePercentage(correctAnswers: number, totalQuestions: number) {
-  if (totalQuestions === 0) {
-    return 0;
-  }
-
-  return Math.round((correctAnswers / totalQuestions) * 100);
-}
 
 type QuizzesWorkspaceProps = {
   quizSets: QuizSetSnapshot[];
   /** Passed straight through to the chooser; nothing here reads it. */
   quizDefaults: QuizDefaults;
+  weakSpotCount: number;
 };
 
+function isQuizSetView(value: string | null): value is QuizSetView {
+  return value === "history" || value === "edit";
+}
+
+/**
+ * The router for /quizzes. No `?set=` is the library; a set opens into the
+ * screens for that set.
+ *
+ * Navigation is `window.history.pushState` rather than `router.push`: every
+ * screen here is rendered from data the page already fetched, so a server
+ * round-trip would buy nothing and cost a flash of loading.
+ */
 export function QuizzesWorkspace({
   quizSets,
   quizDefaults,
+  weakSpotCount,
 }: QuizzesWorkspaceProps) {
   const searchParams = useSearchParams();
   const requestedSetId = searchParams.get("set")?.trim() || null;
   const requestedAttemptId = searchParams.get("attempt")?.trim() || null;
+  const requestedView = searchParams.get("view");
+
   const setMap = useMemo(
     () => new Map(quizSets.map((set) => [set.id, set])),
     [quizSets],
   );
-  const activeSet =
-    (requestedSetId ? setMap.get(requestedSetId) : null) ?? quizSets[0] ?? null;
-  const activeSource = activeSet ? getQuizSetSource(activeSet) : null;
+  // No fallback to the first set: landing on /quizzes is the library, and
+  // auto-selecting something is what used to make the library impossible.
+  const activeSet = requestedSetId ? (setMap.get(requestedSetId) ?? null) : null;
 
-  function openSet(setId: string) {
-    if (activeSet?.id === setId) {
-      return;
+  // Every card needs to know whether that set has an unfinished run, which
+  // means asking storage about all of them at once. Read as one string so the
+  // snapshot compares by value — see the note in domain/progress.ts.
+  const progressSets = useMemo(
+    () =>
+      quizSets.map((set) => ({
+        id: set.id,
+        questionIds: set.questions.map((question) => question.id),
+      })),
+    [quizSets],
+  );
+  const quizSetIds = useMemo(() => quizSets.map((set) => set.id), [quizSets]);
+  const rawProgressBundle = useSyncExternalStore(
+    subscribeToQuizProgress,
+    () => readRawQuizProgressBundle(quizSetIds),
+    () => "[]",
+  );
+  const progressById = useMemo(
+    () => parseQuizProgressBundle(rawProgressBundle, progressSets),
+    [rawProgressBundle, progressSets],
+  );
+
+  function navigate(params: {
+    set?: string;
+    attempt?: string;
+    view?: QuizSetView;
+  }) {
+    const next = new URLSearchParams();
+
+    if (params.set) {
+      next.set("set", params.set);
     }
 
-    window.history.pushState(null, "", `/quizzes?set=${setId}`);
+    if (params.attempt) {
+      next.set("attempt", params.attempt);
+    }
+
+    if (params.view && params.view !== "setup") {
+      next.set("view", params.view);
+    }
+
+    const query = next.toString();
+
+    window.history.pushState(null, "", query ? `/quizzes?${query}` : "/quizzes");
+  }
+
+  if (!activeSet) {
+    return (
+      <QuizLibrary
+        quizSets={quizSets}
+        progressById={progressById}
+        weakSpotCount={weakSpotCount}
+        onOpenSet={(setId) => {
+          const set = setMap.get(setId);
+          const latestAttempt = set?.attempts[0];
+          const hasUnfinishedRun = Boolean(progressById[setId]);
+
+          // A finished quiz opens on its last result, which is what "Review
+          // results" promises — unless there is a half-finished run waiting,
+          // in which case setup is where the resume offer lives.
+          navigate({
+            set: setId,
+            attempt:
+              !hasUnfinishedRun && latestAttempt ? latestAttempt.id : undefined,
+          });
+        }}
+        onOpenHistory={(setId) => navigate({ set: setId, view: "history" })}
+        onEditSet={(setId) => navigate({ set: setId, view: "edit" })}
+      />
+    );
   }
 
   return (
-    <section className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
-      <Card className="h-fit">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-          Saved sets
-        </p>
-        <CardTitle className="mt-3 text-2xl">Review by source</CardTitle>
-        <CardDescription className="mt-3 text-base">
-          Each quiz stays attached to what generated it — a single document, or
-          a whole collection.
-        </CardDescription>
-
-        <div className="mt-6 grid gap-3">
-          {quizSets.map((set) => {
-            const active = activeSet?.id === set.id;
-            const latestAttempt = set.attempts[0];
-            const source = getQuizSetSource(set);
-
-            return (
-              <button
-                key={set.id}
-                type="button"
-                onClick={() => openSet(set.id)}
-                className={[
-                  "rounded-[24px] border px-5 py-5 text-left",
-                  active
-                    ? "border-primary/25 bg-primary/10"
-                    : "border-border bg-background/70 hover:border-primary/20 hover:bg-surface-strong/70",
-                ].join(" ")}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-lg font-semibold text-foreground">
-                      {source?.label ?? set.title}
-                    </p>
-                    <p className="mt-2 text-sm leading-7 text-muted">
-                      {source?.kind === "collection"
-                        ? `${set.questions.length} questions across ${set.sourceDocumentIds.length} documents.`
-                        : `${set.questions.length} questions saved in this quiz.`}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-2">
-                    {source?.kind === "collection" ? (
-                      <span className="rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-                        Collection
-                      </span>
-                    ) : null}
-                    <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-                      {set.generationCount} runs
-                    </span>
-                  </div>
-                </div>
-
-                {latestAttempt ? (
-                  <div className="mt-4 rounded-[20px] border border-success/15 bg-success/10 px-4 py-3 text-sm text-success">
-                    Latest score:{" "}
-                    {getScorePercentage(
-                      latestAttempt.correctAnswers,
-                      latestAttempt.totalQuestions,
-                    )}
-                    % ({latestAttempt.correctAnswers}/
-                    {latestAttempt.totalQuestions})
-                  </div>
-                ) : null}
-
-                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs uppercase tracking-[0.14em] text-muted">
-                  <span>Updated {formatDisplayDate(set.updatedAt)}</span>
-                  <span>Model {set.model}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </Card>
-
-      {activeSet ? (
-        <Card>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Quiz surface
-          </p>
-          <CardTitle className="mt-3 text-2xl">{activeSet.title}</CardTitle>
-          <CardDescription className="mt-3 text-base">
-            {activeSource ? (
-              <>
-                {activeSource.kind === "collection"
-                  ? "Self-test flow across the "
-                  : "Self-test flow for "}
-                <Link href={activeSource.href} className="font-semibold text-primary">
-                  {activeSource.label}
-                </Link>
-                {activeSource.kind === "collection" ? " collection." : "."}
-              </>
-            ) : (
-              "Self-test flow."
-            )}
-          </CardDescription>
-
-          <div className="mt-6">
-            <QuizTakingSurface
-              key={`${activeSet.id}:${requestedAttemptId ?? "fresh"}`}
-              quizSet={activeSet}
-              source={activeSource}
-              quizDefaults={quizDefaults}
-              activeAttemptId={requestedAttemptId ?? undefined}
-            />
-          </div>
-        </Card>
-      ) : null}
-    </section>
+    <QuizSetScreens
+      // Remounting on a change of set or attempt is what resets the chooser
+      // and the run state on a retake, with no manual teardown.
+      key={`${activeSet.id}:${requestedAttemptId ?? "fresh"}`}
+      quizSet={activeSet}
+      source={getQuizSetSource(activeSet)}
+      quizDefaults={quizDefaults}
+      view={isQuizSetView(requestedView) ? requestedView : "setup"}
+      activeAttemptId={requestedAttemptId ?? undefined}
+      onBackToLibrary={() => navigate({})}
+      onOpenAttempt={(attemptId) =>
+        navigate({ set: activeSet.id, attempt: attemptId })
+      }
+      onOpenView={(view) => navigate({ set: activeSet.id, view })}
+    />
   );
 }

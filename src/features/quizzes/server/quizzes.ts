@@ -68,6 +68,14 @@ const quizSetDetailSelect = {
     take: 20,
     select: quizAttemptDetailSelect,
   },
+  // The relation above is windowed, so its length is "up to 20", not "how
+  // many". The library totals every attempt a user has saved, which is a
+  // different number the moment anyone sits a quiz a twenty-first time.
+  _count: {
+    select: {
+      attempts: true,
+    },
+  },
 } as const;
 
 export const listQuizSetSnapshotsForCurrentUser = cache(async () => {

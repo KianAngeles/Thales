@@ -11,6 +11,9 @@
   --ring: rgba(43, 95, 151, 0.28);
   --primary: #1d4f86;
   --primary-strong: #163d67;
+  /* Text and icons drawn on top of --primary. Light keeps white; dark cannot,
+     because dark --primary is a pale blue that white sits on at about 2:1. */
+  --on-primary: #ffffff;
   --accent: #5e7f8f;
   --success: #4d7a61;
   --warning: #9f6a32;
@@ -49,6 +52,7 @@
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-strong: var(--primary-strong);
+  --color-on-primary: var(--on-primary);
   --color-accent: var(--accent);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -80,6 +84,7 @@
   --ring: rgba(123, 170, 225, 0.32);
   --primary: #81aee4;
   --primary-strong: #a4c5ee;
+  --on-primary: #08111b;
   --accent: #7aa09c;
   --success: #77b18d;
   --warning: #d6a96a;
@@ -101,6 +106,7 @@
     --ring: rgba(123, 170, 225, 0.32);
     --primary: #81aee4;
     --primary-strong: #a4c5ee;
+    --on-primary: #08111b;
     --accent: #7aa09c;
     --success: #77b18d;
     --warning: #d6a96a;
@@ -354,4 +360,143 @@ h4 {
     opacity: 0;
     transform: translateY(-8px) scale(0.98);
   }
+}
+
+/* --- Study surfaces: cards, skeletons, flip ------------------------------ */
+
+/* A card that responds to the pointer. Same vocabulary as Button's hover
+   (lift + a stronger soft shadow) so a clickable card and a button do not
+   disagree about what "raised" looks like. */
+.lift-card {
+  transition:
+    border-color 150ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+
+.lift-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 38%, transparent);
+  box-shadow: var(--shadow-soft-strong);
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lift-card:hover {
+    transform: none;
+  }
+}
+
+:root[data-reduce-motion="true"] .lift-card:hover {
+  transform: none;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: -320px 0;
+  }
+  to {
+    background-position: 320px 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--foreground) 7%, transparent) 0%,
+    color-mix(in srgb, var(--foreground) 12%, transparent) 50%,
+    color-mix(in srgb, var(--foreground) 7%, transparent) 100%
+  );
+  background-size: 320px 100%;
+  animation: skeleton-shimmer 1300ms linear infinite;
+}
+
+/* Motion off still needs the placeholder to read as a placeholder, so the
+   gradient stays and only the sweep stops. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+:root[data-reduce-motion="true"] .skeleton {
+  animation: none;
+}
+
+/* The flashcard. Two faces stacked in 3D; the wrapper rotates. */
+.flip-scene {
+  perspective: 2000px;
+}
+
+.flip-card {
+  transform-style: preserve-3d;
+  transition: transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.flip-card[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-face-back {
+  transform: rotateY(180deg);
+}
+
+/* With motion off the card must still turn over, or the answer is
+   unreachable — so the rotation happens instantly rather than not at all. */
+@media (prefers-reduced-motion: reduce) {
+  .flip-card {
+    transition: none;
+  }
+}
+
+:root[data-reduce-motion="true"] .flip-card {
+  transition: none;
+}
+
+/* A generic thin scrollbar for a panel that caps its height and scrolls.
+   `.study-partner-scrollbar` and `.streak-scroller` above are the same rule at
+   different widths; they can fold into this one when something else is already
+   touching them. */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--primary) 28%, transparent) transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: color-mix(in srgb, var(--primary) 26%, transparent);
+  background-clip: padding-box;
+}
+
+/* Corner dots on the flashcard. Decorative only — same idea as .grid-fade
+   above, masked so it dissolves rather than stopping at an edge. */
+.card-texture {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--foreground) 22%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 14px 14px;
+  -webkit-mask-image: radial-gradient(
+    ellipse at top right,
+    rgba(0, 0, 0, 0.55),
+    transparent 72%
+  );
+  mask-image: radial-gradient(
+    ellipse at top right,
+    rgba(0, 0, 0, 0.55),
+    transparent 72%
+  );
 }

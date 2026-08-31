@@ -1,13 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Badge } from "@/src/ui/badge";
+import { Kbd } from "@/src/ui/kbd";
 
 // The one-question-at-a-time card, shared by the flashcard quiz mode and the
 // weak-spot drill so practising a question you keep missing looks exactly
 // like meeting it in the quiz itself.
-
-const kbdClassName =
-  "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 px-1.5 font-mono text-xs font-semibold text-muted";
 
 export type QuizQuestionCardQuestion = {
   id: string;
@@ -56,26 +55,17 @@ export function QuizQuestionCard({
 }: QuizQuestionCardProps) {
   const isCorrect = checked && selectedChoice === question.correctChoice;
   const order = choiceOrder ?? question.choices.map((_, index) => index);
-  const hasHeader = Boolean(label) || Boolean(meta);
 
   return (
-    <div className="rounded-[28px] border border-border bg-background/70 p-6">
-      {hasHeader ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {label ? (
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              {label}
-            </p>
-          ) : null}
-          {meta}
-        </div>
-      ) : null}
-      <p
-        className={[
-          "text-xl leading-8 text-foreground",
-          hasHeader ? "mt-4" : "",
-        ].join(" ")}
-      >
+    <div className="rounded-[28px] border border-border bg-surface p-8 shadow-[var(--shadow-soft-strong)]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+          {label ?? "Multiple choice"}
+        </p>
+        {meta}
+      </div>
+
+      <p className="mt-4 text-wrap-balance font-serif text-2xl leading-snug text-foreground sm:text-[27px]">
         {question.prompt}
       </p>
 
@@ -85,7 +75,7 @@ export function QuizQuestionCard({
       <div
         role="radiogroup"
         aria-label={question.prompt}
-        className="mt-5 grid gap-3"
+        className="mt-6 grid gap-2.5"
       >
         {order.map((index, displayIndex) => {
           const choice = question.choices[index];
@@ -97,16 +87,18 @@ export function QuizQuestionCard({
           // with it on, the correct choice is always shown; with it off,
           // only the user's own pick is colored so the answer key stays hidden.
           let toneClassName =
-            "border-border bg-surface text-muted hover:border-primary/20 hover:bg-surface-strong/80";
+            "border-border bg-background/60 hover:border-primary/35 hover:bg-primary/5";
 
           if (!checked && isSelected) {
-            toneClassName = "border-primary/30 bg-primary/10 text-foreground";
+            toneClassName = "border-primary/45 bg-primary/10";
           } else if (checked && showCorrectAnswer && isCorrectChoice) {
-            toneClassName = "border-success/15 bg-success/10 text-foreground";
+            toneClassName = "border-success/45 bg-success/10";
           } else if (checked && isSelected) {
             toneClassName = isCorrect
-              ? "border-success/15 bg-success/10 text-foreground"
-              : "border-error/15 bg-error/10 text-foreground";
+              ? "border-success/45 bg-success/10"
+              : "border-error/45 bg-error/10";
+          } else if (checked) {
+            toneClassName = "border-border bg-background/60 opacity-60";
           }
 
           return (
@@ -126,30 +118,31 @@ export function QuizQuestionCard({
               disabled={checked}
               onClick={() => onSelect(index)}
               className={[
-                "rounded-[22px] border px-4 py-4 text-left text-sm leading-7 transition disabled:cursor-default",
+                "flex w-full items-center gap-3.5 rounded-[18px] border px-5 py-4 text-left transition disabled:cursor-default",
                 toneClassName,
               ].join(" ")}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="flex items-center gap-3">
-                  {showChoiceKeys ? (
-                    <span aria-hidden className={kbdClassName}>
-                      {displayIndex + 1}
-                    </span>
-                  ) : null}
-                  <span className="font-semibold text-foreground">{choice}</span>
+              {showChoiceKeys ? (
+                <Kbd
+                  aria-hidden
+                  className={isSelected ? "text-primary" : undefined}
+                >
+                  {displayIndex + 1}
+                </Kbd>
+              ) : null}
+              <span className="flex-1 text-[15px] font-medium leading-6 text-foreground">
+                {choice}
+              </span>
+              {checked && showCorrectAnswer && isCorrectChoice ? (
+                <span className="shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-success">
+                  Correct answer
                 </span>
-                {checked && showCorrectAnswer && isCorrectChoice ? (
-                  <span className="text-xs font-semibold uppercase tracking-[0.16em] text-success">
-                    Correct answer
-                  </span>
-                ) : null}
-                {checked && isSelected && !isCorrectChoice ? (
-                  <span className="text-xs font-semibold uppercase tracking-[0.16em] text-error">
-                    Your answer
-                  </span>
-                ) : null}
-              </div>
+              ) : null}
+              {checked && isSelected && !isCorrectChoice ? (
+                <span className="shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-error">
+                  Your answer
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -168,27 +161,25 @@ export function QuizQuestionCard({
       </div>
 
       {checked ? (
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <span
-            className={[
-              "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em]",
-              isCorrect
-                ? "border-success/15 bg-success/10 text-success"
-                : "border-error/15 bg-error/10 text-error",
-            ].join(" ")}
-          >
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Badge size="sm" tone={isCorrect ? "success" : "error"}>
             {isCorrect ? "Correct" : "Needs review"}
-          </span>
-          {afterVerdict}
+          </Badge>
+          {afterVerdict ? (
+            <>
+              <span aria-hidden className="h-5 w-px bg-border" />
+              {afterVerdict}
+            </>
+          ) : null}
         </div>
       ) : null}
 
       {checked && showCorrectAnswer ? (
-        <div className="mt-5 rounded-[22px] border border-border bg-surface px-4 py-4">
+        <div className="mt-5 rounded-[18px] border border-border bg-background/60 px-5 py-4">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
             Explanation
           </p>
-          <p className="mt-3 text-sm leading-7 text-foreground">
+          <p className="mt-2.5 text-sm leading-7 text-foreground">
             {question.explanation}
           </p>
           {afterExplanation}

@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { FlashcardReviewSession } from "@/src/features/flashcards/ui/flashcard-review-session";
 import { PageIntro } from "@/src/ui/app/page-intro";
+import { ScreenHeader } from "@/src/ui/app/screen-header";
 import { EmptyState } from "@/src/ui/empty-state";
+import { buttonVariants } from "@/src/ui/button";
+import { CheckIcon, ClockIcon } from "@/src/ui/icons";
 import {
   getHeldBackFlashcardCountForCurrentUser,
   listDueFlashcardsForCurrentUser,
@@ -15,14 +18,15 @@ export default async function FlashcardReviewPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <Link
-          href="/flashcards"
-          className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
-        >
-          Back to flashcards
-        </Link>
-      </div>
+      <ScreenHeader
+        backLabel="All decks"
+        backHref="/flashcards"
+        meta={
+          dueCards.length > 0
+            ? [`${dueCards.length} in this queue`, "Mixed across documents"]
+            : undefined
+        }
+      />
 
       <PageIntro
         eyebrow="Due for review"
@@ -36,26 +40,22 @@ export default async function FlashcardReviewPage() {
         // that everything is scheduled for later would be simply untrue.
         heldBack > 0 ? (
           <EmptyState
+            icon={<ClockIcon className="size-6" />}
             title="That's today's limit"
             description={`${heldBack} more ${heldBack === 1 ? "card is" : "cards are"} waiting, held back by your daily review target and new-card limit. They will be here tomorrow — or raise the limits in settings to keep going now.`}
             action={
-              <Link
-                href="/settings"
-                className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-              >
+              <Link href="/settings" className={buttonVariants()}>
                 Open settings
               </Link>
             }
           />
         ) : (
           <EmptyState
+            icon={<CheckIcon className="size-6" />}
             title="Nothing due right now"
             description="Every card you've reviewed is scheduled for later. Check back after generating new flashcards or when today's schedule catches up."
             action={
-              <Link
-                href="/flashcards"
-                className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-              >
+              <Link href="/flashcards" className={buttonVariants()}>
                 Back to flashcards
               </Link>
             }
