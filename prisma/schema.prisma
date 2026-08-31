@@ -119,7 +119,7 @@ model User {
 /// Every column carries a default, so a user with no row has all defaults. That
 /// is the normal state, not an edge case: reads never create a row, only a
 /// write upserts one. Callers go through `readPreferences` in
-/// app/_lib/preferences/read.ts and never see the null.
+/// src/features/settings/server/read.ts and never see the null.
 model UserPreference {
   id String @id @default(cuid())
 
@@ -127,7 +127,7 @@ model UserPreference {
   /// "en" is the only option the UI offers.
   language     String  @default("en")
   /// Where a post-login redirect lands when the URL carries no `next=`.
-  /// Validated against app/_lib/preferences/defaults.ts, never trusted raw.
+  /// Validated against src/features/settings/domain/defaults.ts, never trusted raw.
   startPage    String  @default("dashboard")
   /// Which column the dashboard streak grid starts a week on.
   weekStartsOn String  @default("mon")
@@ -196,7 +196,7 @@ model UserPreference {
   streakCountsAs String @default("any")
 
   /// Which model is asked first, as an `AiProvider` name. A String rather
-  /// than the enum because app/_lib/preferences/defaults.ts owns the option
+  /// than the enum because src/features/settings/domain/defaults.ts owns the option
   /// list and is deliberately Prisma-free so the client controls can import
   /// it; `normalizePreferredProvider` maps it back to a known member on read.
   /// Only the order changes — the rest of the chain still follows, so this
@@ -211,7 +211,7 @@ model UserPreference {
   askAboutSelection Boolean @default(true)
   /// How far a reply may stray from the document it is attached to:
   /// "strict", "balanced", or "open". Unrelated to `FallbackGrounding` in
-  /// app/_lib/ai/grounding.ts, which is about how much document text a
+  /// src/lib/ai/grounding/fallback.ts, which is about how much document text a
   /// provider is given — this is about what it may say once it has it.
   /// "balanced" is the behaviour that already shipped.
   grounding         String  @default("balanced")
@@ -621,7 +621,7 @@ model RateLimitBucket {
 /// UsagePeriod's job — but it is what makes the system tunable: the
 /// estimate that sized the reservation is kept next to what the providers
 /// actually charged, and the gap between them is the only honest way to
-/// calibrate the weights in app/_lib/usage/credits.ts.
+/// calibrate the weights in src/features/usage/domain/credits.ts.
 model UsageEntry {
   id      String           @id @default(cuid())
   feature UsageFeature

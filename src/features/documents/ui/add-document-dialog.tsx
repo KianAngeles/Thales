@@ -7,7 +7,7 @@ import { useRegisterDocumentsFormOpener } from "@/src/features/documents/ui/docu
 import { UploadPdfForm } from "@/src/features/documents/ui/upload-pdf-form";
 import { Button } from "@/src/ui/button";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
-import type { CollectionSummary } from "@/src/features/documents/server/collections";
+import type { CollectionSummary } from "@/src/features/documents/domain/types";
 
 function PlusIcon(props: SVGProps<SVGSVGElement>) {
   return (

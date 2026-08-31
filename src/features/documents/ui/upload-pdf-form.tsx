@@ -8,7 +8,7 @@ import {
 import { useRegisterDocumentsUploadHandler } from "@/src/features/documents/ui/documents-upload-context";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
-import type { CollectionSummary } from "@/src/features/documents/server/collections";
+import type { CollectionSummary } from "@/src/features/documents/domain/types";
 
 export function UploadPdfForm({
   collections,

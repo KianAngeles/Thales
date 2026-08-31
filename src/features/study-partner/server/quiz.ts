@@ -18,7 +18,7 @@ import {
 //
 // Everything here is orchestration: which document the quiz should come
 // from, and what to say about the result. The quiz itself is written and
-// saved by app/_lib/quiz-generation.ts — the same path the document page's
+// saved by src/features/quizzes/server/generation.ts — the same path the document page's
 // "Generate quiz" button takes — so a chat-made quiz is indistinguishable
 // from any other once it exists.
 

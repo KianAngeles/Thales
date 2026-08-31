@@ -8,7 +8,7 @@ import {
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import { Textarea } from "@/src/ui/textarea";
-import type { CollectionSummary } from "@/src/features/documents/server/collections";
+import type { CollectionSummary } from "@/src/features/documents/domain/types";
 
 type UpdateDocumentFormProps = {
   document: {

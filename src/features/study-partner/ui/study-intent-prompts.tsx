@@ -14,7 +14,7 @@ import {
  * All but one resolve to a plain grounded answer. "Quiz me" is the
  * exception: it goes through the same path as typing the words, which
  * generates and saves a real quiz and answers with a "Start quiz" action —
- * see app/_lib/ai/quiz-intent.ts. Nothing here saves a deck or claims any
+ * see src/features/study-partner/domain/quiz-intent.ts. Nothing here saves a deck or claims any
  * other capability that lives on the document page instead.
  *
  * With a document attached the prompt is a complete question, so it sends on

@@ -27,7 +27,7 @@ import {
 import type {
   StudyPartnerAttachmentOption,
   StudyPartnerSessionSnapshot,
-} from "@/src/features/study-partner/server/sessions";
+} from "@/src/features/study-partner/domain/types";
 
 function fillComposerPrompt(text: string) {
   const input = document.getElementById("study-partner-message-input");

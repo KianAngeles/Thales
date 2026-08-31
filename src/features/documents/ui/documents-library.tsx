@@ -26,7 +26,7 @@ import {
   MAX_COLLECTION_DOCUMENTS,
   MIN_COLLECTION_DOCUMENTS,
 } from "@/src/features/documents/domain/study-limits";
-import type { CollectionSummary } from "@/src/features/documents/server/collections";
+import type { CollectionSummary } from "@/src/features/documents/domain/types";
 import { EmptyState } from "@/src/ui/empty-state";
 
 // The card answers "how far along am I with this?" rather than "when was

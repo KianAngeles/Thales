@@ -10,7 +10,7 @@ import {
 // session for whoever comes back; `linkIdentity` adds a provider to the session
 // already in flight, and fails rather than switching accounts.
 //
-// This is the explicit flow the TODO in app/_lib/auth/users.ts asks for. Until
+// This is the explicit flow the TODO in src/server/auth/users.ts asks for. Until
 // it existed, a Google sign-in landing on an email that already belonged to
 // another identity could only be refused as a `link-conflict`.
 

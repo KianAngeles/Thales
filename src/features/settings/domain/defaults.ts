@@ -3,7 +3,7 @@ import { isSupportedTimeZone } from "@/src/lib/time/zone";
 // The vocabulary of every stored preference: the defaults, the option lists,
 // and the guards that keep a stale stored string from reaching a render.
 //
-// Deliberately Prisma-free, like app/_lib/usage/limits.ts. Settings sections
+// Deliberately Prisma-free, like src/features/usage/domain/limits.ts. Settings sections
 // render on the server but their controls are client components, and both need
 // the same option lists — importing @prisma/client here would make that
 // impossible and force a second copy that drifts. Nothing in this file touches
@@ -27,7 +27,7 @@ export type QuizLength = "5" | "10" | "20" | "all";
  *
  * "review" means the two events that are a study session — reviewing cards and
  * completing a quiz — as opposed to the three that only produce material to
- * study later. The split lives in app/_lib/dashboard.ts, since it is the only
+ * study later. The split lives in src/features/dashboard/server/snapshot.ts, since it is the only
  * place that has to know which `ProgressEventType` falls on which side.
  */
 export type StreakCountsAs = "any" | "review";
@@ -42,7 +42,7 @@ export type PreferredProvider = "GEMINI" | "GROQ" | "OPENROUTER";
 /**
  * How far a reply may stray from the document it is attached to.
  *
- * Not the same axis as `FallbackGrounding` in app/_lib/ai/grounding.ts, which
+ * Not the same axis as `FallbackGrounding` in src/lib/ai/grounding/fallback.ts, which
  * decides how much document text a provider is handed and whether it is the
  * PDF itself. This decides what the model may say once it has it.
  */
@@ -130,7 +130,7 @@ export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
  * Where signing in lands you.
  *
  * Every value here is already a valid app path prefix in
- * app/_lib/auth/redirects.ts, so choosing one introduces no new destination —
+ * src/server/auth/redirects.ts, so choosing one introduces no new destination —
  * it only changes which of the existing ones is the fallback. Adding an entry
  * means adding it there too, or `resolveAppNextPath` will drop it.
  */

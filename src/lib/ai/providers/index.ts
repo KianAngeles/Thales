@@ -6,7 +6,7 @@ import { publicEnv } from "@/src/lib/config/public-env";
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
 
-// Gemini is the primary provider and is called through app/_lib/gemini.ts
+// Gemini is the primary provider and is called through src/lib/ai/gemini/
 // because it uses Google's own request shape. Everything below is the
 // OpenAI-compatible /chat/completions shape, which both Groq and
 // OpenRouter speak, so one client covers both fallbacks.

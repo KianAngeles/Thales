@@ -8,7 +8,7 @@ import {
   WarningIcon,
   XIcon,
 } from "@/src/features/study-partner/ui/icons";
-import type { DocumentContextResources } from "@/src/features/study-partner/server/sessions";
+import type { DocumentContextResources } from "@/src/features/study-partner/domain/types";
 
 export type StudyContextDocument = {
   id: string;

@@ -1,7 +1,10 @@
-// Kept apart from the rest of app/_lib/usage for the same reason as
-// collection-study-limits.ts: this module is imported by client components
-// that render the bar, and the others reach Prisma. Importing a threshold
-// from them would pull the database layer into the browser bundle.
+// Thresholds the usage bar reads, in domain/ rather than beside the queries in
+// server/ because client components render that bar. Importing a number out of
+// server/period.ts would pull the database layer into the browser bundle.
+//
+// This module predates the domain/server split and is where the idea came
+// from: it was already isolated by hand, for exactly this reason, back when
+// everything else in the folder sat next to Prisma.
 
 /** Weighted tokens per credit. Keeps credits small enough to read at a glance. */
 export const CREDIT_DIVISOR = 100;

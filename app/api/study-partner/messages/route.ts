@@ -155,7 +155,7 @@ export async function POST(request: NextRequest) {
 
   // "Quiz me" is a request to build something rather than to answer
   // something, so it is routed away from the reply chain entirely — see
-  // app/_lib/ai/quiz-intent.ts for why that decision is made with rules
+  // src/features/study-partner/domain/quiz-intent.ts for why that decision is made with rules
   // instead of by asking a model.
   const quizIntent = detectQuizIntent(message);
 

@@ -167,7 +167,7 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
  * Settings, the dashboard streak grid, and the post-login redirect all want
  * these, and more sections will as each phase lands, so the request-scoped
  * cache matters. The argument is a positional primitive for the same reason
- * `getUsageSnapshotForUser` in app/_lib/usage/period.ts takes one: `cache`
+ * `getUsageSnapshotForUser` in src/features/usage/server/period.ts takes one: `cache`
  * compares arguments with `Object.is`, and a fresh options object every call
  * would miss the cache every time.
  */
@@ -190,7 +190,7 @@ export const readPreferencesForCurrentUser = cache(async () => {
 /**
  * The path this user's start page preference points at.
  *
- * Lives here rather than in app/_lib/auth/redirects.ts so that module stays
+ * Lives here rather than in src/server/auth/redirects.ts so that module stays
  * Prisma-free — it is imported by the proxy, which runs on every request.
  * Callers pass the result in as `getPostAuthRedirect`'s fallback.
  */

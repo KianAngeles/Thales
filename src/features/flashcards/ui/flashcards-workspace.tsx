@@ -7,7 +7,7 @@ import { FlashcardDeckEditor } from "@/src/features/flashcards/ui/flashcard-deck
 import { FlashcardReviewSurface } from "@/src/features/flashcards/ui/flashcard-review-surface";
 import { Button } from "@/src/ui/button";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
-import type { FlashcardSetSnapshot } from "@/src/features/flashcards/server/flashcards";
+import type { FlashcardSetSnapshot } from "@/src/features/flashcards/domain/types";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",

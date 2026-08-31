@@ -20,7 +20,7 @@ import {
   renameStudyPartnerSessionAction,
   toggleStudyPartnerSessionPinAction,
 } from "@/src/features/study-partner/actions/study-partner";
-import type { StudyPartnerSessionSummary } from "@/src/features/study-partner/server/sessions";
+import type { StudyPartnerSessionSummary } from "@/src/features/study-partner/domain/types";
 
 function PlusIcon(props: SVGProps<SVGSVGElement>) {
   return (

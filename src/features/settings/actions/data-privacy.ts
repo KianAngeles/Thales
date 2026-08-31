@@ -25,7 +25,7 @@ import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 // authorization check.
 
 // A `"use server"` module may export only server functions, so the phrases,
-// the result type, and the comparison live in `app/_lib/data-privacy.ts` and
+// the result type, and the comparison live in `src/features/settings/domain/data-privacy.ts` and
 // are imported back here.
 const mistypedPhrase = "That confirmation did not match. Nothing was deleted.";
 
