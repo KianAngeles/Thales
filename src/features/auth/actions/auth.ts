@@ -15,6 +15,11 @@ import {
   rateLimits,
   sweepExpiredRateLimits,
 } from "@/src/server/guards/rate-limit";
+import {
+  signInSchema,
+  signUpSchema,
+  toCredentialFieldErrors,
+} from "@/src/features/auth/domain/schemas";
 
 export type AuthFormState = {
   fieldErrors?: {
@@ -36,21 +41,14 @@ function validateCredentials(
   password: string,
   mode: "login" | "signup",
 ): AuthFormState | null {
-  const fieldErrors: NonNullable<AuthFormState["fieldErrors"]> = {};
+  const schema = mode === "signup" ? signUpSchema : signInSchema;
+  const result = schema.safeParse({ email, password });
 
-  if (!email) {
-    fieldErrors.email = "Email is required.";
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    fieldErrors.email = "Enter a valid email address.";
+  if (result.success) {
+    return null;
   }
 
-  if (!password) {
-    fieldErrors.password = "Password is required.";
-  } else if (mode === "signup" && password.length < 8) {
-    fieldErrors.password = "Password must be at least 8 characters long.";
-  }
-
-  return Object.keys(fieldErrors).length > 0 ? { fieldErrors } : null;
+  return { fieldErrors: toCredentialFieldErrors(result.error) };
 }
 
 export async function signInAction(
