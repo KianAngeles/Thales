@@ -10,6 +10,11 @@ import { getStartPathForUser } from "@/src/features/settings/server/read";
 import { seedAppearanceCookieForUser } from "@/src/features/settings/server/seed";
 import { syncAppUserFromAuth } from "@/src/server/auth/users";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import {
+  checkRateLimit,
+  rateLimits,
+  sweepExpiredRateLimits,
+} from "@/src/server/guards/rate-limit";
 
 export type AuthFormState = {
   fieldErrors?: {
@@ -60,6 +65,19 @@ export async function signInAction(
     return validationError;
   }
 
+  // Keyed on the submitted email, because a sign-in attempt has no user id by
+  // definition — that is what it is trying to establish. Checked after the
+  // shape validation so a malformed submission does not spend an attempt, and
+  // before the provider call so a guesser never reaches it.
+  const limit = await checkRateLimit(rateLimits.signIn, email);
+
+  if (!limit.ok) {
+    return {
+      message:
+        "Too many sign-in attempts. Wait a few minutes and try again.",
+    };
+  }
+
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.signInWithPassword({
     email,
@@ -108,6 +126,19 @@ export async function signUpAction(
   if (validationError) {
     return validationError;
   }
+
+  const limit = await checkRateLimit(rateLimits.signUp, email);
+
+  if (!limit.ok) {
+    return {
+      message: "Too many sign-up attempts. Try again later.",
+    };
+  }
+
+  // Expiry rides on traffic, since the app has no scheduler. Signup is the
+  // right place for it: rare enough that the extra delete is never on a hot
+  // path, frequent enough that the table cannot grow unbounded.
+  void sweepExpiredRateLimits();
 
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.signUp({

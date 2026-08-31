@@ -585,6 +585,38 @@ model UsagePeriod {
   @@index([userId, periodEnd])
 }
 
+/// One counter per caller per fixed window, for HTTP rate limiting.
+///
+/// Separate from `UsagePeriod`, which meters what AI work costs. This meters
+/// how often a request arrives, and the two answer different questions: the
+/// allowance stops an expensive day, this stops a fast one. Signing in is not
+/// metered at all by `UsagePeriod` — it spends no credits — yet it is exactly
+/// what a password guesser hammers.
+///
+/// Fixed windows rather than a sliding log. A sliding window needs a row per
+/// request and a periodic sweep; a fixed window needs one row per window and
+/// is a single conditional UPDATE, which is what makes it safe on Supabase's
+/// transaction pooler for the same reason `UsagePeriod` is. The cost is that a
+/// caller can spend a full window's budget at the very end of one and again at
+/// the start of the next. For "not fifty sign-in attempts a minute" that is an
+/// acceptable trade; it would not be for billing.
+model RateLimitBucket {
+  id String @id @default(cuid())
+
+  /// Scope plus caller, e.g. "signin:user@example.com" or "export:<userId>".
+  /// Built by the guard, never taken from a request body.
+  key         String
+  /// Start of the fixed window this row counts, floored to the window size.
+  windowStart DateTime
+  count       Int      @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@unique([key, windowStart])
+  /// Sweeping expired rows scans on this.
+  @@index([windowStart])
+}
+
 /// One row per metered turn. Not needed to enforce the limit — that is
 /// UsagePeriod's job — but it is what makes the system tunable: the
 /// estimate that sized the reservation is kept next to what the providers

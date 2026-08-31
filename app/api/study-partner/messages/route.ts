@@ -8,6 +8,11 @@ import {
   UsageFeature,
 } from "@prisma/client";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
+import {
+  checkRateLimit,
+  rateLimits,
+  retryAfterSeconds,
+} from "@/src/server/guards/rate-limit";
 import { buildNavigationContext } from "@/src/features/study-partner/server/navigation-context";
 import {
   generateChatTitle,
@@ -41,6 +46,22 @@ export async function POST(request: NextRequest) {
   }
 
   const { appUser, supabase } = auth;
+
+  // The credit allowance already caps what chat costs over a day. This caps
+  // how fast it can be asked, which is a different failure: a runaway client
+  // can burn a whole day's allowance in seconds, and the student gets no
+  // explanation beyond "limit reached".
+  const limit = await checkRateLimit(rateLimits.chat, appUser.id);
+
+  if (!limit.ok) {
+    return NextResponse.json(
+      { message: "You are sending messages too quickly. Wait a moment." },
+      {
+        status: 429,
+        headers: { "retry-after": String(retryAfterSeconds(limit)) },
+      },
+    );
+  }
 
   if (!isAnyChatProviderConfigured()) {
     return NextResponse.json(

@@ -26,6 +26,7 @@ import {
   maxPdfUploadBytes,
 } from "@/src/lib/storage/documents";
 import { revalidateDocumentRoutes } from "@/src/features/documents/actions/revalidate";
+import { checkRateLimit, rateLimits } from "@/src/server/guards/rate-limit";
 
 export type UploadDocumentFormState = {
   fieldErrors?: {
@@ -106,6 +107,19 @@ async function createPdfDocumentFromUpload(
   origin: DocumentOrigin = DocumentOrigin.LIBRARY,
 ): Promise<PdfUploadResult> {
   const appUser = await requireOnboardedAppUser();
+
+  // Both upload actions funnel through here, so one check covers the library
+  // form and the chat composer. A 20 MB body limit caps one request; this caps
+  // how many of them arrive, which is what fills a storage bucket.
+  const limit = await checkRateLimit(rateLimits.upload, appUser.id);
+
+  if (!limit.ok) {
+    return {
+      status: "error",
+      message: "Too many uploads at once. Wait a few minutes and try again.",
+    };
+  }
+
   const authUser = await requireUser();
   const title = String(formData.get("title") ?? "").trim();
   const requestedCollectionId = String(formData.get("collectionId") ?? "").trim() || null;

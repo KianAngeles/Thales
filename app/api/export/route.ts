@@ -3,6 +3,11 @@ import { prisma } from "@/src/lib/db/client";
 import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
+import {
+  checkRateLimit,
+  rateLimits,
+  retryAfterSeconds,
+} from "@/src/server/guards/rate-limit";
 
 // A route handler rather than a server action, for one reason: an action
 // cannot set `Content-Disposition`, and without it the browser renders the
@@ -117,6 +122,24 @@ export async function GET(request: NextRequest) {
   }
 
   const { appUser, response } = auth;
+
+  // Ten unbounded queries over the whole library on every call, and no credit
+  // is spent doing it — so the usage meter never sees this endpoint. It is the
+  // most expensive thing an authenticated user can do for free.
+  const limit = await checkRateLimit(rateLimits.export, appUser.id);
+
+  if (!limit.ok) {
+    return applyResponseCookies(
+      response,
+      NextResponse.json(
+        { message: "Too many exports. Try again later." },
+        {
+          status: 429,
+          headers: { "retry-after": String(retryAfterSeconds(limit)) },
+        },
+      ),
+    );
+  }
 
   const payload = await buildExport(appUser.id);
   // Dated in the student's own zone, so a file saved late on Sunday night is
