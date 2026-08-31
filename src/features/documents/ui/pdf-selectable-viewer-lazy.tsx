@@ -10,7 +10,7 @@ import dynamic from "next/dynamic";
 // that renders this.
 export const PdfSelectableViewer = dynamic(
   () =>
-    import("@/app/_components/documents/pdf-selectable-viewer").then(
+    import("@/src/features/documents/ui/pdf-selectable-viewer").then(
       (mod) => mod.PdfSelectableViewer,
     ),
   {

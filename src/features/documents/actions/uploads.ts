@@ -12,7 +12,7 @@ import {
   requireOnboardedAppUser,
   requireUser,
 } from "@/src/server/auth/session";
-import { resolveOwnedCollectionId } from "@/app/_lib/collections";
+import { resolveOwnedCollectionId } from "@/src/features/documents/server/collections";
 import { prisma } from "@/src/lib/db/client";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { extractPdfMarkdown } from "@/src/lib/pdf/extraction";

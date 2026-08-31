@@ -1,5 +1,5 @@
 import { DocumentOrigin } from "@prisma/client";
-import { getDocumentStudyState } from "@/app/_lib/documents";
+import { getDocumentStudyState } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
 
 // The floating helper is expected to answer "where do I find X?" as well as

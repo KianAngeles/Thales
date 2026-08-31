@@ -1,3 +1,5 @@
+import "server-only";
+
 import { DocumentExtractionStatus } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StudyPartnerDocumentContext } from "@/app/_lib/ai/study-partner-chain";

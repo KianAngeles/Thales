@@ -21,7 +21,7 @@ import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
-} from "@/app/_lib/document-grounding";
+} from "@/src/features/documents/server/grounding";
 import {
   INITIAL_SCHEDULE_STATE,
   scheduleNextReview,

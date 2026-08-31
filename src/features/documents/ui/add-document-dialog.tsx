@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { SVGProps } from "react";
-import { CreateDocumentForm } from "@/app/_components/documents/create-document-form";
-import { useRegisterDocumentsFormOpener } from "@/app/_components/documents/documents-upload-context";
-import { UploadPdfForm } from "@/app/_components/documents/upload-pdf-form";
+import { CreateDocumentForm } from "@/src/features/documents/ui/create-document-form";
+import { useRegisterDocumentsFormOpener } from "@/src/features/documents/ui/documents-upload-context";
+import { UploadPdfForm } from "@/src/features/documents/ui/upload-pdf-form";
 import { Button } from "@/src/ui/button";
 import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
-import type { CollectionSummary } from "@/app/_lib/collections";
+import type { CollectionSummary } from "@/src/features/documents/server/collections";
 
 function PlusIcon(props: SVGProps<SVGSVGElement>) {
   return (

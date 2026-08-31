@@ -13,7 +13,7 @@ import type { QuizIntent } from "@/app/_lib/ai/quiz-intent";
 import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
-} from "@/app/_lib/document-grounding";
+} from "@/src/features/documents/server/grounding";
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 

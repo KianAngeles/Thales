@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import {
   generateSummaryAction,
   type SummaryFormState,
-} from "@/app/_actions/summaries";
+} from "@/src/features/documents/actions/summaries";
 import { Button } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
 

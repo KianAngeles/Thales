@@ -9,7 +9,7 @@ import {
 import {
   uploadPdfForComposerAction,
   type ComposerUploadState,
-} from "@/app/_actions/uploads";
+} from "@/src/features/documents/actions/uploads";
 import { AttachmentCard } from "@/app/_components/study-partner/attachment-card";
 import {
   CheckIcon,

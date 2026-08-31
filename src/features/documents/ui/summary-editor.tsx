@@ -4,7 +4,7 @@ import { useActionState, type ReactNode } from "react";
 import {
   updateSummaryAction,
   type SummaryEditFormState,
-} from "@/app/_actions/summaries";
+} from "@/src/features/documents/actions/summaries";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";

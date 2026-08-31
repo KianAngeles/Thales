@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { deleteDocumentAction } from "@/app/_actions/documents";
+import { deleteDocumentAction } from "@/src/features/documents/actions/documents";
 import { Button } from "@/src/ui/button";
 
 function DeleteDocumentButton() {

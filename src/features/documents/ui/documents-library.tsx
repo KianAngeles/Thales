@@ -15,18 +15,18 @@ import {
   deleteCollectionAction,
   renameCollectionAction,
   type CollectionFormState,
-} from "@/app/_actions/collections";
+} from "@/src/features/documents/actions/collections";
 import {
   deleteDocumentsAction,
   moveDocumentsToCollectionAction,
-} from "@/app/_actions/documents";
-import { GenerateCollectionQuizForm } from "@/app/_components/documents/generate-collection-quiz-form";
+} from "@/src/features/documents/actions/documents";
+import { GenerateCollectionQuizForm } from "@/src/features/documents/ui/generate-collection-quiz-form";
 import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
 import {
   MAX_COLLECTION_DOCUMENTS,
   MIN_COLLECTION_DOCUMENTS,
-} from "@/app/_lib/collection-study-limits";
-import type { CollectionSummary } from "@/app/_lib/collections";
+} from "@/src/features/documents/domain/study-limits";
+import type { CollectionSummary } from "@/src/features/documents/server/collections";
 import { EmptyState } from "@/src/ui/empty-state";
 
 // The card answers "how far along am I with this?" rather than "when was

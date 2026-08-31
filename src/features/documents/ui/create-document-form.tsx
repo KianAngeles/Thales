@@ -4,11 +4,11 @@ import { useActionState } from "react";
 import {
   createDocumentAction,
   type DocumentFormState,
-} from "@/app/_actions/documents";
+} from "@/src/features/documents/actions/documents";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import { Textarea } from "@/src/ui/textarea";
-import type { CollectionSummary } from "@/app/_lib/collections";
+import type { CollectionSummary } from "@/src/features/documents/server/collections";
 
 export function CreateDocumentForm({
   collections,

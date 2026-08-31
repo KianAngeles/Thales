@@ -1,19 +1,19 @@
-import { AddDocumentDialog } from "@/app/_components/documents/add-document-dialog";
-import { DocumentsDropZone } from "@/app/_components/documents/documents-drop-zone";
+import { AddDocumentDialog } from "@/src/features/documents/ui/add-document-dialog";
+import { DocumentsDropZone } from "@/src/features/documents/ui/documents-drop-zone";
 import {
   DocumentsLibrary,
   type DocumentLibraryEntry,
-} from "@/app/_components/documents/documents-library";
+} from "@/src/features/documents/ui/documents-library";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { PageIntro } from "@/src/ui/app/page-intro";
-import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
+import { listCollectionsForCurrentUser } from "@/src/features/documents/server/collections";
 import {
   getDocumentNotice,
   getDocumentPreviewText,
   getDocumentSourceLabel,
   getDocumentStudyState,
   listDocumentsForCurrentUser,
-} from "@/app/_lib/documents";
+} from "@/src/features/documents/server/documents";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",

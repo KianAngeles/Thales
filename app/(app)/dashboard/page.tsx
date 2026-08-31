@@ -7,7 +7,7 @@ import { Badge } from "@/src/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { EmptyState } from "@/src/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/app/_lib/dashboard";
-import { getDocumentPreviewText } from "@/app/_lib/documents";
+import { getDocumentPreviewText } from "@/src/features/documents/server/documents";
 import { getQuizSetSource } from "@/app/_lib/quiz-set-source";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 

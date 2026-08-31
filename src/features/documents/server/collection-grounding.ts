@@ -1,7 +1,9 @@
+import "server-only";
+
 import { DocumentExtractionStatus } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
-import { resolveDocumentExtraction } from "@/app/_lib/document-grounding";
+import { resolveDocumentExtraction } from "@/src/features/documents/server/grounding";
 
 // Generating across a whole collection reuses the single-document chain
 // unchanged, by folding every document into one synthetic AiDocumentContext —

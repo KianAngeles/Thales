@@ -5,7 +5,7 @@ import {
   DocumentsUploadHandlerProvider,
   useDocumentsFormOpenerRef,
   useDocumentsUploadHandlerRef,
-} from "@/app/_components/documents/documents-upload-context";
+} from "@/src/features/documents/ui/documents-upload-context";
 import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 

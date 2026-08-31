@@ -3,7 +3,7 @@ import { ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client
 import {
   getDocumentStudyState,
   type DocumentStudyStateInput,
-} from "@/app/_lib/documents";
+} from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/app/_lib/quiz-chat-action";
 import {

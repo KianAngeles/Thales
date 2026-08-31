@@ -17,7 +17,7 @@ import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
-} from "@/app/_lib/document-grounding";
+} from "@/src/features/documents/server/grounding";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 

@@ -8,7 +8,7 @@ import {
   type QuizAttemptFormState,
   type RemediationFlashcardsFormState,
 } from "@/app/_actions/quizzes";
-import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
+import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
 import { FlashcardQuizRunner } from "@/app/_components/quizzes/flashcard-quiz-runner";
 import { QuizModeChooser, type QuizMode } from "@/app/_components/quizzes/quiz-mode-chooser";
 import { QuizQuestionsEditor } from "@/app/_components/quizzes/quiz-questions-editor";

@@ -32,14 +32,14 @@ import {
 import {
   buildCollectionGroundingContext,
   collectionSourceSelect,
-} from "@/app/_lib/ai/collection-grounding";
+} from "@/src/features/documents/server/collection-grounding";
 import {
   MAX_COLLECTION_DOCUMENTS,
   MIN_COLLECTION_DOCUMENTS,
-} from "@/app/_lib/collection-study-limits";
+} from "@/src/features/documents/domain/study-limits";
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
-import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
+import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 

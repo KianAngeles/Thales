@@ -3,14 +3,14 @@ import { DocumentIngestionStatus } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AskAboutSelection } from "@/app/_components/chat-widget/ask-about-selection";
-import { DeleteDocumentForm } from "@/app/_components/documents/delete-document-form";
-import { GenerateFlashcardsForm } from "@/app/_components/documents/generate-flashcards-form";
-import { GenerateQuizForm } from "@/app/_components/documents/generate-quiz-form";
-import { GenerateSummaryForm } from "@/app/_components/documents/generate-summary-form";
-import { GenerationProvenance } from "@/app/_components/documents/generation-provenance";
-import { SummaryEditor } from "@/app/_components/documents/summary-editor";
-import { PdfSelectableViewer } from "@/app/_components/documents/pdf-selectable-viewer-lazy";
-import { UpdateDocumentForm } from "@/app/_components/documents/update-document-form";
+import { DeleteDocumentForm } from "@/src/features/documents/ui/delete-document-form";
+import { GenerateFlashcardsForm } from "@/src/features/documents/ui/generate-flashcards-form";
+import { GenerateQuizForm } from "@/src/features/documents/ui/generate-quiz-form";
+import { GenerateSummaryForm } from "@/src/features/documents/ui/generate-summary-form";
+import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
+import { SummaryEditor } from "@/src/features/documents/ui/summary-editor";
+import { PdfSelectableViewer } from "@/src/features/documents/ui/pdf-selectable-viewer-lazy";
+import { UpdateDocumentForm } from "@/src/features/documents/ui/update-document-form";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { PageIntro } from "@/src/ui/app/page-intro";
 import { StudyPartnerMarkdown } from "@/app/_components/study-partner/study-partner-message-thread";
@@ -19,14 +19,14 @@ import { buttonVariants } from "@/src/ui/button";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
-import { listCollectionsForCurrentUser } from "@/app/_lib/collections";
+import { listCollectionsForCurrentUser } from "@/src/features/documents/server/collections";
 import {
   getDocumentIngestionLabel,
   getDocumentNotice,
   getDocumentSourceLabel,
   getDocumentWordCount,
   getOwnedDocumentOrThrow,
-} from "@/app/_lib/documents";
+} from "@/src/features/documents/server/documents";
 import { getLatestDocumentChatSessionForCurrentUser } from "@/app/_lib/study-partner";
 import { formatFileSize } from "@/src/lib/storage/documents";
 

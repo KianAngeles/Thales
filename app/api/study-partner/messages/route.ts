@@ -15,7 +15,7 @@ import {
   streamStudyPartnerReply,
 } from "@/app/_lib/ai/study-partner-chain";
 import { detectQuizIntent } from "@/app/_lib/ai/quiz-intent";
-import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
+import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { geminiChatModel } from "@/app/_lib/gemini";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";

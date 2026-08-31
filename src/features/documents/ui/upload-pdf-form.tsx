@@ -4,11 +4,11 @@ import { useActionState, useCallback, useRef } from "react";
 import {
   uploadPdfDocumentAction,
   type UploadDocumentFormState,
-} from "@/app/_actions/uploads";
-import { useRegisterDocumentsUploadHandler } from "@/app/_components/documents/documents-upload-context";
+} from "@/src/features/documents/actions/uploads";
+import { useRegisterDocumentsUploadHandler } from "@/src/features/documents/ui/documents-upload-context";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
-import type { CollectionSummary } from "@/app/_lib/collections";
+import type { CollectionSummary } from "@/src/features/documents/server/collections";
 
 export function UploadPdfForm({
   collections,
