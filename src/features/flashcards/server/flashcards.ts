@@ -13,6 +13,12 @@ const flashcardCardSelect = {
   answer: true,
   position: true,
   editedAt: true,
+  // Enough scheduling state for the library to say where a deck stands —
+  // what is due now, and how much of it has actually stuck. Reading it here
+  // rather than counting per deck keeps this at one query.
+  dueAt: true,
+  intervalDays: true,
+  lastReviewedAt: true,
 } as const;
 
 const flashcardSetSelect = {
@@ -205,6 +211,11 @@ const dueFlashcardSelect = {
   prompt: true,
   answer: true,
   flashcardSetId: true,
+  // The review screen previews what each rating would do to this card's
+  // schedule, which means it needs the schedule it is starting from.
+  intervalDays: true,
+  easeFactor: true,
+  repetitions: true,
   flashcardSet: {
     select: {
       document: {

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
-import { Button } from "@/src/ui/button";
+import { Badge } from "@/src/ui/badge";
+import { Button, buttonVariants } from "@/src/ui/button";
 import { ProgressBar } from "@/src/ui/usage-meter";
 import type { WeakSpotQuestion } from "@/src/features/quizzes/domain/types";
 
@@ -73,19 +74,12 @@ export function WeakSpotDrill({
           weak spots.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <Link
-            href={retakeHref}
-            className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-          >
+          <Link href={retakeHref} className={buttonVariants()}>
             Retake {sourceLabel}
           </Link>
-          <button
-            type="button"
-            onClick={onExit}
-            className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
-          >
+          <Button type="button" variant="secondary" onClick={onExit}>
             Back to weak spots
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -111,7 +105,7 @@ export function WeakSpotDrill({
         percent={((currentIndex + (checked ? 1 : 0)) / total) * 100}
         label="Drill progress"
         valueText={`${currentIndex + (checked ? 1 : 0)} of ${total} answered`}
-        trackClassName="bg-surface"
+        trackClassName="bg-foreground/8"
         className="transition-[width]"
       />
 
@@ -126,9 +120,9 @@ export function WeakSpotDrill({
         onSelect={setSelectedChoice}
         meta={
           question.timesMissed > 1 ? (
-            <span className="rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-warning">
+            <Badge size="sm" tone="warning">
               Missed {question.timesMissed} of {question.timesAsked}
-            </span>
+            </Badge>
           ) : null
         }
       />

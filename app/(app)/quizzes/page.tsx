@@ -5,6 +5,8 @@ import { QuizzesWorkspace } from "@/src/features/quizzes/ui/quizzes-workspace";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { PageIntro } from "@/src/ui/app/page-intro";
 import { EmptyState } from "@/src/ui/empty-state";
+import { buttonVariants } from "@/src/ui/button";
+import { ChecklistIcon } from "@/src/ui/icons";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import {
   getQuizNotice,
@@ -13,7 +15,12 @@ import {
 import { getWeakSpotCountForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
 
 export default async function QuizzesPage(props: {
-  searchParams: Promise<{ notice?: string; set?: string; attempt?: string }>;
+  searchParams: Promise<{
+    notice?: string;
+    set?: string;
+    attempt?: string;
+    view?: string;
+  }>;
 }) {
   const searchParams = await props.searchParams;
   const [quizSets, weakSpotCount, preferences] = await Promise.all([
@@ -34,61 +41,47 @@ export default async function QuizzesPage(props: {
     notFound();
   }
 
-  return (
-    <div className="space-y-8">
-      <PageIntro
-        eyebrow="Quizzes"
-        title="A dedicated review surface for scored self-tests."
-        description="Quizzes persist per document or across a whole collection, save scored attempts, and reopen here for focused multiple-choice review."
-      />
+  // The empty case keeps its own hero: the workspace's library view carries
+  // one, but with nothing to list there is no library to head.
+  if (quizSets.length === 0) {
+    return (
+      <div className="space-y-8">
+        <PageIntro
+          eyebrow="Quizzes"
+          title="A dedicated review surface for scored self-tests."
+          description="Quizzes persist per document or across a whole collection, save scored attempts, and reopen here for focused multiple-choice review."
+        />
 
-      <NoticeToast notice={notice} />
+        <NoticeToast notice={notice} />
 
-      {/*
-        The dashboard banner disappears once the count hits zero, so this is
-        the durable way back into the page.
-      */}
-      {weakSpotCount > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-warning/30 bg-warning/10 px-5 py-4">
-          <p className="text-sm leading-7 text-foreground">
-            <span className="font-semibold">
-              {weakSpotCount} {weakSpotCount === 1 ? "question" : "questions"}
-            </span>{" "}
-            you missed on your latest attempts.
-          </p>
-          <Link
-            href="/quizzes/weak-spots"
-            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong"
-          >
-            Review weak spots
-          </Link>
-        </div>
-      ) : null}
-
-      {quizSets.length === 0 ? (
         <EmptyState
+          icon={<ChecklistIcon className="size-6" />}
           title="No quizzes yet"
-          description="Generate a quiz from a document to start a saved self-test workflow."
+          description="Open a document and generate a quiz, or build one across a whole collection. It will be saved here with every attempt."
           action={
-            <Link
-              href="/documents"
-              className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-            >
+            <Link href="/documents" className={buttonVariants()}>
               Go to documents
             </Link>
           }
         />
-      ) : (
-        <QuizzesWorkspace
-          quizSets={quizSets}
-          quizDefaults={{
-            mode: preferences.defaultQuizMode,
-            length: preferences.defaultQuizLength,
-            shuffle: preferences.shuffleQuestions,
-            revealAnswers: preferences.revealAnswers,
-          }}
-        />
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      <NoticeToast notice={notice} />
+
+      <QuizzesWorkspace
+        quizSets={quizSets}
+        weakSpotCount={weakSpotCount}
+        quizDefaults={{
+          mode: preferences.defaultQuizMode,
+          length: preferences.defaultQuizLength,
+          shuffle: preferences.shuffleQuestions,
+          revealAnswers: preferences.revealAnswers,
+        }}
+      />
     </div>
   );
 }

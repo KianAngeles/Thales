@@ -3,6 +3,9 @@ import { FlashcardsWorkspace } from "@/src/features/flashcards/ui/flashcards-wor
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { PageIntro } from "@/src/ui/app/page-intro";
 import { EmptyState } from "@/src/ui/empty-state";
+import { buttonVariants } from "@/src/ui/button";
+import { CardsIcon } from "@/src/ui/icons";
+import { getStudyStreakForCurrentUser } from "@/src/features/dashboard/server/streak";
 import {
   getDueFlashcardCountForCurrentUser,
   getFlashcardNotice,
@@ -10,55 +13,52 @@ import {
 } from "@/src/features/flashcards/server/flashcards";
 
 export default async function FlashcardsPage(props: {
-  searchParams: Promise<{ notice?: string; set?: string }>;
+  searchParams: Promise<{ notice?: string; set?: string; view?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const [flashcardSets, dueCount] = await Promise.all([
+  const [flashcardSets, dueCount, streak] = await Promise.all([
     listFlashcardSetsForCurrentUser(),
     getDueFlashcardCountForCurrentUser(),
+    getStudyStreakForCurrentUser(),
   ]);
   const notice = getFlashcardNotice(searchParams.notice);
 
-  return (
-    <div className="space-y-8">
-      <PageIntro
-        eyebrow="Flashcards"
-        title="A dedicated review surface for saved study cards."
-        description="Flashcards now persist per document and reopen here for active recall without leaving the protected workspace."
-      />
+  // The empty case keeps its own hero: the library view carries one, but with
+  // no decks to list there is no library to head.
+  if (flashcardSets.length === 0) {
+    return (
+      <div className="space-y-8">
+        <PageIntro
+          eyebrow="Flashcards"
+          title="A dedicated review surface for saved study cards."
+          description="Flashcards persist per document and reopen here for active recall without leaving the protected workspace."
+        />
 
-      <NoticeToast notice={notice} />
+        <NoticeToast notice={notice} />
 
-      {dueCount > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-primary/15 bg-primary/10 px-5 py-4">
-          <p className="text-sm font-medium text-primary">
-            {dueCount} card{dueCount === 1 ? "" : "s"} due for review.
-          </p>
-          <Link
-            href="/flashcards/review"
-            className="inline-flex h-10 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-          >
-            Start review
-          </Link>
-        </div>
-      ) : null}
-
-      {flashcardSets.length === 0 ? (
         <EmptyState
+          icon={<CardsIcon className="size-6" />}
           title="No flashcards yet"
-          description="Generate flashcards from a document to start a reusable review deck."
+          description="Generate flashcards from a document to start a reusable review deck, scheduled card by card."
           action={
-            <Link
-              href="/documents"
-              className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
-            >
+            <Link href="/documents" className={buttonVariants()}>
               Go to documents
             </Link>
           }
         />
-      ) : (
-        <FlashcardsWorkspace flashcardSets={flashcardSets} />
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      <NoticeToast notice={notice} />
+
+      <FlashcardsWorkspace
+        flashcardSets={flashcardSets}
+        dueCount={dueCount}
+        currentStreak={streak?.currentStreak ?? null}
+      />
     </div>
   );
 }

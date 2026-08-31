@@ -219,3 +219,59 @@ export function clearQuizProgress(quizSetId: string) {
     // Nothing to do — see saveQuizProgress.
   }
 }
+
+// --- Reading many sets at once -------------------------------------------
+//
+// The library shows a status per card, which means asking storage about every
+// set on screen. Returned as one JSON string rather than an object so
+// useSyncExternalStore can compare snapshots: a string compares by value,
+// while a freshly built object never equals the last one and would re-render
+// forever.
+
+export function readRawQuizProgressBundle(quizSetIds: string[]) {
+  if (typeof window === "undefined") {
+    return "[]";
+  }
+
+  return JSON.stringify(
+    quizSetIds.map((id) => [id, readRawQuizProgress(id)] as const),
+  );
+}
+
+/**
+ * Validates each save against the set it belongs to, exactly as the single-set
+ * path does — a regenerated quiz must not light up as "in progress".
+ */
+export function parseQuizProgressBundle(
+  bundle: string,
+  sets: Array<{ id: string; questionIds: string[] }>,
+) {
+  const rawById = new Map<string, string | null>();
+
+  try {
+    const entries = JSON.parse(bundle) as Array<[string, string | null]>;
+
+    for (const [id, raw] of entries) {
+      rawById.set(id, raw);
+    }
+  } catch {
+    // Same posture as the rest of this module: an unreadable cache means no
+    // resume offer, never a broken library.
+  }
+
+  const progressById: Record<string, SavedQuizProgress> = {};
+
+  for (const set of sets) {
+    const progress = parseQuizProgress(
+      rawById.get(set.id) ?? null,
+      set.id,
+      set.questionIds,
+    );
+
+    if (progress) {
+      progressById[set.id] = progress;
+    }
+  }
+
+  return progressById;
+}

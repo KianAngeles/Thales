@@ -13,7 +13,7 @@ const baseClassName =
 
 const variantClassNames: Record<ButtonVariant, string> = {
   primary:
-    "border-transparent bg-primary text-white shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2),0_10px_24px_-10px_color-mix(in_srgb,var(--primary)_60%,transparent)] hover:-translate-y-1 hover:bg-primary-strong hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.24),0_18px_32px_-12px_color-mix(in_srgb,var(--primary)_65%,transparent)] active:translate-y-0 active:shadow-[inset_0_1px_2px_0_rgba(0,0,0,0.2)]",
+    "border-transparent bg-primary text-on-primary shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2),0_10px_24px_-10px_color-mix(in_srgb,var(--primary)_60%,transparent)] hover:-translate-y-1 hover:bg-primary-strong hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.24),0_18px_32px_-12px_color-mix(in_srgb,var(--primary)_65%,transparent)] active:translate-y-0 active:shadow-[inset_0_1px_2px_0_rgba(0,0,0,0.2)]",
   secondary:
     "border-border bg-surface text-foreground shadow-[var(--shadow-soft)] hover:-translate-y-1 hover:border-primary/25 hover:bg-surface-strong hover:shadow-[var(--shadow-soft-strong)] active:translate-y-0 active:shadow-[var(--shadow-soft)]",
   ghost:

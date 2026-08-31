@@ -1,145 +1,189 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FlashcardDeckEditor } from "@/src/features/flashcards/ui/flashcard-deck-editor";
 import { FlashcardReviewSurface } from "@/src/features/flashcards/ui/flashcard-review-surface";
+import { DeckLibrary } from "@/src/features/flashcards/ui/deck-library";
 import { Button } from "@/src/ui/button";
-import { Card, CardDescription, CardTitle } from "@/src/ui/card";
+import { ScreenHeader } from "@/src/ui/app/screen-header";
+import { StatStrip } from "@/src/ui/stat-strip";
+import { AlertTriangleIcon } from "@/src/ui/icons";
+import { formatDisplayDate } from "@/src/ui/format/dates";
+import { summarizeDeck } from "@/src/features/flashcards/domain/maturity";
 import type { FlashcardSetSnapshot } from "@/src/features/flashcards/domain/types";
-
-const dateFormatter = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-});
-
-function formatDisplayDate(value: Date | string) {
-  return dateFormatter.format(typeof value === "string" ? new Date(value) : value);
-}
 
 type FlashcardsWorkspaceProps = {
   flashcardSets: FlashcardSetSnapshot[];
+  dueCount: number;
+  currentStreak: number | null;
 };
 
+/**
+ * The router for /flashcards, deliberately shaped like the one on /quizzes:
+ * no `?set=` is the library, a deck opens into study, and `?view=edit` opens
+ * the editor. Reviewing and fixing stay different views rather than edit
+ * affordances hung off the card — nothing to misclick mid-recall.
+ */
 export function FlashcardsWorkspace({
   flashcardSets,
+  dueCount,
+  currentStreak,
 }: FlashcardsWorkspaceProps) {
   const searchParams = useSearchParams();
   const requestedSetId = searchParams.get("set")?.trim() || null;
+  const editing = searchParams.get("view") === "edit";
+
   const setMap = useMemo(
     () => new Map(flashcardSets.map((set) => [set.id, set])),
     [flashcardSets],
   );
-  const activeSet =
-    (requestedSetId ? setMap.get(requestedSetId) : null) ?? flashcardSets[0] ?? null;
+  // No fallback to the first deck: /flashcards is the library.
+  const activeSet = requestedSetId ? (setMap.get(requestedSetId) ?? null) : null;
 
-  // Reviewing and fixing are different intents, so they are different views
-  // rather than edit affordances hung off the review card — nothing to
-  // misclick while you are mid-recall.
-  const [editing, setEditing] = useState(false);
-
-  function openSet(setId: string) {
-    if (activeSet?.id === setId) {
+  function navigate(setId?: string, view?: "edit") {
+    if (!setId) {
+      window.history.pushState(null, "", "/flashcards");
       return;
     }
 
-    setEditing(false);
-    window.history.pushState(null, "", `/flashcards?set=${setId}`);
+    const query = new URLSearchParams({ set: setId });
+
+    if (view) {
+      query.set("view", view);
+    }
+
+    window.history.pushState(null, "", `/flashcards?${query.toString()}`);
+  }
+
+  if (!activeSet) {
+    return (
+      <DeckLibrary
+        decks={flashcardSets}
+        dueCount={dueCount}
+        currentStreak={currentStreak}
+        onStudyDeck={(deckId) => navigate(deckId)}
+        onEditDeck={(deckId) => navigate(deckId, "edit")}
+      />
+    );
+  }
+
+  const meta = [
+    `${activeSet.cards.length} cards`,
+    `Runs ${activeSet.generationCount}`,
+    `Model ${activeSet.model}`,
+  ];
+
+  if (editing) {
+    const summary = summarizeDeck(activeSet.cards);
+    const correctedCount = activeSet.cards.filter((card) => card.editedAt).length;
+
+    return (
+      <div className="grid gap-6">
+        <ScreenHeader
+          backLabel="All decks"
+          onBack={() => navigate()}
+          meta={meta}
+        >
+          <Button size="sm" variant="secondary" onClick={() => navigate(activeSet.id)}>
+            Done editing
+          </Button>
+        </ScreenHeader>
+
+        <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr] xl:items-start">
+          <div className="grid gap-5">
+            <div className="space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                Edit deck
+              </p>
+              <h1 className="text-wrap-balance text-3xl leading-tight">
+                {activeSet.title}
+              </h1>
+              <p className="text-base leading-8 text-muted">
+                Correct a card by hand. Editing keeps its review schedule;
+                deleting drops it.
+              </p>
+            </div>
+
+            <FlashcardDeckEditor
+              key={`${activeSet.id}:edit`}
+              flashcardSetId={activeSet.id}
+              cards={activeSet.cards}
+            />
+          </div>
+
+          <div className="grid gap-5">
+            <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-[var(--shadow-soft)]">
+              <p className="border-b border-border px-5 py-4 text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                Deck health
+              </p>
+              <StatStrip
+                className="rounded-none border-0"
+                stats={[
+                  {
+                    label: "Mastered",
+                    value: `${summary.mastered} / ${summary.total}`,
+                  },
+                  {
+                    label: "Corrected by you",
+                    value: `${correctedCount} / ${summary.total}`,
+                  },
+                ]}
+              />
+            </div>
+
+            <div className="rounded-[28px] border border-error/30 bg-error/8 px-5 py-5">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-error">
+                <AlertTriangleIcon className="size-4" />
+                Careful
+              </p>
+              <p className="mt-2.5 text-sm leading-7 text-foreground">
+                Deleting a card drops its spaced-repetition history with it, and
+                nothing in the app can restore it. Regenerating the deck deletes
+                every card and every schedule.
+              </p>
+            </div>
+
+            <div className="rounded-[28px] border border-border bg-surface/70 px-5 py-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                Source
+              </p>
+              <p className="mt-2.5 text-sm leading-7">
+                <Link
+                  href={`/documents/${activeSet.documentId}`}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  {activeSet.document.title}
+                </Link>
+                <br />
+                <span className="text-muted">
+                  Updated {formatDisplayDate(activeSet.updatedAt)} ·{" "}
+                  {activeSet.generationCount}{" "}
+                  {activeSet.generationCount === 1 ? "run" : "runs"} ·{" "}
+                  {activeSet.model}
+                </span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
-    <section className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
-      <Card className="h-fit">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-          Saved sets
-        </p>
-        <CardTitle className="mt-3 text-2xl">Review by document</CardTitle>
-        <CardDescription className="mt-3 text-base">
-          Each set stays attached to the source document that generated it.
-        </CardDescription>
+    <div className="grid gap-6">
+      <ScreenHeader backLabel="All decks" onBack={() => navigate()} meta={meta}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => navigate(activeSet.id, "edit")}
+        >
+          Edit deck
+        </Button>
+      </ScreenHeader>
 
-        <div className="mt-6 grid gap-3">
-          {flashcardSets.map((set) => {
-            const active = activeSet?.id === set.id;
-
-            return (
-              <button
-                key={set.id}
-                type="button"
-                onClick={() => openSet(set.id)}
-                className={[
-                  "rounded-[24px] border px-5 py-5 text-left",
-                  active
-                    ? "border-primary/25 bg-primary/10"
-                    : "border-border bg-background/70 hover:border-primary/20 hover:bg-surface-strong/70",
-                ].join(" ")}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-lg font-semibold text-foreground">
-                      {set.document.title}
-                    </p>
-                    <p className="mt-2 text-sm leading-7 text-muted">
-                      {set.cards.length} cards saved in this deck.
-                    </p>
-                  </div>
-                  <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-                    {set.generationCount} runs
-                  </span>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs uppercase tracking-[0.14em] text-muted">
-                  <span>Updated {formatDisplayDate(set.updatedAt)}</span>
-                  <span>Model {set.model}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </Card>
-
-      {activeSet ? (
-        <Card>
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              {editing ? "Edit deck" : "Review surface"}
-            </p>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setEditing((value) => !value)}
-            >
-              {editing ? "Done editing" : "Edit deck"}
-            </Button>
-          </div>
-          <CardTitle className="mt-3 text-2xl">{activeSet.title}</CardTitle>
-          <CardDescription className="mt-3 text-base">
-            {editing ? "Fix a card's wording without losing its review schedule, for " : "Active recall for "}
-            <Link
-              href={`/documents/${activeSet.documentId}`}
-              className="font-semibold text-primary"
-            >
-              {activeSet.document.title}
-            </Link>
-            .
-          </CardDescription>
-
-          <div className="mt-6">
-            {editing ? (
-              <FlashcardDeckEditor
-                key={`${activeSet.id}:edit`}
-                flashcardSetId={activeSet.id}
-                cards={activeSet.cards}
-              />
-            ) : (
-              <FlashcardReviewSurface
-                key={activeSet.id}
-                flashcardSet={activeSet}
-              />
-            )}
-          </div>
-        </Card>
-      ) : null}
-    </section>
+      <FlashcardReviewSurface key={activeSet.id} flashcardSet={activeSet} />
+    </div>
   );
 }

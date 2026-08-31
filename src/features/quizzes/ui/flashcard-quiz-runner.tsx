@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
+import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
+import { Kbd } from "@/src/ui/kbd";
+import { ArrowRightIcon, ChatIcon } from "@/src/ui/icons";
 import { ProgressBar } from "@/src/ui/usage-meter";
 import { useAskWidget } from "@/src/features/study-partner/ui/widget/ask-widget-context";
 import type { AnswerConfidence } from "@/src/features/quizzes/domain/answers";
@@ -11,9 +14,6 @@ import {
   saveQuizProgress,
   type SavedQuizProgress,
 } from "@/src/features/quizzes/domain/progress";
-
-const kbdClassName =
-  "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 px-1.5 font-mono text-xs font-semibold text-muted";
 
 type FlashcardQuestion = {
   id: string;
@@ -109,6 +109,8 @@ type FlashcardQuizRunnerProps = {
   /** Caps the deck, for a short practice run over part of the set. */
   limit?: number;
   initialProgress?: SavedQuizProgress | null;
+  /** Shown in the run header, so the quiz being sat is never ambiguous. */
+  quizTitle?: string;
 };
 
 export function FlashcardQuizRunner({
@@ -125,6 +127,7 @@ export function FlashcardQuizRunner({
   practiceLabel = "practice run",
   limit,
   initialProgress = null,
+  quizTitle,
 }: FlashcardQuizRunnerProps) {
   // Shuffled once when the runner mounts, which only happens after the user
   // starts the quiz — so the random order is never part of a server render
@@ -444,54 +447,80 @@ export function FlashcardQuizRunner({
   });
 
   return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm font-semibold text-foreground">
-            Question {currentIndex + 1} of {total}
-          </p>
-          {answered.length > 0 ? (
-            <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-              {correctCount}/{answered.length} correct
-            </span>
-          ) : null}
+    <div className="grid gap-6">
+      {/* The run header. Everything that says where you are stays pinned above
+          the card, so the card itself holds nothing but the question. */}
+      <div className="rounded-[24px] border border-border bg-surface/70 px-5 pb-3 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm font-semibold text-foreground">
+              Question {currentIndex + 1} of {total}
+            </p>
+            <Badge size="sm">
+              {answered.length > 0
+                ? `${correctCount}/${answered.length} correct`
+                : "First question"}
+            </Badge>
+            {wasSkipped ? (
+              <Badge size="sm" tone="warning">
+                Came back to this
+              </Badge>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            {quizTitle ? (
+              <span className="text-sm text-muted">{quizTitle}</span>
+            ) : null}
+            <button
+              type="button"
+              onClick={onExit}
+              className="rounded-lg px-2 py-1 text-sm font-semibold text-muted transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {exitLabel}
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onExit}
-          className="text-sm font-semibold text-muted hover:text-foreground"
-        >
-          {exitLabel}
-        </button>
+
+        <ProgressBar
+          percent={((currentIndex + (checked ? 1 : 0)) / total) * 100}
+          label="Quiz progress"
+          valueText={`${currentIndex + (checked ? 1 : 0)} of ${total} answered`}
+          trackClassName="bg-foreground/8"
+          className="mt-3.5 transition-[width]"
+        />
+
+        {/* One tick per question in the deck. The bar says how far through you
+            are; this says which ones are behind you. */}
+        <div aria-hidden className="mt-3 flex gap-1">
+          {deck.map((entry, index) => (
+            <span
+              key={entry.question.id}
+              className={[
+                "h-[3px] flex-1 rounded-full",
+                index < currentIndex
+                  ? "bg-primary"
+                  : index === currentIndex
+                    ? "bg-primary/55"
+                    : "bg-foreground/10",
+              ].join(" ")}
+            />
+          ))}
+        </div>
       </div>
 
-      <ProgressBar
-        percent={((currentIndex + (checked ? 1 : 0)) / total) * 100}
-        label="Quiz progress"
-        valueText={`${currentIndex + (checked ? 1 : 0)} of ${total} answered`}
-        trackClassName="bg-surface"
-        className="transition-[width]"
-      />
-
       {submitError ? (
-        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <div className="mx-auto w-full max-w-[800px] rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
           {submitError}
         </div>
       ) : null}
 
+      <div className="mx-auto w-full max-w-[800px] grid gap-5">
       <QuizQuestionCard
         question={question}
         // With shuffle on, the stored position would jump around and only
         // confuse — the "Question N of M" counter above already tracks
         // progress through the shuffled deck.
         label={shuffle ? undefined : `Question ${question.position + 1}`}
-        meta={
-          wasSkipped ? (
-            <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-              Came back to this
-            </span>
-          ) : null
-        }
         selectedChoice={selectedChoice}
         checked={checked}
         showCorrectAnswer={showCorrectAnswer}
@@ -506,8 +535,8 @@ export function FlashcardQuizRunner({
             <span className="text-xs text-muted">How sure were you?</span>
             {(
               [
-                { value: "knew", label: "Knew it", key: "1" },
-                { value: "guessed", label: "Guessed", key: "2" },
+                { value: "knew", label: "Knew it", key: "1", tone: "primary" },
+                { value: "guessed", label: "Guessed", key: "2", tone: "warning" },
               ] as const
             ).map((option) => (
               <button
@@ -521,15 +550,17 @@ export function FlashcardQuizRunner({
                   }))
                 }
                 className={[
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition",
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
                   confidences[question.id] === option.value
-                    ? "border-primary/30 bg-primary/10 text-foreground"
+                    ? option.tone === "primary"
+                      ? "border-primary/45 bg-primary/10 text-foreground"
+                      : "border-warning/45 bg-warning/10 text-foreground"
                     : "border-border bg-surface text-muted hover:text-foreground",
                 ].join(" ")}
               >
-                <span aria-hidden className={kbdClassName}>
+                <Kbd aria-hidden className="h-5 min-w-5">
                   {option.key}
-                </span>
+                </Kbd>
                 {option.label}
               </button>
             ))}
@@ -542,8 +573,9 @@ export function FlashcardQuizRunner({
           <button
             type="button"
             onClick={handleAskAboutQuestion}
-            className="mt-4 text-sm font-semibold text-primary hover:underline"
+            className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
           >
+            <ChatIcon className="size-4" />
             Ask about this question
           </button>
         }
@@ -563,13 +595,14 @@ export function FlashcardQuizRunner({
             {/* Nothing to rotate past on the last card — everything else is
                 already answered, so this one has to be dealt with now. */}
             {!isLast ? (
-              <button
+              <Button
                 type="button"
+                size="lg"
+                variant="secondary"
                 onClick={handleSkip}
-                className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground hover:bg-surface-strong"
               >
                 Skip for now
-              </button>
+              </Button>
             ) : null}
           </>
         ) : (
@@ -588,23 +621,24 @@ export function FlashcardQuizRunner({
                   ? `Finish ${practiceLabel}`
                   : "Finish quiz"
                 : "Next question"}
+            {!pending ? <ArrowRightIcon className="size-4" /> : null}
           </Button>
         )}
 
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
           {!checked ? (
             <>
-              <span className={kbdClassName}>1</span>
+              <Kbd>1</Kbd>
               {choiceOrder.length > 1 ? (
                 <>
                   <span>–</span>
-                  <span className={kbdClassName}>{choiceOrder.length}</span>
+                  <Kbd>{choiceOrder.length}</Kbd>
                 </>
               ) : null}
               <span>to choose,</span>
             </>
           ) : null}
-          <span className={kbdClassName}>Enter</span>
+          <Kbd>Enter</Kbd>
           <span>
             {!checked
               ? "to check"
@@ -615,6 +649,7 @@ export function FlashcardQuizRunner({
                 : "for the next question"}
           </span>
         </p>
+      </div>
       </div>
     </div>
   );
