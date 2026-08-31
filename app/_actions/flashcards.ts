@@ -27,8 +27,8 @@ import {
   scheduleNextReview,
   type ReviewRating,
 } from "@/app/_lib/spaced-repetition";
-import { estimateGeneration } from "@/app/_lib/usage/estimates";
-import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
+import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 
 export type FlashcardFormState = {
   message?: string;

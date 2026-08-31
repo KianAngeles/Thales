@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOutAction } from "@/app/_actions/auth";
 import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
-import { UsageSummary } from "@/app/_components/usage/usage-summary";
+import { UsageSummary } from "@/src/features/usage/ui/usage-summary";
 
 type UserProfileCardProps = {
   /** Null when nobody is signed in — the shell is browsable either way. */

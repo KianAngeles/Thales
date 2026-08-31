@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
-import { useUsage } from "@/app/_components/usage/usage-context";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,

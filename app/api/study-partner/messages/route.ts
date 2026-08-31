@@ -25,8 +25,8 @@ import {
   createChatQuiz,
   resolveChatQuizTarget,
 } from "@/app/_lib/study-partner-quiz";
-import { estimateChatTurn } from "@/app/_lib/usage/estimates";
-import { beginMeteredTurn, isUsageLimitError } from "@/app/_lib/usage/meter";
+import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
+import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 
 function buildSessionTitle(message: string) {
   const normalized = message.replace(/\s+/g, " ").trim();

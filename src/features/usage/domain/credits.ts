@@ -7,7 +7,7 @@ import {
   OUTPUT_WEIGHT,
   PDF_BYTES_PER_PAGE,
   TOKENS_PER_PDF_PAGE,
-} from "@/app/_lib/usage/limits";
+} from "@/src/features/usage/domain/limits";
 
 // Pure arithmetic, no I/O, so the numbers behind the bar can be checked
 // without a database or a provider.

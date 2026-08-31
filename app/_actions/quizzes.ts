@@ -40,8 +40,8 @@ import {
 import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import { isAnyChatProviderConfigured } from "@/app/_lib/ai/study-partner-chain";
 import { buildDocumentGroundingContext } from "@/app/_lib/document-grounding";
-import { estimateGeneration } from "@/app/_lib/usage/estimates";
-import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
+import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 
 export type QuizGenerationFormState = {
   message?: string;

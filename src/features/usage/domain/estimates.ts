@@ -3,7 +3,7 @@ import type { AiDocumentContext } from "@/app/_lib/ai/grounding";
 import { getGroqProvider, getOpenRouterProvider } from "@/app/_lib/ai/providers";
 import { MAX_QUIZ_QUESTIONS, type QuizIntent } from "@/app/_lib/ai/quiz-intent";
 import { isGeminiConfigured } from "@/app/_lib/gemini";
-import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/app/_lib/usage/credits";
+import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
 
 // Turns the app's own inputs into the hold a turn needs before it runs.
 //

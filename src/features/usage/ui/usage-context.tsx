@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname } from "next/navigation";
-import type { UsageSnapshot } from "@/app/_lib/usage/period";
+import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The server decides what the number is; this only decides when to go and
 // look again. Three triggers cover every way the allowance can move:

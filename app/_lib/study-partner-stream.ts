@@ -1,5 +1,5 @@
 import type { QuizChatAction } from "@/app/_lib/quiz-chat-action";
-import type { UsageSnapshot } from "@/app/_lib/usage/period";
+import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The reply endpoint streams newline-delimited JSON. Both the full Study
 // Partner workspace and the floating widget read it, so the wire format is

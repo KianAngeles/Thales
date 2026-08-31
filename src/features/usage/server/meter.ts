@@ -1,8 +1,10 @@
+import "server-only";
+
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AiProvider, UsageEntryStatus, type UsageFeature } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
-import { creditsFor, type UsageEstimate } from "@/app/_lib/usage/credits";
-import { RESERVATION_TTL_MS } from "@/app/_lib/usage/limits";
+import { creditsFor, type UsageEstimate } from "@/src/features/usage/domain/credits";
+import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
 import {
   openPeriod,
   readUsageSnapshot,
@@ -10,8 +12,8 @@ import {
   reserveCredits,
   settleReservation,
   sweepExpiredReservations,
-  type UsageSnapshot,
-} from "@/app/_lib/usage/period";
+} from "@/src/features/usage/server/period";
+import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The unit of account is the turn, not the provider call. One chat message
 // can legitimately be four calls — a Gemini attempt that fails, a Groq draft,

@@ -2,8 +2,8 @@ import { UsageFeature } from "@prisma/client";
 import { Badge } from "@/src/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { UsageMeter } from "@/src/ui/usage-meter";
-import { bandLabels, usageTooltip, type UsageBand } from "@/app/_lib/usage/limits";
-import type { UsageSnapshot } from "@/app/_lib/usage/period";
+import { bandLabels, usageTooltip, type UsageBand } from "@/src/features/usage/domain/limits";
+import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // A server component: /settings already reads its data directly, and this
 // panel never has to react to anything mid-page the way the sidebar meter

@@ -6,7 +6,7 @@ import {
 import { groundingRule } from "@/app/_lib/ai/grounding-level";
 import { studentNameRule } from "@/app/_lib/ai/student-name";
 import type { GroundingLevel } from "@/app/_lib/preferences/defaults";
-import { recordProviderUsage } from "@/app/_lib/usage/meter";
+import { recordProviderUsage } from "@/src/features/usage/server/meter";
 
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
 export const geminiSummaryModel =

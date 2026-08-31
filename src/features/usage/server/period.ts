@@ -1,14 +1,16 @@
+import "server-only";
+
 import { cache } from "react";
 import { Prisma, UsageEntryStatus, UsageFeature } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
-import { usagePercent } from "@/app/_lib/usage/credits";
+import { usagePercent } from "@/src/features/usage/domain/credits";
 import {
   DEFAULT_ALLOWANCE_CREDITS,
   DEFAULT_GEMINI_REQUEST_ALLOWANCE,
   resolveUsageBand,
-  type UsageBand,
-} from "@/app/_lib/usage/limits";
+} from "@/src/features/usage/domain/limits";
+import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // Everything here writes through a single self-contained SQL statement.
 // DATABASE_URL points at Supabase's transaction pooler, where no session
@@ -268,25 +270,6 @@ export async function settleReservation(input: {
      WHERE "id" = ${input.periodId}
   `);
 }
-
-export type UsageSnapshot = {
-  percent: number;
-  band: UsageBand;
-  usedCredits: number;
-  allowanceCredits: number;
-  remainingCredits: number;
-  /**
-   * The second dial. `percent` already folds this in — it reports whichever
-   * of the two is worse — so a bar reading 100% with barely any credits spent
-   * has no explanation anywhere until these two are carried out with it.
-   */
-  geminiRequests: number;
-  geminiRequestAllowance: number;
-  /** Null until there is enough history to say anything honest. */
-  estimatedRequestsRemaining: number | null;
-  resetsAt: string;
-  breakdown: Array<{ feature: UsageFeature; credits: number }>;
-};
 
 /** Enough settled turns that their mean is worth quoting back to the user. */
 const minSamplesForForecast = 5;

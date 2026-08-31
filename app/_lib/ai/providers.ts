@@ -1,5 +1,5 @@
 import { AiProvider } from "@prisma/client";
-import { recordProviderUsage } from "@/app/_lib/usage/meter";
+import { recordProviderUsage } from "@/src/features/usage/server/meter";
 
 // Gemini is the primary provider and is called through app/_lib/gemini.ts
 // because it uses Google's own request shape. Everything below is the

@@ -1,4 +1,4 @@
-import type { UsageBand } from "@/app/_lib/usage/limits";
+import type { UsageBand } from "@/src/features/usage/domain/limits";
 
 // The bar itself, with no opinion about what is being measured. Two quiz
 // runners were already drawing this shape by hand; they use this now, so a

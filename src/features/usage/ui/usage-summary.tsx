@@ -1,8 +1,8 @@
 "use client";
 
 import { UsageMeter } from "@/src/ui/usage-meter";
-import { useUsage } from "@/app/_components/usage/usage-context";
-import { bandLabels, usageTooltip } from "@/app/_lib/usage/limits";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
+import { bandLabels, usageTooltip } from "@/src/features/usage/domain/limits";
 
 /**
  * How much of today's AI allowance is left, sat above the account menu.

@@ -1,6 +1,6 @@
-import { UsagePanel } from "@/app/_components/usage/usage-panel";
+import { UsagePanel } from "@/src/features/usage/ui/usage-panel";
 import { SettingsSection } from "@/app/_components/settings/settings-primitives";
-import type { UsageSnapshot } from "@/app/_lib/usage/period";
+import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The only section that is entirely real. UsagePanel brings its own card, so
 // it sits under the section heading rather than inside a row.

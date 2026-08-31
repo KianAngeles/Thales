@@ -4,11 +4,11 @@ import { ChatWidget } from "@/app/_components/chat-widget/chat-widget";
 import { AppSidebar } from "@/src/ui/layout/app-sidebar";
 import { SignInPromptProvider } from "@/app/_components/auth/sign-in-prompt";
 import { TimeZoneSync } from "@/src/ui/app/time-zone-sync";
-import { UsageProvider } from "@/app/_components/usage/usage-context";
+import { UsageProvider } from "@/src/features/usage/ui/usage-context";
 import { resolveAppShellViewer } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/app/_lib/preferences/read";
 import { listStudyPartnerSessionsForCurrentUser } from "@/app/_lib/study-partner";
-import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
+import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 
 export default async function AppShellLayout({
   children,

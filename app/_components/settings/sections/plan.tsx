@@ -4,8 +4,8 @@ import {
   SettingsSection,
   SettingsValue,
 } from "@/app/_components/settings/settings-primitives";
-import { DEFAULT_ALLOWANCE_CREDITS } from "@/app/_lib/usage/limits";
-import type { UsageSnapshot } from "@/app/_lib/usage/period";
+import { DEFAULT_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
+import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // There is no plan to choose and nothing to buy, so this section reports the
 // limits the app is actually enforcing instead of offering an upgrade it

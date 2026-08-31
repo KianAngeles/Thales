@@ -21,7 +21,7 @@ import {
   StudyPartnerLimitError,
 } from "@/app/_lib/study-partner-stream";
 import { useSignInPrompt } from "@/app/_components/auth/sign-in-prompt";
-import { useUsage } from "@/app/_components/usage/usage-context";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 
 const MAX_QUOTED_SELECTION_CHARS = 500;
 

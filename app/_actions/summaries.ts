@@ -18,8 +18,8 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/app/_lib/document-grounding";
-import { estimateGeneration } from "@/app/_lib/usage/estimates";
-import { isUsageLimitError, runMetered } from "@/app/_lib/usage/meter";
+import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 
 export type SummaryFormState = {
   message?: string;

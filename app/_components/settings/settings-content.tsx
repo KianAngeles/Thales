@@ -18,7 +18,7 @@ import {
 import { getFlashcardCountForCurrentUser } from "@/app/_lib/flashcards";
 import { readPreferences } from "@/app/_lib/preferences/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
-import { getUsageSnapshotForUser } from "@/app/_lib/usage/period";
+import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 
 // The body of settings, rendered in two places: the /settings page and the
 // overlay that intercepts it.
