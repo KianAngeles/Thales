@@ -18,6 +18,7 @@ import {
 } from "@/src/features/flashcards/server/generation";
 import {
   INITIAL_SCHEDULE_STATE,
+  isReviewRating,
   scheduleNextReview,
   type ReviewRating,
 } from "@/src/features/flashcards/domain/spaced-repetition";
@@ -109,6 +110,18 @@ export async function submitFlashcardReviewAction(
   rating: ReviewRating,
 ): Promise<{ success: boolean }> {
   const appUser = await requireOnboardedAppUser();
+
+  // Server Action parameters arrive over HTTP; the TypeScript signature only
+  // protects in-repo callers. Refuse forged values before scheduling or Prisma
+  // can receive undefined/NaN values derived from an unknown rating.
+  if (
+    typeof flashcardId !== "string" ||
+    flashcardId.trim().length === 0 ||
+    flashcardId.length > 64 ||
+    !isReviewRating(rating)
+  ) {
+    return { success: false };
+  }
 
   const flashcard = await prisma.flashcard.findFirst({
     where: {
