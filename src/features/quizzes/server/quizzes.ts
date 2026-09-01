@@ -78,25 +78,50 @@ const quizSetDetailSelect = {
   },
 } as const;
 
-export const listQuizSetSnapshotsForCurrentUser = cache(async () => {
+const QUIZ_LIBRARY_PAGE_SIZE = 30;
+
+export const listQuizSetPageForCurrentUser = cache(async (
+  cursor?: string,
+  requestedSetId?: string,
+) => {
   // Signed-out visitors browse this surface read-only, so it returns
   // empty rather than redirecting.
   const appUser = await getOptionalOnboardedAppUser();
 
   if (!appUser) {
-    return [];
+    return { items: [], nextCursor: null };
   }
 
-  return prisma.quizSet.findMany({
+  const sets = await prisma.quizSet.findMany({
     where: {
       userId: appUser.id,
     },
-    orderBy: {
-      updatedAt: "desc",
-    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: QUIZ_LIBRARY_PAGE_SIZE + 1,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     select: quizSetDetailSelect,
   });
+
+  const hasMore = sets.length > QUIZ_LIBRARY_PAGE_SIZE;
+  let items = sets.slice(0, QUIZ_LIBRARY_PAGE_SIZE);
+
+  if (requestedSetId && !items.some((set) => set.id === requestedSetId)) {
+    const requested = await prisma.quizSet.findFirst({
+      where: { id: requestedSetId, userId: appUser.id },
+      select: quizSetDetailSelect,
+    });
+
+    if (requested) {
+      items = [requested, ...items];
+    }
+  }
+
+  return { items, nextCursor: hasMore ? items.at(-1)?.id ?? null : null };
 });
+
+export const listQuizSetSnapshotsForCurrentUser = cache(
+  async () => (await listQuizSetPageForCurrentUser()).items,
+);
 
 export function getQuizNotice(notice?: string) {
   switch (notice) {

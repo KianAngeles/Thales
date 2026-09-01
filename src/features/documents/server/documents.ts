@@ -177,16 +177,18 @@ const documentLibrarySelect = {
   },
 } as const;
 
-export const listDocumentsForCurrentUser = cache(async () => {
+const DOCUMENT_LIBRARY_PAGE_SIZE = 50;
+
+export const listDocumentPageForCurrentUser = cache(async (cursor?: string) => {
   // Signed-out visitors browse this surface read-only, so it returns
   // empty rather than redirecting.
   const appUser = await getOptionalOnboardedAppUser();
 
   if (!appUser) {
-    return [];
+    return { items: [], nextCursor: null };
   }
 
-  return prisma.document.findMany({
+  const documents = await prisma.document.findMany({
     where: {
       userId: appUser.id,
       // A PDF dropped into a chat is a passing reference, not something the
@@ -194,12 +196,24 @@ export const listDocumentsForCurrentUser = cache(async () => {
       // used it, and is promoted to the library if they upload it here.
       origin: DocumentOrigin.LIBRARY,
     },
-    orderBy: {
-      updatedAt: "desc",
-    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: DOCUMENT_LIBRARY_PAGE_SIZE + 1,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     select: documentLibrarySelect,
   });
+
+  const hasMore = documents.length > DOCUMENT_LIBRARY_PAGE_SIZE;
+  const items = documents.slice(0, DOCUMENT_LIBRARY_PAGE_SIZE);
+
+  return {
+    items,
+    nextCursor: hasMore ? items.at(-1)?.id ?? null : null,
+  };
 });
+
+export const listDocumentsForCurrentUser = cache(
+  async () => (await listDocumentPageForCurrentUser()).items,
+);
 
 export type DocumentLibraryItem = Awaited<
   ReturnType<typeof listDocumentsForCurrentUser>

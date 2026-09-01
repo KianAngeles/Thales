@@ -3,10 +3,26 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAuthRequiredPath } from "@/src/server/auth/redirects";
 import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { supabaseAnonKey, supabaseUrl } from "@/src/lib/config/public-env";
+import {
+  buildContentSecurityPolicy,
+  getCspHeaderName,
+  getCspMode,
+} from "@/src/server/security/csp";
 
 export async function proxy(request: NextRequest) {
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  const csp = buildContentSecurityPolicy({
+    nonce,
+    supabaseOrigin: new URL(supabaseUrl).origin,
+    development: process.env.NODE_ENV === "development",
+  });
+  const cspHeaderName = getCspHeaderName(getCspMode());
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+
   let response = NextResponse.next({
-    request,
+    request: { headers: requestHeaders },
   });
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
@@ -20,7 +36,7 @@ export async function proxy(request: NextRequest) {
         });
 
         response = NextResponse.next({
-          request,
+          request: { headers: requestHeaders },
         });
 
         cookiesToSet.forEach(({ name, value, options }) => {
@@ -50,9 +66,12 @@ export async function proxy(request: NextRequest) {
     // A fresh response would drop any refreshed auth cookies `setAll` just
     // wrote onto `response`, silently losing a token that was rotated during
     // this very request.
-    return applyResponseCookies(response, NextResponse.redirect(loginUrl));
+    const redirect = applyResponseCookies(response, NextResponse.redirect(loginUrl));
+    redirect.headers.set(cspHeaderName, csp);
+    return redirect;
   }
 
+  response.headers.set(cspHeaderName, csp);
   return response;
 }
 

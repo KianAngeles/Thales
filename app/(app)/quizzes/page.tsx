@@ -10,8 +10,9 @@ import { ChecklistIcon } from "@/src/ui/icons";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import {
   getQuizNotice,
-  listQuizSetSnapshotsForCurrentUser,
+  listQuizSetPageForCurrentUser,
 } from "@/src/features/quizzes/server/quizzes";
+import { CursorPagination } from "@/src/ui/app/cursor-pagination";
 import { getWeakSpotCountForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
 
 export default async function QuizzesPage(props: {
@@ -20,14 +21,19 @@ export default async function QuizzesPage(props: {
     set?: string;
     attempt?: string;
     view?: string;
+    cursor?: string;
   }>;
 }) {
   const searchParams = await props.searchParams;
-  const [quizSets, weakSpotCount, preferences] = await Promise.all([
-    listQuizSetSnapshotsForCurrentUser(),
+  const [quizPage, weakSpotCount, preferences] = await Promise.all([
+    listQuizSetPageForCurrentUser(
+      searchParams.cursor?.trim() || undefined,
+      searchParams.set?.trim() || undefined,
+    ),
     getWeakSpotCountForCurrentUser(),
     readPreferencesForCurrentUser(),
   ]);
+  const quizSets = quizPage.items;
   const notice = getQuizNotice(searchParams.notice);
   const requestedSetId = searchParams.set?.trim();
   if (requestedSetId && !quizSets.some((set) => set.id === requestedSetId)) {
@@ -81,6 +87,11 @@ export default async function QuizzesPage(props: {
           shuffle: preferences.shuffleQuestions,
           revealAnswers: preferences.revealAnswers,
         }}
+      />
+      <CursorPagination
+        path="/quizzes"
+        currentCursor={searchParams.cursor}
+        nextCursor={quizPage.nextCursor}
       />
     </div>
   );

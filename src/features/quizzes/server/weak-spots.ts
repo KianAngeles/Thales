@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
@@ -62,11 +63,37 @@ function resolveState(timesMissed: number, timesAsked: number): WeakSpotState {
 }
 
 /**
- * Two flat queries rather than one nested `select` with a `take` on the
- * attempts relation: Prisma does not reliably push a per-parent window down
- * into SQL, so a nested take bounds what reaches JS without bounding what the
- * database reads. Grouping in memory keeps both statements predictable.
+ * A window in PostgreSQL is the important bound here. A nested Prisma `take`
+ * on a to-many relation can still scan every child row before trimming it;
+ * row_number limits each quiz set before attempt JSON reaches the application.
  */
+type RecentAttempt = {
+  id: string;
+  quizSetId: string;
+  answers: Prisma.JsonValue;
+};
+
+async function listRecentAttempts(userId: string) {
+  return prisma.$queryRaw<RecentAttempt[]>`
+    SELECT ranked."id", ranked."quizSetId", ranked."answers"
+    FROM (
+      SELECT
+        attempt."id",
+        attempt."quizSetId",
+        attempt."answers",
+        ROW_NUMBER() OVER (
+          PARTITION BY attempt."quizSetId"
+          ORDER BY attempt."createdAt" DESC, attempt."id" DESC
+        ) AS history_rank
+      FROM "QuizAttempt" AS attempt
+      INNER JOIN "QuizSet" AS quiz_set ON quiz_set."id" = attempt."quizSetId"
+      WHERE quiz_set."userId" = ${userId}
+    ) AS ranked
+    WHERE ranked.history_rank <= ${ATTEMPT_HISTORY_LIMIT}
+    ORDER BY ranked."quizSetId", ranked.history_rank
+  `;
+}
+
 async function aggregate(userId: string) {
   const [quizSets, attempts] = await Promise.all([
     prisma.quizSet.findMany({
@@ -88,15 +115,7 @@ async function aggregate(userId: string) {
         },
       },
     }),
-    prisma.quizAttempt.findMany({
-      where: { quizSet: { userId } },
-      // The id tiebreak is load-bearing, not decoration: createdAt defaults to
-      // now() and "the latest attempt" decides membership outright, so two
-      // attempts sharing a timestamp would otherwise make this page and the
-      // dashboard count disagree.
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, quizSetId: true, answers: true },
-    }),
+    listRecentAttempts(userId),
   ]);
 
   const attemptsBySet = new Map<string, typeof attempts>();
@@ -105,9 +124,7 @@ async function aggregate(userId: string) {
     const bucket = attemptsBySet.get(attempt.quizSetId);
 
     if (bucket) {
-      if (bucket.length < ATTEMPT_HISTORY_LIMIT) {
-        bucket.push(attempt);
-      }
+      bucket.push(attempt);
     } else {
       attemptsBySet.set(attempt.quizSetId, [attempt]);
     }
@@ -212,7 +229,53 @@ export const listWeakSpotsForCurrentUser = cache(async () => {
 });
 
 export const getWeakSpotCountForCurrentUser = cache(async () => {
-  const groups = await listWeakSpotsForCurrentUser();
+  const appUser = await getOptionalOnboardedAppUser();
 
-  return groups.reduce((total, group) => total + group.questions.length, 0);
+  if (!appUser) {
+    return 0;
+  }
+
+  const [quizSets, attempts] = await Promise.all([
+    prisma.quizSet.findMany({
+      where: { userId: appUser.id },
+      select: {
+        id: true,
+        questions: {
+          select: { id: true, correctChoice: true },
+        },
+      },
+    }),
+    listRecentAttempts(appUser.id),
+  ]);
+  const attemptsBySet = new Map<string, RecentAttempt[]>();
+
+  for (const attempt of attempts) {
+    const bucket = attemptsBySet.get(attempt.quizSetId);
+
+    if (bucket) {
+      bucket.push(attempt);
+    } else {
+      attemptsBySet.set(attempt.quizSetId, [attempt]);
+    }
+  }
+
+  let count = 0;
+
+  for (const quizSet of quizSets) {
+    const latest = attemptsBySet.get(quizSet.id)?.[0];
+
+    if (!latest) {
+      continue;
+    }
+
+    const answers = getAttemptAnswerMap(latest.answers);
+
+    for (const question of quizSet.questions) {
+      if (wasMissed(answers, question)) {
+        count += 1;
+      }
+    }
+  }
+
+  return count;
 });
