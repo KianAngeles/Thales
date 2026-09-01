@@ -134,6 +134,7 @@ export function GoogleConnectionRow({
             // Held from the click until the browser leaves, so the button does
             // not sit there looking unpressed during the redirect.
             setBusy(true);
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- OAuth must navigate the browser to the route handler, not fetch an RSC transition
             window.location.href = "/api/auth/google/link";
           }}
         >
