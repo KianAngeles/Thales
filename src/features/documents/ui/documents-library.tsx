@@ -936,19 +936,10 @@ export function DocumentsLibrary({
               const selected = selectedIds.has(document.id);
 
               return (
-                <div
+                <label
                   key={document.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => toggleSelected(document.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      toggleSelected(document.id);
-                    }
-                  }}
                   className={[
-                    "group flex min-w-0 cursor-pointer items-start gap-4 rounded-[24px] border px-5 py-4",
+                    "group flex min-w-0 cursor-pointer items-start gap-4 rounded-[24px] border px-5 py-4 transition focus-within:outline-none focus-within:ring-2 focus-within:ring-ring",
                     selected
                       ? "border-primary/40 bg-primary/5"
                       : "border-border bg-surface hover:border-primary/30 hover:bg-surface-strong/70",
@@ -957,13 +948,14 @@ export function DocumentsLibrary({
                   <input
                     type="checkbox"
                     checked={selected}
-                    readOnly
-                    className="mt-1 size-4 shrink-0 rounded border-border text-primary focus:ring-primary"
+                    onChange={() => toggleSelected(document.id)}
+                    aria-label={`Select ${document.title}`}
+                    className="mt-1 size-4 shrink-0 rounded border-border text-primary focus:outline-none"
                   />
                   <div className="min-w-0 flex-1">
                     <DocumentCardBody document={document} />
                   </div>
-                </div>
+                </label>
               );
             }
 
