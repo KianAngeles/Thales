@@ -16,6 +16,30 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Testing
+
+Run the deterministic unit and mocked server suite once with `npm test`, or use
+`npm run test:watch` while developing. Tests run with Vitest in Node and mock
+Prisma, Supabase, and Next cache boundaries; they do not connect to a deployed
+Supabase project or mutate developer data.
+
+## Continuous integration
+
+Pull requests and pushes to `main` run locked installation, Prisma validation,
+tests, typecheck, lint, a production build, and a production-only dependency
+audit. High or critical production advisories fail the workflow; there are no
+current audit exceptions. Any future temporary exception must name its advisory,
+owner, expiry date, and removal issue in the workflow change that introduces it.
+
+CI uses non-secret, correctly shaped placeholders for `DATABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and
+`NEXT_PUBLIC_SITE_URL`. The suite does not contact them, so repository secrets
+are not required. Deployment environments must configure real database and
+Supabase values and whichever optional provider credentials they enable
+(`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, Google OAuth keys, and
+`SUPABASE_SERVICE_ROLE_KEY`); those values must remain in the hosting platform's
+secret store, never in GitHub workflow YAML.
+
 ## Content Security Policy
 
 Production responses enforce a request-nonce CSP from `proxy.ts`. Next.js 16
