@@ -1,23 +1,18 @@
 "use server";
 
-import {
-  DocumentIngestionStatus,
-  ProgressEventType,
-  UsageFeature,
-} from "@prisma/client";
+import { UsageFeature } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db/client";
-import { recordProgressEvent } from "@/src/server/progress";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
-import { generateSummaryWithFallback } from "@/src/lib/ai/pipelines/document-generation";
-import { readPreferences } from "@/src/features/settings/server/read";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
+import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import {
-  buildDocumentGroundingContext,
-  documentGroundingSelect,
-} from "@/src/features/documents/server/grounding";
+  generateAndSaveDocumentSummary,
+  getSummarySourceBlocker,
+  summaryGenerationDocumentSelect,
+} from "@/src/features/documents/server/summary-generation";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
@@ -57,10 +52,7 @@ export async function generateSummaryAction(
       id: documentId,
       userId: appUser.id,
     },
-    select: {
-      ...documentGroundingSelect,
-      ingestionStatus: true,
-    },
+    select: summaryGenerationDocumentSelect,
   });
 
   if (!document) {
@@ -69,83 +61,38 @@ export async function generateSummaryAction(
     };
   }
 
-  if (!document.content.trim() && !document.storagePath) {
+  const blocker = getSummarySourceBlocker(document);
+
+  if (blocker) {
     return {
-      message: "Add source content or upload a PDF before generating a summary.",
+      message: blocker,
     };
   }
 
   const hadSummary = Boolean(document.summary);
 
   try {
-    const source = await buildDocumentGroundingContext(
-      document,
-      await createServerSupabaseClient(),
-    );
+    const supabase = await createServerSupabaseClient();
+    const source = await buildDocumentGroundingContext(document, supabase);
+
     // Gated here rather than deeper down so the refusal is the same
     // { message } the form already renders, and so nothing is generated
     // before the allowance is checked.
-    const { value: generated } = await runMetered(
+    await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.SUMMARY,
         estimate: estimateGeneration({ documents: [source], structured: false }),
       },
-      async () =>
-        generateSummaryWithFallback(
-          source,
-          (await readPreferences(appUser.id)).preferredProvider,
-        ),
-    );
-
-    await prisma.$transaction(async (tx) => {
-      await tx.summary.upsert({
-        where: {
-          documentId: document.id,
-        },
-        create: {
-          documentId: document.id,
+      () =>
+        generateAndSaveDocumentSummary({
           userId: appUser.id,
-          content: generated.value,
-          model: generated.model,
-          provider: generated.provider,
-          degradedGrounding: generated.degradedGrounding,
-        },
-        update: {
-          content: generated.value,
-          model: generated.model,
-          provider: generated.provider,
-          degradedGrounding: generated.degradedGrounding,
-          // The text this pointed at has just been replaced wholesale, so the
-          // record of a hand-edit no longer refers to anything.
-          editedAt: null,
-          generationCount: {
-            increment: 1,
-          },
-        },
-      });
-
-      await tx.document.update({
-        where: {
-          id: document.id,
-        },
-        data: {
-          ingestionStatus: source.file
-            ? DocumentIngestionStatus.READY
-            : document.ingestionStatus,
-        },
-      });
-
-      await recordProgressEvent(tx, {
-        type: ProgressEventType.SUMMARY_SAVED,
-        userId: appUser.id,
-        documentId: document.id,
-        metadata: {
-          regenerated: hadSummary,
-        },
-      });
-    });
+          document,
+          supabase,
+          source,
+        }),
+    );
   } catch (error) {
     return {
       message: getErrorMessage(error, "Summary generation failed. Try again in a moment."),
@@ -154,7 +101,7 @@ export async function generateSummaryAction(
 
   revalidateSummaryRoutes(document.id);
   redirect(
-    `/documents/${document.id}?notice=${document.summary ? "summary-regenerated" : "summary-generated"}`,
+    `/documents/${document.id}?view=summary&notice=${hadSummary ? "summary-regenerated" : "summary-generated"}`,
   );
 }
 

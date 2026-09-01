@@ -148,12 +148,20 @@ input {
   background: rgba(29, 79, 134, 0.22);
 }
 
-h1,
-h2,
-h3,
-h4 {
-  font-family: var(--font-display);
-  letter-spacing: -0.03em;
+/* In @layer base, not unlayered, and that is the whole point: unlayered CSS
+   beats every layered rule regardless of specificity, so an unlayered version
+   of this could not be overridden by `font-sans` — or by any other utility —
+   no matter what was written in the markup. Small uppercase section labels are
+   headings semantically and sans in the design, and they need to be able to
+   say so. */
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+  }
 }
 
 .surface-card {

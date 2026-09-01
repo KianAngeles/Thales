@@ -118,6 +118,10 @@ const quizSetSelect = {
 
 const documentDetailSelect = {
   ...documentListSelect,
+  // Read by getDocumentStudyState, which the detail page's sidebar uses to
+  // answer "what should I do next on this document" the same way the library
+  // list answers it for every row.
+  extractionStatus: true,
   summary: {
     select: summarySelect,
   },
@@ -305,6 +309,9 @@ export async function getOwnedDocumentOrThrow(documentId: string) {
   return document;
 }
 
+/** Everything the document detail route renders, in one shape. */
+export type DocumentDetail = Awaited<ReturnType<typeof getOwnedDocumentOrThrow>>;
+
 export function getDocumentExcerpt(content: string, maxLength = 180) {
   const normalized = content.replace(/\s+/g, " ").trim();
 
@@ -411,6 +418,16 @@ export function getDocumentNotice(notice?: string) {
       return {
         tone: "success" as const,
         message: "Quiz regenerated and saved.",
+      };
+    case "regenerated-all":
+      return {
+        tone: "success" as const,
+        message: "Every saved study output for this document was regenerated.",
+      };
+    case "regenerated-all-partial":
+      return {
+        tone: "warning" as const,
+        message: "Some study outputs regenerated, but not all of them. Try the ones that are still stale on their own tab.",
       };
     case "deleted":
       return {
