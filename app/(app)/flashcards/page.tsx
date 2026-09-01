@@ -9,18 +9,23 @@ import { getStudyStreakForCurrentUser } from "@/src/features/dashboard/server/st
 import {
   getDueFlashcardCountForCurrentUser,
   getFlashcardNotice,
-  listFlashcardSetsForCurrentUser,
+  listFlashcardSetPageForCurrentUser,
 } from "@/src/features/flashcards/server/flashcards";
+import { CursorPagination } from "@/src/ui/app/cursor-pagination";
 
 export default async function FlashcardsPage(props: {
-  searchParams: Promise<{ notice?: string; set?: string; view?: string }>;
+  searchParams: Promise<{ notice?: string; set?: string; view?: string; cursor?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const [flashcardSets, dueCount, streak] = await Promise.all([
-    listFlashcardSetsForCurrentUser(),
+  const [flashcardPage, dueCount, streak] = await Promise.all([
+    listFlashcardSetPageForCurrentUser(
+      searchParams.cursor?.trim() || undefined,
+      searchParams.set?.trim() || undefined,
+    ),
     getDueFlashcardCountForCurrentUser(),
     getStudyStreakForCurrentUser(),
   ]);
+  const flashcardSets = flashcardPage.items;
   const notice = getFlashcardNotice(searchParams.notice);
 
   // The empty case keeps its own hero: the library view carries one, but with
@@ -58,6 +63,11 @@ export default async function FlashcardsPage(props: {
         flashcardSets={flashcardSets}
         dueCount={dueCount}
         currentStreak={streak?.currentStreak ?? null}
+      />
+      <CursorPagination
+        path="/flashcards"
+        currentCursor={searchParams.cursor}
+        nextCursor={flashcardPage.nextCursor}
       />
     </div>
   );

@@ -234,7 +234,8 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
       // would only clutter the saved conversation list.
       surface: ChatSessionSurface.WORKSPACE,
     },
-    orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+    orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
+    take: 50,
     select: chatSessionListSelect,
   });
 });
@@ -293,21 +294,22 @@ export async function getWidgetSessionForContext(input: {
     : null;
 }
 
-export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async () => {
+export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async (
+  requestedSessionId?: string,
+) => {
   // Signed-out visitors browse this surface read-only, so it returns
   // empty rather than redirecting.
   const appUser = await getOptionalOnboardedAppUser();
 
-  if (!appUser) {
+  if (!appUser || !requestedSessionId) {
     return [];
   }
   const sessions = await prisma.chatSession.findMany({
     where: {
       userId: appUser.id,
+      id: requestedSessionId,
     },
-    orderBy: {
-      updatedAt: "desc",
-    },
+    take: 1,
     select: chatSessionDetailSelect,
   });
 
@@ -340,9 +342,8 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
     where: {
       userId: appUser.id,
     },
-    orderBy: {
-      updatedAt: "desc",
-    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: 100,
     select: attachmentOptionSelect,
   });
 
