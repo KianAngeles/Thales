@@ -16,3 +16,4 @@
 // runtime dependency on server/ and stays client-safe.
 
 export type { CollectionSummary } from "@/src/features/documents/server/collections";
+export type { DocumentDetail } from "@/src/features/documents/server/documents";

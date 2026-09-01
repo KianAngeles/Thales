@@ -117,7 +117,7 @@ export async function generateQuizAction(
 
   revalidateQuizRoutes(document.id);
   redirect(
-    `/documents/${document.id}?notice=${hadQuiz ? "quiz-regenerated" : "quiz-generated"}`,
+    `/documents/${document.id}?view=quiz&notice=${hadQuiz ? "quiz-regenerated" : "quiz-generated"}`,
   );
 }
 

@@ -142,7 +142,9 @@ export async function updateDocumentAction(
   }
 
   revalidateDocumentRoutes(documentId);
-  redirect(`/documents/${documentId}?notice=updated`);
+  // Back to the tab the edit was made on: the document workspace reads
+  // ?view=, and landing on Overview after saving notes loses the place.
+  redirect(`/documents/${documentId}?view=notes&notice=updated`);
 }
 
 export async function deleteDocumentAction(formData: FormData) {

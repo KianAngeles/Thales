@@ -1,27 +1,21 @@
 "use server";
 
-import {
-  DocumentIngestionStatus,
-  ProgressEventType,
-  UsageFeature,
-} from "@prisma/client";
+import { UsageFeature } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db/client";
-import {
-  recordFlashcardReviewActivity,
-  recordProgressEvent,
-} from "@/src/server/progress";
+import { recordFlashcardReviewActivity } from "@/src/server/progress";
 import { resolveTimeZone } from "@/src/lib/time/zone";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
-import { generateFlashcardsWithFallback } from "@/src/lib/ai/pipelines/document-generation";
-import { readPreferences } from "@/src/features/settings/server/read";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
+import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import {
-  buildDocumentGroundingContext,
-  documentGroundingSelect,
-} from "@/src/features/documents/server/grounding";
+  flashcardGenerationDocumentSelect,
+  generateAndSaveDocumentFlashcards,
+  getFlashcardSourceBlocker,
+  revalidateFlashcardRoutes,
+} from "@/src/features/flashcards/server/generation";
 import {
   INITIAL_SCHEDULE_STATE,
   scheduleNextReview,
@@ -34,13 +28,6 @@ import { getErrorMessage } from "@/src/lib/errors";
 export type FlashcardFormState = {
   message?: string;
 };
-
-function revalidateFlashcardRoutes(documentId: string) {
-  revalidatePath("/dashboard");
-  revalidatePath("/documents");
-  revalidatePath(`/documents/${documentId}`);
-  revalidatePath("/flashcards");
-}
 
 export async function generateFlashcardsAction(
   _prevState: FlashcardFormState,
@@ -67,15 +54,7 @@ export async function generateFlashcardsAction(
       id: documentId,
       userId: appUser.id,
     },
-    select: {
-      ...documentGroundingSelect,
-      ingestionStatus: true,
-      flashcardSet: {
-        select: {
-          id: true,
-        },
-      },
-    },
+    select: flashcardGenerationDocumentSelect,
   });
 
   if (!document) {
@@ -84,109 +63,35 @@ export async function generateFlashcardsAction(
     };
   }
 
-  if (!document.content.trim() && !document.storagePath) {
+  const blocker = getFlashcardSourceBlocker(document);
+
+  if (blocker) {
     return {
-      message: "Add source content or upload a PDF before generating flashcards.",
+      message: blocker,
     };
   }
 
+  const hadFlashcards = Boolean(document.flashcardSet);
+
   try {
-    const source = await buildDocumentGroundingContext(
-      document,
-      await createServerSupabaseClient(),
-    );
-    const { value: generated } = await runMetered(
+    const supabase = await createServerSupabaseClient();
+    const source = await buildDocumentGroundingContext(document, supabase);
+
+    await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.FLASHCARDS,
         estimate: estimateGeneration({ documents: [source], structured: true }),
       },
-      async () =>
-        generateFlashcardsWithFallback(
+      () =>
+        generateAndSaveDocumentFlashcards({
+          userId: appUser.id,
+          document,
+          supabase,
           source,
-          (await readPreferences(appUser.id)).preferredProvider,
-        ),
+        }),
     );
-
-    await prisma.$transaction(async (tx) => {
-      const existingSet = await tx.flashcardSet.findUnique({
-        where: {
-          documentId: document.id,
-        },
-        select: {
-          id: true,
-        },
-      });
-
-      if (existingSet) {
-        await tx.flashcard.deleteMany({
-          where: {
-            flashcardSetId: existingSet.id,
-          },
-        });
-
-        await tx.flashcardSet.update({
-          where: {
-            id: existingSet.id,
-          },
-          data: {
-            title: `${document.title} flashcards`,
-            model: generated.model,
-            provider: generated.provider,
-            degradedGrounding: generated.degradedGrounding,
-            generationCount: {
-              increment: 1,
-            },
-            cards: {
-              create: generated.value.map((card, index) => ({
-                prompt: card.prompt,
-                answer: card.answer,
-                position: index,
-              })),
-            },
-          },
-        });
-      } else {
-        await tx.flashcardSet.create({
-          data: {
-            documentId: document.id,
-            userId: appUser.id,
-            title: `${document.title} flashcards`,
-            model: generated.model,
-            provider: generated.provider,
-            degradedGrounding: generated.degradedGrounding,
-            cards: {
-              create: generated.value.map((card, index) => ({
-                prompt: card.prompt,
-                answer: card.answer,
-                position: index,
-              })),
-            },
-          },
-        });
-      }
-
-      if (source.file && document.ingestionStatus !== DocumentIngestionStatus.READY) {
-        await tx.document.update({
-          where: {
-            id: document.id,
-          },
-          data: {
-            ingestionStatus: DocumentIngestionStatus.READY,
-          },
-        });
-      }
-
-      await recordProgressEvent(tx, {
-        type: ProgressEventType.FLASHCARDS_SAVED,
-        userId: appUser.id,
-        documentId: document.id,
-        metadata: {
-          regenerated: Boolean(document.flashcardSet),
-        },
-      });
-    });
   } catch (error) {
     return {
       message: getErrorMessage(error, "Flashcard generation failed. Try again in a moment."),
@@ -195,7 +100,7 @@ export async function generateFlashcardsAction(
 
   revalidateFlashcardRoutes(document.id);
   redirect(
-    `/documents/${document.id}?notice=${document.flashcardSet ? "flashcards-regenerated" : "flashcards-generated"}`,
+    `/documents/${document.id}?view=flashcards&notice=${hadFlashcards ? "flashcards-regenerated" : "flashcards-generated"}`,
   );
 }
 
