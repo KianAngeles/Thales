@@ -67,7 +67,7 @@ Settings preferences go in a new `UserPreference` model, one row per user, joine
 
 `Document.user` declared no `onDelete`, so it defaulted to `Restrict` while every other user relation cascaded. `prisma.user.delete()` therefore failed while the user owned any document — which is to say, for anyone who had ever used the app. **Resolved in Phase 9** by `20260831055743_cascade_documents_on_user_delete`; all ten `userId` foreign keys now read `CASCADE`.
 
-`User.timeZone` is rewritten on every page view by `app/_components/app/time-zone-sync.tsx`, which reads `Intl.DateTimeFormat().resolvedOptions().timeZone` and calls `syncTimeZoneAction`. That is why the General row is read-only, and why `sections/streaks.tsx:22` telling the user to change it in General currently points at nothing. Phase 1 resolves this with a `timeZoneAuto` flag that the sync action honours.
+`User.timeZone` is rewritten on every page view by `app/_components/app/time-zone-sync.tsx`, which reads `Intl.DateTimeFormat().resolvedOptions().timeZone` and calls `syncTimeZoneAction`. That is why the General row was read-only, and why the Streaks copy telling the user to change it in General pointed at nothing. **Resolved in Phase 1** by a `timeZoneAuto` flag the sync action honours: picking a zone by hand sets it false and the sync leaves it alone, and an "Auto-detect" option hands control back to the browser.
 
 ## 3. Shared Patterns
 
@@ -86,7 +86,7 @@ Written once here; every phase below reuses them.
 
 ### Live controls
 
-- Keep `settings-primitives.tsx` server-safe. Rows that are still disabled previews have no handlers and should not ship JavaScript.
+- Keep `settings-primitives.tsx` server-safe. A row with no handler should not ship JavaScript — which was true of every preview while this plan ran, and stays true of the two rows deliberately left disabled (streak freeze, default chat mode).
 - Extract the Tailwind class strings from those primitives into `app/_components/settings/settings-control-styles.ts`, a module with no JSX, so the disabled and the live control render identically.
 - Add `app/_components/settings/settings-controls.tsx` with `"use client"`, exporting `PreferenceToggle`, `PreferenceSelect`, and `PreferenceSegmented`. Optimistic through `useOptimistic` plus `useTransition`; failure surfaced through the existing `app/_components/ui/toast-context.tsx`.
 - A section imports from that file only for the rows it has activated, and drops `comingSoon` from `SettingsSection` only once every row in it is live.
@@ -468,7 +468,14 @@ Account deletion calls `supabase.auth.admin.deleteUser`, which requires a `SUPAB
 | Phase 8 | Plan & limits | Completed | No schema change: both dials already existed on `UsagePeriod`. `UsageSnapshot` was widened with `geminiRequests` and `geminiRequestAllowance`, which is what lets the section name the second cap the meter has always folded into its percentage without ever showing. The plan badge is computed from `allowanceCredits` against `DEFAULT_ALLOWANCE_CREDITS` — `Free`, `Extended`, or `Limited` — rather than hardcoded. A reset row states the day boundary in the student's own zone, and the same fix was carried into `usage-panel.tsx`, which formatted it in the server's zone and would have read 4:00 PM for a Manila user on a UTC deployment. "See plans" and "View invoices" are gone and `comingSoon` with them; no disabled control remains. |
 | Phase 9 | Data & privacy | Completed | `Document.user` now cascades, which is what unblocked the rest — verified against `information_schema`, where all ten `userId` foreign keys read `CASCADE`. `app/api/export/route.ts` returns every user-scoped table as flat JSON behind a `Content-Disposition`, and names the uploaded PDFs it does not carry. Three destructive actions in `app/_actions/data-privacy.ts`, each re-checking the phrase the dialog made the user type, because a server action is a public endpoint. Study data is swept table by table rather than left to the document cascade, which would miss a collection-backed quiz and an untethered progress event. Account deletion runs storage, then Prisma, then the Supabase auth user, so a failure leaves a login with nothing behind it rather than data the user asked to destroy that nobody can now reach. The destructive paths were never executed against real data. |
 
-`usage` has no phase. It is already complete.
+`usage` has no phase. It was already complete.
+
+**This plan is finished.** All ten sections read and write real state; none is a disabled preview. Two rows stay disabled on purpose and say why in their own copy — streak freeze and default chat mode — and both are recorded under Out of Scope below rather than left as pending work.
+
+Two things this plan did not resolve, neither belonging to a phase of its own:
+
+- A Google-only account is told it cannot disconnect Google until a password is set, and nothing anywhere lets it set one. See the note at the end of Phase 7 — this is the one place the finished settings surface still points at a door that does not exist.
+- `app/_components/layout/protected-user-badge.tsx` has no importers. Phase 7 updated it before discovering that; it is dead code and was not deleted.
 
 ## 6. Out of Scope
 
