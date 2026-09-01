@@ -2,16 +2,9 @@ import type { NextConfig } from "next";
 
 // Response headers applied to every route.
 //
-// Deliberately no Content-Security-Policy. A CSP is the header that matters
-// most here and also the one that breaks an app silently: react-pdf loads a
-// worker from /pdf.worker.min.mjs, the Supabase client opens its own
-// connections, and Tailwind injects styles. Shipping a policy nobody has
-// exercised in a real browser would either be so loose it means nothing or
-// tight enough to break the document viewer in a way no build step catches.
-// It belongs in a change that can be verified against a running page.
-//
-// What is here needs no such verification: each one refuses something the app
-// never does.
+// The request-specific nonce policy is applied by proxy.ts. These static
+// headers complement it and also cover API/static responses that do not need
+// a document CSP.
 const securityHeaders = [
   // The app serves user-uploaded PDFs through a signed-URL redirect. Sniffing
   // would let a file whose bytes look like something else be treated as that

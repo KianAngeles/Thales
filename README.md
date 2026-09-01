@@ -16,6 +16,21 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Content Security Policy
+
+Production responses enforce a request-nonce CSP from `proxy.ts`. Next.js 16
+reads the request policy and applies that nonce to its framework scripts and
+inline script/style elements. The only cross-origin browser connection allowed
+is the origin from `NEXT_PUBLIC_SUPABASE_URL`, which is required when the PDF
+viewer follows a signed Storage redirect. The local pdf.js worker is allowed by
+`worker-src 'self'`.
+
+Development sends the same policy as `Content-Security-Policy-Report-Only` and
+adds only the `unsafe-eval` and websocket allowances required by React debugging
+and HMR. Set `CSP_REPORT_ONLY=true` in staging or production to collect rollout
+telemetry at `/api/csp-report` before enforcing. Reports omit script samples and
+strip URL query strings before logging.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
