@@ -189,7 +189,10 @@ export function FlashcardReviewSurface({
               className="flip-card relative block h-[440px] w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               data-flipped={flipped}
             >
-              <span className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-[28px] border border-border bg-surface p-9 shadow-[var(--shadow-soft-strong)]">
+              <span
+                aria-hidden={flipped}
+                className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-[28px] border border-border bg-surface p-9 shadow-[var(--shadow-soft-strong)]"
+              >
                 <span
                   aria-hidden
                   className="card-texture pointer-events-none absolute inset-y-0 right-0 w-2/5"
@@ -209,7 +212,10 @@ export function FlashcardReviewSurface({
                 </span>
               </span>
 
-              <span className="flip-face flip-face-back absolute inset-0 flex flex-col overflow-hidden rounded-[28px] border border-primary/30 bg-primary/8 p-9 shadow-[var(--shadow-soft-strong)]">
+              <span
+                aria-hidden={!flipped}
+                className="flip-face flip-face-back absolute inset-0 flex flex-col overflow-hidden rounded-[28px] border border-primary/30 bg-primary/8 p-9 shadow-[var(--shadow-soft-strong)]"
+              >
                 <span className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
                   Answer
                 </span>

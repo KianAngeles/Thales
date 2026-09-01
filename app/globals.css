@@ -439,10 +439,24 @@ h4 {
 .flip-face {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  /* Some compositing paths still paint a face whose back is turned. Switch
+     visibility at the rotation midpoint as a second guard so the question and
+     answer can never be rendered on top of one another. */
+  visibility: visible;
+  transition: visibility 0s linear 250ms;
 }
 
 .flip-face-back {
   transform: rotateY(180deg);
+  visibility: hidden;
+}
+
+.flip-card[data-flipped="true"] .flip-face {
+  visibility: hidden;
+}
+
+.flip-card[data-flipped="true"] .flip-face-back {
+  visibility: visible;
 }
 
 /* With motion off the card must still turn over, or the answer is
@@ -451,9 +465,17 @@ h4 {
   .flip-card {
     transition: none;
   }
+
+  .flip-face {
+    transition: none;
+  }
 }
 
 :root[data-reduce-motion="true"] .flip-card {
+  transition: none;
+}
+
+:root[data-reduce-motion="true"] .flip-face {
   transition: none;
 }
 
