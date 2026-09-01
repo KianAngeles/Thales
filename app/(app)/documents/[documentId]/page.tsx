@@ -9,7 +9,6 @@ import { GenerationProvenance } from "@/src/features/documents/ui/generation-pro
 import { SummaryEditor } from "@/src/features/documents/ui/summary-editor";
 import { PdfSelectableViewer } from "@/src/features/documents/ui/pdf-selectable-viewer-lazy";
 import { UpdateDocumentForm } from "@/src/features/documents/ui/update-document-form";
-import { DocumentChatPanel } from "@/src/features/documents/ui/detail/document-chat-panel";
 import { DocumentDetailHeader } from "@/src/features/documents/ui/detail/document-detail-header";
 import { DocumentDetailsList } from "@/src/features/documents/ui/detail/document-details-list";
 import { DocumentWorkspace } from "@/src/features/documents/ui/detail/document-workspace";
@@ -200,12 +199,6 @@ export default async function DocumentDetailPage(props: {
                         : `Last ${scorePercent}%`,
                 },
               ]}
-            />
-
-            <DocumentChatPanel
-              documentTitle={document.title}
-              studyPartnerHref={studyPartnerHref}
-              widgetAvailable={preferences.floatingAskWidget}
             />
 
             <DocumentDetailsList
