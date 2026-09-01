@@ -1,7 +1,15 @@
 // Classic SM-2. Quality is mapped from a 4-button Anki-style rating rather
 // than exposed as a raw 0-5 scale, since nobody wants to grade their own
 // recall out of six.
-export type ReviewRating = "again" | "hard" | "good" | "easy";
+export const reviewRatings = ["again", "hard", "good", "easy"] as const;
+export type ReviewRating = (typeof reviewRatings)[number];
+
+const reviewRatingSet = new Set<unknown>(reviewRatings);
+
+/** Runtime guard for Server Actions and any other untyped transport boundary. */
+export function isReviewRating(value: unknown): value is ReviewRating {
+  return reviewRatingSet.has(value);
+}
 
 export type ScheduleState = {
   intervalDays: number;
