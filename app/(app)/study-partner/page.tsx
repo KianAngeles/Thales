@@ -19,7 +19,7 @@ export default async function StudyPartnerPage(props: {
   const searchParams = await props.searchParams;
   const requestedSessionId = searchParams.session?.trim();
   const [sessions, attachmentOptions, preferences] = await Promise.all([
-    listStudyPartnerSessionSnapshotsForCurrentUser(),
+    listStudyPartnerSessionSnapshotsForCurrentUser(requestedSessionId),
     listDocumentAttachmentOptionsForCurrentUser(),
     readPreferencesForCurrentUser(),
   ]);

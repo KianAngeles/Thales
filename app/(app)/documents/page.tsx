@@ -12,21 +12,23 @@ import {
   getDocumentPreviewText,
   getDocumentSourceLabel,
   getDocumentStudyState,
-  listDocumentsForCurrentUser,
+  listDocumentPageForCurrentUser,
 } from "@/src/features/documents/server/documents";
+import { CursorPagination } from "@/src/ui/app/cursor-pagination";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
 });
 
 export default async function DocumentsPage(props: {
-  searchParams: Promise<{ notice?: string }>;
+  searchParams: Promise<{ notice?: string; cursor?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const [documents, collections] = await Promise.all([
-    listDocumentsForCurrentUser(),
+  const [documentPage, collections] = await Promise.all([
+    listDocumentPageForCurrentUser(searchParams.cursor?.trim() || undefined),
     listCollectionsForCurrentUser(),
   ]);
+  const documents = documentPage.items;
   const notice = getDocumentNotice(searchParams.notice);
 
   const entries: DocumentLibraryEntry[] = documents.map((document) => {
@@ -156,6 +158,11 @@ export default async function DocumentsPage(props: {
         ) : null}
 
         <DocumentsLibrary documents={entries} collections={collections} />
+        <CursorPagination
+          path="/documents"
+          currentCursor={searchParams.cursor}
+          nextCursor={documentPage.nextCursor}
+        />
       </div>
     </DocumentsDropZone>
   );
