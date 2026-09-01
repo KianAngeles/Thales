@@ -233,6 +233,7 @@ export function DataPrivacyRows({
           // A full document load, not a router push. The account behind every
           // cached server component and every client cache is gone, and only a
           // fresh page has none of it left.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- deleting the account intentionally discards the entire client/router cache
           window.location.href = "/login?notice=account-deleted";
         }}
       />
