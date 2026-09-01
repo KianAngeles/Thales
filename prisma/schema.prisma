@@ -452,7 +452,7 @@ model QuizAttempt {
   // Postgres does not index a foreign key for you, and this one is read on
   // every quiz load, every dashboard latest-score lookup, and walked again by
   // the cascade whenever a quiz is regenerated or its document deleted.
-  @@index([quizSetId, createdAt])
+  @@index([quizSetId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model ChatSession {
