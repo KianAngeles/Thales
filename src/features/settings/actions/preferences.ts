@@ -285,19 +285,26 @@ export async function updatePreferenceAction(
   try {
     // Upsert rather than update: the create branch is what materializes the
     // row, since a user who has never changed a setting has none.
-    await prisma.userPreference.upsert({
+    const preferenceWrite = prisma.userPreference.upsert({
       where: { userId: appUser.id },
       create: { userId: appUser.id, ...data },
       update: data,
     });
 
-    // The zone is not a preference column, so it is a second write. Only ever
-    // to a zone `isSupportedTimeZone` accepted above.
+    // The zone itself and the switch that stops browser auto-detection must
+    // describe the same choice. Prisma's batch transaction is supported by
+    // the PostgreSQL adapter used here and rolls both writes back if either
+    // one fails.
     if (field === "timeZone" && value !== TIME_ZONE_AUTO) {
-      await prisma.user.update({
-        where: { id: appUser.id },
-        data: { timeZone: value },
-      });
+      await prisma.$transaction([
+        preferenceWrite,
+        prisma.user.update({
+          where: { id: appUser.id },
+          data: { timeZone: value },
+        }),
+      ]);
+    } else {
+      await preferenceWrite;
     }
 
     // Appearance renders from the cookie, so the row alone would save the
