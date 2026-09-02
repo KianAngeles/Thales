@@ -90,21 +90,25 @@ model User {
   displayName           String?
   createdAt             DateTime  @default(now())
 
-  documents      Document[]
-  collections    Collection[]
-  chatSessions   ChatSession[]
-  progressEvents ProgressEvent[]
+  documents        Document[]
+  collections      Collection[]
+  chatSessions     ChatSession[]
+  progressEvents   ProgressEvent[]
   // Study artifacts point back at their owner directly. See the note on
   // Summary.userId for why this is denormalized rather than reached through
   // the document.
-  summaries      Summary[]
-  flashcardSets  FlashcardSet[]
-  quizSets       QuizSet[]
+  summaries        Summary[]
+  flashcardSets    FlashcardSet[]
+  quizSets         QuizSet[]
   // Daily AI allowance: one period row per local day, plus one entry per
   // metered turn. See the notes on UsagePeriod for why both exist.
-  usagePeriods   UsagePeriod[]
-  usageEntries   UsageEntry[]
-  preference     UserPreference?
+  usagePeriods     UsagePeriod[]
+  usageEntries     UsageEntry[]
+  preference       UserPreference?
+  // The Research Workspace's root. The other research models each carry
+  // their own denormalized `userId` and arrive with the phase that creates
+  // them; see docs/research/data-model.md §5.
+  researchProjects ResearchProject[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -221,6 +225,15 @@ model UserPreference {
   /// the next page view. `User.timeZone` still holds the zone itself; this is
   /// only the question of who last decided it.
   timeZoneAuto Boolean @default(true)
+
+  /// Default citation style for new research projects, as a `CitationStyle`
+  /// name. A String rather than the enum for the same reason as
+  /// `preferredProvider`: src/features/settings/domain/defaults.ts owns the
+  /// option list and is deliberately Prisma-free so client controls can
+  /// import it. The project's own `citationStyle` column is what renders —
+  /// this only seeds it at creation, so changing it never rewrites a paper
+  /// already in progress.
+  researchCitationStyle String @default("APA7")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -661,4 +674,116 @@ model UsageEntry {
   @@index([userId, createdAt])
   @@index([periodId, feature])
   @@index([status, expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Research Workspace — see docs/research/data-model.md
+// ---------------------------------------------------------------------------
+
+/// The kind of paper a project is working towards. Shapes the default
+/// template and the register later phases write in. Not a permission:
+/// nothing is gated on it.
+enum ResearchPaperType {
+  THESIS
+  CAPSTONE
+  TERM_PAPER
+  RESEARCH_PROPOSAL
+}
+
+/// Academic level, for the same reason as ResearchPaperType — it changes what
+/// guidance a student is given, not what they are allowed to do.
+enum ResearchLevel {
+  SENIOR_HIGH
+  UNDERGRADUATE
+  GRADUATE
+}
+
+/// Where the student is in the work. Advisory, not a lock: every phase is
+/// navigable at any time. Drives the workspace's "next step" affordance and
+/// the dashboard card, nothing else.
+enum ResearchPhase {
+  QUESTION
+  SOURCES
+  SYNTHESIS
+  OUTLINE
+  DRAFT
+  REVIEW
+}
+
+/// The shape of a paper. Data, not a hardcoded prompt: the slot list for each
+/// template lives in src/features/research/domain/templates.ts, so changing a
+/// template is a domain edit rather than a migration. Nothing consumes these
+/// until R4.
+enum ResearchTemplate {
+  IMRAD
+  FIVE_CHAPTER
+  PROPOSAL
+}
+
+/// The style a project's reference list renders in.
+enum CitationStyle {
+  APA7
+  MLA9
+  IEEE
+  CHICAGO
+}
+
+/// A research project: the root of the Research Workspace, and the row every
+/// other research record will cascade from.
+///
+/// R0 creates it carrying `user` as its only relation field. Sources, notes,
+/// sections, artifacts, and research chat sessions each arrive with the
+/// migration that creates the model on the other side — declaring them here
+/// early would fail validation against models that do not exist yet. See
+/// docs/research/data-model.md §5 for the per-phase list.
+model ResearchProject {
+  id    String @id @default(cuid())
+  title String
+
+  /// Free text: "Computer Science", "Nursing". Shapes prompt register only.
+  field         String?
+  paperType     ResearchPaperType @default(THESIS)
+  level         ResearchLevel     @default(UNDERGRADUATE)
+  template      ResearchTemplate  @default(IMRAD)
+  /// Seeded from UserPreference.researchCitationStyle at creation. This
+  /// column is what renders; the preference only supplies the starting value.
+  citationStyle CitationStyle     @default(APA7)
+
+  /// Advisory position, not a gate.
+  phase      ResearchPhase @default(QUESTION)
+  /// Archive is deliberately distinct from delete: a finished thesis should
+  /// be able to leave the list without being destroyed.
+  archivedAt DateTime?
+
+  // --- R1 output -----------------------------------------------------------
+  // These columns ship in R0 and stay null until the question coach writes
+  // them. R1 is deliberately a migration-free phase because of it.
+  topic            String?
+  researchQuestion String?
+  /// Kept as Json rather than String[] because the coach stores a rationale
+  /// per sub-question and the pair travels together. Read through a zod
+  /// parser that returns a typed default for a malformed row, the way
+  /// readProgressEventMetadata does.
+  subQuestions     Json?
+  scope            Json?
+  variables        Json?
+  hypotheses       Json?
+  /// Set when the student edited the question by hand. Cleared by a
+  /// regeneration, exactly as Summary.editedAt is.
+  questionEditedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Owner. Cascade for the reason Document.user had to be changed to it:
+  /// a user relation that does not cascade blocks prisma.user.delete()
+  /// outright, which is what the Data & privacy account delete runs.
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// The library's default order.
+  @@index([userId, updatedAt])
+  /// The same, split by archived state, so the list page can exclude archived
+  /// projects without falling back to a scan.
+  @@index([userId, archivedAt, updatedAt])
 }
