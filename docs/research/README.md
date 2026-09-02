@@ -1,0 +1,77 @@
+# Research Workspace
+
+Documentation for Thales' Research Workspace — a persistent project surface that
+carries a student through a formal academic paper: research question → sources →
+synthesis → outline → draft → defense.
+
+**Status: planned. No implementation has started.** Nothing in this folder
+describes shipped behaviour.
+
+---
+
+## Start here
+
+| If you want to… | Read |
+| --- | --- |
+| Understand what the feature is and why | [`research-workspace.md`](./research-workspace.md) |
+| Pick up an implementation task | [`roadmap.md`](./roadmap.md) |
+| Know where code goes and what to reuse | [`architecture.md`](./architecture.md) |
+| Write or review a Prisma change | [`data-model.md`](./data-model.md) |
+| Touch anything that generates text | [`grounding-and-citations.md`](./grounding-and-citations.md) |
+| Work on source discovery (R7) | [`scholar-search.md`](./scholar-search.md) |
+| Write tests | [`testing.md`](./testing.md) |
+
+**Before writing any code that calls a model, read
+[`grounding-and-citations.md`](./grounding-and-citations.md).** It is short, and
+every rule in it is a requirement.
+
+---
+
+## The documents
+
+| File | Responsibility |
+| --- | --- |
+| [`research-workspace.md`](./research-workspace.md) | Product specification. What the feature is, who it is for, goals, anti-goals, the six phases as a student experiences them, and the product principles specific to research |
+| [`roadmap.md`](./roadmap.md) | The R0–R7 implementation plan. Per phase: goal, behavior, features, schema, layer work, reuse, dependencies, AI calls, grounding rules, error states, security, usage, testing, definition of done, out-of-scope, and independently pickable tasks. Also holds the open decisions and the architectural risks |
+| [`architecture.md`](./architecture.md) | Where the feature sits in the codebase, the two engineering constraints that shape it (the transaction pooler and the AI budget), the map/reduce call shape, and the reuse table |
+| [`data-model.md`](./data-model.md) | Every enum, model, index, and constraint the feature adds; migration order; cascade behaviour; the constraints Prisma cannot express |
+| [`grounding-and-citations.md`](./grounding-and-citations.md) | The integrity rules. Citation closure, the three access tiers, the three grounding levels, refusal thresholds, provider labelling, writing provenance, and the citation validator's exact contract |
+| [`scholar-search.md`](./scholar-search.md) | R7's full design — providers, normalization, DOI import, deduplication, caching, rate limits, PDF fetching — plus what R0–R6 must do so R7 is not a rewrite |
+| [`testing.md`](./testing.md) | The test harness, the established mocking pattern, what gets tested by kind, fixtures, the per-phase testing bar, and the manual verification checklist |
+
+Each file owns its subject. Where another file needs it, it links rather than
+repeating.
+
+---
+
+## Milestones
+
+| Milestone | Phases | Promise |
+| --- | --- | --- |
+| **M1** | R0 · R1 · R2 · R3 | Organize and synthesize your research sources |
+| **M2** | R4 · R5 · R6 | Plan and defend your paper |
+| **M3** | R7 | Find sources without leaving Thales |
+
+---
+
+## Where this sits in the project docs
+
+- `docs/project-roadmap.md` remains the canonical project-wide roadmap and
+  carries a summarised Research milestone linking to
+  [`roadmap.md`](./roadmap.md).
+- `docs/architecture/overview.md` remains the canonical project-wide
+  architecture document. [`architecture.md`](./architecture.md) describes only
+  this feature and overrides nothing in it.
+- `PRODUCT.md` remains the product schema of record.
+
+---
+
+## Before implementation starts
+
+Four decisions in [`roadmap.md`](./roadmap.md) §11 change product behaviour and
+need the product owner's approval: whether research sources appear in the main
+document library (D1, blocks R2), how hard Draft mode is gated (D4, blocks R5),
+the per-project source cap (D5, blocks R2), and whether research activity lights
+the study streak (D6, blocks R2).
+
+**First task: R0-1.** [`roadmap.md`](./roadmap.md) §3.
