@@ -1,0 +1,1063 @@
+# Research Workspace — Implementation Roadmap (R0–R7)
+
+The detailed build plan. `docs/project-roadmap.md` remains the canonical
+project-wide roadmap and carries only a summarised Research milestone that links
+here.
+
+**Status: planned. No implementation has started.**
+
+| This document owns | Lives elsewhere |
+| --- | --- |
+| Phasing, per-phase scope, tasks, definition of done, open decisions | Product reasoning → [`research-workspace.md`](./research-workspace.md) |
+| | Prisma models and constraints → [`data-model.md`](./data-model.md) |
+| | Layering, reuse, AI budget shape → [`architecture.md`](./architecture.md) |
+| | Integrity rules → [`grounding-and-citations.md`](./grounding-and-citations.md) |
+| | R7 provider design → [`scholar-search.md`](./scholar-search.md) |
+| | Test harness and conventions → [`testing.md`](./testing.md) |
+
+Nothing above is repeated below. A phase names the rule it must satisfy and
+links to it.
+
+---
+
+## 1. Milestones
+
+| Milestone | Phases | Ships | Usable on its own? |
+| --- | --- | --- | --- |
+| **M1 — Organize and synthesize your sources** | R0, R1, R2, R3 | Projects, question coach, source library with cached structured reads, literature matrix, themes, contradictions, gaps | **Yes.** This is the first release and the differentiator |
+| **M2 — Plan and defend your paper** | R4, R5, R6 | Outline, section briefs, three assist modes with provenance, critique, readiness check, defense questions, reference list, AI-use appendix | Yes, and only meaningful after M1 |
+| **M3 — Scholar search** | R7 | Crossref / OpenAlex / Semantic Scholar / arXiv discovery, DOI import, access tiers in the wild | Additive; the app is complete without it |
+
+**Build order is strict within a milestone.** R3 before R2 is impossible — it has
+nothing to reduce over. R5 before R4 produces prose with no plan behind it.
+
+Rough sizing, for sequencing rather than estimation: R0 small, R1 small, R2
+large, R3 large, R4 medium, R5 large, R6 medium, R7 large.
+
+---
+
+## 2. Obligations every phase carries
+
+Do not restate these in a PR description; do not skip them either.
+
+1. **Extend the account data export.** Any phase that adds a model touches
+   **two** files in the same PR: `buildExport()` in `app/api/export/route.ts`,
+   which is the JSON export itself, and `deleteStudyDataAction` in
+   `features/settings/actions/data-privacy.ts`, which holds the destructive
+   actions and no export at all. Extending only the second one leaves a
+   student's entire thesis silently missing from their export — the exact
+   failure this obligation exists to prevent.
+   ([`data-model.md`](./data-model.md) §8)
+2. **Verify account deletion still runs** with the new model populated.
+   `deleteAccountAction` relies on cascade, so this is a verification rather
+   than an edit. This is the exact failure `Document.user` once caused.
+3. **Meet the testing bar** in [`testing.md`](./testing.md) §5, including the two
+   boundary greps.
+4. **Light and dark mode** are first-class states, not a follow-up
+   (`PRODUCT.md`).
+5. **No new visual system.** Compose from `src/ui/*`.
+6. **Every AI call goes through `runMetered` / `beginMeteredTurn`**, gated before
+   anything is generated.
+7. **Every query filters on `userId` in the `where` clause.**
+8. **Update the Progress Tracker row** in `docs/project-roadmap.md` when a phase
+   changes state, and the status line at the top of this file.
+
+---
+
+## 3. R0 — Project foundation
+
+### Goal
+The smallest thing that proves the surface exists. No AI, no sources, no
+generation — a student can create a research project, name it, and see an empty
+workspace that tells them what comes next.
+
+### User-facing behavior
+`/research` lists the student's projects, newest first, with a create button and
+an empty state. Creating one asks for a title, paper type, level, template, and
+citation style, then lands on `/research/[projectId]`. The workspace shows six
+phase tabs; every tab but Question is an empty state naming its prerequisite.
+The sidebar gains a Research entry. The dashboard gains one card showing the most
+recently touched project and its next step.
+
+### Exact features
+- Project list with create, rename, archive, delete (typed confirmation, matching
+  the pattern in `features/settings/ui/data-privacy-rows.tsx`).
+- Create dialog: title, `ResearchPaperType`, `ResearchLevel`, `ResearchTemplate`,
+  `CitationStyle` (seeded from `UserPreference.researchCitationStyle`).
+- Workspace shell with phase tabs, active tab as a search param.
+- Phase indicator and a "next step" line driven by `domain/phases.ts`.
+- Sidebar nav entry; dashboard card.
+- Archive as distinct from delete — a finished thesis should leave the list
+  without being destroyed.
+
+### Schema
+R0 migration in [`data-model.md`](./data-model.md) §5: `ResearchProject` and its
+five enums, `User.researchProjects`, `UserPreference.researchCitationStyle`.
+
+### Work by layer
+- **domain** — `types.ts`, `schemas.ts` (create/rename/archive), `phases.ts`,
+  `templates.ts` (slot lists only; nothing consumes them until R4),
+  `limits.ts` (title length, project cap).
+- **server** — `projects.ts`: `listProjects`, `getOwnedProject`,
+  `createProject`, `renameProject`, `setArchived`, `deleteProject`.
+- **actions** — `projects.ts`, thin: parse → `requireOnboardedAppUser()` →
+  delegate → `revalidatePath`.
+- **ui** — `research-library.tsx`, `project-card.tsx`, `create-project-dialog.tsx`,
+  `project-workspace.tsx`, `phase-tabs.tsx`, `phase-empty-state.tsx`.
+- **routes** — `app/(app)/research/page.tsx`, `loading.tsx`,
+  `[projectId]/page.tsx`, `[projectId]/loading.tsx`, `[projectId]/not-found.tsx`.
+
+### Reuse
+`src/ui/*` primitives — including `src/ui/empty-state.tsx`, which sits at the
+top level, not under `ui/app/`; `ui/app/screen-header.tsx`, `page-intro.tsx`,
+`cursor-pagination.tsx`; `documents-library.tsx` as the
+structural reference for a list page; `app-sidebar.tsx` for the nav entry;
+`requireOnboardedAppUser()`.
+
+### New files
+As listed under **Work by layer**, plus a dashboard query. It lives in
+`features/research/server/` and the dashboard imports it directly, which is
+what `features/dashboard/server/snapshot.ts` already does with
+`features/quizzes/server/weak-spots` and `features/settings/server/read`. See
+§12, risk 12 — the documented cross-feature rule and the code disagree, and
+this follows the code rather than making Research the lone exception.
+
+### Dependencies
+None.
+
+### AI calls
+**None.** R0 makes no provider call of any kind.
+
+### Grounding rules
+Not applicable — nothing is generated.
+
+### Error and empty states
+- No projects yet → empty state explaining what a research project is, with the
+  create action.
+- Project not found or owned by someone else → `notFound()`, never a 403.
+- Duplicate title → allowed; titles are not unique.
+- Every non-Question tab → an empty state naming its prerequisite ("Add sources
+  before synthesising").
+- Project cap reached → create is disabled with the reason.
+
+### Security and ownership
+`requireOnboardedAppUser()` in every action and page. Every query filters on
+`userId`. Server Actions are re-checked server-side — a direct POST is reachable
+without the form. Archive and delete take the project id from the form and
+resolve it owner-scoped before touching it.
+
+### Usage and rate limits
+No AI credits. No new rate-limit rule — project creation is a cheap authenticated
+write behind an existing session check.
+
+### Testing
+Ownership tests for all six `projects.ts` entry points. `phases.ts` next-step
+resolution. `templates.ts` slot integrity. Schema validation for the create
+form's rejections.
+
+### Definition of Done
+A student creates, renames, archives, and deletes a project; the workspace
+renders six tabs with honest empty states; the sidebar and dashboard link to it;
+project rows appear in the account export; account deletion still works;
+`npm test && npm run typecheck && npm run lint && npm run build` passes.
+
+### Explicitly NOT in R0
+No AI. No sources. No question fields written. No section rows. No chat. No
+export. Templates are defined but unused.
+
+### Tasks
+| # | Task |
+| --- | --- |
+| R0-1 | Add the R0 Prisma migration; run `prisma validate` and `prisma generate` |
+| R0-2 | `domain/types.ts`, `schemas.ts`, `limits.ts` |
+| R0-3 | `domain/phases.ts` — order, labels, next-step copy + tests |
+| R0-4 | `domain/templates.ts` — three template slot lists + tests |
+| R0-5 | `server/projects.ts` — six owner-scoped functions |
+| R0-6 | `actions/projects.ts` |
+| R0-7 | `/research` route + `research-library.tsx` + empty state |
+| R0-8 | `create-project-dialog.tsx` |
+| R0-9 | `/research/[projectId]` route + `project-workspace.tsx` + `phase-tabs.tsx` |
+| R0-10 | Per-tab empty states |
+| R0-11 | Sidebar entry in `ui/layout/app-sidebar.tsx` |
+| R0-12 | Dashboard card; query in `features/research/server/`, imported directly by the dashboard |
+| R0-13 | Archive/delete with typed confirmation |
+| R0-14 | Extend `buildExport()` in `app/api/export/route.ts` and `deleteStudyDataAction` in `features/settings/actions/data-privacy.ts`; verify account deletion |
+| R0-15 | Ownership and domain tests |
+| R0-16 | `UserPreference.researchCitationStyle` plumbing: `PREFERENCE_DEFAULTS` and its `satisfies` type in `settings/domain/defaults.ts`, a `normalizeCitationStyle` alongside the existing normalizers, the `select` block and `UserPreferences` type in `settings/server/read.ts`, and `settings/server/seed.ts`. Pairs with R0-1 — the column is inert until this lands, and R0-2 covers only `features/research/domain/` |
+
+---
+
+## 4. R1 — Question coach
+
+### Goal
+Turn a vague topic into a defensible research question. One prompt, no schema
+change, high perceived value — and it produces the anchor every later prompt
+needs.
+
+### User-facing behavior
+The Question tab takes a topic in free text. The coach responds with an
+interrogation rather than an answer: what is too broad, what is not measurable,
+what is not feasible for one student in one term, and 3–5 candidate refinements
+each with its trade-off stated. The student picks or writes their own, then saves
+a research question, sub-questions, scope and delimitations, variables, and — for
+quantitative work — hypotheses. Everything saved is editable by hand.
+Regenerating warns that it overwrites, exactly as summary regeneration does.
+
+### Exact features
+- Topic intake with field / paper type / level already on the project.
+- Coach generation returning: critique of the topic, 3–5 candidate questions with
+  trade-offs, feasibility flags.
+- Save-and-edit for research question, sub-questions (2–4, each with a
+  rationale), scope and delimitations, variables (IV/DV/mediating), hypotheses
+  (null + alternative), all skippable.
+- Feasibility warnings for questions needing inaccessible data.
+- `questionEditedAt` semantics matching `Summary.editedAt`.
+- Advancing `phase` to `SOURCES` once a question is saved.
+
+### Schema
+**None.** R1 writes to columns R0 created — the cheapest phase boundary in the
+plan. ([`data-model.md`](./data-model.md) §5)
+
+### Work by layer
+- **domain** — `project-fields.ts` (safe readers for the four Json columns),
+  question/sub-question/hypothesis zod schemas, prompt-input shape.
+- **server** — `question-coach.ts`: builds the `ADVICE`-level prompt, calls the
+  chain, parses structured output; `projects.ts` gains `saveQuestion`.
+- **actions** — `question.ts`: `runQuestionCoachAction`, `saveQuestionAction`.
+- **ui** — `question-coach.tsx`, `question-candidates.tsx`,
+  `question-summary-card.tsx`, `question-editor.tsx`.
+
+### Reuse
+The provider chain and `isAnyChatProviderConfigured()`; `runMetered` +
+`estimateGeneration`; `groundingRule()` from `lib/ai/grounding/level.ts`;
+`summary-editor.tsx` as the edit-in-place reference; `generation-provenance.tsx`
+for the provider badge.
+
+### Dependencies
+R0.
+
+### AI calls
+**One per coach run.** No document is in context, so no PDF is sent and no Gemini
+request is required — the chain may answer on any provider. Structured JSON
+output.
+
+### Grounding rules
+`ADVICE` level ([`grounding-and-citations.md`](./grounding-and-citations.md) §3).
+The coach may give process guidance and must not make empirical claims about the
+student's field, cite anything, or assert what the literature says. The UI labels
+the panel as process guidance. No citation validation is needed because no
+citation may appear; the bare author-year regex from §8 runs anyway as a
+backstop and fails the generation if it hits.
+
+### Error and empty states
+- No topic entered → the coach action is disabled.
+- No provider configured → the existing message.
+- Usage limit reached → the feature's `{ message }` form state, with the reset
+  distance from `formatResetDistance`.
+- Model returned unparseable JSON → one retry, then an honest failure that does
+  not lose the student's typed topic.
+- Question saved but no sub-questions → allowed; the tab shows what is missing
+  without blocking.
+
+### Security and ownership
+Project resolved owner-scoped before any generation. Topic length capped in
+`domain/limits.ts`. Saved fields validated by zod at the action boundary, not
+trusted from the client.
+
+### Usage and rate limits
+`UsageFeature.RESEARCH_WRITING`. Gated by `runMetered` before the call. No new
+rate-limit rule — the daily allowance is the control, and a coach run is one
+inexpensive text call.
+
+### Testing
+`project-fields.ts` malformed-Json defaults. Coach output parsing, including the
+unparseable case. A refusal test proving no provider call when no provider is
+configured. A metering test. Ownership on `saveQuestion`.
+
+### Definition of Done
+A student goes from a topic sentence to a saved, editable research question with
+sub-questions and scope; regeneration warns and preserves nothing silently; the
+provider badge is correct; the phase advances.
+
+### Explicitly NOT in R1
+No sources. No literature-informed question refinement — the coach knows nothing
+about any paper and must not pretend to. No methodology design (that is R4). No
+outline.
+
+### Tasks
+| # | Task |
+| --- | --- |
+| R1-1 | `domain/project-fields.ts` + tests |
+| R1-2 | zod schemas for question, sub-questions, scope, variables, hypotheses |
+| R1-3 | `server/question-coach.ts` — prompt, call, structured parse |
+| R1-4 | `server/projects.ts` — `saveQuestion` with `questionEditedAt` semantics |
+| R1-5 | `actions/question.ts`, metered |
+| R1-6 | `question-coach.tsx` — topic intake and coach output |
+| R1-7 | `question-candidates.tsx` — candidates with trade-offs |
+| R1-8 | `question-editor.tsx` + `question-summary-card.tsx` |
+| R1-9 | Regeneration warning; phase advance to SOURCES |
+| R1-10 | Tests: parsing, refusal, metering, ownership |
+
+---
+
+## 5. R2 — Sources
+
+### Goal
+The data layer everything downstream consumes: a source library with a cached,
+structured, per-source read that makes affordable synthesis possible.
+
+**This is the phase that decides whether R3 is affordable.** Read
+[`architecture.md`](./architecture.md) §3 before starting it.
+
+### User-facing behavior
+The Sources tab lists the project's sources with triage state, relevance, and an
+access badge. Adding a source offers three routes: upload a PDF, add manually
+(book, website, interview), or — greyed out with "coming soon" — search
+(R7). An uploaded PDF is extracted immediately; metadata is auto-filled and
+shown as *unconfirmed* until the student confirms it. Generating a source card
+is an explicit action per source, with a "generate all missing" that states the
+cost first. The card shows objective, method, findings with page anchors, stated
+limitations, and relevance to *this project's* question. Selecting text in the
+PDF offers "Save as note" alongside the existing "Ask about this". Sources can be
+marked TO_READ / READING / READ / EXCLUDED, with a reason required to exclude.
+
+### Exact features
+- Add source: PDF upload, manual entry, (search stub).
+- Metadata extraction from the first page, always editable, `metadataVerified`
+  false until confirmed.
+- Access tier derived and displayed, with a plain explanation of what each tier
+  can be used for.
+- Source card generation — per source and batched — with cost stated.
+- Card is editable; editing sets `cardEditedAt` and retires the degraded badge.
+- Triage states, relevance rating, exclusion reason.
+- Notes: create from selection, from the card, or free-standing; kinds
+  QUOTE/PARAPHRASE/IDEA/GAP/QUESTION; a QUOTE requires a source.
+- Credibility observations — year, venue, sample size where the card found one,
+  and a caution for non-peer-reviewed or dated sources. Observations, never a
+  trust score.
+- Source detail route with the PDF viewer and card side by side.
+- Reordering; source cap enforcement.
+
+### Schema
+R2 migration in [`data-model.md`](./data-model.md) §5 — `ResearchSource`,
+`ResearchNote`, their enums, `DocumentOrigin.RESEARCH_SOURCE`,
+`UsageFeature.RESEARCH_SOURCE_CARD`, `ProgressEventType.RESEARCH_SOURCE_READ`,
+and the two hand-written `CHECK` constraints from §6. **The R7 columns
+(`access`, `abstract`, `external*`) ship here** — see
+[`scholar-search.md`](./scholar-search.md) §11.
+
+### Work by layer
+- **domain** — `source-card.ts` (shape + safe reader), source and note schemas,
+  `limits.ts` additions (`MAX_SOURCES_PER_PROJECT`, note and card size caps).
+- **server** — `sources.ts` (CRUD, triage, ordering), `access-tier.ts` (derives
+  the tier — the only place tier is decided), `source-cards.ts` (the map step),
+  `notes.ts`, `metadata-extraction.ts`.
+- **actions** — `sources.ts`, `notes.ts`.
+- **ui** — `source-list.tsx`, `source-row.tsx`, `add-source-dialog.tsx`,
+  `manual-source-form.tsx`, `source-card.tsx`, `source-card-editor.tsx`,
+  `access-badge.tsx`, `triage-controls.tsx`, `credibility-notes.tsx`,
+  `note-list.tsx`, `note-composer.tsx`.
+- **routes** — `[projectId]/sources/[sourceId]/page.tsx` + `loading` +
+  `not-found`.
+
+### Reuse
+The **entire upload path** — `features/documents/actions/uploads.ts`,
+`lib/pdf/extraction.ts`, `lib/storage/documents.ts`, content hashing and
+deduplication. `pdf-selectable-viewer.tsx` and its lazy wrapper.
+`ask-about-selection.tsx`, extended with a second action rather than duplicated.
+`resolveFallbackGrounding` and `buildScannedPdfMessage` for the unreadable case.
+`recordProgressEvent`. `file-drop-overlay.tsx`, `documents-drop-zone.tsx`.
+
+### Dependencies
+R0. R1 is a soft dependency: card generation asks for relevance *to the research
+question*, which is much weaker without one. Degrade gracefully — if no question
+is saved, omit that field rather than inventing a question.
+
+### AI calls
+- **Metadata extraction:** one cheap text call over the first ~2 pages of
+  extracted text. Optional — skip entirely if a title can be taken from the PDF
+  metadata block, and never block the upload on it.
+- **Source card:** one call per source, over **extracted text by default**, on
+  whichever provider the chain reaches first. This is the decision that keeps
+  Gemini's 18 daily requests intact. A direct Gemini PDF read is offered only for
+  sources whose extraction is `INSUFFICIENT`, as an explicit per-source action
+  that states it will spend a Gemini request.
+- Cards are cached forever and never regenerated implicitly.
+
+### Grounding rules
+`SOURCE` level. A card describes one paper and may not compare it to another.
+Findings carry page anchors where the extraction preserved them; a finding
+without an anchor is still allowed but rendered without one — anchors are not
+invented. `cardDegradedGrounding` is set when the card came from extracted text.
+`access` is derived, never settable
+([`grounding-and-citations.md`](./grounding-and-citations.md) §2).
+
+### Error and empty states
+- No sources → empty state explaining the three ways to add one.
+- Scanned/image-only PDF → refused **at add time** with
+  `buildScannedPdfMessage`; the source is still created at `ABSTRACT_ONLY` or
+  `METADATA_ONLY` so the citation survives, and the card action is disabled with
+  the reason.
+- Extraction pending → the row shows a pending state; card generation is
+  disabled, not queued.
+- Card generation failed → the source keeps its previous card, if any, and shows
+  a retry.
+- Upload too large / wrong type → the existing upload errors.
+- Duplicate PDF (same content hash) → reuses the existing `Document`, and if that
+  document already backs a source in this project, says so rather than creating a
+  second row.
+- Source cap reached → add is disabled with the count.
+- Excluding without a reason → blocked with an inline message.
+
+### Security and ownership
+Every source, note, and card query filters on `userId` **directly**, not via the
+project relation — the nested-ownership case is the one that gets missed. Storage
+paths stay prefixed with the auth user id and are served through short-lived
+signed URLs, unchanged from the existing upload path. Manual metadata is
+validated and length-capped; `url` and `doi` are stored as text and never
+fetched in R2.
+
+### Usage and rate limits
+`UsageFeature.RESEARCH_SOURCE_CARD`, one metered turn per card. The batch action
+meters each card separately so a mid-batch limit stops cleanly with the completed
+cards kept. Uploads reuse the existing `upload` rate limit. Batch card generation
+gets a confirmation dialog stating how many calls it will make and what fraction
+of the remaining allowance that is — read from the usage snapshot, not guessed.
+
+### Testing
+`access-tier.ts` truth table. `source-card.ts` malformed-Json defaults.
+Ownership on every source and note entry point, including the nested note case.
+A refusal test proving an `INSUFFICIENT` source makes no provider call. Metering
+tests including partial batch failure. Duplicate-hash handling. `CHECK`
+constraint presence verified by `prisma validate` plus a migration review.
+
+### Definition of Done
+A student adds 5 PDFs, gets 5 structured cards without exhausting Gemini's daily
+requests, triages them, saves notes from highlights, and sees honest access
+badges. A scanned PDF is refused clearly at add time. Sources and notes are in
+the account export.
+
+### Explicitly NOT in R2
+No cross-source anything — no themes, no comparison, no matrix, no
+contradictions. No external search or DOI lookup (columns only, no calls). No
+outline, sections, or drafting. No reference list. No PDF fetching from a URL.
+
+### Tasks
+| # | Task |
+| --- | --- |
+| R2-1 | R2 migration incl. R7 columns; append the two `CHECK` constraints; document them in the migration file |
+| R2-2 | `domain/source-card.ts` + safe reader + tests |
+| R2-3 | `domain/schemas.ts` — source, manual entry, note; `limits.ts` additions |
+| R2-4 | `server/access-tier.ts` + full truth-table tests |
+| R2-5 | `server/sources.ts` — CRUD, triage, ordering, cap enforcement |
+| R2-6 | Wire PDF upload to create `Document` + `ResearchSource` in one flow |
+| R2-7 | `server/metadata-extraction.ts` — optional, non-blocking |
+| R2-8 | `server/source-cards.ts` — the map step, extracted-text-first |
+| R2-9 | Gemini-direct card path for `INSUFFICIENT` sources, opt-in and cost-stated |
+| R2-10 | `server/notes.ts` + `actions/notes.ts` |
+| R2-11 | Extend `ask-about-selection.tsx` with "Save as note" |
+| R2-12 | `actions/sources.ts`, metered |
+| R2-13 | `source-list.tsx`, `source-row.tsx`, `access-badge.tsx`, `triage-controls.tsx` |
+| R2-14 | `add-source-dialog.tsx` + `manual-source-form.tsx` + disabled search stub |
+| R2-15 | `source-card.tsx` + `source-card-editor.tsx` (`cardEditedAt`) |
+| R2-16 | `credibility-notes.tsx` |
+| R2-17 | Source detail route with viewer + card |
+| R2-18 | Batch "generate all missing" with the cost confirmation |
+| R2-19 | `RESEARCH_SOURCE_READ` progress event on the TO_READ→READ transition |
+| R2-20 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
+| R2-21 | Tests per [`testing.md`](./testing.md) §5 |
+
+---
+
+## 6. R3 — Synthesis
+
+### Goal
+The differentiator. Turn cached cards into the cross-source analysis a literature
+review is actually assessed on — and do it for one AI call.
+
+### User-facing behavior
+The Synthesis tab shows, without any AI call: the literature matrix, coverage
+warnings, and which sources qualify. One **Synthesize** action produces themes,
+agreements and contradictions, and a gap analysis with a drafted justification of
+the study — each claim carrying source chips that link to the source card.
+Claims the model could not anchor appear separately and are labelled
+interpretations. If the gap found does not match the saved research question, the
+tool says so prominently. Adding a source afterwards marks the synthesis stale
+with a count, and offers regeneration; it never re-runs by itself. A project chat
+grounded on the whole source pack sits alongside.
+
+### Exact features
+- **Literature matrix** — sources × (method, sample, findings, limitations,
+  relevance), sortable, exportable to CSV. **Zero AI calls.**
+- **Coverage warnings** — publication-year skew, single-country or
+  single-method concentration, sub-questions with no supporting source,
+  sources excluded from analysis and why. **Zero AI calls.**
+- **Theme map** — 3–6 named themes, sources under each, and sources under none.
+- **Agreements and contradictions** — with candidate explanations for each
+  conflict (different populations, eras, measures).
+- **Gap analysis** — what the collected literature does not cover, cross-checked
+  against the research question, with an explicit mismatch warning.
+- **Staleness** — computed on read from `ResearchArtifact.sourceIds`.
+- **Project chat** — `PROJECT`-grounded, streaming, a sibling of the
+  study-partner route.
+- Artifacts are editable; editing sets `editedAt` and regeneration warns.
+
+### Schema
+R3 migration: `ResearchArtifact`, `ResearchArtifactKind`,
+`UsageFeature.RESEARCH_SYNTHESIS`,
+`ProgressEventType.RESEARCH_SYNTHESIS_SAVED`, `ChatSession.researchProjectId` and
+`ChatSessionMode.RESEARCH`.
+
+### Work by layer
+- **domain** — `synthesis.ts` (claim and artifact shapes + safe readers),
+  `matrix.ts` (pure derivation from cards), `coverage.ts` (pure warnings),
+  `limits.ts` (`MIN_SYNTHESIS_SOURCES = 3`).
+- **server** — `source-pack.ts` (numbered pack + budget allocation),
+  `synthesis.ts` (the reduce step), `citation-validation.ts`, `staleness.ts`,
+  `research-chat.ts`.
+- **actions** — `synthesis.ts`.
+- **routes** — `app/api/research/messages/route.ts`.
+- **ui** — `literature-matrix.tsx`, `theme-map.tsx`, `contradictions.tsx`,
+  `gap-analysis.tsx`, `coverage-warnings.tsx`, `staleness-banner.tsx`,
+  `claim-chip.tsx`, `synthesis-panel.tsx`, `research-chat.tsx`.
+
+### Reuse
+`collection-grounding.ts`'s `allocateBudget` water-filling and concurrency
+helper — extract and share rather than copy. `study-partner/server/chain.ts` and
+`app/api/study-partner/messages/route.ts` as the pattern for the streaming route,
+including `beginMeteredTurn` before the stream opens. `quiz-score-trend.tsx` and
+`stat-strip.tsx` for the matrix and coverage visuals. `generation-provenance.tsx`
+for provider and degraded badges. `reply-provider-badge.tsx`.
+
+### Dependencies
+R2 (cards). R1 is a real dependency here, not a soft one: the gap analysis
+cross-check needs a saved research question. Without one, run the rest and
+disable the cross-check with an explanation.
+
+### AI calls
+- **One per synthesis run**, over the cached cards. Not per artifact — themes,
+  contradictions, and gaps come back in **one structured response** and are
+  written as three artifacts. Splitting them would triple the cost for no gain.
+- **One per chat turn**, streaming.
+- The matrix, coverage warnings, and staleness cost **nothing**.
+
+### Grounding rules
+`PROJECT` level, forced to `strict` regardless of `UserPreference.grounding`.
+Only `READ` + `FULL_TEXT` sources enter the pack. Every claim carries `[Sn]`
+markers validated by `citation-validation.ts`; unanchored claims are demoted to
+interpretations; out-of-scope ids are dropped and logged; a bare author-year
+fails the generation. Full rules:
+[`grounding-and-citations.md`](./grounding-and-citations.md) §§1, 4, 5, 8.
+
+### Error and empty states
+- Fewer than 3 qualifying sources → refusal naming how many qualify and why the
+  others do not. **No AI call is made.**
+- Sources qualifying but missing cards → excluded, listed by name under the
+  result.
+- All sources `INSUFFICIENT` → the scanned-PDF refusal.
+- Structured output failed validation twice → honest failure, previous artifacts
+  untouched.
+- Stale synthesis → banner with the count and a regenerate action; the existing
+  result stays readable.
+- No research question → gap cross-check disabled with an explanation.
+- Chat asked for a source the project lacks → the assistant says so and offers to
+  add it.
+
+### Security and ownership
+Pack assembly loads sources in one owner-scoped query; the pack is built from
+that result and never from ids supplied by the client. The chat route uses
+`requireApiUser(request, { mode: "json" })` and `applyResponseCookies`. The
+project id in a chat request is resolved owner-scoped before any context is
+assembled. Artifact writes are owner-scoped on the project.
+
+### Usage and rate limits
+`RESEARCH_SYNTHESIS` for the reduce step, `CHAT` for chat turns — chat is chat,
+and folding it into a research bucket would misreport the breakdown. The chat
+route adds the existing `chat` rate limit. Synthesis is gated by `runMetered`
+before pack assembly reaches a provider. The synthesize button shows the
+estimated cost against the remaining allowance.
+
+### Testing
+`matrix.ts` and `coverage.ts` are pure and get thorough tests — they are most of
+the tab's value and cost nothing to verify. `citation-validation.ts` gets a test
+per rule in §8, including the `synthesis-hallucinated-citation.json` fixture.
+`staleness.ts` across added/removed/unchanged. Refusal test proving no provider
+call below the threshold. Metering, including the streaming 429-before-stream
+case. Ownership on artifacts and pack assembly.
+
+### Definition of Done
+Eleven sources produce a matrix with no AI call, and one synthesize run produces
+themes, contradictions, and a gap analysis in which **every** finding links to a
+source the student uploaded. A fabricated citation in a model response is
+demonstrably stripped by the validator (fixture test). Adding a twelfth source
+marks the result stale without re-running anything. **This is the M1 release
+gate.**
+
+### Explicitly NOT in R3
+No outline or sections. No drafting or prose generation of any kind beyond the
+gap-justification paragraph. No reference list formatting. No defense questions.
+No external sources.
+
+### Tasks
+| # | Task |
+| --- | --- |
+| R3-1 | R3 migration |
+| R3-2 | Extract `allocateBudget` + concurrency helper into a shared module; repoint `collection-grounding.ts` at it |
+| R3-3 | `server/source-pack.ts` — numbered pack, tier filter, budget, exclusion list |
+| R3-4 | `server/citation-validation.ts` + the full rule test set |
+| R3-5 | `test/fixtures/research/synthesis-hallucinated-citation.json` |
+| R3-6 | `domain/matrix.ts` + tests |
+| R3-7 | `domain/coverage.ts` + tests |
+| R3-8 | `server/synthesis.ts` — one call, three artifacts |
+| R3-9 | `server/staleness.ts` + tests |
+| R3-10 | `actions/synthesis.ts`, metered, with the threshold refusal |
+| R3-11 | `literature-matrix.tsx` + CSV export |
+| R3-12 | `theme-map.tsx`, `contradictions.tsx`, `gap-analysis.tsx`, `claim-chip.tsx` |
+| R3-13 | `coverage-warnings.tsx`, `staleness-banner.tsx` |
+| R3-14 | Artifact editing with `editedAt` + regeneration warning |
+| R3-15 | `app/api/research/messages/route.ts` + `server/research-chat.ts` |
+| R3-16 | `research-chat.tsx` with mode label and provider badge |
+| R3-17 | `RESEARCH_SYNTHESIS_SAVED` progress event |
+| R3-18 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
+| R3-19 | M1 manual verification pass ([`testing.md`](./testing.md) §6) |
+
+---
+
+## 7. R4 — Outline
+
+### Goal
+Turn synthesis into a writing plan: a section structure, a brief per section, and
+sources assigned to the sections they support.
+
+### User-facing behavior
+The Outline tab generates a skeleton from the project's template. Each section
+carries a brief — what it must accomplish, what it must not contain, a word
+target, the argument it needs to land. Sources and notes are assigned to
+sections by drag or menu; a section with no assigned source is visibly flagged.
+Sections can be added, renamed, reordered, and deleted. Regenerating preserves
+student edits by default.
+
+### Exact features
+- Template-driven skeleton for IMRaD, five-chapter, and proposal shapes.
+- Per-section brief generation.
+- Source and note assignment, with unassigned-source and unsupported-section
+  flags.
+- Add / rename / reorder / delete sections.
+- Methodology guidance — design, sampling, instrument, analysis plan, ethics —
+  as `ADVICE`-level content on the methodology section's brief.
+- Word-target totals against a project target.
+
+### Schema
+R4 migration: `ResearchSection`, the `SectionSources` implicit many-to-many,
+`ResearchNote.sectionId`.
+
+### Work by layer
+- **domain** — `templates.ts` becomes load-bearing; `outline.ts` (brief shape +
+  safe reader); assignment-validity helpers.
+- **server** — `outline.ts` (skeleton creation via `createMany`, brief
+  generation, reordering), `sections.ts`.
+- **actions** — `outline.ts`.
+- **ui** — `outline-board.tsx`, `section-row.tsx`, `section-brief-card.tsx`,
+  `source-assignment.tsx`, `unassigned-warnings.tsx`.
+
+### Reuse
+`ui/menu.tsx`, `ui/segmented.tsx`, `ui/tabs.tsx`; `quiz-questions-editor.tsx` as
+the reference for an ordered, editable, reorderable list with server-persisted
+positions.
+
+### Dependencies
+R0, R1 (the question), R3 (briefs are much stronger with themes and gaps; degrade
+to a generic brief and say so when synthesis is absent).
+
+### AI calls
+**One per outline generation** covering all sections' briefs in a single
+structured response. Not one per section. Regenerating a single section's brief
+is a second, smaller call and is the cheaper default action.
+
+### Grounding rules
+Mixed and explicitly separated. Structural guidance is `ADVICE`. Any brief
+sentence referring to what the literature says is `PROJECT`-grounded and carries
+`[Sn]` markers through the same validator. A brief must never assert a finding
+without a marker.
+
+### Error and empty states
+- No synthesis yet → generation is allowed, with a banner saying briefs will be
+  generic.
+- No question → blocked, pointing at the Question tab.
+- Section with no sources → an inline flag, never a blocking error.
+- Reorder conflict (double submit) → resolved by the unique constraint; the UI
+  re-reads rather than erroring.
+- Deleting a section with notes → confirm, and explain the notes survive.
+
+### Security and ownership
+Section and assignment writes resolve the project owner-scoped first; assignment
+verifies both the section and the source belong to the same project **and** the
+same user. Skeleton creation uses `createMany` with `skipDuplicates` — never an
+interactive transaction ([`architecture.md`](./architecture.md) §2).
+
+### Usage and rate limits
+`RESEARCH_WRITING`. No new rate-limit rule.
+
+### Testing
+`templates.ts` for each template. Brief safe-reader. Ordering invariants under
+concurrent reorder. Assignment cross-project rejection (a source from project A
+cannot be assigned to a section in project B). `createMany` idempotency.
+
+### Definition of Done
+A student generates a five-chapter or IMRaD outline with briefs, assigns their
+eleven sources across it, and can see at a glance which sections have no support.
+Reordering survives a reload.
+
+### Explicitly NOT in R4
+No prose. No drafting. No critique. No reference list. `studentContent` and
+`aiContent` columns are not written by R4.
+
+### Tasks
+| # | Task |
+| --- | --- |
+| R4-1 | R4 migration |
+| R4-2 | Flesh out `domain/templates.ts` for all three shapes + tests |
+| R4-3 | `domain/outline.ts` — brief shape + safe reader |
+| R4-4 | `server/outline.ts` — `createMany` skeleton creation |
+| R4-5 | `server/outline.ts` — brief generation, one call, validated |
+| R4-6 | `server/sections.ts` — add/rename/reorder/delete |
+| R4-7 | Source and note assignment with cross-project checks |
+| R4-8 | `actions/outline.ts`, metered |
+| R4-9 | `outline-board.tsx` + `section-row.tsx` with reordering |
+| R4-10 | `section-brief-card.tsx` with edit-in-place |
+| R4-11 | `source-assignment.tsx` + `unassigned-warnings.tsx` |
+| R4-12 | Methodology guidance on the methodology brief |
+| R4-13 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
+| R4-14 | Tests |
+
+---
+
+## 8. R5 — Draft
+
+### Goal
+Help a student write their own paper. The integrity work concentrates here; this
+phase must not be rushed.
+
+### User-facing behavior
+Each section opens an editor. The assist mode is chosen per section and defaults
+to **Coach** — questions and prompts only, no prose. **Structure** produces topic
+sentences and a paragraph plan. **Draft** produces prose, visibly marked as AI
+written, and is opt-in per section and gated by a settings preference. Student
+text and AI text are stored and displayed distinguishably. A critique pass reads
+what the student wrote and reports unsupported claims, mismatched citations,
+missing topic sentences, hedging, and tense drift. Citation insertion offers only
+the project's own sources; asking for one the project lacks produces a refusal
+and an offer to add it.
+
+### Exact features
+- Section editor with `studentContent` / `aiContent` separation.
+- Three assist modes, per section, recorded on the row.
+- Mode gating from `UserPreference.researchDraftMode` (`coach` / `assisted` /
+  `off`).
+- Critique pass, available in every mode, that never writes to content.
+- Citation insertion from the project's sources only.
+- `aiFirstUsedAt`, set once, never cleared.
+- Word count against target.
+- `RESEARCH_SECTION_DRAFTED` progress event.
+
+### Schema
+R5 migration: `DraftAssistMode`, the `ResearchSection` draft columns,
+`UserPreference.researchDraftMode`, `UsageFeature.RESEARCH_WRITING` (if not
+already added in R1 — it is; no-op here),
+`ProgressEventType.RESEARCH_SECTION_DRAFTED`.
+
+### Work by layer
+- **domain** — `assist-mode.ts` (which modes a preference permits — pure and
+  well tested), critique-result shape, draft-request schema.
+- **server** — `drafting.ts`, `critique.ts`; `citation-validation.ts` extended to
+  prose markers.
+- **actions** — `draft.ts`.
+- **ui** — `section-editor.tsx`, `assist-mode-picker.tsx`,
+  `ai-content-block.tsx`, `critique-panel.tsx`, `citation-picker.tsx`.
+- **settings** — a Study/Research row for `researchDraftMode` in
+  `features/settings/ui/sections/`.
+
+### Reuse
+`summary-editor.tsx` for edit-in-place; `react-markdown` + `remark-gfm` for
+rendering, already dependencies; `quiz-questions-editor.tsx` for a long editable
+form with per-field errors; `settings-controls.tsx` and
+`settings-primitives.tsx` for the new preference row; `copy-message-button.tsx`.
+
+### Dependencies
+R4 (sections and briefs), R3 (sources in scope for a section), R2 (the sources
+themselves).
+
+### AI calls
+One per generation, scoped to **one section** and the sources assigned to it —
+never the whole project. One per critique pass. Both are `RESEARCH_WRITING`.
+
+### Grounding rules
+Section-scoped `PROJECT` grounding: the pack is the sources assigned to that
+section, and the model may cite nothing else. All of
+[`grounding-and-citations.md`](./grounding-and-citations.md) §7 applies —
+particularly that `COACH` output is chat and never becomes section content, and
+that critique never writes.
+
+### Error and empty states
+- `researchDraftMode = "off"` → the Draft mode is absent from the picker, with a
+  line explaining where to change it.
+- Section with no assigned sources → Structure and Draft are disabled with the
+  reason; Coach and critique still work.
+- Citation requested that the project lacks → refusal + "add this source".
+- Validation rejected the generation twice → honest failure; nothing is written.
+- Empty `studentContent` → critique is disabled rather than critiquing nothing.
+- Draft generation into a section that already has `aiContent` → confirm before
+  overwriting.
+
+### Security and ownership
+Section resolved owner-scoped; assigned sources re-resolved from the database
+rather than from the request. The mode gate is re-checked **server-side** — a
+client that posts `mode: "DRAFT"` while the preference says `off` is refused. A
+Server Action is a public endpoint.
+
+### Usage and rate limits
+`RESEARCH_WRITING`. Consider a per-user rate limit here if drafting proves easy
+to loop; the daily allowance is the primary control and may be sufficient.
+
+### Testing
+`assist-mode.ts` permission matrix, exhaustively. Server-side mode-gate rejection.
+Provenance: `aiFirstUsedAt` sets once and never clears across edit,
+regenerate, and mode change. Critique never mutates content. Prose citation
+validation including the bare author-year backstop. Ownership on section and
+source resolution.
+
+### Definition of Done
+A student drafts a section in Coach mode without the model writing a sentence for
+them; switching to Draft produces prose that is visibly marked and separately
+stored; every inserted citation resolves to one of their own sources; the
+critique pass finds a real unsupported claim in a real paragraph.
+
+### Explicitly NOT in R5
+No readiness check, defense questions, reference list, or export — all R6. No
+whole-paper generation, ever: generation is section-scoped by construction, and
+a "draft my whole paper" action must not exist.
+
+### Tasks
+| # | Task |
+| --- | --- |
+| R5-1 | R5 migration |
+| R5-2 | `domain/assist-mode.ts` + exhaustive tests |
+| R5-3 | `UserPreference.researchDraftMode` + settings row |
+| R5-4 | `server/drafting.ts` — section-scoped pack, mode-specific prompts |
+| R5-5 | Extend `citation-validation.ts` to prose markers + tests |
+| R5-6 | `server/critique.ts` — read-only by construction |
+| R5-7 | `actions/draft.ts` with the server-side mode gate |
+| R5-8 | `section-editor.tsx` with two-column storage |
+| R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx` |
+| R5-10 | `critique-panel.tsx` |
+| R5-11 | `citation-picker.tsx` — project sources only |
+| R5-12 | `aiFirstUsedAt` provenance + tests |
+| R5-13 | `RESEARCH_SECTION_DRAFTED` progress event |
+| R5-14 | Tests |
+
+---
+
+## 9. R6 — Review and export
+
+### Goal
+Close the loop. Make the work checkable, defensible, and exportable — and make
+the AI-use disclosure a feature the student wants.
+
+### User-facing behavior
+The Review tab reports readiness: sections against their briefs, empty sections,
+unused sources, sub-questions never addressed, and a methodology that cannot
+answer the question as stated. A defense question generator produces 10–15
+panel-style questions grouped by what they attack, each pointing at the weak
+section. The reference list renders in the project's citation style from stored
+metadata, marking unverified entries, and exports as BibTeX. An optional AI-use
+appendix states which sections used which assistance. The project exports as
+Markdown or DOCX.
+
+### Exact features
+- Readiness report (mostly deterministic; one AI call for the qualitative half).
+- Defense questions, grouped and section-linked.
+- Reference list in APA7 / MLA9 / IEEE / Chicago, generated from stored fields.
+- BibTeX export.
+- AI-use appendix, generated from columns with **no AI call**.
+- Project export: Markdown always; DOCX via the existing docx tooling if present,
+  otherwise Markdown only.
+
+### Schema
+**None.** `READINESS_REPORT` and `DEFENSE_QUESTIONS` are `ResearchArtifactKind`
+values added in R3.
+
+### Work by layer
+- **domain** — `citation-format.ts` (pure, heavily tested), `bibtex.ts`,
+  `readiness.ts` (the deterministic checks), `ai-use-appendix.ts`.
+- **server** — `readiness.ts` (the qualitative half), `references.ts`,
+  `export.ts`.
+- **actions** — `review.ts`.
+- **routes** — `app/api/research/[projectId]/export/route.ts`.
+- **ui** — `readiness-panel.tsx`, `defense-questions.tsx`,
+  `reference-list.tsx`, `ai-use-appendix.tsx`, `export-dialog.tsx`.
+
+### Reuse
+`app/api/documents/[documentId]/export/route.ts` and `app/api/export/route.ts`
+as the export pattern, including the `export` rate limit. `requireApiUser` with
+`mode: "redirect"` for a browser-navigated download.
+
+### Dependencies
+R2 (metadata), R3 (synthesis for readiness), R4 (sections and briefs), R5
+(provenance columns for the appendix).
+
+### AI calls
+One for the qualitative readiness pass and defense questions **combined** — they
+read the same material and splitting them doubles the cost. The reference list,
+BibTeX, AI-use appendix, and the deterministic readiness checks cost nothing.
+
+### Grounding rules
+Defense questions are `PROJECT`-grounded and may reference sources by `[Sn]`.
+The reference list is generated **only** from stored fields and never from a
+model — this is absolute
+([`grounding-and-citations.md`](./grounding-and-citations.md) §1, and
+[`scholar-search.md`](./scholar-search.md) §11 item 9). Unverified metadata
+renders differently from verified.
+
+### Error and empty states
+- Nothing drafted → readiness reports structural checks only and says so.
+- No sources → the reference list is an empty state, not an error.
+- Missing metadata on a source → the entry renders with the gap visible
+  (`[no year]`) and links to fix it. Never invented.
+- Export with an empty project → allowed; produces a near-empty document rather
+  than an error.
+- DOCX tooling unavailable → offer Markdown and say why.
+
+### Security and ownership
+The export route uses `requireApiUser` and resolves the project owner-scoped.
+Personal data never enters a URL or query string. The export is rate limited on
+the existing `export` rule.
+
+### Usage and rate limits
+`RESEARCH_WRITING` for the combined readiness/defense call. Export reuses the
+`export` rate limit — this is a multi-query read over a whole project, exactly
+the shape that rule exists for.
+
+### Testing
+`citation-format.ts` gets the largest test set in the feature: every style ×
+every author-count edge × missing-field cases. `bibtex.ts` escaping.
+`readiness.ts` deterministic checks. `ai-use-appendix.ts` truthfulness — given
+known column values, the appendix must state exactly what happened. Export route
+ownership.
+
+### Definition of Done
+A student exports a project whose reference list is correct in their required
+style, whose readiness report finds a real gap, and whose AI-use appendix
+accurately describes what was AI-assisted. **This is the M2 release gate.**
+
+### Explicitly NOT in R6
+No submission, sharing, or collaboration. No plagiarism or AI-detection scoring.
+No citation-style customisation beyond the four. No external sources.
+
+### Tasks
+| # | Task |
+| --- | --- |
+| R6-1 | `domain/citation-format.ts` + the full test matrix |
+| R6-2 | `domain/bibtex.ts` + escaping tests |
+| R6-3 | `domain/readiness.ts` — deterministic checks + tests |
+| R6-4 | `domain/ai-use-appendix.ts` + truthfulness tests |
+| R6-5 | `server/readiness.ts` — one combined AI call |
+| R6-6 | `server/references.ts` |
+| R6-7 | `server/export.ts` — Markdown, DOCX where available |
+| R6-8 | Export route with `requireApiUser` + rate limit |
+| R6-9 | `readiness-panel.tsx` + `defense-questions.tsx` |
+| R6-10 | `reference-list.tsx` with verified/unverified treatment |
+| R6-11 | `ai-use-appendix.tsx` + `export-dialog.tsx` |
+| R6-12 | M2 manual verification pass |
+
+---
+
+## 10. R7 — Scholar search
+
+Designed in full in [`scholar-search.md`](./scholar-search.md). Summarised here
+for phase parity only; that document is the source of truth.
+
+**Goal.** Search Crossref, OpenAlex, Semantic Scholar, and arXiv from inside a
+project; import results with registry-verified metadata; be honest about what
+Thales can actually read.
+
+**Behavior.** A search panel in the Sources tab with filters and cursor
+pagination; results carry an access badge; import at whatever tier is achievable;
+DOI paste for a known reading list; duplicates flagged; open-access PDFs
+optionally fetched, validated, stored, and extracted — and only then promoted to
+`FULL_TEXT`.
+
+**Schema.** `ScholarCacheEntry` only. Every `ResearchSource` column R7 needs
+shipped in R2.
+
+**Dependencies.** R2 (sources, tiers, manual entry, DOI index). Independent of
+R3–R6.
+
+**AI calls.** None. Discovery is not an AI feature.
+
+**Grounding.** [`scholar-search.md`](./scholar-search.md) §2 — only `FULL_TEXT`
+enters synthesis, and tier is derived from what was obtained.
+
+**Usage and rate limits.** No AI credits. Three new rules —
+`researchSearch`, `researchImport`, `researchPdfFetch` — plus per-provider
+concurrency caps and a 24 h / 30 day cache. §§8–9.
+
+**Security.** All provider calls are server-side (the production CSP blocks
+browser calls to these hosts with no visible error). PDF fetching is an SSRF
+boundary and is validated per §10.
+
+**Testing.** Adapters against recorded fixtures, never live APIs. Normalization
+edge cases — inverted-index abstracts, nested Crossref dates, unsplit author
+names. Deduplication across all three tiers.
+
+**Not in R7.** No full-text search, no paywall circumvention, no recommender, no
+institutional link resolvers.
+
+**Tasks.** R7-1 cache model and sweep · R7-2 `scholar/normalize.ts` + fixtures ·
+R7-3 OpenAlex adapter · R7-4 Crossref adapter + DOI lookup · R7-5 arXiv adapter ·
+R7-6 Semantic Scholar enrichment · R7-7 provider ordering and fallback ·
+R7-8 search route with rate limits · R7-9 deduplication · R7-10 search panel UI ·
+R7-11 import at tier · R7-12 DOI paste import · R7-13 validated OA PDF fetch ·
+R7-14 upload↔discovered merge · R7-15 tests.
+
+---
+
+## 11. Open decisions
+
+Recommendations are made for all of them. **The four marked ⚠ change product
+behaviour and need your approval before the phase that implements them.** The
+rest are engineering calls, recorded so nobody relitigates them mid-build.
+
+| # | Decision | Recommendation | Status |
+| --- | --- | --- | --- |
+| **D1** | Do research sources appear in the main `/documents` library? | **No by default.** They get `DocumentOrigin.RESEARCH_SOURCE` and are hidden from `/documents` behind a "Show research sources" filter, with the owning project named on each. Forty papers would otherwise bury a student's actual study material. They remain fully usable — a source can still be summarised and quizzed from its own detail page. | ⚠ **Needs approval** (R2) |
+| **D2** | Default citation style | **APA7**, as a per-project column seeded from `UserPreference.researchCitationStyle`. Per-project, not global: a student may have different requirements per class. | Recommended — proceed |
+| **D3** | Which section templates ship | **All three**, as data: IMRaD, five-chapter, and proposal (Chapters 1–3). Default **IMRaD**, chosen at project creation and changeable while the outline is empty. | Recommended — proceed |
+| **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | ⚠ **Needs approval** (R5) |
+| **D5** | Per-project source cap | **25 for synthesis participation, 50 stored.** 25 is not arbitrary: it is what fits the 80 kB grounding ceiling as cards ([`architecture.md`](./architecture.md) §3), and synthesis quality degrades past it anyway. Above 25 the student chooses which sources are in scope. | ⚠ **Needs approval** (R2) |
+| **D6** | Does research activity light the study streak? | **Yes**, via three new `ProgressEventType` values, counting under `streakCountsAs = "any"` but **not** under `"review"` — research is study, but it is not review, and silently changing what `"review"` means would rewrite streaks students already earned. | ⚠ **Needs approval** (R2) |
+| **D7** | One `UsageFeature.RESEARCH` or several? | **Three**: `RESEARCH_SOURCE_CARD`, `RESEARCH_SYNTHESIS`, `RESEARCH_WRITING`. Matches the existing split of `QUIZ` / `COLLECTION_QUIZ` / `REMEDIATION_FLASHCARDS`, and the `/settings` breakdown is only useful if it names what was expensive. | Recommended — proceed |
+| **D8** | Can a project reuse an existing `Collection`? | **No coupling in v1.** A project owns its sources. Linking the two creates a many-to-many between two organisational systems with different lifecycles, for a convenience a student gets anyway by uploading the PDF (content hashing dedupes the storage). | Recommended — proceed |
+| **D9** | Are source cards generated automatically on upload? | **No — explicit per source, plus a cost-stated batch action.** Automatic generation would spend the daily allowance on sources the student has not decided to keep. | Recommended — proceed |
+| **D10** | Does the project chat share the study-partner sidebar? | **No.** `RESEARCH` sessions are listed inside their project, not in the global chat list, for the same reason widget sessions are excluded — a project's threads belong to the project. | Recommended — proceed |
+
+---
+
+## 12. Architectural risks found while planning
+
+Each was found by reading the existing code, and each has a mitigation already
+folded into the plan above.
+
+| # | Risk | Where it bites | Mitigation |
+| --- | --- | --- | --- |
+| **1** | **Gemini's 18-request daily cap.** Twelve sources read directly would be two thirds of a student's entire daily Gemini budget, breaking flashcards and quizzes for the rest of the day. | R2 | Cards are built from extracted text on cheap providers by default; Gemini's direct read is per-source, opt-in, and cost-stated ([`architecture.md`](./architecture.md) §3) |
+| **2** | **The 80 kB grounding ceiling.** `truncateGrounding` silently lops off the end. At ~2 kB per card, ~40 cards would push the oldest sources out of every synthesis, invisibly. | R3 | Cards are size-bounded, the pack reuses the water-filling allocator, the UI names every source included, and D5 caps synthesis scope at 25 |
+| **3** | **No interactive transactions.** The transaction pooler makes `prisma.$transaction(async tx => …)` unsafe, and R4 creates 5–7 section rows in one action. | R4 | `createMany` + `skipDuplicates` behind `@@unique([projectId, order])` ([`data-model.md`](./data-model.md) §7) |
+| **4** | **`CHECK` constraints are invisible to Prisma** and were already lost once — the `QuizSet` comment warns that a baseline collapse drops them. R2 adds two more. | R2 | Both constraints are written into the migration with a comment, listed in [`data-model.md`](./data-model.md) §6, and named in the manual verification checklist |
+| **5** | **Cascade on `ResearchSource.documentId` would delete citations out of a finished draft** when a student tidies their document library. | R2 | `SetNull`, with the source dropping to `METADATA_ONLY` — the one place Research deliberately diverges from the surrounding convention, documented as such |
+| **6** | **The account export and delete are easy to forget.** `Document.user` not cascading once made `prisma.user.delete()` impossible for every user who had ever used the app. Five new models multiply that risk. | Every phase | A standing per-phase obligation (§2), plus manual verification at both release gates |
+| **7** | **No scheduler.** Anything needing periodic work has nowhere to run. | R3, R7 | Staleness is computed on read, never stored; the R7 cache sweep rides on traffic like `sweepExpiredRateLimits` |
+| **8** | **The production CSP allows exactly one cross-origin browser connection** (the Supabase origin). A browser call to a scholarly API fails with no visible error. | R7 | All discovery is server-side by construction; noted in [`scholar-search.md`](./scholar-search.md) §§3, 11 |
+| **9** | **Nested ownership.** A note is reached through a section through a project. A query that filters only on the parent chain is a hole, and the codebase's rule is `userId` in the `where` clause every time. | R2, R4, R5 | `userId` denormalized onto every owned row; ownership tests required on nested entry points ([`testing.md`](./testing.md) §3) |
+| **10** | **Prompt-only citation control fails silently.** A student cannot catch a fabricated citation in a field they are still learning. | R3, R5 | Code-enforced citation closure, plus the bare author-year backstop and a permanent hallucination fixture ([`grounding-and-citations.md`](./grounding-and-citations.md) §8) |
+| **11** | **Doc drift, minor.** `docs/architecture/overview.md` says "there is no test runner" and `docs/architecture/security.md` lists "no tests" and "no CSP" — all three are now false. | — | Flagged only. Correcting them is a separate, unrelated change |
+| **12** | **The cross-feature `server/` import rule is documented but not enforced.** `architecture/overview.md` says a feature may not import another feature's `server/`. `features/dashboard/server/snapshot.ts` already imports `features/quizzes/server/weak-spots` and `features/settings/server/read`, and `app/(app)/dashboard/page.tsx` imports `features/documents/server/documents` from the route. | R0 | R0-12 follows the existing precedent rather than making Research the one feature that detours through `src/server/`, which would fix nothing and leave the newest code looking inconsistent with its neighbours. **Open question, out of scope here:** whether the rule or the code should change is a repo-wide decision and belongs in its own change |

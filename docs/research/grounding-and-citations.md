@@ -1,0 +1,261 @@
+# Research Workspace — Grounding, Citations, and Provenance
+
+The integrity spine. Every rule here is a requirement, not a guideline, and
+each one names where it is enforced. `PRODUCT.md` principle 2 — *never let an
+AI response imply more grounding or confidence than it actually has* — is the
+reason this document exists; research is the surface where violating it produces
+a fabricated citation in a submitted thesis.
+
+- Fields these rules constrain: [`data-model.md`](./data-model.md)
+- When each rule lands: [`roadmap.md`](./roadmap.md)
+- R7's discovery-specific rules: [`scholar-search.md`](./scholar-search.md)
+
+---
+
+## 1. The one rule that matters
+
+> **A model may never emit a citation. It may only select one.**
+
+Generation prompts are given a numbered list of the project's sources and must
+refer to them by index (`[S3]`). The model never writes an author, a year, or a
+title into a citation position. A post-generation validator resolves every index
+to a `ResearchSource` row; an index that does not resolve is stripped and the
+claim carrying it is demoted or dropped.
+
+This is a *code* control. Prompt instructions like "only cite provided sources"
+are necessary and insufficient — a model asked for references produces plausible
+ones, and the failure is invisible to a student who is by definition not yet an
+expert in the literature.
+
+Enforcement: `features/research/server/citation-validation.ts`, called by every
+module that persists model output — synthesis (R3), outline (R4), draft and
+critique (R5), reference list (R6).
+
+---
+
+## 2. Access tiers decide what a source may be used for
+
+`ResearchSource.access` is the gate. It exists from R2 so that R7 does not have
+to retrofit it (see `data-model.md` §5).
+
+| Tier | What is held | May be cited | May be screened | May enter grounded synthesis |
+| --- | --- | --- | --- | --- |
+| `METADATA_ONLY` | Title, authors, year, DOI, venue | Yes | No | **No** |
+| `ABSTRACT_ONLY` | The above plus an abstract | Yes | Yes — themes and relevance triage only, always labelled | **No** |
+| `FULL_TEXT` | Extractable text from a stored PDF | Yes | Yes | **Yes** |
+
+Rules:
+
+1. **Only `FULL_TEXT` sources are fed to a synthesis prompt.** Themes,
+   contradictions, gap analysis, and any claim about what a paper *found* are
+   built from full text alone.
+2. **`ABSTRACT_ONLY` sources appear in the literature matrix and the reference
+   list**, in a visually distinct row that says "abstract only — not analysed".
+   They are legitimate to have read and to cite; they are not legitimate to
+   summarise findings from.
+3. **A source whose `Document.extractionStatus` is `INSUFFICIENT`** (a scanned
+   or image-only PDF, which local library scans very often are) is
+   `ABSTRACT_ONLY` at best, never `FULL_TEXT`. The refusal reuses
+   `buildScannedPdfMessage` from `lib/ai/grounding/fallback.ts` and is surfaced
+   **at add time**, not deferred until the student clicks Synthesize.
+4. **Tier is derived, never student-set.** It is computed from what is actually
+   stored, in `features/research/server/access-tier.ts`. A student cannot
+   promote a source by asserting they read it.
+
+---
+
+## 3. Three grounding levels, labelled exactly as chat modes already are
+
+The existing app distinguishes `GENERAL` from `DOCUMENT` chat so that a reply
+never implies grounding it lacks. Research adds a third axis and reuses the same
+labelling discipline and the same badge components.
+
+| Level | Context given | May state | Must not |
+| --- | --- | --- | --- |
+| `PROJECT` | Cached source cards for all `READ` + `FULL_TEXT` sources | Findings, comparisons, contradictions, gaps — each anchored to `[Sn]` | Assert anything about a source not in the pack |
+| `SOURCE` | One source's full text | Anything that source supports, with a page anchor | Compare across papers |
+| `ADVICE` | Nothing. Project metadata only (field, level, paper type) | Process and methodology guidance — how an RRL is structured, what a sampling frame is | **Any empirical claim about the student's field**, any statement about what the literature says |
+
+`ADVICE` is where the question coach (R1) and most methodology help (R4) run.
+It is the mode most likely to drift into confident field-specific claims, and
+the UI must label it as process guidance rather than findings.
+
+`UserPreference.grounding` (`strict` / `balanced` / `open`) continues to apply
+on top, through `groundingRule()` in `lib/ai/grounding/level.ts`. Research
+overrides it to `strict` for `PROJECT`-level synthesis regardless of the
+student's setting — an "open" preference is a reasonable choice for a study chat
+and an unacceptable one for a literature review.
+
+---
+
+## 4. Claim anchoring
+
+Synthesis output is structured, not prose. Every claim is an object:
+
+```ts
+type SynthesisClaim = {
+  /** The sentence a student will read. */
+  text: string;
+  /** Source indices the model asserted support this. Validated, never trusted. */
+  sourceIds: string[];
+  /** "p. 4", "Results". Optional — absence downgrades, see below. */
+  anchors?: Array<{ sourceId: string; locator: string }>;
+  /** Set by the validator, not the model. */
+  kind: "finding" | "interpretation";
+};
+```
+
+- A claim with **at least one resolving `sourceId`** is a `finding` and renders
+  with source chips the student can click through to the source card.
+- A claim with **no resolving `sourceId`** is either dropped or demoted to
+  `interpretation` and rendered in a visually distinct, clearly labelled block.
+  It never renders looking like a finding.
+- A claim whose `sourceIds` resolve but which cites a source **not in the pack
+  that was sent** is dropped outright and logged. That is the model
+  hallucinating a source that happens to exist elsewhere in the project, which
+  is the subtlest failure mode and the one that most looks correct.
+
+Prose-shaped output (the drafted RRL paragraph in R5) carries `[Sn]` markers
+inline, validated by the same module and rewritten to the project's citation
+style only after validation passes.
+
+---
+
+## 5. Refusal thresholds
+
+Refusing is a first-class outcome, matching `resolveFallbackGrounding`'s
+existing `unavailable` branch.
+
+| Condition | Behaviour |
+| --- | --- |
+| Fewer than **3** `FULL_TEXT` + `READ` sources | Synthesis is refused with a specific message naming how many are needed and how many qualify. Not attempted thinly. |
+| A source card is missing for a source in scope | That source is excluded from the pack and named in a "not included" list under the result. Never silently skipped. |
+| No AI provider configured | Reuses the existing `isAnyChatProviderConfigured()` message |
+| Every source in scope is `INSUFFICIENT` | Refusal explains scanned PDFs specifically, via `buildScannedPdfMessage` |
+| The student asks the project chat for a citation the project does not contain | The assistant says so and offers to add a source. It does not produce the citation. |
+
+The threshold of 3 is a product judgement, cheap to change, and lives as a
+named constant in `domain/limits.ts` rather than inline.
+
+---
+
+## 6. Fallback provider labelling
+
+The existing chain (Gemini → Groq → OpenRouter) applies unchanged, and every
+existing label applies. Two Research-specific additions:
+
+1. **`ResearchSource.cardDegradedGrounding`** is set when a source card was
+   built from extracted text rather than a direct PDF read. This matters more
+   than it does for a chat reply, because a card is *cached and reused for the
+   life of the project* — every synthesis downstream inherits its quality. The
+   source card UI carries the same provider badge treatment as a saved summary.
+2. **`ResearchArtifact.degradedGrounding`** is set when the reduce step ran on
+   a non-Gemini provider, or when any card in the pack was itself degraded.
+   Degradation is transitive, and the UI says so: *"built from 11 sources, 3 of
+   which were read as extracted text."*
+
+`cardEditedAt` retires the warning for a hand-corrected card, mirroring the
+contract `QuizQuestion.editedAt` already has with the unverified-answer-key
+warning.
+
+---
+
+## 7. Writing provenance (R5)
+
+`ResearchSection` stores `studentContent` and `aiContent` in separate columns
+and never merges them in the database. This is what makes the disclosure in R6
+a fact rather than an assertion.
+
+| Mode | Model may produce | Written to |
+| --- | --- | --- |
+| `COACH` | Questions, prompts, gaps to address. **No prose the student could paste into the paper.** | Nothing — coach output is chat, not section content |
+| `STRUCTURE` | Topic sentences, paragraph plan, transition scaffolding | `aiContent`, marked as scaffold |
+| `DRAFT` | Full prose | `aiContent`, marked as draft |
+
+Rules:
+
+- `COACH` is the default for every new section. A section only leaves it by an
+  explicit per-section choice.
+- `aiFirstUsedAt` is set the first time `aiContent` is non-empty and is **never
+  cleared**. Revising AI prose does not undo the fact that a model wrote the
+  first draft, and an export that claimed otherwise would be the exact dishonesty
+  this feature exists to avoid.
+- `UserPreference.researchDraftMode` gates which modes the editor offers at all
+  (`coach` / `assisted` / `off`), so a student — or, later, an institution — can
+  turn full drafting off entirely.
+- The **critique pass** reads `studentContent` and returns comments. It never
+  writes to either column. Critique is available in every mode including
+  `COACH`, and is the feature most worth making excellent.
+
+### The AI-use appendix (R6)
+
+Generated from stored columns, with no model call:
+
+> Sections 2.1 and 3.4 were drafted with AI assistance and subsequently
+> revised. Sections 1.1–1.4 were written unassisted. Structural scaffolding was
+> used in section 4.2. Literature synthesis across 11 sources was
+> AI-assisted; all cited sources were supplied by the author.
+
+This turns the integrity constraint into something a student actively wants,
+and it is only truthful because of the two-column storage above.
+
+---
+
+## 8. What the citation validator does, precisely
+
+`features/research/server/citation-validation.ts` — pure enough to unit test
+without a database, taking the source pack as an argument rather than querying
+for it.
+
+```ts
+export type SourcePack = {
+  /** Index in the prompt → source id. Built when the pack is assembled. */
+  byIndex: Map<number, string>;
+  /** Ids legitimately in scope for this generation. */
+  allowed: Set<string>;
+};
+
+export type ValidationResult<T> = {
+  value: T;
+  /** Markers removed because they resolved to nothing. */
+  droppedMarkers: string[];
+  /** Claims demoted from finding to interpretation. */
+  demotedClaims: number;
+  /** Ids the model referenced that exist but were not in the pack. */
+  outOfScopeIds: string[];
+};
+```
+
+Responsibilities:
+
+1. Parse `[Sn]` markers out of prose and structured claim objects.
+2. Resolve each against `byIndex`; unresolved markers are removed from the text.
+3. Reject any resolved id not in `allowed`.
+4. Demote claims left with zero valid sources.
+5. Reject any output containing an author-year pattern that is **not** an
+   `[Sn]` marker — a regex catching `(Smith, 2019)` and `Smith (2019)` shapes.
+   This is the backstop for a model that ignores the format instruction; on a
+   hit, the whole generation is rejected and retried once with a stricter
+   prompt, then failed with an honest message rather than shipped.
+6. Return counts. Non-zero `droppedMarkers` or `outOfScopeIds` is logged via
+   `createLogger("research.citations")` — a rising rate is the signal that a
+   prompt or a provider has regressed.
+
+Rule 5 is deliberately aggressive. False positives (a student's source is
+genuinely named in a legitimate sentence) are handled by requiring the model to
+name sources as `[Sn]` and letting the UI render the human-readable form, so
+correct output never contains a bare author-year in the first place.
+
+---
+
+## 9. What is explicitly not attempted
+
+- **No plagiarism detection.** Out of scope, unreliable, and a false negative is
+  worse than no check.
+- **No AI-text detection.** Same reasons, and the provenance columns make it
+  unnecessary for our own output.
+- **No claim of factual accuracy.** The guarantee is *this claim came from this
+  source you uploaded*, not *this claim is true*. The UI language must be
+  precise about that difference.
+- **No verification that a student actually read a source.** `READ` is a triage
+  state they set, and it is used for scoping, not as evidence.
