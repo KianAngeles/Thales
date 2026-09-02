@@ -15,6 +15,7 @@ import {
   normalizeReminderHour,
   normalizeGroundingLevel,
   normalizePreferredProvider,
+  normalizeResearchCitationStyle,
   normalizeStartPage,
   normalizeStreakCountsAs,
   normalizeTheme,
@@ -24,6 +25,7 @@ import {
   type GroundingLevel,
   type Language,
   type PreferredProvider,
+  type ResearchCitationStyle,
   type QuizLength,
   type QuizMode,
   type StreakCountsAs,
@@ -57,6 +59,7 @@ export type UserPreferences = {
   floatingAskWidget: boolean;
   askAboutSelection: boolean;
   grounding: GroundingLevel;
+  researchCitationStyle: ResearchCitationStyle;
 };
 
 /** What a user with no row reads. Resolved once here so no caller branches on null. */
@@ -85,6 +88,7 @@ const resolvedDefaults: UserPreferences = {
   floatingAskWidget: PREFERENCE_DEFAULTS.floatingAskWidget,
   askAboutSelection: PREFERENCE_DEFAULTS.askAboutSelection,
   grounding: PREFERENCE_DEFAULTS.grounding,
+  researchCitationStyle: PREFERENCE_DEFAULTS.researchCitationStyle,
 };
 
 async function loadPreferences(userId: string): Promise<UserPreferences> {
@@ -115,6 +119,7 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
       floatingAskWidget: true,
       askAboutSelection: true,
       grounding: true,
+      researchCitationStyle: true,
     },
   });
 
@@ -158,6 +163,12 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     floatingAskWidget: stored.floatingAskWidget,
     askAboutSelection: stored.askAboutSelection,
     grounding: normalizeGroundingLevel(stored.grounding),
+    // Seeds the research create dialog. Normalized like every other plain
+    // text column: a style retired between the write and now would otherwise
+    // reach the dialog as a value no control can display.
+    researchCitationStyle: normalizeResearchCitationStyle(
+      stored.researchCitationStyle,
+    ),
   };
 }
 
