@@ -45,3 +45,23 @@ export function partitionProjects(projects: ResearchProjectListItem[]) {
 
   return { active, archived };
 }
+
+/** Which list the library is showing. */
+export type ProjectShelf = "active" | "archived";
+
+/**
+ * The shelf to actually render, which is not always the one selected.
+ *
+ * The filter only exists while there is something archived behind it, so a
+ * shelf that empties under the student takes its own control away with it:
+ * unarchiving the last archived project would otherwise leave the view pinned
+ * to "archived" with no way back to the active list short of a reload. The
+ * selection is kept rather than reset — archiving something again returns them
+ * to the shelf they chose.
+ */
+export function resolveShelf(
+  selected: ProjectShelf,
+  archivedCount: number,
+): ProjectShelf {
+  return selected === "archived" && archivedCount === 0 ? "active" : selected;
+}

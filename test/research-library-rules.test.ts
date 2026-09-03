@@ -5,6 +5,7 @@ import { phraseMatches } from "@/src/features/settings/domain/data-privacy";
 import {
   DELETE_PROJECT_PHRASE,
   canCreateProject,
+  resolveShelf,
 } from "@/src/features/research/domain/library";
 import { MAX_ACTIVE_RESEARCH_PROJECTS } from "@/src/features/research/domain/limits";
 import { partitionProjects } from "@/src/features/research/domain/library";
@@ -71,6 +72,23 @@ describe("partitionProjects", () => {
 
   it("handles a library with nothing in it", () => {
     expect(partitionProjects([])).toEqual({ active: [], archived: [] });
+  });
+});
+
+describe("resolveShelf", () => {
+  it("shows the shelf that was selected while it has something behind it", () => {
+    expect(resolveShelf("archived", 2)).toBe("archived");
+    expect(resolveShelf("active", 2)).toBe("active");
+  });
+
+  it("falls back to active when the archived shelf empties underneath", () => {
+    // The filter unmounts at zero, so a view still pinned to "archived" would
+    // have no control left to leave it with.
+    expect(resolveShelf("archived", 0)).toBe("active");
+  });
+
+  it("leaves the active shelf alone with nothing archived", () => {
+    expect(resolveShelf("active", 0)).toBe("active");
   });
 });
 

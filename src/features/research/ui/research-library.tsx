@@ -6,7 +6,9 @@ import type { CitationStyle } from "@prisma/client";
 import {
   canCreateProject,
   partitionProjects,
+  resolveShelf,
 } from "@/src/features/research/domain/library";
+import type { ProjectShelf } from "@/src/features/research/domain/library";
 import { MAX_ACTIVE_RESEARCH_PROJECTS } from "@/src/features/research/domain/limits";
 import type { ResearchProjectListItem } from "@/src/features/research/domain/types";
 import { CreateProjectDialog } from "@/src/features/research/ui/create-project-dialog";
@@ -17,8 +19,6 @@ import { Segmented } from "@/src/ui/segmented";
 
 // The project library. One list, one primary action, and a filter that only
 // appears once there is something behind it.
-
-type Shelf = "active" | "archived";
 
 function BookIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -47,12 +47,15 @@ export function ResearchLibrary({
   projects: ResearchProjectListItem[];
   defaultCitationStyle: CitationStyle;
 }) {
-  const [shelf, setShelf] = useState<Shelf>("active");
+  const [shelf, setShelf] = useState<ProjectShelf>("active");
   const [creating, setCreating] = useState(false);
 
   const { active, archived } = partitionProjects(projects);
   const atCap = !canCreateProject(active.length);
-  const shown = shelf === "archived" ? archived : active;
+  // Not `shelf`: the filter unmounts when nothing is archived, so unarchiving
+  // the last project would strand the view on a shelf it cannot leave.
+  const visible = resolveShelf(shelf, archived.length);
+  const shown = visible === "archived" ? archived : active;
 
   return (
     <div className="space-y-6">
@@ -60,7 +63,7 @@ export function ResearchLibrary({
         {archived.length > 0 ? (
           <Segmented
             label="Which projects to show"
-            value={shelf}
+            value={visible}
             onChange={setShelf}
             options={[
               { value: "active", label: `Active (${active.length})` },
@@ -92,7 +95,7 @@ export function ResearchLibrary({
             <ProjectCard key={project.id} project={project} />
           ))}
         </ul>
-      ) : shelf === "archived" ? (
+      ) : visible === "archived" ? (
         <EmptyState
           title="Nothing archived"
           description="Archiving takes a finished paper out of the library without destroying it. Anything you archive shows up here."
