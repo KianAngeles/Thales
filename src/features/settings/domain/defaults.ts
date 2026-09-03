@@ -49,6 +49,16 @@ export type PreferredProvider = "GEMINI" | "GROQ" | "OPENROUTER";
 export type GroundingLevel = "strict" | "balanced" | "open";
 
 /**
+ * Default citation style for new research projects.
+ *
+ * The values are `CitationStyle` member names, and the enum is deliberately
+ * not imported for the same reason as `PreferredProvider`: this module stays
+ * Prisma-free so the client controls can read the option list. A project's own
+ * `citationStyle` column is what renders — this only seeds it at creation.
+ */
+export type ResearchCitationStyle = "APA7" | "MLA9" | "IEEE" | "CHICAGO";
+
+/**
  * What a card cap stores when the user has asked for no cap at all.
  *
  * Zero rather than null: a limit and its own absence live in one non-null Int
@@ -95,6 +105,7 @@ export const PREFERENCE_DEFAULTS = {
   floatingAskWidget: true,
   askAboutSelection: true,
   grounding: "balanced",
+  researchCitationStyle: "APA7",
 } as const satisfies {
   language: Language;
   startPage: StartPage;
@@ -120,6 +131,7 @@ export const PREFERENCE_DEFAULTS = {
   floatingAskWidget: boolean;
   askAboutSelection: boolean;
   grounding: GroundingLevel;
+  researchCitationStyle: ResearchCitationStyle;
 };
 
 export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
@@ -268,6 +280,20 @@ export const AI_PROVIDER_OPTIONS: ReadonlyArray<
   { value: "OPENROUTER", label: "OpenRouter" },
 ];
 
+/**
+ * The four styles the reference list can render in, in the order a student is
+ * most likely to be required to use one. Every style ships whether or not the
+ * generator has been written for it yet; R6 is what makes the choice visible.
+ */
+export const CITATION_STYLE_OPTIONS: ReadonlyArray<
+  PreferenceOption<ResearchCitationStyle>
+> = [
+  { value: "APA7", label: "APA 7" },
+  { value: "MLA9", label: "MLA 9" },
+  { value: "IEEE", label: "IEEE" },
+  { value: "CHICAGO", label: "Chicago" },
+];
+
 export const GROUNDING_OPTIONS: ReadonlyArray<
   PreferenceOption<GroundingLevel>
 > = [
@@ -412,6 +438,14 @@ export function normalizePreferredProvider(value: unknown): PreferredProvider {
   return isOptionValue(AI_PROVIDER_OPTIONS, value)
     ? value
     : PREFERENCE_DEFAULTS.preferredProvider;
+}
+
+export function normalizeResearchCitationStyle(
+  value: unknown,
+): ResearchCitationStyle {
+  return isOptionValue(CITATION_STYLE_OPTIONS, value)
+    ? value
+    : PREFERENCE_DEFAULTS.researchCitationStyle;
 }
 
 export function normalizeGroundingLevel(value: unknown): GroundingLevel {
