@@ -236,7 +236,7 @@ If code and docs conflict, update the docs or realign the code.
 ### Planned Models
 
 - No additional MVP data models are planned before production-readiness hardening.
-- Post-MVP, the Research Workspace milestone adds `ResearchProject`, `ResearchSource`, `ResearchNote`, `ResearchSection`, and `ResearchArtifact`, plus additive values on `ChatSessionMode`, `UsageFeature`, `ProgressEventType`, and `DocumentOrigin`. None of it is started, and none of it changes an existing column. The full schema, migration order, and cascade behaviour are in `docs/research/data-model.md`.
+- Post-MVP, the Research Workspace milestone adds `ResearchProject`, `ResearchSource`, `ResearchNote`, `ResearchSection`, and `ResearchArtifact`, plus additive values on `ChatSessionMode`, `UsageFeature`, `ProgressEventType`, and `DocumentOrigin`. `ResearchProject` and `UserPreference.researchCitationStyle` have landed in R0; the rest is not started. None of it changes an existing column. The full schema, migration order, and cascade behaviour are in `docs/research/data-model.md`.
 
 ### Modeling Notes
 
@@ -553,7 +553,7 @@ If code and docs conflict, update the docs or realign the code.
 - The app can be deployed with confidence for MVP testing.
 - Major functional flows have appropriate guardrails and observability basics.
 
-### Phase 13: Research Workspace (planned)
+### Phase 13: Research Workspace (in progress)
 
 **Goal**
 
@@ -597,7 +597,7 @@ If code and docs conflict, update the docs or realign the code.
 | Phase 10 | Progress tracking | Completed | `ProgressEvent` now records summary, flashcard, quiz, and quiz-completion activity, while the dashboard surfaces recent activity plus lightweight completion signals. |
 | Phase 11 | Production readiness | In Progress | AI usage metering has landed: a daily per-user allowance, gated server side before any provider call, with the 0-100% bar in the account menu and a breakdown on `/settings`. Deployment and the rest of hardening are still deferred. |
 | Phase 12 | Settings | Completed | All nine sub-phases are done: `UserPreference` backs per-user settings storage, General is fully live (editable time zone, language, start page, week start), Appearance drives a real theme, density, and reduce-motion setting from a server-read cookie, Notifications stores all five choices — saved but not delivered, since there is no mail or push layer — Study & review remembers the quiz defaults the chooser used to re-ask every time and caps the review queue on the server, Streaks & goals decides what lights a day on the dashboard grid and how many of them make a complete week, and Study Partner now lets a student choose which model answers first — across chat and generated material alike, without ever being able to turn fallback off — how far a reply may stray from its document, and whether the floating widget and selection shortcut appear at all, Account is editable rather than a readout — a display name that the sidebar and the Study Partner both use, a password change that asks for the current password first, and Google linking through `linkIdentity` — and Plan & limits now reports the two caps the app actually enforces, including the per-day Gemini request cap that the usage meter has always folded into its percentage without naming, with the plan badge read off the stored allowance instead of hardcoded and the billing controls deleted. and Data & privacy closes it out: a JSON export of every user-scoped table, and three typed-confirmation deletes for chat history, study data, and the account itself — the last of which needed `Document.user` changed to cascade, the one user relation that did not and the reason `prisma.user.delete()` had never been able to run. No section in settings is a disabled preview any more. See `docs/settings-implementation.md`. |
-| Phase 13 | Research Workspace | Planned | Documentation and the detailed R0-R7 roadmap are complete; no implementation has started. Three milestones: M1 (R0-R3) sources and synthesis, M2 (R4-R6) outline through review, M3 (R7) scholar search. Four product decisions await owner approval before R2 and R5 can begin. See `docs/research/roadmap.md`. |
+| Phase 13 | Research Workspace | In Progress | R0 is nearly done: the `ResearchProject` migration, the domain layer, owner-scoped queries and actions, the citation-style preference, the `/research` project library with create, rename, archive and delete, and the workspace shell — six phase tabs behind a `?tab=` search param, an honest empty state per tab, a sidebar entry, and a dashboard card. R0-14 (export and account deletion) and R0-15 (remaining tests) are open; R1-R7 have not started. Three milestones: M1 (R0-R3) sources and synthesis, M2 (R4-R6) outline through review, M3 (R7) scholar search. Four product decisions await owner approval before R2 and R5 can begin. See `docs/research/roadmap.md`. |
 
 ## 12. Current Completion Snapshot
 
@@ -632,4 +632,4 @@ If code and docs conflict, update the docs or realign the code.
   validated environment configuration, and a server/client boundary the compiler
   enforces. See `docs/architecture/overview.md`.
 - Reason: the MVP now includes the full core study loop plus progress visibility, so the next step is hardening environment setup, resilience, launch polish, and deployment confidence.
-- After Phase 11, the next feature milestone is Phase 13's M1 (R0-R3). It is planned and documented but blocked on four product decisions in `docs/research/roadmap.md` section 11; R0 is approval-free and can start ahead of them.
+- After Phase 11, the next feature milestone is Phase 13’s M1 (R0-R3). R0 was approval-free and is nearly complete; R1-R3 remain blocked on four product decisions in `docs/research/roadmap.md` section 11.

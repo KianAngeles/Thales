@@ -87,6 +87,16 @@ function QuizzesIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function ResearchIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M15.75 15.75 20 20" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M8.75 11h4.5M11 8.75v4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function SearchIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
@@ -176,6 +186,9 @@ const navItems = [
   { href: "/documents", label: "Documents", icon: DocumentsIcon },
   { href: "/flashcards", label: "Flashcards", icon: FlashcardsIcon },
   { href: "/quizzes", label: "Quizzes", icon: QuizzesIcon },
+  // Last rather than folded in among the study surfaces: Research is its own
+  // long-running workspace, and the four above it are the daily loop.
+  { href: "/research", label: "Research", icon: ResearchIcon },
 ];
 
 const navLinkClassName =

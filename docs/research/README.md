@@ -4,8 +4,10 @@ Documentation for Thales' Research Workspace — a persistent project surface th
 carries a student through a formal academic paper: research question → sources →
 synthesis → outline → draft → defense.
 
-**Status: planned. No implementation has started.** Nothing in this folder
-describes shipped behaviour.
+**Status: R0 in progress.** Most of R0 has shipped — see the status line in
+[`roadmap.md`](./roadmap.md) for exactly which tasks. Everything from R1 onwards
+is still a plan, so treat any behaviour described here as intended rather than
+built unless the roadmap says it landed.
 
 ---
 
@@ -74,4 +76,5 @@ document library (D1, blocks R2), how hard Draft mode is gated (D4, blocks R5),
 the per-project source cap (D5, blocks R2), and whether research activity lights
 the study streak (D6, blocks R2).
 
-**First task: R0-1.** [`roadmap.md`](./roadmap.md) §3.
+**Next tasks: R0-14 and R0-15** — the account export and delete, and the
+remaining tests. [`roadmap.md`](./roadmap.md) §3.
