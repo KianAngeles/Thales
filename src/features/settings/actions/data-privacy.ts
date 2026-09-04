@@ -114,6 +114,11 @@ export async function clearChatHistoryAction(
 /**
  * Deletes the library and everything generated from it, keeping the account.
  *
+ * Research projects go too. They are study data by any reading, and the row’s
+ * own copy now names them — a student who deletes their library and finds their
+ * thesis gone would have been told, and one who wanted to keep it can archive
+ * or export first.
+ *
  * The explicit deletes are not redundant with the cascades below them: a
  * collection-backed quiz hangs off a `Collection` and no document at all, and
  * a progress event can carry a null `documentId`, so neither would be reached
@@ -141,8 +146,18 @@ export async function deleteStudyDataAction(
     select: { storageBucket: true, storagePath: true },
   });
 
+  // Declared out here for the same reason clearChatHistoryAction does it: the
+  // count is read after the catch, and a const inside the try is not in scope
+  // there.
+  let projects: { count: number };
+
   try {
-    await prisma.$transaction([
+    [projects] = await prisma.$transaction([
+      // First, and independent of everything below it in R0. From R2 a
+      // project owns sources that point at documents with SetNull, so taking
+      // the projects out before the documents avoids nulling columns on rows
+      // that are about to be deleted anyway.
+      prisma.researchProject.deleteMany({ where: { userId: appUser.id } }),
       prisma.progressEvent.deleteMany({ where: { userId: appUser.id } }),
       prisma.quizSet.deleteMany({ where: { userId: appUser.id } }),
       prisma.flashcardSet.deleteMany({ where: { userId: appUser.id } }),
@@ -163,11 +178,19 @@ export async function deleteStudyDataAction(
   revalidatePath("/dashboard");
   revalidatePath("/flashcards");
   revalidatePath("/quizzes");
+  revalidatePath("/research");
   revalidatePath("/study-partner");
   revalidatePath("/settings");
   revalidatePath("/", "layout");
 
-  return { ok: true, deletedCount: documents.length, storageWarningCount };
+  return {
+    ok: true,
+    deletedCount: documents.length,
+    // Counted separately rather than folded into deletedCount: a project is
+    // not a document, and the toast names the two apart.
+    deletedProjectCount: projects.count,
+    storageWarningCount,
+  };
 }
 
 /**
