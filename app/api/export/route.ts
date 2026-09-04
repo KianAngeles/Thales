@@ -36,6 +36,7 @@ async function buildExport(userId: string) {
     chatSessions,
     progressEvents,
     usagePeriods,
+    researchProjects,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -89,6 +90,13 @@ async function buildExport(userId: string) {
       orderBy: { createdAt: "asc" },
       include: { entries: { orderBy: { createdAt: "asc" } } },
     }),
+    // Whole rows, R1’s question columns included: they are the student’s
+    // own words, and an export that kept the title but dropped the research
+    // question would be the more useful half missing.
+    prisma.researchProject.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
 
   return {
@@ -108,6 +116,7 @@ async function buildExport(userId: string) {
     chatSessions,
     progressEvents,
     usagePeriods,
+    researchProjects,
   };
 }
 

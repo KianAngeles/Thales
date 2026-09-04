@@ -4,12 +4,16 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0 in progress.** R0-1 through R0-13 and R0-16 have landed — the
-migration, the domain modules, `server/projects.ts`, `actions/projects.ts`, the
-citation-style preference, the `/research` library, and the workspace shell with
-its phase tabs, sidebar entry and dashboard card. R0-14 (export and account
-deletion) and R0-15 (the remaining ownership and domain tests) are open. R1-R7
-are planned; nothing in them has started.
+**Status: R0 complete.** All sixteen R0 tasks have landed — the migration and
+the domain layer, owner-scoped queries and actions, the citation-style
+preference, the `/research` library with create, rename, archive and delete, the
+workspace shell with its six phase tabs and per-tab empty states, the sidebar
+entry and dashboard card, the account export and study-data delete, and the
+ownership and domain tests. The Definition of Done below is met in full.
+
+**Next: R1 — question coach** (§4), which is approval-free and migration-free.
+R2 onwards is blocked on the four product decisions in §11, and R2 additionally
+on the shadow-database question in §12, risk 13.
 
 | This document owns | Lives elsewhere |
 | --- | --- |

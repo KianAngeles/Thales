@@ -4,10 +4,10 @@ Documentation for Thales' Research Workspace — a persistent project surface th
 carries a student through a formal academic paper: research question → sources →
 synthesis → outline → draft → defense.
 
-**Status: R0 in progress.** Most of R0 has shipped — see the status line in
-[`roadmap.md`](./roadmap.md) for exactly which tasks. Everything from R1 onwards
-is still a plan, so treat any behaviour described here as intended rather than
-built unless the roadmap says it landed.
+**Status: R0 complete; R1-R7 planned.** A student can create, rename, archive
+and delete a research project and open its workspace. Nothing generates text
+yet — no AI call of any kind ships until R1. Treat behaviour described here as
+intended rather than built unless [`roadmap.md`](./roadmap.md) says it landed.
 
 ---
 
@@ -76,5 +76,5 @@ document library (D1, blocks R2), how hard Draft mode is gated (D4, blocks R5),
 the per-project source cap (D5, blocks R2), and whether research activity lights
 the study streak (D6, blocks R2).
 
-**Next tasks: R0-14 and R0-15** — the account export and delete, and the
-remaining tests. [`roadmap.md`](./roadmap.md) §3.
+**Next task: R1-1.** [`roadmap.md`](./roadmap.md) §4. R1 needs no migration and
+no product approval; R2 needs both.

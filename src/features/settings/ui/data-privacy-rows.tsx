@@ -10,6 +10,7 @@ import {
   CLEAR_CHATS_PHRASE,
   DELETE_ACCOUNT_PHRASE,
   DELETE_DATA_PHRASE,
+  describeStudyDataDeletion,
   phraseMatches,
   type DestructiveResult,
 } from "@/src/features/settings/domain/data-privacy";
@@ -197,21 +198,16 @@ export function DataPrivacyRows({
 
       <DestructiveRow
         label="Delete study data"
-        description="Removes documents, collections, summaries, decks, quizzes, and progress. Your account stays."
+        description="Removes documents, collections, summaries, decks, quizzes, research projects, and progress. Your account stays."
         buttonLabel="Delete data"
         dialogTitle="Delete all study data?"
-        dialogDescription="Every document and uploaded PDF goes, along with the summaries, decks, quizzes, attempts, and progress history built from them — and the conversations attached to those documents, which cannot be resumed without them. Your account, settings, and general chats stay. This cannot be undone. Export first if you want a copy."
+        dialogDescription="Every document and uploaded PDF goes, along with the summaries, decks, quizzes, attempts, and progress history built from them — and the conversations attached to those documents, which cannot be resumed without them. Your research projects go too, archived ones included. Your account, settings, and general chats stay. This cannot be undone. Export first if you want a copy."
         confirmPhrase={DELETE_DATA_PHRASE}
         action={deleteStudyDataAction}
         onDone={(result) =>
           show({
             tone: "success",
-            message:
-              result.deletedCount === 0
-                ? "There was no study data to delete."
-                : `${result.deletedCount} ${
-                    result.deletedCount === 1 ? "document" : "documents"
-                  } and everything generated from them are gone.`,
+            message: describeStudyDataDeletion(result),
           })
         }
       />
