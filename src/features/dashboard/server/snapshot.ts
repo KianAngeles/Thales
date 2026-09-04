@@ -10,6 +10,7 @@ import { readPreferences } from "@/src/features/settings/server/read";
 import { buildStudyStreak } from "@/src/features/dashboard/domain/streak";
 import { queryStreakDayCounts } from "@/src/features/dashboard/server/streak";
 import { getWeakSpotCountForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
+import { getResearchDashboardCard } from "@/src/features/research/server/dashboard";
 import {
   DEFAULT_TIME_ZONE,
   getZonedDayKey,
@@ -226,6 +227,7 @@ async function loadDashboardSnapshot(appUser: DashboardViewer) {
     recentQuizSets,
     recentProgressEvents,
     streakDayCounts,
+    researchProject,
   ] = await Promise.all([
     prisma.document.count({
       where: {
@@ -338,6 +340,10 @@ async function loadDashboardSnapshot(appUser: DashboardViewer) {
     // counts gathered here. Called inline so it still costs one round trip
     // inside this Promise.all rather than a second pass.
     queryStreakDayCounts(appUser.id, timeZone, preferences.streakCountsAs),
+    // Lives in features/research/server/ and is imported straight from there,
+    // which is what this module already does with the quizzes and settings
+    // readers above (roadmap.md §12, risk 12).
+    getResearchDashboardCard(appUser.id),
   ]);
 
   const streak = buildStudyStreak({
@@ -367,6 +373,7 @@ async function loadDashboardSnapshot(appUser: DashboardViewer) {
     recentSummaries,
     recentFlashcardSets,
     recentQuizSets,
+    researchProject,
     recentProgressEvents: recentProgressEvents.map((event) => ({
       id: event.id,
       createdAt: event.createdAt,
@@ -413,6 +420,7 @@ function emptyDashboardSnapshot(): DashboardSnapshot {
     recentFlashcardSets: [],
     recentQuizSets: [],
     recentProgressEvents: [],
+    researchProject: null,
   };
 }
 

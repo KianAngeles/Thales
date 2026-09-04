@@ -4,7 +4,12 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: planned. No implementation has started.**
+**Status: R0 in progress.** R0-1 through R0-13 and R0-16 have landed — the
+migration, the domain modules, `server/projects.ts`, `actions/projects.ts`, the
+citation-style preference, the `/research` library, and the workspace shell with
+its phase tabs, sidebar entry and dashboard card. R0-14 (export and account
+deletion) and R0-15 (the remaining ownership and domain tests) are open. R1-R7
+are planned; nothing in them has started.
 
 | This document owns | Lives elsewhere |
 | --- | --- |

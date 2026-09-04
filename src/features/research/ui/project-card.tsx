@@ -4,17 +4,12 @@ import Link from "next/link";
 import { useActionState, useId, useRef, useState } from "react";
 import type { SVGProps } from "react";
 import {
-  CitationStyle,
-  ResearchLevel,
-  ResearchPaperType,
-  ResearchTemplate,
-} from "@prisma/client";
-import {
   deleteResearchProjectAction,
   renameResearchProjectAction,
   setResearchProjectArchivedAction,
   type ResearchProjectFormState,
 } from "@/src/features/research/actions/projects";
+import { getProjectMeta } from "@/src/features/research/domain/labels";
 import { DELETE_PROJECT_PHRASE } from "@/src/features/research/domain/library";
 import { RESEARCH_TITLE_MAX_LENGTH } from "@/src/features/research/domain/limits";
 import { getNextStep, getPhase } from "@/src/features/research/domain/phases";
@@ -31,32 +26,6 @@ import { Menu, MenuItem, MenuSeparator } from "@/src/ui/menu";
 // The next-step line is the row's reason to exist: a list of titles and dates
 // is a file browser, and a student coming back to a thesis after a fortnight
 // needs the sentence rather than the timestamp.
-
-const paperTypeLabels: Record<ResearchPaperType, string> = {
-  [ResearchPaperType.THESIS]: "Thesis",
-  [ResearchPaperType.CAPSTONE]: "Capstone",
-  [ResearchPaperType.TERM_PAPER]: "Term paper",
-  [ResearchPaperType.RESEARCH_PROPOSAL]: "Research proposal",
-};
-
-const levelLabels: Record<ResearchLevel, string> = {
-  [ResearchLevel.SENIOR_HIGH]: "Senior high",
-  [ResearchLevel.UNDERGRADUATE]: "Undergraduate",
-  [ResearchLevel.GRADUATE]: "Graduate",
-};
-
-const templateLabels: Record<ResearchTemplate, string> = {
-  [ResearchTemplate.IMRAD]: "IMRaD",
-  [ResearchTemplate.FIVE_CHAPTER]: "Five chapter",
-  [ResearchTemplate.PROPOSAL]: "Proposal",
-};
-
-const citationStyleLabels: Record<CitationStyle, string> = {
-  [CitationStyle.APA7]: "APA 7",
-  [CitationStyle.MLA9]: "MLA 9",
-  [CitationStyle.IEEE]: "IEEE",
-  [CitationStyle.CHICAGO]: "Chicago",
-};
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
@@ -224,13 +193,7 @@ export function ProjectCard({ project }: { project: ResearchProjectListItem }) {
     initialState,
   );
 
-  const meta = [
-    paperTypeLabels[project.paperType],
-    levelLabels[project.level],
-    project.field,
-    templateLabels[project.template],
-    citationStyleLabels[project.citationStyle],
-  ].filter((entry): entry is string => Boolean(entry));
+  const meta = getProjectMeta(project);
 
   return (
     <li

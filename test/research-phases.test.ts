@@ -6,6 +6,8 @@ import {
   getNextStep,
   getPhase,
   getPhaseAfter,
+  parsePhaseParam,
+  toPhaseParam,
 } from "@/src/features/research/domain/phases";
 
 describe("research phase order", () => {
@@ -90,5 +92,51 @@ describe("next step for a project", () => {
         archivedAt: new Date("2026-01-01T00:00:00.000Z"),
       }),
     ).toBe("Archived");
+  });
+});
+
+describe("the tab search param", () => {
+  it("round-trips every phase", () => {
+    // The workspace reads `?tab=` on the server to pick the active panel, so
+    // a phase that cannot survive the trip is a tab a shared link cannot open.
+    for (const phase of RESEARCH_PHASE_ORDER) {
+      expect(parsePhaseParam(toPhaseParam(phase))).toBe(phase);
+    }
+  });
+
+  it("writes the param in lower case", () => {
+    expect(toPhaseParam(ResearchPhase.SOURCES)).toBe("sources");
+    expect(toPhaseParam(ResearchPhase.QUESTION)).toBe("question");
+  });
+
+  it("opens on the question tab when no param is given", () => {
+    expect(parsePhaseParam(undefined)).toBe(ResearchPhase.QUESTION);
+    expect(parsePhaseParam(null)).toBe(ResearchPhase.QUESTION);
+    expect(parsePhaseParam("")).toBe(ResearchPhase.QUESTION);
+  });
+
+  it("falls back rather than throwing on a hand-edited param", () => {
+    // The value comes off the URL, so it is attacker-controlled in the sense
+    // that matters here: it must never reach a record lookup as a key.
+    expect(parsePhaseParam("nonsense")).toBe(ResearchPhase.QUESTION);
+    expect(parsePhaseParam("__proto__")).toBe(ResearchPhase.QUESTION);
+    expect(parsePhaseParam("constructor")).toBe(ResearchPhase.QUESTION);
+  });
+
+  it("accepts the param in any case", () => {
+    expect(parsePhaseParam("SOURCES")).toBe(ResearchPhase.SOURCES);
+    expect(parsePhaseParam("Outline")).toBe(ResearchPhase.OUTLINE);
+  });
+
+  it("survives a repeated param, which Next hands back as an array", () => {
+    // `?tab=sources&tab=draft` arrives as string[], not string. Calling a
+    // string method on it would throw during the server render and answer a
+    // hand-edited URL with a 500 rather than a tab.
+    expect(parsePhaseParam(["sources", "draft"] as unknown as string)).toBe(
+      ResearchPhase.QUESTION,
+    );
+    expect(parsePhaseParam([] as unknown as string)).toBe(
+      ResearchPhase.QUESTION,
+    );
   });
 });

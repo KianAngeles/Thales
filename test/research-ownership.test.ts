@@ -3,6 +3,7 @@ import {
   CitationStyle,
   ResearchLevel,
   ResearchPaperType,
+  ResearchPhase,
   ResearchTemplate,
 } from "@prisma/client";
 
@@ -37,6 +38,8 @@ import {
   renameProject,
   setArchived,
 } from "@/src/features/research/server/projects";
+import { getResearchDashboardCard } from "@/src/features/research/server/dashboard";
+import { getPhase } from "@/src/features/research/domain/phases";
 
 const createInput = {
   title: "Teacher workload and burnout",
@@ -243,5 +246,68 @@ describe("deleteProject", () => {
     await expect(deleteProject("user-1", { projectId: "p1" })).resolves.toBe(
       false,
     );
+  });
+});
+
+describe("getResearchDashboardCard", () => {
+  it("scopes the lookup to the caller", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+
+    await getResearchDashboardCard("user-1");
+
+    expect(mocks.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: "user-1" }),
+      }),
+    );
+  });
+
+  it("ignores archived projects", async () => {
+    // The card exists to prompt the next step, and an archived project's next
+    // step is "Archived" — a shelved thesis must not become the dashboard's
+    // headline just because it was touched most recently.
+    mocks.findFirst.mockResolvedValue(null);
+
+    await getResearchDashboardCard("user-1");
+
+    expect(mocks.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: "user-1", archivedAt: null },
+      }),
+    );
+  });
+
+  it("takes the most recently touched project", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+
+    await getResearchDashboardCard("user-1");
+
+    expect(mocks.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { updatedAt: "desc" } }),
+    );
+  });
+
+  it("returns null when there is nothing to show", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+
+    await expect(getResearchDashboardCard("user-1")).resolves.toBeNull();
+  });
+
+  it("carries the phase's next step so the card does not re-derive it", async () => {
+    const updatedAt = new Date("2026-02-01T00:00:00.000Z");
+    mocks.findFirst.mockResolvedValue({
+      id: "p1",
+      title: "Teacher workload and burnout",
+      phase: ResearchPhase.SOURCES,
+      updatedAt,
+    });
+
+    await expect(getResearchDashboardCard("user-1")).resolves.toEqual({
+      id: "p1",
+      title: "Teacher workload and burnout",
+      phase: ResearchPhase.SOURCES,
+      nextStep: getPhase(ResearchPhase.SOURCES).nextStep,
+      updatedAt,
+    });
   });
 });

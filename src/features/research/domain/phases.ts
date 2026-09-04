@@ -105,3 +105,40 @@ export function getNextStep(project: {
 
   return getPhase(project.phase).nextStep;
 }
+
+/**
+ * The phase as it appears in `?tab=`.
+ *
+ * Lower case, so a shared link reads as a place — `?tab=sources` rather than
+ * `?tab=SOURCES`. The enum member is the source of truth either way; this is
+ * only how it is spelled in a URL.
+ */
+export function toPhaseParam(phase: ResearchPhase): string {
+  return phase.toLowerCase();
+}
+
+/**
+ * Resolve `?tab=` to a phase, falling back to the first one.
+ *
+ * The value arrives off the URL, so it is arbitrary user input and is matched
+ * against the canonical list rather than used as a key: indexing a record with
+ * it would answer for `__proto__` and `constructor`, which is how a hand-edited
+ * param turns into a tab that renders undefined. Anything unrecognised opens
+ * the workspace where it opens with no param at all, which is the honest
+ * answer to a link whose tab no longer exists.
+ *
+ * The parameter is typed as loosely as Next actually delivers it. A repeated
+ * `?tab=sources&tab=draft` arrives as an array, not a string, and a string
+ * method called on that throws during the server render — answering a
+ * hand-edited URL with a 500 instead of a tab.
+ */
+export function parsePhaseParam(
+  value: string | string[] | null | undefined,
+): ResearchPhase {
+  const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+
+  return (
+    RESEARCH_PHASE_ORDER.find((phase) => toPhaseParam(phase) === normalized) ??
+    RESEARCH_PHASE_ORDER[0]
+  );
+}

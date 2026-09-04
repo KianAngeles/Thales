@@ -1,0 +1,137 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ResearchPhase } from "@prisma/client";
+import { getProjectMeta } from "@/src/features/research/domain/labels";
+import {
+  getNextStep,
+  getPhase,
+  getPhases,
+  parsePhaseParam,
+} from "@/src/features/research/domain/phases";
+import { readOwnedProject } from "@/src/features/research/server/projects";
+import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
+import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { Badge } from "@/src/ui/badge";
+import type { ReactNode } from "react";
+
+// The workspace for one project.
+//
+// The active tab is a search param rather than component state alone, so a
+// reload and a shared link both land where the student left off. It is read
+// here, on the server, which is what makes the first paint the right tab —
+// the shell then keeps the URL in step as tabs are clicked, without a round
+// trip.
+
+function BackIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="size-4 shrink-0"
+    >
+      <path
+        d="M15 5l-7 7 7 7"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export default async function ResearchProjectPage(props: {
+  params: Promise<{ projectId: string }>;
+  // Repeated as `?tab=a&tab=b`, Next delivers an array. parsePhaseParam
+  // takes it as it comes rather than the page pretending it cannot happen.
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
+  const [{ projectId }, searchParams, appUser] = await Promise.all([
+    props.params,
+    props.searchParams,
+    requireOnboardedAppUser(),
+  ]);
+
+  const project = await readOwnedProject(appUser.id, projectId);
+
+  // Covers "no such project" and "someone else's project" alike. Answering
+  // 403 to the second would confirm the id exists, so both get the same 404
+  // a stranger would see.
+  if (!project) {
+    notFound();
+  }
+
+  const archived = project.archivedAt !== null;
+  const phase = getPhase(project.phase);
+  const meta = getProjectMeta(project);
+
+  // Every panel is built here and handed to the shell already rendered, so the
+  // empty states stay server components and the client bundle carries the tab
+  // strip alone.
+  const panels = Object.fromEntries(
+    getPhases().map((descriptor) => [
+      descriptor.phase,
+      <PhaseEmptyState key={descriptor.phase} phase={descriptor.phase} />,
+    ]),
+  ) as Record<ResearchPhase, ReactNode>;
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-5">
+        <Link
+          href="/research"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <BackIcon />
+          Research
+        </Link>
+
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge size="sm" tone={archived ? "neutral" : "primary"}>
+              {phase.label}
+            </Badge>
+            {archived ? (
+              <Badge size="sm" tone="warning">
+                Archived
+              </Badge>
+            ) : null}
+          </div>
+
+          <h1 className="text-wrap-balance text-3xl leading-tight sm:text-4xl">
+            {project.title}
+          </h1>
+
+          {/* The phase's own line, not the selected tab's: this describes where
+              the project stands, and clicking through the tabs to read ahead
+              does not move it. */}
+          <p className="text-base leading-8 text-muted">
+            {getNextStep(project)}
+          </p>
+
+          {meta.length > 0 ? (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+              {meta.map((entry, index) => (
+                <span key={entry} className="flex items-center gap-2">
+                  {index > 0 ? (
+                    <span aria-hidden className="text-muted/50">
+                      ·
+                    </span>
+                  ) : null}
+                  {entry}
+                </span>
+              ))}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <ProjectWorkspace
+        initialPhase={parsePhaseParam(searchParams.tab)}
+        panels={panels}
+      />
+    </div>
+  );
+}

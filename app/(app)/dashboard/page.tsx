@@ -9,6 +9,7 @@ import { EmptyState } from "@/src/ui/empty-state";
 import { getDashboardSnapshotForCurrentUser } from "@/src/features/dashboard/server/snapshot";
 import { getDocumentPreviewText } from "@/src/features/documents/server/documents";
 import { getQuizSetSource } from "@/src/features/quizzes/domain/source";
+import { getPhase } from "@/src/features/research/domain/phases";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
@@ -113,6 +114,7 @@ export default async function DashboardPage() {
     recentFlashcardSets,
     recentQuizSets,
     recentProgressEvents,
+    researchProject,
   } = snapshot;
 
   const latestDocument = recentDocuments[0];
@@ -458,6 +460,49 @@ export default async function DashboardPage() {
         </Card>
 
         <div className="flex flex-col gap-6">
+        {/* Only when there is a project to show. An empty research card on
+            every dashboard would advertise a surface most students have not
+            opened, and the sidebar entry already handles discovery — the same
+            reason the due-queue and weak-spot banners stay hidden at zero. */}
+        {researchProject ? (
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <CardTitle>Research</CardTitle>
+              <Link
+                href="/research"
+                className="text-sm font-semibold text-primary transition hover:text-primary-strong"
+              >
+                All projects
+              </Link>
+            </div>
+
+            <Link
+              href={`/research/${researchProject.id}`}
+              className="group mt-5 block rounded-[20px] border border-border bg-surface px-5 py-4 transition hover:-translate-y-0.5 hover:border-primary/25 hover:bg-surface-strong/80"
+            >
+              <Badge size="sm" tone="primary">
+                {getPhase(researchProject.phase).label}
+              </Badge>
+              <p className="mt-3 line-clamp-2 text-lg font-semibold text-foreground">
+                {researchProject.title}
+              </p>
+              {/* Resolved by the query from the project phase, so the card and
+                  the library row can never name different next steps. */}
+              <p className="mt-2 text-sm leading-6 text-muted">
+                {researchProject.nextStep}
+              </p>
+              <div className="mt-4 flex items-center justify-between gap-3 border-t border-border/60 pt-4">
+                <span className="text-sm font-semibold text-primary">
+                  Open project
+                </span>
+                <span className="text-[11px] uppercase tracking-[0.16em] text-muted">
+                  {dateFormatter.format(researchProject.updatedAt)}
+                </span>
+              </div>
+            </Link>
+          </Card>
+        ) : null}
+
           <Card>
             <CardTitle>Continue from recent output</CardTitle>
 
