@@ -73,10 +73,16 @@ repeating.
 ## Before implementation starts
 
 Four decisions in [`roadmap.md`](./roadmap.md) §11 change product behaviour and
-need the product owner's approval: whether research sources appear in the main
-document library (D1, blocks R2), how hard Draft mode is gated (D4, blocks R5),
-the per-project source cap (D5, blocks R2), and whether research activity lights
-the study streak (D6, blocks R2).
+need the product owner's approval. Three were approved on 2026-09-05: research
+sources are hidden from the main document library behind a filter (D1), the
+per-project cap is 25 sources in synthesis scope and 50 stored (D5), and
+research activity lights the streak under `streakCountsAs = "any"` but not
+under `"review"` (D6).
 
-**Next task: R1-1.** [`roadmap.md`](./roadmap.md) §4. R1 needs no migration and
-no product approval; R2 needs both.
+**One is still open: D4**, how hard Draft mode is gated. It blocks R5 and
+nothing earlier.
+
+**Next task: R2-1.** [`roadmap.md`](./roadmap.md) §5. R2 needs a migration and
+no further product approval, but see §12 risk 13 first: it appends two
+hand-written `CHECK` constraints that no diff can regenerate, and no shadow
+database is configured to verify the history against.

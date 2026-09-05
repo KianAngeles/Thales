@@ -251,5 +251,8 @@ phase that implements them: whether research sources appear in the main document
 library, how hard Draft mode is gated, the per-project source cap, and whether
 research activity lights the study streak.
 
-All four, with recommendations and the phase each blocks, are in
+Three of them — the library, the cap, and the streak — were approved on
+2026-09-05. Draft-mode gating is still open and blocks R5.
+
+All four, with the decision taken and the phase each blocks, are in
 [`roadmap.md`](./roadmap.md) §11.
