@@ -30,6 +30,14 @@ These are not new decisions. They are conventions already load-bearing in
 
 ## 2. Enums
 
+**`UsageFeature` gains four Research values, not three.** D7 chose three;
+R2 amended it to four with `RESEARCH_SOURCE_METADATA`, because metadata
+extraction runs behind every upload while a source card is an explicit,
+rarer action — folding them together would report cards at several times
+their real cost, which is the property D7 was decided for. The amendment
+and its reasoning are in [`roadmap.md`](./roadmap.md) §11, under the
+decisions table.
+
 ```prisma
 enum ResearchPaperType {
   THESIS

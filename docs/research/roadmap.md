@@ -4,7 +4,7 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0 and R1 complete.** R0 landed the migration and the domain layer,
+**Status: R0, R1 and R2 complete.** R0 landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
 six phase tabs, the sidebar entry and dashboard card, the account export and
@@ -16,10 +16,20 @@ save-and-edit form for the question, sub-questions, scope, variables and
 hypotheses. It also added the one migration it was not planned to need —
 `UsageFeature.RESEARCH_WRITING`, see §4. Both Definitions of Done are met.
 
-**Next: R2 — sources** (§5). Its three product decisions — D1, D5 and D6 —
-were approved on 2026-09-05, so the only thing still in front of R2 is the
-shadow-database question in §12, risk 13. D4 is the one decision still open
-and it blocks R5, not R2.
+R2 landed the source library: `ResearchSource` and `ResearchNote` with the
+R7 columns shipped early, the derived access tier and its two `CHECK`
+constraints, the downgrade trigger that makes §3's SetNull promise true,
+the upload path reused rather than rebuilt, cached source cards on cheap
+providers with the opt-in Gemini read for scanned PDFs, notes from the
+existing selection widget, and the Sources UI with the source detail route.
+It amended D7 with a fourth `UsageFeature` (§11). All three Definitions of
+Done are met.
+
+**Next: R3 — synthesis** (§6), which is where the cached cards start
+paying for themselves. §12 risk 13 is still open: R2 appended two `CHECK`
+constraints and a trigger that no migration diff can regenerate, and they
+are now verified by executing them (`testing.md` §7) rather than by
+replaying history, which is still impossible.
 
 | This document owns | Lives elsewhere |
 | --- | --- |
@@ -1081,10 +1091,35 @@ reasoning, not a re-reading of this table.
 | **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | ⚠ **Needs approval — blocks R5, and nothing before it.** R2 through R4 do not depend on it |
 | **D5** | Per-project source cap | **25 for synthesis participation, 50 stored.** 25 is a consequence, not a product limit: a cached source card is ~1.5–2 kB, so 25 of them is ~50 kB, inside the 80 kB ceiling `truncateGrounding` enforces — and 50 cards is not ([`architecture.md`](./architecture.md) §3). Synthesis quality degrades past it anyway. Above 25 the student chooses which sources are in scope. Changing the ceiling, the card size, or what a card holds changes this number; nothing else should. | **Approved** (R2) |
 | **D6** | Does research activity light the study streak? | **Yes**, via three new `ProgressEventType` values, counting under `streakCountsAs = "any"` but **not** under `"review"` — research is study, but it is not review, and silently changing what `"review"` means would rewrite streaks students already earned. | **Approved** (R2) |
-| **D7** | One `UsageFeature.RESEARCH` or several? | **Three**: `RESEARCH_SOURCE_CARD`, `RESEARCH_SYNTHESIS`, `RESEARCH_WRITING`. Matches the existing split of `QUIZ` / `COLLECTION_QUIZ` / `REMEDIATION_FLASHCARDS`, and the `/settings` breakdown is only useful if it names what was expensive. | Recommended — proceed |
+| **D7** | One `UsageFeature.RESEARCH` or several? | **Four**, amended from three during R2: `RESEARCH_SOURCE_CARD`, `RESEARCH_SOURCE_METADATA`, `RESEARCH_SYNTHESIS`, `RESEARCH_WRITING`. Matches the existing split of `QUIZ` / `COLLECTION_QUIZ` / `REMEDIATION_FLASHCARDS`, and the `/settings` breakdown is only useful if it names what was expensive. See the amendment note below. | Recommended — proceed |
 | **D8** | Can a project reuse an existing `Collection`? | **No coupling in v1.** A project owns its sources. Linking the two creates a many-to-many between two organisational systems with different lifecycles, for a convenience a student gets anyway by uploading the PDF (content hashing dedupes the storage). | Recommended — proceed |
 | **D9** | Are source cards generated automatically on upload? | **No — explicit per source, plus a cost-stated batch action.** Automatic generation would spend the daily allowance on sources the student has not decided to keep. | Recommended — proceed |
 | **D10** | Does the project chat share the study-partner sidebar? | **No.** `RESEARCH` sessions are listed inside their project, not in the global chat list, for the same reason widget sessions are excluded — a project's threads belong to the project. | Recommended — proceed |
+
+### Amendment to D7 — `RESEARCH_SOURCE_METADATA` (R2)
+
+D7 named three Research features. R2 added a fourth, and it is an
+**amendment to that decision rather than a value sitting alongside it**: the
+reasoning D7 gave is what produced it.
+
+Metadata extraction — reading a citation off a paper's first pages behind an
+upload — did not exist as a concept when D7 was taken. It is not a smaller
+version of a source card; it is a different action with a different trigger.
+A card is explicit and rare, one per source the student chooses to read
+properly. Metadata runs on **every** upload, unasked. Folding the two
+together would mean a student who added twenty PDFs and generated three
+cards saw `Research source cards` charged twenty-three times — cards reported
+at roughly seven times their real cost, and the fact that uploading spends
+anything hidden entirely.
+
+That is precisely the property D7 was decided for: *the breakdown is only
+useful if it names what was expensive.* Keeping three features would have
+preserved the letter of the decision and broken the thing it was protecting.
+The two calls also differ by an order of magnitude — roughly 6 kB of a title
+page against a whole paper.
+
+Cost: one `ALTER TYPE ... ADD VALUE`
+(`20260906090000_add_research_source_metadata_usage`).
 
 ---
 

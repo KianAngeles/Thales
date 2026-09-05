@@ -3,6 +3,39 @@ import "server-only";
 import { DocumentExtractionStatus } from "@prisma/client";
 import { getDocumentProxy } from "unpdf";
 
+// unpdf bundles a pdf.js build that calls Math.sumPrecise in seventeen places
+// and omits the guard the stock pdfjs-dist build and the worker in /public
+// both ship. Math.sumPrecise is a Stage 3 proposal that Node does not have
+// yet, so every one of those sites throws. pdf.js catches them — the calls
+// are in font glyph-table rewriting and XFA layout, neither on the text
+// path — so extraction has always succeeded, and this is not a correctness
+// fix.
+//
+// It is a legibility one. Seventeen TypeErrors per upload is enough noise to
+// bury a real error, and it did: the unmetered-provider failure that killed
+// metadata extraction sat in the middle of them for a whole slice.
+//
+// This is the polyfill pdf.js ships verbatim. Delete it once unpdf includes
+// the guard or Node ships the proposal — the typeof check makes both safe.
+// Typed locally rather than via a global declaration: the proposal is not in
+// this TypeScript lib yet, and widening the global Math would tell every other
+// file it can call something Node does not have.
+const mathWithSum = Math as {
+  sumPrecise?: (values: Iterable<number>) => number;
+};
+
+if (typeof mathWithSum.sumPrecise !== "function") {
+  mathWithSum.sumPrecise = (values: Iterable<number>) => {
+    let total = 0;
+
+    for (const value of values) {
+      total += value;
+    }
+
+    return total;
+  };
+}
+
 // Gemini reads an uploaded PDF directly. Every other provider in the
 // fallback chain is text-only, so a PDF has to be turned into structured
 // Markdown up front — tables as Markdown tables, headings as headings —
