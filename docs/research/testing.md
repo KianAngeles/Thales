@@ -115,6 +115,33 @@ few components with real logic — the assist-mode picker's gating on
 `researchDraftMode`, the staleness banner's thresholds, the source card's
 degraded/unverified badge combinations. Do not write render tests for layout.
 
+**`vitest.config.mts` sets `environment: "node"` for the whole suite, so a
+render test needs the per-file docblock** as its first line:
+
+```ts
+// @vitest-environment jsdom
+```
+
+Per file rather than globally: almost every test here touches no DOM, and
+standing one up for all of them would cost seconds on every run to serve a
+handful of files. `test/ask-about-selection.test.tsx` is the worked example.
+
+Two jsdom gaps to expect, neither of which weakens the test:
+
+- **No layout engine.** `Range.prototype.getBoundingClientRect` is not
+  implemented and *throws* rather than returning zeros. Stub it in a
+  `beforeAll` when the component measures anything; the coordinates are the
+  one thing a render test could not assert anyway.
+- **`selectionchange` does not fire** for a programmatic selection. Build the
+  selection for real with `document.createRange()`, then dispatch the event by
+  hand — the selection is genuine, only the notification is delivered.
+
+Auto-cleanup does not register either, because `globals` is off. Call
+`cleanup()` in an `afterEach` yourself.
+
+The two-pill selection bar shipped untested because none of this was written
+down and the global `node` environment made a render test look impossible.
+
 ### Not tested
 
 Provider responses, network behaviour, streaming transport, and anything
