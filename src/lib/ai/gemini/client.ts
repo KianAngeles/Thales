@@ -21,6 +21,10 @@ export const geminiQuizModel =
   env.geminiQuizModel?.trim() || "gemini-2.5-flash";
 export const geminiChatModel =
   env.geminiChatModel?.trim() || "gemini-2.5-flash";
+// Research generations that return structured JSON and read no document: the
+// R1 question coach, and the outline and critique passes after it.
+export const geminiResearchModel =
+  env.geminiResearchModel?.trim() || "gemini-2.5-flash";
 
 // Gemini reports what a call actually cost here, on both the one-shot and
 // the streamed endpoints. It used to be dropped on the floor by the

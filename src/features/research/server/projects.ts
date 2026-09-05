@@ -1,5 +1,7 @@
 import "server-only";
 
+import { ResearchPhase } from "@prisma/client";
+
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
 import { MAX_ACTIVE_RESEARCH_PROJECTS } from "@/src/features/research/domain/limits";
@@ -40,6 +42,16 @@ const projectListSelect = {
 const projectDetailSelect = {
   ...projectListSelect,
   createdAt: true,
+  // R1 writes these; the workspace Question tab renders them. They stay out
+  // of projectListSelect because the library row shows none of them and the
+  // Json columns are the largest thing on the model.
+  topic: true,
+  researchQuestion: true,
+  subQuestions: true,
+  scope: true,
+  variables: true,
+  hypotheses: true,
+  questionEditedAt: true,
 } as const;
 
 /**
@@ -183,3 +195,81 @@ export async function deleteProject(
  * miss on every call.
  */
 export const readOwnedProject = cache(getOwnedProject);
+
+// --- R1: the question ------------------------------------------------------
+
+export type SaveQuestionRecord = {
+  projectId: string;
+  researchQuestion: string;
+  subQuestions: { question: string; rationale: string }[];
+  scope: { inScope: string[]; delimitations: string[] };
+  variables: { independent: string[]; dependent: string[]; mediating: string[] };
+  hypotheses: { nullHypothesis: string; alternativeHypothesis: string };
+  /**
+   * Where the saved question came from.
+   *
+   * `Summary.editedAt` records that a human changed generated text, and this
+   * is the same record for the same reason: accepting a coach candidate
+   * unchanged is not an edit, and stamping it as one would make the
+   * "edited by hand" marker meaningless the first time anybody used the coach.
+   */
+  source: "coach" | "manual";
+  /**
+   * The phase the project is on now, when the caller knows it. Omitted means
+   * "leave the phase alone".
+   */
+  currentPhase?: ResearchPhase;
+};
+
+/**
+ * Save the question and everything hanging off it.
+ *
+ * One `updateMany` rather than a read-then-write, for the reason the whole
+ * file gives: the unique-argument forms take only the id, so scoping to the
+ * caller would need a separate read, and a read-then-write is a hole.
+ */
+export async function saveQuestion(
+  userId: string,
+  input: SaveQuestionRecord,
+): Promise<boolean> {
+  const result = await prisma.researchProject.updateMany({
+    where: { id: input.projectId, userId },
+    data: {
+      researchQuestion: input.researchQuestion,
+      subQuestions: input.subQuestions,
+      scope: input.scope,
+      variables: input.variables,
+      hypotheses: input.hypotheses,
+      questionEditedAt: input.source === "manual" ? new Date() : null,
+      // Only ever forwards. A student fixing a question while drafting is not
+      // asking to be sent back to Sources, and the phase is what the dashboard
+      // card and the next-step line read.
+      ...(input.currentPhase === ResearchPhase.QUESTION
+        ? { phase: ResearchPhase.SOURCES }
+        : {}),
+    },
+  });
+
+  return result.count > 0;
+}
+
+/**
+ * Remember what the student asked the coach about.
+ *
+ * Deliberately writes nothing else. A coach run is not a save: the candidates
+ * are a proposal, and advancing the phase or stamping an edit because someone
+ * asked a question would claim work that has not happened. It exists so the
+ * topic box is still filled in after a reload.
+ */
+export async function saveTopic(
+  userId: string,
+  projectId: string,
+  topic: string,
+): Promise<boolean> {
+  const result = await prisma.researchProject.updateMany({
+    where: { id: projectId, userId },
+    data: { topic },
+  });
+
+  return result.count > 0;
+}

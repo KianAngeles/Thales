@@ -16,6 +16,11 @@ const featureLabels: Record<UsageFeature, string> = {
   [UsageFeature.QUIZ]: "Quizzes",
   [UsageFeature.COLLECTION_QUIZ]: "Collection quizzes",
   [UsageFeature.REMEDIATION_FLASHCARDS]: "Weak-spot flashcards",
+  // Covers every Research generation that produces prose — the question coach
+  // now, the outline and draft passes later. Named for what a student did
+  // rather than for the phase, since the breakdown is read to answer "what
+  // used my allowance today?".
+  [UsageFeature.RESEARCH_WRITING]: "Research writing",
 };
 
 const bandTones: Record<UsageBand, "success" | "primary" | "warning" | "error"> = {

@@ -543,6 +543,10 @@ enum UsageFeature {
   QUIZ
   COLLECTION_QUIZ
   REMEDIATION_FLASHCARDS
+  /// Research generations that produce prose: the R1 question coach, and
+  /// later the outline, draft, critique and defense passes. One of the three
+  /// Research features decision D7 chose over a single RESEARCH.
+  RESEARCH_WRITING
 }
 
 enum UsageEntryStatus {

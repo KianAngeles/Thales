@@ -1,0 +1,18 @@
+-- AlterEnum
+-- Metering for the R1 question coach, and for every later Research generation
+-- that produces prose (R4 outline, R5 draft and critique, R6 readiness and
+-- defense). Named per decision D7 in docs/research/roadmap.md §11: three
+-- Research features rather than one, so the /settings breakdown says what was
+-- expensive instead of filing it all under "Research".
+--
+-- Hand-written, following 20260817000000_collection_quiz_sets and R0's
+-- 20260902104500_add_research_project: no shadowDatabaseUrl is configured, so
+-- `prisma migrate dev` cannot generate a migration and `prisma migrate diff
+-- --from-migrations` fails outright (§12, risk 13 — still open).
+--
+-- This migration only ADDs the value; nothing reads or writes it here. That is
+-- deliberate and not merely incidental: Postgres will not let a new enum value
+-- be *used* in the same transaction that adds it, and Prisma runs each
+-- migration file in one transaction. A future phase that adds a value and
+-- wants it as a column default must therefore split across two migrations.
+ALTER TYPE "UsageFeature" ADD VALUE 'RESEARCH_WRITING';

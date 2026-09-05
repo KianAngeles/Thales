@@ -224,8 +224,15 @@ Regenerating warns that it overwrites, exactly as summary regeneration does.
 - Advancing `phase` to `SOURCES` once a question is saved.
 
 ### Schema
-**None.** R1 writes to columns R0 created — the cheapest phase boundary in the
-plan. ([`data-model.md`](./data-model.md) §5)
+One line: `UsageFeature.RESEARCH_WRITING`. Every *column* R1 writes was
+created by R0 — the question fields on `ResearchProject` — but the coach run is
+metered, and `runMetered` writes a `UsageEntry` whose `feature` is this enum.
+There is no unmetered path that still satisfies §2 obligation 6, and filing coach
+runs under an existing feature would defeat D7’s reason for splitting them.
+
+R1 was planned as the one phase with no migration. That was drafting optimism
+rather than a design decision, and correctness won.
+([`data-model.md`](./data-model.md) §5)
 
 ### Work by layer
 - **domain** — `project-fields.ts` (safe readers for the four Json columns),
@@ -771,9 +778,9 @@ and an offer to add it.
 
 ### Schema
 R5 migration: `DraftAssistMode`, the `ResearchSection` draft columns,
-`UserPreference.researchDraftMode`, `UsageFeature.RESEARCH_WRITING` (if not
-already added in R1 — it is; no-op here),
-`ProgressEventType.RESEARCH_SECTION_DRAFTED`.
+`UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`.
+`UsageFeature.RESEARCH_WRITING` is **not** here — R1 added it, because R1 is the
+first phase that generates prose.
 
 ### Work by layer
 - **domain** — `assist-mode.ts` (which modes a preference permits — pure and

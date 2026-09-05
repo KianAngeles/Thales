@@ -1,0 +1,295 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ResearchLevel, ResearchPaperType, ResearchPhase, UsageFeature } from "@prisma/client";
+
+// The action boundary: metering, refusals, and ownership.
+//
+// §2 obligation 6 says every AI call goes through runMetered, gated *before*
+// anything is generated. The tests that prove it are the negative ones — a
+// refusal that still spends a request is a bug the error message hides.
+
+const mocks = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  revalidatePath: vi.fn(),
+  readOwnedProject: vi.fn(),
+  saveQuestion: vi.fn(),
+  saveTopic: vi.fn(),
+  runQuestionCoach: vi.fn(),
+  runMetered: vi.fn(),
+  isAnyChatProviderConfigured: vi.fn(),
+  readPreferences: vi.fn(),
+  estimateGeneration: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/server/auth/session", () => ({
+  requireOnboardedAppUser: mocks.requireUser,
+}));
+vi.mock("@/src/features/research/server/projects", () => ({
+  readOwnedProject: mocks.readOwnedProject,
+  saveQuestion: mocks.saveQuestion,
+  saveTopic: mocks.saveTopic,
+}));
+// A plain factory, not importActual: the real module imports the provider
+// chain, which reads the server env at load. The action does not branch on
+// the coach error type — the message on the error is what a student reads —
+// so the class it needs comes from the domain module instead.
+vi.mock("@/src/features/research/server/question-coach", () => ({
+  runQuestionCoach: mocks.runQuestionCoach,
+}));
+vi.mock("@/src/features/study-partner/server/chain", () => ({
+  isAnyChatProviderConfigured: mocks.isAnyChatProviderConfigured,
+}));
+vi.mock("@/src/features/settings/server/read", () => ({
+  readPreferences: mocks.readPreferences,
+}));
+vi.mock("@/src/features/usage/domain/estimates", () => ({
+  estimateGeneration: mocks.estimateGeneration,
+}));
+vi.mock("@/src/features/usage/server/meter", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/src/features/usage/server/meter")
+  >("@/src/features/usage/server/meter");
+
+  return { ...actual, runMetered: mocks.runMetered };
+});
+
+import { UsageLimitError } from "@/src/features/usage/server/meter";
+import { FabricatedCitationError } from "@/src/features/research/domain/question";
+import {
+  runQuestionCoachAction,
+  saveQuestionAction,
+} from "@/src/features/research/actions/question";
+
+const project = {
+  id: "p1",
+  field: "Education",
+  paperType: ResearchPaperType.THESIS,
+  level: ResearchLevel.UNDERGRADUATE,
+  phase: ResearchPhase.QUESTION,
+};
+
+const coachResult = {
+  value: {
+    critique: "Too broad.",
+    candidates: [
+      { question: "Q1?", tradeOff: "t", feasibility: "STRONG" as const },
+      { question: "Q2?", tradeOff: "t", feasibility: "MODERATE" as const },
+      { question: "Q3?", tradeOff: "t", feasibility: "WEAK" as const },
+    ],
+    warnings: [],
+  },
+  provider: "GROQ" as const,
+  model: "groq-test",
+};
+
+function coachForm(overrides: Record<string, string> = {}) {
+  const form = new FormData();
+  form.set("projectId", "p1");
+  form.set("topic", "Teacher workload and burnout");
+  for (const [key, value] of Object.entries(overrides)) {
+    form.set(key, value);
+  }
+  return form;
+}
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) {
+    mock.mockReset();
+  }
+  mocks.requireUser.mockResolvedValue({ id: "user-1", timeZone: "Asia/Manila" });
+  mocks.readOwnedProject.mockResolvedValue(project);
+  mocks.isAnyChatProviderConfigured.mockReturnValue(true);
+  mocks.readPreferences.mockResolvedValue({ preferredProvider: "GEMINI" });
+  mocks.estimateGeneration.mockReturnValue({ credits: 1 });
+  mocks.saveTopic.mockResolvedValue(true);
+  mocks.saveQuestion.mockResolvedValue(true);
+  mocks.runQuestionCoach.mockResolvedValue(coachResult);
+  // Pass-through by default, wrapped the way the real runMetered wraps it:
+  // it returns { value, usage }, and a mock that handed the callback result
+  // back bare would let the action read a shape production never sees. The
+  // gating itself is exercised in test/usage-meter.test.ts.
+  mocks.runMetered.mockImplementation(async (_options: unknown, run: () => unknown) => ({
+    value: await run(),
+    usage: {},
+  }));
+});
+
+describe("running the coach", () => {
+  it("meters the call as RESEARCH_WRITING", async () => {
+    await runQuestionCoachAction({}, coachForm());
+
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    expect(mocks.runMetered.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        userId: "user-1",
+        feature: UsageFeature.RESEARCH_WRITING,
+      }),
+    );
+  });
+
+  it("gates the meter around the generation rather than beside it", async () => {
+    // The generation must happen *inside* the metered callback. Called next to
+    // it, the allowance would be checked while the request was already away.
+    mocks.runMetered.mockImplementation(async () => {
+      throw new Error("allowance check ran, generation must not have");
+    });
+
+    await runQuestionCoachAction({}, coachForm());
+
+    expect(mocks.runQuestionCoach).not.toHaveBeenCalled();
+  });
+
+  it("returns the coach result and the provider that answered", async () => {
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.result?.candidates).toHaveLength(3);
+    expect(state.provider).toBe("GROQ");
+    expect(state.model).toBe("groq-test");
+  });
+
+  it("remembers the topic so a reload does not blank the box", async () => {
+    await runQuestionCoachAction({}, coachForm());
+
+    expect(mocks.saveTopic).toHaveBeenCalledWith(
+      "user-1",
+      "p1",
+      "Teacher workload and burnout",
+    );
+  });
+});
+
+describe("refusals that must not reach a provider", () => {
+  it("refuses with no provider configured, without generating", async () => {
+    mocks.isAnyChatProviderConfigured.mockReturnValue(false);
+
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.message).toMatch(/provider/i);
+    expect(mocks.runQuestionCoach).not.toHaveBeenCalled();
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty topic, without generating", async () => {
+    const state = await runQuestionCoachAction({}, coachForm({ topic: "   " }));
+
+    expect(state.fieldErrors?.topic).toBeTruthy();
+    expect(mocks.runQuestionCoach).not.toHaveBeenCalled();
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("refuses a project that is not the caller's, without generating", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.message).toBeTruthy();
+    expect(mocks.runQuestionCoach).not.toHaveBeenCalled();
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("keeps the typed topic on the state when it refuses", async () => {
+    // §4: an honest failure "does not lose the student's typed topic".
+    mocks.isAnyChatProviderConfigured.mockReturnValue(false);
+
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.topic).toBe("Teacher workload and burnout");
+  });
+});
+
+describe("a coach failure", () => {
+  it("reports the citation backstop in the coach own words", async () => {
+    // The error already carries the sentence a student needs — that the run
+    // was discarded and nothing was saved. Rewriting it here would drop the
+    // only explanation of why an apparently fine request produced nothing.
+    mocks.runQuestionCoach.mockRejectedValue(
+      new FabricatedCitationError(["(Smith, 2019)"]),
+    );
+
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.message).toBe(new FabricatedCitationError([]).message);
+    expect(state.result).toBeUndefined();
+    expect(mocks.saveQuestion).not.toHaveBeenCalled();
+  });
+});
+
+describe("the usage limit", () => {
+  it("surfaces as the form's normal message rather than a crash", async () => {
+    const snapshot = {
+      usedCredits: 100,
+      limitCredits: 100,
+      resetsAt: new Date("2026-09-05T00:00:00.000Z"),
+    };
+    mocks.runMetered.mockRejectedValue(
+      new UsageLimitError(snapshot as never),
+    );
+
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.message).toBeTruthy();
+    expect(state.topic).toBe("Teacher workload and burnout");
+  });
+
+  it("does not throw out of the action", async () => {
+    mocks.runMetered.mockRejectedValue(new UsageLimitError({} as never));
+
+    await expect(runQuestionCoachAction({}, coachForm())).resolves.toBeDefined();
+  });
+});
+
+describe("saving the question", () => {
+  function saveForm(overrides: Record<string, string> = {}) {
+    const form = new FormData();
+    form.set("projectId", "p1");
+    form.set("researchQuestion", "How does workload relate to burnout?");
+    form.set("source", "manual");
+    for (const [key, value] of Object.entries(overrides)) {
+      form.set(key, value);
+    }
+    return form;
+  }
+
+  it("passes the project's current phase through so it can advance", async () => {
+    await saveQuestionAction({}, saveForm());
+
+    expect(mocks.saveQuestion).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining({ currentPhase: ResearchPhase.QUESTION }),
+    );
+  });
+
+  it("rejects an empty question at the action, not only in the form", async () => {
+    const state = await saveQuestionAction({}, saveForm({ researchQuestion: " " }));
+
+    expect(state.fieldErrors?.researchQuestion).toBeTruthy();
+    expect(mocks.saveQuestion).not.toHaveBeenCalled();
+  });
+
+  it("refuses a project that is not the caller's", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    const state = await saveQuestionAction({}, saveForm());
+
+    expect(state.message).toBeTruthy();
+    expect(mocks.saveQuestion).not.toHaveBeenCalled();
+  });
+
+  it("treats an unrecognised source as a hand edit", async () => {
+    // The stamp says "a human changed this". Defaulting the other way would
+    // let a forged field erase the record of an edit.
+    await saveQuestionAction({}, saveForm({ source: "nonsense" }));
+
+    expect(mocks.saveQuestion).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining({ source: "manual" }),
+    );
+  });
+
+  it("refreshes the workspace after a save", async () => {
+    await saveQuestionAction({}, saveForm());
+
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
+  });
+});

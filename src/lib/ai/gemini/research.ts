@@ -1,0 +1,89 @@
+import "server-only";
+
+import {
+  geminiApiKey,
+  geminiResearchModel,
+  reportGeminiUsage,
+  type GeminiUsageMetadata,
+} from "@/src/lib/ai/gemini/client";
+
+// Structured JSON from Gemini for the Research workspace.
+//
+// Unlike its neighbours here, this one takes the prompt and the schema as
+// arguments instead of building them. The reason is where the prompt belongs:
+// summary, quiz and flashcard prompts are about a document and are the same
+// wherever they run, while a Research prompt encodes a grounding level and a
+// set of rules that `docs/research/grounding-and-citations.md` owns. Keeping
+// those in `features/research/server/` means the level and its rules live in
+// one place rather than being restated per provider.
+//
+// No file part, ever. Every Research generation through R1 reads no document —
+// that is what ADVICE level means — so there is nothing to attach, and no
+// reason for this to cost a PDF-capable request beyond the one text call.
+
+export async function generateGeminiResearchJson(input: {
+  prompt: string;
+  /** JSON schema, in the `responseJsonSchema` dialect Gemini accepts. */
+  schema: Record<string, unknown>;
+  temperature?: number;
+}): Promise<unknown> {
+  if (!geminiApiKey) {
+    throw new Error(
+      "Gemini is not configured. Add GEMINI_API_KEY before running research generations.",
+    );
+  }
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiResearchModel}:generateContent?key=${geminiApiKey}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: input.prompt }] }],
+        generationConfig: {
+          temperature: input.temperature ?? 0.4,
+          responseMimeType: "application/json",
+          responseJsonSchema: input.schema,
+        },
+      }),
+      signal: AbortSignal.timeout(60_000),
+    },
+  );
+
+  const payload = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: GeminiUsageMetadata;
+    error?: { message?: string };
+  };
+
+  if (!response.ok) {
+    throw new Error(
+      payload.error?.message || "Gemini failed to answer the research prompt.",
+    );
+  }
+
+  const text = payload.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text ?? "")
+    .join("")
+    .trim();
+
+  // Reported before the empty check, so a call that produced nothing usable is
+  // still counted. It cost a request against the daily cap either way.
+  reportGeminiUsage(geminiResearchModel, payload.usageMetadata, {
+    inputChars: input.prompt.length,
+    outputChars: text?.length ?? 0,
+  });
+
+  if (!text) {
+    throw new Error("Gemini returned an empty response.");
+  }
+
+  // Returned as parsed JSON rather than a string: the caller's reader takes
+  // `unknown` and is the one place that decides what a malformed shape means.
+  // A syntax error here is a provider failure, so it belongs to the chain.
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("Gemini returned malformed JSON.");
+  }
+}
