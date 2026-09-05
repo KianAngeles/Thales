@@ -3,7 +3,9 @@ import { ResearchPhase } from "@prisma/client";
 import { getPhase } from "@/src/features/research/domain/phases";
 import { EmptyState } from "@/src/ui/empty-state";
 
-// What five of the six tabs are, for the whole of R0.
+// What the five tabs after Question are until the phase that builds them.
+//
+// Question has its own panel from R1 on, so it never reaches here.
 //
 // The copy is driven by `domain/phases.ts` rather than written here: the
 // prerequisite sentence is the same one the roadmap specifies and the same one
@@ -155,20 +157,6 @@ function toClause(nextStep: string) {
 export function PhaseEmptyState({ phase }: { phase: ResearchPhase }) {
   const descriptor = getPhase(phase);
   const Icon = phaseIcons[phase];
-
-  // The first phase has no prerequisite — nothing precedes it, so an empty
-  // state naming one would have to invent a blocker. It says what the tab is
-  // for and admits the tool is not built yet, which is the honest version of
-  // the same sentence.
-  if (phase === ResearchPhase.QUESTION) {
-    return (
-      <EmptyState
-        icon={<Icon className="size-6" />}
-        title="This is where the paper starts"
-        description="The question coach is not built yet. When it lands, this tab is where you'll turn a topic into a question narrow enough to answer — and every other tab in this workspace builds on what you settle on here."
-      />
-    );
-  }
 
   return (
     <EmptyState

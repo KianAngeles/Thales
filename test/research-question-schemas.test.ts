@@ -8,6 +8,7 @@ import {
   MAX_QUESTION_CANDIDATES,
   MIN_QUESTION_CANDIDATES,
   parseCoachResponse,
+  readSavedQuestion,
   saveQuestionSchema,
   topicSchema,
 } from "@/src/features/research/domain/question";
@@ -188,5 +189,60 @@ describe("reading what the model returned", () => {
     for (const value of [null, [], {}, { candidates: "no" }, { candidates: [1] }]) {
       expect(() => parseCoachResponse(value)).not.toThrow();
     }
+  });
+});
+
+describe("reading a saved question back", () => {
+  const row = {
+    researchQuestion: "How does workload relate to burnout?",
+    subQuestions: [{ question: "Sub?", rationale: "Because." }],
+    scope: { inScope: ["Region IV-A"], delimitations: [] },
+    variables: { independent: ["Workload"], dependent: ["Burnout"], mediating: [] },
+    hypotheses: { nullHypothesis: "No relation.", alternativeHypothesis: "" },
+    questionEditedAt: null,
+  };
+
+  it("is null until a question exists, whatever else was written", () => {
+    // The research question is the anchor: scope and variables describe a
+    // question, and without one there is nothing for the tab to render them
+    // against.
+    expect(readSavedQuestion({ ...row, researchQuestion: null })).toBeNull();
+  });
+
+  it("reads every field through the safe readers", () => {
+    const saved = readSavedQuestion(row);
+
+    expect(saved?.researchQuestion).toBe(row.researchQuestion);
+    expect(saved?.subQuestions).toEqual(row.subQuestions);
+    expect(saved?.scope.inScope).toEqual(["Region IV-A"]);
+    expect(saved?.variables.dependent).toEqual(["Burnout"]);
+    expect(saved?.hypotheses.nullHypothesis).toBe("No relation.");
+  });
+
+  it("survives Json columns holding something else entirely", () => {
+    // The four Json columns are typed `unknown` on purpose. A row written by
+    // an older shape, or by hand, must render an empty section rather than
+    // throw the whole tab away.
+    const saved = readSavedQuestion({
+      ...row,
+      subQuestions: "not an array",
+      scope: 42,
+      variables: null,
+      hypotheses: [],
+    });
+
+    expect(saved?.researchQuestion).toBe(row.researchQuestion);
+    expect(saved?.subQuestions).toEqual([]);
+    expect(saved?.scope).toEqual({ inScope: [], delimitations: [] });
+    expect(saved?.variables.independent).toEqual([]);
+    expect(saved?.hypotheses.nullHypothesis).toBe("");
+  });
+
+  it("carries the hand-edit stamp through unchanged", () => {
+    const editedAt = new Date("2026-09-05T02:00:00.000Z");
+
+    expect(readSavedQuestion({ ...row, questionEditedAt: editedAt })?.questionEditedAt).toBe(
+      editedAt,
+    );
   });
 });

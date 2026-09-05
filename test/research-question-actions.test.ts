@@ -287,6 +287,43 @@ describe("saving the question", () => {
     );
   });
 
+  it("carries the optional lists through as parsed JSON", async () => {
+    await saveQuestionAction(
+      {},
+      saveForm({
+        subQuestions: JSON.stringify([{ question: "Sub?", rationale: "Why." }]),
+        scope: JSON.stringify({ inScope: ["Region IV-A"], delimitations: [] }),
+      }),
+    );
+
+    expect(mocks.saveQuestion).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining({
+        subQuestions: [{ question: "Sub?", rationale: "Why." }],
+        scope: { inScope: ["Region IV-A"], delimitations: [] },
+      }),
+    );
+  });
+
+  it("does not lose the question to a hidden field that arrived broken", async () => {
+    // The lists ride in hidden JSON fields. Unreadable JSON costs the lists,
+    // which are optional anyway — it must not cost the one thing the student
+    // typed in the box above them.
+    const state = await saveQuestionAction(
+      {},
+      saveForm({ scope: "{not json", variables: "<broken>" }),
+    );
+
+    expect(state.saved).toBe(true);
+    expect(mocks.saveQuestion).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining({
+        researchQuestion: "How does workload relate to burnout?",
+        scope: { inScope: [], delimitations: [] },
+      }),
+    );
+  });
+
   it("refreshes the workspace after a save", async () => {
     await saveQuestionAction({}, saveForm());
 

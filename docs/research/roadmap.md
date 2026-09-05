@@ -4,16 +4,20 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0 complete.** All sixteen R0 tasks have landed — the migration and
-the domain layer, owner-scoped queries and actions, the citation-style
-preference, the `/research` library with create, rename, archive and delete, the
-workspace shell with its six phase tabs and per-tab empty states, the sidebar
-entry and dashboard card, the account export and study-data delete, and the
-ownership and domain tests. The Definition of Done below is met in full.
+**Status: R0 and R1 complete.** R0 landed the migration and the domain layer,
+owner-scoped queries and actions, the citation-style preference, the `/research`
+library with create, rename, archive and delete, the workspace shell with its
+six phase tabs, the sidebar entry and dashboard card, the account export and
+study-data delete, and the ownership and domain tests.
 
-**Next: R1 — question coach** (§4), which is approval-free and migration-free.
-R2 onwards is blocked on the four product decisions in §11, and R2 additionally
-on the shadow-database question in §12, risk 13.
+R1 landed the question coach: an `ADVICE`-level run behind `runMetered`, the
+§8 bare author-year backstop, the candidate list with its trade-offs, and the
+save-and-edit form for the question, sub-questions, scope, variables and
+hypotheses. It also added the one migration it was not planned to need —
+`UsageFeature.RESEARCH_WRITING`, see §4. Both Definitions of Done are met.
+
+**Next: R2 — sources** (§5), which is blocked on the four product decisions in
+§11 and on the shadow-database question in §12, risk 13.
 
 | This document owns | Lives elsewhere |
 | --- | --- |
@@ -245,9 +249,14 @@ rather than a design decision, and correctness won.
 
 ### Reuse
 The provider chain and `isAnyChatProviderConfigured()`; `runMetered` +
-`estimateGeneration`; `groundingRule()` from `lib/ai/grounding/level.ts`;
-`summary-editor.tsx` as the edit-in-place reference; `generation-provenance.tsx`
-for the provider badge.
+`estimateGeneration`; `summary-editor.tsx` as the edit-in-place reference.
+
+Two entries planned here were not reused, and should not be. `groundingRule()`
+expresses a different axis — how far a reply may stray from *an attached
+document* — and the coach has none; its rules come from the `ADVICE` level
+instead. `generation-provenance.tsx` is typed to the three document artifacts
+and its copy is about reading a PDF, so the coach states its own provenance in
+the terms that apply to it: the model that answered, and that it read nothing.
 
 ### Dependencies
 R0.

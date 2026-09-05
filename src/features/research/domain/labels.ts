@@ -1,3 +1,5 @@
+import type { Feasibility } from "@/src/features/research/domain/question";
+
 import {
   CitationStyle,
   ResearchLevel,
@@ -64,3 +66,16 @@ export function getProjectMeta(project: {
     CITATION_STYLE_LABELS[project.citationStyle],
   ].filter((entry): entry is string => Boolean(entry));
 }
+
+/**
+ * Feasibility, as the Question tab spells it.
+ *
+ * The enum members are the coach's vocabulary, not a student's: "WEAK" reads
+ * as a judgement on the question rather than on what one person can collect in
+ * one term, which is the only thing the flag is about.
+ */
+export const FEASIBILITY_LABELS: Record<Feasibility, string> = {
+  STRONG: "Feasible",
+  MODERATE: "Demanding",
+  WEAK: "A stretch",
+};
