@@ -80,11 +80,46 @@ labelling discipline and the same badge components.
 It is the mode most likely to drift into confident field-specific claims, and
 the UI must label it as process guidance rather than findings.
 
+### The student's grounding preference, and where it stops applying
+
 `UserPreference.grounding` (`strict` / `balanced` / `open`) continues to apply
-on top, through `groundingRule()` in `lib/ai/grounding/level.ts`. Research
-overrides it to `strict` for `PROJECT`-level synthesis regardless of the
-student's setting — an "open" preference is a reasonable choice for a study chat
-and an unacceptable one for a literature review.
+on top, through `groundingRule()` in `lib/ai/grounding/level.ts`, for anything
+the student reads and moves on from.
+
+**It is overridden to `strict` for any generation whose output is cached and
+later reused as grounding for other work.** Not for a named list of surfaces —
+for that property, so that anything acquiring it inherits the rule without this
+section being amended again.
+
+The reasoning is about blast radius rather than about accuracy in the moment.
+An "open" preference is a reasonable choice for a study chat: the reply is read
+once, the student can see what it is drawing on, and a stray sentence costs one
+misunderstanding they are positioned to catch. A cached artifact is read by the
+next generation instead of by a person. Nobody sees it stray, and what it says
+arrives later as established fact in something built on top of it.
+
+**The source card is the case in point.** One card feeds every synthesis in the
+project for as long as the project lasts. A card written under an "open"
+preference could describe a paper using things the paper does not say, and that
+sentence would then be reduced, themed, and cited into the literature review —
+the exact contamination this override exists to prevent, arriving through the
+one route where the student never sees the original claim.
+
+By the same property, `PROJECT`-level synthesis is overridden (its artifacts
+are grounding for the outline and the draft), and so are R4's section briefs
+when they arrive. Neither needs naming here to be covered.
+
+**Drafted prose is out of scope.** A drafted section is the student's paper,
+not grounding for a later generation — nothing downstream reads it as a source
+of fact — so it keeps the student's preference and is governed by the citation
+validator in §8 instead, which is the check that actually fits it.
+
+**On the mechanism.** The override is not implemented by passing `strict` to
+`groundingRule()`. That function's wording is about how far a *chat reply* may
+stray from an attached document, which does not describe a structured
+extraction task; the research generations state their own rules inline instead
+— `SOURCE_RULES` in `server/source-cards.ts`, `ADVICE_RULES` in
+`server/question-coach.ts`. The requirement is the behaviour, not the call.
 
 ---
 

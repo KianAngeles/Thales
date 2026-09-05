@@ -4,11 +4,14 @@ import { cache } from "react";
 import {
   DocumentExtractionStatus,
   DocumentOrigin,
+  Prisma,
   ResearchSourceOrigin,
+  type AiProvider,
   type ResearchSourceAccess,
 } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { documentGroundingSelect } from "@/src/features/documents/server/grounding";
 import { buildScannedPdfMessage } from "@/src/lib/ai/grounding/fallback";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import type {
@@ -42,6 +45,7 @@ const sourceListSelect = {
   relevance: true,
   exclusionReason: true,
   position: true,
+  projectId: true,
   documentId: true,
   cardGeneratedAt: true,
   cardDegradedGrounding: true,
@@ -60,13 +64,14 @@ const sourceDetailSelect = {
   cardModel: true,
   cardProvider: true,
   createdAt: true,
+  // The grounding select rather than a narrower one of our own: the direct
+  // Gemini read hands this row straight to buildDocumentGroundingContext, and
+  // a select that merely looked sufficient would fail at the call site with
+  // the PDF already half-fetched.
   document: {
     select: {
-      id: true,
-      extractionStatus: true,
+      ...documentGroundingSelect,
       extractionCharCount: true,
-      storagePath: true,
-      originalFileName: true,
     },
   },
 } as const;
@@ -478,4 +483,36 @@ export function getSourceCardBlocker(source: {
   }
 
   return null;
+}
+
+/**
+ * Cache the card, with the provenance the UI needs to describe it.
+ *
+ * `cardEditedAt` is cleared: a fresh generation is not a hand-edit, and the
+ * "corrected by the student" marker must not survive the text it described —
+ * the same contract `Summary.editedAt` has, and `questionEditedAt` after it.
+ */
+export async function saveSourceCard(
+  userId: string,
+  sourceId: string,
+  card: {
+    value: unknown;
+    provider: AiProvider;
+    model: string;
+    degradedGrounding: boolean;
+  },
+): Promise<boolean> {
+  const result = await prisma.researchSource.updateMany({
+    where: { id: sourceId, userId },
+    data: {
+      sourceCard: card.value as Prisma.InputJsonValue,
+      cardProvider: card.provider,
+      cardModel: card.model,
+      cardDegradedGrounding: card.degradedGrounding,
+      cardGeneratedAt: new Date(),
+      cardEditedAt: null,
+    },
+  });
+
+  return result.count > 0;
 }
