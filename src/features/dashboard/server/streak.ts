@@ -19,11 +19,14 @@ import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
  * know the `ProgressEventType` members, and defaults.ts is deliberately
  * Prisma-free so the settings controls can import it on the client.
  *
- * "Review" is the two events that are a study session. The other three record
- * material being produced — a summary saved, a deck generated, a quiz written —
- * which is work, but not the work the schedule is asking for. Every value is
- * listed rather than deriving one side by exclusion, so a sixth event type
- * added later has to be classified on purpose instead of silently counting.
+ * "Review" is the two events that are a study session. The rest record
+ * material being produced — a summary saved, a deck generated, a quiz written,
+ * a source read — which is work, but not the work the schedule is asking for.
+ * Every value is listed rather than deriving one side by exclusion, so an
+ * event type added later has to be classified on purpose instead of silently
+ * counting. Nothing in the type enforces that, so
+ * test/research-progress-event.test.ts asserts every ProgressEventType member
+ * appears under "any".
  */
 export const STREAK_EVENT_TYPES: Record<StreakCountsAs, ProgressEventType[]> = {
   any: [
@@ -32,6 +35,9 @@ export const STREAK_EVENT_TYPES: Record<StreakCountsAs, ProgressEventType[]> = {
     ProgressEventType.QUIZ_SAVED,
     ProgressEventType.QUIZ_COMPLETED,
     ProgressEventType.FLASHCARDS_REVIEWED,
+    // Decision D6: research activity is study, and it is not review.
+    // Adding it to "review" would rewrite streaks students already earned.
+    ProgressEventType.RESEARCH_SOURCE_READ,
   ],
   review: [
     ProgressEventType.QUIZ_COMPLETED,

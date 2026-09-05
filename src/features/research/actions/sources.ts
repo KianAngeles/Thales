@@ -1,7 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { DocumentExtractionStatus, UsageFeature } from "@prisma/client";
+import {
+  DocumentExtractionStatus,
+  ProgressEventType,
+  ResearchSourceState,
+  UsageFeature,
+} from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
@@ -23,6 +28,8 @@ import {
 } from "@/src/features/research/server/sources";
 import { extractSourceMetadata } from "@/src/features/research/server/metadata-extraction";
 import { readPreferences } from "@/src/features/settings/server/read";
+import { prisma } from "@/src/lib/db/client";
+import { recordProgressEvent } from "@/src/server/progress";
 import { toMessage } from "@/src/lib/errors";
 
 // Adding, confirming, triaging and ordering sources.
@@ -311,11 +318,38 @@ export async function setSourceTriageAction(
     return { message: "That source could not be found." };
   }
 
+  // Read before the write, because the event is the *transition*: re-saving
+  // triage on a source read last week is not today's study activity, and
+  // would light a streak square for a day nothing happened.
+  const becameRead =
+    parsed.data.state === ResearchSourceState.READ &&
+    source.state !== ResearchSourceState.READ;
+
   if (!(await setTriage(appUser.id, parsed.data))) {
     return { message: "That source could not be found." };
   }
 
+  if (becameRead) {
+    // R2-19. Counts under streakCountsAs = "any" and never under "review"
+    // — decision D6, with the narrowing itself in dashboard/server/streak.ts.
+    //
+    // In its own try: the student marked a source read, and that is what
+    // they asked for. A progress row is bookkeeping and must not be able to
+    // fail the thing it is keeping book on.
+    try {
+      await recordProgressEvent(prisma, {
+        type: ProgressEventType.RESEARCH_SOURCE_READ,
+        userId: appUser.id,
+      });
+    } catch (error) {
+      console.warn(
+        `[research.progress] could not record a source read: ${toMessage(error)}`,
+      );
+    }
+  }
+
   revalidateSourceRoutes(source.projectId, parsed.data.sourceId);
+  revalidatePath("/dashboard");
 
   return { saved: true };
 }

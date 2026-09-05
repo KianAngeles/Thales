@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => {
     // Research gets its own, so an assertion about its `where` clause is
     // actually about its query rather than passing on a neighbour's.
     researchFindMany: vi.fn(),
+    sourceFindMany: vi.fn(),
+    noteFindMany: vi.fn(),
     requireApiUser: vi.fn(),
     checkRateLimit: vi.fn(),
   };
@@ -41,6 +43,8 @@ vi.mock("@/src/lib/db/client", () => ({
     progressEvent: mocks.model,
     usagePeriod: mocks.model,
     researchProject: { findMany: mocks.researchFindMany },
+    researchSource: { findMany: mocks.sourceFindMany },
+    researchNote: { findMany: mocks.noteFindMany },
   },
 }));
 
@@ -78,9 +82,13 @@ beforeEach(() => {
   mocks.findMany.mockReset();
   mocks.findUnique.mockReset();
   mocks.researchFindMany.mockReset();
+  mocks.sourceFindMany.mockReset();
+  mocks.noteFindMany.mockReset();
   mocks.findMany.mockResolvedValue([]);
   mocks.findUnique.mockResolvedValue({ id: "user-1" });
   mocks.researchFindMany.mockResolvedValue([]);
+  mocks.sourceFindMany.mockResolvedValue([]);
+  mocks.noteFindMany.mockResolvedValue([]);
   mocks.checkRateLimit.mockResolvedValue({ ok: true });
   mocks.requireApiUser.mockResolvedValue({
     ok: true,
@@ -118,5 +126,70 @@ describe("the account export", () => {
     // `researchProjects.length` should not have to guess whether the feature
     // was absent or the export was truncated.
     expect(payload.researchProjects).toEqual([]);
+  });
+});
+
+describe("sources and notes are in the export too", () => {
+  const source = {
+    id: "s1",
+    title: "Teacher workload and burnout",
+    projectId: "p1",
+    access: "FULL_TEXT",
+    sourceCard: { objective: "Whether workload predicts burnout." },
+  };
+
+  const note = {
+    id: "n1",
+    kind: "QUOTE",
+    content: "Workload correlated with exhaustion.",
+    pageRef: "p. 12",
+    sourceId: "s1",
+  };
+
+  it("includes the sources", async () => {
+    mocks.sourceFindMany.mockResolvedValue([source]);
+
+    const payload = await runExport();
+
+    expect(payload.researchSources).toEqual([source]);
+  });
+
+  it("includes the notes, which are the student's own words", async () => {
+    // The one part of a research project nothing else can reconstruct. A
+    // card can be regenerated; a note written at 2am cannot.
+    mocks.noteFindMany.mockResolvedValue([note]);
+
+    const payload = await runExport();
+
+    expect(payload.researchNotes).toEqual([note]);
+  });
+
+  it("scopes both to the caller", async () => {
+    await runExport();
+
+    expect(mocks.sourceFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "user-1" } }),
+    );
+    expect(mocks.noteFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "user-1" } }),
+    );
+  });
+
+  it("carries the cached card, not just the citation", async () => {
+    // The card is the structured read the student paid a generation for.
+    // Exporting the source row without it would hand back the reference list
+    // and drop the reading.
+    mocks.sourceFindMany.mockResolvedValue([source]);
+
+    const payload = await runExport();
+
+    expect(payload.researchSources[0]).toHaveProperty("sourceCard");
+  });
+
+  it("returns empty arrays rather than omitting the keys", async () => {
+    const payload = await runExport();
+
+    expect(payload.researchSources).toEqual([]);
+    expect(payload.researchNotes).toEqual([]);
   });
 });

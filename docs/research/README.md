@@ -4,12 +4,13 @@ Documentation for Thales' Research Workspace — a persistent project surface th
 carries a student through a formal academic paper: research question → sources →
 synthesis → outline → draft → defense.
 
-**Status: R0 and R1 complete; R2-R7 planned.** A student can create, rename,
-archive and delete a research project, and turn a topic into a saved, editable
-research question with the coach. That coach is the only thing here that
-generates text, and it has read nothing: `ADVICE` level, process guidance, no
-citations. Nothing reads a source until R2. Treat behaviour described here as
-intended rather than built unless [`roadmap.md`](./roadmap.md) says it landed.
+**Status: R0, R1 and R2 complete; R3-R7 planned.** A student can create a
+research project, turn a topic into a saved research question with the coach,
+add sources by upload or by hand, triage them, keep notes from highlights, and
+get a cached structured card per source. Nothing compares one source to
+another yet — that is R3, and it is what the cards exist for. Treat behaviour
+described here as intended rather than built unless
+[`roadmap.md`](./roadmap.md) says it landed.
 
 ---
 
@@ -82,7 +83,7 @@ under `"review"` (D6).
 **One is still open: D4**, how hard Draft mode is gated. It blocks R5 and
 nothing earlier.
 
-**Next task: R2-1.** [`roadmap.md`](./roadmap.md) §5. R2 needs a migration and
-no further product approval, but see §12 risk 13 first: it appends two
-hand-written `CHECK` constraints that no diff can regenerate, and no shadow
-database is configured to verify the history against.
+**Next task: R3-1.** [`roadmap.md`](./roadmap.md) §6. Read
+[`architecture.md`](./architecture.md) §3 first — R3 is the reduce step the
+whole map/reduce shape was built for, and its prompt size is bounded by card
+count rather than by paper length.

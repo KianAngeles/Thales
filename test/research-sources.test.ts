@@ -49,6 +49,8 @@ vi.mock("@/src/lib/db/client", () => ({
 }));
 
 import {
+  applyExtractedMetadata,
+  confirmMetadata,
   createManualSource,
   createSourceFromDocument,
   deleteSource,
@@ -56,8 +58,11 @@ import {
   listSources,
   readOwnedSource,
   refreshAccessTier,
+  listSourcesNeedingCards,
   reorderSources,
+  saveSourceCard,
   setTriage,
+  updateSourceCard,
 } from "@/src/features/research/server/sources";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 
@@ -422,5 +427,85 @@ describe("when a card cannot be generated", () => {
         document: { extractionStatus: DocumentExtractionStatus.READY },
       }),
     ).toBeNull();
+  });
+});
+
+describe("ownership on the entry points added since", () => {
+  // testing.md §5 point 2: every server entry point taking a client-supplied
+  // id needs one of these. These five arrived with the card and metadata work
+  // and had none.
+
+  it("scopes saving a card to both source and user", async () => {
+    await saveSourceCard("user-1", "s1", {
+      value: { objective: "O" },
+      provider: "GROQ" as never,
+      model: "groq-test",
+      degradedGrounding: true,
+    });
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+    );
+  });
+
+  it("scopes a hand-corrected card to both source and user", async () => {
+    await updateSourceCard("user-1", "s1", { objective: "O" });
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+    );
+  });
+
+  it("scopes auto-filled metadata to both source and user", async () => {
+    await applyExtractedMetadata("user-1", "s1", {
+      title: "A paper",
+      authors: [],
+      year: 2019,
+      publication: "",
+      doi: "",
+    });
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+    );
+  });
+
+  it("scopes a confirmed citation to both source and user", async () => {
+    await confirmMetadata("user-1", "s1", {
+      title: "A paper",
+      authors: [],
+      year: 2019,
+      publication: "",
+      doi: "",
+      url: "",
+      publisher: "",
+      volume: "",
+      issue: "",
+      pages: "",
+    });
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+    );
+  });
+
+  it("scopes the batch's candidate list to the caller", async () => {
+    await listSourcesNeedingCards("user-1", "p1");
+
+    const { where } = mocks.findMany.mock.calls[0][0];
+    expect(where.userId).toBe("user-1");
+    expect(where.projectId).toBe("p1");
+    expect(where).not.toHaveProperty("project");
+  });
+
+  it("only offers the batch sources whose text can actually be read", async () => {
+    // The count the confirmation shows has to be what will run. A scanned PDF
+    // cannot have a card on the cheap path, so including it would overstate
+    // the cost and then fail partway through.
+    await listSourcesNeedingCards("user-1", "p1");
+
+    const { where } = mocks.findMany.mock.calls[0][0];
+    expect(where.document).toEqual({ extractionStatus: "READY" });
+    expect(where.sourceCard).toBeDefined();
   });
 });

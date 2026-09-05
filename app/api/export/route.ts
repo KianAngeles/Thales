@@ -37,6 +37,8 @@ async function buildExport(userId: string) {
     progressEvents,
     usagePeriods,
     researchProjects,
+    researchSources,
+    researchNotes,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -97,6 +99,19 @@ async function buildExport(userId: string) {
       where: { userId },
       orderBy: { createdAt: "asc" },
     }),
+    // Whole rows again, cached card included. The card is the structured read
+    // the student spent a generation on; exporting the citation without it
+    // would hand back the reference list and drop the reading.
+    prisma.researchSource.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+    }),
+    // The one part of a project nothing can reconstruct. A card can be
+    // generated again; a note written at 2am cannot.
+    prisma.researchNote.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
 
   return {
@@ -117,6 +132,8 @@ async function buildExport(userId: string) {
     progressEvents,
     usagePeriods,
     researchProjects,
+    researchSources,
+    researchNotes,
   };
 }
 
