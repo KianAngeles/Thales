@@ -13,7 +13,9 @@ import {
   type QuestionCoachResult,
 } from "@/src/features/research/domain/question";
 import {
+  clearCoachRun,
   readOwnedProject,
+  saveCoachRun,
   saveQuestion,
   saveTopic,
 } from "@/src/features/research/server/projects";
@@ -39,6 +41,13 @@ export type QuestionCoachFormState = {
    */
   topic?: string;
   result?: QuestionCoachResult;
+  /**
+   * When this run happened, so a fresh result is dated the same way a
+   * reloaded one is. Without it the panel would present the run it is holding
+   * as timeless and the run it read back as historical, which are the same
+   * thing an hour apart.
+   */
+  generatedAt?: Date;
   /** Shown with the result, matching how the rest of the app attributes output. */
   provider?: AiProvider;
   model?: string;
@@ -117,9 +126,24 @@ export async function runQuestionCoachAction(
     // runMetered wraps what the callback returned; the coach run is inside.
     const run = metered.value;
 
+    // Kept so a reload does not spend another generation getting it back:
+    // one run is one of the eighteen daily Gemini requests risk 1 in §12
+    // warns about. The topic goes in with it, which is what lets the panel
+    // later say these were proposals for a topic that has since changed.
+    //
+    // Its own try: the student has already paid for this generation, and a
+    // failed write costs them the reload. Refusing to show what was
+    // generated because it could not be filed would cost them the run.
+    try {
+      await saveCoachRun(appUser.id, project.id, { topic, ...run.value });
+    } catch (error) {
+      console.error("[research.coach] could not persist a completed run:", error);
+    }
+
     return {
       topic,
       result: run.value,
+      generatedAt: new Date(),
       provider: run.provider,
       model: run.model,
     };
@@ -227,4 +251,41 @@ export async function saveQuestionAction(
   revalidatePath("/dashboard");
 
   return { saved: true };
+}
+
+// --- Discarding a run ------------------------------------------------------
+
+export type DiscardCoachRunFormState = {
+  message?: string;
+};
+
+/**
+ * Throw the saved run away.
+ *
+ * Explicit rather than automatic. The alternatives were expiring it on a
+ * timer, which would delete something the student paid for while they were
+ * reading it, and clearing it whenever the topic changed, which would punish
+ * a typo. Saving a question retires it; otherwise it goes when they say so.
+ */
+export async function discardCoachRunAction(
+  _prevState: DiscardCoachRunFormState,
+  formData: FormData,
+): Promise<DiscardCoachRunFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+
+  if (!projectId) {
+    return { message: "Project reference is missing." };
+  }
+
+  const project = await readOwnedProject(appUser.id, projectId);
+
+  if (!project) {
+    return { message: "That project could not be found." };
+  }
+
+  await clearCoachRun(appUser.id, project.id);
+  revalidatePath(`/research/${project.id}`);
+
+  return {};
 }

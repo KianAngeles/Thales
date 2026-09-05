@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ResearchPhase } from "@prisma/client";
+import { Prisma, ResearchPhase } from "@prisma/client";
 
 const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
@@ -9,7 +9,12 @@ vi.mock("@/src/lib/db/client", () => ({
   prisma: { researchProject: { updateMany: mocks.updateMany } },
 }));
 
-import { saveQuestion, saveTopic } from "@/src/features/research/server/projects";
+import {
+  clearCoachRun,
+  saveCoachRun,
+  saveQuestion,
+  saveTopic,
+} from "@/src/features/research/server/projects";
 
 const input = {
   projectId: "p1",
@@ -111,6 +116,85 @@ describe("what gets written", () => {
     expect(data.scope).toEqual({ inScope: ["Region IV-A"], delimitations: [] });
     expect(data.variables).toBeDefined();
     expect(data.hypotheses).toBeDefined();
+  });
+});
+
+describe("the persisted coach run", () => {
+  const run = {
+    topic: "Teacher workload",
+    critique: "Too broad.",
+    candidates: [
+      { question: "Q1?", tradeOff: "t", feasibility: "STRONG" as const },
+    ],
+    warnings: [],
+  };
+
+  it("scopes the write to both project and user", async () => {
+    await saveCoachRun("user-1", "p1", run);
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "p1", userId: "user-1" } }),
+    );
+  });
+
+  it("stamps the time the run happened", async () => {
+    await saveCoachRun("user-1", "p1", run);
+
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    expect(data.coachOutput).toEqual(run);
+    expect(data.coachGeneratedAt).toBeInstanceOf(Date);
+  });
+
+  it("touches nothing but the run", async () => {
+    // A coach run is a proposal. Advancing the phase or stamping an edit
+    // here would claim work the student has not done.
+    await saveCoachRun("user-1", "p1", run);
+
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    expect(Object.keys(data).sort()).toEqual([
+      "coachGeneratedAt",
+      "coachOutput",
+    ]);
+  });
+
+  it("is discarded owner-scoped, and clears both columns together", async () => {
+    // Half a run — output with no time, or a time with no output — is a shape
+    // the reader would have to have an opinion about. Neither is reachable.
+    await clearCoachRun("user-1", "p1");
+
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: "p1", userId: "user-1" },
+      data: { coachOutput: Prisma.DbNull, coachGeneratedAt: null },
+    });
+  });
+
+  it("reports a miss rather than claiming a foreign project was cleared", async () => {
+    mocks.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(clearCoachRun("user-1", "p1")).resolves.toBe(false);
+  });
+});
+
+describe("saving a question retires the proposal that produced it", () => {
+  it("clears both coach columns", async () => {
+    // The candidates were a way of arriving at a question. Once one is saved
+    // they are a settled decision presented as though it were still open.
+    await saveQuestion("user-1", { ...input, source: "coach" });
+
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    // Prisma.DbNull is how the client spells the SQL NULL on a nullable Json
+    // column; a bare null there is ambiguous and rejected.
+    expect(data.coachOutput).toBe(Prisma.DbNull);
+    expect(data.coachGeneratedAt).toBeNull();
+  });
+
+  it("clears them for a hand-written question too", async () => {
+    // A student who wrote their own question while the candidates were on
+    // screen has still finished with them.
+    await saveQuestion("user-1", { ...input, source: "manual" });
+
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    expect(data.coachOutput).toBe(Prisma.DbNull);
   });
 });
 

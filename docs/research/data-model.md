@@ -188,7 +188,9 @@ creates this model with `user` as its only relation — declaring `sources` in R
 would fail `prisma validate` against a `ResearchSource` that does not exist yet.
 Each relation below is tagged with the phase it arrives in; §5 is the
 authoritative per-phase list. The R1 output columns are the opposite case: the
-columns ship in R0 and stay null until R1 writes them.
+columns ship in R0 and stay null until R1 writes them — except the two
+`coach*` columns, which R1 added itself once it turned out the coach output
+had nowhere to live.
 
 ```prisma
 model ResearchProject {
@@ -219,6 +221,13 @@ model ResearchProject {
   /// regeneration, exactly as Summary.editedAt is.
   questionEditedAt DateTime?
 
+  // --- R1 working state ------------------------------------------------
+  /// The last coach run: critique, candidates, feasibility flags, warnings,
+  /// and the topic they answer. Cleared when a question is saved from it,
+  /// and by an explicit discard.
+  coachOutput      Json?
+  coachGeneratedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -237,12 +246,26 @@ model ResearchProject {
 }
 ```
 
-**On the Json columns.** `subQuestions`, `scope`, `variables`, `hypotheses` are
-Json because their shape is decided by the paper type and will change while R1
-is tuned; a migration per shape change is not worth it for data nothing queries
-on. Each has a zod parser in `domain/schemas.ts` and a reader in
-`domain/project-fields.ts` that returns a typed default for malformed rows —
-same defensive posture as `readProgressEventMetadata`.
+**On the Json columns.** `subQuestions`, `scope`, `variables`, `hypotheses` and
+`coachOutput` are Json because their shape is decided by the paper type and
+will change while R1 is tuned; a migration per shape change is not worth it for
+data nothing queries on. Each has a zod parser in `domain/schemas.ts` and a
+reader in `domain/project-fields.ts` that returns a typed default for malformed
+rows — same defensive posture as `readProgressEventMetadata`. `coachOutput` is
+read by `readCoachRun` in `domain/question.ts` instead, next to the parser for
+the model response it shares a shape with; it returns null rather than a
+default, because there is no such thing as a partial coach run to fall back to.
+
+**Why the coach output is stored at all.** It is working state, not an output
+of the phase — the saved question is that. It persists because a run spends one
+of the eighteen daily requests on the Gemini free tier (§12, risk 1 in
+[`roadmap.md`](./roadmap.md)), so a reload that lost the candidates would cost
+the student a real generation to get them back. Three rules stop a stored
+proposal being mistaken for a current one: it renders with `coachGeneratedAt`
+beside it, it is cleared when a question is saved from it, and it carries the
+topic it answered so the panel can say when the project has moved on. Clearing
+a Json column is `Prisma.DbNull` rather than `null`, which the client rejects
+as ambiguous between the SQL NULL and the JSON value `null`.
 
 ### `ResearchSource`
 
@@ -516,7 +539,7 @@ column.
 | Phase | Migration contents |
 | --- | --- |
 | R0 | The five enums `ResearchPaperType`, `ResearchLevel`, `ResearchPhase`, `ResearchTemplate`, `CitationStyle`; the `ResearchProject` model carrying `user` as its **only** relation field (see §3); the `User.researchProjects` back-relation and no other `User` relation; `UserPreference.researchCitationStyle` |
-| R1 | `UsageFeature.RESEARCH_WRITING`, and nothing else. Every column R1 writes was created by R0; the enum value is needed because the question coach is metered and `UsageEntry.feature` is this type. R1 was planned as the one migration-free phase — that was optimism in the drafting rather than a design decision |
+| R1 | `UsageFeature.RESEARCH_WRITING`, then `ResearchProject.coachOutput` and `coachGeneratedAt` in a second migration. The enum value is needed because the question coach is metered and `UsageEntry.feature` is this type. The two columns are working state R0 did not anticipate: R0 gave the project columns for the saved question but none for the run that produces it, so the critique, candidates and feasibility flags were lost on every reload. R1 was planned as the one migration-free phase — that was optimism in the drafting rather than a design decision |
 | R2 | `ResearchSource`, `ResearchNote`, their enums, `Document.researchSources`, `DocumentOrigin.RESEARCH_SOURCE`, `UsageFeature.RESEARCH_SOURCE_CARD`, `ProgressEventType.RESEARCH_SOURCE_READ`, the §6 constraint |
 | R3 | `ResearchArtifact`, `ResearchArtifactKind`, `UsageFeature.RESEARCH_SYNTHESIS`, `ProgressEventType.RESEARCH_SYNTHESIS_SAVED`, `ChatSession.researchProjectId` with its index, `ChatSessionMode.RESEARCH`, and the `ResearchProject.artifacts` and `.chatSessions` relation fields |
 | R4 | `ResearchSection`, the `SectionSources` join, `ResearchNote.sectionId` |

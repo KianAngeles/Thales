@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   readOwnedProject: vi.fn(),
   saveQuestion: vi.fn(),
   saveTopic: vi.fn(),
+  saveCoachRun: vi.fn(),
+  clearCoachRun: vi.fn(),
   runQuestionCoach: vi.fn(),
   runMetered: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
@@ -29,6 +31,8 @@ vi.mock("@/src/features/research/server/projects", () => ({
   readOwnedProject: mocks.readOwnedProject,
   saveQuestion: mocks.saveQuestion,
   saveTopic: mocks.saveTopic,
+  saveCoachRun: mocks.saveCoachRun,
+  clearCoachRun: mocks.clearCoachRun,
 }));
 // A plain factory, not importActual: the real module imports the provider
 // chain, which reads the server env at load. The action does not branch on
@@ -57,6 +61,7 @@ vi.mock("@/src/features/usage/server/meter", async () => {
 import { UsageLimitError } from "@/src/features/usage/server/meter";
 import { FabricatedCitationError } from "@/src/features/research/domain/question";
 import {
+  discardCoachRunAction,
   runQuestionCoachAction,
   saveQuestionAction,
 } from "@/src/features/research/actions/question";
@@ -103,6 +108,8 @@ beforeEach(() => {
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GEMINI" });
   mocks.estimateGeneration.mockReturnValue({ credits: 1 });
   mocks.saveTopic.mockResolvedValue(true);
+  mocks.saveCoachRun.mockResolvedValue(true);
+  mocks.clearCoachRun.mockResolvedValue(true);
   mocks.saveQuestion.mockResolvedValue(true);
   mocks.runQuestionCoach.mockResolvedValue(coachResult);
   // Pass-through by default, wrapped the way the real runMetered wraps it:
@@ -156,6 +163,67 @@ describe("running the coach", () => {
       "p1",
       "Teacher workload and burnout",
     );
+  });
+});
+
+describe("keeping the run across a reload", () => {
+  it("persists the output with the topic it was generated for", async () => {
+    // A run spends one of eighteen daily Gemini requests. Losing it to a
+    // refresh costs the student allowance, not just convenience.
+    await runQuestionCoachAction({}, coachForm());
+
+    expect(mocks.saveCoachRun).toHaveBeenCalledWith(
+      "user-1",
+      "p1",
+      expect.objectContaining({
+        topic: "Teacher workload and burnout",
+        critique: coachResult.value.critique,
+      }),
+    );
+  });
+
+  it("persists nothing when the run failed", async () => {
+    // There is no output to keep, and writing a timestamp without one would
+    // leave a half-run the reader has to have an opinion about.
+    mocks.runQuestionCoach.mockRejectedValue(new Error("provider down"));
+
+    await runQuestionCoachAction({}, coachForm());
+
+    expect(mocks.saveCoachRun).not.toHaveBeenCalled();
+  });
+
+  it("shows the fresh run even if persisting it failed", async () => {
+    // The student paid for this generation. A failed write loses the reload,
+    // which is bad; refusing to render what was already generated is worse.
+    mocks.saveCoachRun.mockRejectedValue(new Error("write failed"));
+
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.result?.candidates).toHaveLength(3);
+  });
+});
+
+describe("discarding a run", () => {
+  function discardForm(projectId = "p1") {
+    const form = new FormData();
+    form.set("projectId", projectId);
+    return form;
+  }
+
+  it("clears the run and refreshes the workspace", async () => {
+    await discardCoachRunAction({}, discardForm());
+
+    expect(mocks.clearCoachRun).toHaveBeenCalledWith("user-1", "p1");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
+  });
+
+  it("refuses a project that is not the caller’s", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    const state = await discardCoachRunAction({}, discardForm());
+
+    expect(state.message).toBeTruthy();
+    expect(mocks.clearCoachRun).not.toHaveBeenCalled();
   });
 });
 

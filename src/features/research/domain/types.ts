@@ -58,6 +58,12 @@ export type ResearchProjectDetail = ResearchProjectListItem & {
   variables: unknown;
   hypotheses: unknown;
   questionEditedAt: Date | null;
+  /**
+   * The last coach run and when it happened, kept so a reload does not spend
+   * another generation. `unknown` for the same reason as the four above.
+   */
+  coachOutput: unknown;
+  coachGeneratedAt: Date | null;
 };
 
 /** What the dashboard card renders: one project and the line under it. */
