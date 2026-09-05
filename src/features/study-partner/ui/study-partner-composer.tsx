@@ -1,5 +1,7 @@
 "use client";
 
+import type { DocumentOrigin } from "@prisma/client";
+
 import { useActionState, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
 import {
@@ -71,7 +73,12 @@ type StudyPartnerComposerProps = {
   attachmentOptions?: Array<{
     id: string;
     title: string;
-    origin: "LIBRARY" | "CHAT_ATTACHMENT";
+    // The enum rather than the two values that existed when this was
+    // written: DocumentOrigin gained RESEARCH_SOURCE, and a hand-copied union
+    // turns that into a compile error here rather than a decision. The filter
+    // below still keeps LIBRARY alone, so a research source stays out of the
+    // picker — which is what decision D1 asks for anyway.
+    origin: DocumentOrigin;
   }>;
   placeholder?: string;
   onSendMessage?: (input: {

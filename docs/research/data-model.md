@@ -571,7 +571,12 @@ costs nothing.
 Following the `QuizSet_single_source_check` precedent, these are hand-written
 SQL appended to the R2 migration. **If this migration history is ever collapsed
 into a fresh baseline, they must be re-appended by hand** — the same warning the
-`QuizSet.documentId` comment carries.
+`QuizSet.documentId` comment carries. That applies to the trigger below as
+much as to the two constraints: Prisma can express none of the three, so
+`prisma validate` passing says nothing about whether they are still there.
+
+All three are verified by executing them, in `test/research-source-sql.test.ts`
+— see [`testing.md`](./testing.md) §7.
 
 ```sql
 -- A source is exactly one of: backed by an uploaded document, discovered
@@ -589,6 +594,58 @@ ALTER TABLE "ResearchSource" ADD CONSTRAINT "ResearchSource_access_check"
     "access" <> 'FULL_TEXT' OR "documentId" IS NOT NULL
   );
 ```
+
+### The access downgrade trigger
+
+`ResearchSource.documentId` is `SetNull`, and §3 says the row "drops to
+`METADATA_ONLY` when this clears". Nothing performed that write. A foreign-key
+action sets the column it names and no other, so `SET NULL` left `access` at
+`FULL_TEXT` and the row then failed `ResearchSource_access_check` — which made
+**deleting a `Document` that backed a full-text source fail outright**. Account
+deletion was unaffected (the source goes by its own user cascade); deleting one
+document from `/documents` was not.
+
+This trigger is the mechanism that sentence always implied:
+
+```sql
+-- Forces the tier back to the floor when a source loses its document, so the
+-- SetNull cannot strand a FULL_TEXT row with nothing behind it.
+CREATE OR REPLACE FUNCTION "research_source_downgrade_access"()
+RETURNS TRIGGER AS $
+BEGIN
+  IF NEW."documentId" IS NULL AND NEW."access" = 'FULL_TEXT' THEN
+    NEW."access" := 'METADATA_ONLY';
+  END IF;
+
+  RETURN NEW;
+END;
+$ LANGUAGE plpgsql;
+
+CREATE TRIGGER "ResearchSource_access_downgrade"
+  BEFORE UPDATE ON "ResearchSource"
+  FOR EACH ROW
+  EXECUTE FUNCTION "research_source_downgrade_access"();
+```
+
+Two choices in it are worth keeping:
+
+- **`METADATA_ONLY`, not the tier the row might still qualify for.** A source
+  that kept an abstract is really `ABSTRACT_ONLY`, and deciding that here would
+  put a second implementation of the tier rule in SQL beside `access-tier.ts`,
+  which is supposed to be the only place a tier is decided. The floor
+  under-claims rather than over-claims, and the application re-derives the
+  higher tier on its next write.
+- **`BEFORE UPDATE` only.** On insert the CHECK should reject the row: a caller
+  writing `FULL_TEXT` with no document has a bug, and silently rewriting it
+  would hide it.
+
+The synthesis scope filter carries a redundant `documentId IS NOT NULL` anyway
+(`SYNTHESIS_SCOPE_WHERE` in `access-tier.ts`). One clause decides which way a
+lost trigger fails: without it a stale `FULL_TEXT` row reaches the prompt with
+nothing behind it and the synthesis reports findings from a paper it never
+read; with it, the source is merely left out.
+
+---
 
 Enforced in the action layer rather than the database, because a violation is a
 UI bug rather than a falsehood taught to a student:

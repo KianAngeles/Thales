@@ -1,14 +1,23 @@
 import {
   CitationStyle,
   ResearchLevel,
+  ResearchNoteKind,
   ResearchPaperType,
+  ResearchSourceState,
   ResearchTemplate,
 } from "@prisma/client";
 import { z } from "zod";
 
 import {
+  EXCLUSION_REASON_MAX_LENGTH,
+  MAX_SOURCE_AUTHORS,
+  NOTE_CONTENT_MAX_LENGTH,
+  PAGE_REF_MAX_LENGTH,
   RESEARCH_FIELD_MAX_LENGTH,
   RESEARCH_TITLE_MAX_LENGTH,
+  SOURCE_FIELD_MAX_LENGTH,
+  SOURCE_TITLE_MAX_LENGTH,
+  THEME_TAG_MAX_LENGTH,
 } from "@/src/features/research/domain/limits";
 
 // What the project forms accept, declared once so the dialog and the action
@@ -109,3 +118,194 @@ export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 export type RenameProjectInput = z.infer<typeof renameProjectSchema>;
 export type ArchiveProjectInput = z.infer<typeof archiveProjectSchema>;
 export type DeleteProjectInput = z.infer<typeof deleteProjectSchema>;
+
+// --- R2: sources and notes -------------------------------------------------
+//
+// `access` appears nowhere below, and that is the point. §2 rule 4 of
+// grounding-and-citations.md makes the tier derived, and `access-tier.ts` the
+// only place it is decided — so the schemas a client posts through cannot name
+// it at all. zod strips unknown keys by default, which means a forged
+// `access: "FULL_TEXT"` is dropped here rather than rejected loudly; the tests
+// assert the field does not survive parsing.
+
+const shortField = z
+  .string()
+  .transform(collapseWhitespace)
+  .pipe(z.string().max(SOURCE_FIELD_MAX_LENGTH))
+  .default("");
+
+/** Stored, never fetched in R2. Text, not a URL type: a broken link is data. */
+const optionalText = shortField;
+
+const authorSchema = z.object({
+  // Defaulted rather than required, so a half-typed row is dropped below
+  // instead of failing the whole save — the same choice sub-questions make.
+  family: z
+    .string()
+    .transform(collapseWhitespace)
+    .pipe(z.string().max(120))
+    .default(""),
+  given: z
+    .string()
+    .transform(collapseWhitespace)
+    .pipe(z.string().max(120))
+    .default(""),
+});
+
+/**
+ * A year, or null.
+ *
+ * Null is a real answer — "n.d." is a legitimate citation and a missing year
+ * is information rather than an error. A *wrong* year is not: text that is not
+ * a plausible year is rejected instead of being coerced to NaN or to 0.
+ */
+const yearSchema = z
+  .union([z.string(), z.number()])
+  .optional()
+  .transform((value) => (typeof value === "number" ? String(value) : value ?? ""))
+  .transform((value) => value.trim())
+  .superRefine((value, ctx) => {
+    if (value.length === 0) {
+      return;
+    }
+
+    if (!/^\d{3,4}$/.test(value)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter a year like 2019, or leave it blank.",
+      });
+    }
+  })
+  .transform((value) => (value.length === 0 ? null : Number(value)));
+
+/**
+ * Manual entry — a book, a website, an interview. Equally first-class with an
+ * upload, and it has no PDF behind it at all.
+ *
+ * Only the title is required. A source someone read but cannot fully cite yet
+ * is still a source; the reference list renders it as unconfirmed rather than
+ * the form refusing it.
+ */
+export const manualSourceSchema = z.object({
+  title: z
+    .string()
+    .transform(collapseWhitespace)
+    .pipe(
+      z
+        .string()
+        .min(1, "Give the source a title.")
+        .max(
+          SOURCE_TITLE_MAX_LENGTH,
+          `Keep the title under ${SOURCE_TITLE_MAX_LENGTH} characters.`,
+        ),
+    ),
+  authors: z
+    .array(authorSchema)
+    .max(MAX_SOURCE_AUTHORS)
+    .default([])
+    // A given name with no family name cannot be rendered in any citation
+    // style, so it is dropped rather than failing the whole save.
+    .transform((entries) => entries.filter((entry) => entry.family.length > 0)),
+  year: yearSchema,
+  publication: optionalText,
+  doi: optionalText,
+  url: optionalText,
+  publisher: optionalText,
+  volume: optionalText,
+  issue: optionalText,
+  pages: optionalText,
+});
+
+export type ManualSourceInput = z.infer<typeof manualSourceSchema>;
+
+/**
+ * Triage: where a source sits in the reading, and how relevant it turned out.
+ *
+ * Excluding requires a reason. Advisors ask why a paper is not in the review,
+ * and the answer should be recorded rather than remembered — which is the only
+ * rule in this schema that is about the student's future rather than the
+ * data's shape.
+ */
+export const triageSchema = z
+  .object({
+    sourceId: z.string().min(1),
+    state: z.enum(ResearchSourceState),
+    relevance: z
+      .union([z.string(), z.number()])
+      .optional()
+      .transform((value) =>
+        value === undefined || value === "" ? null : Number(value),
+      )
+      .refine(
+        (value) =>
+          value === null || (Number.isInteger(value) && value >= 0 && value <= 3),
+        "Rate relevance from 0 to 3.",
+      ),
+    exclusionReason: z
+      .string()
+      .transform(collapseWhitespace)
+      .pipe(z.string().max(EXCLUSION_REASON_MAX_LENGTH))
+      .default(""),
+  })
+  .superRefine((value, ctx) => {
+    if (
+      value.state === ResearchSourceState.EXCLUDED &&
+      value.exclusionReason.length === 0
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["exclusionReason"],
+        message: "Say why this source is being excluded.",
+      });
+    }
+  });
+
+export type TriageInput = z.infer<typeof triageSchema>;
+
+/**
+ * A note.
+ *
+ * A `QUOTE` must carry a source. Enforced here rather than in the database
+ * (data-model.md §6) because it is a UI bug rather than a falsehood taught to
+ * a student — but it is the one note rule worth being strict about, since an
+ * unattributed quotation sitting in a student's notes is what becomes
+ * plagiarism three weeks later.
+ */
+export const noteSchema = z
+  .object({
+    kind: z.enum(ResearchNoteKind).default(ResearchNoteKind.IDEA),
+    content: z
+      .string()
+      .transform((value) => value.trim())
+      .pipe(
+        z
+          .string()
+          .min(1, "A note needs something in it.")
+          .max(
+            NOTE_CONTENT_MAX_LENGTH,
+            `Keep a note under ${NOTE_CONTENT_MAX_LENGTH} characters.`,
+          ),
+      ),
+    pageRef: z
+      .string()
+      .transform(collapseWhitespace)
+      .pipe(z.string().max(PAGE_REF_MAX_LENGTH))
+      .default(""),
+    themeTag: z
+      .string()
+      .transform(collapseWhitespace)
+      .pipe(z.string().max(THEME_TAG_MAX_LENGTH))
+      .default(""),
+    sourceId: z.string().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === ResearchNoteKind.QUOTE && !value.sourceId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sourceId"],
+        message: "A quote has to say which source it came from.",
+      });
+    }
+  });
+
+export type NoteInput = z.infer<typeof noteSchema>;

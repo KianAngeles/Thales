@@ -178,3 +178,49 @@ milestone (R3 and R6), on a real account with real providers:
 - Account deletion succeeds with a project present — the failure mode
   `Document.user` once caused.
 - Light and dark mode on every new surface.
+
+---
+
+## 7. Hand-written SQL is verified by executing it
+
+**Standing requirement for any phase that adds SQL Prisma cannot express** —
+CHECK constraints, triggers, partial indexes, anything hand-appended to a
+migration. R2 added two constraints and a trigger; R3 onward will add more.
+
+No `shadowDatabaseUrl` is configured (roadmap.md §12, risk 13), so the migration
+history cannot be replayed and nothing verifies that it still reproduces the
+schema. `prisma validate` does not look at these objects at all — it will pass
+happily against a schema whose constraints were dropped years ago. The fallback
+that risk records is this: stand the SQL up in an ephemeral Postgres and run it.
+
+`@electric-sql/pglite` is already a dev dependency. The pattern is
+`test/research-source-sql.test.ts`:
+
+- **Read the statements out of the migration file**, do not paste them into the
+  test. A copy keeps passing after the file it was copied from changes, which is
+  the one failure mode a test like this cannot afford.
+- Stand up stub tables for whatever the migration's foreign keys point at, and
+  skip the `ALTER TYPE` statements that touch enums earlier migrations created.
+- Assert the accepted cases *and* the rejected ones, then **mutation-check**:
+  delete the constraint or trigger from the migration, confirm the tests go red,
+  put it back. A test for hand-written SQL that never saw the SQL missing has
+  not been tested itself.
+
+### Rejection cases must name the object that rejected them
+
+A naive harness passes vacuously. Postgres folds unquoted identifiers to lower
+case, so `INSERT INTO "ResearchSource"(documentId) ...` fails with
+
+```
+column "documentid" of relation "ResearchSource" does not exist
+```
+
+— and a test asserting only "this throws" goes green while the constraint it
+meant to exercise was never reached. This is not hypothetical: the first draft
+of the R2 review reported five passing rejection cases that had all failed on
+the column name, and the one genuine defect it was written to find was hidden
+behind an empty table.
+
+So: **quote every identifier**, and assert the error message contains the
+constraint name (`ResearchSource_access_check`), never merely that something
+threw.

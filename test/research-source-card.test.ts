@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import {
+  EMPTY_SOURCE_CARD,
+  readSourceCard,
+} from "@/src/features/research/domain/source-card";
+import { MAX_CARD_FINDINGS } from "@/src/features/research/domain/limits";
+
+// The cached structured read — architecture.md §3's map step, stored as Json.
+//
+// Same contract as every other Json reader here (readProgressEventMetadata):
+// never throw, return the declared shape or null. It matters twice over for
+// this column, because the card is the unit the reduce step consumes. A reader
+// that threw would take down the Sources tab; one that invented a default
+// would feed a synthesis a paper nobody read.
+
+const card = {
+  objective: "Whether workload predicts burnout among secondary teachers.",
+  method: {
+    design: "Cross-sectional survey",
+    sample: "412 teachers across 14 schools",
+    instrument: "Maslach Burnout Inventory",
+    setting: "Region IV-A public secondary schools",
+    yearOfData: "2019",
+  },
+  findings: [
+    { claim: "Workload correlated with emotional exhaustion.", pageRef: "p. 12" },
+    { claim: "The effect was weaker for teachers with 10+ years.", pageRef: "p. 14" },
+  ],
+  limitations: ["Single region.", "Self-reported workload."],
+  relevanceToQuestion: "Directly measures the outcome this project asks about.",
+};
+
+describe("reading a well-formed card", () => {
+  it("keeps every field", () => {
+    const read = readSourceCard(card);
+
+    expect(read?.objective).toBe(card.objective);
+    expect(read?.method.design).toBe("Cross-sectional survey");
+    expect(read?.method.yearOfData).toBe("2019");
+    expect(read?.findings).toHaveLength(2);
+    expect(read?.limitations).toEqual(card.limitations);
+    expect(read?.relevanceToQuestion).toBe(card.relevanceToQuestion);
+  });
+
+  it("keeps a finding's page anchor as the text the extraction gave", () => {
+    // Free text, not a parsed number: page numbering is not reliably
+    // parseable and "§3.2" is a legitimate anchor.
+    expect(readSourceCard(card)?.findings[0].pageRef).toBe("p. 12");
+  });
+});
+
+describe("cards that arrive damaged", () => {
+  it("returns null for anything that is not an object", () => {
+    for (const value of [null, undefined, "card", 42, []]) {
+      expect(readSourceCard(value)).toBeNull();
+    }
+  });
+
+  it("never throws, whatever is in the column", () => {
+    for (const value of [
+      { findings: "no" },
+      { method: 7 },
+      { findings: [null, 3, { claim: {} }] },
+      { limitations: { a: 1 } },
+      { objective: { nested: true } },
+    ]) {
+      expect(() => readSourceCard(value)).not.toThrow();
+    }
+  });
+
+  it("returns null when there is neither an objective nor a finding", () => {
+    // Everything else on a card describes a reading. With no objective and
+    // nothing found, there is no reading to describe — and rendering an empty
+    // card would tell the student the source had been processed.
+    expect(readSourceCard({ limitations: ["Single region."] })).toBeNull();
+  });
+
+  it("keeps a card that has findings but lost its objective", () => {
+    const read = readSourceCard({ ...card, objective: "" });
+
+    expect(read?.findings).toHaveLength(2);
+    expect(read?.objective).toBe("");
+  });
+
+  it("keeps a card that has an objective but no findings yet", () => {
+    const read = readSourceCard({ ...card, findings: [] });
+
+    expect(read?.objective).toBe(card.objective);
+    expect(read?.findings).toEqual([]);
+  });
+});
+
+describe("findings", () => {
+  it("drops a finding with no claim rather than rendering a bare anchor", () => {
+    const read = readSourceCard({
+      ...card,
+      findings: [...card.findings, { pageRef: "p. 20" }],
+    });
+
+    expect(read?.findings).toHaveLength(2);
+  });
+
+  it("keeps a finding whose anchor is missing", () => {
+    // §5: a finding without an anchor is allowed and rendered without one.
+    // Anchors are never invented, so the alternative would be dropping a real
+    // finding because the extraction lost its page numbers.
+    const read = readSourceCard({
+      ...card,
+      findings: [{ claim: "Workload predicted exhaustion." }],
+    });
+
+    expect(read?.findings).toEqual([
+      { claim: "Workload predicted exhaustion.", pageRef: "" },
+    ]);
+  });
+
+  it("caps how many findings one card can carry", () => {
+    const read = readSourceCard({
+      ...card,
+      findings: Array.from({ length: MAX_CARD_FINDINGS + 6 }, (_, index) => ({
+        claim: `Finding ${index}`,
+        pageRef: "",
+      })),
+    });
+
+    expect(read?.findings).toHaveLength(MAX_CARD_FINDINGS);
+  });
+});
+
+describe("the method block", () => {
+  it("fills every slot, so the card renders without a guard per field", () => {
+    const read = readSourceCard({ objective: "O", method: null });
+
+    expect(read?.method).toEqual({
+      design: "",
+      sample: "",
+      instrument: "",
+      setting: "",
+      yearOfData: "",
+    });
+  });
+
+  it("keeps the parts of a half-written method block", () => {
+    const read = readSourceCard({
+      objective: "O",
+      method: { design: "RCT", sample: 400 },
+    });
+
+    expect(read?.method.design).toBe("RCT");
+    // A number is not a sample description. Dropped rather than stringified,
+    // because "400" alone would read as a sample the model never stated.
+    expect(read?.method.sample).toBe("");
+  });
+});
+
+describe("relevance to the project's question", () => {
+  it("is empty rather than invented when no question was saved", () => {
+    // R2 depends on R1 only softly: with no research question the card is
+    // generated without this field rather than against a guessed one.
+    expect(readSourceCard({ objective: "O" })?.relevanceToQuestion).toBe("");
+  });
+});
+
+describe("the empty card", () => {
+  it("matches what a card with nothing in it reads as", () => {
+    // Derived from the reader rather than written out, so it cannot drift
+    // from what an actual blank card produces.
+    expect(EMPTY_SOURCE_CARD.findings).toEqual([]);
+    expect(EMPTY_SOURCE_CARD.limitations).toEqual([]);
+    expect(EMPTY_SOURCE_CARD.method.design).toBe("");
+    expect(EMPTY_SOURCE_CARD.objective).toBe("");
+  });
+});
