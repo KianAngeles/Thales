@@ -224,6 +224,8 @@ Regenerating warns that it overwrites, exactly as summary regeneration does.
   rationale), scope and delimitations, variables (IV/DV/mediating), hypotheses
   (null + alternative), all skippable.
 - Feasibility warnings for questions needing inaccessible data.
+- The coach run kept across a reload, dated, discardable, and flagged when the
+  topic it answered is no longer the project's.
 - `questionEditedAt` semantics matching `Summary.editedAt`.
 - Advancing `phase` to `SOURCES` once a question is saved.
 
@@ -234,9 +236,22 @@ metered, and `runMetered` writes a `UsageEntry` whose `feature` is this enum.
 There is no unmetered path that still satisfies §2 obligation 6, and filing coach
 runs under an existing feature would defeat D7’s reason for splitting them.
 
+Then a second migration: `ResearchProject.coachOutput` and `coachGeneratedAt`.
+**The coach run is persisted because losing it is not free.** One run is one of
+the eighteen daily requests on the Gemini free tier (§12, risk 1), so a student
+who refreshes the tab, or opens it tomorrow, would have to spend another
+generation to see candidates they had already paid for. R0 gave the project
+columns for the saved question and none for the working state that produces it,
+which is a gap in the data model rather than a bug in R1.
+
+A stored proposal must not read as a current one, so: it renders with the time
+it was generated, it is cleared when a question is saved from it, it can be
+discarded outright, and it carries the topic it answered so the panel can say
+when the project has moved on.
+
 R1 was planned as the one phase with no migration. That was drafting optimism
-rather than a design decision, and correctness won.
-([`data-model.md`](./data-model.md) §5)
+rather than a design decision, and correctness won — twice.
+([`data-model.md`](./data-model.md) §5, §3)
 
 ### Work by layer
 - **domain** — `project-fields.ts` (safe readers for the four Json columns),

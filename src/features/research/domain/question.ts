@@ -286,3 +286,74 @@ export class FabricatedCitationError extends Error {
   /** What tripped the backstop, for the log line rather than for the student. */
   readonly examples: string[];
 }
+
+// --- The run, kept across a reload -----------------------------------------
+
+/**
+ * What `coachOutput` holds: the run, plus the topic it answered.
+ *
+ * The topic travels inside the blob rather than beside it because the two are
+ * only meaningful together. A separate column could disagree with the output
+ * it was supposed to describe; a field inside it cannot.
+ */
+export type CoachRunOutput = QuestionCoachResult & { topic: string };
+
+export type SavedCoachRun = {
+  /** The topic this answered, which may no longer be the project's. */
+  topic: string;
+  result: QuestionCoachResult;
+  generatedAt: Date;
+  /**
+   * The project's topic has changed since the run.
+   *
+   * Not a reason to hide the candidates — the student paid a generation for
+   * them — but a reason to say what they are proposals *for*. Silently showing
+   * questions about an abandoned topic as though they answered the current one
+   * is the failure this exists to prevent.
+   */
+  stale: boolean;
+};
+
+/** Same text, allowing for a retype: spacing and capitals are not a new topic. */
+function normalizeTopic(value: string | null): string {
+  return collapseWhitespace(value ?? "").toLowerCase();
+}
+
+/**
+ * The persisted run, or null when there is nothing usable to show.
+ *
+ * `readProgressEventMetadata`'s contract, and it earns it here: this runs
+ * during the Question tab's server render, so a throw takes down the page
+ * holding the editor that could fix the offending row. Null covers the run
+ * that never happened and the blob that cannot be read, because the tab does
+ * the same thing for both — shows the coach, ready to run.
+ *
+ * A timestamp is required, not incidental. The panel's claim is that the
+ * output is dated rather than current, and it cannot make that claim without
+ * one.
+ */
+export function readCoachRun(project: {
+  topic: string | null;
+  coachOutput: unknown;
+  coachGeneratedAt: Date | null;
+}): SavedCoachRun | null {
+  if (!project.coachGeneratedAt) {
+    return null;
+  }
+
+  const result = parseCoachResponse(project.coachOutput);
+
+  if (!result) {
+    return null;
+  }
+
+  // Safe: parseCoachResponse returns null for anything that is not a record.
+  const topic = readText((project.coachOutput as Record<string, unknown>).topic);
+
+  return {
+    topic,
+    result,
+    generatedAt: project.coachGeneratedAt,
+    stale: normalizeTopic(project.topic) !== normalizeTopic(topic),
+  };
+}

@@ -761,7 +761,9 @@ model ResearchProject {
 
   // --- R1 output -----------------------------------------------------------
   // These columns ship in R0 and stay null until the question coach writes
-  // them. R1 is deliberately a migration-free phase because of it.
+  // them. R1 was planned as a migration-free phase because of it, and was not
+  // one: it added UsageFeature.RESEARCH_WRITING for the metered run, and the
+  // two coachOutput columns below once persistence turned out to matter.
   topic            String?
   researchQuestion String?
   /// Kept as Json rather than String[] because the coach stores a rationale
@@ -775,6 +777,21 @@ model ResearchProject {
   /// Set when the student edited the question by hand. Cleared by a
   /// regeneration, exactly as Summary.editedAt is.
   questionEditedAt DateTime?
+
+  // --- R1 working state ----------------------------------------------------
+  /// The last coach run: critique, candidates, feasibility flags, warnings,
+  /// and the topic they were produced for. Persisted because a run spends one
+  /// of the 18 daily requests on Gemini free tier, so losing it to a reload
+  /// costs the student real allowance.
+  ///
+  /// Carrying its own topic is what lets the panel say the proposals are for
+  /// a topic that has since changed, rather than presenting them as current.
+  /// Cleared when a question is saved from the run, and by an explicit
+  /// discard. Read through a safe reader returning null for a malformed row,
+  /// the way readProgressEventMetadata does.
+  coachOutput      Json?
+  /// When that run happened, so the output reads as dated rather than live.
+  coachGeneratedAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

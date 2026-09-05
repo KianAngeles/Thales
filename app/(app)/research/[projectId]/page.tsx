@@ -8,7 +8,10 @@ import {
   getPhases,
   parsePhaseParam,
 } from "@/src/features/research/domain/phases";
-import { readSavedQuestion } from "@/src/features/research/domain/question";
+import {
+  readCoachRun,
+  readSavedQuestion,
+} from "@/src/features/research/domain/question";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
 import { QuestionCoach } from "@/src/features/research/ui/question-coach";
@@ -74,6 +77,7 @@ export default async function ResearchProjectPage(props: {
   // empty states stay server components and the client bundle carries the tab
   // strip alone.
   const saved = readSavedQuestion(project);
+  const savedRun = readCoachRun(project);
 
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
@@ -84,6 +88,7 @@ export default async function ResearchProjectPage(props: {
           projectId={project.id}
           topic={project.topic ?? ""}
           saved={saved}
+          savedRun={savedRun}
           // Rendered here so the saved question stays server markup: it is
           // read far more often than it is edited, and the client bundle has
           // no reason to carry the markup for it.

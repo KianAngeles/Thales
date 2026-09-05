@@ -1,0 +1,23 @@
+-- AlterTable
+-- The coach's working state, which R1 rendered from action state alone and so
+-- lost on every reload. A run spends one of the eighteen daily Gemini requests
+-- (docs/research/roadmap.md §12, risk 1), so a refresh costing the student a
+-- fresh generation is a real cost, not a cosmetic one.
+--
+-- Both nullable with no default and no backfill: existing rows arrive as NULL,
+-- which is exactly "no coach run yet" — the same state a project has the moment
+-- it is created. Nothing needs rewriting, so this takes no table lock beyond
+-- the catalogue update.
+--
+-- "coachOutput" holds the whole run, the topic it was generated for included,
+-- so staleness is decided by comparing it against "topic" rather than by a
+-- second timestamp that could disagree with it. Json for the reason the other
+-- four Json columns give in data-model.md §3: the shape is still being tuned
+-- and nothing queries on it.
+--
+-- Hand-written, following 20260902104500_add_research_project and
+-- 20260904090000_add_research_writing_usage_feature: no shadowDatabaseUrl is
+-- configured, so `prisma migrate dev` cannot generate a migration (§12, risk 13
+-- — still open).
+ALTER TABLE "ResearchProject" ADD COLUMN     "coachOutput" JSONB,
+ADD COLUMN     "coachGeneratedAt" TIMESTAMP(3);

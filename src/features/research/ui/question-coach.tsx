@@ -2,13 +2,18 @@
 
 import { useActionState, useState, type ReactNode } from "react";
 import {
+  discardCoachRunAction,
   runQuestionCoachAction,
   saveQuestionAction,
+  type DiscardCoachRunFormState,
   type QuestionCoachFormState,
   type SaveQuestionFormState,
 } from "@/src/features/research/actions/question";
 import { RESEARCH_TOPIC_MAX_LENGTH } from "@/src/features/research/domain/limits";
-import type { SavedQuestion } from "@/src/features/research/domain/question";
+import type {
+  SavedCoachRun,
+  SavedQuestion,
+} from "@/src/features/research/domain/question";
 import { QuestionCandidates } from "@/src/features/research/ui/question-candidates";
 import { QuestionEditor } from "@/src/features/research/ui/question-editor";
 import { Badge } from "@/src/ui/badge";
@@ -17,6 +22,7 @@ import { Card } from "@/src/ui/card";
 import { Dialog } from "@/src/ui/dialog";
 import { Spinner } from "@/src/ui/spinner";
 import { Textarea } from "@/src/ui/textarea";
+import { formatDateTime } from "@/src/ui/format/dates";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 // The Question tab.
@@ -55,12 +61,20 @@ export function QuestionCoach({
   projectId,
   topic,
   saved,
+  savedRun,
   summary,
 }: {
   projectId: string;
   /** What was last asked about, so a reload does not blank the box. */
   topic: string;
   saved: SavedQuestion | null;
+  /**
+   * The last coach run, read back off the row.
+   *
+   * A run costs one of eighteen daily Gemini requests, so it outlives the
+   * request that produced it rather than dying with the action state.
+   */
+  savedRun: SavedCoachRun | null;
   /** The saved question rendered on the server, shown when nothing is open. */
   summary: ReactNode;
 }) {
@@ -84,8 +98,40 @@ export function QuestionCoach({
   const [candidate, setCandidate] = useState<string | undefined>(undefined);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [discardState, discardRun, discarding] = useActionState<
+    DiscardCoachRunFormState,
+    FormData
+  >(discardCoachRunAction, {});
+
   const hasTopic = topicValue.trim().length > 0;
-  const result = coachState.result;
+
+  // Discarding clears the row, but a run still held in this component’s
+  // action state would go on rendering straight through the revalidation.
+  // Dismissed here on submit, and reset the moment a new run arrives —
+  // adjusted during render rather than from an effect, the way
+  // useOpenUntilSaved does it and for the same reason.
+  const [dismissed, setDismissed] = useState(false);
+  const [seenCoachState, setSeenCoachState] = useState(coachState);
+
+  if (coachState !== seenCoachState) {
+    setSeenCoachState(coachState);
+    setDismissed(false);
+  }
+
+  // A run just completed wins over the one read off the row: the write that
+  // persists it can fail, and the student has already paid for the
+  // generation either way.
+  const fresh: SavedCoachRun | null = coachState.result
+    ? {
+        topic: coachState.topic ?? "",
+        result: coachState.result,
+        generatedAt: coachState.generatedAt ?? new Date(),
+        // Generated for the topic in the box a moment ago.
+        stale: false,
+      }
+    : null;
+  const shown = dismissed ? null : (fresh ?? savedRun);
+  const result = shown?.result;
 
   function openEditor(next?: string) {
     setCandidate(next);
@@ -213,8 +259,38 @@ export function QuestionCoach({
         </form>
       </Card>
 
-      {result ? (
+      {shown && result ? (
         <div className="space-y-7">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Dated rather than current. These are proposals from a moment
+                that has passed, and the panel should not imply the coach is
+                standing behind them right now. */}
+            <p className="text-xs font-medium text-muted">
+              {`Coach run ${formatDateTime(shown.generatedAt)}`}
+            </p>
+
+            <form action={discardRun} onSubmit={() => setDismissed(true)}>
+              <input type="hidden" name="projectId" value={projectId} />
+              <Button type="submit" variant="ghost" size="sm" disabled={discarding}>
+                {discarding ? "Discarding..." : "Discard this run"}
+              </Button>
+            </form>
+          </div>
+
+          {discardState.message ? (
+            <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+              {discardState.message}
+            </p>
+          ) : null}
+
+          {shown.stale ? (
+            <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3.5 text-sm leading-6 text-warning">
+              {`These answer an earlier topic${
+                shown.topic ? ` — “${shown.topic}”` : ""
+              }, not the one saved now. Ask again to get candidates for the current topic, or discard these.`}
+            </p>
+          ) : null}
+
           <CoachHeading title="What is wrong with the topic as stated">
             <p className="text-sm leading-8 text-foreground">
               {result.critique}
@@ -240,13 +316,17 @@ export function QuestionCoach({
             </CoachHeading>
           ) : null}
 
-          {coachState.provider ? (
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
-              {`Written by ${
-                PROVIDER_LABELS[coachState.provider] ?? coachState.provider
-              }${coachState.model ? ` (${coachState.model})` : ""}. It has read nothing — check anything that sounds like a finding.`}
-            </p>
-          ) : null}
+          {/* Which model answered is known for the run in hand, not for one
+              read back off the row — the column keeps the output, not the
+              provider that produced it. The second half of the sentence is
+              true of every run, so it is said either way. */}
+          <p className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+            {coachState.provider
+              ? `Written by ${
+                  PROVIDER_LABELS[coachState.provider] ?? coachState.provider
+                }${coachState.model ? ` (${coachState.model})` : ""}. It has read nothing — check anything that sounds like a finding.`
+              : "Written by a model that has read nothing — check anything that sounds like a finding."}
+          </p>
         </div>
       ) : null}
 

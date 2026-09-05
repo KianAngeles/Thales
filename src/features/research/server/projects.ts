@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ResearchPhase } from "@prisma/client";
+import { Prisma, ResearchPhase } from "@prisma/client";
 
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
@@ -11,6 +11,7 @@ import type {
   DeleteProjectInput,
   RenameProjectInput,
 } from "@/src/features/research/domain/schemas";
+import type { CoachRunOutput } from "@/src/features/research/domain/question";
 import type {
   ResearchProjectDetail,
   ResearchProjectListItem,
@@ -52,6 +53,10 @@ const projectDetailSelect = {
   variables: true,
   hypotheses: true,
   questionEditedAt: true,
+  // The last coach run, so a reload shows it instead of spending another
+  // generation to get it back.
+  coachOutput: true,
+  coachGeneratedAt: true,
 } as const;
 
 /**
@@ -241,6 +246,17 @@ export async function saveQuestion(
       variables: input.variables,
       hypotheses: input.hypotheses,
       questionEditedAt: input.source === "manual" ? new Date() : null,
+      // The proposal has done its job. Candidates left beside a saved
+      // question present a settled decision as though it were still open,
+      // and that holds however the question was arrived at — a student who
+      // typed their own while the list was on screen has still finished
+      // with it.
+      // Prisma.DbNull, not null: on a nullable Json column a bare null is
+      // ambiguous between the SQL NULL and the JSON value `null`, so the
+      // client refuses it. This is the SQL NULL, which is what an empty
+      // column means everywhere else here.
+      coachOutput: Prisma.DbNull,
+      coachGeneratedAt: null,
       // Only ever forwards. A student fixing a question while drafting is not
       // asking to be sent back to Sources, and the phase is what the dashboard
       // card and the next-step line read.
@@ -269,6 +285,40 @@ export async function saveTopic(
   const result = await prisma.researchProject.updateMany({
     where: { id: projectId, userId },
     data: { topic },
+  });
+
+  return result.count > 0;
+}
+
+/**
+ * Keep the coach run, so a reload does not cost another generation.
+ *
+ * The two columns are always written together and always cleared together.
+ * Output with no timestamp, or a timestamp with no output, is a half-run the
+ * reader would need an opinion about, and there is no state of the world it
+ * would honestly describe.
+ */
+export async function saveCoachRun(
+  userId: string,
+  projectId: string,
+  output: CoachRunOutput,
+): Promise<boolean> {
+  const result = await prisma.researchProject.updateMany({
+    where: { id: projectId, userId },
+    data: { coachOutput: output, coachGeneratedAt: new Date() },
+  });
+
+  return result.count > 0;
+}
+
+/** Discard the run. The student is done with it, or it was never any use. */
+export async function clearCoachRun(
+  userId: string,
+  projectId: string,
+): Promise<boolean> {
+  const result = await prisma.researchProject.updateMany({
+    where: { id: projectId, userId },
+    data: { coachOutput: Prisma.DbNull, coachGeneratedAt: null },
   });
 
   return result.count > 0;
