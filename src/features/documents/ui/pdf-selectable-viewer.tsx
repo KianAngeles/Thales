@@ -18,6 +18,15 @@ type PdfSelectableViewerProps = {
   title: string;
   /** The student's "Ask about a selection" setting. */
   askAboutSelection: boolean;
+  /**
+   * A second thing to offer for a selected phrase, forwarded straight to
+   * AskAboutSelection. The Research source reader passes "Save as note";
+   * the document detail page passes nothing and is unchanged.
+   */
+  secondaryAction?: {
+    label: string;
+    onSelect: (selectedText: string) => void;
+  };
 };
 
 const PAGE_GAP_PX = 16;
@@ -26,6 +35,7 @@ export function PdfSelectableViewer({
   fileUrl,
   title,
   askAboutSelection,
+  secondaryAction,
 }: PdfSelectableViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pageWidth, setPageWidth] = useState(0);
@@ -79,7 +89,7 @@ export function PdfSelectableViewer({
           </a>
         </div>
       ) : (
-        <AskAboutSelection enabled={askAboutSelection}>
+        <AskAboutSelection enabled={askAboutSelection} secondaryAction={secondaryAction}>
           <Document
             file={fileUrl}
             onLoadSuccess={(document) => setNumPages(document.numPages)}

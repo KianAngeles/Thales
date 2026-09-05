@@ -1,0 +1,196 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { DocumentExtractionStatus } from "@prisma/client";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
+import { readCredibility } from "@/src/features/research/domain/credibility";
+import { readSourceCard } from "@/src/features/research/domain/source-card";
+import {
+  formatAuthorList,
+  readAuthors,
+} from "@/src/features/research/domain/source-fields";
+import { readOwnedProject } from "@/src/features/research/server/projects";
+import {
+  getSourceCardBlocker,
+  readOwnedSource,
+} from "@/src/features/research/server/sources";
+import { listNotesForSource } from "@/src/features/research/server/notes";
+import {
+  AccessBadge,
+  UnverifiedMetadataBadge,
+} from "@/src/features/research/ui/access-badge";
+import { CredibilityNotes } from "@/src/features/research/ui/credibility-notes";
+import { SourceCardView } from "@/src/features/research/ui/source-card";
+import { SourceCardPanel } from "@/src/features/research/ui/source-card-editor";
+import { SourceNotes } from "@/src/features/research/ui/source-notes";
+import { TriageControls } from "@/src/features/research/ui/triage-controls";
+import { SourceReader } from "@/src/features/research/ui/source-reader";
+import { Card } from "@/src/ui/card";
+
+// One source: the PDF on the left, what we know about it on the right.
+//
+// The viewer is the same `pdf-selectable-viewer` the document detail page
+// uses, so selecting a phrase offers the gesture students already know — and
+// here it offers "Save as note" alongside "Ask about this", which is the whole
+// reason that widget grew a second action.
+
+function BackIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="size-4 shrink-0">
+      <path
+        d="M15 5l-7 7 7 7"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export default async function ResearchSourcePage(props: {
+  params: Promise<{ projectId: string; sourceId: string }>;
+}) {
+  const [{ projectId, sourceId }, appUser, preferences] = await Promise.all([
+    props.params,
+    requireOnboardedAppUser(),
+    readPreferencesForCurrentUser(),
+  ]);
+
+  const [project, source] = await Promise.all([
+    readOwnedProject(appUser.id, projectId),
+    readOwnedSource(appUser.id, sourceId),
+  ]);
+
+  // Both checks, and the same answer for either miss: a 403 on the second
+  // would confirm the source id exists.
+  if (!project || !source || source.projectId !== projectId) {
+    notFound();
+  }
+
+  const notes = await listNotesForSource(appUser.id, sourceId);
+  const card = readSourceCard(source.sourceCard);
+  const authors = formatAuthorList(readAuthors(source.authors));
+  const blocker = getSourceCardBlocker(source);
+  const extraction = source.document?.extractionStatus ?? null;
+  const canReadPdfDirectly =
+    Boolean(source.documentId) &&
+    (extraction === DocumentExtractionStatus.INSUFFICIENT ||
+      extraction === DocumentExtractionStatus.FAILED);
+
+  const fileUrl = source.documentId
+    ? `/api/uploads/documents/${source.documentId}/file`
+    : null;
+
+  const observations = readCredibility({
+    year: source.year,
+    publication: source.publication,
+    publisher: source.publisher,
+    doi: source.doi,
+    url: source.url,
+    origin: source.origin,
+    sample: card?.method.sample ?? null,
+  });
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-4">
+        <Link
+          href={`/research/${projectId}?tab=sources`}
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <BackIcon />
+          {project.title}
+        </Link>
+
+        <div className="space-y-3">
+          <h1 className="text-wrap-balance text-2xl leading-tight sm:text-3xl">
+            {source.title}
+          </h1>
+
+          <p className="text-sm leading-6 text-muted">
+            {[authors, source.year ? String(source.year) : null, source.publication]
+              .filter((entry): entry is string => Boolean(entry))
+              .join(" · ") || "No citation details yet"}
+          </p>
+
+          {!source.metadataVerified ? <UnverifiedMetadataBadge /> : null}
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+        <div className="space-y-6">
+          {fileUrl ? (
+            <Card tone="quiet" className="overflow-hidden p-0">
+              <SourceReader
+                projectId={projectId}
+                sourceId={sourceId}
+                fileUrl={fileUrl}
+                title={source.title}
+                askAboutSelection={preferences.askAboutSelection}
+              />
+            </Card>
+          ) : (
+            <Card tone="quiet">
+              <p className="text-sm leading-7 text-muted">
+                This source has no PDF behind it — it was entered by hand. You
+                can still cite it, triage it, and keep notes against it.
+              </p>
+            </Card>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          <Card tone="quiet" className="space-y-5">
+            <AccessBadge tier={source.access} withMeaning />
+            <CredibilityNotes observations={observations} />
+          </Card>
+
+          <Card tone="quiet">
+            <TriageControls
+              sourceId={source.id}
+              state={source.state}
+              relevance={source.relevance}
+              exclusionReason={source.exclusionReason}
+            />
+          </Card>
+
+          <Card tone="quiet">
+            <SourceCardPanel
+              sourceId={source.id}
+              card={card}
+              blocker={blocker}
+              canReadPdfDirectly={canReadPdfDirectly}
+            >
+              {card ? (
+                <SourceCardView
+                  card={card}
+                  provider={source.cardProvider}
+                  model={source.cardModel}
+                  degradedGrounding={source.cardDegradedGrounding}
+                  generatedAt={source.cardGeneratedAt}
+                  editedAt={source.cardEditedAt}
+                />
+              ) : (
+                <p className="text-sm leading-7 text-muted">
+                  No card yet. A card is one structured read of this paper —
+                  objective, method, findings with page anchors, and what it
+                  does for your question — and it is what a synthesis later
+                  reasons over instead of the PDF.
+                </p>
+              )}
+            </SourceCardPanel>
+          </Card>
+
+          <Card tone="quiet">
+            <SourceNotes
+              projectId={projectId}
+              sourceId={source.id}
+              notes={notes}
+            />
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

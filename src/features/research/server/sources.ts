@@ -51,6 +51,10 @@ const sourceListSelect = {
   cardDegradedGrounding: true,
   cardEditedAt: true,
   updatedAt: true,
+  // Just enough of the document for the row to say why its card action is
+  // disabled. §5 wants a scanned PDF surfaced at add time, which means the
+  // list itself has to know, not only the detail page.
+  document: { select: { extractionStatus: true } },
 } as const;
 
 const sourceDetailSelect = {
@@ -511,6 +515,59 @@ export async function saveSourceCard(
       cardDegradedGrounding: card.degradedGrounding,
       cardGeneratedAt: new Date(),
       cardEditedAt: null,
+    },
+  });
+
+  return result.count > 0;
+}
+
+/**
+ * Sources that could have a card and do not.
+ *
+ * "Could" is the important half: a scanned PDF is excluded here, so the batch
+ * count the student is shown is what will actually run rather than what will
+ * be attempted and refused. `READY` is the only extraction status the cheap
+ * path can work from.
+ */
+export async function listSourcesNeedingCards(
+  userId: string,
+  projectId: string,
+) {
+  return prisma.researchSource.findMany({
+    where: {
+      projectId,
+      userId,
+      sourceCard: { equals: Prisma.DbNull },
+      document: { extractionStatus: DocumentExtractionStatus.READY },
+    },
+    orderBy: { position: "asc" },
+    select: {
+      id: true,
+      title: true,
+      document: { select: { extractedText: true, extractionStatus: true } },
+    },
+  });
+}
+
+/**
+ * A hand-corrected card.
+ *
+ * `cardEditedAt` is the `Summary.editedAt` contract once more: set when a
+ * person changed the text, and cleared by the next generation. It also retires
+ * the degraded-grounding warning for this card, because that warning says
+ * "nobody has checked what the extraction produced" and somebody now has.
+ */
+export async function updateSourceCard(
+  userId: string,
+  sourceId: string,
+  card: unknown,
+): Promise<boolean> {
+  const result = await prisma.researchSource.updateMany({
+    where: { id: sourceId, userId },
+    data: {
+      sourceCard: card as Prisma.InputJsonValue,
+      cardEditedAt: new Date(),
+      cardDegradedGrounding: false,
     },
   });
 

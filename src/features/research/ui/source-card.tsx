@@ -1,0 +1,162 @@
+import type { SourceCard } from "@/src/features/research/domain/source-card";
+import { Badge } from "@/src/ui/badge";
+import { formatDateTime } from "@/src/ui/format/dates";
+
+// The cached structured read, rendered.
+//
+// The provenance line is not decoration. A card built from extracted text can
+// be wrong in ways the student cannot see — a table the extraction flattened,
+// a column it read across — and the badge is what tells them which sentences
+// to check against the PDF sitting beside it.
+
+const PROVIDER_LABELS: Record<string, string> = {
+  GEMINI: "Gemini",
+  GROQ: "Groq",
+  OPENROUTER: "OpenRouter",
+};
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <h4 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        {title}
+      </h4>
+      {children}
+    </section>
+  );
+}
+
+export function SourceCardView({
+  card,
+  provider,
+  model,
+  degradedGrounding,
+  generatedAt,
+  editedAt,
+}: {
+  card: SourceCard;
+  provider: string | null;
+  model: string | null;
+  degradedGrounding: boolean;
+  generatedAt: Date | null;
+  editedAt: Date | null;
+}) {
+  const method = Object.entries({
+    Design: card.method.design,
+    Sample: card.method.sample,
+    Instrument: card.method.instrument,
+    Setting: card.method.setting,
+    "Data from": card.method.yearOfData,
+  }).filter(([, value]) => value.length > 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2">
+        {editedAt ? (
+          <Badge size="sm" tone="neutral">
+            Corrected by you
+          </Badge>
+        ) : degradedGrounding ? (
+          <Badge size="sm" tone="warning">
+            From extracted text
+          </Badge>
+        ) : (
+          <Badge size="sm" tone="success">
+            Read from the PDF
+          </Badge>
+        )}
+
+        {generatedAt ? (
+          <span className="text-xs font-medium text-muted">
+            {`Generated ${formatDateTime(generatedAt)}`}
+          </span>
+        ) : null}
+      </div>
+
+      {/* The degraded warning is retired by a hand-edit, which is the
+          `QuizQuestion.editedAt` contract: the warning says nobody has checked
+          what the extraction produced, and somebody now has. */}
+      {degradedGrounding && !editedAt ? (
+        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          This card was written from text pulled out of the PDF, not from the
+          PDF itself. Tables and figures often survive that badly — check
+          anything that looks like a number against the paper beside it.
+        </p>
+      ) : null}
+
+      {card.objective ? (
+        <Section title="What the paper set out to do">
+          <p className="text-sm leading-8 text-foreground">{card.objective}</p>
+        </Section>
+      ) : null}
+
+      {method.length > 0 ? (
+        <Section title="Method">
+          <dl className="grid gap-3 sm:grid-cols-2">
+            {method.map(([label, value]) => (
+              <div key={label} className="space-y-1">
+                <dt className="text-xs font-semibold text-muted">{label}</dt>
+                <dd className="text-sm leading-6 text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      ) : null}
+
+      {card.findings.length > 0 ? (
+        <Section title="What it found">
+          <ul className="space-y-2.5">
+            {card.findings.map((finding) => (
+              <li key={finding.claim} className="flex gap-2.5">
+                <span
+                  aria-hidden
+                  className="mt-2.5 size-1.5 shrink-0 rounded-full bg-primary/50"
+                />
+                <p className="text-sm leading-7 text-foreground">
+                  {finding.claim}
+                  {finding.pageRef ? (
+                    <span className="ml-2 text-xs font-medium text-muted">
+                      {finding.pageRef}
+                    </span>
+                  ) : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {card.limitations.length > 0 ? (
+        <Section title="Limitations the paper states">
+          <ul className="space-y-1.5">
+            {card.limitations.map((limitation) => (
+              <li key={limitation} className="text-sm leading-7 text-muted">
+                {limitation}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {card.relevanceToQuestion ? (
+        <Section title="Relevance to your question">
+          <p className="text-sm leading-8 text-foreground">
+            {card.relevanceToQuestion}
+          </p>
+        </Section>
+      ) : null}
+
+      {provider ? (
+        <p className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+          {`Written by ${PROVIDER_LABELS[provider] ?? provider}${model ? ` (${model})` : ""}.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}

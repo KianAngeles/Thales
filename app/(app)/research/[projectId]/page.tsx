@@ -13,6 +13,11 @@ import {
   readSavedQuestion,
 } from "@/src/features/research/domain/question";
 import { readOwnedProject } from "@/src/features/research/server/projects";
+import {
+  listSources,
+  listSourcesNeedingCards,
+} from "@/src/features/research/server/sources";
+import { SourceList } from "@/src/features/research/ui/source-list";
 import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
 import { QuestionCoach } from "@/src/features/research/ui/question-coach";
 import { QuestionSummaryCard } from "@/src/features/research/ui/question-summary-card";
@@ -79,10 +84,24 @@ export default async function ResearchProjectPage(props: {
   const saved = readSavedQuestion(project);
   const savedRun = readCoachRun(project);
 
+  // Both owner-scoped, and both needed by the Sources panel: the rows, and
+  // how many of them the batch action would actually run for.
+  const [sources, needingCards] = await Promise.all([
+    listSources(appUser.id, project.id),
+    listSourcesNeedingCards(appUser.id, project.id),
+  ]);
+
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
       descriptor.phase,
-      descriptor.phase === ResearchPhase.QUESTION ? (
+      descriptor.phase === ResearchPhase.SOURCES ? (
+        <SourceList
+          key={descriptor.phase}
+          projectId={project.id}
+          sources={sources}
+          missingCardCount={needingCards.length}
+        />
+      ) : descriptor.phase === ResearchPhase.QUESTION ? (
         <QuestionCoach
           key={descriptor.phase}
           projectId={project.id}
