@@ -16,8 +16,10 @@ save-and-edit form for the question, sub-questions, scope, variables and
 hypotheses. It also added the one migration it was not planned to need —
 `UsageFeature.RESEARCH_WRITING`, see §4. Both Definitions of Done are met.
 
-**Next: R2 — sources** (§5), which is blocked on the four product decisions in
-§11 and on the shadow-database question in §12, risk 13.
+**Next: R2 — sources** (§5). Its three product decisions — D1, D5 and D6 —
+were approved on 2026-09-05, so the only thing still in front of R2 is the
+shadow-database question in §12, risk 13. D4 is the one decision still open
+and it blocks R5, not R2.
 
 | This document owns | Lives elsewhere |
 | --- | --- |
@@ -1063,18 +1065,22 @@ R7-14 upload↔discovered merge · R7-15 tests.
 
 ## 11. Open decisions
 
-Recommendations are made for all of them. **The four marked ⚠ change product
-behaviour and need your approval before the phase that implements them.** The
-rest are engineering calls, recorded so nobody relitigates them mid-build.
+Recommendations are made for all of them. **One remains open: D4, marked ⚠,
+which needs your approval before R5.** D1, D5 and D6 were approved on
+2026-09-05 and their recommendations are now the decision; the rest are
+engineering calls, recorded so nobody relitigates them mid-build.
+
+An approved row is settled. Reopening one is a new decision with its own
+reasoning, not a re-reading of this table.
 
 | # | Decision | Recommendation | Status |
 | --- | --- | --- | --- |
-| **D1** | Do research sources appear in the main `/documents` library? | **No by default.** They get `DocumentOrigin.RESEARCH_SOURCE` and are hidden from `/documents` behind a "Show research sources" filter, with the owning project named on each. Forty papers would otherwise bury a student's actual study material. They remain fully usable — a source can still be summarised and quizzed from its own detail page. | ⚠ **Needs approval** (R2) |
+| **D1** | Do research sources appear in the main `/documents` library? | **No by default.** They get `DocumentOrigin.RESEARCH_SOURCE` and are hidden from `/documents` behind a "Show research sources" filter, with the owning project named on each. Forty papers would otherwise bury a student's actual study material. They remain fully usable — a source can still be summarised and quizzed from its own detail page. | **Approved** (R2) |
 | **D2** | Default citation style | **APA7**, as a per-project column seeded from `UserPreference.researchCitationStyle`. Per-project, not global: a student may have different requirements per class. | Recommended — proceed |
 | **D3** | Which section templates ship | **All three**, as data: IMRaD, five-chapter, and proposal (Chapters 1–3). Default **IMRaD**, chosen at project creation and changeable while the outline is empty. | Recommended — proceed |
-| **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | ⚠ **Needs approval** (R5) |
-| **D5** | Per-project source cap | **25 for synthesis participation, 50 stored.** 25 is not arbitrary: it is what fits the 80 kB grounding ceiling as cards ([`architecture.md`](./architecture.md) §3), and synthesis quality degrades past it anyway. Above 25 the student chooses which sources are in scope. | ⚠ **Needs approval** (R2) |
-| **D6** | Does research activity light the study streak? | **Yes**, via three new `ProgressEventType` values, counting under `streakCountsAs = "any"` but **not** under `"review"` — research is study, but it is not review, and silently changing what `"review"` means would rewrite streaks students already earned. | ⚠ **Needs approval** (R2) |
+| **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | ⚠ **Needs approval — blocks R5, and nothing before it.** R2 through R4 do not depend on it |
+| **D5** | Per-project source cap | **25 for synthesis participation, 50 stored.** 25 is a consequence, not a product limit: a cached source card is ~1.5–2 kB, so 25 of them is ~50 kB, inside the 80 kB ceiling `truncateGrounding` enforces — and 50 cards is not ([`architecture.md`](./architecture.md) §3). Synthesis quality degrades past it anyway. Above 25 the student chooses which sources are in scope. Changing the ceiling, the card size, or what a card holds changes this number; nothing else should. | **Approved** (R2) |
+| **D6** | Does research activity light the study streak? | **Yes**, via three new `ProgressEventType` values, counting under `streakCountsAs = "any"` but **not** under `"review"` — research is study, but it is not review, and silently changing what `"review"` means would rewrite streaks students already earned. | **Approved** (R2) |
 | **D7** | One `UsageFeature.RESEARCH` or several? | **Three**: `RESEARCH_SOURCE_CARD`, `RESEARCH_SYNTHESIS`, `RESEARCH_WRITING`. Matches the existing split of `QUIZ` / `COLLECTION_QUIZ` / `REMEDIATION_FLASHCARDS`, and the `/settings` breakdown is only useful if it names what was expensive. | Recommended — proceed |
 | **D8** | Can a project reuse an existing `Collection`? | **No coupling in v1.** A project owns its sources. Linking the two creates a many-to-many between two organisational systems with different lifecycles, for a convenience a student gets anyway by uploading the PDF (content hashing dedupes the storage). | Recommended — proceed |
 | **D9** | Are source cards generated automatically on upload? | **No — explicit per source, plus a cost-stated batch action.** Automatic generation would spend the daily allowance on sources the student has not decided to keep. | Recommended — proceed |
