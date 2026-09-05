@@ -1,0 +1,481 @@
+import "server-only";
+
+import { cache } from "react";
+import {
+  DocumentExtractionStatus,
+  DocumentOrigin,
+  ResearchSourceOrigin,
+  type ResearchSourceAccess,
+} from "@prisma/client";
+import { prisma } from "@/src/lib/db/client";
+import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { buildScannedPdfMessage } from "@/src/lib/ai/grounding/fallback";
+import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
+import type {
+  ManualSourceInput,
+  TriageInput,
+} from "@/src/features/research/domain/schemas";
+import { deriveAccessTier } from "@/src/features/research/server/access-tier";
+
+// The source library.
+//
+// Every query filters on `userId` **directly**, never through
+// `project: { userId }`. Reaching ownership through the relation would be
+// correct today and wrong the first time a source can move between projects —
+// and per the security notes in §5 of the roadmap, the nested case is the one
+// that gets missed. The writes use `updateMany`/`deleteMany` for the reason
+// `projects.ts` gives: the unique-argument forms take only the id, so scoping
+// to the caller would need a separate read, and a read-then-write is a hole.
+
+const sourceListSelect = {
+  id: true,
+  title: true,
+  authors: true,
+  year: true,
+  publication: true,
+  doi: true,
+  url: true,
+  metadataVerified: true,
+  origin: true,
+  access: true,
+  state: true,
+  relevance: true,
+  exclusionReason: true,
+  position: true,
+  documentId: true,
+  cardGeneratedAt: true,
+  cardDegradedGrounding: true,
+  cardEditedAt: true,
+  updatedAt: true,
+} as const;
+
+const sourceDetailSelect = {
+  ...sourceListSelect,
+  publisher: true,
+  volume: true,
+  issue: true,
+  pages: true,
+  abstract: true,
+  sourceCard: true,
+  cardModel: true,
+  cardProvider: true,
+  createdAt: true,
+  document: {
+    select: {
+      id: true,
+      extractionStatus: true,
+      extractionCharCount: true,
+      storagePath: true,
+      originalFileName: true,
+    },
+  },
+} as const;
+
+export async function listSources(userId: string, projectId: string) {
+  return prisma.researchSource.findMany({
+    where: { projectId, userId },
+    orderBy: { position: "asc" },
+    select: sourceListSelect,
+  });
+}
+
+export async function getOwnedSource(userId: string, sourceId: string) {
+  return prisma.researchSource.findFirst({
+    where: { id: sourceId, userId },
+    select: sourceDetailSelect,
+  });
+}
+
+/** Request-scoped, so a detail route and its panels query once. */
+export const readOwnedSource = cache(getOwnedSource);
+
+export async function countSources(userId: string, projectId: string) {
+  return prisma.researchSource.count({ where: { projectId, userId } });
+}
+
+export type CreateSourceResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "cap" }
+  | { ok: false; reason: "duplicate"; sourceId: string };
+
+/**
+ * Where the next source sits in the list.
+ *
+ * `@@unique([projectId, position])` means two adds landing in the same
+ * millisecond can collide, and the loser gets a P2002 the action surfaces as a
+ * retry. That is the same trade `createProject` makes with its cap: the pooler
+ * cannot hold the lock that would prevent it, and position is a display order
+ * rather than an invariant anything depends on.
+ */
+async function nextPosition(userId: string, projectId: string) {
+  const result = await prisma.researchSource.aggregate({
+    where: { projectId, userId },
+    _max: { position: true },
+  });
+
+  return (result._max.position ?? -1) + 1;
+}
+
+/**
+ * A source the student typed in: a book, a website, an interview.
+ *
+ * No document behind it, so `deriveAccessTier` returns METADATA_ONLY and the
+ * tier is written rather than assumed — this module never picks a tier itself.
+ */
+export async function createManualSource(
+  userId: string,
+  projectId: string,
+  input: ManualSourceInput,
+): Promise<CreateSourceResult> {
+  if ((await countSources(userId, projectId)) >= MAX_SOURCES_PER_PROJECT) {
+    return { ok: false, reason: "cap" };
+  }
+
+  const source = await prisma.researchSource.create({
+    data: {
+      projectId,
+      userId,
+      title: input.title,
+      authors: input.authors,
+      year: input.year,
+      publication: input.publication,
+      doi: input.doi,
+      url: input.url,
+      publisher: input.publisher,
+      volume: input.volume,
+      issue: input.issue,
+      pages: input.pages,
+      origin: ResearchSourceOrigin.MANUAL,
+      // Typed in a hurry is not confirmed either. The reference list renders
+      // it as unconfirmed until someone says otherwise.
+      metadataVerified: false,
+      access: deriveAccessTier({
+        documentId: null,
+        extractionStatus: null,
+        abstract: null,
+      }),
+      position: await nextPosition(userId, projectId),
+    },
+    select: { id: true },
+  });
+
+  return { ok: true, id: source.id };
+}
+
+/**
+ * A source backed by an uploaded PDF.
+ *
+ * The tier comes from `deriveAccessTier` and nothing else, so a scanned PDF
+ * lands at METADATA_ONLY with its citation intact rather than being refused —
+ * the paper was still read, and it still belongs in the reference list.
+ */
+export async function createSourceFromDocument(
+  userId: string,
+  input: {
+    projectId: string;
+    documentId: string;
+    title: string;
+    extractionStatus: DocumentExtractionStatus;
+    abstract?: string | null;
+  },
+): Promise<CreateSourceResult> {
+  if ((await countSources(userId, input.projectId)) >= MAX_SOURCES_PER_PROJECT) {
+    return { ok: false, reason: "cap" };
+  }
+
+  // The upload path reuses a Document by content hash, so re-adding the same
+  // PDF to the same project would otherwise put one paper in the reference
+  // list twice. §5's duplicate case: say so rather than creating a second row.
+  const existing = await prisma.researchSource.findFirst({
+    where: { projectId: input.projectId, documentId: input.documentId, userId },
+    select: { id: true },
+  });
+
+  if (existing) {
+    return { ok: false, reason: "duplicate", sourceId: existing.id };
+  }
+
+  const source = await prisma.researchSource.create({
+    data: {
+      projectId: input.projectId,
+      userId,
+      documentId: input.documentId,
+      title: input.title,
+      abstract: input.abstract ?? null,
+      origin: ResearchSourceOrigin.UPLOAD,
+      metadataVerified: false,
+      access: deriveAccessTier({
+        documentId: input.documentId,
+        extractionStatus: input.extractionStatus,
+        abstract: input.abstract ?? null,
+      }),
+      position: await nextPosition(userId, input.projectId),
+    },
+    select: { id: true },
+  });
+
+  return { ok: true, id: source.id };
+}
+
+export type AddUploadedSourceResult =
+  | CreateSourceResult
+  | { ok: false; reason: "upload"; message: string }
+  | { ok: false; reason: "invalid"; message: string };
+
+/**
+ * The whole add-by-upload flow, in one call.
+ *
+ * Reuses `createPdfDocumentFromUpload` rather than repeating it: the rate
+ * limit, the 20 MB cap, content hashing, dedupe, storage, and the extraction
+ * pass are the existing pipeline, unchanged. The only thing this adds is the
+ * `DocumentOrigin.RESEARCH_SOURCE` tag from decision D1, which is what keeps
+ * forty papers out of the student's own document library.
+ */
+export async function addUploadedSource(
+  userId: string,
+  projectId: string,
+  formData: FormData,
+): Promise<AddUploadedSourceResult> {
+  // Checked before the file is stored, so hitting the cap costs no storage
+  // object and leaves nothing to roll back.
+  if ((await countSources(userId, projectId)) >= MAX_SOURCES_PER_PROJECT) {
+    return { ok: false, reason: "cap" };
+  }
+
+  const upload = await createPdfDocumentFromUpload(
+    formData,
+    DocumentOrigin.RESEARCH_SOURCE,
+  );
+
+  if (upload.status === "invalid") {
+    return {
+      ok: false,
+      reason: "invalid",
+      message:
+        upload.fieldErrors.file ??
+        upload.fieldErrors.title ??
+        "Choose a PDF file to upload.",
+    };
+  }
+
+  if (upload.status === "error") {
+    return { ok: false, reason: "upload", message: upload.message };
+  }
+
+  // Read back rather than trusted from the upload result: the extraction
+  // status decides the tier, and the row is the only thing that knows it —
+  // a reused document was extracted on some earlier upload.
+  const document = await prisma.document.findFirst({
+    where: { id: upload.documentId, userId },
+    select: { id: true, title: true, extractionStatus: true },
+  });
+
+  if (!document) {
+    return {
+      ok: false,
+      reason: "upload",
+      message: "The upload finished but the document could not be read back.",
+    };
+  }
+
+  return createSourceFromDocument(userId, {
+    projectId,
+    documentId: document.id,
+    title: document.title,
+    extractionStatus: document.extractionStatus,
+  });
+}
+
+/**
+ * Auto-filled metadata, written without a claim that it is right.
+ *
+ * `metadataVerified` is left false on purpose and is not a parameter: this
+ * function is the machine-filled path, and only a student confirming the form
+ * flips that flag. A wrong auto-filled citation is worse than a blank one.
+ */
+export async function applyExtractedMetadata(
+  userId: string,
+  sourceId: string,
+  metadata: {
+    title: string;
+    authors: { family: string; given: string }[];
+    year: number | null;
+    publication: string;
+    doi: string;
+  },
+): Promise<boolean> {
+  const result = await prisma.researchSource.updateMany({
+    where: { id: sourceId, userId },
+    data: {
+      title: metadata.title,
+      authors: metadata.authors,
+      year: metadata.year,
+      publication: metadata.publication,
+      doi: metadata.doi,
+      metadataVerified: false,
+    },
+  });
+
+  return result.count > 0;
+}
+
+/** The student confirming the citation, which is the only thing that verifies it. */
+export async function confirmMetadata(
+  userId: string,
+  sourceId: string,
+  input: ManualSourceInput,
+): Promise<boolean> {
+  const result = await prisma.researchSource.updateMany({
+    where: { id: sourceId, userId },
+    data: {
+      title: input.title,
+      authors: input.authors,
+      year: input.year,
+      publication: input.publication,
+      doi: input.doi,
+      url: input.url,
+      publisher: input.publisher,
+      volume: input.volume,
+      issue: input.issue,
+      pages: input.pages,
+      metadataVerified: true,
+    },
+  });
+
+  return result.count > 0;
+}
+
+export async function setTriage(
+  userId: string,
+  input: TriageInput,
+): Promise<boolean> {
+  const result = await prisma.researchSource.updateMany({
+    where: { id: input.sourceId, userId },
+    data: {
+      state: input.state,
+      relevance: input.relevance,
+      exclusionReason: input.exclusionReason,
+    },
+  });
+
+  return result.count > 0;
+}
+
+export async function deleteSource(
+  userId: string,
+  sourceId: string,
+): Promise<boolean> {
+  const result = await prisma.researchSource.deleteMany({
+    where: { id: sourceId, userId },
+  });
+
+  return result.count > 0;
+}
+
+/**
+ * Re-derive and store the tier for one source.
+ *
+ * The database trigger forces the floor when a document disappears, which
+ * keeps the row honest but deliberately under-claims: a source that kept its
+ * abstract is really ABSTRACT_ONLY. This is what puts it back, and it is also
+ * what runs when an extraction finishes after the source was created.
+ */
+export async function refreshAccessTier(
+  userId: string,
+  sourceId: string,
+): Promise<boolean> {
+  const source = await prisma.researchSource.findFirst({
+    where: { id: sourceId, userId },
+    select: {
+      id: true,
+      abstract: true,
+      documentId: true,
+      document: { select: { extractionStatus: true } },
+    },
+  });
+
+  if (!source) {
+    return false;
+  }
+
+  const result = await prisma.researchSource.updateMany({
+    where: { id: sourceId, userId },
+    data: {
+      access: deriveAccessTier({
+        documentId: source.documentId,
+        extractionStatus: source.document?.extractionStatus ?? null,
+        abstract: source.abstract,
+      }),
+    },
+  });
+
+  return result.count > 0;
+}
+
+/**
+ * Renumber the list.
+ *
+ * The array form of `$transaction`, per data-model.md §7: the transaction
+ * pooler makes the interactive callback form unsafe, and this is a batched
+ * statement set rather than a session. Every statement carries `userId` and
+ * `projectId`, so an id belonging to someone else updates nothing instead of
+ * reordering their library.
+ */
+export async function reorderSources(
+  userId: string,
+  projectId: string,
+  orderedIds: string[],
+): Promise<boolean> {
+  if (orderedIds.length === 0) {
+    return true;
+  }
+
+  await prisma.$transaction(
+    orderedIds.map((id, position) =>
+      prisma.researchSource.updateMany({
+        where: { id, projectId, userId },
+        data: { position },
+      }),
+    ),
+  );
+
+  return true;
+}
+
+/**
+ * Why this source cannot have a card generated, or null when it can.
+ *
+ * Mirrors `getSummarySourceBlocker` next door: the reason is computed once and
+ * shown on the disabled button, rather than being discovered by pressing it.
+ * §5 wants the scanned case surfaced **at add time**, and this is what the row
+ * renders it from.
+ */
+export function getSourceCardBlocker(source: {
+  title: string;
+  documentId: string | null;
+  access: ResearchSourceAccess;
+  document: { extractionStatus: DocumentExtractionStatus } | null;
+}): string | null {
+  if (!source.documentId || !source.document) {
+    return "This source has no PDF behind it, so there is nothing to read. Add the file, or write your own notes against it.";
+  }
+
+  const status = source.document.extractionStatus;
+
+  if (status === DocumentExtractionStatus.PENDING) {
+    return "This PDF is still being read. Try again in a moment.";
+  }
+
+  if (
+    status === DocumentExtractionStatus.INSUFFICIENT ||
+    status === DocumentExtractionStatus.FAILED
+  ) {
+    // The shared message, so a scanned PDF reads the same here as it does in
+    // chat. `geminiWasTried` is false: nothing has been attempted for this
+    // source, and R2-9 is where a direct Gemini read becomes an explicit,
+    // cost-stated choice.
+    return buildScannedPdfMessage(source.title, false);
+  }
+
+  return null;
+}

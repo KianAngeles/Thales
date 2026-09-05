@@ -1,0 +1,426 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DocumentExtractionStatus,
+  ResearchSourceAccess,
+  ResearchSourceOrigin,
+  ResearchSourceState,
+} from "@prisma/client";
+
+// server/sources.ts — CRUD, triage, ordering, and the D5 cap.
+//
+// Per testing.md §2, ownership is asserted on the `where` clause rather than
+// on the result: a query that fetched everything and filtered afterwards would
+// pass a result-shaped assertion while leaking. The nested case is the one
+// that gets missed, so every test here checks `userId` sits in the `where`
+// directly and not behind `project: { userId }`.
+
+const mocks = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  findFirst: vi.fn(),
+  count: vi.fn(),
+  create: vi.fn(),
+  updateMany: vi.fn(),
+  deleteMany: vi.fn(),
+  aggregate: vi.fn(),
+  transaction: vi.fn(),
+  createPdfDocumentFromUpload: vi.fn(),
+}));
+
+// The upload pipeline reaches Supabase, which reads the public env at import.
+// These tests cover the database half of the module; the upload wiring has its
+// own tests, and standing the whole auth stack up here would test neither.
+vi.mock("@/src/features/documents/server/uploads", () => ({
+  createPdfDocumentFromUpload: mocks.createPdfDocumentFromUpload,
+}));
+
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    researchSource: {
+      findMany: mocks.findMany,
+      findFirst: mocks.findFirst,
+      count: mocks.count,
+      create: mocks.create,
+      updateMany: mocks.updateMany,
+      deleteMany: mocks.deleteMany,
+      aggregate: mocks.aggregate,
+    },
+    $transaction: mocks.transaction,
+  },
+}));
+
+import {
+  createManualSource,
+  createSourceFromDocument,
+  deleteSource,
+  getSourceCardBlocker,
+  listSources,
+  readOwnedSource,
+  refreshAccessTier,
+  reorderSources,
+  setTriage,
+} from "@/src/features/research/server/sources";
+import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
+
+const manual = {
+  title: "Teacher workload and burnout",
+  authors: [{ family: "Reyes", given: "A." }],
+  year: 2019,
+  publication: "Philippine Journal of Education",
+  doi: "",
+  url: "",
+  publisher: "",
+  volume: "",
+  issue: "",
+  pages: "",
+};
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) {
+    mock.mockReset();
+  }
+  mocks.findMany.mockResolvedValue([]);
+  mocks.findFirst.mockResolvedValue(null);
+  mocks.count.mockResolvedValue(0);
+  mocks.create.mockResolvedValue({ id: "s1" });
+  mocks.updateMany.mockResolvedValue({ count: 1 });
+  mocks.deleteMany.mockResolvedValue({ count: 1 });
+  mocks.aggregate.mockResolvedValue({ _max: { position: null } });
+  mocks.transaction.mockResolvedValue([]);
+});
+
+describe("ownership on every read", () => {
+  it("scopes the list to the caller, not to the project alone", async () => {
+    await listSources("user-1", "p1");
+
+    const { where } = mocks.findMany.mock.calls[0][0];
+    expect(where).toEqual({ projectId: "p1", userId: "user-1" });
+  });
+
+  it("scopes a single source to the caller directly", async () => {
+    await readOwnedSource("user-1", "s1");
+
+    const { where } = mocks.findFirst.mock.calls[0][0];
+    expect(where).toEqual({ id: "s1", userId: "user-1" });
+  });
+
+  it("never reaches ownership through the project relation", async () => {
+    // `project: { userId }` would also be correct today and wrong the moment
+    // a source can be moved between projects, or a project shared. Filtering
+    // the row itself is the invariant the security model states.
+    await listSources("user-1", "p1");
+    await readOwnedSource("user-1", "s1");
+
+    for (const call of [
+      ...mocks.findMany.mock.calls,
+      ...mocks.findFirst.mock.calls,
+    ]) {
+      expect(call[0].where).not.toHaveProperty("project");
+      expect(call[0].where.userId).toBe("user-1");
+    }
+  });
+});
+
+describe("ownership on every write", () => {
+  it("scopes triage to both source and user", async () => {
+    await setTriage("user-1", {
+      sourceId: "s1",
+      state: ResearchSourceState.READ,
+      relevance: 2,
+      exclusionReason: "",
+    });
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+    );
+  });
+
+  it("scopes a delete to both source and user", async () => {
+    await deleteSource("user-1", "s1");
+
+    expect(mocks.deleteMany).toHaveBeenCalledWith({
+      where: { id: "s1", userId: "user-1" },
+    });
+  });
+
+  it("reports a miss rather than claiming a foreign source was written", async () => {
+    mocks.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      setTriage("user-1", {
+        sourceId: "s1",
+        state: ResearchSourceState.READ,
+        relevance: null,
+        exclusionReason: "",
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("counts against the caller's own rows when checking the cap", async () => {
+    await createManualSource("user-1", "p1", manual);
+
+    const { where } = mocks.count.mock.calls[0][0];
+    expect(where).toEqual({ projectId: "p1", userId: "user-1" });
+  });
+});
+
+describe("the D5 cap", () => {
+  it("refuses once the project holds fifty sources", async () => {
+    mocks.count.mockResolvedValue(MAX_SOURCES_PER_PROJECT);
+
+    const result = await createManualSource("user-1", "p1", manual);
+
+    expect(result).toEqual({ ok: false, reason: "cap" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts the fiftieth", async () => {
+    mocks.count.mockResolvedValue(MAX_SOURCES_PER_PROJECT - 1);
+
+    const result = await createManualSource("user-1", "p1", manual);
+
+    expect(result.ok).toBe(true);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies to an uploaded source as well as a typed one", async () => {
+    // The cap is about what a synthesis has to reason over, and an upload
+    // counts the same as a manual entry.
+    mocks.count.mockResolvedValue(MAX_SOURCES_PER_PROJECT);
+
+    const result = await createSourceFromDocument("user-1", {
+      projectId: "p1",
+      documentId: "d1",
+      title: "A paper",
+      extractionStatus: DocumentExtractionStatus.READY,
+    });
+
+    expect(result).toEqual({ ok: false, reason: "cap" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("creating a manual source", () => {
+  it("records it as manually entered and unverified", async () => {
+    await createManualSource("user-1", "p1", manual);
+
+    const { data } = mocks.create.mock.calls[0][0];
+    expect(data.origin).toBe(ResearchSourceOrigin.MANUAL);
+    // A citation nobody has confirmed renders as unconfirmed. A wrong
+    // auto-filled citation is worse than a blank one, and the same holds for
+    // one typed in a hurry.
+    expect(data.metadataVerified).toBe(false);
+  });
+
+  it("has no document, so it derives metadata-only", async () => {
+    await createManualSource("user-1", "p1", manual);
+
+    const { data } = mocks.create.mock.calls[0][0];
+    expect(data.access).toBe(ResearchSourceAccess.METADATA_ONLY);
+    expect(data.documentId).toBeUndefined();
+  });
+
+  it("takes the first position in an empty project", async () => {
+    await createManualSource("user-1", "p1", manual);
+
+    const { data } = mocks.create.mock.calls[0][0];
+    expect(data.position).toBe(0);
+  });
+
+  it("appends after the last source", async () => {
+    mocks.aggregate.mockResolvedValue({ _max: { position: 6 } });
+
+    await createManualSource("user-1", "p1", manual);
+
+    const { data } = mocks.create.mock.calls[0][0];
+    expect(data.position).toBe(7);
+  });
+
+  it("scopes the position lookup to the caller too", async () => {
+    await createManualSource("user-1", "p1", manual);
+
+    const { where } = mocks.aggregate.mock.calls[0][0];
+    expect(where).toEqual({ projectId: "p1", userId: "user-1" });
+  });
+});
+
+describe("creating a source from an uploaded document", () => {
+  it("derives the tier rather than taking one", async () => {
+    await createSourceFromDocument("user-1", {
+      projectId: "p1",
+      documentId: "d1",
+      title: "A paper",
+      extractionStatus: DocumentExtractionStatus.READY,
+    });
+
+    const { data } = mocks.create.mock.calls[0][0];
+    expect(data.access).toBe(ResearchSourceAccess.FULL_TEXT);
+    expect(data.origin).toBe(ResearchSourceOrigin.UPLOAD);
+  });
+
+  it("keeps a scanned PDF below full text", async () => {
+    // Rule 3 of §2: an INSUFFICIENT extraction is never FULL_TEXT. The source
+    // is still created, so the citation survives.
+    await createSourceFromDocument("user-1", {
+      projectId: "p1",
+      documentId: "d1",
+      title: "A scan",
+      extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
+    });
+
+    const { data } = mocks.create.mock.calls[0][0];
+    expect(data.access).toBe(ResearchSourceAccess.METADATA_ONLY);
+    expect(data.documentId).toBe("d1");
+  });
+
+  it("refuses to add the same document to one project twice", async () => {
+    // The duplicate-hash case from §5's error states: the Document is reused
+    // by the upload path, and a second source row pointing at it would put
+    // the same paper in the reference list twice.
+    mocks.findFirst.mockResolvedValue({ id: "existing" });
+
+    const result = await createSourceFromDocument("user-1", {
+      projectId: "p1",
+      documentId: "d1",
+      title: "A paper",
+      extractionStatus: DocumentExtractionStatus.READY,
+    });
+
+    expect(result).toEqual({ ok: false, reason: "duplicate", sourceId: "existing" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("looks for that duplicate scoped to the caller", async () => {
+    await createSourceFromDocument("user-1", {
+      projectId: "p1",
+      documentId: "d1",
+      title: "A paper",
+      extractionStatus: DocumentExtractionStatus.READY,
+    });
+
+    const { where } = mocks.findFirst.mock.calls[0][0];
+    expect(where).toEqual({ projectId: "p1", documentId: "d1", userId: "user-1" });
+  });
+});
+
+describe("re-deriving the tier", () => {
+  it("writes what access-tier.ts derives, never what it is handed", async () => {
+    mocks.findFirst.mockResolvedValue({
+      id: "s1",
+      abstract: null,
+      documentId: "d1",
+      document: { extractionStatus: DocumentExtractionStatus.READY },
+    });
+
+    await refreshAccessTier("user-1", "s1");
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "s1", userId: "user-1" },
+        data: { access: ResearchSourceAccess.FULL_TEXT },
+      }),
+    );
+  });
+
+  it("drops a source whose document went away", async () => {
+    mocks.findFirst.mockResolvedValue({
+      id: "s1",
+      abstract: null,
+      documentId: null,
+      document: null,
+    });
+
+    await refreshAccessTier("user-1", "s1");
+
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    expect(data.access).toBe(ResearchSourceAccess.METADATA_ONLY);
+  });
+
+  it("does nothing for a source that is not the caller's", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+
+    await expect(refreshAccessTier("user-1", "s1")).resolves.toBe(false);
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("reordering", () => {
+  it("writes every position in one batched transaction", async () => {
+    // §7: the transaction pooler makes the interactive callback form unsafe,
+    // so this is the array form — a batched statement set, not a session.
+    await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
+
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(Array.isArray(mocks.transaction.mock.calls[0][0])).toBe(true);
+    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(3);
+  });
+
+  it("scopes each write to the caller and the project", async () => {
+    await reorderSources("user-1", "p1", ["s2", "s1"]);
+
+    for (const call of mocks.updateMany.mock.calls) {
+      expect(call[0].where).toEqual(
+        expect.objectContaining({ userId: "user-1", projectId: "p1" }),
+      );
+    }
+  });
+
+  it("numbers positions contiguously from zero", async () => {
+    await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
+
+    const positions = mocks.updateMany.mock.calls.map((call) => call[0].data.position);
+    expect(positions).toEqual([0, 1, 2]);
+  });
+
+  it("does nothing when handed an empty order", async () => {
+    await reorderSources("user-1", "p1", []);
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("when a card cannot be generated", () => {
+  it("names the scanned PDF as the reason", async () => {
+    const blocker = getSourceCardBlocker({
+      title: "A scan",
+      documentId: "d1",
+      access: ResearchSourceAccess.METADATA_ONLY,
+      document: { extractionStatus: DocumentExtractionStatus.INSUFFICIENT },
+    });
+
+    expect(blocker).toContain("A scan");
+    expect(blocker).toMatch(/scanned|image-only/i);
+  });
+
+  it("says extraction is still running rather than blaming the PDF", async () => {
+    const blocker = getSourceCardBlocker({
+      title: "A paper",
+      documentId: "d1",
+      access: ResearchSourceAccess.METADATA_ONLY,
+      document: { extractionStatus: DocumentExtractionStatus.PENDING },
+    });
+
+    expect(blocker).toMatch(/still|pending|moment/i);
+  });
+
+  it("blocks a manually entered source, which has nothing to read", async () => {
+    expect(
+      getSourceCardBlocker({
+        title: "A book",
+        documentId: null,
+        access: ResearchSourceAccess.METADATA_ONLY,
+        document: null,
+      }),
+    ).toBeTruthy();
+  });
+
+  it("allows a source whose extraction produced text", async () => {
+    expect(
+      getSourceCardBlocker({
+        title: "A paper",
+        documentId: "d1",
+        access: ResearchSourceAccess.FULL_TEXT,
+        document: { extractionStatus: DocumentExtractionStatus.READY },
+      }),
+    ).toBeNull();
+  });
+});

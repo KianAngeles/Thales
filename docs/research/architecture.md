@@ -125,7 +125,7 @@ MATRIX / COVERAGE / REFERENCES / OUTLINE SKELETON / READINESS
             ──▶  no call at all. Computed from stored fields.
 ```
 
-Three properties follow, and each is a requirement:
+Four properties follow, and each is a requirement:
 
 1. **The reduce step's prompt size is bounded by card count, not paper length.**
    A card is ~1.5–2 kB. Twenty-five cards is ~50 kB, comfortably inside the
@@ -146,6 +146,48 @@ Three properties follow, and each is a requirement:
    stale; it does not re-run synthesis. Staleness is computed on read by
    comparing `ResearchArtifact.sourceIds` against the project's current
    qualifying sources — there is no scheduler in this app, and this needs none.
+4. **Who asked decides what it may spend.** Work the student explicitly asked
+   for may spend a Gemini request; work that happens behind another action may
+   not, and does not retry. **A retry is a second charge for a request nobody
+   made.** See below.
+
+### Asked-for work and background work
+
+Property 4 is the rule that decides, for any new generation, which providers
+it may reach and how hard it may try. Ask one question: did the student press
+something expecting this output?
+
+| | Asked for | Behind another action |
+| --- | --- | --- |
+| Gemini | May use it, and honours `preferredProvider` | **Never**, however it is configured |
+| On failure | Retry once, then fail honestly | Give up silently, return nothing |
+| On failure, the student sees | An error naming what to do next | Nothing. The action they asked for succeeded |
+
+The reasoning is not about cost in the abstract; it is about who pays and for
+what. Eighteen Gemini requests a day are shared across the whole app, so one
+spent on a field the student could type in five seconds is one unavailable
+later for a flashcard set they are waiting on. And a student who never
+requested an output cannot judge whether a retry is worth their allowance —
+so it is not spent on their behalf.
+
+**Metadata extraction is the first instance.** It runs behind an upload,
+reading the citation off a paper's first pages. It calls the cheap providers
+only, never Gemini, and never twice; on any failure it returns null and the
+student sees the form they were always going to fill in.
+
+**Source cards follow the same rule from the other direction.** A card *is*
+asked for — it is an explicit per-source action — which is why it may retry
+and why the `INSUFFICIENT` escape hatch exists at all. But property 2 still
+makes extracted text the default, so the ordinary case spends zero Gemini
+requests, and the direct PDF read stays an opt-in that states its cost. The
+batch action is the same action many times, and meters each card separately
+for the same reason.
+
+The rule cuts against convenience deliberately. It would be easy to make an
+upload arrive with a filled-in citation every time by letting extraction fall
+back to Gemini. That trade — a saved keystroke now against a broken quiz this
+afternoon — is one the student would not choose if asked, and they are not
+the one who would notice the connection.
 
 ### Estimating and metering
 
