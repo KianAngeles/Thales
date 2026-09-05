@@ -1,0 +1,357 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ResearchNoteKind, ResearchSourceState } from "@prisma/client";
+
+// The action boundary for sources and notes.
+//
+// Two rules get their teeth here rather than in the schema: a QUOTE must carry
+// a source that is really the caller's (data-model.md §6 puts this in the
+// action layer deliberately), and metadata extraction must never be able to
+// fail an add.
+
+const mocks = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  revalidatePath: vi.fn(),
+  readOwnedProject: vi.fn(),
+  readOwnedSource: vi.fn(),
+  createManualSource: vi.fn(),
+  addUploadedSource: vi.fn(),
+  applyExtractedMetadata: vi.fn(),
+  confirmMetadata: vi.fn(),
+  setTriage: vi.fn(),
+  deleteSource: vi.fn(),
+  reorderSources: vi.fn(),
+  extractSourceMetadata: vi.fn(),
+  createNote: vi.fn(),
+  updateNote: vi.fn(),
+  deleteNote: vi.fn(),
+  resolveNoteSource: vi.fn(),
+  readPreferences: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/server/auth/session", () => ({
+  requireOnboardedAppUser: mocks.requireUser,
+}));
+vi.mock("@/src/features/research/server/projects", () => ({
+  readOwnedProject: mocks.readOwnedProject,
+}));
+vi.mock("@/src/features/research/server/sources", () => ({
+  readOwnedSource: mocks.readOwnedSource,
+  createManualSource: mocks.createManualSource,
+  addUploadedSource: mocks.addUploadedSource,
+  applyExtractedMetadata: mocks.applyExtractedMetadata,
+  confirmMetadata: mocks.confirmMetadata,
+  setTriage: mocks.setTriage,
+  deleteSource: mocks.deleteSource,
+  reorderSources: mocks.reorderSources,
+}));
+vi.mock("@/src/features/research/server/metadata-extraction", () => ({
+  extractSourceMetadata: mocks.extractSourceMetadata,
+}));
+vi.mock("@/src/features/research/server/notes", () => ({
+  createNote: mocks.createNote,
+  updateNote: mocks.updateNote,
+  deleteNote: mocks.deleteNote,
+  resolveNoteSource: mocks.resolveNoteSource,
+}));
+vi.mock("@/src/features/settings/server/read", () => ({
+  readPreferences: mocks.readPreferences,
+}));
+
+import {
+  addManualSourceAction,
+  addUploadedSourceAction,
+  confirmSourceMetadataAction,
+  setSourceTriageAction,
+} from "@/src/features/research/actions/sources";
+import { createNoteAction } from "@/src/features/research/actions/notes";
+
+function sourceForm(overrides: Record<string, string> = {}) {
+  const form = new FormData();
+  form.set("projectId", "p1");
+  form.set("title", "Teacher workload and burnout");
+  for (const [key, value] of Object.entries(overrides)) {
+    form.set(key, value);
+  }
+  return form;
+}
+
+function noteForm(overrides: Record<string, string> = {}) {
+  const form = new FormData();
+  form.set("projectId", "p1");
+  form.set("kind", ResearchNoteKind.IDEA);
+  form.set("content", "Nobody has looked at Region IV-A.");
+  for (const [key, value] of Object.entries(overrides)) {
+    form.set(key, value);
+  }
+  return form;
+}
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) {
+    mock.mockReset();
+  }
+  mocks.requireUser.mockResolvedValue({ id: "user-1", timeZone: "Asia/Manila" });
+  mocks.readOwnedProject.mockResolvedValue({ id: "p1" });
+  mocks.readOwnedSource.mockResolvedValue({
+    id: "s1",
+    projectId: "p1",
+    document: { extractedText: "x".repeat(4000), extractionStatus: "READY" },
+  });
+  mocks.createManualSource.mockResolvedValue({ ok: true, id: "s1" });
+  mocks.addUploadedSource.mockResolvedValue({ ok: true, id: "s1" });
+  mocks.applyExtractedMetadata.mockResolvedValue(true);
+  mocks.confirmMetadata.mockResolvedValue(true);
+  mocks.setTriage.mockResolvedValue(true);
+  mocks.createNote.mockResolvedValue({ id: "n1" });
+  // Faithful to the real contract rather than a flat value: resolveNoteSource
+  // returns null when no source was named at all, and a mock that handed back
+  // a source regardless would let a free-standing idea silently acquire one.
+  mocks.resolveNoteSource.mockImplementation(
+    async (_userId: string, projectId: string, sourceId?: string | null) =>
+      sourceId ? { id: sourceId, projectId } : null,
+  );
+  mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
+  mocks.extractSourceMetadata.mockResolvedValue({
+    title: "Teacher workload and burnout",
+    authors: [{ family: "Reyes", given: "A." }],
+    year: 2019,
+    publication: "Philippine Journal of Education",
+    doi: "",
+    metadataVerified: false,
+  });
+});
+
+describe("adding a source", () => {
+  it("refuses a project that is not the caller's", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    const state = await addManualSourceAction({}, sourceForm());
+
+    expect(state.message).toBeTruthy();
+    expect(mocks.createManualSource).not.toHaveBeenCalled();
+  });
+
+  it("reports the cap in words rather than a bare failure", async () => {
+    mocks.createManualSource.mockResolvedValue({ ok: false, reason: "cap" });
+
+    const state = await addManualSourceAction({}, sourceForm());
+
+    expect(state.message).toMatch(/50|fifty/i);
+  });
+
+  it("rejects a source with no title", async () => {
+    const state = await addManualSourceAction({}, sourceForm({ title: "  " }));
+
+    expect(state.fieldErrors?.title).toBeTruthy();
+    expect(mocks.createManualSource).not.toHaveBeenCalled();
+  });
+});
+
+describe("metadata extraction behind an upload", () => {
+  it("fills the citation in when it can", async () => {
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.applyExtractedMetadata).toHaveBeenCalledWith(
+      "user-1",
+      "s1",
+      expect.objectContaining({ title: "Teacher workload and burnout" }),
+    );
+  });
+
+  it("leaves the source unverified", async () => {
+    // A wrong auto-filled citation is worse than a blank one, so nothing
+    // machine-written is ever marked confirmed. applyExtractedMetadata has no
+    // parameter that could say otherwise.
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.confirmMetadata).not.toHaveBeenCalled();
+  });
+
+  it("still succeeds when extraction finds nothing", async () => {
+    mocks.extractSourceMetadata.mockResolvedValue(null);
+
+    const state = await addUploadedSourceAction({}, sourceForm());
+
+    expect(state.sourceId).toBe("s1");
+    expect(mocks.applyExtractedMetadata).not.toHaveBeenCalled();
+  });
+
+  it("still succeeds when extraction throws", async () => {
+    // The upload is what the student asked for. A nicety layered on top must
+    // not be able to fail it.
+    mocks.extractSourceMetadata.mockRejectedValue(new Error("provider down"));
+
+    const state = await addUploadedSourceAction({}, sourceForm());
+
+    expect(state.sourceId).toBe("s1");
+    expect(state.message).toBeUndefined();
+  });
+
+  it("still succeeds when writing the metadata back fails", async () => {
+    mocks.applyExtractedMetadata.mockRejectedValue(new Error("write failed"));
+
+    const state = await addUploadedSourceAction({}, sourceForm());
+
+    expect(state.sourceId).toBe("s1");
+  });
+
+  it("does not attempt extraction when the add itself failed", async () => {
+    mocks.addUploadedSource.mockResolvedValue({ ok: false, reason: "cap" });
+
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirming metadata", () => {
+  it("is the only thing that marks a citation verified", async () => {
+    await confirmSourceMetadataAction(
+      {},
+      sourceForm({ sourceId: "s1", year: "2019" }),
+    );
+
+    expect(mocks.confirmMetadata).toHaveBeenCalledWith(
+      "user-1",
+      "s1",
+      expect.objectContaining({ title: "Teacher workload and burnout" }),
+    );
+  });
+
+  it("refuses a source that is not the caller's", async () => {
+    mocks.readOwnedSource.mockResolvedValue(null);
+
+    const state = await confirmSourceMetadataAction(
+      {},
+      sourceForm({ sourceId: "s1" }),
+    );
+
+    expect(state.message).toBeTruthy();
+    expect(mocks.confirmMetadata).not.toHaveBeenCalled();
+  });
+
+  it("validates the citation rather than trusting the form", async () => {
+    const state = await confirmSourceMetadataAction(
+      {},
+      sourceForm({ sourceId: "s1", title: "   " }),
+    );
+
+    expect(state.fieldErrors?.title).toBeTruthy();
+    expect(mocks.confirmMetadata).not.toHaveBeenCalled();
+  });
+});
+
+describe("triage", () => {
+  it("requires a reason to exclude", async () => {
+    const state = await setSourceTriageAction(
+      {},
+      sourceForm({ sourceId: "s1", state: ResearchSourceState.EXCLUDED }),
+    );
+
+    expect(state.message ?? state.fieldErrors?.exclusionReason).toBeTruthy();
+    expect(mocks.setTriage).not.toHaveBeenCalled();
+  });
+
+  it("accepts an exclusion that gives one", async () => {
+    await setSourceTriageAction(
+      {},
+      sourceForm({
+        sourceId: "s1",
+        state: ResearchSourceState.EXCLUDED,
+        exclusionReason: "Population is primary school, not secondary.",
+      }),
+    );
+
+    expect(mocks.setTriage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a QUOTE note needs a source that is really the caller's", () => {
+  it("refuses a quote with no source at all", async () => {
+    const state = await createNoteAction(
+      {},
+      noteForm({ kind: ResearchNoteKind.QUOTE, content: "Workload predicted it." }),
+    );
+
+    expect(state.message ?? state.fieldErrors?.sourceId).toBeTruthy();
+    expect(mocks.createNote).not.toHaveBeenCalled();
+  });
+
+  it("refuses a quote naming a source that is not theirs", async () => {
+    // The schema only sees a non-empty string. Whether that id is a source
+    // the caller owns, in the project they are writing into, is a question
+    // only the action can ask — which is why §6 puts this rule here.
+    mocks.resolveNoteSource.mockResolvedValue(null);
+
+    const state = await createNoteAction(
+      {},
+      noteForm({
+        kind: ResearchNoteKind.QUOTE,
+        content: "Workload predicted it.",
+        sourceId: "someone-elses",
+      }),
+    );
+
+    expect(state.message ?? state.fieldErrors?.sourceId).toBeTruthy();
+    expect(mocks.createNote).not.toHaveBeenCalled();
+  });
+
+  it("accepts a quote against a source they own", async () => {
+    await createNoteAction(
+      {},
+      noteForm({
+        kind: ResearchNoteKind.QUOTE,
+        content: "Workload predicted it.",
+        sourceId: "s1",
+        pageRef: "p. 12",
+      }),
+    );
+
+    expect(mocks.createNote).toHaveBeenCalledWith(
+      "user-1",
+      "p1",
+      expect.objectContaining({ sourceId: "s1", pageRef: "p. 12" }),
+    );
+  });
+
+  it("checks a source named on a non-quote note too", async () => {
+    // A PARAPHRASE against a foreign source is the same hole with a
+    // different label on it.
+    mocks.resolveNoteSource.mockResolvedValue(null);
+
+    const state = await createNoteAction(
+      {},
+      noteForm({ kind: ResearchNoteKind.PARAPHRASE, sourceId: "someone-elses" }),
+    );
+
+    expect(state.message ?? state.fieldErrors?.sourceId).toBeTruthy();
+    expect(mocks.createNote).not.toHaveBeenCalled();
+  });
+
+  it("saves a free-standing idea with no source", async () => {
+    await createNoteAction({}, noteForm());
+
+    expect(mocks.createNote).toHaveBeenCalledWith(
+      "user-1",
+      "p1",
+      expect.objectContaining({ sourceId: null }),
+    );
+  });
+
+  it("refuses a project that is not the caller's", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    const state = await createNoteAction({}, noteForm());
+
+    expect(state.message).toBeTruthy();
+    expect(mocks.createNote).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the workspace after saving", async () => {
+    await createNoteAction({}, noteForm());
+
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
+  });
+});

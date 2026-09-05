@@ -19,6 +19,21 @@ function AskIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function NoteIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M6 3.5h8.5L19 8v12.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-16a1 1 0 0 1 1-1Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path d="M14 3.5V8h4.5" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M8.5 12.5h7M8.5 16h4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 type SelectionButtonState = { x: number; y: number; text: string };
 
 type AskAboutSelectionProps = {
@@ -31,6 +46,22 @@ type AskAboutSelectionProps = {
    * than a widget that isn't even mounted there.
    */
   onAsk?: (selectedText: string) => void;
+  /**
+   * A second thing to do with the quote, shown beside "Ask about this".
+   *
+   * Research passes "Save as note" here rather than mounting a selection
+   * widget of its own: PRODUCT.md principle 5, and more to the point it is the
+   * gesture students have already learned on documents and chat replies. A
+   * parallel widget would be a second listener fighting the same
+   * `selectionchange` event over the same text layer.
+   *
+   * Left generic — a label and a handler — so the next surface with something
+   * to do with a quotation does not have to edit this component either.
+   */
+  secondaryAction?: {
+    label: string;
+    onSelect: (selectedText: string) => void;
+  };
   /**
    * The student's "Ask about a selection" setting. Off, the children render
    * bare — no wrapper, no listener, no pill — rather than being wrapped in
@@ -50,18 +81,24 @@ type AskAboutSelectionProps = {
 export function AskAboutSelection({
   children,
   onAsk,
+  secondaryAction,
   enabled = true,
 }: AskAboutSelectionProps) {
   if (!enabled) {
     return <>{children}</>;
   }
 
-  return <SelectionListener onAsk={onAsk}>{children}</SelectionListener>;
+  return (
+    <SelectionListener onAsk={onAsk} secondaryAction={secondaryAction}>
+      {children}
+    </SelectionListener>
+  );
 }
 
 function SelectionListener({
   children,
   onAsk,
+  secondaryAction,
 }: Omit<AskAboutSelectionProps, "enabled">) {
   const containerRef = useRef<HTMLDivElement>(null);
   const askWidget = useAskWidget();
@@ -103,27 +140,30 @@ function SelectionListener({
     return () => document.removeEventListener("selectionchange", handleSelectionChange);
   }, []);
 
-  const handleClick = useCallback(() => {
-    if (!button) {
-      return;
-    }
+  // One dismissal for both pills, so a second action cannot forget to clear
+  // the selection and leave the bar floating over nothing.
+  const runAndDismiss = useCallback(
+    (run: (text: string) => void) => {
+      if (!button) {
+        return;
+      }
 
-    handleAsk(button.text);
-    window.getSelection()?.removeAllRanges();
-    setButton(null);
-  }, [button, handleAsk]);
+      run(button.text);
+      window.getSelection()?.removeAllRanges();
+      setButton(null);
+    },
+    [button],
+  );
 
   return (
     <div ref={containerRef} className="relative">
       {children}
       {button
         ? createPortal(
-            <button
-              type="button"
-              // A mousedown on the button would otherwise collapse the text
-              // selection before the click handler ever reads it.
+            <div
+              // A mousedown anywhere on the bar would otherwise collapse the
+              // text selection before any click handler reads it.
               onMouseDown={(event) => event.preventDefault()}
-              onClick={handleClick}
               style={{
                 position: "fixed",
                 left: button.x,
@@ -136,11 +176,30 @@ function SelectionListener({
               // creates a new containing block for `position: fixed`
               // descendants — the button would render pinned to the card's
               // box instead of the viewport, nowhere near the selection.
-              className="z-50 inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-[var(--shadow)] hover:bg-primary-strong"
+              className="z-50 flex items-center gap-1 rounded-full border border-primary bg-primary p-1 shadow-[var(--shadow)]"
             >
-              <AskIcon className="size-3.5" />
-              Ask about this
-            </button>,
+              <button
+                type="button"
+                onClick={() => runAndDismiss(handleAsk)}
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+              >
+                <AskIcon className="size-3.5" />
+                Ask about this
+              </button>
+              {secondaryAction ? (
+                <>
+                  <span aria-hidden className="h-4 w-px bg-white/30" />
+                  <button
+                    type="button"
+                    onClick={() => runAndDismiss(secondaryAction.onSelect)}
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                  >
+                    <NoteIcon className="size-3.5" />
+                    {secondaryAction.label}
+                  </button>
+                </>
+              ) : null}
+            </div>,
             document.body,
           )
         : null}
