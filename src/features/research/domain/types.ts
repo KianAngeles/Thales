@@ -36,12 +36,28 @@ export type ResearchProjectListItem = {
 /**
  * The project behind the workspace shell.
  *
- * Identical to the list item in R0 — the phase tabs need nothing the library
- * does not already show. It is a separate name rather than an alias because
- * R1 onwards adds the saved question to this one and not to the list.
+ * Was identical to the list item in R0, and is not any more: R1 added the
+ * saved question and its four Json columns here and not to the list, which is
+ * exactly why it was a separate name rather than an alias.
  */
 export type ResearchProjectDetail = ResearchProjectListItem & {
   createdAt: Date;
+  /** What the student asked the coach about. Null until they ask. */
+  topic: string | null;
+  researchQuestion: string | null;
+  /**
+   * The four Json columns, typed as `unknown` on purpose.
+   *
+   * Prisma types them as `JsonValue`, but nothing has validated their shape 
+   * — a Json column has no schema behind it. `unknown` forces every reader
+   * through `domain/project-fields.ts`, which is where the malformed cases
+   * are handled once instead of at each call site.
+   */
+  subQuestions: unknown;
+  scope: unknown;
+  variables: unknown;
+  hypotheses: unknown;
+  questionEditedAt: Date | null;
 };
 
 /** What the dashboard card renders: one project and the line under it. */

@@ -4,9 +4,11 @@ Documentation for Thales' Research Workspace — a persistent project surface th
 carries a student through a formal academic paper: research question → sources →
 synthesis → outline → draft → defense.
 
-**Status: R0 complete; R1-R7 planned.** A student can create, rename, archive
-and delete a research project and open its workspace. Nothing generates text
-yet — no AI call of any kind ships until R1. Treat behaviour described here as
+**Status: R0 and R1 complete; R2-R7 planned.** A student can create, rename,
+archive and delete a research project, and turn a topic into a saved, editable
+research question with the coach. That coach is the only thing here that
+generates text, and it has read nothing: `ADVICE` level, process guidance, no
+citations. Nothing reads a source until R2. Treat behaviour described here as
 intended rather than built unless [`roadmap.md`](./roadmap.md) says it landed.
 
 ---

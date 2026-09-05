@@ -4,16 +4,20 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0 complete.** All sixteen R0 tasks have landed — the migration and
-the domain layer, owner-scoped queries and actions, the citation-style
-preference, the `/research` library with create, rename, archive and delete, the
-workspace shell with its six phase tabs and per-tab empty states, the sidebar
-entry and dashboard card, the account export and study-data delete, and the
-ownership and domain tests. The Definition of Done below is met in full.
+**Status: R0 and R1 complete.** R0 landed the migration and the domain layer,
+owner-scoped queries and actions, the citation-style preference, the `/research`
+library with create, rename, archive and delete, the workspace shell with its
+six phase tabs, the sidebar entry and dashboard card, the account export and
+study-data delete, and the ownership and domain tests.
 
-**Next: R1 — question coach** (§4), which is approval-free and migration-free.
-R2 onwards is blocked on the four product decisions in §11, and R2 additionally
-on the shadow-database question in §12, risk 13.
+R1 landed the question coach: an `ADVICE`-level run behind `runMetered`, the
+§8 bare author-year backstop, the candidate list with its trade-offs, and the
+save-and-edit form for the question, sub-questions, scope, variables and
+hypotheses. It also added the one migration it was not planned to need —
+`UsageFeature.RESEARCH_WRITING`, see §4. Both Definitions of Done are met.
+
+**Next: R2 — sources** (§5), which is blocked on the four product decisions in
+§11 and on the shadow-database question in §12, risk 13.
 
 | This document owns | Lives elsewhere |
 | --- | --- |
@@ -224,8 +228,15 @@ Regenerating warns that it overwrites, exactly as summary regeneration does.
 - Advancing `phase` to `SOURCES` once a question is saved.
 
 ### Schema
-**None.** R1 writes to columns R0 created — the cheapest phase boundary in the
-plan. ([`data-model.md`](./data-model.md) §5)
+One line: `UsageFeature.RESEARCH_WRITING`. Every *column* R1 writes was
+created by R0 — the question fields on `ResearchProject` — but the coach run is
+metered, and `runMetered` writes a `UsageEntry` whose `feature` is this enum.
+There is no unmetered path that still satisfies §2 obligation 6, and filing coach
+runs under an existing feature would defeat D7’s reason for splitting them.
+
+R1 was planned as the one phase with no migration. That was drafting optimism
+rather than a design decision, and correctness won.
+([`data-model.md`](./data-model.md) §5)
 
 ### Work by layer
 - **domain** — `project-fields.ts` (safe readers for the four Json columns),
@@ -238,9 +249,14 @@ plan. ([`data-model.md`](./data-model.md) §5)
 
 ### Reuse
 The provider chain and `isAnyChatProviderConfigured()`; `runMetered` +
-`estimateGeneration`; `groundingRule()` from `lib/ai/grounding/level.ts`;
-`summary-editor.tsx` as the edit-in-place reference; `generation-provenance.tsx`
-for the provider badge.
+`estimateGeneration`; `summary-editor.tsx` as the edit-in-place reference.
+
+Two entries planned here were not reused, and should not be. `groundingRule()`
+expresses a different axis — how far a reply may stray from *an attached
+document* — and the coach has none; its rules come from the `ADVICE` level
+instead. `generation-provenance.tsx` is typed to the three document artifacts
+and its copy is about reading a PDF, so the coach states its own provenance in
+the terms that apply to it: the model that answered, and that it read nothing.
 
 ### Dependencies
 R0.
@@ -771,9 +787,9 @@ and an offer to add it.
 
 ### Schema
 R5 migration: `DraftAssistMode`, the `ResearchSection` draft columns,
-`UserPreference.researchDraftMode`, `UsageFeature.RESEARCH_WRITING` (if not
-already added in R1 — it is; no-op here),
-`ProgressEventType.RESEARCH_SECTION_DRAFTED`.
+`UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`.
+`UsageFeature.RESEARCH_WRITING` is **not** here — R1 added it, because R1 is the
+first phase that generates prose.
 
 ### Work by layer
 - **domain** — `assist-mode.ts` (which modes a preference permits — pure and

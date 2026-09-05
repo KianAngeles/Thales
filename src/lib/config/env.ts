@@ -32,6 +32,7 @@ const schema = z.object({
   geminiFlashcardModel: optionalString,
   geminiQuizModel: optionalString,
   geminiChatModel: optionalString,
+  geminiResearchModel: optionalString,
 
   groqApiKey: optionalString,
   groqChatModel: optionalString,
@@ -56,6 +57,7 @@ const parsed = schema.safeParse({
   geminiFlashcardModel: process.env.GEMINI_FLASHCARD_MODEL,
   geminiQuizModel: process.env.GEMINI_QUIZ_MODEL,
   geminiChatModel: process.env.GEMINI_CHAT_MODEL,
+  geminiResearchModel: process.env.GEMINI_RESEARCH_MODEL,
 
   groqApiKey: process.env.GROQ_API_KEY,
   groqChatModel: process.env.GROQ_CHAT_MODEL,

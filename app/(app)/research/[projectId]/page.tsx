@@ -8,8 +8,11 @@ import {
   getPhases,
   parsePhaseParam,
 } from "@/src/features/research/domain/phases";
+import { readSavedQuestion } from "@/src/features/research/domain/question";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
+import { QuestionCoach } from "@/src/features/research/ui/question-coach";
+import { QuestionSummaryCard } from "@/src/features/research/ui/question-summary-card";
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { Badge } from "@/src/ui/badge";
@@ -70,10 +73,25 @@ export default async function ResearchProjectPage(props: {
   // Every panel is built here and handed to the shell already rendered, so the
   // empty states stay server components and the client bundle carries the tab
   // strip alone.
+  const saved = readSavedQuestion(project);
+
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
       descriptor.phase,
-      <PhaseEmptyState key={descriptor.phase} phase={descriptor.phase} />,
+      descriptor.phase === ResearchPhase.QUESTION ? (
+        <QuestionCoach
+          key={descriptor.phase}
+          projectId={project.id}
+          topic={project.topic ?? ""}
+          saved={saved}
+          // Rendered here so the saved question stays server markup: it is
+          // read far more often than it is edited, and the client bundle has
+          // no reason to carry the markup for it.
+          summary={saved ? <QuestionSummaryCard saved={saved} /> : null}
+        />
+      ) : (
+        <PhaseEmptyState key={descriptor.phase} phase={descriptor.phase} />
+      ),
     ]),
   ) as Record<ResearchPhase, ReactNode>;
 

@@ -516,13 +516,22 @@ column.
 | Phase | Migration contents |
 | --- | --- |
 | R0 | The five enums `ResearchPaperType`, `ResearchLevel`, `ResearchPhase`, `ResearchTemplate`, `CitationStyle`; the `ResearchProject` model carrying `user` as its **only** relation field (see §3); the `User.researchProjects` back-relation and no other `User` relation; `UserPreference.researchCitationStyle` |
-| R1 | No schema change — R1 writes to columns R0 created. *(This is deliberate: R1 ships without a migration, which is the cheapest possible phase boundary.)* |
+| R1 | `UsageFeature.RESEARCH_WRITING`, and nothing else. Every column R1 writes was created by R0; the enum value is needed because the question coach is metered and `UsageEntry.feature` is this type. R1 was planned as the one migration-free phase — that was optimism in the drafting rather than a design decision |
 | R2 | `ResearchSource`, `ResearchNote`, their enums, `Document.researchSources`, `DocumentOrigin.RESEARCH_SOURCE`, `UsageFeature.RESEARCH_SOURCE_CARD`, `ProgressEventType.RESEARCH_SOURCE_READ`, the §6 constraint |
 | R3 | `ResearchArtifact`, `ResearchArtifactKind`, `UsageFeature.RESEARCH_SYNTHESIS`, `ProgressEventType.RESEARCH_SYNTHESIS_SAVED`, `ChatSession.researchProjectId` with its index, `ChatSessionMode.RESEARCH`, and the `ResearchProject.artifacts` and `.chatSessions` relation fields |
 | R4 | `ResearchSection`, the `SectionSources` join, `ResearchNote.sectionId` |
-| R5 | `DraftAssistMode`, `ResearchSection` draft columns, `UserPreference.researchDraftMode`, `UsageFeature.RESEARCH_WRITING`, `ProgressEventType.RESEARCH_SECTION_DRAFTED` |
+| R5 | `DraftAssistMode`, `ResearchSection` draft columns, `UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`. **Not** `UsageFeature.RESEARCH_WRITING` — R1 adds it |
 | R6 | No schema change — `READINESS_REPORT` and `DEFENSE_QUESTIONS` are `ResearchArtifactKind` values added in R3 |
 | R7 | `ResearchSourceOrigin.DISCOVERED` usage only; `external*` columns and `ResearchSourceAccess` ship in **R2** so R7 needs no migration against live data |
+
+**Adding an enum value and using it are two migrations, not one.** Postgres
+will not let a new enum value be *used* in the transaction that adds it, and
+Prisma runs each migration file in one transaction. R1’s migration is safe
+because it only adds — nothing reads or writes `RESEARCH_WRITING` in the same
+file. A later phase that adds a value **and** wants it as a column default, or
+in a backfill `UPDATE`, has to split across two migrations. R2 and R3 both add
+enum values that later columns default to; keep them separate from the columns
+that use them.
 
 **R2 ships the R7 columns.** `access`, `externalSource`, `externalId`,
 `externalFetchedAt` and `abstract` exist from R2 even though nothing writes the
