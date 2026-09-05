@@ -17,15 +17,23 @@ import {
 // those in `features/research/server/` means the level and its rules live in
 // one place rather than being restated per provider.
 //
-// No file part, ever. Every Research generation through R1 reads no document —
-// that is what ADVICE level means — so there is nothing to attach, and no
-// reason for this to cost a PDF-capable request beyond the one text call.
+// A file part is optional and rare. Every Research generation through R1 reads
+// no document — that is what ADVICE level means — and R2 added exactly one
+// caller that does: the direct PDF read for a source whose extraction came back
+// INSUFFICIENT. That path is per-source, opt-in, and states its cost first
+// (architecture.md §3, properties 2 and 4), so attaching a file here is a
+// decision the student made rather than a default this module offers.
 
 export async function generateGeminiResearchJson(input: {
   prompt: string;
   /** JSON schema, in the `responseJsonSchema` dialect Gemini accepts. */
   schema: Record<string, unknown>;
   temperature?: number;
+  /**
+   * Raw PDF bytes, when the caller has explicitly chosen to spend a
+   * PDF-capable request. Omitted for every text-only generation.
+   */
+  file?: { mimeType: string; dataBase64: string } | undefined;
 }): Promise<unknown> {
   if (!geminiApiKey) {
     throw new Error(
@@ -39,7 +47,22 @@ export async function generateGeminiResearchJson(input: {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: input.prompt }] }],
+        contents: [
+          {
+            role: "user",
+            parts: input.file
+              ? [
+                  {
+                    inlineData: {
+                      mimeType: input.file.mimeType,
+                      data: input.file.dataBase64,
+                    },
+                  },
+                  { text: input.prompt },
+                ]
+              : [{ text: input.prompt }],
+          },
+        ],
         generationConfig: {
           temperature: input.temperature ?? 0.4,
           responseMimeType: "application/json",

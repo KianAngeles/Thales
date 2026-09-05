@@ -67,3 +67,25 @@ describe("what it returns", () => {
     expect(hits).toHaveLength(1);
   });
 });
+
+describe("the narrative form, which prose uses more than brackets", () => {
+  it("catches an et al. citation written into a sentence", () => {
+    // Found by an R2 source-card test, not by this file. The parenthesised
+    // "(Reyes et al., 2021)" matched all along, so the gap was invisible
+    // until a card cited in prose: the narrative pattern required a word
+    // after the connector, and nothing follows "et al." before the year.
+    expect(findBareCitations("Consistent with Reyes et al. (2021).")).toEqual([
+      "Reyes et al. (2021)",
+    ]);
+  });
+
+  it("catches the two-author narrative forms", () => {
+    expect(findBareCitations("Smith & Jones (2019) report")).toHaveLength(1);
+    expect(findBareCitations("Smith and Jones (2019) report")).toHaveLength(1);
+  });
+
+  it("still ignores a year that has no name attached", () => {
+    expect(findBareCitations("the survey (2019 cohort)")).toEqual([]);
+    expect(findBareCitations("In 2019 the team surveyed 412 teachers")).toEqual([]);
+  });
+});
