@@ -67,7 +67,7 @@ export function deriveAccessTier(
 }
 
 /**
- * Whether a source at this tier may be fed to a synthesis prompt.
+ * Whether this source may be fed to a synthesis prompt.
  *
  * Rule 1 of §2: full text alone. Themes, contradictions, gap analysis, and any
  * claim about what a paper *found* are built from sources that were actually
@@ -75,11 +75,24 @@ export function deriveAccessTier(
  * reference list — they are legitimate to have read and to cite, and not
  * legitimate to summarise findings from.
  *
+ * It takes the row rather than the bare tier so it asks exactly what
+ * `SYNTHESIS_SCOPE_WHERE` asks, the defensive `documentId` clause included. A
+ * predicate that disagreed with the query would be worse than no predicate:
+ * the query would decide what entered the prompt while this decided what the
+ * UI said had entered it.
+ *
  * A `switch` over the enum rather than `=== FULL_TEXT`, so adding a tier is a
  * compile error here instead of a silent exclusion from synthesis.
  */
-export function mayEnterSynthesis(tier: ResearchSourceAccess): boolean {
-  switch (tier) {
+export function mayEnterSynthesis(source: {
+  access: ResearchSourceAccess;
+  documentId: string | null;
+}): boolean {
+  if (source.documentId === null) {
+    return false;
+  }
+
+  switch (source.access) {
     case ResearchSourceAccess.FULL_TEXT:
       return true;
     case ResearchSourceAccess.ABSTRACT_ONLY:
@@ -87,3 +100,23 @@ export function mayEnterSynthesis(tier: ResearchSourceAccess): boolean {
       return false;
   }
 }
+
+/**
+ * The `where` fragment deciding which sources reach a synthesis prompt.
+ *
+ * `documentId` is redundant against a correct database: the access CHECK
+ * forbids FULL_TEXT without a document on insert, and the downgrade trigger
+ * keeps that true through every update. It is here anyway because both of
+ * those are hand-written SQL that Prisma cannot see, and a collapsed migration
+ * history loses them silently (data-model.md §6).
+ *
+ * One clause decides which way that loss fails. Without it, a stale FULL_TEXT
+ * row reaches the prompt with nothing behind it and the synthesis reports
+ * findings from a paper it never read — which lands in a literature review as
+ * a claim no source supports. With it, the source is merely left out, and the
+ * UI already names every source a synthesis included.
+ */
+export const SYNTHESIS_SCOPE_WHERE = {
+  access: ResearchSourceAccess.FULL_TEXT,
+  documentId: { not: null },
+} as const;

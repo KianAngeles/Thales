@@ -3,6 +3,7 @@ import { DocumentExtractionStatus, ResearchSourceAccess } from "@prisma/client";
 import {
   deriveAccessTier,
   mayEnterSynthesis,
+  SYNTHESIS_SCOPE_WHERE,
 } from "@/src/features/research/server/access-tier";
 
 // The access tier, which decides whether a source may be fed to a synthesis
@@ -190,17 +191,43 @@ describe("an abstract that is not really there", () => {
 });
 
 describe("what may enter a grounded synthesis", () => {
+  const withDocument = { documentId: "doc-1" };
+
   it("admits full text and nothing else", () => {
     // Rule 1 of §2. Themes, contradictions and any claim about what a paper
     // found are built from full text alone.
-    expect(mayEnterSynthesis(FULL_TEXT)).toBe(true);
-    expect(mayEnterSynthesis(ABSTRACT_ONLY)).toBe(false);
-    expect(mayEnterSynthesis(METADATA_ONLY)).toBe(false);
+    expect(mayEnterSynthesis({ ...withDocument, access: FULL_TEXT })).toBe(true);
+    expect(mayEnterSynthesis({ ...withDocument, access: ABSTRACT_ONLY })).toBe(false);
+    expect(mayEnterSynthesis({ ...withDocument, access: METADATA_ONLY })).toBe(false);
   });
 
   it("has an answer for every tier that exists", () => {
-    for (const tier of Object.values(ResearchSourceAccess)) {
-      expect(typeof mayEnterSynthesis(tier)).toBe("boolean");
+    for (const access of Object.values(ResearchSourceAccess)) {
+      expect(typeof mayEnterSynthesis({ ...withDocument, access })).toBe("boolean");
     }
+  });
+
+  it("refuses a full-text row that has lost its document", () => {
+    // Unreachable while the CHECK and the downgrade trigger both hold. Both
+    // are hand-written SQL a collapsed migration history would lose, and this
+    // is the clause that decides whether losing them excludes a source or
+    // feeds a synthesis a paper with nothing behind it.
+    expect(mayEnterSynthesis({ access: FULL_TEXT, documentId: null })).toBe(false);
+  });
+
+  it("filters on the document as well as the tier", () => {
+    expect(SYNTHESIS_SCOPE_WHERE.access).toBe(FULL_TEXT);
+    expect(SYNTHESIS_SCOPE_WHERE.documentId).toEqual({ not: null });
+  });
+
+  it("asks the same question the predicate does", () => {
+    // The two must not drift: one decides what enters the prompt, the other
+    // decides what the UI says entered it.
+    const admitted = {
+      access: SYNTHESIS_SCOPE_WHERE.access,
+      documentId: "doc-1",
+    };
+
+    expect(mayEnterSynthesis(admitted)).toBe(true);
   });
 });

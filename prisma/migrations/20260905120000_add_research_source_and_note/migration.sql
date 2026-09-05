@@ -140,17 +140,17 @@ ALTER TABLE "ResearchNote" ADD CONSTRAINT "ResearchNote_userId_fkey" FOREIGN KEY
 -- AddForeignKey
 ALTER TABLE "ResearchNote" ADD CONSTRAINT "ResearchNote_sourceId_fkey" FOREIGN KEY ("sourceId") REFERENCES "ResearchSource"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- The two CHECK constraints from docs/research/data-model.md §6, appended by
--- hand for the reason QuizSet_single_source_check was: Prisma cannot express
--- CHECK constraints.
+-- The two CHECK constraints and the trigger from docs/research/data-model.md
+-- §6, appended by hand for the reason QuizSet_single_source_check was: Prisma
+-- can express none of them.
 --
--- Prisma neither generates nor drops constraints it cannot see, so these
+-- Prisma neither generates nor drops objects it cannot see, so all three
 -- survive future `migrate dev` runs — but THEY WOULD BE LOST IF THIS MIGRATION
 -- HISTORY WERE EVER COLLAPSED INTO A FRESH BASELINE, and must be re-appended by
 -- hand if it is. That is the same warning the QuizSet.documentId comment
--- carries, and it is the reason both are stated in data-model.md §6 as well as
--- here: a constraint that lives only in a migration file is one squash away
--- from silently disappearing.
+-- carries, and it is the reason all three are stated in data-model.md §6 as
+-- well as here: an object that lives only in a migration file is one squash
+-- away from silently disappearing.
 
 -- A source is exactly one of: backed by an uploaded document, discovered
 -- externally, or manually entered. It may lose its document later (SetNull),
@@ -162,15 +162,6 @@ ALTER TABLE "ResearchSource" ADD CONSTRAINT "ResearchSource_origin_check"
     OR ("origin" <> 'DISCOVERED' AND "externalSource" IS NULL)
   );
 
--- KNOWN INTERACTION, unresolved at the time this file was written: combined
--- with the SetNull above, this constraint makes DELETE of a Document that backs
--- a FULL_TEXT source fail. Postgres applies the SET NULL as an UPDATE and then
--- re-checks the row, which no longer satisfies the constraint. Reproduced
--- against a real Postgres, not reasoned about. Account deletion is unaffected
--- (the source is removed by its own user cascade), but deleting one document
--- from /documents is. See the branch discussion; do not apply this migration
--- until it is settled.
---
 -- A source with no readable text cannot claim a readable tier. access is
 -- derived in access-tier.ts and never settable, so this is the backstop for a
 -- bug in that derivation rather than for a hostile client: FULL_TEXT without a
@@ -180,3 +171,37 @@ ALTER TABLE "ResearchSource" ADD CONSTRAINT "ResearchSource_access_check"
   CHECK (
     "access" <> 'FULL_TEXT' OR "documentId" IS NOT NULL
   );
+
+-- The mechanism behind the SetNull above.
+--
+-- data-model.md §3 says a source "drops to METADATA_ONLY" when its document
+-- clears. Nothing performed that write: a foreign-key action sets the column it
+-- names and no other, so SET NULL left "access" at FULL_TEXT and the row failed
+-- the constraint directly above — which made deleting a Document that backed a
+-- full-text source fail outright. This trigger is what makes that sentence
+-- true, and it is why the constraint can stay strict.
+--
+-- METADATA_ONLY rather than the tier the row might still qualify for: a source
+-- keeping an abstract is really ABSTRACT_ONLY, and deciding that here would put
+-- a second implementation of the tier rule in SQL, beside access-tier.ts. The
+-- floor is always safe — it under-claims, never over-claims — and the
+-- application re-derives the higher tier on its next write.
+--
+-- BEFORE UPDATE only, deliberately. On INSERT the CHECK should reject the row:
+-- a caller inserting FULL_TEXT with no document has a bug, and silently
+-- rewriting the row would hide it.
+CREATE OR REPLACE FUNCTION "research_source_downgrade_access"()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW."documentId" IS NULL AND NEW."access" = 'FULL_TEXT' THEN
+    NEW."access" := 'METADATA_ONLY';
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER "ResearchSource_access_downgrade"
+  BEFORE UPDATE ON "ResearchSource"
+  FOR EACH ROW
+  EXECUTE FUNCTION "research_source_downgrade_access"();

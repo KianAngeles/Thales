@@ -891,6 +891,15 @@ model ResearchSource {
   metadataVerified Boolean @default(false)
 
   origin ResearchSourceOrigin @default(UPLOAD)
+  /// Derived in features/research/server/access-tier.ts and never settable.
+  ///
+  /// A DATABASE TRIGGER ALSO WRITES THIS COLUMN, which nothing in this file
+  /// can show you: `ResearchSource_access_downgrade` forces it back to
+  /// METADATA_ONLY on any update that leaves documentId null, so the SetNull
+  /// below cannot strand a FULL_TEXT row with no document behind it. Two
+  /// CHECK constraints guard the same invariant on insert. All three are
+  /// hand-written in the R2 migration and invisible to Prisma — see
+  /// docs/research/data-model.md §6.
   access ResearchSourceAccess @default(METADATA_ONLY)
   state  ResearchSourceState  @default(TO_READ)
 
