@@ -19,6 +19,10 @@ enum DocumentIngestionStatus {
 enum DocumentOrigin {
   LIBRARY
   CHAT_ATTACHMENT
+  /// Uploaded as a research source. Hidden from /documents by default
+  /// behind a filter — decision D1 in docs/research/roadmap.md §11 — so
+  /// forty papers do not bury a student's actual study material.
+  RESEARCH_SOURCE
 }
 
 // Result of the layout-aware text pass that runs when a PDF is uploaded.
@@ -66,6 +70,9 @@ enum ProgressEventType {
   // Rolled up to one row per local day rather than one per card, so a
   // 40-card session is a single point of activity like every other event.
   FLASHCARDS_REVIEWED
+  /// A source moved TO_READ -> READ. Counts toward the streak under
+  /// streakCountsAs = "any" and never under "review" — decision D6.
+  RESEARCH_SOURCE_READ
 }
 
 model User {
@@ -109,6 +116,8 @@ model User {
   // their own denormalized `userId` and arrive with the phase that creates
   // them; see docs/research/data-model.md §5.
   researchProjects ResearchProject[]
+  researchSources  ResearchSource[]
+  researchNotes    ResearchNote[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -303,6 +312,9 @@ model Document {
   quizSet        QuizSet?
   chatSessions   ChatSession[]
   progressEvents ProgressEvent[]
+  // The sources citing this upload. Nothing cascades from here: see the
+  // SetNull note on ResearchSource.documentId.
+  researchSources ResearchSource[]
 
   @@unique([userId, contentHash])
   @@index([userId, updatedAt])
@@ -547,6 +559,10 @@ enum UsageFeature {
   /// later the outline, draft, critique and defense passes. One of the three
   /// Research features decision D7 chose over a single RESEARCH.
   RESEARCH_WRITING
+  /// The map step: one call per source, producing the cached source card.
+  /// Metered per card so a batch that hits the limit stops cleanly with the
+  /// cards it finished kept.
+  RESEARCH_SOURCE_CARD
 }
 
 enum UsageEntryStatus {
@@ -806,5 +822,160 @@ model ResearchProject {
   @@index([userId, updatedAt])
   /// The same, split by archived state, so the list page can exclude archived
   /// projects without falling back to a scan.
+  // Each relation arrives with the migration that creates the other side;
+  // these two are R2's.
+  sources ResearchSource[]
+  notes   ResearchNote[]
+
   @@index([userId, archivedAt, updatedAt])
+}
+
+enum ResearchSourceState {
+  TO_READ
+  READING
+  READ
+  EXCLUDED
+}
+
+/// How much of a source Thales can actually read. This is the single most
+/// important field in the model — it decides whether a source may participate
+/// in grounded synthesis. Derived in features/research/server/access-tier.ts
+/// from what is actually stored, and never settable by a student: see
+/// docs/research/grounding-and-citations.md §2.
+enum ResearchSourceAccess {
+  /// Title, authors, year, DOI. Nothing readable. R7 discovery default.
+  METADATA_ONLY
+  /// Metadata plus an abstract. Citable, and usable for screening only.
+  ABSTRACT_ONLY
+  /// Extractable full text is held. The only tier admitted to full synthesis.
+  FULL_TEXT
+}
+
+/// Where the source came from. Not cosmetic: it decides which metadata
+/// fields are trusted and which are student-asserted.
+enum ResearchSourceOrigin {
+  /// The student uploaded a PDF. Full text, unverified metadata.
+  UPLOAD
+  /// The student typed it in (a book, an interview, a website).
+  MANUAL
+  /// R7. Came from Crossref/OpenAlex/Semantic Scholar/arXiv.
+  DISCOVERED
+}
+
+enum ResearchNoteKind {
+  QUOTE
+  PARAPHRASE
+  IDEA
+  GAP
+  QUESTION
+}
+
+model ResearchSource {
+  id String @id @default(cuid())
+
+  // --- Bibliographic metadata ----------------------------------------------
+  /// Ordered author list, each { family, given }.
+  authors     Json?
+  year        Int?
+  title       String
+  publication String?
+  doi         String?
+  url         String?
+  publisher   String?
+  volume      String?
+  issue       String?
+  pages       String?
+  /// True once the student has confirmed the metadata, or once it arrived
+  /// from a DOI registry (R7). Until then the reference list renders it as
+  /// unconfirmed. Auto-extracted metadata is never silently trusted.
+  metadataVerified Boolean @default(false)
+
+  origin ResearchSourceOrigin @default(UPLOAD)
+  access ResearchSourceAccess @default(METADATA_ONLY)
+  state  ResearchSourceState  @default(TO_READ)
+
+  /// 0-3, student-set. Null until they rate it.
+  relevance       Int?
+  exclusionReason String?
+
+  /// Abstract text when the tier is ABSTRACT_ONLY or better. Stored on the
+  /// source rather than the Document because a DISCOVERED source has no
+  /// Document behind it at all.
+  abstract String?
+
+  // --- The cached structured read (see docs/research/architecture.md §3) ---
+  /// The map step's output: objective, method, findings[], limitations,
+  /// relevanceToQuestion. Null until generated. Regenerating overwrites.
+  /// Read through the safe reader in domain/source-card.ts.
+  sourceCard            Json?
+  cardModel             String?
+  cardProvider          AiProvider?
+  cardDegradedGrounding Boolean     @default(false)
+  cardGeneratedAt       DateTime?
+  /// Hand-corrected by the student, which retires the degraded warning for
+  /// this card — the same contract QuizQuestion.editedAt has.
+  cardEditedAt          DateTime?
+
+  // --- R7 provenance -------------------------------------------------------
+  // Nullable and unwritten until R7, but shipped in R2 on purpose. Adding an
+  // access tier after sources exist would mean backfilling the column that
+  // decides whether a source may be cited, onto rows whose full text may no
+  // longer be retrievable. Four nullable columns now cost nothing.
+  externalSource    String? // "crossref" | "openalex" | "semanticscholar" | "arxiv"
+  externalId        String? // that provider's identifier
+  externalFetchedAt DateTime?
+
+  position  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// The uploaded PDF behind this source, when there is one. SetNull, not
+  /// Cascade: deleting the document must leave the citation standing — the
+  /// paper was still read and still belongs in the reference list. The row
+  /// drops to METADATA_ONLY when this clears, which access-tier.ts derives
+  /// rather than anything having to remember to write.
+  documentId String?
+  document   Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  notes ResearchNote[]
+
+  @@unique([projectId, position])
+  @@index([projectId, state])
+  @@index([userId, updatedAt])
+  @@index([projectId, access])
+  /// Duplicate detection on upload, and on import in R7.
+  @@index([projectId, doi])
+}
+
+model ResearchNote {
+  id      String           @id @default(cuid())
+  kind    ResearchNoteKind @default(IDEA)
+  content String
+  /// "p. 12", "§3.2". Free text — page numbering is not reliably parseable
+  /// and a wrong structured page is worse than an honest string.
+  pageRef String?
+  /// Free-text theme label the student or the theme map assigned.
+  themeTag String?
+
+  position  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// A QUOTE without a source is not a quote. Enforced in the action layer,
+  /// not the database — see docs/research/data-model.md §6.
+  sourceId String?
+  source   ResearchSource? @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([sourceId, createdAt])
 }

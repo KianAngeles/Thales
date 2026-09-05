@@ -59,3 +59,68 @@ export const RESEARCH_LIST_ITEM_MAX_LENGTH = 300;
 
 /** How many entries any one of those lists may hold. */
 export const MAX_RESEARCH_LIST_ITEMS = 8;
+
+// --- R2: sources and notes -------------------------------------------------
+
+/**
+ * How many sources one project may hold.
+ *
+ * Decision D5. Fifty is the storage cap; it is not the number that reaches a
+ * synthesis prompt — see `MAX_SYNTHESIS_SOURCES` below, which is the one with
+ * a technical reason behind it.
+ */
+export const MAX_SOURCES_PER_PROJECT = 50;
+
+/**
+ * How many sources may participate in one synthesis.
+ *
+ * This number is a consequence, not a product decision. A cached source card
+ * is ~1.5-2 kB, so twenty-five of them is ~50 kB — inside the 80 kB ceiling
+ * `truncateGrounding` enforces, where fifty would not be
+ * (`docs/research/architecture.md` §3). Above this the student chooses which
+ * sources are in scope rather than the oldest silently falling off the end of
+ * the prompt.
+ *
+ * Changing the ceiling, the card size, or what a card holds changes this
+ * number. Nothing else should.
+ */
+export const MAX_SYNTHESIS_SOURCES = 25;
+
+/** A paper's title, which for a thesis can run long. */
+export const SOURCE_TITLE_MAX_LENGTH = 400;
+
+/** Journal name, publisher, and the short bibliographic fields beside them. */
+export const SOURCE_FIELD_MAX_LENGTH = 200;
+
+/** How many authors one source may list before the form stops accepting more. */
+export const MAX_SOURCE_AUTHORS = 30;
+
+/** Why a source was excluded from the review. A sentence, for the advisor. */
+export const EXCLUSION_REASON_MAX_LENGTH = 300;
+
+/**
+ * A note holds a quotation or a paragraph of thinking, not a chapter. Large
+ * enough for a long block quote with its context.
+ */
+export const NOTE_CONTENT_MAX_LENGTH = 4000;
+
+/** "p. 12", "§3.2". Free text, and short. */
+export const PAGE_REF_MAX_LENGTH = 40;
+
+/** A theme label, not a description. */
+export const THEME_TAG_MAX_LENGTH = 60;
+
+/**
+ * How many findings one source card carries.
+ *
+ * The cap is what keeps a card near ~1.5-2 kB, which is what makes
+ * `MAX_SYNTHESIS_SOURCES` hold. A model that returns forty findings has
+ * summarised the paper rather than read it.
+ */
+export const MAX_CARD_FINDINGS = 8;
+
+/** How many stated limitations a card records. */
+export const MAX_CARD_LIMITATIONS = 6;
+
+/** Any one prose field on a card: the objective, a finding, a limitation. */
+export const CARD_TEXT_MAX_LENGTH = 600;

@@ -21,6 +21,7 @@ const featureLabels: Record<UsageFeature, string> = {
   // rather than for the phase, since the breakdown is read to answer "what
   // used my allowance today?".
   [UsageFeature.RESEARCH_WRITING]: "Research writing",
+  [UsageFeature.RESEARCH_SOURCE_CARD]: "Research source cards",
 };
 
 const bandTones: Record<UsageBand, "success" | "primary" | "warning" | "error"> = {
