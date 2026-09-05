@@ -1,7 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { DocumentExtractionStatus, UsageFeature } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { runMetered } from "@/src/features/usage/server/meter";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import {
   manualSourceSchema,
@@ -172,7 +175,7 @@ export async function addUploadedSourceAction(
     return { message: result.message };
   }
 
-  await fillInMetadata(appUser.id, result.id);
+  await fillInMetadata(appUser.id, appUser.timeZone, result.id);
 
   revalidatePath(`/research/${projectId}`);
 
@@ -188,34 +191,61 @@ export async function addUploadedSourceAction(
  * touches no Gemini request and never retries; this is only the part that
  * makes sure it cannot take the upload down with it.
  *
+ * It is metered all the same. Property 4 decides which provider a background
+ * call may spend, not whether the spend is counted — obligation 6 in §2 has
+ * no exception, and an unmetered call is a hole in the allowance that is
+ * invisible until someone audits the numbers. Metering it is also what makes
+ * the swallowed-failure rule cover a UsageLimitError.
+ *
  * Nothing it writes is trusted: `applyExtractedMetadata` sets
  * `metadataVerified: false` and has no parameter that could say otherwise. The
  * citation renders as unconfirmed until a person confirms it.
  */
-async function fillInMetadata(userId: string, sourceId: string) {
+async function fillInMetadata(
+  userId: string,
+  timeZone: string | null | undefined,
+  sourceId: string,
+) {
   try {
     const source = await readOwnedSource(userId, sourceId);
 
+    // No document means no provider call, so no hold either: reserving
+    // credits to discover there is nothing to read would charge for
+    // silence.
     if (!source?.document) {
       return;
     }
 
-    const metadata = await extractSourceMetadata(
+    const metered = await runMetered(
       {
-        extractedText: source.document.extractedText,
-        extractionStatus: source.document.extractionStatus,
-        fileNameTitle: source.title,
-        embeddedTitle: null,
+        userId,
+        timeZone,
+        feature: UsageFeature.RESEARCH_SOURCE_METADATA,
+        estimate: estimateGeneration({ documents: [], structured: true }),
       },
-      (await readPreferences(userId)).preferredProvider,
+      async () =>
+        extractSourceMetadata(
+          {
+            extractedText: source.document?.extractedText ?? null,
+            extractionStatus:
+              source.document?.extractionStatus ??
+              DocumentExtractionStatus.FAILED,
+            fileNameTitle: source.title,
+            embeddedTitle: null,
+          },
+          (await readPreferences(userId)).preferredProvider,
+        ),
     );
 
-    if (!metadata) {
+    if (!metered.value) {
       return;
     }
 
-    await applyExtractedMetadata(userId, sourceId, metadata);
+    await applyExtractedMetadata(userId, sourceId, metered.value);
   } catch (error) {
+    // Swallowed on purpose, and that now covers a UsageLimitError too: the
+    // student asked for the upload, not for this. Running out of credits
+    // mid-afternoon should cost them a filled-in citation, never the PDF.
     console.warn(
       `[research.metadata] could not fill in metadata for ${sourceId}: ${toMessage(error)}`,
     );

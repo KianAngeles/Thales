@@ -1,22 +1,30 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useState } from "react";
 import {
+  addManualSourceAction,
   addUploadedSourceAction,
   type SourceFormState,
 } from "@/src/features/research/actions/sources";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
-import { Spinner } from "@/src/ui/spinner";
 import { Segmented } from "@/src/ui/segmented";
+import { Spinner } from "@/src/ui/spinner";
+import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 // The three ways in, one of which is not built yet.
 //
-// The search stub is disabled and says so rather than being hidden. §5 asks
-// for it visible: a student deciding whether to type forty citations by hand
-// deserves to know that finding them is coming, and a feature that appears
-// later with no warning reads as a tool that keeps changing shape.
+// Both action states live up here rather than inside their forms, which is
+// what lets `useOpenUntilSaved` close the dialog. The first version had each
+// form call an `onSaved` callback while rendering — setting a parent's state
+// during a child's render, which React warns about and which is the exact
+// thing that hook exists to avoid. It is the same fix the question coach
+// already carries, applied for the same reason.
+//
+// One hook per route rather than one for the dialog: each only ever *closes*,
+// on its own action's identity change, so a stale `saved` on the route the
+// student is not using cannot slam the dialog shut behind them.
 
 type Route = "upload" | "manual";
 
@@ -31,15 +39,38 @@ export function AddSourceDialog({
   sourceCount: number;
   maxSources: number;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uploadState, uploadAction, uploading] = useActionState<
+    SourceFormState,
+    FormData
+  >(addUploadedSourceAction, {});
+  const [manualState, manualAction, savingManual] = useActionState<
+    SourceFormState,
+    FormData
+  >(addManualSourceAction, {});
+
+  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(uploadState);
+  const [manualOpen, setManualOpen] = useOpenUntilSaved(manualState);
   const [route, setRoute] = useState<Route>("upload");
+
+  const open = uploadOpen || manualOpen;
+
+  function show(next: Route) {
+    setRoute(next);
+    setUploadOpen(next === "upload");
+    setManualOpen(next === "manual");
+  }
+
+  function close() {
+    setUploadOpen(false);
+    setManualOpen(false);
+  }
 
   return (
     <>
       <Button
         type="button"
         size="sm"
-        onClick={() => setOpen(true)}
+        onClick={() => show("upload")}
         disabled={atCap}
         title={
           atCap
@@ -56,17 +87,12 @@ export function AddSourceDialog({
         </p>
       ) : null}
 
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        title="Add a source"
-        size="lg"
-      >
+      <Dialog open={open} onClose={close} title="Add a source" size="lg">
         <div className="flex flex-wrap items-center gap-3">
           <Segmented
             label="How to add this source"
             value={route}
-            onChange={setRoute}
+            onChange={show}
             options={[
               { value: "upload", label: "Upload a PDF" },
               { value: "manual", label: "Enter it by hand" },
@@ -86,16 +112,18 @@ export function AddSourceDialog({
           {route === "upload" ? (
             <UploadSourceForm
               projectId={projectId}
-              onSaved={() => setOpen(false)}
+              state={uploadState}
+              formAction={uploadAction}
+              pending={uploading}
             />
-          ) : null}
-
-          {route === "manual" ? (
+          ) : (
             <ManualSourceForm
               projectId={projectId}
-              onSaved={() => setOpen(false)}
+              state={manualState}
+              formAction={manualAction}
+              pending={savingManual}
             />
-          ) : null}
+          )}
 
           <p className="mt-5 text-xs leading-5 text-muted">
             Searching Crossref and OpenAlex by title or DOI is coming later.
@@ -109,26 +137,16 @@ export function AddSourceDialog({
 
 function UploadSourceForm({
   projectId,
-  onSaved,
+  state,
+  formAction,
+  pending,
 }: {
   projectId: string;
-  onSaved: () => void;
+  state: SourceFormState;
+  formAction: (payload: FormData) => void;
+  pending: boolean;
 }) {
-  const [state, formAction, pending] = useActionState<SourceFormState, FormData>(
-    addUploadedSourceAction,
-    {},
-  );
   const [fileName, setFileName] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [seenState, setSeenState] = useState(state);
-
-  if (state !== seenState) {
-    setSeenState(state);
-
-    if (state.saved) {
-      onSaved();
-    }
-  }
 
   return (
     <form action={formAction} className="space-y-4">
@@ -139,7 +157,6 @@ function UploadSourceForm({
           The PDF
         </span>
         <input
-          ref={inputRef}
           type="file"
           name="file"
           accept="application/pdf"

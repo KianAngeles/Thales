@@ -559,6 +559,11 @@ enum UsageFeature {
   /// later the outline, draft, critique and defense passes. One of the three
   /// Research features decision D7 chose over a single RESEARCH.
   RESEARCH_WRITING
+  /// Reading a citation off a paper first pages, behind an upload. Its own
+  /// feature rather than folded into the card: it runs on every upload while
+  /// a card is explicit and rarer, so sharing one would report cards costing
+  /// several times what they do. See D7 in docs/research/roadmap.md 11.
+  RESEARCH_SOURCE_METADATA
   /// The map step: one call per source, producing the cached source card.
   /// Metered per card so a batch that hits the limit stops cleanly with the
   /// cards it finished kept.

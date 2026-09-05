@@ -22,6 +22,7 @@ const featureLabels: Record<UsageFeature, string> = {
   // used my allowance today?".
   [UsageFeature.RESEARCH_WRITING]: "Research writing",
   [UsageFeature.RESEARCH_SOURCE_CARD]: "Research source cards",
+  [UsageFeature.RESEARCH_SOURCE_METADATA]: "Research citation lookup",
 };
 
 const bandTones: Record<UsageBand, "success" | "primary" | "warning" | "error"> = {

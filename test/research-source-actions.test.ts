@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ResearchNoteKind, ResearchSourceState } from "@prisma/client";
+import {
+  ResearchNoteKind,
+  ResearchSourceState,
+  UsageFeature,
+} from "@prisma/client";
 
 // The action boundary for sources and notes.
 //
@@ -26,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   deleteNote: vi.fn(),
   resolveNoteSource: vi.fn(),
   readPreferences: vi.fn(),
+  runMetered: vi.fn(),
+  estimateGeneration: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -58,7 +64,18 @@ vi.mock("@/src/features/research/server/notes", () => ({
 vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: mocks.readPreferences,
 }));
+vi.mock("@/src/features/usage/domain/estimates", () => ({
+  estimateGeneration: mocks.estimateGeneration,
+}));
+vi.mock("@/src/features/usage/server/meter", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/src/features/usage/server/meter")
+  >("@/src/features/usage/server/meter");
 
+  return { ...actual, runMetered: mocks.runMetered };
+});
+
+import { UsageLimitError } from "@/src/features/usage/server/meter";
 import {
   addManualSourceAction,
   addUploadedSourceAction,
@@ -113,6 +130,13 @@ beforeEach(() => {
       sourceId ? { id: sourceId, projectId } : null,
   );
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
+  mocks.estimateGeneration.mockReturnValue({ credits: 1 });
+  mocks.runMetered.mockImplementation(
+    async (_options: unknown, work: () => unknown) => ({
+      value: await work(),
+      usage: {},
+    }),
+  );
   mocks.extractSourceMetadata.mockResolvedValue({
     title: "Teacher workload and burnout",
     authors: [{ family: "Reyes", given: "A." }],
@@ -203,6 +227,68 @@ describe("metadata extraction behind an upload", () => {
     await addUploadedSourceAction({}, sourceForm());
 
     expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
+  });
+});
+
+describe("metadata extraction is metered like everything else", () => {
+  it("runs inside runMetered", async () => {
+    // Obligation 6 has no exception for background work. The "who asked"
+    // property decides which provider may be spent, not whether the spend is
+    // counted — and an unmetered call is a hole in the allowance that is
+    // otherwise completely silent.
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+  });
+
+  it("charges its own feature rather than the one for cards", async () => {
+    // Folding it into RESEARCH_SOURCE_CARD would bill an upload as a card.
+    // Metadata runs on every upload and a card is an explicit, rarer action,
+    // so the /settings breakdown would report cards costing several times
+    // what they do — the exact failure D7 split the features to avoid.
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.runMetered.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        userId: "user-1",
+        feature: UsageFeature.RESEARCH_SOURCE_METADATA,
+      }),
+    );
+  });
+
+  it("gates the meter around the call rather than beside it", async () => {
+    mocks.runMetered.mockImplementation(async () => {
+      throw new Error("allowance check ran, extraction must not have");
+    });
+
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
+  });
+
+  it("lets the upload succeed when the allowance is gone", async () => {
+    // The student asked for the upload, not for this. Running out of credits
+    // mid-afternoon should cost them a filled-in citation, never the PDF.
+    mocks.runMetered.mockRejectedValue(new UsageLimitError({} as never));
+
+    const state = await addUploadedSourceAction({}, sourceForm());
+
+    expect(state.sourceId).toBe("s1");
+    expect(state.message).toBeUndefined();
+  });
+
+  it("places no hold when there is nothing to read", async () => {
+    // A source with no document never reaches a provider, so it must not
+    // reserve credits to discover that.
+    mocks.readOwnedSource.mockResolvedValue({
+      id: "s1",
+      projectId: "p1",
+      document: null,
+    });
+
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 });
 

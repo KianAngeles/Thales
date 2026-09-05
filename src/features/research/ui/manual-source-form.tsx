@@ -1,10 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import {
-  addManualSourceAction,
-  type SourceFormState,
-} from "@/src/features/research/actions/sources";
+import { useState } from "react";
+import type { SourceFormState } from "@/src/features/research/actions/sources";
 import {
   MAX_SOURCE_AUTHORS,
   SOURCE_FIELD_MAX_LENGTH,
@@ -31,29 +28,26 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 
 export function ManualSourceForm({
   projectId,
-  onSaved,
+  state,
+  formAction,
+  pending,
 }: {
   projectId: string;
-  onSaved?: () => void;
+  /**
+   * The save action, owned by the dialog above.
+   *
+   * It closes itself with useOpenUntilSaved, which needs the action state to
+   * outlive this form. Calling a parent-supplied onSaved during render was
+   * the first version, and it set a parent state mid-child-render — the exact
+   * thing that hook exists to avoid.
+   */
+  state: SourceFormState;
+  formAction: (payload: FormData) => void;
+  pending: boolean;
 }) {
-  const [state, formAction, pending] = useActionState<SourceFormState, FormData>(
-    addManualSourceAction,
-    {},
-  );
   const [authors, setAuthors] = useState<SourceAuthor[]>([
     { family: "", given: "" },
   ]);
-  const [seenState, setSeenState] = useState(state);
-
-  // Adjusted during render rather than from an effect, the way
-  // useOpenUntilSaved does it: identity change is what marks a fresh result.
-  if (state !== seenState) {
-    setSeenState(state);
-
-    if (state.saved) {
-      onSaved?.();
-    }
-  }
 
   return (
     <form action={formAction} className="space-y-5">

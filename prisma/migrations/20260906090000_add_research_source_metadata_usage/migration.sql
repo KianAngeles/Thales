@@ -1,0 +1,25 @@
+-- AlterEnum
+-- Metering for the metadata pass that runs behind a source upload.
+--
+-- It could have been folded into RESEARCH_SOURCE_CARD for no migration at all.
+-- It is not, because of the reason D7 gave for splitting the Research features
+-- in the first place: the /settings breakdown is only useful if it names what
+-- was expensive. Metadata extraction runs on *every* upload while a card is an
+-- explicit, rarer action, so a student who added twenty PDFs and generated
+-- three cards would see "Research source cards" charged twenty-three times —
+-- reporting cards at roughly seven times their real cost, and hiding that
+-- uploading spends anything at all. The two also differ by an order of
+-- magnitude per call: ~6 kB of a title page against a whole paper.
+--
+-- This makes four Research features where D7 approved three. The fourth is not
+-- a departure from that decision so much as an application of it: metadata
+-- extraction did not exist as a concept when D7 was taken, and folding it in
+-- would break the property D7 was protecting.
+--
+-- Hand-written, following the three Research migrations before it: no
+-- shadowDatabaseUrl is configured (roadmap.md §12, risk 13 — still open).
+--
+-- Nothing in this file references the new value — no default, no backfill, no
+-- comparison — which is what makes an ALTER TYPE safe inside the single
+-- transaction Prisma runs a migration in.
+ALTER TYPE "UsageFeature" ADD VALUE 'RESEARCH_SOURCE_METADATA';
