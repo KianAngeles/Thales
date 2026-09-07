@@ -77,6 +77,7 @@ const manual = {
   volume: "",
   issue: "",
   pages: "",
+  abstract: "",
 };
 
 beforeEach(() => {
@@ -482,6 +483,7 @@ describe("ownership on the entry points added since", () => {
       volume: "",
       issue: "",
       pages: "",
+      abstract: "",
     });
 
     expect(mocks.updateMany).toHaveBeenCalledWith(

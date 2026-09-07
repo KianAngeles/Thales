@@ -6,11 +6,16 @@ synthesis → outline → draft → defense.
 
 **Status: R0, R1 and R2 complete; R3-R7 planned.** A student can create a
 research project, turn a topic into a saved research question with the coach,
-add sources by upload or by hand, triage them, keep notes from highlights, and
-get a cached structured card per source. Nothing compares one source to
-another yet — that is R3, and it is what the cards exist for. Treat behaviour
-described here as intended rather than built unless
-[`roadmap.md`](./roadmap.md) says it landed.
+add sources by upload or by hand, confirm or correct the citation, triage and
+reorder them, keep notes — from a highlight, against a source, or
+free-standing — and get a cached structured card per source. Nothing compares
+one source to another yet: that is R3, and it is what the cards exist for.
+
+"Complete" here means the phase's Exact features in
+[`roadmap.md`](./roadmap.md) are reachable from the interface, not merely
+that the server layer exists. R2 was marked complete once before that was
+true. Treat behaviour described in these documents as intended rather than
+built unless [`roadmap.md`](./roadmap.md) says it landed.
 
 ---
 

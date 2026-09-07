@@ -22,7 +22,9 @@ import {
 import { CredibilityNotes } from "@/src/features/research/ui/credibility-notes";
 import { SourceCardView } from "@/src/features/research/ui/source-card";
 import { SourceCardPanel } from "@/src/features/research/ui/source-card-editor";
-import { SourceNotes } from "@/src/features/research/ui/source-notes";
+import { DeleteSourceButton } from "@/src/features/research/ui/delete-source-button";
+import { NoteList } from "@/src/features/research/ui/note-list";
+import { SourceMetadataForm } from "@/src/features/research/ui/source-metadata-form";
 import { TriageControls } from "@/src/features/research/ui/triage-controls";
 import { SourceReader } from "@/src/features/research/ui/source-reader";
 import { Card } from "@/src/ui/card";
@@ -115,6 +117,7 @@ export default async function ResearchSourcePage(props: {
           </p>
 
           {!source.metadataVerified ? <UnverifiedMetadataBadge /> : null}
+
         </div>
       </div>
 
@@ -141,6 +144,29 @@ export default async function ResearchSourcePage(props: {
         </div>
 
         <div className="space-y-6">
+          {/* The citation first: it is the thing the badge in the header
+              says nobody has checked, and until this form existed there was
+              nowhere to go and check it. */}
+          <Card tone="quiet">
+            <SourceMetadataForm
+              sourceId={source.id}
+              metadata={{
+                title: source.title,
+                authors: readAuthors(source.authors),
+                year: source.year,
+                publication: source.publication,
+                doi: source.doi,
+                url: source.url,
+                publisher: source.publisher,
+                volume: source.volume,
+                issue: source.issue,
+                pages: source.pages,
+                abstract: source.abstract,
+                metadataVerified: source.metadataVerified,
+              }}
+            />
+          </Card>
+
           <Card tone="quiet" className="space-y-5">
             <AccessBadge tier={source.access} withMeaning />
             <CredibilityNotes observations={observations} />
@@ -183,10 +209,23 @@ export default async function ResearchSourcePage(props: {
           </Card>
 
           <Card tone="quiet">
-            <SourceNotes
+            <NoteList
               projectId={projectId}
               sourceId={source.id}
               notes={notes}
+              emptyMessage="Nothing yet. Select text in the PDF and choose “Save as note”, or write one here."
+            />
+          </Card>
+
+          <Card tone="quiet" className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+              Remove
+            </h3>
+            <DeleteSourceButton
+              projectId={projectId}
+              sourceId={source.id}
+              title={source.title}
+              noteCount={notes.length}
             />
           </Card>
         </div>

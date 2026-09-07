@@ -12,6 +12,7 @@ import {
   AccessBadge,
   UnverifiedMetadataBadge,
 } from "@/src/features/research/ui/access-badge";
+import { SourceOrderControls } from "@/src/features/research/ui/source-order-controls";
 import { Badge } from "@/src/ui/badge";
 
 // One source in the list.
@@ -97,9 +98,12 @@ function cardStatus(source: SourceRowData): {
 export function SourceRow({
   projectId,
   source,
+  orderedIds,
 }: {
   projectId: string;
   source: SourceRowData;
+  /** Every source in the list, in order, so a row can move within it. */
+  orderedIds: string[];
 }) {
   const authors = formatAuthorList(readAuthors(source.authors));
   const status = cardStatus(source);
@@ -137,6 +141,12 @@ export function SourceRow({
             {STATE_LABEL[source.state]}
           </Badge>
           <AccessBadge tier={source.access} />
+          <SourceOrderControls
+            projectId={projectId}
+            orderedIds={orderedIds}
+            sourceId={source.id}
+            title={source.title}
+          />
         </div>
       </div>
 

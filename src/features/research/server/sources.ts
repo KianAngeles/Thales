@@ -154,6 +154,7 @@ export async function createManualSource(
       volume: input.volume,
       issue: input.issue,
       pages: input.pages,
+      abstract: input.abstract || null,
       origin: ResearchSourceOrigin.MANUAL,
       // Typed in a hurry is not confirmed either. The reference list renders
       // it as unconfirmed until someone says otherwise.
@@ -161,7 +162,10 @@ export async function createManualSource(
       access: deriveAccessTier({
         documentId: null,
         extractionStatus: null,
-        abstract: null,
+        // A hand-entered source with a pasted abstract is ABSTRACT_ONLY, not
+        // METADATA_ONLY. Derived here rather than assumed, like everywhere
+        // else that writes this column.
+        abstract: input.abstract || null,
       }),
       position: await nextPosition(userId, projectId),
     },
@@ -347,6 +351,7 @@ export async function confirmMetadata(
       volume: input.volume,
       issue: input.issue,
       pages: input.pages,
+      abstract: input.abstract || null,
       metadataVerified: true,
     },
   });

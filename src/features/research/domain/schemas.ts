@@ -14,6 +14,7 @@ import {
   NOTE_CONTENT_MAX_LENGTH,
   PAGE_REF_MAX_LENGTH,
   RESEARCH_FIELD_MAX_LENGTH,
+  SOURCE_ABSTRACT_MAX_LENGTH,
   RESEARCH_TITLE_MAX_LENGTH,
   SOURCE_FIELD_MAX_LENGTH,
   SOURCE_TITLE_MAX_LENGTH,
@@ -214,6 +215,22 @@ export const manualSourceSchema = z.object({
   volume: optionalText,
   issue: optionalText,
   pages: optionalText,
+  /**
+   * The abstract, when the student has one to paste.
+   *
+   * Not decoration: `access-tier.ts` reads this column, and a source with an
+   * abstract is `ABSTRACT_ONLY` rather than `METADATA_ONLY` — citable *and*
+   * screenable. Without a way to fill it, that tier was unreachable and the
+   * badge could only ever say less than the truth.
+   *
+   * Trimmed rather than whitespace-collapsed: an abstract has paragraphs, and
+   * flattening them would make a pasted one unreadable.
+   */
+  abstract: z
+    .string()
+    .transform((value) => value.trim())
+    .pipe(z.string().max(SOURCE_ABSTRACT_MAX_LENGTH))
+    .default(""),
 });
 
 export type ManualSourceInput = z.infer<typeof manualSourceSchema>;

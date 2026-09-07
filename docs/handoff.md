@@ -1,6 +1,7 @@
-# Handoff — 7 August 2026
+# Handoff — 7 August 2026, last updated 6 September 2026
 
-Written at a device switch. Start here.
+Written at a device switch. Start here. §1 is the newest state; the sections
+below it are older entries kept for the history they carry.
 
 ---
 
@@ -57,7 +58,99 @@ that look like code bugs and are not.
 
 ---
 
-## 1. In flight — verified 8 August 2026
+## 1. In flight — Research Workspace, verified 6 September 2026
+
+**Phase 13 (Research Workspace) is at R0, R1 and R2 complete. R3 has not
+started.** The plan lives in `docs/research/` — `roadmap.md` is the phase
+spec, `architecture.md` §3 is the budget argument everything downstream
+obeys, `data-model.md` §6 lists the SQL Prisma cannot express, `testing.md`
+§7 says how that SQL is verified.
+
+### What is built
+
+| Phase | State | Proof |
+| --- | --- | --- |
+| R0 | Done | `model ResearchProject`; `/research` library with create, rename, archive, delete; workspace shell with six phase tabs behind `?tab=`; sidebar entry; dashboard card |
+| R1 | Done | `server/question-coach.ts` at ADVICE level behind `runMetered`; §8 bare author-year backstop; candidates with trade-offs; save-and-edit question form; coach run cached on `coachOutput`/`coachGeneratedAt` |
+| R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
+| R3–R7 | Not started | No `ResearchArtifact`, no `ResearchSection`, no synthesis, no drafting, no scholar search |
+
+### Five migrations, all applied
+
+`add_research_project`, `add_research_writing_usage_feature`,
+`add_research_coach_output`, `add_research_source_and_note`,
+`add_research_source_metadata_usage`. `prisma migrate status` is clean.
+
+**All of them are hand-written**, because no `shadowDatabaseUrl` is
+configured — `prisma migrate dev` cannot generate one and `migrate diff
+--from-migrations` fails outright (roadmap.md §12, risk 13, still open). Write
+the SQL by hand, show it before applying, and run `prisma migrate status`
+against `DIRECT_URL` afterwards.
+
+### The three things in R2 that are easy to break
+
+1. **Two `CHECK` constraints and a trigger on `ResearchSource`** that Prisma
+   cannot see, so `prisma validate` passing says nothing about whether they
+   are still there, and a collapsed migration history loses them silently.
+   `ResearchSource_access_downgrade` is what makes deleting a `Document`
+   possible at all: `documentId` is `SetNull`, the SET NULL is an UPDATE, and
+   without the trigger the row failed the access CHECK and the delete failed
+   outright. Verified by executing the migration's own SQL against pglite in
+   `test/research-source-sql.test.ts` and
+   `test/research-deletion-cascade-sql.test.ts`.
+2. **Source cards never spend a Gemini request on the default path.** They
+   run on Groq/OpenRouter over extracted text, and refuse rather than falling
+   back to Gemini when neither is configured. That is architecture.md §3
+   property 2 and it is not an optimisation to trade away — twelve papers
+   read directly is two thirds of a day's Gemini budget, and flashcards stop
+   working for everyone else.
+3. **Who asked decides what a call may spend** (architecture.md §3, property
+   4). Asked-for work may use Gemini and may retry; background work may do
+   neither. Both are still metered — obligation 6 has no exception, and an
+   unmetered call throws in development and is silent in production.
+
+### Traps that cost time here
+
+- **A phase is not done when its server layer compiles.** R2 was marked
+  complete with six Exact features that had actions, ownership checks and
+  tests but no UI — most visibly a citation the badge called "unconfirmed"
+  with nowhere to confirm it. Check the Exact features list, not just the
+  Definition of Done sentence. `grep` each exported action for a consumer.
+- **The suite is `environment: "node"` globally.** A render test needs
+  `// @vitest-environment jsdom` as its first line. jsdom has no layout
+  engine, so `Range.prototype.getBoundingClientRect` throws and must be
+  stubbed; `selectionchange` does not fire for a programmatic selection; RTL
+  auto-cleanup does not register because `globals` is off. All in
+  `testing.md` §3.
+- **React form actions do not run off `button.click()` in jsdom**, and
+  `requestSubmit` is refused by constraint validation on a `required` file
+  input. Use `fireEvent.submit(form)`.
+- **Anything nested inside a `<label>` joins the field's accessible name**,
+  so an error message or hint there makes a screen reader announce "Title
+  Give the source a title." Put them outside with `aria-describedby`.
+  `source-metadata-form.tsx` does this correctly; `manual-source-form.tsx`
+  and `question-editor.tsx` still nest their error spans and should be
+  fixed when next touched.
+- **Ownership filters on `userId` directly, never through the parent
+  relation.** `source: { userId }` reads naturally and asks the wrong
+  question. Tests assert on the `where` clause, per `testing.md` §2.
+
+### The one open product decision
+
+**D4 — how hard Draft mode is gated** (roadmap.md §11). It blocks R5 and
+nothing earlier. D1, D5 and D6 were approved 5 September 2026; D7 was amended
+during R2 to four `UsageFeature` values.
+
+### Next task
+
+**R3-1**, roadmap.md §6. Read `architecture.md` §3 first: R3 is the reduce
+step the whole map/reduce shape exists for, and its prompt size is bounded by
+card count rather than paper length — which is where the 25-source synthesis
+scope in D5 comes from.
+
+---
+
+## 1b. In flight — verified 8 August 2026 (historical)
 
 **Fallback for summaries, flashcards, and quizzes.** Verified live against a
 real Supabase user/document and fixed two bugs found in the process (see

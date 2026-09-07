@@ -5,6 +5,11 @@ import {
   SourceRow,
   type SourceRowData,
 } from "@/src/features/research/ui/source-row";
+import {
+  NoteList,
+  type ResearchNoteRow,
+} from "@/src/features/research/ui/note-list";
+import { Card } from "@/src/ui/card";
 import { EmptyState } from "@/src/ui/empty-state";
 
 // The Sources tab.
@@ -36,13 +41,17 @@ export function SourceList({
   projectId,
   sources,
   missingCardCount,
+  notes,
 }: {
   projectId: string;
   sources: SourceRowData[];
   /** Sources that could have a card and do not — scanned PDFs excluded. */
   missingCardCount: number;
+  /** Every note in the project, source-attached and free-standing alike. */
+  notes: ResearchNoteRow[];
 }) {
   const atCap = sources.length >= MAX_SOURCES_PER_PROJECT;
+  const orderedIds = sources.map((source) => source.id);
 
   return (
     <div className="space-y-6">
@@ -72,10 +81,31 @@ export function SourceList({
       ) : (
         <ul className="space-y-3">
           {sources.map((source) => (
-            <SourceRow key={source.id} projectId={projectId} source={source} />
+            <SourceRow
+              key={source.id}
+              projectId={projectId}
+              source={source}
+              orderedIds={orderedIds}
+            />
           ))}
         </ul>
       )}
+
+      {/* Project-level notes. §5 asks for free-standing ones — an idea, a
+          gap, a question that belongs to the review rather than to any one
+          paper — and until this list existed they could only be written
+          from inside a source, where they did not belong and were never
+          shown again. Every note in the project appears here, including
+          the ones attached to a source, which is the only view that shows
+          a term's thinking in one place. */}
+      <Card tone="quiet">
+        <NoteList
+          projectId={projectId}
+          notes={notes}
+          heading="Project notes"
+          emptyMessage="Nothing yet. Notes you save from a source appear here too, alongside ideas, gaps and questions that belong to the review rather than to one paper."
+        />
+      </Card>
     </div>
   );
 }

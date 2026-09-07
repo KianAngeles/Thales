@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   setTriage: vi.fn(),
   deleteSource: vi.fn(),
   reorderSources: vi.fn(),
+  refreshAccessTier: vi.fn(),
   extractSourceMetadata: vi.fn(),
   createNote: vi.fn(),
   updateNote: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock("@/src/features/research/server/sources", () => ({
   setTriage: mocks.setTriage,
   deleteSource: mocks.deleteSource,
   reorderSources: mocks.reorderSources,
+  refreshAccessTier: mocks.refreshAccessTier,
 }));
 vi.mock("@/src/features/research/server/metadata-extraction", () => ({
   extractSourceMetadata: mocks.extractSourceMetadata,
@@ -120,6 +122,7 @@ beforeEach(() => {
   mocks.addUploadedSource.mockResolvedValue({ ok: true, id: "s1" });
   mocks.applyExtractedMetadata.mockResolvedValue(true);
   mocks.confirmMetadata.mockResolvedValue(true);
+  mocks.refreshAccessTier.mockResolvedValue(true);
   mocks.setTriage.mockResolvedValue(true);
   mocks.createNote.mockResolvedValue({ id: "n1" });
   // Faithful to the real contract rather than a flat value: resolveNoteSource
@@ -439,5 +442,54 @@ describe("a QUOTE note needs a source that is really the caller's", () => {
     await createNoteAction({}, noteForm());
 
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
+  });
+});
+
+describe("the access tier is re-derived when its inputs change", () => {
+  // access-tier.ts derives the tier from what is stored. Two writes can change
+  // one of its inputs — pasting an abstract moves a source from METADATA_ONLY
+  // to ABSTRACT_ONLY — and before this the column was written once at creation
+  // and never revisited, so the badge could only ever understate.
+
+  it("re-derives after the student confirms a citation", async () => {
+    await confirmSourceMetadataAction(
+      {},
+      sourceForm({ sourceId: "s1", abstract: "We surveyed 412 teachers..." }),
+    );
+
+    expect(mocks.refreshAccessTier).toHaveBeenCalledWith("user-1", "s1");
+  });
+
+  it("re-derives after the metadata pass writes something", async () => {
+    await addUploadedSourceAction({}, sourceForm());
+
+    expect(mocks.refreshAccessTier).toHaveBeenCalledWith("user-1", "s1");
+  });
+
+  it("does not re-derive when the confirm was rejected", async () => {
+    // Nothing was written, so nothing changed. Re-deriving here would be a
+    // query issued to reach the same answer.
+    const state = await confirmSourceMetadataAction(
+      {},
+      sourceForm({ sourceId: "s1", title: "  " }),
+    );
+
+    expect(state.fieldErrors?.title).toBeTruthy();
+    expect(mocks.refreshAccessTier).not.toHaveBeenCalled();
+  });
+
+  it("carries the abstract through to the write", async () => {
+    // The field that makes ABSTRACT_ONLY reachable at all. Nothing else in
+    // the app writes this column.
+    await confirmSourceMetadataAction(
+      {},
+      sourceForm({ sourceId: "s1", abstract: "We surveyed 412 teachers..." }),
+    );
+
+    expect(mocks.confirmMetadata).toHaveBeenCalledWith(
+      "user-1",
+      "s1",
+      expect.objectContaining({ abstract: "We surveyed 412 teachers..." }),
+    );
   });
 });
