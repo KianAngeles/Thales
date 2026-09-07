@@ -86,6 +86,17 @@ export const MAX_SOURCES_PER_PROJECT = 50;
  */
 export const MAX_SYNTHESIS_SOURCES = 25;
 
+/**
+ * How few qualifying sources make a synthesis not worth attempting.
+ *
+ * A product judgement, cheap to change, and named here rather than inline
+ * because grounding-and-citations.md §5 says so. Below three there is nothing
+ * to compare — two papers agreeing is a coincidence and one is a summary — so
+ * the run is refused with a message naming how many qualify and why the others
+ * do not. It is not attempted thinly.
+ */
+export const MIN_SYNTHESIS_SOURCES = 3;
+
 /** A paper's title, which for a thesis can run long. */
 export const SOURCE_TITLE_MAX_LENGTH = 400;
 

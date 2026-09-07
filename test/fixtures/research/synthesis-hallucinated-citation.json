@@ -1,0 +1,68 @@
+{
+  "_comment": "A synthesis response of the shape the reduce step actually returns, carrying every citation failure §8 names. Committed rather than built inline so the validator is tested against one artifact that can be read end to end, and so a future change to the response shape has to update a file somebody looks at.",
+  "_failures": {
+    "S9": "resolves to nothing — the pack has 3 entries. Marker stripped from the text; the claim keeps its other source and stays a finding.",
+    "S2 in themes[1]": "resolves to a real source id that was NOT in the pack sent. Dropped outright and logged: the model naming a source that exists elsewhere in the project is the subtlest failure and the one that most looks correct.",
+    "themes[2]": "no resolving source at all. Demoted to interpretation, never rendered as a finding.",
+    "contradictions[0].explanation": "a bare author-year, which rule 5 rejects outright — the whole generation fails and is retried once with a stricter prompt."
+  },
+  "themes": [
+    {
+      "name": "Workload predicts emotional exhaustion",
+      "claims": [
+        {
+          "text": "Teaching load correlates with emotional exhaustion across secondary settings [S1] [S9].",
+          "sourceIds": ["S1", "S9"]
+        },
+        {
+          "text": "The association holds after controlling for years of service [S3].",
+          "sourceIds": ["S3"]
+        }
+      ]
+    },
+    {
+      "name": "Administrative burden as a separate driver",
+      "claims": [
+        {
+          "text": "Paperwork hours load onto a factor distinct from contact hours [S2].",
+          "sourceIds": ["S2"]
+        }
+      ]
+    },
+    {
+      "name": "Support structures as a moderator",
+      "claims": [
+        {
+          "text": "Peer support appears to buffer the effect, though the collected sources do not test this directly.",
+          "sourceIds": []
+        }
+      ]
+    }
+  ],
+  "contradictions": [
+    {
+      "summary": "Whether tenure protects against burnout",
+      "claims": [
+        {
+          "text": "Longer-serving teachers reported lower exhaustion [S1].",
+          "sourceIds": ["S1"]
+        },
+        {
+          "text": "Longer-serving teachers reported higher exhaustion [S3].",
+          "sourceIds": ["S3"]
+        }
+      ],
+      "explanation": "The two used different instruments, and as Smith (2019) notes the MBI subscales are not interchangeable."
+    }
+  ],
+  "gapAnalysis": {
+    "gaps": [
+      {
+        "text": "No collected source studies teachers in rural single-teacher schools [S1] [S3].",
+        "sourceIds": ["S1", "S3"]
+      }
+    ],
+    "justification": "The collected literature establishes the workload-exhaustion link in urban secondary settings [S1] [S3] but does not reach rural provision, which is where this study would sit.",
+    "matchesResearchQuestion": true
+  }
+}

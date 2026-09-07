@@ -4,7 +4,7 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0, R1 and R2 complete.** R0 landed the migration and the domain layer,
+**Status: R0-R3 complete; M1 shipped.** R0 landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
 six phase tabs, the sidebar entry and dashboard card, the account export and
@@ -34,11 +34,19 @@ Definition of Done sentence and the boundary greps and never read the
 Exact features list beside them. **A phase is done when its Exact features
 are reachable from the interface, not when its server layer compiles.**
 
-**Next: R3 — synthesis** (§6), which is where the cached cards start
-paying for themselves. §12 risk 13 is still open: R2 appended two `CHECK`
-constraints and a trigger that no migration diff can regenerate, and they
-are now verified by executing them (`testing.md` §7) rather than by
-replaying history, which is still impossible.
+R3 landed synthesis, the M1 release gate. `ResearchArtifact` and the
+project chat; the literature matrix, coverage warnings and staleness as
+**pure derivations costing no AI call**; one metered Synthesize run
+producing themes, contradictions and a gap analysis as three artifacts from
+one structured response; and citation closure enforced in
+`citation-validation.ts` with a test per §8 rule plus the
+`synthesis-hallucinated-citation.json` fixture proving a fabricated
+citation is stripped rather than shipped.
+
+**Next: R4 — outline** (§7). §12 risk 13 is still open: R2 and R3 both
+appended SQL no migration diff can regenerate, and it is verified by
+executing it (`testing.md` §7) rather than by replaying history, which is
+still impossible. D4 remains the one unapproved decision and blocks R5.
 
 | This document owns | Lives elsewhere |
 | --- | --- |

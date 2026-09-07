@@ -1,0 +1,246 @@
+import { describe, expect, it } from "vitest";
+import { buildCoverageWarnings } from "@/src/features/research/domain/coverage";
+import type { MatrixRow } from "@/src/features/research/domain/matrix";
+
+// Coverage warnings — pure, free, and the observations an adviser makes in
+// thirty seconds that a student cannot make about their own reading.
+//
+// Zero AI calls, so these appear the instant a source is added rather than
+// being rationed behind a generation. Observations rather than a grade, the
+// same posture credibility.ts takes for one source.
+
+const now = new Date("2026-09-07T00:00:00.000Z");
+
+function row(overrides: Partial<MatrixRow> = {}): MatrixRow {
+  return {
+    sourceId: "s1",
+    authors: "Reyes",
+    year: 2022,
+    title: "Teacher workload and burnout",
+    design: "Cross-sectional survey",
+    sample: "412 teachers",
+    instrument: "MBI",
+    setting: "Region IV-A",
+    findings: ["Workload correlated with exhaustion."],
+    limitations: [],
+    relevance: "Measures the outcome.",
+    qualifies: true,
+    excludedReason: "",
+    ...overrides,
+  };
+}
+
+function ids(rows: MatrixRow[], subQuestions: { question: string; rationale: string }[] = []) {
+  return buildCoverageWarnings({ rows, subQuestions, now }).map((w) => w.id);
+}
+
+describe("what is not in the analysis", () => {
+  it("names the excluded sources and the reason for each", () => {
+    // §5: never silently skipped. A source dropping out unexplained is how a
+    // review quietly stops covering what its author thinks it covers.
+    const warnings = buildCoverageWarnings({
+      rows: [
+        row(),
+        row({
+          sourceId: "s2",
+          title: "A scan",
+          qualifies: false,
+          excludedReason: "No readable text is held for it.",
+        }),
+      ],
+      subQuestions: [],
+      now,
+    });
+
+    const excluded = warnings.find((w) => w.id === "excluded");
+
+    expect(excluded?.title).toContain("1 source");
+    expect(excluded?.detail).toContain("A scan");
+    expect(excluded?.detail).toContain("No readable text");
+  });
+
+  it("says nothing about exclusions when there are none", () => {
+    expect(ids([row(), row({ sourceId: "s2" })])).not.toContain("excluded");
+  });
+
+  it("stops after the exclusion note when nothing qualifies", () => {
+    // With no included rows there is no distribution to describe, and
+    // inventing warnings about an empty set would be noise.
+    const warnings = ids([
+      row({ qualifies: false, excludedReason: "You excluded it." }),
+    ]);
+
+    expect(warnings).toEqual(["excluded"]);
+  });
+});
+
+describe("publication-year skew", () => {
+  it("flags a collection that is entirely a decade old", () => {
+    expect(
+      ids([row({ year: 2008 }), row({ sourceId: "s2", year: 2010 })]),
+    ).toContain("all-dated");
+  });
+
+  it("does not flag a collection with anything recent in it", () => {
+    expect(
+      ids([row({ year: 2008 }), row({ sourceId: "s2", year: 2024 })]),
+    ).not.toContain("all-dated");
+  });
+
+  it("flags a suspiciously narrow window once there are enough sources", () => {
+    const rows = [2021, 2022, 2022, 2023].map((year, index) =>
+      row({ sourceId: `s${index}`, year }),
+    );
+
+    expect(ids(rows)).toContain("narrow-window");
+  });
+
+  it("does not call three sources a window", () => {
+    const rows = [2021, 2022, 2022].map((year, index) =>
+      row({ sourceId: `s${index}`, year }),
+    );
+
+    expect(ids(rows)).not.toContain("narrow-window");
+  });
+
+  it("flags sources with no year, which most styles need", () => {
+    expect(ids([row(), row({ sourceId: "s2", year: null })])).toContain(
+      "missing-years",
+    );
+  });
+});
+
+describe("method and setting concentration", () => {
+  const surveys = (count: number, overrides: Partial<MatrixRow> = {}) =>
+    Array.from({ length: count }, (_, index) =>
+      row({ sourceId: `s${index}`, ...overrides }),
+    );
+
+  it("flags a review drawn almost entirely from one design", () => {
+    const rows = [
+      ...surveys(4),
+      row({ sourceId: "other", design: "Ethnography", setting: "Elsewhere" }),
+    ];
+
+    expect(ids(rows)).toContain("single-method");
+  });
+
+  it("does not flag a mixed collection", () => {
+    const rows = [
+      row({ sourceId: "a", design: "Survey" }),
+      row({ sourceId: "b", design: "Ethnography" }),
+      row({ sourceId: "c", design: "RCT" }),
+      row({ sourceId: "d", design: "Case study" }),
+    ];
+
+    expect(ids(rows)).not.toContain("single-method");
+  });
+
+  it("does not call three of a kind a concentration", () => {
+    // Below the floor a "concentration" is just a small pile.
+    expect(ids(surveys(3))).not.toContain("single-method");
+  });
+
+  it("flags a single shared setting", () => {
+    expect(ids(surveys(5))).toContain("single-setting");
+  });
+
+  it("ignores blank designs rather than counting them as a group", () => {
+    const rows = surveys(5, { design: "", setting: "" });
+
+    expect(ids(rows)).not.toContain("single-method");
+    expect(ids(rows)).not.toContain("single-setting");
+  });
+});
+
+describe("sub-questions with nothing behind them", () => {
+  it("flags one whose terms appear in no source", () => {
+    const warnings = buildCoverageWarnings({
+      rows: [row()],
+      subQuestions: [
+        { question: "How does principal leadership affect retention?", rationale: "" },
+      ],
+      now,
+    });
+
+    expect(warnings.map((w) => w.id)).toContain("unsupported-sub-question-0");
+  });
+
+  it("does not flag one the sources clearly touch", () => {
+    const warnings = buildCoverageWarnings({
+      rows: [row()],
+      subQuestions: [
+        { question: "How does workload relate to exhaustion?", rationale: "" },
+      ],
+      now,
+    });
+
+    expect(warnings.map((w) => w.id)).not.toContain("unsupported-sub-question-0");
+  });
+
+  it("says out loud that it is a keyword check, not a reading", () => {
+    // The rule is a hint, and a hint presented as a verdict is worse than no
+    // hint — the student would drop a sub-question on a word match.
+    const warnings = buildCoverageWarnings({
+      rows: [row()],
+      subQuestions: [{ question: "Does principal leadership matter?", rationale: "" }],
+      now,
+    });
+
+    expect(
+      warnings.find((w) => w.id === "unsupported-sub-question-0")?.detail,
+    ).toMatch(/keyword check, not a reading/i);
+  });
+
+  it("skips a blank sub-question", () => {
+    const warnings = buildCoverageWarnings({
+      rows: [row()],
+      subQuestions: [{ question: "   ", rationale: "" }],
+      now,
+    });
+
+    expect(warnings.map((w) => w.id)).not.toContain("unsupported-sub-question-0");
+  });
+
+  it("checks each sub-question separately", () => {
+    const warnings = buildCoverageWarnings({
+      rows: [row()],
+      subQuestions: [
+        { question: "How does workload relate to exhaustion?", rationale: "" },
+        { question: "Does principal leadership matter?", rationale: "" },
+      ],
+      now,
+    });
+
+    expect(warnings.map((w) => w.id)).toContain("unsupported-sub-question-1");
+    expect(warnings.map((w) => w.id)).not.toContain("unsupported-sub-question-0");
+  });
+});
+
+describe("observations, not a grade", () => {
+  it("says nothing at all about a balanced collection", () => {
+    // Silence is the honest output. "No problems found" would be a judgement
+    // dressed as an absence, from something that counted rows.
+    const rows = [
+      row({ sourceId: "a", design: "Survey", setting: "Manila", year: 2020 }),
+      row({ sourceId: "b", design: "Ethnography", setting: "Cebu", year: 2022 }),
+      row({ sourceId: "c", design: "RCT", setting: "Davao", year: 2018 }),
+      row({ sourceId: "d", design: "Case study", setting: "Baguio", year: 2024 }),
+    ];
+
+    expect(buildCoverageWarnings({ rows, subQuestions: [], now })).toEqual([]);
+  });
+
+  it("never returns a score or a rating", () => {
+    const warnings = buildCoverageWarnings({
+      rows: [row({ year: 2005 }), row({ sourceId: "s2", year: 2006 })],
+      subQuestions: [],
+      now,
+    });
+
+    for (const warning of warnings) {
+      expect(warning).not.toHaveProperty("score");
+      expect(["note", "caution"]).toContain(warning.severity);
+    }
+  });
+});

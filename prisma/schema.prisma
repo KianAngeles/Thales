@@ -47,6 +47,10 @@ enum AiProvider {
 enum ChatSessionMode {
   GENERAL
   DOCUMENT
+  /// Grounded on a research project's whole source pack rather than on one
+  /// document. Listed inside the project, never in the global chat list —
+  /// decision D10, for the reason widget threads are excluded too.
+  RESEARCH
 }
 
 // Where a conversation was started. Widget threads are quick throwaway
@@ -73,6 +77,9 @@ enum ProgressEventType {
   /// A source moved TO_READ -> READ. Counts toward the streak under
   /// streakCountsAs = "any" and never under "review" — decision D6.
   RESEARCH_SOURCE_READ
+  /// A synthesis was generated and saved. Same D6 narrowing: research is
+  /// study, and it is not review.
+  RESEARCH_SYNTHESIS_SAVED
 }
 
 model User {
@@ -118,6 +125,7 @@ model User {
   researchProjects ResearchProject[]
   researchSources  ResearchSource[]
   researchNotes    ResearchNote[]
+  researchArtifacts ResearchArtifact[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -495,9 +503,18 @@ model ChatSession {
   document   Document?     @relation(fields: [documentId], references: [id], onDelete: Cascade)
   messages   ChatMessage[]
 
+  /// A project chat, grounded on the source pack. The second nullable
+  /// parent: at most one of documentId / researchProjectId is set and `mode`
+  /// agrees with which. Enforced in the action layer rather than by a CHECK,
+  /// because unlike QuizSet a mislabelled session renders in the wrong list
+  /// and teaches the student nothing false (data-model.md §4).
+  researchProjectId String?
+  researchProject   ResearchProject? @relation(fields: [researchProjectId], references: [id], onDelete: Cascade)
+
   @@index([userId, updatedAt])
   @@index([userId, pinned, updatedAt])
   @@index([documentId, updatedAt])
+  @@index([researchProjectId, updatedAt])
   // Resuming a widget thread and sweeping expired ones both filter on this.
   @@index([userId, surface, documentId, updatedAt])
 }
@@ -564,6 +581,11 @@ enum UsageFeature {
   /// a card is explicit and rarer, so sharing one would report cards costing
   /// several times what they do. See D7 in docs/research/roadmap.md 11.
   RESEARCH_SOURCE_METADATA
+  /// The reduce step: one call over the cached cards, producing themes,
+  /// contradictions and a gap analysis together. Its own feature because a
+  /// synthesis costs far more than a card and a student comparing the two in
+  /// /settings should see which is which.
+  RESEARCH_SYNTHESIS
   /// The map step: one call per source, producing the cached source card.
   /// Metered per card so a batch that hits the limit stops cleanly with the
   /// cards it finished kept.
@@ -828,9 +850,12 @@ model ResearchProject {
   /// The same, split by archived state, so the list page can exclude archived
   /// projects without falling back to a scan.
   // Each relation arrives with the migration that creates the other side;
-  // these two are R2's.
+  // these two are R2's, the two below are R3's.
   sources ResearchSource[]
   notes   ResearchNote[]
+
+  artifacts    ResearchArtifact[]
+  chatSessions ChatSession[]
 
   @@index([userId, archivedAt, updatedAt])
 }
@@ -992,4 +1017,56 @@ model ResearchNote {
 
   @@index([projectId, createdAt])
   @@index([sourceId, createdAt])
+}
+
+enum ResearchArtifactKind {
+  LITERATURE_MATRIX
+  THEME_MAP
+  CONTRADICTIONS
+  GAP_ANALYSIS
+  OUTLINE
+  DEFENSE_QUESTIONS
+  READINESS_REPORT
+}
+
+/// One generated cross-source analysis.
+///
+/// Mirrors Summary deliberately, generationCount / editedAt included, so the
+/// regenerate-versus-edit behaviour a student already knows from summaries
+/// carries over unchanged.
+model ResearchArtifact {
+  id      String               @id @default(cuid())
+  kind    ResearchArtifactKind
+  /// Shape depends on the kind and is read through domain/synthesis.ts,
+  /// which returns a typed default rather than throwing on a malformed row.
+  content Json
+
+  model             String
+  provider          AiProvider?
+  degradedGrounding Boolean     @default(false)
+  generationCount   Int         @default(1)
+  /// Set when the student corrected the text. Cleared by a regeneration,
+  /// exactly as Summary.editedAt is.
+  editedAt          DateTime?
+
+  /// Which sources this was actually built from. Ids, not a relation, for
+  /// the reason QuizSet.sourceDocumentIds gives: a source removed later must
+  /// leave its id behind rather than rewrite what this artifact was made of.
+  /// Comparing this against the project's current FULL_TEXT + READ sources is
+  /// exactly how staleness is computed on read — no job, no stored flag.
+  sourceIds String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// One live artifact of each kind per project — the same one-per-parent
+  /// rule Summary, FlashcardSet and QuizSet already follow. Regeneration
+  /// overwrites rather than accumulating history.
+  @@unique([projectId, kind])
+  @@index([userId, updatedAt])
 }

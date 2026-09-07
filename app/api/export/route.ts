@@ -39,6 +39,7 @@ async function buildExport(userId: string) {
     researchProjects,
     researchSources,
     researchNotes,
+    researchArtifacts,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -112,6 +113,13 @@ async function buildExport(userId: string) {
       where: { userId },
       orderBy: { createdAt: "asc" },
     }),
+    // Whole rows, content included. An artifact is the analysis the student
+    // spent a generation on, and sourceIds is what makes it possible to say
+    // afterwards which papers it was actually built from.
+    prisma.researchArtifact.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
 
   return {
@@ -134,6 +142,7 @@ async function buildExport(userId: string) {
     researchProjects,
     researchSources,
     researchNotes,
+    researchArtifacts,
   };
 }
 
