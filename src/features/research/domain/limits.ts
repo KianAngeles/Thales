@@ -95,6 +95,16 @@ export const SOURCE_FIELD_MAX_LENGTH = 200;
 /** How many authors one source may list before the form stops accepting more. */
 export const MAX_SOURCE_AUTHORS = 30;
 
+/**
+ * A pasted abstract.
+ *
+ * This is the field that makes ABSTRACT_ONLY reachable at all: the tier is
+ * derived from what is stored, and until something could write an abstract,
+ * no source could ever qualify for it. Long enough for a real one — a
+ * structured abstract in health sciences runs past 1,500 characters.
+ */
+export const SOURCE_ABSTRACT_MAX_LENGTH = 4000;
+
 /** Why a source was excluded from the review. A sentence, for the advisor. */
 export const EXCLUSION_REASON_MAX_LENGTH = 300;
 

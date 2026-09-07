@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import {
   DocumentExtractionStatus,
   ProgressEventType,
@@ -23,6 +24,7 @@ import {
   createManualSource,
   deleteSource,
   readOwnedSource,
+  refreshAccessTier,
   reorderSources,
   setTriage,
 } from "@/src/features/research/server/sources";
@@ -105,6 +107,9 @@ function readManualInput(formData: FormData) {
     volume: optional(formData, "volume"),
     issue: optional(formData, "issue"),
     pages: optional(formData, "pages"),
+    // Not whitespace-collapsed on the way in: the schema trims it and keeps
+    // the paragraphs, because a flattened abstract is an unreadable one.
+    abstract: optional(formData, "abstract"),
   };
 }
 
@@ -249,6 +254,12 @@ async function fillInMetadata(
     }
 
     await applyExtractedMetadata(userId, sourceId, metered.value);
+
+    // Same reason as the confirm path. Extraction does not read an abstract
+    // today, so this is a no-op in practice — but the tier is derived from
+    // stored state, and every write that touches that state re-derives it
+    // rather than each caller deciding whether it needs to.
+    await refreshAccessTier(userId, sourceId);
   } catch (error) {
     // Swallowed on purpose, and that now covers a UsageLimitError too: the
     // student asked for the upload, not for this. Running out of credits
@@ -290,6 +301,12 @@ export async function confirmSourceMetadataAction(
   if (!(await confirmMetadata(appUser.id, sourceId, parsed.data))) {
     return { message: "That source could not be found." };
   }
+
+  // The tier is derived from what is stored, and this write can change one
+  // of its inputs: pasting an abstract moves a source from METADATA_ONLY to
+  // ABSTRACT_ONLY. Re-derived rather than computed here, so access-tier.ts
+  // stays the only place a tier is decided.
+  await refreshAccessTier(appUser.id, sourceId);
 
   revalidateSourceRoutes(source.projectId, sourceId);
 
@@ -394,7 +411,12 @@ export async function deleteSourceAction(
 
   revalidatePath(`/research/${projectId}`);
 
-  return { saved: true };
+  // Redirected rather than returned, because this is reachable from the
+  // source's own detail page — staying put would leave the student looking
+  // at a route whose subject no longer exists. `redirect` throws, so nothing
+  // below it runs and the callers that render a form state simply never see
+  // one. Same shape as deleteResearchProjectAction.
+  redirect(`/research/${projectId}?tab=sources`);
 }
 
 function revalidateSourceRoutes(projectId: string, sourceId: string) {

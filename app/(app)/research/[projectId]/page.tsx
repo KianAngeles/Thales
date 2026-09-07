@@ -17,6 +17,7 @@ import {
   listSources,
   listSourcesNeedingCards,
 } from "@/src/features/research/server/sources";
+import { listNotes } from "@/src/features/research/server/notes";
 import { SourceList } from "@/src/features/research/ui/source-list";
 import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
 import { QuestionCoach } from "@/src/features/research/ui/question-coach";
@@ -86,10 +87,20 @@ export default async function ResearchProjectPage(props: {
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const [sources, needingCards] = await Promise.all([
+  const [sources, needingCards, notes] = await Promise.all([
     listSources(appUser.id, project.id),
     listSourcesNeedingCards(appUser.id, project.id),
+    listNotes(appUser.id, project.id),
   ]);
+
+  // The note rows carry a sourceId, not a title. Resolved from the sources
+  // already fetched rather than by a join, so the project-level list can say
+  // which paper a note came from without a second query.
+  const sourceTitles = new Map(sources.map((entry) => [entry.id, entry.title]));
+  const notesWithSource = notes.map((note) => ({
+    ...note,
+    sourceTitle: note.sourceId ? (sourceTitles.get(note.sourceId) ?? null) : null,
+  }));
 
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
@@ -100,6 +111,7 @@ export default async function ResearchProjectPage(props: {
           projectId={project.id}
           sources={sources}
           missingCardCount={needingCards.length}
+          notes={notesWithSource}
         />
       ) : descriptor.phase === ResearchPhase.QUESTION ? (
         <QuestionCoach

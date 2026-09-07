@@ -15,8 +15,12 @@ import {
 // the exclusion rule is visible before a round trip. Both are the kind of
 // thing testing.md §3 means by "where it earns it".
 
+// SourceRow now renders the reorder controls, which reach for their own
+// action. Mocked alongside triage rather than left out: an unmocked export
+// makes the module fail to load, which reads as a component failure.
 vi.mock("@/src/features/research/actions/sources", () => ({
   setSourceTriageAction: vi.fn(async () => ({})),
+  reorderSourcesAction: vi.fn(async () => ({})),
 }));
 
 import {
@@ -89,13 +93,17 @@ describe("unconfirmed metadata", () => {
   };
 
   it("is marked on a row that has not been checked", () => {
-    render(<SourceRow projectId="p1" source={row} />);
+    render(<SourceRow projectId="p1" source={row} orderedIds={["s1"]} />);
 
     expect(screen.getByText(/unconfirmed/i)).toBeTruthy();
   });
 
   it("is not marked once it has been", () => {
-    render(<SourceRow projectId="p1" source={{ ...row, metadataVerified: true }} />);
+    render(<SourceRow
+        projectId="p1"
+        source={{ ...row, metadataVerified: true }}
+        orderedIds={["s1"]}
+      />);
 
     expect(screen.queryByText(/unconfirmed/i)).toBeNull();
   });
@@ -113,6 +121,7 @@ describe("unconfirmed metadata", () => {
     const { unmount } = render(
       <SourceRow
         projectId="p1"
+        orderedIds={["s1"]}
         source={{
           ...row,
           document: { extractionStatus: DocumentExtractionStatus.INSUFFICIENT },
@@ -125,6 +134,7 @@ describe("unconfirmed metadata", () => {
     render(
       <SourceRow
         projectId="p1"
+        orderedIds={["s1"]}
         source={{
           ...row,
           document: { extractionStatus: DocumentExtractionStatus.PENDING },

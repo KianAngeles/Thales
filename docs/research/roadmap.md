@@ -25,6 +25,15 @@ existing selection widget, and the Sources UI with the source detail route.
 It amended D7 with a fourth `UsageFeature` (§11). All three Definitions of
 Done are met.
 
+R2 was briefly marked complete while six of its Exact features had server
+logic and no UI — a citation that could not be confirmed, a source that
+could not be removed, no reordering, notes that could not be edited or
+deleted, no free-standing notes, and a tier that was never re-derived. An
+audit against the tree found them, because the earlier check verified the
+Definition of Done sentence and the boundary greps and never read the
+Exact features list beside them. **A phase is done when its Exact features
+are reachable from the interface, not when its server layer compiles.**
+
 **Next: R3 — synthesis** (§6), which is where the cached cards start
 paying for themselves. §12 risk 13 is still open: R2 appended two `CHECK`
 constraints and a trigger that no migration diff can regenerate, and they
