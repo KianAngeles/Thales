@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => {
     researchFindMany: vi.fn(),
     sourceFindMany: vi.fn(),
     noteFindMany: vi.fn(),
+    artifactFindMany: vi.fn(),
     requireApiUser: vi.fn(),
     checkRateLimit: vi.fn(),
   };
@@ -45,6 +46,7 @@ vi.mock("@/src/lib/db/client", () => ({
     researchProject: { findMany: mocks.researchFindMany },
     researchSource: { findMany: mocks.sourceFindMany },
     researchNote: { findMany: mocks.noteFindMany },
+    researchArtifact: { findMany: mocks.artifactFindMany },
   },
 }));
 
@@ -84,11 +86,13 @@ beforeEach(() => {
   mocks.researchFindMany.mockReset();
   mocks.sourceFindMany.mockReset();
   mocks.noteFindMany.mockReset();
+  mocks.artifactFindMany.mockReset();
   mocks.findMany.mockResolvedValue([]);
   mocks.findUnique.mockResolvedValue({ id: "user-1" });
   mocks.researchFindMany.mockResolvedValue([]);
   mocks.sourceFindMany.mockResolvedValue([]);
   mocks.noteFindMany.mockResolvedValue([]);
+  mocks.artifactFindMany.mockResolvedValue([]);
   mocks.checkRateLimit.mockResolvedValue({ ok: true });
   mocks.requireApiUser.mockResolvedValue({
     ok: true,
@@ -191,5 +195,46 @@ describe("sources and notes are in the export too", () => {
 
     expect(payload.researchSources).toEqual([]);
     expect(payload.researchNotes).toEqual([]);
+  });
+});
+
+describe("synthesis artifacts are in the export", () => {
+  const artifact = {
+    id: "a1",
+    kind: "THEME_MAP",
+    projectId: "p1",
+    content: { themes: [{ name: "Workload", claims: [] }] },
+    sourceIds: ["s1", "s2", "s3"],
+    generationCount: 1,
+  };
+
+  it("includes them", async () => {
+    mocks.artifactFindMany.mockResolvedValue([artifact]);
+
+    expect((await runExport()).researchArtifacts).toEqual([artifact]);
+  });
+
+  it("scopes them to the caller", async () => {
+    await runExport();
+
+    expect(mocks.artifactFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "user-1" } }),
+    );
+  });
+
+  it("carries sourceIds, which is what says what it was built from", async () => {
+    // Without it the export hands back an analysis with no way to tell which
+    // papers produced it — the one fact that cannot be reconstructed later.
+    mocks.artifactFindMany.mockResolvedValue([artifact]);
+
+    expect((await runExport()).researchArtifacts[0].sourceIds).toEqual([
+      "s1",
+      "s2",
+      "s3",
+    ]);
+  });
+
+  it("returns an empty array rather than omitting the key", async () => {
+    expect((await runExport()).researchArtifacts).toEqual([]);
   });
 });

@@ -370,6 +370,45 @@ input {
   }
 }
 
+/* --- The inline file drop zone ------------------------------------------- */
+
+/* Used by the add-source dialog, where the page-wide FileDropOverlay would be
+   wrong: a fixed overlay inside a modal covers the modal, leaving nothing to
+   aim at. The state change is carried by border and ground, so the zone still
+   reads as armed with motion switched off; the plate's lift is the one
+   authored moment on top, and the only part reduced motion takes away.
+
+   `data-dragging` rather than a class, so React owns the state and CSS owns
+   every frame of how it looks. */
+.file-drop-zone {
+  transition:
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
+}
+
+.file-drop-zone-plate {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease-out,
+    color 160ms ease-out;
+}
+
+.file-drop-zone[data-dragging="true"] .file-drop-zone-plate {
+  transform: translateY(-3px) scale(1.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-drop-zone[data-dragging="true"] .file-drop-zone-plate {
+    transform: none;
+  }
+}
+
+:root[data-reduce-motion="true"]
+  .file-drop-zone[data-dragging="true"]
+  .file-drop-zone-plate {
+  transform: none;
+}
+
 /* --- Study surfaces: cards, skeletons, flip ------------------------------ */
 
 /* A card that responds to the pointer. Same vocabulary as Button's hover

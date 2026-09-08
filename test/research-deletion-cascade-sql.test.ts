@@ -17,9 +17,19 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 const R2_MIGRATION =
   "prisma/migrations/20260905120000_add_research_source_and_note/migration.sql";
 
+const R3_MIGRATION =
+  "prisma/migrations/20260907090000_add_research_artifact_and_chat/migration.sql";
+
 function r2Sql() {
   return readFileSync(R2_MIGRATION, "utf8").replace(
     /^ALTER TYPE "(?:DocumentOrigin|UsageFeature|ProgressEventType)"[^;]*;$/gm,
+    "",
+  );
+}
+
+function r3Sql() {
+  return readFileSync(R3_MIGRATION, "utf8").replace(
+    /^ALTER TYPE "(?:ChatSessionMode|UsageFeature|ProgressEventType)"[^;]*;$/gm,
     "",
   );
 }
@@ -40,9 +50,15 @@ beforeAll(async () => {
       "id" TEXT PRIMARY KEY,
       "userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE
     );
+    CREATE TABLE "ChatSession" (
+      "id" TEXT PRIMARY KEY,
+      "userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT NOW()
+    );
   `);
 
   await db.exec(r2Sql());
+  await db.exec(r3Sql());
 }, 60_000);
 
 afterAll(async () => {
@@ -51,6 +67,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.exec(`
+    DELETE FROM "ResearchArtifact";
+    DELETE FROM "ChatSession";
     DELETE FROM "ResearchNote";
     DELETE FROM "ResearchSource";
     DELETE FROM "ResearchProject";
@@ -73,6 +91,16 @@ beforeEach(async () => {
     VALUES
       ('n1','A quotation.','QUOTE',0,NOW(),'p1','u1','s1'),
       ('n2','A free-standing idea.','IDEA',1,NOW(),'p1','u1',NULL);
+
+    INSERT INTO "ResearchArtifact"
+      ("id","kind","content","model","sourceIds","updatedAt","projectId","userId")
+    VALUES
+      ('a1','THEME_MAP','{}'::jsonb,'groq-test',ARRAY['s1'],NOW(),'p1','u1'),
+      ('a2','GAP_ANALYSIS','{}'::jsonb,'groq-test',ARRAY['s1'],NOW(),'p1','u1'),
+      ('a3','THEME_MAP','{}'::jsonb,'groq-test',ARRAY[]::TEXT[],NOW(),'p2','u2');
+
+    INSERT INTO "ChatSession"("id","userId","researchProjectId")
+    VALUES ('c1','u1','p1');
   `);
 });
 
@@ -148,5 +176,56 @@ describe("deleting one source", () => {
 
     expect(await count("ResearchNote", `"id" = 'n1'`)).toBe(0);
     expect(await count("ResearchNote", `"id" = 'n2'`)).toBe(1);
+  });
+});
+
+describe("R3 artifacts and project chats", () => {
+  it("go with the account", async () => {
+    await db.exec(`DELETE FROM "User" WHERE "id" = 'u1';`);
+
+    expect(await count("ResearchArtifact", `"userId" = 'u1'`)).toBe(0);
+    expect(await count("ChatSession", `"userId" = 'u1'`)).toBe(0);
+  });
+
+  it("go with the project, before its documents are touched", async () => {
+    // deleteStudyDataAction's order. Artifacts cascade from the project, so
+    // they need no explicit delete — but that is a claim worth executing
+    // rather than asserting, since it is the only thing keeping them out of
+    // a deleted account's leftovers.
+    await db.exec(`DELETE FROM "ResearchProject" WHERE "userId" = 'u1';`);
+
+    expect(await count("ResearchArtifact", `"userId" = 'u1'`)).toBe(0);
+    expect(await count("ChatSession", `"researchProjectId" IS NOT NULL`)).toBe(0);
+  });
+
+  it("leave another student's artifacts alone", async () => {
+    await db.exec(`DELETE FROM "User" WHERE "id" = 'u1';`);
+
+    expect(await count("ResearchArtifact", `"userId" = 'u2'`)).toBe(1);
+  });
+
+  it("survive a source being deleted, keeping the ids they were built from", async () => {
+    // sourceIds is a text array rather than a relation precisely so a source
+    // removed later leaves its id behind — which is what lets staleness say
+    // "1 no longer in scope" instead of quietly forgetting it existed.
+    await db.exec(`DELETE FROM "ResearchSource" WHERE "id" = 's1';`);
+
+    const rows = await db.query<{ sourceIds: string[] }>(
+      `SELECT "sourceIds" FROM "ResearchArtifact" WHERE "id" = 'a1';`,
+    );
+
+    expect(rows.rows[0].sourceIds).toEqual(["s1"]);
+  });
+
+  it("allow only one artifact of each kind per project", async () => {
+    // @@unique([projectId, kind]) — regeneration overwrites rather than
+    // accumulating history, the same one-per-parent rule Summary follows.
+    await expect(
+      db.exec(`
+        INSERT INTO "ResearchArtifact"
+          ("id","kind","content","model","updatedAt","projectId","userId")
+        VALUES ('dup','THEME_MAP','{}'::jsonb,'m',NOW(),'p1','u1');
+      `),
+    ).rejects.toThrow();
   });
 });

@@ -72,6 +72,23 @@ export const MAX_RESEARCH_LIST_ITEMS = 8;
 export const MAX_SOURCES_PER_PROJECT = 50;
 
 /**
+ * How many PDFs one upload may carry.
+ *
+ * Ten, and a batch above it is refused whole rather than truncated to the
+ * first ten. A silently dropped tail is the failure a student would only
+ * notice weeks later, when a paper they are certain they added turns out to
+ * be missing from the reference list.
+ *
+ * The number is bounded from below by what one request has to hold: each file
+ * is read into memory whole to be hashed, and `maxPdfUploadBytes` is 20 MB,
+ * so ten is already 200 MB in the worst case. It is bounded from above by the
+ * upload rate limit, which spends one slot per file — at 20 per ten minutes,
+ * ten is exactly two full batches. Both of those ceilings move with this one
+ * or not at all.
+ */
+export const MAX_SOURCE_UPLOAD_BATCH = 10;
+
+/**
  * How many sources may participate in one synthesis.
  *
  * This number is a consequence, not a product decision. A cached source card
@@ -85,6 +102,17 @@ export const MAX_SOURCES_PER_PROJECT = 50;
  * number. Nothing else should.
  */
 export const MAX_SYNTHESIS_SOURCES = 25;
+
+/**
+ * How few qualifying sources make a synthesis not worth attempting.
+ *
+ * A product judgement, cheap to change, and named here rather than inline
+ * because grounding-and-citations.md §5 says so. Below three there is nothing
+ * to compare — two papers agreeing is a coincidence and one is a summary — so
+ * the run is refused with a message naming how many qualify and why the others
+ * do not. It is not attempted thinly.
+ */
+export const MIN_SYNTHESIS_SOURCES = 3;
 
 /** A paper's title, which for a thesis can run long. */
 export const SOURCE_TITLE_MAX_LENGTH = 400;

@@ -96,6 +96,28 @@ function sourceForm(overrides: Record<string, string> = {}) {
   return form;
 }
 
+function pdf(name: string) {
+  return new File([new Uint8Array([37, 80, 68, 70])], name, {
+    type: "application/pdf",
+  });
+}
+
+/**
+ * The upload form as the dialog submits it: one `projectId` and one or more
+ * `file` entries under the same name. Defaults to a single PDF, so the
+ * one-file path stays the one most of these tests exercise.
+ */
+function uploadForm(...names: string[]) {
+  const form = new FormData();
+  form.set("projectId", "p1");
+
+  for (const name of names.length > 0 ? names : ["burnout.pdf"]) {
+    form.append("file", pdf(name));
+  }
+
+  return form;
+}
+
 function noteForm(overrides: Record<string, string> = {}) {
   const form = new FormData();
   form.set("projectId", "p1");
@@ -178,7 +200,7 @@ describe("adding a source", () => {
 
 describe("metadata extraction behind an upload", () => {
   it("fills the citation in when it can", async () => {
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.applyExtractedMetadata).toHaveBeenCalledWith(
       "user-1",
@@ -191,7 +213,7 @@ describe("metadata extraction behind an upload", () => {
     // A wrong auto-filled citation is worse than a blank one, so nothing
     // machine-written is ever marked confirmed. applyExtractedMetadata has no
     // parameter that could say otherwise.
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.confirmMetadata).not.toHaveBeenCalled();
   });
@@ -199,7 +221,7 @@ describe("metadata extraction behind an upload", () => {
   it("still succeeds when extraction finds nothing", async () => {
     mocks.extractSourceMetadata.mockResolvedValue(null);
 
-    const state = await addUploadedSourceAction({}, sourceForm());
+    const state = await addUploadedSourceAction({}, uploadForm());
 
     expect(state.sourceId).toBe("s1");
     expect(mocks.applyExtractedMetadata).not.toHaveBeenCalled();
@@ -210,7 +232,7 @@ describe("metadata extraction behind an upload", () => {
     // not be able to fail it.
     mocks.extractSourceMetadata.mockRejectedValue(new Error("provider down"));
 
-    const state = await addUploadedSourceAction({}, sourceForm());
+    const state = await addUploadedSourceAction({}, uploadForm());
 
     expect(state.sourceId).toBe("s1");
     expect(state.message).toBeUndefined();
@@ -219,7 +241,7 @@ describe("metadata extraction behind an upload", () => {
   it("still succeeds when writing the metadata back fails", async () => {
     mocks.applyExtractedMetadata.mockRejectedValue(new Error("write failed"));
 
-    const state = await addUploadedSourceAction({}, sourceForm());
+    const state = await addUploadedSourceAction({}, uploadForm());
 
     expect(state.sourceId).toBe("s1");
   });
@@ -227,7 +249,7 @@ describe("metadata extraction behind an upload", () => {
   it("does not attempt extraction when the add itself failed", async () => {
     mocks.addUploadedSource.mockResolvedValue({ ok: false, reason: "cap" });
 
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
   });
@@ -239,7 +261,7 @@ describe("metadata extraction is metered like everything else", () => {
     // property decides which provider may be spent, not whether the spend is
     // counted — and an unmetered call is a hole in the allowance that is
     // otherwise completely silent.
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.runMetered).toHaveBeenCalledTimes(1);
   });
@@ -249,7 +271,7 @@ describe("metadata extraction is metered like everything else", () => {
     // Metadata runs on every upload and a card is an explicit, rarer action,
     // so the /settings breakdown would report cards costing several times
     // what they do — the exact failure D7 split the features to avoid.
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.runMetered.mock.calls[0][0]).toEqual(
       expect.objectContaining({
@@ -264,7 +286,7 @@ describe("metadata extraction is metered like everything else", () => {
       throw new Error("allowance check ran, extraction must not have");
     });
 
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
   });
@@ -274,7 +296,7 @@ describe("metadata extraction is metered like everything else", () => {
     // mid-afternoon should cost them a filled-in citation, never the PDF.
     mocks.runMetered.mockRejectedValue(new UsageLimitError({} as never));
 
-    const state = await addUploadedSourceAction({}, sourceForm());
+    const state = await addUploadedSourceAction({}, uploadForm());
 
     expect(state.sourceId).toBe("s1");
     expect(state.message).toBeUndefined();
@@ -289,7 +311,7 @@ describe("metadata extraction is metered like everything else", () => {
       document: null,
     });
 
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
@@ -461,7 +483,7 @@ describe("the access tier is re-derived when its inputs change", () => {
   });
 
   it("re-derives after the metadata pass writes something", async () => {
-    await addUploadedSourceAction({}, sourceForm());
+    await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.refreshAccessTier).toHaveBeenCalledWith("user-1", "s1");
   });
@@ -491,5 +513,204 @@ describe("the access tier is re-derived when its inputs change", () => {
       "s1",
       expect.objectContaining({ abstract: "We surveyed 412 teachers..." }),
     );
+  });
+});
+
+describe("uploading several PDFs at once", () => {
+  it("adds every file, in the order they were picked", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValueOnce({ ok: true, id: "s2" })
+      .mockResolvedValueOnce({ ok: true, id: "s3" });
+
+    const state = await addUploadedSourceAction(
+      {},
+      uploadForm("a.pdf", "b.pdf", "c.pdf"),
+    );
+
+    expect(mocks.addUploadedSource).toHaveBeenCalledTimes(3);
+    expect(
+      mocks.addUploadedSource.mock.calls.map(
+        (call: unknown[]) => ((call[2] as FormData).get("file") as File).name,
+      ),
+    ).toEqual(["a.pdf", "b.pdf", "c.pdf"]);
+    expect(state.saved).toBe(true);
+  });
+
+  it("hands the pipeline one file per call", async () => {
+    // addUploadedSource is the whole add-by-upload flow for exactly one file.
+    // Passing it the batch would put the cap check on the wrong side of the
+    // loop and assign every position from the same stale maximum.
+    await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf"));
+
+    for (const call of mocks.addUploadedSource.mock.calls) {
+      expect((call[2] as FormData).getAll("file")).toHaveLength(1);
+    }
+  });
+
+  it("refuses more than ten without touching a file", async () => {
+    // Whole, not truncated to the first ten. A silently dropped tail is the
+    // failure a student only notices when the reference list is short.
+    const names = Array.from({ length: 11 }, (_, index) => `p${index}.pdf`);
+
+    const state = await addUploadedSourceAction({}, uploadForm(...names));
+
+    expect(state.message).toMatch(/11 files/i);
+    expect(state.message).toMatch(/up to 10/i);
+    expect(mocks.addUploadedSource).not.toHaveBeenCalled();
+    expect(mocks.readOwnedProject).not.toHaveBeenCalled();
+  });
+
+  it("fills in the citation for each source that landed", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValueOnce({ ok: true, id: "s2" });
+
+    await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf"));
+
+    expect(mocks.runMetered).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not spend the metadata allowance on a file that failed", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: false, reason: "duplicate", sourceId: "s9" })
+      .mockResolvedValueOnce({ ok: true, id: "s2" });
+
+    await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf"));
+
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the duplicate rather than reporting a bare count", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValueOnce({
+        ok: false,
+        reason: "duplicate",
+        sourceId: "s9",
+      });
+
+    const state = await addUploadedSourceAction(
+      {},
+      uploadForm("a.pdf", "b.pdf"),
+    );
+
+    expect(state.message).toContain("b.pdf");
+    expect(state.message).toMatch(/1 of 2 added/i);
+  });
+
+  it("holds the dialog open when part of the batch did not land", async () => {
+    // `saved` is what closes it, and a batch that swallowed a duplicate on the
+    // way out would be the same silent loss the batch cap exists to prevent.
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValueOnce({
+        ok: false,
+        reason: "duplicate",
+        sourceId: "s9",
+      });
+
+    const state = await addUploadedSourceAction(
+      {},
+      uploadForm("a.pdf", "b.pdf"),
+    );
+
+    expect(state.saved).toBeFalsy();
+    // What did land is still named, so the row can be focused behind the
+    // dialog rather than lost with the ones that did not.
+    expect(state.sourceId).toBe("s1");
+  });
+
+  it("closes only once every file landed", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValueOnce({ ok: true, id: "s2" });
+
+    const state = await addUploadedSourceAction(
+      {},
+      uploadForm("a.pdf", "b.pdf"),
+    );
+
+    expect(state.saved).toBe(true);
+    expect(state.message).toBeUndefined();
+  });
+
+  it("stops at the project cap rather than repeating one message", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValue({ ok: false, reason: "cap" });
+
+    const state = await addUploadedSourceAction(
+      {},
+      uploadForm("a.pdf", "b.pdf", "c.pdf", "d.pdf"),
+    );
+
+    // The cap belongs to the project, not to the file, so the third and
+    // fourth are never attempted and the message is printed once.
+    expect(mocks.addUploadedSource).toHaveBeenCalledTimes(2);
+    expect(state.message?.match(/50 sources/g)).toHaveLength(1);
+  });
+
+  it("carries on past a file the pipeline rejected", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({
+        ok: false,
+        reason: "invalid",
+        message: "Only PDF uploads are supported in this phase.",
+      })
+      .mockResolvedValueOnce({ ok: true, id: "s2" });
+
+    const state = await addUploadedSourceAction(
+      {},
+      uploadForm("notes.txt", "b.pdf"),
+    );
+
+    expect(mocks.addUploadedSource).toHaveBeenCalledTimes(2);
+    expect(state.message).toContain("notes.txt: Only PDF uploads are supported");
+    expect(state.sourceId).toBe("s2");
+  });
+
+  it("groups an identical failure rather than repeating it per file", async () => {
+    // The upload rate limit spends a slot per file, so tripping it partway
+    // through fails every remaining PDF with the same sentence. Five copies
+    // of it is a wall the student stops reading before the end.
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValue({
+        ok: false,
+        reason: "upload",
+        message: "Too many uploads at once. Wait a few minutes and try again.",
+      });
+
+    const state = await addUploadedSourceAction(
+      {},
+      uploadForm("a.pdf", "b.pdf", "c.pdf", "d.pdf"),
+    );
+
+    expect(state.message?.match(/Too many uploads/g)).toHaveLength(1);
+    expect(state.message).toContain("3 files:");
+  });
+
+  it("rejects a submission carrying no file at all", async () => {
+    const form = new FormData();
+    form.set("projectId", "p1");
+
+    const state = await addUploadedSourceAction({}, form);
+
+    expect(state.message).toMatch(/at least one pdf/i);
+    expect(mocks.addUploadedSource).not.toHaveBeenCalled();
+  });
+
+  it("ignores the empty File a cleared picker submits", async () => {
+    // Otherwise the student gets "Choose a PDF file to upload." about a file
+    // they never picked.
+    const form = new FormData();
+    form.set("projectId", "p1");
+    form.append("file", new File([], "", { type: "application/pdf" }));
+
+    const state = await addUploadedSourceAction({}, form);
+
+    expect(state.message).toMatch(/at least one pdf/i);
+    expect(mocks.addUploadedSource).not.toHaveBeenCalled();
   });
 });

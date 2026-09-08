@@ -4,6 +4,10 @@ import { DocumentExtractionStatus } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { resolveDocumentExtraction } from "@/src/features/documents/server/grounding";
+import {
+  allocateBudget,
+  mapWithConcurrency,
+} from "@/src/lib/ai/grounding/budget";
 
 // Generating across a whole collection reuses the single-document chain
 // unchanged, by folding every document into one synthetic AiDocumentContext —
@@ -53,78 +57,6 @@ export type CollectionGrounding = {
   skipped: Array<{ id: string; title: string }>;
 };
 
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  run: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-
-  const workers = Array.from(
-    { length: Math.min(limit, items.length) },
-    async () => {
-      for (;;) {
-        const index = cursor++;
-
-        if (index >= items.length) {
-          return;
-        }
-
-        results[index] = await run(items[index]);
-      }
-    },
-  );
-
-  await Promise.all(workers);
-
-  return results;
-}
-
-/**
- * Hand out a character budget across documents by water-filling: everyone
- * asking for less than an equal share gets all of it, and what they leave
- * unclaimed is redistributed to the documents that want more.
- *
- * A flat equal split would waste the budget whenever documents are uneven,
- * which they almost always are — four documents of 90k/5k/3k/2k would take
- * 18k each and throw away 10k of headroom the long one could have used.
- */
-function allocateBudget(lengths: number[], budget: number): number[] {
-  const allocations = new Array<number>(lengths.length).fill(0);
-  let remainingBudget = budget;
-  let pending = lengths.map((length, index) => ({ length, index }));
-
-  while (pending.length > 0 && remainingBudget > 0) {
-    const fairShare = Math.floor(remainingBudget / pending.length);
-
-    if (fairShare <= 0) {
-      break;
-    }
-
-    const satisfied = pending.filter((entry) => entry.length <= fairShare);
-
-    if (satisfied.length === 0) {
-      // Every remaining document wants more than its share: split what is
-      // left evenly and stop.
-      for (const entry of pending) {
-        allocations[entry.index] = fairShare;
-      }
-
-      return allocations;
-    }
-
-    for (const entry of satisfied) {
-      allocations[entry.index] = entry.length;
-      remainingBudget -= entry.length;
-    }
-
-    const claimed = new Set(satisfied.map((entry) => entry.index));
-    pending = pending.filter((entry) => !claimed.has(entry.index));
-  }
-
-  return allocations;
-}
 
 function buildDocumentText(
   document: CollectionSourceDocument,

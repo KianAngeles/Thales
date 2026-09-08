@@ -1,0 +1,306 @@
+import { revalidatePath } from "next/cache";
+import { NextResponse, type NextRequest } from "next/server";
+import {
+  AiProvider,
+  ChatMessageRole,
+  ChatSessionMode,
+  ChatSessionSurface,
+  UsageFeature,
+} from "@prisma/client";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
+import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
+import {
+  checkRateLimit,
+  rateLimits,
+  retryAfterSeconds,
+} from "@/src/server/guards/rate-limit";
+import {
+  isAnyChatProviderConfigured,
+  streamStudyPartnerReply,
+} from "@/src/features/study-partner/server/chain";
+import { readPreferences } from "@/src/features/settings/server/read";
+import { prisma } from "@/src/lib/db/client";
+import { readOwnedProject } from "@/src/features/research/server/projects";
+import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
+import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
+import {
+  beginMeteredTurn,
+  isUsageLimitError,
+} from "@/src/features/usage/server/meter";
+
+// The project chat: a sibling of the study-partner route, grounded on the
+// source pack instead of one document.
+//
+// It reuses that route's shape deliberately, including the thing that is easy
+// to get wrong — `beginMeteredTurn` runs **before** the `ReadableStream` is
+// constructed, so a student out of allowance gets a 429 with a message rather
+// than a 200 carrying an error inside a stream the client has already started
+// rendering.
+//
+// Charged to `UsageFeature.CHAT`, not to a research bucket. Chat is chat: a
+// project chat turn costs what a study-partner turn costs, and filing it
+// elsewhere would misreport the /settings breakdown that D7 split the features
+// to make honest.
+
+const MAX_MESSAGE_LENGTH = 4_000;
+const HISTORY_WINDOW = 12;
+
+function encodeLine(payload: Record<string, unknown>) {
+  return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
+}
+
+export async function POST(request: NextRequest) {
+  const auth = await requireApiUser(request, { mode: "json" });
+
+  if (!auth.ok) {
+    return auth.response;
+  }
+
+  const { appUser } = auth;
+
+  // The same rate limit as chat, for the same reason: the credit allowance
+  // caps what a day costs, and this caps how fast it can be spent.
+  const limit = await checkRateLimit(rateLimits.chat, appUser.id);
+
+  if (!limit.ok) {
+    return NextResponse.json(
+      { message: "You are sending messages too quickly. Wait a moment." },
+      {
+        status: 429,
+        headers: { "retry-after": String(retryAfterSeconds(limit)) },
+      },
+    );
+  }
+
+  if (!isAnyChatProviderConfigured()) {
+    return NextResponse.json(
+      {
+        message:
+          "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat.",
+      },
+      { status: 503 },
+    );
+  }
+
+  let body: { projectId?: unknown; message?: unknown; sessionId?: unknown };
+
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ message: "Malformed request." }, { status: 400 });
+  }
+
+  const projectId = String(body.projectId ?? "").trim();
+  const message = String(body.message ?? "").trim();
+  const sessionId = String(body.sessionId ?? "").trim() || null;
+
+  if (!projectId || !message) {
+    return NextResponse.json(
+      { message: "A project and a message are both required." },
+      { status: 400 },
+    );
+  }
+
+  if (message.length > MAX_MESSAGE_LENGTH) {
+    return NextResponse.json(
+      { message: "That message is too long. Break it into a few questions." },
+      { status: 400 },
+    );
+  }
+
+  // Resolved owner-scoped **before any context is assembled**, per §6's
+  // security note. A project id from a request body is a claim, not a fact.
+  const project = await readOwnedProject(appUser.id, projectId);
+
+  if (!project) {
+    return NextResponse.json(
+      { message: "That project could not be found." },
+      { status: 404 },
+    );
+  }
+
+  const context = await buildResearchChatContext(
+    appUser.id,
+    projectId,
+    project.title,
+  );
+
+  if (!context) {
+    return NextResponse.json(
+      {
+        message:
+          "This project has no sources with readable text yet, so there is nothing to ground a conversation on. Add a source and generate its card first.",
+      },
+      { status: 409 },
+    );
+  }
+
+  // Owner-scoped on both the session and the project: a session id from the
+  // client names a row, and naming one is not owning it.
+  const existingSession = sessionId
+    ? await prisma.chatSession.findFirst({
+        where: { id: sessionId, userId: appUser.id, researchProjectId: projectId },
+        select: {
+          id: true,
+          messages: {
+            orderBy: { createdAt: "desc" },
+            take: HISTORY_WINDOW,
+            select: { role: true, content: true },
+          },
+        },
+      })
+    : null;
+
+  const history = existingSession
+    ? [...existingSession.messages].reverse().map((entry) => ({
+        role:
+          entry.role === ChatMessageRole.USER
+            ? ("USER" as const)
+            : ("ASSISTANT" as const),
+        content: entry.content,
+      }))
+    : [];
+
+  const preferences = await readPreferences(appUser.id);
+
+  const estimate = estimateChatTurn({
+    message,
+    history,
+    document: context.document,
+  });
+
+  let turn;
+
+  try {
+    // Before the stream opens, and that ordering is the whole point: a 429
+    // has to be a status code the client can read, not an error object
+    // arriving inside a response it already committed to rendering.
+    turn = await beginMeteredTurn({
+      userId: appUser.id,
+      timeZone: appUser.timeZone,
+      feature: UsageFeature.CHAT,
+      estimate,
+    });
+  } catch (error) {
+    if (isUsageLimitError(error)) {
+      return NextResponse.json(
+        { message: error.message, usage: error.snapshot },
+        { status: 429 },
+      );
+    }
+
+    throw error;
+  }
+
+  const session =
+    existingSession ??
+    (await prisma.chatSession.create({
+      data: {
+        userId: appUser.id,
+        researchProjectId: projectId,
+        mode: ChatSessionMode.RESEARCH,
+        surface: ChatSessionSurface.WORKSPACE,
+        title: project.title,
+      },
+      select: { id: true },
+    }));
+
+  await prisma.chatMessage.create({
+    data: {
+      sessionId: session.id,
+      role: ChatMessageRole.USER,
+      content: message,
+    },
+  });
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      // The whole turn runs inside the metering context, so every provider
+      // call the chain makes is charged to this message rather than going
+      // unmetered.
+      await turn.run(async () => {
+        let fullText = "";
+        let replyProvider: AiProvider | null = null;
+        let replyModel: string | null = null;
+
+        controller.enqueue(encodeLine({ type: "session", sessionId: session.id }));
+
+        try {
+          for await (const event of streamStudyPartnerReply({
+            message,
+            history,
+            document: context.document,
+            preferredProvider: preferences.preferredProvider,
+            // Forced, whatever the student's setting. A project chat that
+            // drew on general knowledge would answer questions about their
+            // literature with things no paper in it says.
+            grounding: "strict",
+            displayName: appUser.displayName ?? undefined,
+          })) {
+            if (event.type === "meta") {
+              replyProvider = event.provider;
+              replyModel = event.model;
+              controller.enqueue(
+                encodeLine({
+                  type: "meta",
+                  provider: event.provider,
+                  model: event.model,
+                  sourceCount: context.sourceCount,
+                }),
+              );
+              continue;
+            }
+
+            fullText += event.text;
+            controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
+          }
+
+          if (fullText.trim()) {
+            await prisma.chatMessage.create({
+              data: {
+                sessionId: session.id,
+                role: ChatMessageRole.ASSISTANT,
+                content: fullText,
+                provider: replyProvider,
+                model: replyModel,
+              },
+            });
+          }
+        } catch (error) {
+          console.error("[research.chat] reply failed:", error);
+          controller.enqueue(
+            encodeLine({
+              type: "error",
+              message:
+                "The reply could not be finished. Your message is saved — try asking again.",
+            }),
+          );
+        } finally {
+          try {
+            const usage = await turn.settle();
+
+            controller.enqueue(encodeLine({ type: "usage", usage }));
+          } catch (error) {
+            console.error("[research.chat] could not report usage:", error);
+          }
+
+          revalidatePath(`/research/${projectId}`);
+          controller.close();
+        }
+      });
+    },
+  });
+
+  // Cookies carried onto the stream response. The study-partner route returns
+  // a bare Response here and drops them, which costs it a redundant token
+  // refresh on the next request — harmless, and not worth copying.
+  return applyResponseCookies(
+    auth.response,
+    new NextResponse(stream, {
+      headers: {
+        "content-type": "application/x-ndjson; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+      },
+    }),
+  );
+}

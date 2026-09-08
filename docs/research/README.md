@@ -4,12 +4,14 @@ Documentation for Thales' Research Workspace — a persistent project surface th
 carries a student through a formal academic paper: research question → sources →
 synthesis → outline → draft → defense.
 
-**Status: R0, R1 and R2 complete; R3-R7 planned.** A student can create a
-research project, turn a topic into a saved research question with the coach,
-add sources by upload or by hand, confirm or correct the citation, triage and
-reorder them, keep notes — from a highlight, against a source, or
-free-standing — and get a cached structured card per source. Nothing compares
-one source to another yet: that is R3, and it is what the cards exist for.
+**Status: R0-R3 complete; R4-R7 planned. M1 has shipped.** A student can
+create a research project, turn a topic into a saved research question, add
+sources by upload or by hand, confirm the citation, triage and reorder them,
+keep notes, get a cached card per source — and then synthesise across all of
+them: a literature matrix and coverage warnings that cost no AI call at all,
+and one metered run producing themes, contradictions and a gap analysis in
+which every finding links to a source they uploaded. Nothing is outlined or
+drafted yet; that is R4 and R5.
 
 "Complete" here means the phase's Exact features in
 [`roadmap.md`](./roadmap.md) are reachable from the interface, not merely
@@ -88,7 +90,6 @@ under `"review"` (D6).
 **One is still open: D4**, how hard Draft mode is gated. It blocks R5 and
 nothing earlier.
 
-**Next task: R3-1.** [`roadmap.md`](./roadmap.md) §6. Read
-[`architecture.md`](./architecture.md) §3 first — R3 is the reduce step the
-whole map/reduce shape was built for, and its prompt size is bounded by card
-count rather than by paper length.
+**Next task: R4-1.** [`roadmap.md`](./roadmap.md) §7. R4 turns the synthesis
+into a section outline; `domain/templates.ts` has been sitting unused since
+R0 waiting for it.

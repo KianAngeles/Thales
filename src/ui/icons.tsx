@@ -358,3 +358,28 @@ export function DocumentIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/**
+ * The upload target, drawn once for both drop surfaces: the full-page overlay
+ * and the inline zone in the add-source dialog. Two hand-drawn clouds at
+ * different stroke weights is exactly the drift a shared set exists to stop.
+ */
+export function UploadCloudIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M7.5 17.5a4 4 0 0 1-.6-7.95 5 5 0 0 1 9.7-1.9A4.5 4.5 0 0 1 16.5 17.5H7.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 19v-7M9 14.5 12 11.5 15 14.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}

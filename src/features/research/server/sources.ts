@@ -51,6 +51,12 @@ const sourceListSelect = {
   cardDegradedGrounding: true,
   cardEditedAt: true,
   updatedAt: true,
+  // The card itself, which R3 needs: the literature matrix is a pure
+  // derivation from these, and it renders from the same list query the Sources
+  // tab already runs rather than a second one. R2 left it out because the row
+  // showed none of it — at fifty sources this is ~100 kB, which is the price
+  // of a matrix that costs no AI call and no extra round trip.
+  sourceCard: true,
   // Just enough of the document for the row to say why its card action is
   // disabled. §5 wants a scanned PDF surfaced at add time, which means the
   // list itself has to know, not only the detail page.

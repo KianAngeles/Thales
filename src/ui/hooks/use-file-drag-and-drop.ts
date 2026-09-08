@@ -1,14 +1,24 @@
 import { useCallback, useRef, useState, type DragEvent } from "react";
 
 type UseFileDragAndDropOptions = {
-  onDropFile: (file: File) => void;
+  /**
+   * Every file in the drop, in the order the browser reports them.
+   *
+   * All of them rather than the first, because the caller is the only thing
+   * that knows how many it can take — the research source dialog accepts ten,
+   * the document forms one. A hook that decided for them would silently
+   * discard nine files on the way to a surface built to hold them.
+   */
+  onDropFiles: (files: File[]) => void;
 };
 
 function isFileDrag(event: DragEvent) {
   return Array.from(event.dataTransfer?.types ?? []).includes("Files");
 }
 
-export function useFileDragAndDrop({ onDropFile }: UseFileDragAndDropOptions) {
+export function useFileDragAndDrop({
+  onDropFiles,
+}: UseFileDragAndDropOptions) {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const dragDepthRef = useRef(0);
 
@@ -53,13 +63,13 @@ export function useFileDragAndDrop({ onDropFile }: UseFileDragAndDropOptions) {
       dragDepthRef.current = 0;
       setIsDraggingOver(false);
 
-      const file = event.dataTransfer?.files?.[0];
+      const files = Array.from(event.dataTransfer?.files ?? []);
 
-      if (file) {
-        onDropFile(file);
+      if (files.length > 0) {
+        onDropFiles(files);
       }
     },
-    [onDropFile],
+    [onDropFiles],
   );
 
   return {

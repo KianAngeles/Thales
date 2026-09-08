@@ -18,6 +18,12 @@ import {
   listSourcesNeedingCards,
 } from "@/src/features/research/server/sources";
 import { listNotes } from "@/src/features/research/server/notes";
+import { listArtifacts } from "@/src/features/research/server/artifacts";
+import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/domain/matrix";
+import { readQuestionFields } from "@/src/features/research/domain/project-fields";
+import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
+import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
+import { SynthesisTab } from "@/src/features/research/ui/synthesis-tab";
 import { SourceList } from "@/src/features/research/ui/source-list";
 import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
 import { QuestionCoach } from "@/src/features/research/ui/question-coach";
@@ -87,11 +93,35 @@ export default async function ResearchProjectPage(props: {
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const [sources, needingCards, notes] = await Promise.all([
+  const [sources, needingCards, notes, artifacts, usage] = await Promise.all([
     listSources(appUser.id, project.id),
     listSourcesNeedingCards(appUser.id, project.id),
     listNotes(appUser.id, project.id),
+    listArtifacts(appUser.id, project.id),
+    getUsageSnapshotForUser(appUser.id, appUser.timeZone),
   ]);
+
+  // The matrix and the coverage warnings are derived here, on the server,
+  // from rows already fetched. No AI call, no second query — which is the
+  // property architecture.md §3 asks R3 to hold.
+  const matrixRows = buildMatrix(sources);
+  const qualifyingSourceIds = sources
+    .filter(qualifiesForSynthesis)
+    .map((source) => source.id);
+
+  // The chip label for a claim: short enough to sit inline, and resolved
+  // from the sources already in hand rather than by a second query.
+  const sourceLabels = new Map(
+    sources.map((source) => {
+      const authors = formatAuthorList(readAuthors(source.authors));
+      const label =
+        [authors, source.year ? String(source.year) : null]
+          .filter((entry): entry is string => Boolean(entry))
+          .join(" ") || source.title;
+
+      return [source.id, { id: source.id, label }];
+    }),
+  );
 
   // The note rows carry a sourceId, not a title. Resolved from the sources
   // already fetched rather than by a join, so the project-level list can say
@@ -105,7 +135,21 @@ export default async function ResearchProjectPage(props: {
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
       descriptor.phase,
-      descriptor.phase === ResearchPhase.SOURCES ? (
+      descriptor.phase === ResearchPhase.SYNTHESIS ? (
+        <SynthesisTab
+          key={descriptor.phase}
+          projectId={project.id}
+          projectTitle={project.title}
+          rows={matrixRows}
+          subQuestions={readQuestionFields(project).subQuestions}
+          artifacts={artifacts}
+          sourceLabels={sourceLabels}
+          qualifyingSourceIds={qualifyingSourceIds}
+          hasResearchQuestion={Boolean(project.researchQuestion)}
+          remainingCredits={usage.remainingCredits}
+          allowanceCredits={usage.allowanceCredits}
+        />
+      ) : descriptor.phase === ResearchPhase.SOURCES ? (
         <SourceList
           key={descriptor.phase}
           projectId={project.id}

@@ -20,15 +20,77 @@ vi.mock("@/src/features/research/actions/sources", () => actions);
 
 import { AddSourceDialog } from "@/src/features/research/ui/add-source-dialog";
 
-function renderDialog() {
+function renderDialog(overrides: { sourceCount?: number } = {}) {
   render(
     <AddSourceDialog
       projectId="p1"
       atCap={false}
-      sourceCount={2}
+      sourceCount={overrides.sourceCount ?? 2}
       maxSources={50}
     />,
   );
+}
+
+/**
+ * Puts files on the picker.
+ *
+ * jsdom has no file dialog, so the FileList is written onto the input and a
+ * change event fired — which is exactly what the component reads.
+ */
+function pick(...names: string[]) {
+  const input = screen.getByLabelText(/the pdfs/i) as HTMLInputElement;
+
+  act(() => {
+    fireEvent.change(input, {
+      target: {
+        files: names.map(
+          (name) => new File([new Uint8Array([37])], name, { type: "application/pdf" }),
+        ),
+      },
+    });
+  });
+}
+
+/** The form, which is the drop target — not just the dashed zone inside it. */
+function uploadForm() {
+  const input = screen.getByLabelText(/the pdfs/i) as HTMLInputElement;
+  const form = input.form;
+
+  if (!form) {
+    throw new Error("the file input is not inside a form");
+  }
+
+  return form;
+}
+
+/** The dashed panel that carries the drag state for CSS. */
+function dropZone() {
+  const zone = uploadForm().querySelector(".file-drop-zone");
+
+  if (!zone) {
+    throw new Error("no drop zone rendered");
+  }
+
+  return zone;
+}
+
+/**
+ * Drags files over the form.
+ *
+ * The hook ignores anything whose `dataTransfer.types` does not announce
+ * files, so a drag of selected text does not arm the zone. That check is the
+ * reason this has to be spelled out rather than fired bare.
+ */
+function dragOver(target: Element, types: string[] = ["Files"]) {
+  act(() => {
+    fireEvent.dragEnter(target, { dataTransfer: { types } });
+  });
+}
+
+function dragAway(target: Element, types: string[] = ["Files"]) {
+  act(() => {
+    fireEvent.dragLeave(target, { dataTransfer: { types } });
+  });
 }
 
 function open() {
@@ -173,5 +235,186 @@ describe("closing on a completed save", () => {
     expect(messages.filter((entry) => /while rendering a different component/i.test(entry))).toEqual([]);
 
     errors.mockRestore();
+  });
+});
+
+describe("taking more than one PDF", () => {
+  it("lets the picker take a batch", () => {
+    renderDialog();
+    open();
+
+    expect(
+      (screen.getByLabelText(/the pdfs/i) as HTMLInputElement).multiple,
+    ).toBe(true);
+  });
+
+  it("lists every name rather than a count", () => {
+    // Which file was left out of a batch is the one thing a student cannot
+    // reconstruct afterwards.
+    renderDialog();
+    open();
+    pick("burnout.pdf", "workload.pdf", "region-iv-a.pdf");
+
+    expect(screen.getByText("burnout.pdf")).toBeTruthy();
+    expect(screen.getByText("workload.pdf")).toBeTruthy();
+    expect(screen.getByText("region-iv-a.pdf")).toBeTruthy();
+  });
+
+  it("counts the batch on the button", () => {
+    renderDialog();
+    open();
+    pick("a.pdf", "b.pdf", "c.pdf");
+
+    expect(screen.getByRole("button", { name: /add 3 sources/i })).toBeTruthy();
+  });
+
+  it("stops a batch over the limit before it is submitted", () => {
+    // Caught here so nobody waits on twenty uploads for a no. The action
+    // checks it again, because a form control is not a guard.
+    renderDialog();
+    open();
+    pick(...Array.from({ length: 11 }, (_, index) => `p${index}.pdf`));
+
+    // "Add up to 10..." is the warning; the zone's standing hint reads
+    // "Up to 10 at a time, 20 MB each" and is not what this asserts.
+    expect(screen.getByText(/add up to 10 at a time/i)).toBeTruthy();
+    expect(
+      (screen.getByRole("button", {
+        name: /add 11 sources/i,
+      }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("counts against the room left in the project, not the batch limit", () => {
+    // 48 of 50 used, so two is the number that will actually go through —
+    // showing ten there would promise eight the server then refuses. Asserted
+    // on the standing hint rather than the over-limit warning, because the
+    // ceiling has to be readable before anything is picked.
+    renderDialog({ sourceCount: 48 });
+    open();
+
+    expect(screen.getByText(/room for 2 more in this project/i)).toBeTruthy();
+  });
+
+  it("says nothing about a batch until one is picked", () => {
+    renderDialog();
+    open();
+
+    expect(screen.getByRole("button", { name: /^add source$/i })).toBeTruthy();
+  });
+});
+
+describe("dragging files onto the form", () => {
+  it("arms the zone when a file drag arrives", () => {
+    renderDialog();
+    open();
+
+    expect(dropZone().getAttribute("data-dragging")).toBe("false");
+
+    dragOver(uploadForm());
+
+    expect(dropZone().getAttribute("data-dragging")).toBe("true");
+  });
+
+  it("says what releasing will do", () => {
+    // The state change is carried in words as well as colour, so it survives
+    // a monochrome display and reduced motion.
+    renderDialog();
+    open();
+
+    expect(screen.getByText(/drop pdfs here, or click to browse/i)).toBeTruthy();
+
+    dragOver(uploadForm());
+
+    expect(screen.getByText(/release to add them/i)).toBeTruthy();
+    expect(screen.queryByText(/click to browse/i)).toBeNull();
+  });
+
+  it("takes the whole form as the target, not just the dashed panel", () => {
+    // A PDF let go two centimetres outside the zone would otherwise reach the
+    // browser's own handler, which navigates the tab to the file and takes
+    // the dialog with it.
+    renderDialog();
+    open();
+
+    dragOver(screen.getByRole("button", { name: /^add source$/i }));
+
+    expect(dropZone().getAttribute("data-dragging")).toBe("true");
+  });
+
+  it("ignores a drag that is not carrying files", () => {
+    // Dragging selected text across the dialog must not light up a drop
+    // target that would do nothing with it.
+    renderDialog();
+    open();
+
+    dragOver(uploadForm(), ["text/plain"]);
+
+    expect(dropZone().getAttribute("data-dragging")).toBe("false");
+  });
+
+  it("stays armed while the pointer crosses a child element", () => {
+    // dragleave fires on every boundary inside the target, so a depth count
+    // is what stops the zone flickering as the pointer moves over the icon
+    // and back onto the panel.
+    renderDialog();
+    open();
+
+    dragOver(uploadForm());
+    dragOver(dropZone());
+    dragAway(dropZone());
+
+    expect(dropZone().getAttribute("data-dragging")).toBe("true");
+  });
+
+  it("disarms once the drag actually leaves", () => {
+    renderDialog();
+    open();
+
+    dragOver(uploadForm());
+    dragAway(uploadForm());
+
+    expect(dropZone().getAttribute("data-dragging")).toBe("false");
+  });
+
+  it("disarms on release", () => {
+    renderDialog();
+    open();
+
+    dragOver(uploadForm());
+
+    act(() => {
+      fireEvent.drop(uploadForm(), { dataTransfer: { types: ["Files"], files: [] } });
+    });
+
+    expect(dropZone().getAttribute("data-dragging")).toBe("false");
+  });
+});
+
+describe("the zone stays operable without a pointer", () => {
+  it("keeps the file input in the tab order", () => {
+    // Visually hidden, not `hidden`: hiding it outright would make the only
+    // way to add a PDF a drag, which is not a keyboard gesture.
+    renderDialog();
+    open();
+
+    const input = screen.getByLabelText(/the pdfs/i) as HTMLInputElement;
+
+    expect(input.type).toBe("file");
+    expect(input.hidden).toBe(false);
+    expect(input.disabled).toBe(false);
+  });
+
+  it("names the field rather than the instruction inside it", () => {
+    // The visible prompt changes under a drag; the accessible name must not,
+    // so it is pinned to the field heading with aria-labelledby.
+    renderDialog();
+    open();
+
+    const input = screen.getByLabelText(/the pdfs/i);
+
+    dragOver(uploadForm());
+
+    expect(screen.getByLabelText(/the pdfs/i)).toBe(input);
   });
 });

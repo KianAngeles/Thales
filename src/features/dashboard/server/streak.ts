@@ -38,6 +38,8 @@ export const STREAK_EVENT_TYPES: Record<StreakCountsAs, ProgressEventType[]> = {
     // Decision D6: research activity is study, and it is not review.
     // Adding it to "review" would rewrite streaks students already earned.
     ProgressEventType.RESEARCH_SOURCE_READ,
+    // Same D6 narrowing. Generating a synthesis is study; it is not review.
+    ProgressEventType.RESEARCH_SYNTHESIS_SAVED,
   ],
   review: [
     ProgressEventType.QUIZ_COMPLETED,
