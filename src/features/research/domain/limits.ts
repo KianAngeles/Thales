@@ -72,6 +72,23 @@ export const MAX_RESEARCH_LIST_ITEMS = 8;
 export const MAX_SOURCES_PER_PROJECT = 50;
 
 /**
+ * How many PDFs one upload may carry.
+ *
+ * Ten, and a batch above it is refused whole rather than truncated to the
+ * first ten. A silently dropped tail is the failure a student would only
+ * notice weeks later, when a paper they are certain they added turns out to
+ * be missing from the reference list.
+ *
+ * The number is bounded from below by what one request has to hold: each file
+ * is read into memory whole to be hashed, and `maxPdfUploadBytes` is 20 MB,
+ * so ten is already 200 MB in the worst case. It is bounded from above by the
+ * upload rate limit, which spends one slot per file — at 20 per ten minutes,
+ * ten is exactly two full batches. Both of those ceilings move with this one
+ * or not at all.
+ */
+export const MAX_SOURCE_UPLOAD_BATCH = 10;
+
+/**
  * How many sources may participate in one synthesis.
  *
  * This number is a consequence, not a product decision. A cached source card

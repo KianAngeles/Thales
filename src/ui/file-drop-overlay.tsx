@@ -1,24 +1,4 @@
-import type { SVGProps } from "react";
-
-function UploadCloudIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M7.5 17.5a4 4 0 0 1-.6-7.95 5 5 0 0 1 9.7-1.9A4.5 4.5 0 0 1 16.5 17.5H7.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 19v-7M9 14.5 12 11.5 15 14.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+import { UploadCloudIcon } from "@/src/ui/icons";
 
 type FileDropOverlayProps = {
   active: boolean;

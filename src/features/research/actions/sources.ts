@@ -11,7 +11,10 @@ import {
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
-import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
+import {
+  MAX_SOURCE_UPLOAD_BATCH,
+  MAX_SOURCES_PER_PROJECT,
+} from "@/src/features/research/domain/limits";
 import {
   manualSourceSchema,
   triageSchema,
@@ -151,6 +154,82 @@ export async function addManualSourceAction(
   return { saved: true, sourceId: result.id };
 }
 
+/**
+ * What a partly-successful batch tells the student.
+ *
+ * Built from counts and file names rather than from the first failure:
+ * "some of them did not work" is not something anyone can act on, and
+ * "chapter-2.pdf: Only PDF uploads are supported in this phase" is.
+ *
+ * Failures are grouped by message rather than listed one per file. The upload
+ * rate limit spends a slot per file and the 20 MB ceiling is checked per file,
+ * so either one fails every remaining PDF identically — and eight copies of
+ * one sentence is a wall the student stops reading before the end of it.
+ */
+function summariseUpload(input: {
+  added: number;
+  total: number;
+  duplicateNames: string[];
+  problems: { name: string; message: string }[];
+  capped: boolean;
+}): string {
+  const lines: string[] = [];
+
+  if (input.added > 0) {
+    lines.push(`${input.added} of ${input.total} added.`);
+  }
+
+  if (input.duplicateNames.length === 1) {
+    lines.push(
+      `${input.duplicateNames[0]} is already a source in this project.`,
+    );
+  } else if (input.duplicateNames.length > 1) {
+    lines.push(
+      `${input.duplicateNames.length} of those are already sources in this project.`,
+    );
+  }
+
+  const namesByMessage = new Map<string, string[]>();
+
+  for (const problem of input.problems) {
+    namesByMessage.set(problem.message, [
+      ...(namesByMessage.get(problem.message) ?? []),
+      problem.name,
+    ]);
+  }
+
+  for (const [message, names] of namesByMessage) {
+    lines.push(
+      names.length === 1
+        ? `${names[0]}: ${message}`
+        : `${names.length} files: ${message}`,
+    );
+  }
+
+  // Last, and unattributed to any one file: the cap is a fact about the
+  // project, and pinning it on whichever PDF happened to be next would read
+  // as that file being the problem.
+  if (input.capped) {
+    lines.push(capMessage());
+  }
+
+  return lines.join(" ");
+}
+
+/**
+ * Adding one to ten PDFs in a single submission.
+ *
+ * The fan-out lives here rather than in `addUploadedSource`, which stays the
+ * whole add-by-upload flow for exactly one file: the storage write, the
+ * content hash, the dedupe and the cap check are all per-file, and a second
+ * entry point taking a list would be a second place for the cap to be missed.
+ *
+ * Sequential on purpose, twice over. `position` is assigned per insert from
+ * the current maximum, so a parallel fan-out would interleave the batch and
+ * land the papers in an order the student did not choose. And each file is
+ * read into memory whole to be hashed, so ten 20 MB PDFs in flight together
+ * is 200 MB this request has no reason to hold at once.
+ */
 export async function addUploadedSourceAction(
   _prevState: SourceFormState,
   formData: FormData,
@@ -162,36 +241,94 @@ export async function addUploadedSourceAction(
     return { message: "Project reference is missing." };
   }
 
+  // Empty entries are dropped rather than sent on: a `multiple` file input
+  // that was touched and then cleared submits one zero-byte File, which would
+  // come back as "Choose a PDF file to upload." about a file nobody picked.
+  const files = formData
+    .getAll("file")
+    .filter((entry): entry is File => entry instanceof File && entry.size > 0);
+
+  if (files.length === 0) {
+    return { message: "Choose at least one PDF to upload." };
+  }
+
+  // Refused whole rather than truncated to the first ten, and refused here —
+  // before the project read and before any file is touched — so that saying
+  // no costs no storage object and leaves nothing to roll back.
+  if (files.length > MAX_SOURCE_UPLOAD_BATCH) {
+    return {
+      message: `That is ${files.length} files. Add up to ${MAX_SOURCE_UPLOAD_BATCH} at a time.`,
+    };
+  }
+
   const project = await readOwnedProject(appUser.id, projectId);
 
   if (!project) {
     return { message: "That project could not be found." };
   }
 
-  const result = await addUploadedSource(appUser.id, projectId, formData);
+  const addedIds: string[] = [];
+  const duplicateNames: string[] = [];
+  const problems: { name: string; message: string }[] = [];
+  let firstDuplicateId: string | undefined;
+  let capped = false;
 
-  if (!result.ok) {
-    if (result.reason === "cap") {
-      return { message: capMessage() };
+  for (const file of files) {
+    // A fresh FormData per file, so the shared pipeline keeps seeing the one
+    // `file` field it has always read.
+    const single = new FormData();
+    single.set("file", file);
+
+    const result = await addUploadedSource(appUser.id, projectId, single);
+
+    if (result.ok) {
+      addedIds.push(result.id);
+      await fillInMetadata(appUser.id, appUser.timeZone, result.id);
+      continue;
     }
 
     if (result.reason === "duplicate") {
-      // Not an error. The PDF is already here, and saying so beats a second
-      // row for one paper in the reference list.
-      return {
-        message: "That PDF is already a source in this project.",
-        sourceId: result.sourceId,
-      };
+      // Not an error, exactly as in the single-file case. The PDF is already
+      // here, and saying so beats a second row for one paper in the reference
+      // list.
+      duplicateNames.push(file.name);
+      firstDuplicateId ??= result.sourceId;
+      continue;
     }
 
-    return { message: result.message };
+    if (result.reason === "cap") {
+      // The cap is a property of the project, not of this file: every file
+      // after it fails the same way, so the loop stops rather than spending
+      // nine more round trips to learn the same thing nine more times.
+      capped = true;
+      break;
+    }
+
+    problems.push({ name: file.name, message: result.message });
   }
 
-  await fillInMetadata(appUser.id, appUser.timeZone, result.id);
+  if (addedIds.length > 0) {
+    revalidatePath(`/research/${projectId}`);
+  }
 
-  revalidatePath(`/research/${projectId}`);
+  // `saved` is what closes the dialog, so it is set only when every file
+  // landed. Anything less and the dialog holds with the summary on screen —
+  // whatever did land is already behind it, and a batch that quietly swallowed
+  // two duplicates would be the same silent loss the batch cap exists to stop.
+  if (addedIds.length === files.length) {
+    return { saved: true, sourceId: addedIds[0] };
+  }
 
-  return { saved: true, sourceId: result.id };
+  return {
+    message: summariseUpload({
+      added: addedIds.length,
+      total: files.length,
+      duplicateNames,
+      problems,
+      capped,
+    }),
+    sourceId: addedIds[0] ?? firstDuplicateId,
+  };
 }
 
 /**

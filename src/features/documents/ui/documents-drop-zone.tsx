@@ -13,18 +13,19 @@ function DocumentsDropZoneSurface({ children }: { children: ReactNode }) {
   const submitFileRef = useDocumentsUploadHandlerRef();
   const openFormRef = useDocumentsFormOpenerRef();
 
-  const handleDropFile = useCallback(
-    (file: File) => {
-      // Reveal the add-document form first, or the file would be attached
-      // to a form the user cannot see.
+  const handleDropFiles = useCallback(
+    (files: File[]) => {
+      // The add-document form holds one PDF at a time, so the rest of a
+      // multi-file drop is not silently queued somewhere the user cannot see
+      // it. The research source dialog is the surface that takes a batch.
       openFormRef?.current?.();
-      submitFileRef?.current?.(file);
+      submitFileRef?.current?.(files[0]);
     },
     [openFormRef, submitFileRef],
   );
 
   const { isDraggingOver, dragHandlers } = useFileDragAndDrop({
-    onDropFile: handleDropFile,
+    onDropFiles: handleDropFiles,
   });
 
   return (

@@ -380,14 +380,18 @@ structured, per-source read that makes affordable synthesis possible.
 
 ### User-facing behavior
 The Sources tab lists the project's sources with triage state, relevance, and an
-access badge. Adding a source offers three routes: upload a PDF, add manually
+access badge. Adding a source offers three routes: upload PDFs, add manually
 (book, website, interview), or — greyed out with "coming soon" — search
-(R7). An uploaded PDF is extracted immediately; metadata is auto-filled and
-shown as *unconfirmed* until the student confirms it. Generating a source card
-is an explicit action per source, with a "generate all missing" that states the
-cost first. The card shows objective, method, findings with page anchors, stated
-limitations, and relevance to *this project's* question. Selecting text in the
-PDF offers "Save as note" alongside the existing "Ask about this". Sources can be
+(R7). The upload route takes up to `MAX_SOURCE_UPLOAD_BATCH` files at a time,
+since a student arrives with a folder rather than one paper; a batch over that
+is refused whole rather than truncated, and one that only partly lands reports
+which files did not and why. Each uploaded PDF is extracted immediately;
+metadata is auto-filled and shown as *unconfirmed* until the student confirms
+it. Generating a source card is an explicit action per source, with a
+"generate all missing" that states the cost first. The card shows objective,
+method, findings with page anchors, stated limitations, and relevance to
+*this project's* question. Selecting text in the PDF offers "Save as note"
+alongside the existing "Ask about this". Sources can be
 marked TO_READ / READING / READ / EXCLUDED, with a reason required to exclude.
 
 ### Exact features

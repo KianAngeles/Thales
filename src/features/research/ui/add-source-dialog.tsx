@@ -1,16 +1,19 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useCallback, useId, useRef, useState } from "react";
 import {
   addManualSourceAction,
   addUploadedSourceAction,
   type SourceFormState,
 } from "@/src/features/research/actions/sources";
+import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Segmented } from "@/src/ui/segmented";
+import { UploadCloudIcon } from "@/src/ui/icons";
 import { Spinner } from "@/src/ui/spinner";
+import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 // The three ways in, one of which is not built yet.
@@ -115,6 +118,10 @@ export function AddSourceDialog({
               state={uploadState}
               formAction={uploadAction}
               pending={uploading}
+              maxAtOnce={Math.min(
+                MAX_SOURCE_UPLOAD_BATCH,
+                Math.max(maxSources - sourceCount, 1),
+              )}
             />
           ) : (
             <ManualSourceForm
@@ -135,45 +142,181 @@ export function AddSourceDialog({
   );
 }
 
+/**
+ * The upload route, which takes up to `maxAtOnce` PDFs at a time.
+ *
+ * `maxAtOnce` is the smaller of the batch limit and the room left in the
+ * project, so the count on screen is the number that will actually go
+ * through rather than a ceiling the server then refuses half of. The
+ * over-limit case is caught here *and* in the action: this one exists to
+ * stop the student uploading twenty files and waiting for a no, and the
+ * one in the action exists because a form control is not a guard.
+ *
+ * The drop target is the whole form, not just the dashed zone. A PDF let go
+ * two centimetres outside the zone would otherwise reach the browser's own
+ * handler, which navigates the tab to the file — closing the dialog and
+ * losing whatever was already picked. The zone is where dropping is
+ * advertised; the form is where it works.
+ */
 function UploadSourceForm({
   projectId,
   state,
   formAction,
   pending,
+  maxAtOnce,
 }: {
   projectId: string;
   state: SourceFormState;
   formAction: (payload: FormData) => void;
   pending: boolean;
+  maxAtOnce: number;
 }) {
-  const [fileName, setFileName] = useState<string | null>(null);
+  const inputId = useId();
+  const headingId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [fileNames, setFileNames] = useState<string[]>([]);
+  const tooMany = fileNames.length > maxAtOnce;
+
+  const handleDropFiles = useCallback((dropped: File[]) => {
+    const input = inputRef.current;
+
+    if (!input) {
+      return;
+    }
+
+    // A FileList can only be written through a DataTransfer, and this is what
+    // puts dropped files onto the real input — so the form submits them
+    // through the same `file` field the picker uses, and the action needs to
+    // know nothing about how they arrived.
+    //
+    // jsdom does not implement DataTransfer, so this is guarded: without it
+    // the zone degrades to click-to-browse rather than throwing on a drop.
+    try {
+      const transfer = new DataTransfer();
+
+      for (const file of dropped) {
+        transfer.items.add(file);
+      }
+
+      input.files = transfer.files;
+    } catch {
+      return;
+    }
+
+    // Read back off the input rather than from `dropped`. The names on screen
+    // are then a report of what the form is actually carrying, and cannot
+    // claim a file the assignment did not take.
+    setFileNames(Array.from(input.files ?? [], (file) => file.name));
+  }, []);
+
+  const { isDraggingOver, dragHandlers } = useFileDragAndDrop({
+    onDropFiles: handleDropFiles,
+  });
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={formAction} className="space-y-4" {...dragHandlers}>
       <input type="hidden" name="projectId" value={projectId} />
 
-      <label className="block space-y-2">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-          The PDF
+      <div className="space-y-2">
+        <span
+          id={headingId}
+          className="block text-xs font-semibold uppercase tracking-[0.16em] text-muted"
+        >
+          The PDFs
         </span>
-        <input
-          type="file"
-          name="file"
-          accept="application/pdf"
-          required
-          onChange={(event) =>
-            setFileName(event.target.files?.[0]?.name ?? null)
-          }
-          className="block w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-foreground file:mr-4 file:rounded-full file:border-0 file:bg-primary file:px-4 file:py-1.5 file:text-sm file:font-semibold file:text-on-primary"
-        />
-      </label>
 
-      {fileName ? (
-        <p className="text-sm text-muted">{`Selected: ${fileName}`}</p>
+        <div
+          data-dragging={isDraggingOver}
+          className={[
+            "file-drop-zone rounded-2xl border-2",
+            "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+            isDraggingOver
+              ? "border-solid border-primary bg-primary/[0.12]"
+              : "border-dashed border-border bg-surface-strong/40 hover:border-primary/40 hover:bg-primary/[0.04]",
+          ].join(" ")}
+        >
+          {/* Visually hidden rather than `hidden`: it stays in the tab order,
+              so the zone is reachable and operable from the keyboard exactly
+              as the bare input was. The label makes the whole panel a click
+              target, and aria-labelledby holds the accessible name at "The
+              PDFs" while the visible prompt changes under the drag. */}
+          <input
+            ref={inputRef}
+            id={inputId}
+            aria-labelledby={headingId}
+            type="file"
+            name="file"
+            accept="application/pdf"
+            multiple
+            required
+            onChange={(event) =>
+              setFileNames(
+                Array.from(event.target.files ?? [], (file) => file.name),
+              )
+            }
+            className="sr-only"
+          />
+
+          <label
+            htmlFor={inputId}
+            className="flex cursor-pointer flex-col items-center gap-3 px-6 py-8 text-center"
+          >
+            <span
+              className={[
+                "file-drop-zone-plate flex size-12 items-center justify-center rounded-full",
+                isDraggingOver
+                  ? "bg-primary/20 text-primary"
+                  : "bg-surface-strong/60 text-muted",
+              ].join(" ")}
+            >
+              <UploadCloudIcon className="size-6" />
+            </span>
+
+            <span className="text-sm font-medium leading-6 text-foreground">
+              {isDraggingOver
+                ? "Release to add them"
+                : "Drop PDFs here, or click to browse"}
+            </span>
+
+            <span className="text-xs leading-5 text-muted">
+              {maxAtOnce === MAX_SOURCE_UPLOAD_BATCH
+                ? `Up to ${MAX_SOURCE_UPLOAD_BATCH} at a time, 20 MB each`
+                : `Room for ${maxAtOnce} more in this project, 20 MB each`}
+            </span>
+          </label>
+        </div>
+      </div>
+
+      {fileNames.length > 0 ? (
+        <div className="space-y-1">
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">
+            {`Selected ${fileNames.length} of ${maxAtOnce}`}
+          </p>
+          {/* Every name, not the first few and a count. Which file was left
+              out of a batch is the one thing a student cannot reconstruct
+              afterwards, so the list scrolls rather than truncating. */}
+          <ul className="max-h-40 space-y-0.5 overflow-y-auto text-sm text-foreground">
+            {fileNames.map((name, index) => (
+              <li key={`${name}-${index}`} className="truncate">
+                {name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {tooMany ? (
+        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          {maxAtOnce === MAX_SOURCE_UPLOAD_BATCH
+            ? `That is ${fileNames.length} files. Add up to ${MAX_SOURCE_UPLOAD_BATCH} at a time.`
+            : `That is ${fileNames.length} files, and this project has room for ${maxAtOnce} more. Remove some, or add them in smaller batches.`}
+        </p>
       ) : null}
 
       {/* A duplicate is reported here rather than as an error: the PDF is
-          already in the project, which is information, not a failure. */}
+          already in the project, which is information, not a failure. The
+          same box carries a partly-successful batch's summary, for the same
+          reason — some of it worked, and the student needs to read which. */}
       {state.message ? (
         <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
           {state.message}
@@ -186,9 +329,13 @@ function UploadSourceForm({
         cite it, but nothing here can read it.
       </p>
 
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || tooMany}>
         {pending ? <Spinner className="size-4 animate-spin" /> : null}
-        {pending ? "Uploading..." : "Add source"}
+        {pending
+          ? `Uploading ${fileNames.length > 1 ? `${fileNames.length} PDFs` : "PDF"}...`
+          : fileNames.length > 1
+            ? `Add ${fileNames.length} sources`
+            : "Add source"}
       </Button>
     </form>
   );

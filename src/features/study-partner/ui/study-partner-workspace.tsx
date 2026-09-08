@@ -218,12 +218,14 @@ export function StudyPartnerWorkspace({
 
   const composerRef = useRef<StudyPartnerComposerHandle>(null);
 
-  const handleDropFile = useCallback((file: File) => {
-    composerRef.current?.submitFile(file);
+  // The composer attaches one document at a time, so a multi-file drop takes
+  // the first rather than queueing the rest somewhere the user cannot see.
+  const handleDropFiles = useCallback((files: File[]) => {
+    composerRef.current?.submitFile(files[0]);
   }, []);
 
   const { isDraggingOver, dragHandlers } = useFileDragAndDrop({
-    onDropFile: handleDropFile,
+    onDropFiles: handleDropFiles,
   });
 
   const handleAskAboutReplySelection = useCallback((selectedText: string) => {
