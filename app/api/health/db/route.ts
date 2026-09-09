@@ -1,14 +1,47 @@
 import { prisma } from "@/src/lib/db/client";
+import { createLogger } from "@/src/lib/logger";
+
+const logger = createLogger("health.db");
+const NO_STORE_HEADERS = { "cache-control": "no-store" };
+
+function redactDiagnostic(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+
+  return message
+    .replace(
+      /(postgres(?:ql)?:\/\/[^:\s/]+:)[^@\s]+@/gi,
+      "$1[REDACTED]@",
+    )
+    .replace(
+      /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)[^\s,;]+/gi,
+      "$1[REDACTED]",
+    )
+    .slice(0, 1_000);
+}
 
 export async function GET() {
   try {
     await prisma.$queryRaw`SELECT 1`;
 
-    return Response.json({ ok: true });
+    return Response.json({ ok: true }, { headers: NO_STORE_HEADERS });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unknown database error";
+    const incidentId = crypto.randomUUID();
 
-    return Response.json({ ok: false, error: message }, { status: 500 });
+    logger.error("Database health check failed", {
+      incidentId,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      diagnostic: redactDiagnostic(error),
+    });
+
+    return Response.json(
+      { ok: false, error: "Database unavailable." },
+      {
+        status: 500,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "x-incident-id": incidentId,
+        },
+      },
+    );
   }
 }
