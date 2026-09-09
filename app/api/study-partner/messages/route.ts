@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
     return auth.response;
   }
 
-  const { appUser, supabase } = auth;
+  const { appUser, finalizeResponse, supabase } = auth;
 
   // The credit allowance already caps what chat costs over a day. This caps
   // how fast it can be asked, which is a different failure: a runaway client
@@ -54,22 +54,26 @@ export async function POST(request: NextRequest) {
   const limit = await checkRateLimit(rateLimits.chat, appUser.id);
 
   if (!limit.ok) {
-    return NextResponse.json(
-      { message: "You are sending messages too quickly. Wait a moment." },
-      {
-        status: 429,
-        headers: { "retry-after": String(retryAfterSeconds(limit)) },
-      },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "You are sending messages too quickly. Wait a moment." },
+        {
+          status: 429,
+          headers: { "retry-after": String(retryAfterSeconds(limit)) },
+        },
+      ),
     );
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return NextResponse.json(
-      {
-        message:
-          "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
-      },
-      { status: 503 },
+    return finalizeResponse(
+      NextResponse.json(
+        {
+          message:
+            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
+        },
+        { status: 503 },
+      ),
     );
   }
 
@@ -89,9 +93,11 @@ export async function POST(request: NextRequest) {
   const message = body?.message?.trim();
 
   if (!message) {
-    return NextResponse.json(
-      { message: "Enter a message before sending it to Study Partner." },
-      { status: 400 },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "Enter a message before sending it to Study Partner." },
+        { status: 400 },
+      ),
     );
   }
 
@@ -122,7 +128,9 @@ export async function POST(request: NextRequest) {
     : null;
 
   if (sessionId && !existingSession) {
-    return NextResponse.json({ message: "Conversation not found." }, { status: 404 });
+    return finalizeResponse(
+      NextResponse.json({ message: "Conversation not found." }, { status: 404 }),
+    );
   }
 
   const resolvedDocumentId = documentFieldProvided
@@ -143,9 +151,11 @@ export async function POST(request: NextRequest) {
     : null;
 
   if (resolvedDocumentId && !attachedDocument) {
-    return NextResponse.json(
-      { message: "Attached document not found." },
-      { status: 404 },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "Attached document not found." },
+        { status: 404 },
+      ),
     );
   }
 
@@ -204,9 +214,11 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (isUsageLimitError(error)) {
-      return NextResponse.json(
-        { message: error.message, usage: error.snapshot },
-        { status: 429 },
+      return finalizeResponse(
+        NextResponse.json(
+          { message: error.message, usage: error.snapshot },
+          { status: 429 },
+        ),
       );
     }
 
@@ -456,10 +468,12 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "content-type": "application/x-ndjson; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-    },
-  });
+  return finalizeResponse(
+    new Response(stream, {
+      headers: {
+        "content-type": "application/x-ndjson; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+      },
+    }),
+  );
 }
