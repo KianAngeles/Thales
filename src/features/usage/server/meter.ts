@@ -1,6 +1,7 @@
 import "server-only";
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { AiProvider, UsageEntryStatus, type UsageFeature } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { creditsFor, type UsageEstimate } from "@/src/features/usage/domain/credits";
@@ -9,7 +10,7 @@ import {
   openPeriod,
   readUsageSnapshot,
   releaseReservation,
-  reserveCredits,
+  reserveCreditsWithEntry,
   settleReservation,
   sweepExpiredReservations,
 } from "@/src/features/usage/server/period";
@@ -178,12 +179,16 @@ export async function beginMeteredTurn(input: {
     timeZone: input.timeZone,
   });
 
-  const reserved = await reserveCredits({
+  const entry = await reserveCreditsWithEntry({
+    entryId: randomUUID(),
+    userId: input.userId,
     periodId: period.id,
-    credits: input.estimate.credits,
+    feature: input.feature,
+    estimatedCredits: input.estimate.credits,
+    expiresAt: new Date(Date.now() + RESERVATION_TTL_MS),
   });
 
-  if (!reserved) {
+  if (!entry) {
     throw new UsageLimitError(
       await readUsageSnapshot({
         userId: input.userId,
@@ -191,17 +196,6 @@ export async function beginMeteredTurn(input: {
       }),
     );
   }
-
-  const entry = await prisma.usageEntry.create({
-    data: {
-      userId: input.userId,
-      periodId: period.id,
-      feature: input.feature,
-      estimatedCredits: input.estimate.credits,
-      expiresAt: new Date(Date.now() + RESERVATION_TTL_MS),
-    },
-    select: { id: true },
-  });
 
   const accumulator: UsageAccumulator = {
     calls: 0,
