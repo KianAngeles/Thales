@@ -33,6 +33,8 @@ import {
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
+import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
 
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
@@ -46,6 +48,33 @@ export async function POST(request: NextRequest) {
   }
 
   const { appUser, supabase } = auth;
+
+  const parsedBody = await readStudyPartnerRequestBody(request);
+
+  if (parsedBody.tooLarge) {
+    return NextResponse.json(
+      { message: "That request is too large. Keep messages to 8,000 characters." },
+      { status: 413 },
+    );
+  }
+
+  const body = parsedBody.value as {
+    message?: string;
+    sessionId?: string;
+    documentId?: string;
+    surface?: string;
+  } | null;
+
+  const messageResult = validateStudyPartnerMessage(body?.message);
+
+  if (!messageResult.ok) {
+    return NextResponse.json(
+      { message: messageResult.message },
+      { status: messageResult.reason === "too-large" ? 413 : 400 },
+    );
+  }
+
+  const message = messageResult.message;
 
   // The credit allowance already caps what chat costs over a day. This caps
   // how fast it can be asked, which is a different failure: a runaway client
@@ -73,27 +102,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = (await request.json().catch(() => null)) as {
-    message?: string;
-    sessionId?: string;
-    documentId?: string;
-    surface?: string;
-  } | null;
-
   const surface =
     body?.surface === "WIDGET"
       ? ChatSessionSurface.WIDGET
       : ChatSessionSurface.WORKSPACE;
   const isWidget = surface === ChatSessionSurface.WIDGET;
-
-  const message = body?.message?.trim();
-
-  if (!message) {
-    return NextResponse.json(
-      { message: "Enter a message before sending it to Study Partner." },
-      { status: 400 },
-    );
-  }
 
   const sessionId = body?.sessionId?.trim() || "";
   const documentFieldProvided = typeof body?.documentId === "string";

@@ -20,6 +20,7 @@ import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 
 export type StudyPartnerFormState = {
   message?: string;
@@ -56,18 +57,18 @@ export async function sendStudyPartnerMessageAction(
   formData: FormData,
 ): Promise<StudyPartnerFormState> {
   const appUser = await requireOnboardedAppUser();
-  const message = String(formData.get("message") ?? "").trim();
+  const messageResult = validateStudyPartnerMessage(formData.get("message"));
   const sessionId = String(formData.get("sessionId") ?? "").trim();
   const attachedDocumentId = String(formData.get("documentId") ?? "").trim();
   const documentFieldProvided = formData.has("documentId");
   const returnTo = String(formData.get("returnTo") ?? "study-partner").trim();
   const returnDocumentId = String(formData.get("returnDocumentId") ?? "").trim();
 
-  if (!message) {
-    return {
-      message: "Enter a message before sending it to Study Partner.",
-    };
+  if (!messageResult.ok) {
+    return { message: messageResult.message };
   }
+
+  const message = messageResult.message;
 
   if (!isAnyChatProviderConfigured()) {
     return {
