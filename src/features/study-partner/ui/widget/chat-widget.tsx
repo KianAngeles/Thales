@@ -523,7 +523,7 @@ export function ChatWidget({
             </div>
 
             <p className="mt-4 text-[11px] leading-5 text-muted">
-              This chat clears itself after a day.
+              Chats disappear after 24 hours and are deleted during routine cleanup.
             </p>
           </div>
         ) : null}

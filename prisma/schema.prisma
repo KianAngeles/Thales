@@ -515,6 +515,8 @@ model ChatSession {
   @@index([userId, pinned, updatedAt])
   @@index([documentId, updatedAt])
   @@index([researchProjectId, updatedAt])
+  // Global retention walks this without first knowing the session owner.
+  @@index([surface, updatedAt, id])
   // Resuming a widget thread and sweeping expired ones both filter on this.
   @@index([userId, surface, documentId, updatedAt])
 }
