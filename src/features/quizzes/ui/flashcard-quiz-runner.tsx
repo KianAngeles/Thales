@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
@@ -355,99 +356,43 @@ export function FlashcardQuizRunner({
     shuffle,
   ]);
 
-  // Drilling one question at a time is a keyboard loop: pick, check, advance.
-  // Digits map to what is on screen, so they follow the shuffled order rather
-  // than the stored one. Deliberately re-subscribed every render: the listener
-  // closes over checked/pending/choiceOrder, and a dep array listing them plus
-  // the two handlers would change every render anyway.
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-
-      // Other surfaces on the page (the chat widget) have text fields —
-      // never swallow a keystroke meant for one.
-      const target = event.target as HTMLElement | null;
-
-      if (
-        target?.isContentEditable ||
-        (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
-      ) {
-        return;
-      }
-
-      if (event.key === "Enter") {
-        // Buttons activate on Enter natively, which is already right for the
-        // exit and check/next buttons — leave those alone. A focused choice
-        // button is the exception: its native activation only re-selects the
-        // choice, so Enter would appear to do nothing. Take that one over and
-        // preventDefault to suppress the duplicate click.
-        if (target?.tagName === "BUTTON" && target.dataset.quizChoice === undefined) {
-          return;
-        }
-
-        event.preventDefault();
-
-        if (!checked) {
-          handleCheck();
-        } else if (!pending) {
-          handleNext();
-        }
-
-        return;
-      }
-
-      // Once an answer is checked the choices are locked, which frees the
-      // digits to record how sure the student was.
-      if (checked) {
-        if (event.key === "1" || event.key === "2") {
-          event.preventDefault();
-          setConfidences((previous) => ({
-            ...previous,
-            [question.id]: event.key === "1" ? "knew" : "guessed",
-          }));
-        }
-
-        return;
-      }
-
-      // Arrow keys are the expected way to move within a radiogroup.
-      if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) {
-        event.preventDefault();
-
-        const step =
-          event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
-        const currentDisplayIndex =
-          selectedChoice === null ? -1 : choiceOrder.indexOf(selectedChoice);
-
-        // From nothing selected, Down picks the first and Up the last.
-        const nextDisplayIndex =
-          currentDisplayIndex === -1
-            ? step === 1
-              ? 0
-              : choiceOrder.length - 1
-            : (currentDisplayIndex + step + choiceOrder.length) % choiceOrder.length;
-
-        setSelectedChoice(choiceOrder[nextDisplayIndex]);
-        return;
-      }
-
-      const digit = Number.parseInt(event.key, 10);
-
-      if (Number.isInteger(digit) && digit >= 1 && digit <= choiceOrder.length) {
-        event.preventDefault();
-        setSelectedChoice(choiceOrder[digit - 1]);
-      }
+  function handleRunnerKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (
+      event.key !== "Enter" ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
+      return;
     }
 
-    window.addEventListener("keydown", handleKeyDown);
+    // Text entry and ordinary buttons keep their native Enter behavior. A
+    // focused choice is the exception: after choosing, Enter advances the
+    // quiz loop instead of redundantly selecting the same radio again.
+    const target = event.target;
 
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  });
+    if (
+      !(target instanceof HTMLElement) ||
+      target.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+      (target.tagName === "BUTTON" &&
+        target.dataset.quizChoice === undefined)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (!checked) {
+      handleCheck();
+    } else if (!pending) {
+      handleNext();
+    }
+  }
 
   return (
-    <div className="grid gap-6">
+    <div onKeyDown={handleRunnerKeyDown} className="grid gap-6">
       {/* The run header. Everything that says where you are stays pinned above
           the card, so the card itself holds nothing but the question. */}
       <div className="rounded-[24px] border border-border bg-surface/70 px-5 pb-3 pt-4">
@@ -531,7 +476,32 @@ export function FlashcardQuizRunner({
           // Answering correctly by guessing is a gap a score cannot show, so
           // it is asked for here and used to pick remediation flashcards.
           // Optional — the quiz works fine for anyone who ignores it.
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="flex flex-wrap items-center gap-2"
+            onKeyDown={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.shiftKey ||
+                (event.key !== "1" && event.key !== "2")
+              ) {
+                return;
+              }
+
+              const confidence = event.key === "1" ? "knew" : "guessed";
+              event.preventDefault();
+              setConfidences((previous) => ({
+                ...previous,
+                [question.id]: confidence,
+              }));
+              event.currentTarget
+                .querySelector<HTMLButtonElement>(
+                  `[data-confidence="${confidence}"]`,
+                )
+                ?.focus();
+            }}
+          >
             <span className="text-xs text-muted">How sure were you?</span>
             {(
               [
@@ -542,6 +512,7 @@ export function FlashcardQuizRunner({
               <button
                 key={option.value}
                 type="button"
+                data-confidence={option.value}
                 aria-pressed={confidences[question.id] === option.value}
                 onClick={() =>
                   setConfidences((previous) => ({

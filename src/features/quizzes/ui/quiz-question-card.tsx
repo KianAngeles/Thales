@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { Badge } from "@/src/ui/badge";
 import { Kbd } from "@/src/ui/kbd";
 
@@ -56,6 +56,65 @@ export function QuizQuestionCard({
   const isCorrect = checked && selectedChoice === question.correctChoice;
   const order = choiceOrder ?? question.choices.map((_, index) => index);
 
+  function handleChoiceKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+      return;
+    }
+
+    const target = event.target;
+    const currentChoice =
+      target instanceof Element
+        ? target.closest<HTMLButtonElement>('button[role="radio"]')
+        : null;
+
+    if (!currentChoice || !event.currentTarget.contains(currentChoice)) {
+      return;
+    }
+
+    const choices = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        'button[role="radio"]:not(:disabled)',
+      ),
+    );
+    const currentIndex = choices.indexOf(currentChoice);
+
+    if (currentIndex === -1 || choices.length === 0) {
+      return;
+    }
+
+    let nextIndex: number | null = null;
+
+    if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = choices.length - 1;
+    } else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % choices.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + choices.length) % choices.length;
+    } else if (showChoiceKeys) {
+      const digit = Number(event.key);
+
+      if (Number.isInteger(digit) && digit >= 1 && digit <= choices.length) {
+        nextIndex = digit - 1;
+      }
+    }
+
+    if (nextIndex === null) {
+      return;
+    }
+
+    const nextChoice = choices[nextIndex];
+    const choiceIndex = Number(nextChoice.dataset.choiceIndex);
+
+    event.preventDefault();
+    nextChoice.focus();
+
+    if (Number.isInteger(choiceIndex)) {
+      onSelect(choiceIndex);
+    }
+  }
+
   return (
     <div className="rounded-[28px] border border-border bg-surface p-8 shadow-[var(--shadow-soft-strong)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -75,6 +134,7 @@ export function QuizQuestionCard({
       <div
         role="radiogroup"
         aria-label={question.prompt}
+        onKeyDown={handleChoiceKeyDown}
         className="mt-6 grid gap-2.5"
       >
         {order.map((index, displayIndex) => {
@@ -115,6 +175,7 @@ export function QuizQuestionCard({
                   : -1
               }
               data-quiz-choice=""
+              data-choice-index={index}
               disabled={checked}
               onClick={() => onSelect(index)}
               className={[
