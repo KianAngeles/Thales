@@ -168,44 +168,49 @@ export async function openPeriod(input: {
 
 /**
  * Hands back holds whose turn never finished — a crash between reserving and
- * settling would otherwise keep a slice of the day's allowance locked away
- * until midnight. Called opportunistically, like sweepExpiredWidgetSessions.
+ * Selection, RESERVED-to-EXPIRED, and every grouped period release are one
+ * bounded statement. SKIP LOCKED lets concurrent sweepers claim disjoint rows.
  */
+export const expiredReservationBatchSize = 500;
+
 export async function sweepExpiredReservations(userId: string) {
-  const expired = await prisma.usageEntry.findMany({
-    where: {
-      userId,
-      status: UsageEntryStatus.RESERVED,
-      expiresAt: { lt: new Date() },
-    },
-    select: { id: true, periodId: true, estimatedCredits: true },
-  });
+  const rows = await prisma.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+    WITH "candidates" AS (
+      SELECT "id"
+        FROM "UsageEntry"
+       WHERE "userId" = ${userId}
+         AND "status" = 'RESERVED'
+         AND "expiresAt" < now()
+       ORDER BY "expiresAt" ASC, "id" ASC
+       LIMIT ${expiredReservationBatchSize}
+       FOR UPDATE SKIP LOCKED
+    ),
+    "expired" AS (
+      UPDATE "UsageEntry" AS "entry"
+         SET "status" = 'EXPIRED',
+             "settledAt" = now()
+        FROM "candidates"
+       WHERE "entry"."id" = "candidates"."id"
+         AND "entry"."status" = 'RESERVED'
+      RETURNING "entry"."periodId", "entry"."estimatedCredits"
+    ),
+    "released" AS (
+      SELECT "periodId", SUM("estimatedCredits")::integer AS "credits"
+        FROM "expired"
+       GROUP BY "periodId"
+    ),
+    "updatedPeriods" AS (
+      UPDATE "UsagePeriod" AS "period"
+         SET "reservedCredits" = "period"."reservedCredits" - "released"."credits",
+             "updatedAt" = now()
+        FROM "released"
+       WHERE "period"."id" = "released"."periodId"
+      RETURNING "period"."id"
+    )
+    SELECT COUNT(*)::integer AS "count" FROM "expired"
+  `);
 
-  if (expired.length === 0) {
-    return 0;
-  }
-
-  await prisma.usageEntry.updateMany({
-    where: { id: { in: expired.map((entry) => entry.id) } },
-    data: { status: UsageEntryStatus.EXPIRED, settledAt: new Date() },
-  });
-
-  // Grouped, so a user with several orphans in one period costs one
-  // statement rather than one per entry.
-  const byPeriod = new Map<string, number>();
-
-  for (const entry of expired) {
-    byPeriod.set(
-      entry.periodId,
-      (byPeriod.get(entry.periodId) ?? 0) + entry.estimatedCredits,
-    );
-  }
-
-  for (const [periodId, credits] of byPeriod) {
-    await releaseReservation({ periodId, credits });
-  }
-
-  return expired.length;
+  return rows[0]?.count ?? 0;
 }
 
 /**
@@ -235,40 +240,78 @@ export async function reserveCredits(input: {
 
 /** Gives a hold back untouched, for a turn that generated nothing. */
 export async function releaseReservation(input: {
+  entryId: string;
   periodId: string;
-  credits: number;
 }) {
-  await prisma.$executeRaw(Prisma.sql`
-    UPDATE "UsagePeriod"
-       SET "reservedCredits" = GREATEST(0, "reservedCredits" - ${input.credits}),
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    WITH "released" AS (
+      UPDATE "UsageEntry"
+         SET "status" = 'RELEASED',
+             "settledAt" = now()
+       WHERE "id" = ${input.entryId}
+         AND "periodId" = ${input.periodId}
+         AND "status" = 'RESERVED'
+      RETURNING "periodId", "estimatedCredits"
+    )
+    UPDATE "UsagePeriod" AS "period"
+       SET "reservedCredits" = "period"."reservedCredits" - "released"."estimatedCredits",
            "updatedAt" = now()
-     WHERE "id" = ${input.periodId}
+      FROM "released"
+     WHERE "period"."id" = "released"."periodId"
+    RETURNING "period"."id"
   `);
+
+  return rows.length > 0;
 }
 
 /**
  * Converts a hold into a charge.
  *
- * GREATEST clamps the release, so settling twice is a no-op rather than a
- * negative balance. spentCredits is deliberately not clamped to the
- * allowance: a turn that overshot its hold was still generated and still
- * cost the provider. The percentage is what clamps, not the ledger.
+ * Entry and period move together in one statement. The RESERVED predicate is
+ * the idempotency key: a retry, expiry race, or simultaneous settle can win
+ * once only. Actual spend is not clamped to the allowance; a turn that
+ * overshot its estimate still cost the provider.
  */
 export async function settleReservation(input: {
+  entryId: string;
   periodId: string;
-  reservedCredits: number;
   actualCredits: number;
+  inputTokens: number;
+  outputTokens: number;
+  tokensMeasured: boolean;
   geminiCalls: number;
+  provider: string | null;
+  model: string | null;
 }) {
-  await prisma.$executeRaw(Prisma.sql`
-    UPDATE "UsagePeriod"
-       SET "reservedCredits" = GREATEST(0, "reservedCredits" - ${input.reservedCredits}),
-           "spentCredits"    = "spentCredits" + ${input.actualCredits},
-           "geminiRequests"  = "geminiRequests" + ${input.geminiCalls},
-           "turnCount"       = "turnCount" + 1,
-           "updatedAt"       = now()
-     WHERE "id" = ${input.periodId}
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    WITH "settled" AS (
+      UPDATE "UsageEntry"
+         SET "status" = 'SETTLED',
+             "actualCredits" = ${input.actualCredits},
+             "inputTokens" = ${input.inputTokens},
+             "outputTokens" = ${input.outputTokens},
+             "tokensMeasured" = ${input.tokensMeasured},
+             "geminiCalls" = ${input.geminiCalls},
+             "provider" = ${input.provider}::"AiProvider",
+             "model" = ${input.model},
+             "settledAt" = now()
+       WHERE "id" = ${input.entryId}
+         AND "periodId" = ${input.periodId}
+         AND "status" = 'RESERVED'
+      RETURNING "periodId", "estimatedCredits"
+    )
+    UPDATE "UsagePeriod" AS "period"
+       SET "reservedCredits" = "period"."reservedCredits" - "settled"."estimatedCredits",
+           "spentCredits" = "period"."spentCredits" + ${input.actualCredits},
+           "geminiRequests" = "period"."geminiRequests" + ${input.geminiCalls},
+           "turnCount" = "period"."turnCount" + 1,
+           "updatedAt" = now()
+      FROM "settled"
+     WHERE "period"."id" = "settled"."periodId"
+    RETURNING "period"."id"
   `);
+
+  return rows.length > 0;
 }
 
 /** Enough settled turns that their mean is worth quoting back to the user. */
