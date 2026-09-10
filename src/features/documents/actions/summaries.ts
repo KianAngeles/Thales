@@ -95,7 +95,11 @@ export async function generateSummaryAction(
     );
   } catch (error) {
     return {
-      message: getErrorMessage(error, "Summary generation failed. Try again in a moment."),
+      message: getErrorMessage(
+        error,
+        "Summary generation failed. Try again in a moment.",
+        "summary generation",
+      ),
     };
   }
 

@@ -95,7 +95,11 @@ export async function generateFlashcardsAction(
     );
   } catch (error) {
     return {
-      message: getErrorMessage(error, "Flashcard generation failed. Try again in a moment."),
+      message: getErrorMessage(
+        error,
+        "Flashcard generation failed. Try again in a moment.",
+        "flashcard generation",
+      ),
     };
   }
 
@@ -393,7 +397,13 @@ export async function createFlashcardAction(
       });
     });
   } catch (error) {
-    return { message: getErrorMessage(error, "Flashcard generation failed. Try again in a moment.") };
+    return {
+      message: getErrorMessage(
+        error,
+        "Flashcard generation failed. Try again in a moment.",
+        "flashcard regeneration",
+      ),
+    };
   }
 
   revalidateFlashcardRoutes(flashcardSet.documentId);

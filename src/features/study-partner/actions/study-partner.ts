@@ -262,7 +262,11 @@ export async function sendStudyPartnerMessageAction(
     });
   } catch (error) {
     return {
-      message: getErrorMessage(error, "Study partner reply failed. Try again in a moment."),
+      message: getErrorMessage(
+        error,
+        "Study partner reply failed. Try again in a moment.",
+        "study-partner action",
+      ),
     };
   }
 

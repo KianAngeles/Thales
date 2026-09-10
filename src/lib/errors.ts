@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
 
 // The two error-to-message helpers that had been written six times between
@@ -23,15 +24,99 @@ import { isUsageLimitError } from "@/src/features/usage/server/meter";
  *   own. Named per feature because "try again" reads very differently under a
  *   half-built deck than under a summary.
  */
-export function getErrorMessage(error: unknown, fallback: string) {
+export type PublicErrorCode =
+  | "VALIDATION"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT";
+
+/** An exception whose message was deliberately written for an end user. */
+export class PublicError extends Error {
+  constructor(
+    message: string,
+    readonly code: PublicErrorCode,
+  ) {
+    super(message);
+    this.name = "PublicError";
+  }
+}
+
+// These product-authored typed errors predate PublicError and live in the
+// research dependency graph. Naming their concrete constructors here keeps
+// that unfinished feature out of this change and avoids a server-layer cycle.
+// Requiring the real constructor name means `error.name = ...` alone cannot
+// turn an arbitrary provider Error into public copy.
+const knownPublicErrorConstructors = new Set([
+  "BareCitationError",
+  "FabricatedCitationError",
+]);
+
+function isKnownPublicError(error: unknown): error is Error {
+  return (
+    error instanceof Error &&
+    error.name === error.constructor.name &&
+    knownPublicErrorConstructors.has(error.constructor.name)
+  );
+}
+
+function redactDiagnostic(value: string) {
+  return value
+    .replace(/\b(?:AIza|sk-|gsk_)[A-Za-z0-9_-]{12,}\b/g, "[REDACTED_KEY]")
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/:\/\/([^:@/\s]+):([^@/\s]+)@/g, "://$1:[REDACTED]@")
+    .replace(
+      /\b(password|secret|token|api[_-]?key)\s*[=:]\s*[^\s,;]+/gi,
+      "$1=[REDACTED]",
+    );
+}
+
+function diagnosticFor(error: unknown) {
+  if (!(error instanceof Error)) {
+    return { value: redactDiagnostic(String(error)) };
+  }
+
+  return {
+    name: error.name,
+    message: redactDiagnostic(error.message),
+    stack: error.stack ? redactDiagnostic(error.stack) : undefined,
+    cause:
+      error.cause instanceof Error
+        ? {
+            name: error.cause.name,
+            message: redactDiagnostic(error.cause.message),
+          }
+        : undefined,
+  };
+}
+
+/** Logs internal diagnostics without putting implementation details in a response. */
+export function reportInternalError(error: unknown, context: string) {
+  const correlationId = randomUUID();
+
+  console.error("[server-error]", {
+    correlationId,
+    context,
+    error: diagnosticFor(error),
+  });
+
+  return correlationId;
+}
+
+export function getErrorMessage(
+  error: unknown,
+  fallback: string,
+  context = "request",
+) {
   if (isUsageLimitError(error)) {
     return error.message;
   }
 
-  if (error instanceof Error && error.message) {
+  if (error instanceof PublicError || isKnownPublicError(error)) {
     return error.message;
   }
 
+  reportInternalError(error, context);
   return fallback;
 }
 

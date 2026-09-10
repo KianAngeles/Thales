@@ -210,7 +210,13 @@ export async function updateQuizQuestionAction(
       }
     });
   } catch (error) {
-    return { message: getErrorMessage(error, "Quiz generation failed. Try again in a moment.") };
+    return {
+      message: getErrorMessage(
+        error,
+        "Quiz generation failed. Try again in a moment.",
+        "quiz question creation",
+      ),
+    };
   }
 
   revalidateQuizRoutes(question.quizSet.documentId);
@@ -277,7 +283,13 @@ export async function createQuizQuestionAction(
       });
     });
   } catch (error) {
-    return { message: getErrorMessage(error, "Quiz generation failed. Try again in a moment.") };
+    return {
+      message: getErrorMessage(
+        error,
+        "Quiz generation failed. Try again in a moment.",
+        "quiz question regeneration",
+      ),
+    };
   }
 
   revalidateQuizRoutes(quizSet.documentId);

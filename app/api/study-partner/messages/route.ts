@@ -33,6 +33,7 @@ import {
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { getErrorMessage } from "@/src/lib/errors";
 
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
@@ -433,10 +434,11 @@ export async function POST(request: NextRequest) {
           controller.enqueue(
             encodeLine({
               type: "error",
-              message:
-                error instanceof Error
-                  ? error.message
-                  : "Study partner reply failed. Try again in a moment.",
+              message: getErrorMessage(
+                error,
+                "Study partner reply failed. Try again in a moment.",
+                "study-partner stream",
+              ),
             }),
           );
         } finally {
