@@ -10,11 +10,8 @@ import { getStartPathForUser } from "@/src/features/settings/server/read";
 import { seedAppearanceCookieForUser } from "@/src/features/settings/server/seed";
 import { syncAppUserFromAuth } from "@/src/server/auth/users";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
-import {
-  checkRateLimit,
-  rateLimits,
-  sweepExpiredRateLimits,
-} from "@/src/server/guards/rate-limit";
+import { sweepExpiredRateLimits } from "@/src/server/guards/rate-limit";
+import { checkAuthRateLimits } from "@/src/features/auth/server/rate-limits";
 import {
   signInSchema,
   signUpSchema,
@@ -29,47 +26,47 @@ export type AuthFormState = {
   message?: string;
 };
 
-function normalizeCredentials(formData: FormData) {
-  const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  const password = String(formData.get("password") ?? "");
-
-  return { email, password };
-}
-
-function validateCredentials(
-  email: string,
-  password: string,
+function parseCredentials(
+  formData: FormData,
   mode: "login" | "signup",
-): AuthFormState | null {
+) {
   const schema = mode === "signup" ? signUpSchema : signInSchema;
-  const result = schema.safeParse({ email, password });
+  const email = formData.get("email");
+  const password = formData.get("password");
+  const result = schema.safeParse({
+    email: typeof email === "string" ? email : "",
+    password: typeof password === "string" ? password : "",
+  });
 
   if (result.success) {
-    return null;
+    return result;
   }
 
-  return { fieldErrors: toCredentialFieldErrors(result.error) };
+  return {
+    success: false as const,
+    error: { fieldErrors: toCredentialFieldErrors(result.error) },
+  };
 }
 
 export async function signInAction(
   _prevState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  const { email, password } = normalizeCredentials(formData);
+  const credentials = parseCredentials(formData, "login");
   const next = resolveAppNextPath(String(formData.get("next") ?? ""), "");
-  const validationError = validateCredentials(email, password, "login");
 
-  if (validationError) {
-    return validationError;
+  if (!credentials.success) {
+    return credentials.error;
   }
 
-  // Keyed on the submitted email, because a sign-in attempt has no user id by
-  // definition — that is what it is trying to establish. Checked after the
-  // shape validation so a malformed submission does not spend an attempt, and
-  // before the provider call so a guesser never reaches it.
-  const limit = await checkRateLimit(rateLimits.signIn, email);
+  const { email, password } = credentials.data;
 
-  if (!limit.ok) {
+  // Check both the account digest and, on a trusted deployment, the client
+  // network. Validation happens first so oversized input never reaches either
+  // persistence or the auth provider.
+  const withinLimits = await checkAuthRateLimits({ mode: "login", email });
+
+  if (!withinLimits) {
     return {
       message:
         "Too many sign-in attempts. Wait a few minutes and try again.",
@@ -84,7 +81,7 @@ export async function signInAction(
 
   if (error || !data.user) {
     return {
-      message: error?.message ?? "Unable to sign in with those credentials.",
+      message: "Unable to sign in with those credentials.",
     };
   }
 
@@ -117,17 +114,18 @@ export async function signUpAction(
   _prevState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  const { email, password } = normalizeCredentials(formData);
+  const credentials = parseCredentials(formData, "signup");
   const next = resolveAppNextPath(String(formData.get("next") ?? ""), "");
-  const validationError = validateCredentials(email, password, "signup");
 
-  if (validationError) {
-    return validationError;
+  if (!credentials.success) {
+    return credentials.error;
   }
 
-  const limit = await checkRateLimit(rateLimits.signUp, email);
+  const { email, password } = credentials.data;
 
-  if (!limit.ok) {
+  const withinLimits = await checkAuthRateLimits({ mode: "signup", email });
+
+  if (!withinLimits) {
     return {
       message: "Too many sign-up attempts. Try again later.",
     };
@@ -146,7 +144,7 @@ export async function signUpAction(
 
   if (error || !data.user) {
     return {
-      message: error?.message ?? "Unable to create your account right now.",
+      message: "Unable to create your account right now.",
     };
   }
 
