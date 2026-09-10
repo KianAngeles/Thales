@@ -1,5 +1,11 @@
 import { prisma } from "@/src/lib/db/client";
 import { createLogger } from "@/src/lib/logger";
+import {
+  checkPublicEndpointLimit,
+  publicEndpointLimits,
+  rateLimitResponse,
+  shouldEmitTelemetry,
+} from "@/src/server/diagnostics/public-endpoint";
 
 const logger = createLogger("health.db");
 const NO_STORE_HEADERS = { "cache-control": "no-store" };
@@ -19,7 +25,16 @@ function redactDiagnostic(error: unknown) {
     .slice(0, 1_000);
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const limit = checkPublicEndpointLimit(
+    request,
+    publicEndpointLimits.databaseHealth,
+  );
+
+  if (!limit.ok) {
+    return rateLimitResponse(limit.retryAfterSeconds);
+  }
+
   try {
     await prisma.$queryRaw`SELECT 1`;
 
@@ -27,11 +42,16 @@ export async function GET() {
   } catch (error) {
     const incidentId = crypto.randomUUID();
 
-    logger.error("Database health check failed", {
-      incidentId,
-      errorName: error instanceof Error ? error.name : "UnknownError",
-      diagnostic: redactDiagnostic(error),
-    });
+    const errorName = error instanceof Error ? error.name : "UnknownError";
+    const diagnostic = redactDiagnostic(error);
+
+    if (shouldEmitTelemetry(JSON.stringify({ errorName, diagnostic }))) {
+      logger.error("Database health check failed", {
+        incidentId,
+        errorName,
+        diagnostic,
+      });
+    }
 
     return Response.json(
       { ok: false, error: "Database unavailable." },

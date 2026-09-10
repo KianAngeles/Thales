@@ -1,27 +1,45 @@
+import { createLogger } from "@/src/lib/logger";
+import {
+  checkPublicEndpointLimit,
+  hasAllowedContentType,
+  publicEndpointLimits,
+  rateLimitResponse,
+  readBoundedTextBody,
+  shouldEmitTelemetry,
+} from "@/src/server/diagnostics/public-endpoint";
+
 const maxReportBytes = 2_048;
 const allowedBoundaries = new Set(["app", "workspace", "global"]);
+const logger = createLogger("route-boundary");
 
 function safeString(value: unknown, maxLength: number) {
   return typeof value === "string" && value.length <= maxLength ? value : null;
 }
 
 export async function POST(request: Request) {
-  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  const limit = checkPublicEndpointLimit(
+    request,
+    publicEndpointLimits.clientError,
+  );
 
-  if (contentLength > maxReportBytes) {
-    return new Response(null, { status: 413 });
+  if (!limit.ok) {
+    return rateLimitResponse(limit.retryAfterSeconds);
   }
 
-  const text = await request.text();
+  if (!hasAllowedContentType(request, ["application/json"])) {
+    return new Response(null, { status: 415 });
+  }
 
-  if (new TextEncoder().encode(text).byteLength > maxReportBytes) {
-    return new Response(null, { status: 413 });
+  const bodyResult = await readBoundedTextBody(request, maxReportBytes);
+
+  if (!bodyResult.ok) {
+    return new Response(null, { status: bodyResult.status });
   }
 
   let body: Record<string, unknown>;
 
   try {
-    body = JSON.parse(text) as Record<string, unknown>;
+    body = JSON.parse(bodyResult.text) as Record<string, unknown>;
   } catch {
     return new Response(null, { status: 400 });
   }
@@ -39,12 +57,14 @@ export async function POST(request: Request) {
     return new Response(null, { status: 400 });
   }
 
-  console.error("[route-boundary]", {
-    boundary,
-    correlationId,
-    digest,
-    path,
-  });
+  if (shouldEmitTelemetry(JSON.stringify({ boundary, digest, path }))) {
+    logger.error("Client route boundary reported", {
+      boundary,
+      correlationId,
+      digest,
+      path,
+    });
+  }
 
   return new Response(null, { status: 204 });
 }
