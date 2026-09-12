@@ -8,7 +8,6 @@ import {
   UsageFeature,
 } from "@prisma/client";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
-import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import {
   checkRateLimit,
   rateLimits,
@@ -56,29 +55,33 @@ export async function POST(request: NextRequest) {
     return auth.response;
   }
 
-  const { appUser } = auth;
+  const { appUser, finalizeResponse } = auth;
 
   // The same rate limit as chat, for the same reason: the credit allowance
   // caps what a day costs, and this caps how fast it can be spent.
   const limit = await checkRateLimit(rateLimits.chat, appUser.id);
 
   if (!limit.ok) {
-    return NextResponse.json(
-      { message: "You are sending messages too quickly. Wait a moment." },
-      {
-        status: 429,
-        headers: { "retry-after": String(retryAfterSeconds(limit)) },
-      },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "You are sending messages too quickly. Wait a moment." },
+        {
+          status: 429,
+          headers: { "retry-after": String(retryAfterSeconds(limit)) },
+        },
+      ),
     );
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return NextResponse.json(
-      {
-        message:
-          "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat.",
-      },
-      { status: 503 },
+    return finalizeResponse(
+      NextResponse.json(
+        {
+          message:
+            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat.",
+        },
+        { status: 503 },
+      ),
     );
   }
 
@@ -87,7 +90,9 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ message: "Malformed request." }, { status: 400 });
+    return finalizeResponse(
+      NextResponse.json({ message: "Malformed request." }, { status: 400 }),
+    );
   }
 
   const projectId = String(body.projectId ?? "").trim();
@@ -95,16 +100,20 @@ export async function POST(request: NextRequest) {
   const sessionId = String(body.sessionId ?? "").trim() || null;
 
   if (!projectId || !message) {
-    return NextResponse.json(
-      { message: "A project and a message are both required." },
-      { status: 400 },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "A project and a message are both required." },
+        { status: 400 },
+      ),
     );
   }
 
   if (message.length > MAX_MESSAGE_LENGTH) {
-    return NextResponse.json(
-      { message: "That message is too long. Break it into a few questions." },
-      { status: 400 },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "That message is too long. Break it into a few questions." },
+        { status: 400 },
+      ),
     );
   }
 
@@ -113,9 +122,11 @@ export async function POST(request: NextRequest) {
   const project = await readOwnedProject(appUser.id, projectId);
 
   if (!project) {
-    return NextResponse.json(
-      { message: "That project could not be found." },
-      { status: 404 },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "That project could not be found." },
+        { status: 404 },
+      ),
     );
   }
 
@@ -126,12 +137,14 @@ export async function POST(request: NextRequest) {
   );
 
   if (!context) {
-    return NextResponse.json(
-      {
-        message:
-          "This project has no sources with readable text yet, so there is nothing to ground a conversation on. Add a source and generate its card first.",
-      },
-      { status: 409 },
+    return finalizeResponse(
+      NextResponse.json(
+        {
+          message:
+            "This project has no sources with readable text yet, so there is nothing to ground a conversation on. Add a source and generate its card first.",
+        },
+        { status: 409 },
+      ),
     );
   }
 
@@ -183,9 +196,11 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (isUsageLimitError(error)) {
-      return NextResponse.json(
-        { message: error.message, usage: error.snapshot },
-        { status: 429 },
+      return finalizeResponse(
+        NextResponse.json(
+          { message: error.message, usage: error.snapshot },
+          { status: 429 },
+        ),
       );
     }
 
@@ -291,11 +306,9 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  // Cookies carried onto the stream response. The study-partner route returns
-  // a bare Response here and drops them, which costs it a redundant token
-  // refresh on the next request — harmless, and not worth copying.
-  return applyResponseCookies(
-    auth.response,
+  // Cookie headers are finalized before the stream starts; its body remains
+  // untouched and is not buffered.
+  return finalizeResponse(
     new NextResponse(stream, {
       headers: {
         "content-type": "application/x-ndjson; charset=utf-8",

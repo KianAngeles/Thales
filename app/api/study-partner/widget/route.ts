@@ -4,7 +4,6 @@ import {
   getWidgetSessionForContext,
   sweepExpiredWidgetSessions,
 } from "@/src/features/study-partner/server/sessions";
-import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 /**
@@ -64,5 +63,5 @@ export async function GET(request: NextRequest) {
       })) ?? [],
   };
 
-  return applyResponseCookies(auth.response, NextResponse.json(payload));
+  return auth.finalizeResponse(NextResponse.json(payload));
 }
