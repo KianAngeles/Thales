@@ -162,9 +162,12 @@ it" is not an authorization check.
   of the server failing to boot.
 - Uploaded PDFs are served through short-lived signed URLs, never public links.
   Storage paths are prefixed with the auth user id.
-- Account deletion orders storage → Prisma → auth user. Removing the login first
-  would leave a row nobody can sign in to reach, still holding data its owner
-  asked to have destroyed.
+- Account deletion orders Prisma → admin-authorized Storage cleanup → auth
+  user. Removing storage first can leave live document rows pointing at missing
+  PDFs if the database delete fails; removing the login first can leave a row
+  nobody can sign in to reach. Failures after the database delete are reported
+  as partial completion, and duplicate database/auth deletions are treated as
+  the requested end state.
 - Personal data never goes in a URL or query string.
 
 ## Response headers

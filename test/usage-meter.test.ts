@@ -2,26 +2,18 @@ import { AiProvider, UsageFeature } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  createEntry: vi.fn(),
   sweep: vi.fn(),
   openPeriod: vi.fn(),
-  reserve: vi.fn(),
+  reserveWithEntry: vi.fn(),
   settle: vi.fn(),
   release: vi.fn(),
   snapshot: vi.fn(),
 }));
 
-vi.mock("@/src/lib/db/client", () => ({
-  prisma: {
-    usageEntry: {
-      create: mocks.createEntry,
-    },
-  },
-}));
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: mocks.sweep,
   openPeriod: mocks.openPeriod,
-  reserveCredits: mocks.reserve,
+  reserveCreditsWithEntry: mocks.reserveWithEntry,
   settleReservation: mocks.settle,
   releaseReservation: mocks.release,
   readUsageSnapshot: mocks.snapshot,
@@ -32,6 +24,7 @@ import {
   beginMeteredTurn,
   recordProviderUsage,
 } from "@/src/features/usage/server/meter";
+import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
 
 const estimate = {
   credits: 12,
@@ -55,8 +48,7 @@ describe("usage reservation lifecycle", () => {
   beforeEach(() => {
     Object.values(mocks).forEach((mock) => mock.mockReset());
     mocks.openPeriod.mockResolvedValue({ id: "period-1" });
-    mocks.reserve.mockResolvedValue(true);
-    mocks.createEntry.mockResolvedValue({ id: "entry-1" });
+    mocks.reserveWithEntry.mockResolvedValue({ id: "entry-1" });
     mocks.release.mockResolvedValue(true);
     mocks.settle.mockResolvedValue(true);
     mocks.snapshot.mockResolvedValue(snapshot);
@@ -79,6 +71,12 @@ describe("usage reservation lifecycle", () => {
       periodId: "period-1",
     });
     expect(mocks.settle).not.toHaveBeenCalled();
+    expect(mocks.reserveWithEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ reservationTtlMs: RESERVATION_TTL_MS }),
+    );
+    expect(mocks.reserveWithEntry.mock.calls[0][0]).not.toHaveProperty(
+      "expiresAt",
+    );
   });
 
   it("charges measured provider usage", async () => {
@@ -134,7 +132,7 @@ describe("usage reservation lifecycle", () => {
   });
 
   it("rejects the turn before creating an entry when allowance is exhausted", async () => {
-    mocks.reserve.mockResolvedValue(false);
+    mocks.reserveWithEntry.mockResolvedValue(null);
 
     await expect(
       beginMeteredTurn({
@@ -144,6 +142,25 @@ describe("usage reservation lifecycle", () => {
         estimate,
       }),
     ).rejects.toBeInstanceOf(UsageLimitError);
-    expect(mocks.createEntry).not.toHaveBeenCalled();
+  });
+
+  it("cannot leave a hold behind when entry creation fails", async () => {
+    mocks.reserveWithEntry.mockRejectedValue(
+      new Error("usage entry insert failed inside reservation statement"),
+    );
+
+    await expect(
+      beginMeteredTurn({
+        userId: "user-1",
+        timeZone: "UTC",
+        feature: UsageFeature.CHAT,
+        estimate,
+      }),
+    ).rejects.toThrow("usage entry insert failed");
+
+    // Reservation and INSERT are one PostgreSQL statement. A failed INSERT
+    // rolls the hold back; a second release here could subtract another
+    // concurrent turn's valid reservation.
+    expect(mocks.release).not.toHaveBeenCalled();
   });
 });

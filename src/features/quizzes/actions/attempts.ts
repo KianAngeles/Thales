@@ -5,6 +5,7 @@ import {
 } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db/client";
+import { getErrorMessage } from "@/src/lib/errors";
 import {
   isAnswerConfidence,
   type StoredAnswer,
@@ -151,10 +152,11 @@ export async function submitQuizAttemptAction(
     attemptId = attempt.id;
   } catch (error) {
     return {
-      message:
-        error instanceof Error && error.message
-          ? error.message
-          : "Quiz submission failed. Try again in a moment.",
+      message: getErrorMessage(
+        error,
+        "Quiz submission failed. Try again in a moment.",
+        "quiz submission",
+      ),
     };
   }
 

@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/src/lib/db/client";
-import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import {
@@ -156,7 +155,7 @@ export async function GET(request: NextRequest) {
     return auth.response;
   }
 
-  const { appUser, response } = auth;
+  const { appUser, finalizeResponse } = auth;
 
   // Ten unbounded queries over the whole library on every call, and no credit
   // is spent doing it — so the usage meter never sees this endpoint. It is the
@@ -164,8 +163,7 @@ export async function GET(request: NextRequest) {
   const limit = await checkRateLimit(rateLimits.export, appUser.id);
 
   if (!limit.ok) {
-    return applyResponseCookies(
-      response,
+    return finalizeResponse(
       NextResponse.json(
         { message: "Too many exports. Try again later." },
         {
@@ -181,8 +179,7 @@ export async function GET(request: NextRequest) {
   // not named for Monday.
   const dayKey = getZonedDayKey(new Date(), resolveTimeZone(appUser.timeZone));
 
-  return applyResponseCookies(
-    response,
+  return finalizeResponse(
     new NextResponse(JSON.stringify(payload, null, 2), {
       headers: {
         "content-type": "application/json; charset=utf-8",

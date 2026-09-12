@@ -20,6 +20,7 @@ import {
   documentStorageBucket,
   getPdfTitleFromFileName,
   getStorageUploadErrorMessage,
+  hasPdfSignature,
   isPdfFile,
   maxPdfUploadBytes,
 } from "@/src/lib/storage/documents";
@@ -151,6 +152,14 @@ export async function createPdfDocumentFromUpload(
   }
 
   const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+
+  if (!hasPdfSignature(bytes)) {
+    return {
+      status: "invalid",
+      fieldErrors: { file: "This file is not a valid PDF." },
+    };
+  }
+
   const contentHash = computeFileHash(bytes);
 
   // Checked before anything is written, so a duplicate costs no storage
@@ -175,6 +184,23 @@ export async function createPdfDocumentFromUpload(
 
   const documentTitle = title || getPdfTitleFromFileName(fileEntry.name);
   const storagePath = buildDocumentStoragePath(authUser.id, fileEntry.name);
+
+  // Parse before storage. Malformed and pathological files therefore leave
+  // no object behind when validation fails or a budget expires.
+  const extraction = await extractPdfMarkdown(bytes);
+
+  if (extraction.status === "FAILED") {
+    return {
+      status: "invalid",
+      fieldErrors: {
+        file:
+          extraction.failureReason === "invalid"
+            ? "This PDF is malformed or could not be read."
+            : "This PDF is too complex to process safely. Try a shorter or simplified copy.",
+      },
+    };
+  }
+
   const supabase = await createServerSupabaseClient();
   const { error: uploadError } = await supabase.storage
     .from(documentStorageBucket)
@@ -187,11 +213,6 @@ export async function createPdfDocumentFromUpload(
   if (uploadError) {
     return { status: "error", message: getStorageUploadErrorMessage(uploadError.message) };
   }
-
-  // Every provider except Gemini is text-only, so the PDF is converted to
-  // structured Markdown now rather than at answer time. Doing it here means
-  // a fallback reply is grounded in the same content Gemini would have read.
-  const extraction = await extractPdfMarkdown(bytes);
 
   try {
     const document = await prisma.document.create({

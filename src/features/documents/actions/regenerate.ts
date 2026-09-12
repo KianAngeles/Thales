@@ -129,7 +129,9 @@ export async function regenerateAllAction(
       // One failure must not abandon the artifacts after it: a summary that
       // regenerated fine should still be saved when the quiz runs out of
       // allowance.
-      failures.push(`${label}: ${getErrorMessage(error, "generation failed")}`);
+      failures.push(
+        `${label}: ${getErrorMessage(error, "generation failed", `regenerate ${label}`)}`,
+      );
     }
   }
 

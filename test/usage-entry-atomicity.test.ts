@@ -46,7 +46,7 @@ describe("atomic usage-entry transitions", () => {
     expect(statementText()).toContain('AND "status" = \'RESERVED\'');
     expect(statementText()).toContain('UPDATE "UsagePeriod" AS "period"');
     expect(statementText()).toContain(
-      '"reservedCredits" = "period"."reservedCredits" - "settled"."estimatedCredits"',
+      '"reservedCredits" = GREATEST( 0, "period"."reservedCredits" - "settled"."estimatedCredits" )',
     );
   });
 
@@ -81,7 +81,7 @@ describe("atomic usage-entry transitions", () => {
     expect(statementText()).toContain('SET "status" = \'RELEASED\'');
     expect(statementText()).toContain('AND "status" = \'RESERVED\'');
     expect(statementText()).toContain(
-      '"reservedCredits" = "period"."reservedCredits" - "released"."estimatedCredits"',
+      '"reservedCredits" = GREATEST( 0, "period"."reservedCredits" - "released"."estimatedCredits" )',
     );
   });
 
@@ -106,6 +106,9 @@ describe("atomic usage-entry transitions", () => {
     expect(statementText()).toContain('SET "status" = \'EXPIRED\'');
     expect(statementText()).toContain('GROUP BY "periodId"');
     expect(statementText()).toContain('UPDATE "UsagePeriod" AS "period"');
+    expect(statementText()).toContain(
+      '"reservedCredits" = GREATEST( 0, "period"."reservedCredits" - "released"."credits" )',
+    );
     expect(mocks.queryRaw.mock.calls[0]?.[0].values).toContain(
       expiredReservationBatchSize,
     );
