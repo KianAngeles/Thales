@@ -307,19 +307,27 @@ export async function deleteAccountAction(
     };
   }
 
-  // The service-role client remains authorized after the database row is gone,
-  // unlike the user's RLS-scoped client. Storage failures leave only orphaned
-  // objects; they can never leave live documents whose PDFs disappeared.
-  const storageWarningCount = await removeStoredFiles(documents, admin);
-
-  let authDeleteError: { status?: number; message?: string } | null;
+  let authDeleteError: { status?: number; message?: string } | null = null;
+  let authDeleteThrew = false;
+  let authDeleteThrownError: unknown;
 
   try {
     ({ error: authDeleteError } = await admin.auth.admin.deleteUser(authUser.id));
   } catch (error) {
+    authDeleteThrew = true;
+    authDeleteThrownError = error;
+  }
+
+  // Remove the identity immediately after the database row. Waiting on
+  // storage first would leave a window where another sign-in could recreate
+  // the app user through auth synchronization. The service-role client stays
+  // authorized for the best-effort orphan cleanup even after auth deletion.
+  const storageWarningCount = await removeStoredFiles(documents, admin);
+
+  if (authDeleteThrew) {
     logger.error("Auth user deletion threw after account data was removed", {
       authUserId: authUser.id,
-      error,
+      error: authDeleteThrownError,
       storageWarningCount,
     });
 

@@ -235,7 +235,7 @@ describe("deleting the account with a research project present", () => {
     expect(mocks.adminDeleteUser).not.toHaveBeenCalled();
   });
 
-  it("removes storage only after the database no longer references it", async () => {
+  it("removes the login before waiting for orphaned storage cleanup", async () => {
     mocks.documentFindMany.mockResolvedValue([
       { storageBucket: "documents", storagePath: "auth-1/documents/a.pdf" },
     ]);
@@ -255,7 +255,7 @@ describe("deleting the account with a research project present", () => {
 
     await deleteAccountAction(DELETE_ACCOUNT_PHRASE);
 
-    expect(order).toEqual(["database", "storage", "auth"]);
+    expect(order).toEqual(["database", "auth", "storage"]);
   });
 
   it("reports storage API failures while completing account deletion", async () => {
