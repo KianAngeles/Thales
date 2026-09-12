@@ -111,7 +111,11 @@ export async function generateQuizAction(
     );
   } catch (error) {
     return {
-      message: getErrorMessage(error, "Quiz generation failed. Try again in a moment."),
+      message: getErrorMessage(
+        error,
+        "Quiz generation failed. Try again in a moment.",
+        "document quiz generation",
+      ),
     };
   }
 
@@ -329,7 +333,11 @@ export async function generateCollectionQuizAction(
     }
 
     return {
-      message: getErrorMessage(error, "Quiz generation failed. Try again in a moment."),
+      message: getErrorMessage(
+        error,
+        "Quiz generation failed. Try again in a moment.",
+        "collection quiz generation",
+      ),
     };
   }
 

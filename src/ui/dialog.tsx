@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 // A modal that actually manages focus, which the hand-rolled dialogs in this
 // app never did: focus moves in on open, is trapped while open, and returns to
@@ -39,6 +39,14 @@ const panelWidths = {
   xl: "max-w-4xl",
 } as const;
 
+function focusableElements(panel: HTMLElement) {
+  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.closest('[hidden], [inert], [aria-hidden="true"]'),
+  );
+}
+
 export function Dialog({
   open,
   onClose,
@@ -50,6 +58,13 @@ export function Dialog({
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const titleId = useId();
+  const descriptionId = useId();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) {
@@ -59,7 +74,7 @@ export function Dialog({
     restoreFocusRef.current = document.activeElement as HTMLElement | null;
 
     const panel = panelRef.current;
-    const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
+    const first = panel ? focusableElements(panel)[0] : null;
 
     // Focus the panel itself when it holds nothing focusable, so the reader
     // lands inside the dialog either way.
@@ -67,7 +82,8 @@ export function Dialog({
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        onClose();
+        event.preventDefault();
+        onCloseRef.current();
         return;
       }
 
@@ -75,11 +91,11 @@ export function Dialog({
         return;
       }
 
-      const focusable = Array.from(
-        panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE),
-      ).filter((element) => element.offsetParent !== null);
+      const focusable = focusableElements(panelRef.current);
 
       if (focusable.length === 0) {
+        event.preventDefault();
+        panelRef.current.focus();
         return;
       }
 
@@ -87,7 +103,10 @@ export function Dialog({
       const lastElement = focusable[focusable.length - 1];
       const active = document.activeElement;
 
-      if (event.shiftKey && active === firstElement) {
+      if (!active || !panelRef.current.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? lastElement : firstElement).focus();
+      } else if (event.shiftKey && active === firstElement) {
         event.preventDefault();
         lastElement.focus();
       } else if (!event.shiftKey && active === lastElement) {
@@ -102,52 +121,62 @@ export function Dialog({
       document.removeEventListener("keydown", handleKeyDown);
       restoreFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open && !keepMounted) {
     return null;
   }
 
   return (
-    <>
+    <div
+      {...(!open
+        ? { inert: true, "aria-hidden": true }
+        : {})}
+      className={
+        open
+          ? "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8"
+          : "hidden"
+      }
+    >
       {open ? (
-        <button
-          type="button"
-          aria-label="Close"
-          tabIndex={-1}
-          onClick={onClose}
-          className="fixed inset-0 z-50 cursor-default bg-foreground/25 backdrop-blur-sm"
+        // Fixed, not absolute: the wrapper above is the scroll container for a
+        // panel taller than the viewport, and an absolutely positioned child
+        // is sized to that container's own box and scrolls away with its
+        // contents. Scrolled down, the strip beside the panel then lost both
+        // the dimming and the click-to-close. Fixed pins it to the viewport at
+        // every scroll offset. No ancestor sets transform, filter, or contain,
+        // so nothing here turns it into a containing block and reintroduces
+        // the bug.
+        <div
+          aria-hidden="true"
+          data-dialog-backdrop=""
+          onClick={() => onCloseRef.current()}
+          className="fixed inset-0 cursor-default bg-foreground/25 backdrop-blur-sm"
         />
       ) : null}
 
       <div
         ref={panelRef}
         tabIndex={-1}
-        // Kept out of the accessibility tree entirely while closed — a
-        // permanently-present `role="dialog"` would otherwise be announced on
-        // every page that mounts one.
-        {...(open
-          ? { role: "dialog", "aria-modal": true, "aria-label": title }
-          : { inert: "" as unknown as boolean, "aria-hidden": true })}
-        className={
-          open
-            ? "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8"
-            : "hidden"
-        }
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        className={[
+          "relative z-10 my-auto w-full rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)]",
+          panelWidths[size],
+        ].join(" ")}
       >
-        <div
-          className={[
-            "relative my-auto w-full rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)]",
-            panelWidths[size],
-          ].join(" ")}
-        >
-          <h2 className="font-serif text-2xl text-foreground">{title}</h2>
-          {description ? (
-            <p className="mt-2 text-sm leading-7 text-muted">{description}</p>
-          ) : null}
-          <div className="mt-5">{children}</div>
-        </div>
+        <h2 id={titleId} className="font-serif text-2xl text-foreground">
+          {title}
+        </h2>
+        {description ? (
+          <p id={descriptionId} className="mt-2 text-sm leading-7 text-muted">
+            {description}
+          </p>
+        ) : null}
+        <div className="mt-5">{children}</div>
       </div>
-    </>
+    </div>
   );
 }

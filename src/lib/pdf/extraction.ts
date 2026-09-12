@@ -43,6 +43,19 @@ if (typeof mathWithSum.sumPrecise !== "function") {
 // dump. This module is that pass.
 
 export const maxStoredExtractionChars = 400_000;
+// One upload is already capped at 20 MB. These additional ceilings bound the
+// parser output and the in-process structures derived from compressed input.
+export const maxPdfExtractionPages = 500;
+export const maxPdfExtractionTextItems = 200_000;
+export const maxPdfExtractionRawChars = 800_000;
+export const maxPdfExtractionMs = 20_000;
+
+export type PdfExtractionFailureReason =
+  | "invalid"
+  | "page-limit"
+  | "item-limit"
+  | "character-limit"
+  | "time-limit";
 
 // Below this much text per page the PDF is almost certainly scanned or
 // image-only: pdf.js still "succeeds", it just returns nothing usable.
@@ -92,7 +105,64 @@ export type PdfExtractionResult = {
   markdown: string;
   charCount: number;
   pageCount: number;
+  failureReason?: PdfExtractionFailureReason;
 };
+
+class PdfExtractionBudgetError extends Error {
+  constructor(readonly reason: Exclude<PdfExtractionFailureReason, "invalid">) {
+    super(`PDF extraction exceeded its ${reason} budget.`);
+  }
+}
+
+function remainingTime(deadline: number) {
+  const remaining = deadline - Date.now();
+
+  if (remaining <= 0) {
+    throw new PdfExtractionBudgetError("time-limit");
+  }
+
+  return remaining;
+}
+
+async function withinDeadline<T>(promise: Promise<T>, deadline: number): Promise<T> {
+  const timeoutMs = remainingTime(deadline);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new PdfExtractionBudgetError("time-limit")),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  }
+}
+
+async function loadPdfWithinDeadline(data: Uint8Array, deadline: number) {
+  const loading = getDocumentProxy(data);
+
+  try {
+    return await withinDeadline(loading, deadline);
+  } catch (error) {
+    if (error instanceof PdfExtractionBudgetError) {
+      // getDocumentProxy exposes the loading task only after resolution. If a
+      // timed-out parse resolves later, destroy it then rather than leaking
+      // its worker/cache after the request has already returned.
+      void loading
+        .then((latePdf) => latePdf.loadingTask.destroy())
+        .catch(() => undefined);
+    }
+
+    throw error;
+  }
+}
 
 function median(values: number[]) {
   if (values.length === 0) {
@@ -285,24 +355,48 @@ export async function extractPdfMarkdown(
   data: Uint8Array,
 ): Promise<PdfExtractionResult> {
   let pageCount = 0;
+  const deadline = Date.now() + maxPdfExtractionMs;
+  let pdf: Awaited<ReturnType<typeof getDocumentProxy>> | undefined;
 
   try {
-    const pdf = await getDocumentProxy(data);
+    pdf = await loadPdfWithinDeadline(data, deadline);
     pageCount = pdf.numPages;
+
+    if (pageCount > maxPdfExtractionPages) {
+      throw new PdfExtractionBudgetError("page-limit");
+    }
 
     const pageBlocks: string[] = [];
     const allHeights: number[] = [];
     const charsPerFont = new Map<string, number>();
     const pagePieces: TextPiece[][] = [];
+    let textItemCount = 0;
+    let rawCharacterCount = 0;
 
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-      const page = await pdf.getPage(pageNumber);
-      const textContent = await page.getTextContent();
+      const page = await withinDeadline(pdf.getPage(pageNumber), deadline);
+      const textContent = await withinDeadline(page.getTextContent(), deadline);
       const pieces: TextPiece[] = [];
 
       for (const item of textContent.items) {
+        textItemCount += 1;
+
+        if (textItemCount > maxPdfExtractionTextItems) {
+          throw new PdfExtractionBudgetError("item-limit");
+        }
+
         if (!("str" in item) || typeof item.str !== "string" || !item.str.trim()) {
           continue;
+        }
+
+        rawCharacterCount += item.str.length;
+
+        if (rawCharacterCount > maxPdfExtractionRawChars) {
+          throw new PdfExtractionBudgetError("character-limit");
+        }
+
+        if (textItemCount % 1_000 === 0) {
+          remainingTime(deadline);
         }
 
         const x = item.transform[4] as number;
@@ -362,12 +456,18 @@ export async function extractPdfMarkdown(
       charCount,
       pageCount,
     };
-  } catch {
+  } catch (error) {
     return {
       status: DocumentExtractionStatus.FAILED,
       markdown: "",
       charCount: 0,
       pageCount,
+      failureReason:
+        error instanceof PdfExtractionBudgetError ? error.reason : "invalid",
     };
+  } finally {
+    await pdf?.loadingTask.destroy().catch(() => {
+      // Cleanup cannot turn a completed validation result into an upload error.
+    });
   }
 }

@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { SVGProps } from "react";
 import { CreateDocumentForm } from "@/src/features/documents/ui/create-document-form";
 import { useRegisterDocumentsFormOpener } from "@/src/features/documents/ui/documents-upload-context";
 import { UploadPdfForm } from "@/src/features/documents/ui/upload-pdf-form";
 import { Button } from "@/src/ui/button";
+import { Dialog } from "@/src/ui/dialog";
+import { tabPanelId, Tabs } from "@/src/ui/tabs";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import type { CollectionSummary } from "@/src/features/documents/domain/types";
 
@@ -65,21 +67,7 @@ export function AddDocumentDialog({
 
   useRegisterDocumentsFormOpener(openForUpload);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
-    }
-
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open]);
+  const closeDialog = useCallback(() => setOpen(false), []);
 
   return (
     <>
@@ -92,74 +80,53 @@ export function AddDocumentDialog({
         Kept mounted while closed so the upload form stays registered as the
         drop target — unmounting it would break drag and drop on this page.
       */}
-      <div
-        className={open ? "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8" : "hidden"}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Add a document"
+      <Dialog
+        open={open}
+        onClose={closeDialog}
+        title="Add a document"
+        description="Upload a PDF or paste your own notes. Either way you can summarize it, turn it into flashcards, and quiz yourself on it."
+        keepMounted
       >
         <button
           type="button"
           aria-label="Close"
-          tabIndex={-1}
-          onClick={() => setOpen(false)}
-          className="fixed inset-0 cursor-default bg-foreground/25 backdrop-blur-sm"
+          onClick={closeDialog}
+          className="absolute right-5 top-5 rounded-full p-2 text-muted transition hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <CloseIcon className="size-4" />
+        </button>
+
+        <Tabs
+          label="Document source"
+          items={tabs.map((entry) => ({
+            value: entry.id,
+            label: entry.label,
+          }))}
+          value={tab}
+          onChange={setTab}
+          idPrefix="add-document-source"
         />
 
-        <div className="relative my-auto w-full max-w-lg rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)]">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="font-serif text-2xl text-foreground">Add a document</h2>
-              <p className="mt-1.5 text-sm leading-6 text-muted">
-                Upload a PDF or paste your own notes. Either way you can summarize
-                it, turn it into flashcards, and quiz yourself on it.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Close"
-              className="-mr-1 -mt-1 rounded-full p-2 text-muted hover:bg-surface-strong hover:text-foreground"
-            >
-              <CloseIcon className="size-4" />
-            </button>
-          </div>
-
+        {/* Both forms stay mounted so switching tabs never discards typing. */}
+        <div className="mt-5">
           <div
-            role="tablist"
-            aria-label="Document source"
-            className="mt-5 flex gap-1 rounded-full border border-border bg-background/70 p-1"
+            id={tabPanelId("add-document-source", "pdf")}
+            role="tabpanel"
+            aria-labelledby="add-document-source-tab-pdf"
+            hidden={tab !== "pdf"}
           >
-            {tabs.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === entry.id}
-                onClick={() => setTab(entry.id)}
-                className={[
-                  "flex-1 rounded-full px-4 py-2 text-sm font-semibold",
-                  tab === entry.id
-                    ? "bg-surface text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-                    : "text-muted hover:text-foreground",
-                ].join(" ")}
-              >
-                {entry.label}
-              </button>
-            ))}
+            <UploadPdfForm collections={collections} />
           </div>
-
-          {/* Both forms stay mounted so switching tabs never discards typing. */}
-          <div className="mt-5">
-            <div hidden={tab !== "pdf"}>
-              <UploadPdfForm collections={collections} />
-            </div>
-            <div hidden={tab !== "notes"}>
-              <CreateDocumentForm collections={collections} />
-            </div>
+          <div
+            id={tabPanelId("add-document-source", "notes")}
+            role="tabpanel"
+            aria-labelledby="add-document-source-tab-notes"
+            hidden={tab !== "notes"}
+          >
+            <CreateDocumentForm collections={collections} />
           </div>
         </div>
-      </div>
+      </Dialog>
     </>
   );
 }
