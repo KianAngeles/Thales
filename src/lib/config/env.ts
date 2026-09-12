@@ -26,6 +26,7 @@ const schema = z.object({
 
   supabaseServiceRoleKey: optionalString,
   supabaseStorageBucket: z.string().trim().min(1).default("documents"),
+  rateLimitHmacKey: optionalString,
 
   geminiApiKey: optionalString,
   geminiSummaryModel: optionalString,
@@ -51,6 +52,7 @@ const parsed = schema.safeParse({
 
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
   supabaseStorageBucket: process.env.SUPABASE_STORAGE_BUCKET,
+  rateLimitHmacKey: process.env.RATE_LIMIT_HMAC_KEY,
 
   geminiApiKey: process.env.GEMINI_API_KEY,
   geminiSummaryModel: process.env.GEMINI_SUMMARY_MODEL,

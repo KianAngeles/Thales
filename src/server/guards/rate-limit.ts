@@ -1,6 +1,8 @@
 import "server-only";
 
+import { createHmac } from "node:crypto";
 import { prisma } from "@/src/lib/db/client";
+import { env } from "@/src/lib/config/env";
 import { createLogger } from "@/src/lib/logger";
 
 // HTTP rate limiting, which the app had none of.
@@ -48,7 +50,20 @@ export type RateLimitRule = {
  */
 export const rateLimits = {
   signIn: { scope: "signin", limit: 10, windowMs: 5 * 60_000 },
+  signInNetwork: {
+    scope: "signin-network",
+    limit: 30,
+    windowMs: 5 * 60_000,
+  },
   signUp: { scope: "signup", limit: 5, windowMs: 60 * 60_000 },
+  // This bucket is shared by every user behind the same public address. Keep
+  // enough room for a classroom-sized enrollment wave while retaining a
+  // network-level ceiling against automated rotating-email signup spam.
+  signUpNetwork: {
+    scope: "signup-network",
+    limit: 100,
+    windowMs: 10 * 60_000,
+  },
   export: { scope: "export", limit: 5, windowMs: 60 * 60_000 },
   chat: { scope: "chat", limit: 30, windowMs: 60_000 },
   upload: { scope: "upload", limit: 20, windowMs: 10 * 60_000 },
@@ -66,12 +81,29 @@ function windowStartFor(now: Date, windowMs: number) {
   return new Date(Math.floor(now.getTime() / windowMs) * windowMs);
 }
 
+function bucketKeyFor(rule: RateLimitRule, identifier: string) {
+  // The explicit key is recommended so the limiter secret can rotate without
+  // touching another credential. Existing deployments remain protected by a
+  // domain-separated derivation from a stable server-only secret.
+  const secret =
+    env.rateLimitHmacKey ?? env.supabaseServiceRoleKey ?? env.databaseUrl;
+  const digest = createHmac("sha256", secret)
+    .update("thales-rate-limit-v1\0")
+    .update(rule.scope)
+    .update("\0")
+    .update(identifier)
+    .digest("base64url");
+
+  return `${rule.scope}:${digest}`;
+}
+
 /**
  * Count one request against a rule and say whether it may proceed.
  *
- * `identifier` must be something the server derived — a user id, or a
- * submitted email for sign-in, where there is no user id yet by definition.
- * Never a value a client can set freely, or the limit is opt-out.
+ * The caller chooses a server-controlled dimension: an authenticated user id,
+ * a validated account email, or an address from a trusted network header.
+ * Never accept an arbitrary client-selected bucket name or the limit is
+ * opt-out.
  *
  * Fails **open**. If the database is unreachable the request is allowed and
  * the failure is logged, because a rate limiter that takes the whole app down
@@ -87,7 +119,7 @@ export async function checkRateLimit(
   const now = new Date();
   const windowStart = windowStartFor(now, rule.windowMs);
   const resetAt = new Date(windowStart.getTime() + rule.windowMs);
-  const key = `${rule.scope}:${identifier}`;
+  const key = bucketKeyFor(rule, identifier);
 
   // Ordinary guarded traffic drives housekeeping. The in-process throttle
   // keeps this off the hot path on all but one request per instance per hour;

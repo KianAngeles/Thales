@@ -18,6 +18,13 @@ vi.mock("@/src/lib/db/client", () => ({
   },
 }));
 
+vi.mock("@/src/lib/config/env", () => ({
+  env: {
+    databaseUrl: "postgresql://server-only-secret",
+    rateLimitHmacKey: "test-rate-limit-secret",
+  },
+}));
+
 vi.mock("@/src/lib/logger", () => ({
   createLogger: () => ({
     info: vi.fn(),
