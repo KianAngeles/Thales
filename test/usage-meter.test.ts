@@ -1,8 +1,7 @@
-import { AiProvider, UsageEntryStatus, UsageFeature } from "@prisma/client";
+import { AiProvider, UsageFeature } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  updateEntry: vi.fn(),
   sweep: vi.fn(),
   openPeriod: vi.fn(),
   reserveWithEntry: vi.fn(),
@@ -11,13 +10,6 @@ const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(),
 }));
 
-vi.mock("@/src/lib/db/client", () => ({
-  prisma: {
-    usageEntry: {
-      update: mocks.updateEntry,
-    },
-  },
-}));
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: mocks.sweep,
   openPeriod: mocks.openPeriod,
@@ -57,7 +49,8 @@ describe("usage reservation lifecycle", () => {
     Object.values(mocks).forEach((mock) => mock.mockReset());
     mocks.openPeriod.mockResolvedValue({ id: "period-1" });
     mocks.reserveWithEntry.mockResolvedValue({ id: "entry-1" });
-    mocks.updateEntry.mockResolvedValue({});
+    mocks.release.mockResolvedValue(true);
+    mocks.settle.mockResolvedValue(true);
     mocks.snapshot.mockResolvedValue(snapshot);
   });
 
@@ -73,14 +66,11 @@ describe("usage reservation lifecycle", () => {
     await turn.settle();
     await turn.settle();
 
-    expect(mocks.release).toHaveBeenCalledOnce();
+    expect(mocks.release).toHaveBeenCalledWith({
+      entryId: "entry-1",
+      periodId: "period-1",
+    });
     expect(mocks.settle).not.toHaveBeenCalled();
-    expect(mocks.updateEntry).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "entry-1" },
-        data: expect.objectContaining({ status: UsageEntryStatus.RELEASED }),
-      }),
-    );
     expect(mocks.reserveWithEntry).toHaveBeenCalledWith(
       expect.objectContaining({ reservationTtlMs: RESERVATION_TTL_MS }),
     );
@@ -109,9 +99,36 @@ describe("usage reservation lifecycle", () => {
     await turn.settle();
 
     expect(mocks.settle).toHaveBeenCalledWith(
-      expect.objectContaining({ periodId: "period-1", reservedCredits: 12 }),
+      expect.objectContaining({
+        entryId: "entry-1",
+        periodId: "period-1",
+        inputTokens: 80,
+        outputTokens: 20,
+        tokensMeasured: true,
+        geminiCalls: 1,
+        provider: AiProvider.GEMINI,
+        model: "gemini-test",
+      }),
     );
     expect(mocks.release).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unknown settlement outcome retryable", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.release
+      .mockRejectedValueOnce(new Error("connection dropped after query"))
+      .mockResolvedValueOnce(false);
+    const turn = await beginMeteredTurn({
+      userId: "user-1",
+      timeZone: "UTC",
+      feature: UsageFeature.CHAT,
+      estimate,
+    });
+
+    await turn.settle();
+    await turn.settle();
+
+    expect(mocks.release).toHaveBeenCalledTimes(2);
   });
 
   it("rejects the turn before creating an entry when allowance is exhausted", async () => {
