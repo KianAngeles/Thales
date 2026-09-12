@@ -1,6 +1,9 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
+import { FabricatedCitationError } from "@/src/features/research/domain/question";
+import { BareCitationError } from "@/src/features/research/server/citation-validation";
 
 // The two error-to-message helpers that had been written six times between
 // them, identical but for one string each.
@@ -23,15 +26,92 @@ import { isUsageLimitError } from "@/src/features/usage/server/meter";
  *   own. Named per feature because "try again" reads very differently under a
  *   half-built deck than under a summary.
  */
-export function getErrorMessage(error: unknown, fallback: string) {
+export type PublicErrorCode =
+  | "VALIDATION"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT";
+
+/** An exception whose message was deliberately written for an end user. */
+export class PublicError extends Error {
+  constructor(
+    message: string,
+    readonly code: PublicErrorCode,
+  ) {
+    super(message);
+    this.name = "PublicError";
+  }
+}
+
+// These product-authored typed errors predate PublicError. Direct identity is
+// stable when production bundles minify class identifiers, while still
+// preventing an arbitrary Error with a forged `name` from becoming public.
+function isKnownPublicError(
+  error: unknown,
+): error is BareCitationError | FabricatedCitationError {
+  return (
+    error instanceof BareCitationError || error instanceof FabricatedCitationError
+  );
+}
+
+function redactDiagnostic(value: string) {
+  return value
+    .replace(/\b(?:AIza|sk-|gsk_)[A-Za-z0-9_-]{12,}\b/g, "[REDACTED_KEY]")
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/:\/\/([^:@/\s]+):([^@/\s]+)@/g, "://$1:[REDACTED]@")
+    .replace(
+      /\b((?:[a-z0-9]+[_-])*(?:password|secret|token|api[_-]?key|key)(?:[_-][a-z0-9]+)*)\s*[=:]\s*[^\s,;]+/gi,
+      "$1=[REDACTED]",
+    );
+}
+
+function diagnosticFor(error: unknown) {
+  if (!(error instanceof Error)) {
+    return { value: redactDiagnostic(String(error)) };
+  }
+
+  return {
+    name: error.name,
+    message: redactDiagnostic(error.message),
+    stack: error.stack ? redactDiagnostic(error.stack) : undefined,
+    cause:
+      error.cause instanceof Error
+        ? {
+            name: error.cause.name,
+            message: redactDiagnostic(error.cause.message),
+          }
+        : undefined,
+  };
+}
+
+/** Logs internal diagnostics without putting implementation details in a response. */
+export function reportInternalError(error: unknown, context: string) {
+  const correlationId = randomUUID();
+
+  console.error("[server-error]", {
+    correlationId,
+    context,
+    error: diagnosticFor(error),
+  });
+
+  return correlationId;
+}
+
+export function getErrorMessage(
+  error: unknown,
+  fallback: string,
+  context = "request",
+) {
   if (isUsageLimitError(error)) {
     return error.message;
   }
 
-  if (error instanceof Error && error.message) {
+  if (error instanceof PublicError || isKnownPublicError(error)) {
     return error.message;
   }
 
+  reportInternalError(error, context);
   return fallback;
 }
 
