@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/src/lib/db/client";
-import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import {
@@ -199,15 +198,14 @@ export async function GET(
     return auth.response;
   }
 
-  const { appUser, response } = auth;
+  const { appUser, finalizeResponse } = auth;
 
   // Shares the account export's allowance. Both walk a student's own library
   // and neither spends a credit, so both need the same second line of defence.
   const limit = await checkRateLimit(rateLimits.export, appUser.id);
 
   if (!limit.ok) {
-    return applyResponseCookies(
-      response,
+    return finalizeResponse(
       NextResponse.json(
         { message: "Too many exports. Try again later." },
         {
@@ -227,8 +225,7 @@ export async function GET(
   });
 
   if (!document) {
-    return applyResponseCookies(
-      response,
+    return finalizeResponse(
       NextResponse.redirect(new URL("/documents?notice=missing", request.url)),
     );
   }
@@ -238,8 +235,7 @@ export async function GET(
   // not named for Monday.
   const dayKey = getZonedDayKey(exportedAt, resolveTimeZone(appUser.timeZone));
 
-  return applyResponseCookies(
-    response,
+  return finalizeResponse(
     new NextResponse(buildMarkdown(document, exportedAt), {
       headers: {
         "content-type": "text/markdown; charset=utf-8",

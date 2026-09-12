@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import type { QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
 import { prisma } from "@/src/lib/db/client";
+import { getErrorMessage } from "@/src/lib/errors";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
   generateAndSaveDocumentQuiz,
@@ -286,15 +287,11 @@ export async function createChatQuiz(input: {
       source: input.source,
     });
   } catch (error) {
-    // The chain's own failures are already written for a student to read
-    // ("every model is rate limited", "this PDF is scanned"), so they are
-    // passed through rather than flattened into one generic apology.
-    const reason =
-      error instanceof Error && error.message
-        ? error.message
-        : "the quiz generator did not respond";
-
-    console.error("[study-partner] quiz generation failed:", error);
+    const reason = getErrorMessage(
+      error,
+      "the quiz generator did not respond",
+      "study-partner quiz generation",
+    );
 
     return {
       status: "failed",

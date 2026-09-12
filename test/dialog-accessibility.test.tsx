@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+
+import { useState } from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Dialog } from "@/src/ui/dialog";
+import { AddDocumentDialog } from "@/src/features/documents/ui/add-document-dialog";
+
+vi.mock("@/src/features/auth/ui/sign-in-prompt", () => ({
+  useSignInPrompt: () => ({
+    requireAuth: (continuation: () => void) => continuation(),
+  }),
+}));
+vi.mock(
+  "@/src/features/documents/ui/documents-upload-context",
+  () => ({ useRegisterDocumentsFormOpener: vi.fn() }),
+);
+vi.mock("@/src/features/documents/ui/upload-pdf-form", () => ({
+  UploadPdfForm: () => <input aria-label="PDF file" />,
+}));
+vi.mock("@/src/features/documents/ui/create-document-form", () => ({
+  CreateDocumentForm: () => <textarea aria-label="Document notes" />,
+}));
+
+function DialogHarness() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open dialog
+      </button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Test dialog"
+      >
+        <button type="button">First action</button>
+        <button type="button">Last action</button>
+      </Dialog>
+    </>
+  );
+}
+
+afterEach(cleanup);
+
+describe("shared dialog behavior", () => {
+  it("moves focus inside, traps Tab in both directions, and restores the opener", () => {
+    render(<DialogHarness />);
+    const opener = screen.getByRole("button", { name: "Open dialog" });
+
+    opener.focus();
+    fireEvent.click(opener);
+    const first = screen.getByRole("button", { name: "First action" });
+    const last = screen.getByRole("button", { name: "Last action" });
+
+    expect(document.activeElement).toBe(first);
+    last.focus();
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(false);
+    expect(document.activeElement).toBe(first);
+
+    first.focus();
+    expect(
+      fireEvent.keyDown(document, { key: "Tab", shiftKey: true }),
+    ).toBe(false);
+    expect(document.activeElement).toBe(last);
+
+    opener.focus();
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(false);
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("dismisses from the backdrop but not from a click inside the panel", () => {
+    const { container } = render(<DialogHarness />);
+    const opener = screen.getByRole("button", { name: "Open dialog" });
+
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole("button", { name: "First action" }));
+    expect(screen.getByRole("dialog")).not.toBeNull();
+
+    const backdrop = container.querySelector<HTMLElement>(
+      "[data-dialog-backdrop]",
+    );
+    expect(backdrop).not.toBeNull();
+    fireEvent.click(backdrop!);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  // A panel taller than the viewport makes the wrapper scroll, and an
+  // absolutely positioned backdrop is sized to that wrapper's own box rather
+  // than its scrollable contents — so it scrolled out of view and left the
+  // strip beside the panel undimmed and unclickable. jsdom does no layout, so
+  // the scroll itself is not observable here; the positioning the fix turns on
+  // is, and it is the whole of the fix.
+  it("pins the backdrop to the viewport so a scrolled panel stays covered", () => {
+    const { container } = render(<DialogHarness />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+    const backdrop = container.querySelector<HTMLElement>(
+      "[data-dialog-backdrop]",
+    );
+
+    expect(backdrop).not.toBeNull();
+    expect(backdrop!.classList.contains("fixed")).toBe(true);
+    expect(backdrop!.classList.contains("absolute")).toBe(false);
+    expect(backdrop!.classList.contains("inset-0")).toBe(true);
+  });
+});
+
+describe("add-document dialog", () => {
+  it("stays mounted while closed and restores its opener on close", () => {
+    const { container } = render(<AddDocumentDialog collections={[]} />);
+    const opener = screen.getByRole("button", { name: "Add document" });
+
+    expect(container.querySelector('[aria-label="PDF file"]')).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByRole("dialog").getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Close" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("wires panels and supports arrow, Home, and End tab navigation", () => {
+    render(<AddDocumentDialog collections={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    const pdfTab = screen.getByRole("tab", { name: "Upload a PDF" });
+    const notesTab = screen.getByRole("tab", { name: "Write notes" });
+
+    expect(pdfTab.getAttribute("aria-selected")).toBe("true");
+    expect(pdfTab.getAttribute("aria-controls")).toBe(
+      "add-document-source-panel-pdf",
+    );
+    expect(
+      document
+        .getElementById("add-document-source-panel-pdf")
+        ?.getAttribute("aria-labelledby"),
+    ).toBe("add-document-source-tab-pdf");
+
+    pdfTab.focus();
+    expect(fireEvent.keyDown(pdfTab, { key: "ArrowRight" })).toBe(false);
+    expect(document.activeElement).toBe(notesTab);
+    expect(notesTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById("add-document-source-panel-pdf")?.hidden).toBe(
+      true,
+    );
+    expect(
+      document.getElementById("add-document-source-panel-notes")?.hidden,
+    ).toBe(false);
+
+    fireEvent.keyDown(notesTab, { key: "Home" });
+    expect(document.activeElement).toBe(pdfTab);
+    fireEvent.keyDown(pdfTab, { key: "End" });
+    expect(document.activeElement).toBe(notesTab);
+  });
+});

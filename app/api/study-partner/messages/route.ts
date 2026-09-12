@@ -33,6 +33,9 @@ import {
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { getErrorMessage } from "@/src/lib/errors";
+import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
+import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
 
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
@@ -45,7 +48,38 @@ export async function POST(request: NextRequest) {
     return auth.response;
   }
 
-  const { appUser, supabase } = auth;
+  const { appUser, finalizeResponse, supabase } = auth;
+
+  const parsedBody = await readStudyPartnerRequestBody(request);
+
+  if (parsedBody.tooLarge) {
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "That request is too large. Keep messages to 8,000 characters." },
+        { status: 413 },
+      ),
+    );
+  }
+
+  const body = parsedBody.value as {
+    message?: string;
+    sessionId?: string;
+    documentId?: string;
+    surface?: string;
+  } | null;
+
+  const messageResult = validateStudyPartnerMessage(body?.message);
+
+  if (!messageResult.ok) {
+    return finalizeResponse(
+      NextResponse.json(
+        { message: messageResult.message },
+        { status: messageResult.reason === "too-large" ? 413 : 400 },
+      ),
+    );
+  }
+
+  const message = messageResult.message;
 
   // The credit allowance already caps what chat costs over a day. This caps
   // how fast it can be asked, which is a different failure: a runaway client
@@ -54,46 +88,34 @@ export async function POST(request: NextRequest) {
   const limit = await checkRateLimit(rateLimits.chat, appUser.id);
 
   if (!limit.ok) {
-    return NextResponse.json(
-      { message: "You are sending messages too quickly. Wait a moment." },
-      {
-        status: 429,
-        headers: { "retry-after": String(retryAfterSeconds(limit)) },
-      },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "You are sending messages too quickly. Wait a moment." },
+        {
+          status: 429,
+          headers: { "retry-after": String(retryAfterSeconds(limit)) },
+        },
+      ),
     );
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return NextResponse.json(
-      {
-        message:
-          "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
-      },
-      { status: 503 },
+    return finalizeResponse(
+      NextResponse.json(
+        {
+          message:
+            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
+        },
+        { status: 503 },
+      ),
     );
   }
-
-  const body = (await request.json().catch(() => null)) as {
-    message?: string;
-    sessionId?: string;
-    documentId?: string;
-    surface?: string;
-  } | null;
 
   const surface =
     body?.surface === "WIDGET"
       ? ChatSessionSurface.WIDGET
       : ChatSessionSurface.WORKSPACE;
   const isWidget = surface === ChatSessionSurface.WIDGET;
-
-  const message = body?.message?.trim();
-
-  if (!message) {
-    return NextResponse.json(
-      { message: "Enter a message before sending it to Study Partner." },
-      { status: 400 },
-    );
-  }
 
   const sessionId = body?.sessionId?.trim() || "";
   const documentFieldProvided = typeof body?.documentId === "string";
@@ -122,7 +144,9 @@ export async function POST(request: NextRequest) {
     : null;
 
   if (sessionId && !existingSession) {
-    return NextResponse.json({ message: "Conversation not found." }, { status: 404 });
+    return finalizeResponse(
+      NextResponse.json({ message: "Conversation not found." }, { status: 404 }),
+    );
   }
 
   const resolvedDocumentId = documentFieldProvided
@@ -143,9 +167,11 @@ export async function POST(request: NextRequest) {
     : null;
 
   if (resolvedDocumentId && !attachedDocument) {
-    return NextResponse.json(
-      { message: "Attached document not found." },
-      { status: 404 },
+    return finalizeResponse(
+      NextResponse.json(
+        { message: "Attached document not found." },
+        { status: 404 },
+      ),
     );
   }
 
@@ -204,9 +230,11 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (isUsageLimitError(error)) {
-      return NextResponse.json(
-        { message: error.message, usage: error.snapshot },
-        { status: 429 },
+      return finalizeResponse(
+        NextResponse.json(
+          { message: error.message, usage: error.snapshot },
+          { status: 429 },
+        ),
       );
     }
 
@@ -433,10 +461,11 @@ export async function POST(request: NextRequest) {
           controller.enqueue(
             encodeLine({
               type: "error",
-              message:
-                error instanceof Error
-                  ? error.message
-                  : "Study partner reply failed. Try again in a moment.",
+              message: getErrorMessage(
+                error,
+                "Study partner reply failed. Try again in a moment.",
+                "study-partner stream",
+              ),
             }),
           );
         } finally {
@@ -456,10 +485,12 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "content-type": "application/x-ndjson; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-    },
-  });
+  return finalizeResponse(
+    new Response(stream, {
+      headers: {
+        "content-type": "application/x-ndjson; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+      },
+    }),
+  );
 }

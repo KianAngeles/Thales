@@ -28,6 +28,10 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyClientMaxBodySize: "20mb",
     serverActions: {
+      // Next 16.3 exposes one global Server Action limit, not a per-action
+      // override. Completed PDF upload actions need this allowance; auth
+      // actions enforce their much smaller credential limits in their schema
+      // before reaching persistence or an external provider.
       bodySizeLimit: "20mb",
     },
   },
