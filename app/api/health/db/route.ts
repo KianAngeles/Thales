@@ -40,12 +40,15 @@ export async function GET(request: Request) {
 
     return Response.json({ ok: true }, { headers: NO_STORE_HEADERS });
   } catch (error) {
-    const incidentId = crypto.randomUUID();
-
     const errorName = error instanceof Error ? error.name : "UnknownError";
     const diagnostic = redactDiagnostic(error);
+    const shouldLog = shouldEmitTelemetry(
+      "database-health",
+      JSON.stringify({ errorName, diagnostic }),
+    );
+    const incidentId = shouldLog ? crypto.randomUUID() : null;
 
-    if (shouldEmitTelemetry(JSON.stringify({ errorName, diagnostic }))) {
+    if (incidentId) {
       logger.error("Database health check failed", {
         incidentId,
         errorName,
@@ -57,10 +60,9 @@ export async function GET(request: Request) {
       { ok: false, error: "Database unavailable." },
       {
         status: 500,
-        headers: {
-          ...NO_STORE_HEADERS,
-          "x-incident-id": incidentId,
-        },
+        headers: incidentId
+          ? { ...NO_STORE_HEADERS, "x-incident-id": incidentId }
+          : NO_STORE_HEADERS,
       },
     );
   }

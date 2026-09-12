@@ -91,7 +91,7 @@ export async function POST(request: Request) {
       typeof report["line-number"] === "number" ? report["line-number"] : null,
   };
 
-  if (shouldEmitTelemetry(JSON.stringify(context))) {
+  if (shouldEmitTelemetry("csp-report", JSON.stringify(context))) {
     logger.warn("Browser CSP violation reported", context);
   }
 

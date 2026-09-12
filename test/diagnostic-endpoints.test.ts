@@ -18,6 +18,7 @@ import { POST as reportCspViolation } from "@/app/api/csp-report/route";
 import {
   checkPublicEndpointLimit,
   readBoundedTextBody,
+  shouldEmitTelemetry,
 } from "@/src/server/diagnostics/public-endpoint";
 
 function streamingRequest({
@@ -54,6 +55,26 @@ function streamingRequest({
     body,
     duplex: "half",
   } as RequestInit & { duplex: "half" });
+}
+
+function clientErrorRequest(input: {
+  correlationId: string;
+  digest?: string | null;
+  path: string;
+}) {
+  return new Request("https://thales.test/api/errors/client", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-vercel-forwarded-for": "203.0.113.44",
+    },
+    body: JSON.stringify({
+      boundary: "app",
+      correlationId: input.correlationId,
+      digest: input.digest ?? null,
+      path: input.path,
+    }),
+  });
 }
 
 describe("public diagnostic endpoints", () => {
@@ -144,6 +165,41 @@ describe("public diagnostic endpoints", () => {
         documentUrl: "https://thales.test/dashboard",
       }),
     );
+  });
+
+  it("uses the correlation ID to distinguish client errors without a digest", async () => {
+    const path = `/diagnostic-${crypto.randomUUID()}`;
+
+    expect(
+      (await reportClientError(
+        clientErrorRequest({ correlationId: "first", path }),
+      )).status,
+    ).toBe(204);
+    expect(
+      (await reportClientError(
+        clientErrorRequest({ correlationId: "second", path }),
+      )).status,
+    ).toBe(204);
+
+    expect(mocks.logError).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps operational telemetry capacity when CSP logging is exhausted", () => {
+    const now = Date.UTC(2040, 0, 1);
+    const nonce = crypto.randomUUID();
+
+    for (let report = 0; report < 20; report += 1) {
+      expect(
+        shouldEmitTelemetry("csp-report", `${nonce}:csp:${report}`, now),
+      ).toBe(true);
+    }
+
+    expect(shouldEmitTelemetry("csp-report", `${nonce}:overflow`, now)).toBe(
+      false,
+    );
+    expect(
+      shouldEmitTelemetry("database-health", `${nonce}:database`, now),
+    ).toBe(true);
   });
 
   it("uses one bounded bucket when spoofed forwarding values rotate", () => {

@@ -78,6 +78,26 @@ describe("database health route", () => {
     );
   });
 
+  it("omits an incident ID when a duplicate failure is not logged", async () => {
+    const error = new Error(`persistent outage ${crypto.randomUUID()}`);
+    mocks.queryRaw.mockRejectedValue(error);
+
+    const first = await GET(healthRequest("203.0.113.4"));
+    const second = await GET(healthRequest("203.0.113.4"));
+
+    expect(first.headers.get("x-incident-id")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(second.headers.get("x-incident-id")).toBeNull();
+    expect(mocks.logError).toHaveBeenCalledOnce();
+    expect(mocks.logError).toHaveBeenCalledWith(
+      "Database health check failed",
+      expect.objectContaining({
+        incidentId: first.headers.get("x-incident-id"),
+      }),
+    );
+  });
+
   it("stops exhausted clients before another database probe", async () => {
     mocks.queryRaw.mockResolvedValue([{ ok: 1 }]);
     const request = healthRequest("203.0.113.3");

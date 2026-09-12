@@ -57,7 +57,12 @@ export async function POST(request: Request) {
     return new Response(null, { status: 400 });
   }
 
-  if (shouldEmitTelemetry(JSON.stringify({ boundary, digest, path }))) {
+  if (
+    shouldEmitTelemetry(
+      "client-error",
+      JSON.stringify({ boundary, errorId: digest ?? correlationId, path }),
+    )
+  ) {
     logger.error("Client route boundary reported", {
       boundary,
       correlationId,

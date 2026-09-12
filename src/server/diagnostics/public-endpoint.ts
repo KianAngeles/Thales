@@ -17,9 +17,13 @@ type Bucket = {
 type DiagnosticState = {
   buckets: Map<string, Bucket>;
   fingerprints: Map<string, number>;
-  logWindowStart: number;
-  logCount: number;
+  logWindows: Map<DiagnosticTelemetryScope, Bucket>;
 };
+
+export type DiagnosticTelemetryScope =
+  | "client-error"
+  | "csp-report"
+  | "database-health";
 
 const globalForDiagnostics = globalThis as typeof globalThis & {
   thalesDiagnosticState?: DiagnosticState;
@@ -30,9 +34,12 @@ const state =
   {
     buckets: new Map<string, Bucket>(),
     fingerprints: new Map<string, number>(),
-    logWindowStart: 0,
-    logCount: 0,
+    logWindows: new Map<DiagnosticTelemetryScope, Bucket>(),
   };
+
+// Preserve Fast Refresh state created by an older module version while adding
+// the per-scope budgets introduced here.
+state.logWindows ??= new Map<DiagnosticTelemetryScope, Bucket>();
 
 globalForDiagnostics.thalesDiagnosticState = state;
 
@@ -204,9 +211,13 @@ export async function readBoundedTextBody(
   }
 }
 
-/** Dedupe repeats and enforce a global per-instance production log budget. */
-export function shouldEmitTelemetry(fingerprint: string, now = Date.now()) {
-  const key = boundedKey("telemetry", fingerprint);
+/** Dedupe repeats and enforce a per-scope, per-instance production log budget. */
+export function shouldEmitTelemetry(
+  scope: DiagnosticTelemetryScope,
+  fingerprint: string,
+  now = Date.now(),
+) {
+  const key = boundedKey(`telemetry:${scope}`, fingerprint);
   const lastSeen = state.fingerprints.get(key);
 
   if (lastSeen !== undefined && now - lastSeen < TELEMETRY_DEDUPE_MS) {
@@ -215,18 +226,19 @@ export function shouldEmitTelemetry(fingerprint: string, now = Date.now()) {
 
   const logWindowStart =
     Math.floor(now / TELEMETRY_WINDOW_MS) * TELEMETRY_WINDOW_MS;
+  const existingWindow = state.logWindows.get(scope);
+  const logCount =
+    existingWindow?.windowStart === logWindowStart ? existingWindow.count : 0;
 
-  if (state.logWindowStart !== logWindowStart) {
-    state.logWindowStart = logWindowStart;
-    state.logCount = 0;
-  }
-
-  if (state.logCount >= MAX_LOGS_PER_WINDOW) {
+  if (logCount >= MAX_LOGS_PER_WINDOW) {
     return false;
   }
 
   evictOldest(state.fingerprints, MAX_FINGERPRINTS);
   state.fingerprints.set(key, now);
-  state.logCount += 1;
+  state.logWindows.set(scope, {
+    count: logCount + 1,
+    windowStart: logWindowStart,
+  });
   return true;
 }
