@@ -3,9 +3,7 @@
 import Link from "next/link";
 import {
   useActionState,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   useTransition,
 } from "react";
@@ -28,6 +26,7 @@ import {
 } from "@/src/features/documents/domain/study-limits";
 import type { CollectionSummary } from "@/src/features/documents/domain/types";
 import { EmptyState } from "@/src/ui/empty-state";
+import { Menu, MenuItem } from "@/src/ui/menu";
 
 // The card answers "how far along am I with this?" rather than "when was
 // this file uploaded?" — the study state is the reason to open it.
@@ -311,8 +310,6 @@ export function DocumentsLibrary({
   // Moving into a collection you are not currently filtered to changes
   // nothing on screen, so the result has to be stated rather than shown.
   const [moveNotice, setMoveNotice] = useState<string | null>(null);
-  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
-  const filterMenuRef = useRef<HTMLDivElement>(null);
 
   const [createState, createFormAction, createPending] = useActionState<
     CollectionFormState,
@@ -422,32 +419,6 @@ export function DocumentsLibrary({
   const activeFilterEntry =
     filter !== "all" ? (filters.find((entry) => entry.id === filter) ?? null) : null;
 
-  useEffect(() => {
-    if (!filterMenuOpen) {
-      return;
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      if (!filterMenuRef.current?.contains(event.target as Node)) {
-        setFilterMenuOpen(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setFilterMenuOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [filterMenuOpen]);
-
   function toggleSelectMode() {
     setSelectMode((value) => !value);
     setSelectedIds(new Set());
@@ -552,55 +523,38 @@ export function DocumentsLibrary({
           </select>
         </label>
 
-        <div ref={filterMenuRef} className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setFilterMenuOpen((value) => !value)}
-            aria-haspopup="menu"
-            aria-expanded={filterMenuOpen}
-            className={[
-              "inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium",
-              filter !== "all"
-                ? "border-primary/40 bg-primary/10 text-primary"
-                : "border-border bg-surface text-muted hover:text-foreground",
-            ].join(" ")}
-          >
+        <Menu
+          triggerLabel="Filter documents"
+          wrapperClassName="shrink-0"
+          panelClassName="w-64"
+          triggerClassName={[
+            "inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium",
+            filter !== "all"
+              ? "border-primary/40 bg-primary/10 text-primary"
+              : "border-border bg-surface text-muted hover:text-foreground",
+          ].join(" ")}
+          trigger={
+            <>
             <FilterIcon className="size-4" />
             Filter
-          </button>
-
-          <div
-            role="menu"
-            className={[
-              "absolute right-0 top-full z-20 mt-2 w-64 origin-top-right rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
-              filterMenuOpen
-                ? "translate-y-0 scale-100 opacity-100"
-                : "pointer-events-none -translate-y-1 scale-95 opacity-0",
-            ].join(" ")}
-          >
-            {filters.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setFilter(entry.id);
-                  setFilterMenuOpen(false);
-                }}
-                disabled={entry.id !== "all" && filterCounts[entry.id] === 0}
-                className={[
-                  "flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40",
-                  filter === entry.id
-                    ? "bg-primary/10 text-primary"
-                    : "text-foreground hover:bg-surface-strong",
-                ].join(" ")}
-              >
-                <span>{entry.id === "all" ? "All documents" : entry.label}</span>
-                <span className="text-xs opacity-70">{filterCounts[entry.id]}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+            </>
+          }
+        >
+          {filters.map((entry) => (
+            <MenuItem
+              key={entry.id}
+              onSelect={() => setFilter(entry.id)}
+              disabled={entry.id !== "all" && filterCounts[entry.id] === 0}
+              className={[
+                "justify-between",
+                filter === entry.id ? "bg-primary/10 text-primary" : "",
+              ].join(" ")}
+            >
+              <span>{entry.id === "all" ? "All documents" : entry.label}</span>
+              <span className="text-xs opacity-70">{filterCounts[entry.id]}</span>
+            </MenuItem>
+          ))}
+        </Menu>
 
         <button
           type="button"

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOutAction } from "@/src/features/auth/actions/auth";
 import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
 import { UsageSummary } from "@/src/features/usage/ui/usage-summary";
+import { Menu, MenuItem, MenuLinkItem } from "@/src/ui/menu";
 
 type UserProfileCardProps = {
   /** Null when nobody is signed in — the shell is browsable either way. */
@@ -20,36 +20,8 @@ export function UserProfileCard({
   displayName = null,
   collapsed = false,
 }: UserProfileCardProps) {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
   // Called before the signed-out branch below so hook order stays stable.
   const pathname = usePathname();
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
 
   // Signed out, this becomes a way in rather than an account menu. No Settings
   // link (that route still redirects, so it would be a dead end) and nothing
@@ -99,62 +71,21 @@ export function UserProfileCard({
   const initial = label.trim().charAt(0).toUpperCase() || "?";
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
-      <div
-        className={[
-          "absolute bottom-full z-20 mb-2 origin-bottom rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)] transition-all duration-150 ease-out",
-          collapsed ? "left-0 w-48" : "inset-x-0",
-          open
-            ? "translate-y-0 scale-100 opacity-100"
-            : "pointer-events-none translate-y-1 scale-95 opacity-0",
-        ].join(" ")}
-      >
-        <p className="truncate px-3 pb-1.5 pt-2 text-xs leading-5 text-muted">
-          {email}
-        </p>
-
-        <div className="my-1 h-px bg-border/70" />
-
-        <UsageSummary />
-
-        <div className="my-1 h-px bg-border/70" />
-
-        <div role="menu">
-          <Link
-            href="/settings"
-            role="menuitem"
-            onClick={() => setOpen(false)}
-            className="flex items-center rounded-xl px-3 py-2.5 text-sm font-medium text-foreground hover:bg-surface-strong"
-          >
-            Settings
-          </Link>
-          <form action={signOutAction}>
-            {/* So signing out leaves you on this page, signed out, rather than
-                at a login form. */}
-            <input type="hidden" name="pathname" value={pathname} />
-            <button
-              type="submit"
-              role="menuitem"
-              className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-error hover:bg-error/10"
-            >
-              Sign out
-            </button>
-          </form>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        title={collapsed ? label : undefined}
-        aria-label={collapsed ? `Account menu for ${label}` : undefined}
-        className={[
-          "flex items-center rounded-2xl text-left transition-colors hover:bg-surface-strong",
-          collapsed ? "mx-auto size-10 justify-center p-0" : "w-full gap-3 px-3 py-1.5",
-        ].join(" ")}
-      >
+    <Menu
+      triggerLabel={`Account menu for ${label}`}
+      triggerTitle={collapsed ? label : undefined}
+      side="top"
+      align={collapsed ? "start" : "end"}
+      wrapperClassName="shrink-0"
+      panelClassName={collapsed ? "w-48" : "inset-x-0 w-auto"}
+      triggerClassName={[
+        "group flex items-center rounded-2xl text-left transition-colors hover:bg-surface-strong",
+        collapsed
+          ? "mx-auto size-10 justify-center p-0"
+          : "w-full gap-3 px-3 py-1.5",
+      ].join(" ")}
+      trigger={
+        <>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-sm font-semibold text-primary">
           {initial}
         </span>
@@ -170,10 +101,7 @@ export function UserProfileCard({
               viewBox="0 0 20 20"
               fill="none"
               aria-hidden="true"
-              className={[
-                "size-4 shrink-0 text-muted transition-transform duration-150",
-                open ? "rotate-180" : "rotate-0",
-              ].join(" ")}
+              className="size-4 shrink-0 text-muted transition-transform duration-150 group-aria-expanded:rotate-180"
             >
               <path
                 d="M5.5 12l4.5-4.5 4.5 4.5"
@@ -185,7 +113,28 @@ export function UserProfileCard({
             </svg>
           </>
         ) : null}
-      </button>
-    </div>
+        </>
+      }
+      header={
+        <>
+          <p className="truncate px-3 pb-1.5 pt-2 text-xs leading-5 text-muted">
+            {email}
+          </p>
+          <div className="my-1 h-px bg-border/70" />
+          <UsageSummary />
+          <div className="my-1 h-px bg-border/70" />
+        </>
+      }
+    >
+      <MenuLinkItem href="/settings">Settings</MenuLinkItem>
+      <form action={signOutAction}>
+        {/* So signing out leaves you on this page, signed out, rather than at a
+            login form. */}
+        <input type="hidden" name="pathname" value={pathname} />
+        <MenuItem type="submit" tone="danger" onSelect={() => undefined}>
+          Sign out
+        </MenuItem>
+      </form>
+    </Menu>
   );
 }
