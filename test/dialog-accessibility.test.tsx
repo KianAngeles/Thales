@@ -92,6 +92,26 @@ describe("shared dialog behavior", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
+
+  // A panel taller than the viewport makes the wrapper scroll, and an
+  // absolutely positioned backdrop is sized to that wrapper's own box rather
+  // than its scrollable contents — so it scrolled out of view and left the
+  // strip beside the panel undimmed and unclickable. jsdom does no layout, so
+  // the scroll itself is not observable here; the positioning the fix turns on
+  // is, and it is the whole of the fix.
+  it("pins the backdrop to the viewport so a scrolled panel stays covered", () => {
+    const { container } = render(<DialogHarness />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+    const backdrop = container.querySelector<HTMLElement>(
+      "[data-dialog-backdrop]",
+    );
+
+    expect(backdrop).not.toBeNull();
+    expect(backdrop!.classList.contains("fixed")).toBe(true);
+    expect(backdrop!.classList.contains("absolute")).toBe(false);
+    expect(backdrop!.classList.contains("inset-0")).toBe(true);
+  });
 });
 
 describe("add-document dialog", () => {

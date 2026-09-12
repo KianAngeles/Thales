@@ -139,11 +139,19 @@ export function Dialog({
       }
     >
       {open ? (
+        // Fixed, not absolute: the wrapper above is the scroll container for a
+        // panel taller than the viewport, and an absolutely positioned child
+        // is sized to that container's own box and scrolls away with its
+        // contents. Scrolled down, the strip beside the panel then lost both
+        // the dimming and the click-to-close. Fixed pins it to the viewport at
+        // every scroll offset. No ancestor sets transform, filter, or contain,
+        // so nothing here turns it into a containing block and reintroduces
+        // the bug.
         <div
           aria-hidden="true"
           data-dialog-backdrop=""
           onClick={() => onCloseRef.current()}
-          className="absolute inset-0 cursor-default bg-foreground/25 backdrop-blur-sm"
+          className="fixed inset-0 cursor-default bg-foreground/25 backdrop-blur-sm"
         />
       ) : null}
 
