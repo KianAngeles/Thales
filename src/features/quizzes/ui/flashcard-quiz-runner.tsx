@@ -191,6 +191,33 @@ export function FlashcardQuizRunner({
     questionShownAtRef.current = Date.now();
   }, [currentIndex]);
 
+  // Checking disables every radio and swaps the action button for a different
+  // element, so whatever a keyboard user was on is unmounted or disabled and
+  // the browser drops focus to <body> — outside this subtree, where none of the
+  // scoped shortcuts can see it and the advertised Enter would do nothing. Each
+  // step that causes that names where focus should land next, and the effect
+  // moves it once the replacement controls have rendered. Only user-driven
+  // steps set it, so focus is never taken from somewhere else on the page.
+  const runnerRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusRef = useRef<"advance" | "choices" | null>(null);
+
+  useEffect(() => {
+    const destination = pendingFocusRef.current;
+
+    if (!destination || !runnerRef.current) {
+      return;
+    }
+
+    pendingFocusRef.current = null;
+    runnerRef.current
+      .querySelector<HTMLButtonElement>(
+        destination === "advance"
+          ? "[data-quiz-advance]:not(:disabled)"
+          : "[data-quiz-choice]:not(:disabled)",
+      )
+      ?.focus();
+  });
+
   const askWidget = useAskWidget();
 
   // A confusing explanation is the moment a student most wants to ask, so it
@@ -243,6 +270,7 @@ export function FlashcardQuizRunner({
 
     setAnswers((previous) => ({ ...previous, [question.id]: selectedChoice }));
     setChecked(true);
+    pendingFocusRef.current = "advance";
   }
 
   // Skipping defers rather than abandons: the question rotates to the back of
@@ -268,6 +296,7 @@ export function FlashcardQuizRunner({
     // The deck shifts left into this slot, so the pointer stays put.
     setSelectedChoice(null);
     setChecked(false);
+    pendingFocusRef.current = "choices";
   }
 
   function handleNext(confidence: AnswerConfidence | null = null) {
@@ -283,6 +312,7 @@ export function FlashcardQuizRunner({
       setCurrentIndex((previous) => previous + 1);
       setSelectedChoice(null);
       setChecked(false);
+      pendingFocusRef.current = "choices";
       return;
     }
 
@@ -392,7 +422,7 @@ export function FlashcardQuizRunner({
   }
 
   return (
-    <div onKeyDown={handleRunnerKeyDown} className="grid gap-6">
+    <div ref={runnerRef} onKeyDown={handleRunnerKeyDown} className="grid gap-6">
       {/* The run header. Everything that says where you are stays pinned above
           the card, so the card itself holds nothing but the question. */}
       <div className="rounded-[24px] border border-border bg-surface/70 px-5 pb-3 pt-4">
@@ -580,6 +610,7 @@ export function FlashcardQuizRunner({
           <Button
             type="button"
             size="lg"
+            data-quiz-advance=""
             disabled={pending}
             // Wrapped: passing the handler directly would hand it the click
             // event as its confidence argument.

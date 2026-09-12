@@ -159,4 +159,62 @@ describe("quiz radio keyboard navigation", () => {
         .every((radio) => radio.getAttribute("aria-checked") === "false"),
     ).toBe(true);
   });
+
+  it("hands focus to the next action so Enter keeps advancing the run", () => {
+    const formAction = vi.fn();
+
+    render(
+      <FlashcardQuizRunner
+        quizSetId="quiz-1"
+        questions={[
+          { ...question, position: 0 },
+          { ...question, id: "question-2", position: 1 },
+        ]}
+        showCorrectAnswer
+        shuffle={false}
+        formAction={formAction}
+        pending={false}
+        onExit={vi.fn()}
+      />,
+    );
+
+    const radios = screen.getAllByRole("radio");
+    radios[0].focus();
+    fireEvent.keyDown(radios[0], { key: "2" });
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+
+    // Checking disables the radio that was focused, so focus has to be handed
+    // on or the Enter the card advertises for "next question" never arrives.
+    const advance = screen.getByRole("button", { name: /Next question/ });
+    expect(document.activeElement).toBe(advance);
+
+    fireEvent.keyDown(advance, { key: "Enter" });
+    fireEvent.click(advance);
+
+    // The next question re-enables the radios, and focus returns to them so
+    // the digit and arrow shortcuts stay reachable without a Tab.
+    expect(screen.getByText("Question 2 of 2")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getAllByRole("radio")[0]);
+  });
+
+  it("returns focus to the choices after skipping a question", () => {
+    render(
+      <FlashcardQuizRunner
+        quizSetId="quiz-1"
+        questions={[
+          { ...question, position: 0 },
+          { ...question, id: "question-2", position: 1 },
+        ]}
+        showCorrectAnswer
+        shuffle={false}
+        formAction={vi.fn()}
+        pending={false}
+        onExit={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+
+    expect(document.activeElement).toBe(screen.getAllByRole("radio")[0]);
+  });
 });
