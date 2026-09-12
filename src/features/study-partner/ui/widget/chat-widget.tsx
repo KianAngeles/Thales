@@ -22,6 +22,10 @@ import {
 } from "@/src/features/study-partner/ui/stream";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
+import {
+  maxStudyPartnerMessageCharacters,
+  validateStudyPartnerMessage,
+} from "@/src/features/study-partner/domain/message";
 
 const MAX_QUOTED_SELECTION_CHARS = 500;
 
@@ -291,11 +295,17 @@ export function ChatWidget({
   }, [open, expanded]);
 
   const send = useCallback(async (override?: string) => {
-    const trimmed = (override ?? input).trim();
+    const messageResult = validateStudyPartnerMessage(override ?? input);
 
-    if (!trimmed || sending) {
+    if (!messageResult.ok || sending) {
+      if (!messageResult.ok && messageResult.reason === "too-large") {
+        setError(messageResult.message);
+      }
+
       return;
     }
+
+    const trimmed = messageResult.message;
 
     // Covers the quick-ask buttons too, since they route through here.
     if (!requireAuth()) {
@@ -589,6 +599,7 @@ export function ChatWidget({
         <textarea
           ref={inputRef}
           rows={1}
+          maxLength={maxStudyPartnerMessageCharacters}
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
