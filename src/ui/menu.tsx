@@ -168,7 +168,12 @@ export function Menu({
       }
 
       if (event.key === "Tab") {
-        // Let the browser continue to the next control; a menu is not a trap.
+        // A menu is not a trap, so the default Tab is left alone to carry on
+        // through the page. But it resolves the next control from whatever has
+        // focus once this returns, and closing unmounts the focused item — so
+        // focus is parked on the trigger first. Tabbing then continues from the
+        // menu's own place in the sequence instead of restarting at <body>.
+        triggerRef.current?.focus();
         changeOpen(false);
         return;
       }
@@ -239,12 +244,30 @@ export function Menu({
             : null;
 
         if (
-          item &&
-          item.getAttribute("aria-disabled") !== "true" &&
-          !(item instanceof HTMLButtonElement && item.disabled)
+          !item ||
+          item.getAttribute("aria-disabled") === "true" ||
+          (item instanceof HTMLButtonElement && item.disabled)
         ) {
-          changeOpen(false);
+          return;
         }
+
+        // A submit item has to outlive the click that activated it. The
+        // browser runs a submit button's activation behavior after the click
+        // has finished dispatching, and it starts by looking up the button's
+        // form owner — so unmounting the panel here would disconnect the form
+        // and the submission would be dropped without a trace. Those items
+        // close from onSubmit below instead.
+        if (item instanceof HTMLButtonElement && item.type === "submit") {
+          return;
+        }
+
+        changeOpen(false);
+      }}
+      onSubmit={() => {
+        // Reached after the form itself has handled the submit: a React action
+        // form has already called preventDefault and invoked its action, so the
+        // panel has done its job and can go.
+        changeOpen(false);
       }}
     >
       {header}

@@ -98,7 +98,67 @@ describe("shared menu keyboard behavior", () => {
       screen.getByRole("menuitem", { name: "Last" }),
     );
 
+    // Tab is left to the browser, but it resolves the next control from
+    // whatever holds focus once the handler returns. Closing unmounts the
+    // focused item, so the menu parks focus on its trigger first and tabbing
+    // carries on from there rather than restarting at <body>.
     expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true);
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  // The browser runs a submit button's activation behavior after the click has
+  // finished dispatching, and resolves the button's form owner at that point —
+  // so a panel that closes on the click disconnects the form and the
+  // submission is dropped silently.
+  //
+  // jsdom cannot show the dropped submission: Testing Library wraps fireEvent
+  // in act(), so React's unmount is deferred until after the activation
+  // behavior has already run, and the submit fires either way. The ordering
+  // that causes it in a real browser is observable though, and that is what is
+  // pinned here — the close must come from the submit, not from the click
+  // ahead of it.
+  it("closes a submit item from its submit, not from the click before it", () => {
+    const sequence: string[] = [];
+
+    render(
+      <Menu
+        trigger={<span>Actions</span>}
+        triggerLabel="Actions menu"
+        onOpenChange={(next) => sequence.push(next ? "open" : "close")}
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            sequence.push("submit");
+          }}
+        >
+          <MenuItem type="submit" onSelect={vi.fn()}>
+            Sign out
+          </MenuItem>
+        </form>
+      </Menu>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+
+    // A "close" ahead of "submit" is the bug: it is the click handler tearing
+    // the form out from under the submission that is about to be started.
+    expect(sequence).toEqual(["open", "submit", "close"]);
+    expect(screen.queryByRole("menuitem")).toBeNull();
+  });
+
+  it("still closes on a plain item's click", () => {
+    render(
+      <Menu trigger={<span>Actions</span>} triggerLabel="Actions menu">
+        <MenuItem onSelect={vi.fn()}>Plain</MenuItem>
+      </Menu>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Plain" }));
+
     expect(screen.queryByRole("menuitem")).toBeNull();
   });
 });
