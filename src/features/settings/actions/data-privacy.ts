@@ -15,6 +15,7 @@ import {
 } from "@/src/features/settings/domain/data-privacy";
 import { createSupabaseAdminClient } from "@/src/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import { createLogger } from "@/src/lib/logger";
 
 // The three destructive rows in Data & privacy.
 //
@@ -28,6 +29,27 @@ import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 // the result type, and the comparison live in `src/features/settings/domain/data-privacy.ts` and
 // are imported back here.
 const mistypedPhrase = "That confirmation did not match. Nothing was deleted.";
+const logger = createLogger("settings.data-privacy");
+
+type StorageRemovalClient = {
+  storage: {
+    from: (bucket: string) => {
+      remove: (
+        paths: string[],
+      ) => Promise<{ error: { message?: string } | null }>;
+    };
+  };
+};
+
+function accountDeletionPartialMessage(storageWarningCount: number) {
+  const storageDetail = storageWarningCount
+    ? ` ${storageWarningCount} uploaded ${
+        storageWarningCount === 1 ? "file" : "files"
+      } also could not be removed from storage.`
+    : "";
+
+  return `Your account data was deleted, but the sign-in itself could not be removed.${storageDetail} Contact support to finish closing the account.`;
+}
 
 /**
  * Removes every stored PDF belonging to a set of documents.
@@ -41,6 +63,7 @@ const mistypedPhrase = "That confirmation did not match. Nothing was deleted.";
  */
 async function removeStoredFiles(
   files: Array<{ storageBucket: string | null; storagePath: string | null }>,
+  storageClient?: StorageRemovalClient,
 ) {
   const removable = files.filter(
     (file): file is { storageBucket: string; storagePath: string } =>
@@ -51,7 +74,7 @@ async function removeStoredFiles(
     return 0;
   }
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = storageClient ?? (await createServerSupabaseClient());
   const byBucket = new Map<string, string[]>();
 
   for (const file of removable) {
@@ -66,10 +89,26 @@ async function removeStoredFiles(
   for (const [bucket, paths] of byBucket) {
     // One call per bucket rather than one per file. `remove` takes a list, and
     // a library of two hundred PDFs is two hundred round trips otherwise.
-    const { error } = await supabase.storage.from(bucket).remove(paths);
+    try {
+      const { error } = await supabase.storage.from(bucket).remove(paths);
 
-    if (error) {
+      if (!error) {
+        continue;
+      }
+
       warnings += paths.length;
+      logger.error("Stored files could not be removed", {
+        bucket,
+        fileCount: paths.length,
+        message: error.message,
+      });
+    } catch (error) {
+      warnings += paths.length;
+      logger.error("Stored file removal threw", {
+        bucket,
+        fileCount: paths.length,
+        error,
+      });
     }
   }
 
@@ -198,17 +237,17 @@ export async function deleteStudyDataAction(
  *
  * The order is deliberate, because the failure directions are not symmetric.
  *
- *   1. Storage, while the user's own session can still authorize the removal.
- *   2. `prisma.user.delete`, which cascades every table — documents included,
- *      as of the migration this phase added.
+ *   1. `prisma.user.deleteMany`, which cascades every table — documents
+ *      included — without treating a duplicate request as an error.
+ *   2. Storage through the admin client, after no live document row can point
+ *      at an object being removed.
  *   3. The Supabase auth user, which needs the service role key.
  *
- * Doing 3 before 2 would leave a Prisma row nobody can ever sign in to reach:
- * data the user asked to be destroyed, kept, and now unreachable. This order's
- * failure leaves the opposite — a login with nothing behind it — which leaks
- * nothing and can still be finished by hand. The service role key is checked
- * before any of it, so a missing key refuses the whole thing rather than
- * half-doing it.
+ * Doing 3 before 1 would leave a Prisma row nobody can ever sign in to reach.
+ * Doing 2 before 1 can leave live document rows pointing at files that are
+ * already gone. The service role key is checked before any external mutation,
+ * and every failure after the database delete is reported as partial rather
+ * than claiming nothing changed.
  */
 export async function deleteAccountAction(
   confirmation: string,
@@ -229,41 +268,106 @@ export async function deleteAccountAction(
     };
   }
 
-  const documents = await prisma.document.findMany({
-    where: { userId: appUser.id },
-    select: { storageBucket: true, storagePath: true },
-  });
-
-  const storageWarningCount = await removeStoredFiles(documents);
+  let documents: Array<{
+    storageBucket: string | null;
+    storagePath: string | null;
+  }>;
 
   try {
-    await prisma.user.delete({ where: { id: appUser.id } });
-  } catch {
+    documents = await prisma.document.findMany({
+      where: { userId: appUser.id },
+      select: { storageBucket: true, storagePath: true },
+    });
+  } catch (error) {
+    logger.error("Could not prepare account deletion", {
+      appUserId: appUser.id,
+      error,
+    });
+
+    return {
+      message:
+        "Could not prepare your account for deletion. Nothing was removed — try again in a moment.",
+    };
+  }
+
+  try {
+    await prisma.user.deleteMany({
+      where: { id: appUser.id, authUserId: authUser.id },
+    });
+  } catch (error) {
+    logger.error("Database account deletion failed", {
+      appUserId: appUser.id,
+      authUserId: authUser.id,
+      error,
+    });
+
     return {
       message:
         "Could not delete your account. Nothing was removed — try again in a moment.",
     };
   }
 
-  const { error } = await admin.auth.admin.deleteUser(authUser.id);
+  let authDeleteError: { status?: number; message?: string } | null = null;
+  let authDeleteThrew = false;
+  let authDeleteThrownError: unknown;
 
-  if (error) {
-    // The data is already gone and only the login remains. Logged because
-    // finishing it is an operator's job, and said plainly to the user because
-    // "try again" would not describe what is actually left.
-    console.error("[deleteAccount] auth user not removed", {
-      status: error.status,
-      message: error.message,
+  try {
+    ({ error: authDeleteError } = await admin.auth.admin.deleteUser(authUser.id));
+  } catch (error) {
+    authDeleteThrew = true;
+    authDeleteThrownError = error;
+  }
+
+  // Remove the identity immediately after the database row. Waiting on
+  // storage first would leave a window where another sign-in could recreate
+  // the app user through auth synchronization. The service-role client stays
+  // authorized for the best-effort orphan cleanup even after auth deletion.
+  const storageWarningCount = await removeStoredFiles(documents, admin);
+
+  if (authDeleteThrew) {
+    logger.error("Auth user deletion threw after account data was removed", {
+      authUserId: authUser.id,
+      error: authDeleteThrownError,
+      storageWarningCount,
     });
 
     return {
-      message:
-        "Your data was deleted, but the sign-in itself could not be removed. Contact support to finish closing the account.",
+      storageWarningCount,
+      message: accountDeletionPartialMessage(storageWarningCount),
     };
   }
 
-  const supabase = await createServerSupabaseClient();
-  await supabase.auth.signOut();
+  // A duplicate request can race the first one after the auth identity has
+  // already gone. Supabase reports that as 404, which is the requested state.
+  if (authDeleteError && authDeleteError.status !== 404) {
+    // The data is already gone and only the login remains. Logged because
+    // finishing it is an operator's job, and said plainly to the user because
+    // "try again" would not describe what is actually left.
+    logger.error("Auth user not removed after account data was deleted", {
+      authUserId: authUser.id,
+      status: authDeleteError.status,
+      message: authDeleteError.message,
+      storageWarningCount,
+    });
+
+    return {
+      storageWarningCount,
+      message: accountDeletionPartialMessage(storageWarningCount),
+    };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    await supabase.auth.signOut();
+  } catch (error) {
+    // The auth identity is already gone. A stale local cookie cannot restore
+    // it, so a best-effort sign-out failure must not turn completed deletion
+    // into a false failure result.
+    logger.warn("Local sign-out failed after account deletion", {
+      authUserId: authUser.id,
+      error,
+    });
+  }
 
   return { ok: true, storageWarningCount };
 }

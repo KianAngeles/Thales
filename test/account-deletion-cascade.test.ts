@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 // Risk 6 in docs/research/roadmap.md §12, made checkable.
 //
-// `deleteAccountAction` is one `prisma.user.delete()` and nothing else. That
+// `deleteAccountAction` is one owner-scoped `prisma.user.deleteMany()` and no
+// per-model delete sweep. That
 // works only while every table hanging off `User` cascades — and this has
 // already failed once in this codebase: `Document.user` did not cascade, which
 // made account deletion impossible for every user who had ever uploaded
@@ -35,7 +36,7 @@ describe("every table owned by a user cascades from it", () => {
     ({ line, number }) => {
       expect(
         line,
-        `prisma/schema.prisma:${number} does not cascade. prisma.user.delete() — the Data & privacy account delete — will fail for any user with a row in this table.`,
+        `prisma/schema.prisma:${number} does not cascade. prisma.user.deleteMany() — the Data & privacy account delete — will fail for any user with a row in this table.`,
       ).toContain("onDelete: Cascade");
     },
   );
