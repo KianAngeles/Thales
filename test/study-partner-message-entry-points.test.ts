@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   generateChatTitle: vi.fn(),
   generateStudyPartnerReply: vi.fn(),
   streamStudyPartnerReply: vi.fn(),
+  finalizeResponse: vi.fn(),
 }));
 
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -64,9 +65,11 @@ describe("Study Partner message entry points", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    mocks.finalizeResponse.mockImplementation((response) => response);
     mocks.requireApiUser.mockResolvedValue({
       ok: true,
       appUser: { id: "user-1", timeZone: "UTC" },
+      finalizeResponse: mocks.finalizeResponse,
       supabase: {},
     });
     mocks.requireOnboardedAppUser.mockResolvedValue({
@@ -91,6 +94,7 @@ describe("Study Partner message entry points", () => {
     const response = await POST(request);
 
     expect(response.status).toBe(413);
+    expect(mocks.finalizeResponse).toHaveBeenCalledOnce();
     await expect(response.json()).resolves.toMatchObject({
       message: expect.stringContaining("8,000 characters"),
     });
