@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/src/lib/db/client";
-import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 export async function GET(
@@ -21,7 +20,7 @@ export async function GET(
     return auth.response;
   }
 
-  const { appUser, response, supabase } = auth;
+  const { appUser, finalizeResponse, supabase } = auth;
 
   const document = await prisma.document.findFirst({
     where: {
@@ -35,13 +34,15 @@ export async function GET(
   });
 
   if (!document?.storageBucket || !document.storagePath) {
-    return NextResponse.json(
-      {
-        message: "Attached PDF not found.",
-      },
-      {
-        status: 404,
-      },
+    return finalizeResponse(
+      NextResponse.json(
+        {
+          message: "Attached PDF not found.",
+        },
+        {
+          status: 404,
+        },
+      ),
     );
   }
 
@@ -56,13 +57,15 @@ export async function GET(
     // fetch an HTML error page it would try and fail to parse as a PDF, so
     // any non-navigation request gets a small JSON error instead.
     if (request.headers.get("sec-fetch-dest") !== "document") {
-      return NextResponse.json(
-        {
-          message: "This PDF is temporarily unavailable.",
-        },
-        {
-          status: 502,
-        },
+      return finalizeResponse(
+        NextResponse.json(
+          {
+            message: "This PDF is temporarily unavailable.",
+          },
+          {
+            status: 502,
+          },
+        ),
       );
     }
 
@@ -71,8 +74,8 @@ export async function GET(
       request.url,
     );
 
-    return applyResponseCookies(response, NextResponse.redirect(fallbackUrl));
+    return finalizeResponse(NextResponse.redirect(fallbackUrl));
   }
 
-  return applyResponseCookies(response, NextResponse.redirect(data.signedUrl));
+  return finalizeResponse(NextResponse.redirect(data.signedUrl));
 }

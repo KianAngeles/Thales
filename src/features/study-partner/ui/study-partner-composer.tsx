@@ -22,6 +22,7 @@ import {
 } from "@/src/features/study-partner/ui/icons";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
+import { maxStudyPartnerMessageCharacters } from "@/src/features/study-partner/domain/message";
 
 const TEXTAREA_MAX_HEIGHT = 200;
 
@@ -389,6 +390,7 @@ export function StudyPartnerComposer({
               ref={textareaRef}
               id="study-partner-message-input"
               name="message"
+              maxLength={maxStudyPartnerMessageCharacters}
               rows={1}
               placeholder={placeholder}
               onKeyDown={handleTextareaKeyDown}
@@ -467,6 +469,7 @@ export function StudyPartnerComposer({
         <span className="font-semibold text-foreground">Message</span>
         <Textarea
           name="message"
+          maxLength={maxStudyPartnerMessageCharacters}
           rows={6}
           placeholder={placeholder}
           className="min-h-[160px]"

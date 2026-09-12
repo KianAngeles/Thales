@@ -1,15 +1,15 @@
 import "server-only";
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { AiProvider, UsageEntryStatus, type UsageFeature } from "@prisma/client";
-import { prisma } from "@/src/lib/db/client";
+import { randomUUID } from "node:crypto";
+import { AiProvider, type UsageFeature } from "@prisma/client";
 import { creditsFor, type UsageEstimate } from "@/src/features/usage/domain/credits";
 import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
 import {
   openPeriod,
   readUsageSnapshot,
   releaseReservation,
-  reserveCredits,
+  reserveCreditsWithEntry,
   settleReservation,
   sweepExpiredReservations,
 } from "@/src/features/usage/server/period";
@@ -178,12 +178,16 @@ export async function beginMeteredTurn(input: {
     timeZone: input.timeZone,
   });
 
-  const reserved = await reserveCredits({
+  const entry = await reserveCreditsWithEntry({
+    entryId: randomUUID(),
+    userId: input.userId,
     periodId: period.id,
-    credits: input.estimate.credits,
+    feature: input.feature,
+    estimatedCredits: input.estimate.credits,
+    reservationTtlMs: RESERVATION_TTL_MS,
   });
 
-  if (!reserved) {
+  if (!entry) {
     throw new UsageLimitError(
       await readUsageSnapshot({
         userId: input.userId,
@@ -191,17 +195,6 @@ export async function beginMeteredTurn(input: {
       }),
     );
   }
-
-  const entry = await prisma.usageEntry.create({
-    data: {
-      userId: input.userId,
-      periodId: period.id,
-      feature: input.feature,
-      estimatedCredits: input.estimate.credits,
-      expiresAt: new Date(Date.now() + RESERVATION_TTL_MS),
-    },
-    select: { id: true },
-  });
 
   const accumulator: UsageAccumulator = {
     calls: 0,
@@ -220,8 +213,7 @@ export async function beginMeteredTurn(input: {
     run: (work) => usageContext.run(accumulator, work),
     settle: async () => {
       if (!settled) {
-        settled = true;
-        await finalize(entry.id, period.id, input.estimate, accumulator);
+        settled = await finalize(entry.id, period.id, accumulator);
       }
 
       return readUsageSnapshot({
@@ -268,7 +260,6 @@ export async function runMetered<T>(
 async function finalize(
   entryId: string,
   periodId: string,
-  estimate: UsageEstimate,
   accumulator: UsageAccumulator,
 ) {
   const spent = accumulator.calls > 0;
@@ -276,19 +267,8 @@ async function finalize(
   try {
     if (spent) {
       await settleReservation({
+        entryId,
         periodId,
-        reservedCredits: estimate.credits,
-        actualCredits: accumulator.credits,
-        geminiCalls: accumulator.geminiCalls,
-      });
-    } else {
-      await releaseReservation({ periodId, credits: estimate.credits });
-    }
-
-    await prisma.usageEntry.update({
-      where: { id: entryId },
-      data: {
-        status: spent ? UsageEntryStatus.SETTLED : UsageEntryStatus.RELEASED,
         actualCredits: accumulator.credits,
         inputTokens: accumulator.inputTokens,
         outputTokens: accumulator.outputTokens,
@@ -296,12 +276,19 @@ async function finalize(
         geminiCalls: accumulator.geminiCalls,
         provider: accumulator.provider,
         model: accumulator.model,
-        settledAt: new Date(),
-      },
-    });
+      });
+    } else {
+      await releaseReservation({ entryId, periodId });
+    }
+
+    // A false transition means a prior attempt or the expiry sweep already
+    // finalized this entry. Either way, retrying has reached a terminal state.
+    return true;
   } catch (error) {
-    // Settling must never turn a good reply into a failed one. The hold is
-    // left behind and the sweep reclaims it within the TTL.
+    // Settling must never turn a good reply into a failed one. Leave this
+    // local turn retryable; an unknown database outcome is safe to repeat
+    // because the SQL claims only a RESERVED entry.
     console.error("[usage] failed to settle a metered turn:", error);
+    return false;
   }
 }
