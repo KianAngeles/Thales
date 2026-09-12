@@ -36,8 +36,8 @@ export type ApiUserSuccess = {
    * reuses one client per request instead of constructing a second.
    */
   supabase: ReturnType<typeof createRouteHandlerSupabaseClient>;
-  /** Carries refreshed auth cookies. Every response must be built through this. */
-  response: NextResponse;
+  /** Copies refreshed auth cookies onto JSON, redirects, or native streams. */
+  finalizeResponse: <T extends Response>(response: T) => T;
 };
 
 export type ApiUserFailure = {
@@ -61,11 +61,10 @@ export type UnauthenticatedMode = "redirect" | "json";
 /**
  * Authenticate and authorize an API request.
  *
- * Returns either the user plus the response carrying any refreshed cookies, or
- * a finished rejection to hand straight back. Callers must build their success
- * response through `applyResponseCookies(result.response, …)`, exactly as the
- * hand-written copies did — a fresh `NextResponse` drops a token that Supabase
- * rotated during this very request.
+ * Returns either the user plus a finalizer carrying any refreshed cookies, or a
+ * finished rejection to hand straight back. Callers must pass every success
+ * response through `result.finalizeResponse(…)`; a fresh response returned
+ * directly drops a token that Supabase rotated during this very request.
  */
 export async function requireApiUser(
   request: NextRequest,
@@ -133,5 +132,12 @@ export async function requireApiUser(
     );
   }
 
-  return { ok: true, authUser: user, appUser, supabase, response };
+  return {
+    ok: true,
+    authUser: user,
+    appUser,
+    supabase,
+    finalizeResponse: <T extends Response>(target: T) =>
+      applyResponseCookies(response, target),
+  };
 }

@@ -1,7 +1,6 @@
 import { type NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
-import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { readUsageSnapshot, sweepExpiredReservations } from "@/src/features/usage/server/period";
 
 /**
@@ -30,8 +29,7 @@ export async function GET(request: NextRequest) {
     timeZone: appUser.timeZone,
   });
 
-  return applyResponseCookies(
-    auth.response,
+  return auth.finalizeResponse(
     NextResponse.json(usage, {
       // A cached allowance is a wrong allowance.
       headers: { "cache-control": "no-store" },
