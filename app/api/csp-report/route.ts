@@ -1,4 +1,15 @@
+import { createLogger } from "@/src/lib/logger";
+import {
+  checkPublicEndpointLimit,
+  hasAllowedContentType,
+  publicEndpointLimits,
+  rateLimitResponse,
+  readBoundedTextBody,
+  shouldEmitTelemetry,
+} from "@/src/server/diagnostics/public-endpoint";
+
 const maxReportBytes = 16_384;
+const logger = createLogger("csp-violation");
 
 function safeText(value: unknown, maxLength: number) {
   return typeof value === "string" && value.length <= maxLength ? value : null;
@@ -20,22 +31,31 @@ function urlWithoutQuery(value: unknown) {
 }
 
 export async function POST(request: Request) {
-  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  const limit = checkPublicEndpointLimit(
+    request,
+    publicEndpointLimits.cspReport,
+  );
 
-  if (contentLength > maxReportBytes) {
-    return new Response(null, { status: 413 });
+  if (!limit.ok) {
+    return rateLimitResponse(limit.retryAfterSeconds);
   }
 
-  const text = await request.text();
+  if (
+    !hasAllowedContentType(request, ["application/csp-report", "application/json"])
+  ) {
+    return new Response(null, { status: 415 });
+  }
 
-  if (new TextEncoder().encode(text).byteLength > maxReportBytes) {
-    return new Response(null, { status: 413 });
+  const bodyResult = await readBoundedTextBody(request, maxReportBytes);
+
+  if (!bodyResult.ok) {
+    return new Response(null, { status: bodyResult.status });
   }
 
   let envelope: Record<string, unknown>;
 
   try {
-    envelope = JSON.parse(text) as Record<string, unknown>;
+    envelope = JSON.parse(bodyResult.text) as Record<string, unknown>;
   } catch {
     return new Response(null, { status: 400 });
   }
@@ -58,7 +78,7 @@ export async function POST(request: Request) {
 
   // Do not log the browser's original-policy or script-sample fields. They can
   // contain page content. URLs are stripped of query strings and fragments.
-  console.warn("[csp-violation]", {
+  const context = {
     effectiveDirective,
     violatedDirective: safeText(
       report["violated-directive"] ?? report.violatedDirective,
@@ -69,7 +89,11 @@ export async function POST(request: Request) {
     sourceFile: urlWithoutQuery(report["source-file"] ?? report.sourceFile),
     lineNumber:
       typeof report["line-number"] === "number" ? report["line-number"] : null,
-  });
+  };
+
+  if (shouldEmitTelemetry("csp-report", JSON.stringify(context))) {
+    logger.warn("Browser CSP violation reported", context);
+  }
 
   return new Response(null, { status: 204 });
 }
