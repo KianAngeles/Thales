@@ -32,6 +32,7 @@ import {
   beginMeteredTurn,
   recordProviderUsage,
 } from "@/src/features/usage/server/meter";
+import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
 
 const estimate = {
   credits: 12,
@@ -79,6 +80,12 @@ describe("usage reservation lifecycle", () => {
         where: { id: "entry-1" },
         data: expect.objectContaining({ status: UsageEntryStatus.RELEASED }),
       }),
+    );
+    expect(mocks.reserveWithEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ reservationTtlMs: RESERVATION_TTL_MS }),
+    );
+    expect(mocks.reserveWithEntry.mock.calls[0][0]).not.toHaveProperty(
+      "expiresAt",
     );
   });
 

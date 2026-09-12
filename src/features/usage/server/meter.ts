@@ -185,7 +185,7 @@ export async function beginMeteredTurn(input: {
     periodId: period.id,
     feature: input.feature,
     estimatedCredits: input.estimate.credits,
-    expiresAt: new Date(Date.now() + RESERVATION_TTL_MS),
+    reservationTtlMs: RESERVATION_TTL_MS,
   });
 
   if (!entry) {

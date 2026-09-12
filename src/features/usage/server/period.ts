@@ -242,7 +242,9 @@ export async function reserveCredits(input: {
  * the INSERT fails, so there is never a reserved balance without an entry for
  * the expiry sweep to find. One statement also works through Supabase's
  * transaction pooler and serializes competing allowance checks on the period
- * row without an interactive transaction or session lock.
+ * row without an interactive transaction or session lock. The dependent,
+ * materialized reservation CTE reads clock_timestamp() only after that update
+ * returns, so time spent waiting for the period-row lock does not consume TTL.
  */
 export async function reserveCreditsWithEntry(input: {
   entryId: string;
@@ -250,7 +252,7 @@ export async function reserveCreditsWithEntry(input: {
   periodId: string;
   feature: UsageFeature;
   estimatedCredits: number;
-  expiresAt: Date;
+  reservationTtlMs: number;
 }): Promise<ReservedUsageEntry | null> {
   const rows = await prisma.$queryRaw<ReservedUsageEntry[]>(Prisma.sql`
     WITH reserved AS (
@@ -261,15 +263,20 @@ export async function reserveCreditsWithEntry(input: {
          AND "spentCredits" + "reservedCredits" + ${input.estimatedCredits} <= "allowanceCredits"
          AND "geminiRequests" < "geminiRequestAllowance"
       RETURNING "id"
+    ), reservation AS MATERIALIZED (
+      SELECT reserved."id", clock_timestamp() AS "createdAt"
+        FROM reserved
     )
     INSERT INTO "UsageEntry" (
       "id", "userId", "periodId", "feature", "status",
       "estimatedCredits", "expiresAt", "createdAt"
     )
-    SELECT ${input.entryId}, ${input.userId}, reserved."id",
+    SELECT ${input.entryId}, ${input.userId}, reservation."id",
            ${input.feature}::"UsageFeature", 'RESERVED'::"UsageEntryStatus",
-           ${input.estimatedCredits}, ${input.expiresAt}, now()
-      FROM reserved
+           ${input.estimatedCredits},
+           reservation."createdAt" + (${input.reservationTtlMs} * interval '1 millisecond'),
+           reservation."createdAt"
+      FROM reservation
     RETURNING "id"
   `);
 

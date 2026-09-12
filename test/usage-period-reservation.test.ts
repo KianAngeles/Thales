@@ -15,7 +15,7 @@ const reservation = {
   periodId: "period-1",
   feature: UsageFeature.CHAT,
   estimatedCredits: 12,
-  expiresAt: new Date("2026-09-09T12:05:00.000Z"),
+  reservationTtlMs: 5 * 60 * 1000,
 };
 
 describe("atomic usage reservation", () => {
@@ -37,6 +37,13 @@ describe("atomic usage reservation", () => {
     expect(sql).toContain('INSERT INTO "UsageEntry"');
     expect(sql.indexOf('UPDATE "UsagePeriod"')).toBeLessThan(
       sql.indexOf('INSERT INTO "UsageEntry"'),
+    );
+    expect(sql).toContain('clock_timestamp() AS "createdAt"');
+    expect(sql.indexOf('UPDATE "UsagePeriod"')).toBeLessThan(
+      sql.indexOf('clock_timestamp() AS "createdAt"'),
+    );
+    expect(sql).toContain(
+      'reservation."createdAt" + (? * interval \'1 millisecond\')',
     );
   });
 
