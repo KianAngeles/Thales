@@ -13,7 +13,6 @@ import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import {
   checkRateLimit,
   rateLimits,
-  sweepExpiredRateLimits,
 } from "@/src/server/guards/rate-limit";
 import {
   signInSchema,
@@ -132,11 +131,6 @@ export async function signUpAction(
       message: "Too many sign-up attempts. Try again later.",
     };
   }
-
-  // Expiry rides on traffic, since the app has no scheduler. Signup is the
-  // right place for it: rare enough that the extra delete is never on a hot
-  // path, frequent enough that the table cannot grow unbounded.
-  void sweepExpiredRateLimits();
 
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.signUp({
