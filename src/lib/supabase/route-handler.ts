@@ -24,10 +24,10 @@ export function createRouteHandlerSupabaseClient(
   });
 }
 
-export function applyResponseCookies(
-  source: NextResponse,
-  target: NextResponse,
-) {
+export function applyResponseCookies<T extends Response>(
+  source: Response,
+  target: T,
+): T {
   const cookieHeaders = (
     source.headers as Headers & {
       getSetCookie?: () => string[];

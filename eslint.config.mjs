@@ -19,6 +19,9 @@ const eslintConfig = defineConfig([
     // fallen back to linting `app/` by hand.
     "public/**",
     ".claude/**",
+    // Checked-in agent skills are vendored tool runtime, not product source.
+    // Their upstream lint rules and generated scripts are owned separately.
+    ".agents/**",
   ]),
 ]);
 

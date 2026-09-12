@@ -2,6 +2,8 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
+import { FabricatedCitationError } from "@/src/features/research/domain/question";
+import { BareCitationError } from "@/src/features/research/server/citation-validation";
 
 // The two error-to-message helpers that had been written six times between
 // them, identical but for one string each.
@@ -42,21 +44,14 @@ export class PublicError extends Error {
   }
 }
 
-// These product-authored typed errors predate PublicError and live in the
-// research dependency graph. Naming their concrete constructors here keeps
-// that unfinished feature out of this change and avoids a server-layer cycle.
-// Requiring the real constructor name means `error.name = ...` alone cannot
-// turn an arbitrary provider Error into public copy.
-const knownPublicErrorConstructors = new Set([
-  "BareCitationError",
-  "FabricatedCitationError",
-]);
-
-function isKnownPublicError(error: unknown): error is Error {
+// These product-authored typed errors predate PublicError. Direct identity is
+// stable when production bundles minify class identifiers, while still
+// preventing an arbitrary Error with a forged `name` from becoming public.
+function isKnownPublicError(
+  error: unknown,
+): error is BareCitationError | FabricatedCitationError {
   return (
-    error instanceof Error &&
-    error.name === error.constructor.name &&
-    knownPublicErrorConstructors.has(error.constructor.name)
+    error instanceof BareCitationError || error instanceof FabricatedCitationError
   );
 }
 
@@ -66,7 +61,7 @@ function redactDiagnostic(value: string) {
     .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
     .replace(/:\/\/([^:@/\s]+):([^@/\s]+)@/g, "://$1:[REDACTED]@")
     .replace(
-      /\b(password|secret|token|api[_-]?key)\s*[=:]\s*[^\s,;]+/gi,
+      /\b((?:[a-z0-9]+[_-])*(?:password|secret|token|api[_-]?key|key)(?:[_-][a-z0-9]+)*)\s*[=:]\s*[^\s,;]+/gi,
       "$1=[REDACTED]",
     );
 }

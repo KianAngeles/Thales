@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   beginMeteredTurn: vi.fn(),
   runMetered: vi.fn(),
   readPreferences: vi.fn(),
+  finalizeResponse: vi.fn(),
 }));
 
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -67,15 +68,19 @@ vi.mock("@/src/features/study-partner/server/navigation-context", () => ({
 }));
 
 import { getErrorMessage, PublicError } from "@/src/lib/errors";
+import { FabricatedCitationError } from "@/src/features/research/domain/question";
+import { BareCitationError } from "@/src/features/research/server/citation-validation";
 
 describe("safe user-facing errors", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.finalizeResponse.mockImplementation((response) => response);
     mocks.isUsageLimitError.mockReturnValue(false);
     mocks.requireApiUser.mockResolvedValue({
       ok: true,
       appUser: { id: "user-1", timeZone: "UTC", displayName: "Ada" },
+      finalizeResponse: mocks.finalizeResponse,
       supabase: {},
     });
     mocks.requireOnboardedAppUser.mockResolvedValue({
@@ -108,6 +113,19 @@ describe("safe user-facing errors", () => {
     );
   });
 
+  it.each([
+    class A extends BareCitationError {},
+    class B extends FabricatedCitationError {},
+  ])("recognizes typed public exceptions after constructor minification", (ErrorType) => {
+    const error = new ErrorType([]);
+
+    expect(error.constructor.name).not.toBe(error.name);
+    expect(getErrorMessage(error, "Fallback", "test request")).toBe(
+      error.message,
+    );
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it("replaces unknown details and logs redacted diagnostics with correlation", () => {
     const error = new Error(`provider failed with api_key=${secret}`);
 
@@ -122,6 +140,19 @@ describe("safe user-facing errors", () => {
     expect(diagnostic).toMatch(
       /correlationId[^0-9a-f]+[0-9a-f]{8}-[0-9a-f-]{27,}/i,
     );
+  });
+
+  it.each([
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "GOOGLE_CLIENT_SECRET",
+  ])("redacts compound secret assignment %s", (key) => {
+    const error = new Error(`configuration failed: ${key}=${secret}`);
+
+    getErrorMessage(error, "Safe fallback", "test request");
+
+    const diagnostic = JSON.stringify(vi.mocked(console.error).mock.calls[0]);
+    expect(diagnostic).toContain(`${key}=[REDACTED]`);
+    expect(diagnostic).not.toContain(secret);
   });
 
   it("does not leak provider details through the NDJSON stream", async () => {

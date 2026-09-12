@@ -12,11 +12,13 @@ const mocks = vi.hoisted(() => ({
   researchDeleteMany: vi.fn(),
   documentFindMany: vi.fn(),
   transaction: vi.fn(),
-  userDelete: vi.fn(),
+  userDeleteMany: vi.fn(),
   getOptionalUser: vi.fn(),
   adminDeleteUser: vi.fn(),
   signOut: vi.fn(),
   storageRemove: vi.fn(),
+  logError: vi.fn(),
+  logWarn: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -32,7 +34,7 @@ vi.mock("@/src/lib/db/client", () => ({
     summary: { deleteMany: vi.fn() },
     document: { deleteMany: vi.fn(), findMany: mocks.documentFindMany },
     collection: { deleteMany: vi.fn() },
-    user: { delete: mocks.userDelete },
+    user: { deleteMany: mocks.userDeleteMany },
     $transaction: mocks.transaction,
   },
 }));
@@ -43,12 +45,20 @@ vi.mock("@/src/server/auth/session", () => ({
 vi.mock("@/src/lib/supabase/admin", () => ({
   createSupabaseAdminClient: () => ({
     auth: { admin: { deleteUser: mocks.adminDeleteUser } },
+    storage: { from: () => ({ remove: mocks.storageRemove }) },
   }),
 }));
 vi.mock("@/src/lib/supabase/server", () => ({
   createServerSupabaseClient: async () => ({
     auth: { signOut: mocks.signOut },
     storage: { from: () => ({ remove: mocks.storageRemove }) },
+  }),
+}));
+vi.mock("@/src/lib/logger", () => ({
+  createLogger: () => ({
+    info: vi.fn(),
+    warn: mocks.logWarn,
+    error: mocks.logError,
   }),
 }));
 
@@ -157,22 +167,26 @@ describe("deleting study data", () => {
 
 // Obligation 2 in §2: account deletion is a verification rather than an edit,
 // because it works by cascade. What is verifiable here is that it still runs
-// one `prisma.user.delete` and does not need a per-model sweep — the cascade
+// one owner-scoped `prisma.user.deleteMany` and no per-model sweep — the cascade
 // itself is the FK's job, asserted in
 // test/account-deletion-cascade.test.ts against the schema and the migration
 // that declare it.
 describe("deleting the account with a research project present", () => {
   beforeEach(() => {
-    mocks.userDelete.mockReset();
+    mocks.userDeleteMany.mockReset();
     mocks.researchDeleteMany.mockReset();
     mocks.documentFindMany.mockReset();
     mocks.adminDeleteUser.mockReset();
     mocks.signOut.mockReset();
+    mocks.storageRemove.mockReset();
+    mocks.logError.mockReset();
+    mocks.logWarn.mockReset();
     mocks.requireUser.mockResolvedValue({ id: "user-1" });
     mocks.getOptionalUser.mockResolvedValue({ id: "auth-1" });
     mocks.documentFindMany.mockResolvedValue([]);
-    mocks.userDelete.mockResolvedValue({ id: "user-1" });
+    mocks.userDeleteMany.mockResolvedValue({ count: 1 });
     mocks.adminDeleteUser.mockResolvedValue({ error: null });
+    mocks.storageRemove.mockResolvedValue({ error: null });
   });
 
   it("still succeeds, deleting the user row and the login", async () => {
@@ -181,7 +195,9 @@ describe("deleting the account with a research project present", () => {
       storageWarningCount: 0,
     });
 
-    expect(mocks.userDelete).toHaveBeenCalledWith({ where: { id: "user-1" } });
+    expect(mocks.userDeleteMany).toHaveBeenCalledWith({
+      where: { id: "user-1", authUserId: "auth-1" },
+    });
     expect(mocks.adminDeleteUser).toHaveBeenCalledWith("auth-1");
   });
 
@@ -192,5 +208,144 @@ describe("deleting the account with a research project present", () => {
     // a hand-written sweep is what hides a missing cascade until the next
     // model is added without one.
     expect(mocks.researchDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("does not remove storage or auth when the database deletion fails", async () => {
+    mocks.documentFindMany.mockResolvedValue([
+      { storageBucket: "documents", storagePath: "auth-1/documents/a.pdf" },
+    ]);
+    mocks.userDeleteMany.mockRejectedValue(new Error("database unavailable"));
+
+    await expect(deleteAccountAction(DELETE_ACCOUNT_PHRASE)).resolves.toEqual({
+      message:
+        "Could not delete your account. Nothing was removed — try again in a moment.",
+    });
+    expect(mocks.storageRemove).not.toHaveBeenCalled();
+    expect(mocks.adminDeleteUser).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the storage manifest cannot be read", async () => {
+    mocks.documentFindMany.mockRejectedValue(new Error("database unavailable"));
+
+    const result = await deleteAccountAction(DELETE_ACCOUNT_PHRASE);
+
+    expect(result.message).toMatch(/nothing was removed/i);
+    expect(mocks.userDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.storageRemove).not.toHaveBeenCalled();
+    expect(mocks.adminDeleteUser).not.toHaveBeenCalled();
+  });
+
+  it("removes the login before waiting for orphaned storage cleanup", async () => {
+    mocks.documentFindMany.mockResolvedValue([
+      { storageBucket: "documents", storagePath: "auth-1/documents/a.pdf" },
+    ]);
+    const order: string[] = [];
+    mocks.userDeleteMany.mockImplementation(async () => {
+      order.push("database");
+      return { count: 1 };
+    });
+    mocks.storageRemove.mockImplementation(async () => {
+      order.push("storage");
+      return { error: null };
+    });
+    mocks.adminDeleteUser.mockImplementation(async () => {
+      order.push("auth");
+      return { error: null };
+    });
+
+    await deleteAccountAction(DELETE_ACCOUNT_PHRASE);
+
+    expect(order).toEqual(["database", "auth", "storage"]);
+  });
+
+  it("reports storage API failures while completing account deletion", async () => {
+    mocks.documentFindMany.mockResolvedValue([
+      { storageBucket: "documents", storagePath: "auth-1/documents/a.pdf" },
+    ]);
+    mocks.storageRemove.mockResolvedValue({
+      error: { message: "storage unavailable" },
+    });
+
+    await expect(deleteAccountAction(DELETE_ACCOUNT_PHRASE)).resolves.toEqual({
+      ok: true,
+      storageWarningCount: 1,
+    });
+    expect(mocks.adminDeleteUser).toHaveBeenCalledWith("auth-1");
+  });
+
+  it("turns thrown storage failures into truthful warnings", async () => {
+    mocks.documentFindMany.mockResolvedValue([
+      { storageBucket: "documents", storagePath: "auth-1/documents/a.pdf" },
+    ]);
+    mocks.storageRemove.mockRejectedValue(new Error("network failed"));
+
+    await expect(deleteAccountAction(DELETE_ACCOUNT_PHRASE)).resolves.toEqual({
+      ok: true,
+      storageWarningCount: 1,
+    });
+    expect(mocks.adminDeleteUser).toHaveBeenCalledWith("auth-1");
+  });
+
+  it("reports an auth-admin failure as partial completion", async () => {
+    mocks.adminDeleteUser.mockResolvedValue({
+      error: { status: 503, message: "auth unavailable" },
+    });
+
+    const result = await deleteAccountAction(DELETE_ACCOUNT_PHRASE);
+
+    expect(result.ok).not.toBe(true);
+    expect(result.message).toMatch(/data was deleted/i);
+    expect(result.message).toMatch(/sign-in.*could not be removed/i);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it("reports both orphaned storage and an auth-admin failure", async () => {
+    mocks.documentFindMany.mockResolvedValue([
+      { storageBucket: "documents", storagePath: "auth-1/documents/a.pdf" },
+    ]);
+    mocks.storageRemove.mockResolvedValue({
+      error: { message: "storage unavailable" },
+    });
+    mocks.adminDeleteUser.mockResolvedValue({
+      error: { status: 503, message: "auth unavailable" },
+    });
+
+    const result = await deleteAccountAction(DELETE_ACCOUNT_PHRASE);
+
+    expect(result.storageWarningCount).toBe(1);
+    expect(result.message).toMatch(/1 uploaded file/i);
+    expect(result.message).toMatch(/sign-in.*could not be removed/i);
+  });
+
+  it("reports a thrown auth-admin failure as partial completion", async () => {
+    mocks.adminDeleteUser.mockRejectedValue(new Error("network failed"));
+
+    const result = await deleteAccountAction(DELETE_ACCOUNT_PHRASE);
+
+    expect(result.ok).not.toBe(true);
+    expect(result.message).toMatch(/account data was deleted/i);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it("treats already-deleted database and auth records as success", async () => {
+    mocks.userDeleteMany.mockResolvedValue({ count: 0 });
+    mocks.adminDeleteUser.mockResolvedValue({
+      error: { status: 404, message: "User not found" },
+    });
+
+    await expect(deleteAccountAction(DELETE_ACCOUNT_PHRASE)).resolves.toEqual({
+      ok: true,
+      storageWarningCount: 0,
+    });
+  });
+
+  it("does not turn completed deletion into failure when sign-out fails", async () => {
+    mocks.signOut.mockRejectedValue(new Error("cookie write failed"));
+
+    await expect(deleteAccountAction(DELETE_ACCOUNT_PHRASE)).resolves.toEqual({
+      ok: true,
+      storageWarningCount: 0,
+    });
+    expect(mocks.logWarn).toHaveBeenCalledOnce();
   });
 });

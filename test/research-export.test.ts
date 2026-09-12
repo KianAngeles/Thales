@@ -60,10 +60,6 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   retryAfterSeconds: () => 60,
 }));
 
-vi.mock("@/src/lib/supabase/route-handler", () => ({
-  applyResponseCookies: (_carrier: unknown, response: unknown) => response,
-}));
-
 import { GET } from "@/app/api/export/route";
 
 const project = {
@@ -97,7 +93,7 @@ beforeEach(() => {
   mocks.requireApiUser.mockResolvedValue({
     ok: true,
     appUser: { id: "user-1", timeZone: "Asia/Manila" },
-    response: {},
+    finalizeResponse: (response: unknown) => response,
   });
 });
 
