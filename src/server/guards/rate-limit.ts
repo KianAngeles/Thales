@@ -26,6 +26,11 @@ import { createLogger } from "@/src/lib/logger";
 // both unsafe there.
 
 const log = createLogger("rateLimit");
+const CLEANUP_INTERVAL_MS = 60 * 60_000;
+const CLEANUP_BATCH_SIZE = 500;
+
+let nextCleanupAt = 0;
+let cleanupInFlight: Promise<void> | null = null;
 
 export type RateLimitRule = {
   /** What is being limited, e.g. "signin". Prefixes the key. */
@@ -51,10 +56,13 @@ export const rateLimits = {
     windowMs: 5 * 60_000,
   },
   signUp: { scope: "signup", limit: 5, windowMs: 60 * 60_000 },
+  // This bucket is shared by every user behind the same public address. Keep
+  // enough room for a classroom-sized enrollment wave while retaining a
+  // network-level ceiling against automated rotating-email signup spam.
   signUpNetwork: {
     scope: "signup-network",
-    limit: 15,
-    windowMs: 60 * 60_000,
+    limit: 100,
+    windowMs: 10 * 60_000,
   },
   export: { scope: "export", limit: 5, windowMs: 60 * 60_000 },
   chat: { scope: "chat", limit: 30, windowMs: 60_000 },
@@ -113,6 +121,12 @@ export async function checkRateLimit(
   const resetAt = new Date(windowStart.getTime() + rule.windowMs);
   const key = bucketKeyFor(rule, identifier);
 
+  // Ordinary guarded traffic drives housekeeping. The in-process throttle
+  // keeps this off the hot path on all but one request per instance per hour;
+  // `cleanupInFlight` also prevents a burst at the boundary from starting the
+  // same sweep several times concurrently.
+  void maybeSweepExpiredRateLimits(now.getTime());
+
   try {
     const bucket = await prisma.rateLimitBucket.upsert({
       where: { key_windowStart: { key, windowStart } },
@@ -153,10 +167,44 @@ export function retryAfterSeconds(result: RateLimitResult) {
  */
 export async function sweepExpiredRateLimits(olderThanMs = 24 * 60 * 60_000) {
   try {
-    await prisma.rateLimitBucket.deleteMany({
+    const expired = await prisma.rateLimitBucket.findMany({
       where: { windowStart: { lt: new Date(Date.now() - olderThanMs) } },
+      orderBy: { windowStart: "asc" },
+      take: CLEANUP_BATCH_SIZE,
+      select: { id: true },
     });
-  } catch {
-    // Housekeeping. A failure here costs disk, not correctness.
+
+    if (expired.length === 0) {
+      return 0;
+    }
+
+    const deleted = await prisma.rateLimitBucket.deleteMany({
+      where: { id: { in: expired.map((bucket) => bucket.id) } },
+    });
+
+    return deleted.count;
+  } catch (error) {
+    // Housekeeping. A failure here costs disk, not request correctness, but it
+    // must remain visible so a persistent cleanup outage is operable.
+    log.warn("expired bucket cleanup failed", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return 0;
   }
+}
+
+function maybeSweepExpiredRateLimits(nowMs: number) {
+  if (cleanupInFlight || nowMs < nextCleanupAt) {
+    return cleanupInFlight;
+  }
+
+  // Claim the interval before starting I/O. Concurrent requests in the same
+  // event-loop turn therefore observe the future deadline and stand down.
+  nextCleanupAt = nowMs + CLEANUP_INTERVAL_MS;
+  cleanupInFlight = sweepExpiredRateLimits().then(() => undefined);
+  void cleanupInFlight.finally(() => {
+    cleanupInFlight = null;
+  });
+
+  return cleanupInFlight;
 }

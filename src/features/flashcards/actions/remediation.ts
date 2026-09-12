@@ -8,6 +8,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db/client";
+import { getErrorMessage } from "@/src/lib/errors";
 import {
   normalizeStoredAnswers,
 } from "@/src/features/quizzes/domain/answers";
@@ -265,10 +266,11 @@ export async function generateRemediationFlashcardsAction(
     revalidatePath("/flashcards");
   } catch (error) {
     return {
-      message:
-        error instanceof Error && error.message
-          ? error.message
-          : "Flashcard generation failed. Try again in a moment.",
+      message: getErrorMessage(
+        error,
+        "Flashcard generation failed. Try again in a moment.",
+        "remediation flashcards",
+      ),
     };
   }
 

@@ -241,25 +241,76 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
 });
 
 export const widgetSessionLifetimeMs = 24 * 60 * 60 * 1000;
+export const widgetSessionSweepIntervalMs = 60 * 60 * 1000;
+export const widgetSessionSweepBatchSize = 500;
+
+let widgetSessionSweepNotBefore = 0;
+let widgetSessionSweepInFlight: Promise<{ count: number }> | null = null;
 
 export function getWidgetSessionCutoff() {
   return new Date(Date.now() - widgetSessionLifetimeMs);
 }
 
 /**
- * Drops widget conversations older than a day. There is no scheduler in
- * this project, so expiry is enforced whenever the widget is used, and
- * reads are bounded by the same cutoff — nothing past its life can be
- * shown even if a sweep has not run yet.
+ * Drops one globally scoped, indexed batch of widget conversations older than
+ * a day. The delete repeats the cutoff so a session updated after selection is
+ * retained; its messages cascade when an expired session is removed.
  */
-export async function sweepExpiredWidgetSessions(userId: string) {
+async function deleteExpiredWidgetSessionBatch() {
+  const cutoff = getWidgetSessionCutoff();
+  const expiredSessions = await prisma.chatSession.findMany({
+    where: {
+      surface: ChatSessionSurface.WIDGET,
+      updatedAt: { lt: cutoff },
+    },
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take: widgetSessionSweepBatchSize,
+    select: { id: true },
+  });
+
+  if (expiredSessions.length === 0) {
+    return { count: 0 };
+  }
+
   return prisma.chatSession.deleteMany({
     where: {
-      userId,
+      id: { in: expiredSessions.map(({ id }) => id) },
       surface: ChatSessionSurface.WIDGET,
-      updatedAt: { lt: getWidgetSessionCutoff() },
+      updatedAt: { lt: cutoff },
     },
   });
+}
+
+/**
+ * Any widget visitor can clean up inactive users' expired threads. Callers on
+ * one server instance share a run, and successful sweeps run at most hourly.
+ * Reads retain the exact cutoff below if maintenance is delayed or fails.
+ */
+export function sweepExpiredWidgetSessions() {
+  const now = Date.now();
+
+  if (widgetSessionSweepInFlight) {
+    return widgetSessionSweepInFlight;
+  }
+
+  if (now < widgetSessionSweepNotBefore) {
+    return Promise.resolve({ count: 0 });
+  }
+
+  widgetSessionSweepInFlight = deleteExpiredWidgetSessionBatch()
+    .then((result) => {
+      widgetSessionSweepNotBefore = Date.now() + widgetSessionSweepIntervalMs;
+      return result;
+    })
+    .catch((error: unknown) => {
+      console.error("Widget session retention sweep failed", error);
+      return { count: 0 };
+    })
+    .finally(() => {
+      widgetSessionSweepInFlight = null;
+    });
+
+  return widgetSessionSweepInFlight;
 }
 
 /**

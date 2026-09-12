@@ -13,8 +13,8 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
     signUp: { scope: "signup", limit: 5, windowMs: 3_600_000 },
     signUpNetwork: {
       scope: "signup-network",
-      limit: 15,
-      windowMs: 3_600_000,
+      limit: 100,
+      windowMs: 600_000,
     },
   },
   checkRateLimit: mocks.checkRateLimit,

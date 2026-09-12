@@ -4,13 +4,12 @@ import {
   getWidgetSessionForContext,
   sweepExpiredWidgetSessions,
 } from "@/src/features/study-partner/server/sessions";
-import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 /**
  * The floating helper's thread for whatever page the user is on: one per
- * document, plus one shared thread everywhere else. Expired conversations
- * are swept on the way through, which is what enforces the 24-hour life.
+ * document, plus one shared thread everywhere else. Widget traffic also runs
+ * bounded global retention maintenance without tying deletion to the owner.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireApiUser(request, { mode: "json" });
@@ -21,7 +20,7 @@ export async function GET(request: NextRequest) {
 
   const { appUser } = auth;
 
-  await sweepExpiredWidgetSessions(appUser.id);
+  await sweepExpiredWidgetSessions();
 
   const requestedDocumentId =
     request.nextUrl.searchParams.get("documentId")?.trim() || null;
@@ -64,5 +63,5 @@ export async function GET(request: NextRequest) {
       })) ?? [],
   };
 
-  return applyResponseCookies(auth.response, NextResponse.json(payload));
+  return auth.finalizeResponse(NextResponse.json(payload));
 }
