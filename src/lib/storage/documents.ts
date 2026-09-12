@@ -10,6 +10,7 @@ import { env } from "@/src/lib/config/env";
 
 export const documentStorageBucket = env.supabaseStorageBucket;
 export const maxPdfUploadBytes = 20 * 1024 * 1024;
+const pdfHeaderSearchBytes = 1024;
 
 function sanitizeFileName(fileName: string) {
   return fileName
@@ -68,6 +69,24 @@ export function formatFileSize(bytes?: number | null) {
 
 export function isPdfFile(file: File) {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+}
+
+/**
+ * ISO 32000 permits a short binary preamble, but the PDF header must begin
+ * within the first 1,024 bytes. MIME type and extension remain useful form
+ * hints; this signature is the first content-level gate.
+ */
+export function hasPdfSignature(bytes: Uint8Array) {
+  const signature = [0x25, 0x50, 0x44, 0x46, 0x2d];
+  const searchLength = Math.min(bytes.length, pdfHeaderSearchBytes);
+
+  for (let offset = 0; offset <= searchLength - signature.length; offset += 1) {
+    if (signature.every((byte, index) => bytes[offset + index] === byte)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export function getStorageUploadErrorMessage(message?: string) {

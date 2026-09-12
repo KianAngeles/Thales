@@ -40,6 +40,11 @@ Supabase values and whichever optional provider credentials they enable
 `SUPABASE_SERVICE_ROLE_KEY`); those values must remain in the hosting platform's
 secret store, never in GitHub workflow YAML.
 
+Production deployments should also set a stable `RATE_LIMIT_HMAC_KEY` secret.
+When it is absent, the server derives the limiter key from an existing
+server-only database or service-role credential so raw account and network
+identifiers are never stored.
+
 ## Content Security Policy
 
 Production responses enforce a request-nonce CSP from `proxy.ts`. Next.js 16

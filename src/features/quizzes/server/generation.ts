@@ -17,6 +17,7 @@ import {
   documentGroundingSelect,
 } from "@/src/features/documents/server/grounding";
 import { prisma } from "@/src/lib/db/client";
+import { PublicError } from "@/src/lib/errors";
 import { recordProgressEvent } from "@/src/server/progress";
 
 // Writing a document's quiz, extracted from generateQuizAction so that
@@ -223,7 +224,10 @@ export async function generateAndSaveDocumentQuiz(input: {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      throw new Error("A quiz for this document is already being generated.");
+      throw new PublicError(
+        "A quiz for this document is already being generated.",
+        "CONFLICT",
+      );
     }
 
     throw error;
