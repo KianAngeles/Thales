@@ -1,4 +1,4 @@
-# Settings Implementation Plan
+## Settings Implementation Plan
 
 Canonical source of truth: `docs/project-roadmap.md`
 
