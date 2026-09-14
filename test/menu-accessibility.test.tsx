@@ -43,7 +43,7 @@ vi.mock(
   }),
 );
 
-import { Menu, MenuItem } from "@/src/ui/menu";
+import { hasPositionUtility, Menu, MenuItem } from "@/src/ui/menu";
 import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 import { DocumentsLibrary } from "@/src/features/documents/ui/documents-library";
 import { AppSidebar } from "@/src/ui/layout/app-sidebar";
@@ -229,5 +229,51 @@ describe("menu consumers", () => {
 
     fireEvent.mouseDown(screen.getByRole("button", { name: "Outside" }));
     expect(screen.queryByRole("menuitem", { name: "Pin" })).toBeNull();
+  });
+
+  it("keeps each chat to one row, its actions button overlaid rather than stacked", () => {
+    // The wrapper once carried both `relative` and `absolute`. Tailwind emits
+    // `.absolute` first, so `relative` won and the hidden actions button took a
+    // second row under every chat title. jsdom has no stylesheet to lose that
+    // fight in, so the class list is what is asserted.
+    render(
+      <AppSidebar
+        chats={[{ id: "chat-1", title: "Cell biology", pinned: false } as never]}
+        userEmail={null}
+        userDisplayName={null}
+      />,
+    );
+
+    const wrapper = screen.getByRole("button", {
+      name: "More actions for Cell biology",
+    }).parentElement!;
+
+    expect(wrapper.classList.contains("absolute")).toBe(true);
+    expect(wrapper.classList.contains("relative")).toBe(false);
+  });
+});
+
+describe("the menu wrapper's position", () => {
+  it("is relative by default, so an inline panel anchors to it", () => {
+    render(
+      <Menu trigger={<span>Actions</span>} triggerLabel="Actions menu">
+        <MenuItem onSelect={vi.fn()}>First</MenuItem>
+      </Menu>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Actions menu" }).parentElement!.classList.contains("relative"),
+    ).toBe(true);
+  });
+
+  it("leaves positioning to a caller that sets it", () => {
+    expect(hasPositionUtility("absolute right-1 top-1/2")).toBe(true);
+    expect(hasPositionUtility("shrink-0 sticky")).toBe(true);
+    expect(hasPositionUtility("shrink-0")).toBe(false);
+    expect(hasPositionUtility(undefined)).toBe(false);
+    // Only a base utility replaces the default; a breakpoint variant does not
+    // position the wrapper below that breakpoint.
+    expect(hasPositionUtility("lg:absolute")).toBe(false);
+    expect(hasPositionUtility("absolute-ish")).toBe(false);
   });
 });

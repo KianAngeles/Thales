@@ -15,6 +15,14 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 
 const VIEWPORT_MARGIN = 8;
+
+/** A base (unprefixed) Tailwind position utility, which the caller then owns. */
+const POSITION_UTILITY = /(?:^|\s)(?:static|relative|absolute|fixed|sticky)(?=\s|$)/;
+
+export function hasPositionUtility(className: string | undefined): boolean {
+  return POSITION_UTILITY.test(className ?? "");
+}
+
 const subscribeToHydration = () => () => undefined;
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
@@ -281,7 +289,17 @@ export function Menu({
   return (
     <div
       ref={wrapperRef}
-      className={["relative", wrapperClassName].filter(Boolean).join(" ")}
+      className={[
+        // The wrapper has to be positioned so a non-portal panel anchors to
+        // it, but only one position utility can win. Tailwind emits
+        // `.absolute` before `.relative`, so a default `relative` beside a
+        // caller's `absolute` silently beats it — which put every sidebar
+        // chat's actions button in normal flow as a second, invisible row.
+        hasPositionUtility(wrapperClassName) ? null : "relative",
+        wrapperClassName,
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       <button
         ref={triggerRef}
