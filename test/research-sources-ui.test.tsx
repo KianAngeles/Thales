@@ -88,6 +88,7 @@ describe("unconfirmed metadata", () => {
     exclusionReason: null,
     cardGeneratedAt: null,
     cardDegradedGrounding: false,
+    cardPartialRead: false,
     documentId: "d1",
     document: { extractionStatus: DocumentExtractionStatus.READY },
   };
@@ -142,6 +143,39 @@ describe("unconfirmed metadata", () => {
       />,
     );
     expect(screen.getByText(/still reading/i)).toBeTruthy();
+  });
+
+  it("says when a card read only part of its paper", () => {
+    // The free path trims long papers to fit, and the row is where a student
+    // scanning eleven sources finds the ones worth checking against the PDF.
+    const { unmount } = render(
+      <SourceRow
+        projectId="p1"
+        orderedIds={["s1"]}
+        source={{
+          ...row,
+          cardGeneratedAt: new Date("2026-09-14T00:00:00Z"),
+          cardDegradedGrounding: true,
+          cardPartialRead: true,
+        }}
+      />,
+    );
+    expect(screen.getByText(/partial read/i)).toBeTruthy();
+    unmount();
+
+    render(
+      <SourceRow
+        projectId="p1"
+        orderedIds={["s1"]}
+        source={{
+          ...row,
+          cardGeneratedAt: new Date("2026-09-14T00:00:00Z"),
+          cardDegradedGrounding: true,
+        }}
+      />,
+    );
+    expect(screen.queryByText(/partial read/i)).toBeNull();
+    expect(screen.getByText(/from extracted text/i)).toBeTruthy();
   });
 });
 

@@ -194,6 +194,7 @@ export default async function ResearchSourcePage(props: {
                   provider={source.cardProvider}
                   model={source.cardModel}
                   degradedGrounding={source.cardDegradedGrounding}
+                  partialRead={source.cardPartialRead}
                   generatedAt={source.cardGeneratedAt}
                   editedAt={source.cardEditedAt}
                 />

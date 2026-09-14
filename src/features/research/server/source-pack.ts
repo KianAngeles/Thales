@@ -74,6 +74,7 @@ const packSourceSelect = {
   access: true,
   state: true,
   sourceCard: true,
+  cardPartialRead: true,
   position: true,
 } as const;
 
@@ -83,6 +84,7 @@ function renderCard(source: {
   year: number | null;
   publication: string | null;
   sourceCard: unknown;
+  cardPartialRead?: boolean;
 }): string {
   const card = readSourceCard(source.sourceCard);
 
@@ -103,6 +105,12 @@ function renderCard(source: {
 
   return [
     `Title: ${source.title}`,
+    // Beside the title rather than at the end, where fitting the pack would cut
+    // it first. The model should weigh a silence from this source as possibly
+    // a gap in the read rather than a gap in the literature.
+    source.cardPartialRead
+      ? "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read."
+      : null,
     source.year ? `Year: ${source.year}` : null,
     source.publication ? `Venue: ${source.publication}` : null,
     card.objective ? `Objective: ${card.objective}` : null,

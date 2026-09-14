@@ -23,7 +23,10 @@ import {
 } from "@/src/features/research/server/source-cards";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
+import { MAX_BATCH_WAIT_SECONDS } from "@/src/features/research/domain/limits";
 import { getErrorMessage } from "@/src/lib/errors";
+import { ProviderChainError } from "@/src/lib/ai/provider-errors";
+import { isUsageLimitError } from "@/src/features/usage/server/meter";
 
 // Generating one source card, on either path.
 //
@@ -264,25 +267,17 @@ export type BatchCardFormState = {
     remainingCredits: number;
     allowanceCredits: number;
   };
-  /** Cards written before a limit or a failure stopped the run. */
-  completed?: number;
-  saved?: boolean;
 };
 
 /**
  * "Generate all missing", with the cost stated first.
  *
- * Two passes, like the Gemini opt-in: the first returns a `plan` and spends
- * nothing, the second runs. The numbers in the plan come from
- * `getUsageSnapshotForUser` — the live period — rather than from an estimate,
- * because the whole point of showing them is that the student can tell whether
- * this will use up their afternoon.
- *
- * Each card is metered separately. That is what lets a limit reached halfway
- * through stop cleanly with the finished cards kept, which a single hold over
- * the whole batch could not do.
+ * Spends nothing: it counts what would run and reads the live allowance, so
+ * the confirmation can say what the batch will cost before it starts. The
+ * batch itself is `generateNextMissingCardAction`, called once per card by the
+ * page.
  */
-export async function generateMissingCardsAction(
+export async function planMissingCardsAction(
   _prevState: BatchCardFormState,
   formData: FormData,
 ): Promise<BatchCardFormState> {
@@ -312,66 +307,187 @@ export async function generateMissingCardsAction(
     return { message: "Every source that can have a card already has one." };
   }
 
-  if (formData.get("confirmed") !== "true") {
-    const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
+  const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
 
+  return {
+    plan: {
+      count: pending.length,
+      remainingCredits: usage.remainingCredits,
+      allowanceCredits: usage.allowanceCredits,
+    },
+  };
+}
+
+/** When a busy provider gave no retry time. */
+const DEFAULT_BATCH_WAIT_SECONDS = 30;
+
+/** Most source ids a page may ask the batch to skip. The project cap is 50. */
+const MAX_SKIPPED_SOURCES = 50;
+
+export type NextCardResult =
+  /** One card written. */
+  | {
+      status: "saved";
+      sourceId: string;
+      title: string;
+      partialRead: boolean;
+      /** Cards still to write after this one, not counting skipped sources. */
+      remaining: number;
+    }
+  /** Nothing left to do. */
+  | { status: "done" }
+  /** The providers are at a limit that reopens soon. Ask again after the wait. */
+  | {
+      status: "wait";
+      sourceId: string;
+      title: string;
+      retryAfterSeconds: number;
+      message: string;
+      remaining: number;
+    }
+  /** This source cannot get a card now; move past it and carry on. */
+  | {
+      status: "skipped";
+      sourceId: string;
+      title: string;
+      message: string;
+      remaining: number;
+    }
+  /** Every remaining source would fail the same way. Stop the batch. */
+  | { status: "stopped"; message: string };
+
+/**
+ * One card of a batch: the next source still missing one.
+ *
+ * The batch is a loop in the page rather than on the server because of the
+ * free tier's pace. Groq accepts roughly one paper-sized request a minute, so
+ * eleven cards on it alone take ten minutes or more — far longer than one
+ * request should stay open, and long enough that a student needs to watch it
+ * progress and be able to stop it. Each call writes at most one card and says
+ * what the page should do next; a limit that reopens in seconds is a wait, not
+ * a failure.
+ *
+ * Each call is metered on its own, exactly as the batch always was, so a limit
+ * reached halfway keeps every card already written.
+ */
+export async function generateNextMissingCardAction(
+  projectId: string,
+  skipSourceIds: string[] = [],
+): Promise<NextCardResult> {
+  const appUser = await requireOnboardedAppUser();
+
+  // Arguments from a client are untrusted whatever the types say.
+  if (typeof projectId !== "string" || !projectId.trim()) {
+    return { status: "stopped", message: "Project reference is missing." };
+  }
+
+  const skip = new Set(
+    (Array.isArray(skipSourceIds) ? skipSourceIds : [])
+      .filter((id): id is string => typeof id === "string")
+      .slice(0, MAX_SKIPPED_SOURCES),
+  );
+
+  if (!isAnyChatProviderConfigured()) {
     return {
-      plan: {
-        count: pending.length,
-        remainingCredits: usage.remainingCredits,
-        allowanceCredits: usage.allowanceCredits,
-      },
+      status: "stopped",
+      message:
+        "No AI provider is configured yet. Add GROQ_API_KEY or OPENROUTER_API_KEY before generating source cards.",
     };
   }
 
-  const preferredProvider = (await readPreferences(appUser.id)).preferredProvider;
-  let completed = 0;
+  const project = await readOwnedProject(appUser.id, projectId.trim());
 
-  for (const source of pending) {
-    try {
-      const metered = await runMetered(
-        {
-          userId: appUser.id,
-          timeZone: appUser.timeZone,
-          feature: UsageFeature.RESEARCH_SOURCE_CARD,
-          estimate: cardEstimate(),
-        },
-        async () =>
-          generateSourceCardFromText(
-            {
-              title: source.title,
-              extractedText: source.document?.extractedText ?? "",
-              extractionStatus: DocumentExtractionStatus.READY,
-              researchQuestion: project.researchQuestion ?? null,
-              field: project.field ?? null,
-            },
-            preferredProvider,
-          ),
-      );
-
-      await saveSourceCard(appUser.id, source.id, metered.value);
-      completed += 1;
-    } catch (error) {
-      // Stop at the first failure rather than pressing on. A usage limit will
-      // fail every remaining source identically, and a student watching a
-      // batch does not want ten copies of the same message — they want to
-      // know how far it got and why it stopped.
-      revalidatePath(`/research/${projectId}`);
-
-      return {
-        completed,
-        message: `${getErrorMessage(error, "The batch stopped early.")} ${
-          completed > 0
-            ? `${completed} card${completed === 1 ? "" : "s"} finished before it stopped, and ${completed === 1 ? "it is" : "they are"} saved.`
-            : "No cards were saved."
-        }`,
-      };
-    }
+  if (!project) {
+    return { status: "stopped", message: "That project could not be found." };
   }
 
-  revalidatePath(`/research/${projectId}`);
+  // Owner-scoped, so a skip list naming another user's source changes nothing:
+  // it can only remove ids from a list that was already the caller's own.
+  const pending = (await listSourcesNeedingCards(appUser.id, project.id)).filter(
+    (source) => !skip.has(source.id),
+  );
 
-  return { saved: true, completed };
+  const source = pending[0];
+
+  if (!source) {
+    return { status: "done" };
+  }
+
+  try {
+    const metered = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.RESEARCH_SOURCE_CARD,
+        estimate: cardEstimate(),
+      },
+      async () =>
+        generateSourceCardFromText(
+          {
+            title: source.title,
+            extractedText: source.document?.extractedText ?? "",
+            extractionStatus: DocumentExtractionStatus.READY,
+            researchQuestion: project.researchQuestion ?? null,
+            field: project.field ?? null,
+          },
+          (await readPreferences(appUser.id)).preferredProvider,
+        ),
+    );
+
+    await saveSourceCard(appUser.id, source.id, metered.value);
+    revalidatePath(`/research/${project.id}`);
+
+    return {
+      status: "saved",
+      sourceId: source.id,
+      title: source.title,
+      partialRead: metered.value.partialRead,
+      remaining: pending.length - 1,
+    };
+  } catch (error) {
+    // The allowance is the student's, not the source's: every remaining card
+    // would be refused the same way.
+    if (isUsageLimitError(error)) {
+      return { status: "stopped", message: error.message };
+    }
+
+    if (error instanceof ProviderChainError) {
+      if (error.transient) {
+        const retryAfterSeconds =
+          error.retryAfterSeconds ?? DEFAULT_BATCH_WAIT_SECONDS;
+
+        return retryAfterSeconds > MAX_BATCH_WAIT_SECONDS
+          ? { status: "stopped", message: error.message }
+          : {
+              status: "wait",
+              sourceId: source.id,
+              title: source.title,
+              retryAfterSeconds,
+              message: error.message,
+              remaining: pending.length,
+            };
+      }
+
+      // A retired model or a rejected key fails every source identically.
+      if (error.misconfigured) {
+        return { status: "stopped", message: error.message };
+      }
+    }
+
+    // Too large for every provider, a citation that survived the retry, or an
+    // answer unreadable twice: all about this paper, so the rest may still
+    // work.
+    return {
+      status: "skipped",
+      sourceId: source.id,
+      title: source.title,
+      message: getErrorMessage(
+        error,
+        "This source's card could not be generated. Nothing was saved.",
+      ),
+      remaining: pending.length - 1,
+    };
+  }
 }
 
 // --- Correcting a card by hand ------------------------------------------

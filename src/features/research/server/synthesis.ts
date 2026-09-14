@@ -10,6 +10,10 @@ import {
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import {
+  providerChainError,
+  type ProviderFailure,
+} from "@/src/lib/ai/provider-errors";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type {
   Contradictions,
@@ -195,6 +199,18 @@ const SYNTHESIS_SCHEMA: Record<string, unknown> = {
   additionalProperties: false,
 };
 
+/**
+ * Room for the answer on the OpenAI-compatible providers.
+ *
+ * Themes, contradictions and a gap analysis over eleven sources, each claim
+ * carrying its markers, run past the 4,096-token default once a reasoning
+ * model's scratchpad is counted — and a response cut off mid-object is
+ * unreadable JSON, which reads to the student as a failed run. Groq does not
+ * count `max_tokens` against its per-request limit (checked directly), so the
+ * headroom costs nothing until it is used.
+ */
+const SYNTHESIS_MAX_OUTPUT_TOKENS = 8_192;
+
 type Attempt = {
   provider: AiProvider;
   label: string;
@@ -240,6 +256,7 @@ function buildAttempts(): Attempt[] {
           schemaName: "research_synthesis",
           schema: SYNTHESIS_SCHEMA,
           temperature: 0.3,
+          maxTokens: SYNTHESIS_MAX_OUTPUT_TOKENS,
         }),
     });
   }
@@ -427,7 +444,7 @@ export async function runSynthesis(
 
   for (const strict of [false, true]) {
     const prompt = buildSynthesisPrompt(input, { strict });
-    const failures: string[] = [];
+    const failures: ProviderFailure[] = [];
 
     for (const attempt of attempts) {
       let raw: unknown;
@@ -435,7 +452,7 @@ export async function runSynthesis(
       try {
         raw = await attempt.run(prompt);
       } catch (error) {
-        failures.push(`${attempt.label}: ${toMessage(error)}`);
+        failures.push({ label: attempt.label, error });
         continue;
       }
 
@@ -469,11 +486,19 @@ export async function runSynthesis(
     }
 
     if (failures.length === attempts.length) {
-      console.error("[research.synthesis] provider failures:", failures.join(" | "));
-
-      throw new Error(
-        "Every available AI model failed to answer. They may all be rate limited right now — try again in a few minutes.",
+      console.error(
+        "[research.synthesis] provider failures:",
+        failures
+          .map(({ label, error }) => `${label}: ${toMessage(error)}`)
+          .join(" | "),
       );
+
+      // By cause, not one sentence for all of them. On the free path the usual
+      // mix is Groq refusing an eleven-card pack as too large (it cannot be
+      // trimmed the way a paper can — every card is a source the analysis
+      // must see) alongside OpenRouter being busy, and only the second is
+      // fixed by waiting.
+      throw providerChainError(failures, "synthesise these sources");
     }
   }
 

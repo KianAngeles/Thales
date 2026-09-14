@@ -442,10 +442,27 @@ describe("ownership on the entry points added since", () => {
       provider: "GROQ" as never,
       model: "groq-test",
       degradedGrounding: true,
+      partialRead: false,
     });
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+    );
+  });
+
+  it("stores whether the card read only part of its paper", async () => {
+    await saveSourceCard("user-1", "s1", {
+      value: { objective: "O" },
+      provider: "GROQ" as never,
+      model: "groq-test",
+      degradedGrounding: true,
+      partialRead: true,
+    });
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ cardPartialRead: true }),
+      }),
     );
   });
 
@@ -455,6 +472,15 @@ describe("ownership on the entry points added since", () => {
     expect(mocks.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
     );
+  });
+
+  it("keeps the partial-read flag through a hand correction", async () => {
+    // Correcting what a card says does not read the middle of the paper the
+    // model never saw, so the edit must not clear the warning about it.
+    await updateSourceCard("user-1", "s1", { objective: "O" });
+
+    const [{ data }] = mocks.updateMany.mock.calls.at(-1)!;
+    expect(data).not.toHaveProperty("cardPartialRead");
   });
 
   it("scopes auto-filled metadata to both source and user", async () => {

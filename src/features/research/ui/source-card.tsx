@@ -37,6 +37,7 @@ export function SourceCardView({
   provider,
   model,
   degradedGrounding,
+  partialRead = false,
   generatedAt,
   editedAt,
 }: {
@@ -44,6 +45,8 @@ export function SourceCardView({
   provider: string | null;
   model: string | null;
   degradedGrounding: boolean;
+  /** Built from the start and end of the paper, its middle left out. */
+  partialRead?: boolean;
   generatedAt: Date | null;
   editedAt: Date | null;
 }) {
@@ -72,6 +75,12 @@ export function SourceCardView({
           </Badge>
         )}
 
+        {partialRead ? (
+          <Badge size="sm" tone="warning">
+            Partial read
+          </Badge>
+        ) : null}
+
         {generatedAt ? (
           <span className="text-xs font-medium text-muted">
             {`Generated ${formatDateTime(generatedAt)}`}
@@ -87,6 +96,20 @@ export function SourceCardView({
           This card was written from text pulled out of the PDF, not from the
           PDF itself. Tables and figures often survive that badly — check
           anything that looks like a number against the paper beside it.
+        </p>
+      ) : null}
+
+      {/* Not retired by a hand edit, unlike the degraded warning above:
+          correcting what the card says does not read the part of the paper
+          the model never saw. */}
+      {partialRead ? (
+        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          This paper was too long to send whole to the free model, so the card
+          was written from its beginning and end — the abstract, introduction
+          and method, and the discussion and conclusion. The middle, where
+          results usually are, was not read. Check the findings against the
+          results section of the PDF, or regenerate once a model that takes
+          the whole paper is available.
         </p>
       ) : null}
 
