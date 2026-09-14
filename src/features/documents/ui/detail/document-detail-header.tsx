@@ -173,7 +173,12 @@ export function DocumentDetailHeader({
                 Regenerate everything
               </MenuItem>
             ) : null}
-            <MenuLinkItem href={exportHref}>
+            {/* A route handler, so the browser requests it itself rather than
+                the client router. Not `download`: the route redirects an
+                expired session to /login, and the attribute would save that
+                page as a file. Its Content-Disposition: attachment is what
+                makes a successful export download. */}
+            <MenuLinkItem href={exportHref} native>
               <DownloadIcon className="size-4" />
               Export study materials
             </MenuLinkItem>

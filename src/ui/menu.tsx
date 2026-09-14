@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 
 const VIEWPORT_MARGIN = 8;
 const subscribeToHydration = () => () => undefined;
@@ -350,25 +351,61 @@ export function MenuItem({
   );
 }
 
-/** An item that navigates rather than acting — a download, a new tab. */
+const menuLinkClassName =
+  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/**
+ * An item that navigates rather than acting.
+ *
+ * An in-app page goes through `next/link`, and that is load-bearing rather
+ * than a nicety: a plain `<a>` is a full document load, and Next only runs an
+ * intercepting route on a client navigation. The account menu's Settings item
+ * was a plain anchor for a while, and it took the student to the standalone
+ * /settings page instead of opening the overlay over the page they were on.
+ *
+ * Two separate choices, kept separate on purpose:
+ *
+ * - `native` renders a plain anchor, so the browser makes the request itself.
+ *   For a route handler — the client router has no business fetching a file.
+ * - `download` adds the HTML `download` attribute, and implies `native`.
+ *
+ * They are not the same thing. The `download` attribute makes the browser save
+ * whatever the final response is, redirects included — so on a route that
+ * redirects an expired session to /login, it saves the login page as a file
+ * instead of taking the student there. A route that answers with
+ * `Content-Disposition: attachment` already downloads as a `native` link, and
+ * still lets a redirect navigate.
+ */
 export function MenuLinkItem({
   children,
   href,
+  native,
   download,
 }: {
   children: ReactNode;
   href: string;
+  /** A full browser request rather than a client navigation. */
+  native?: boolean;
+  /** The HTML download attribute. Only for a URL that never redirects. */
   download?: boolean;
 }) {
+  if (native || download) {
+    return (
+      <a
+        role="menuitem"
+        href={href}
+        {...(download ? { download: "" } : {})}
+        className={menuLinkClassName}
+      >
+        {children}
+      </a>
+    );
+  }
+
   return (
-    <a
-      role="menuitem"
-      href={href}
-      {...(download ? { download: "" } : {})}
-      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
+    <Link role="menuitem" href={href} className={menuLinkClassName}>
       {children}
-    </a>
+    </Link>
   );
 }
 
