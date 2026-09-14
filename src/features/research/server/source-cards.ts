@@ -9,8 +9,21 @@ import {
 } from "@/src/lib/ai/providers/index";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
-import { truncateGrounding } from "@/src/lib/ai/grounding/fallback";
+import {
+  failureDetailsOf,
+  providerChainError,
+  ProviderRequestError,
+  type ProviderFailure,
+} from "@/src/lib/ai/provider-errors";
+import {
+  promptCharBudget,
+  REQUEST_TOKEN_MARGIN,
+} from "@/src/lib/ai/token-budget";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
+import {
+  fitPaperText,
+  type FittedPaperText,
+} from "@/src/features/research/domain/card-text";
 import {
   MAX_CARD_FINDINGS,
   MAX_CARD_LIMITATIONS,
@@ -65,10 +78,33 @@ export type SourceCardRun = {
   model: string;
   /** True when the card came from extracted text rather than the PDF itself. */
   degradedGrounding: boolean;
+  /**
+   * True when part of the paper was left out to fit the provider's request
+   * limit, so the card describes the start and end of a paper it did not read
+   * in full.
+   */
+  partialRead: boolean;
 };
 
 /** Below this there is no paper to describe, only a header and a page number. */
 const MIN_USEFUL_CHARS = 400;
+
+/**
+ * The most of a paper any card reads: `truncateGrounding`'s 80 kB ceiling, the
+ * one every document prompt in the app shares. A provider with a request limit
+ * gets less; this is the limit when there is none.
+ */
+const FULL_READ_CHARS = 80_000;
+
+/**
+ * Below this much paper a provider is not worth asking. About three pages —
+ * the abstract and the opening of a method. A card from less would be a card
+ * of the abstract, which the student can read themselves.
+ */
+const MIN_PAPER_CHARS = 8_000;
+
+const PARTIAL_READ_RULE =
+  "- Only part of this paper is below: its middle was left out to fit, and a bracketed note marks where. Describe only the text you were given, and never guess at what the missing part says — leave a field empty rather than filling it from the gap.";
 
 /**
  * The rules that make this a description of one paper rather than a summary of
@@ -92,23 +128,34 @@ const STRICTER_PREFIX = [
   "Describe only what is in the text below, and mention no author, no year, and no study other than this one.",
 ];
 
+export type PreparedCardPrompt = {
+  prompt: string;
+  fitted: FittedPaperText;
+};
+
 /**
- * The prompt, in both its forms.
+ * The prompt, and how much of the paper made it in.
  *
- * Exported because these rules are the substance of SOURCE level, and a test
- * asserting they are present is worth more than one asserting the chain
- * ordered its attempts correctly.
+ * `maxPaperChars` is the room left for the paper once everything else in the
+ * prompt is counted, and it only ever shortens the read: a provider without a
+ * request limit still gets no more than `FULL_READ_CHARS`.
  */
-export function buildCardPrompt(
+export function prepareCardPrompt(
   input: SourceCardInput,
-  options: { strict: boolean },
-): string {
-  return [
+  options: { strict: boolean; maxPaperChars?: number },
+): PreparedCardPrompt {
+  const fitted = fitPaperText(
+    input.extractedText,
+    Math.min(options.maxPaperChars ?? FULL_READ_CHARS, FULL_READ_CHARS),
+  );
+
+  const prompt = [
     ...(options.strict ? STRICTER_PREFIX : []),
     "Read this paper and produce a structured card describing it.",
     "",
     "Rules:",
     ...SOURCE_RULES,
+    fitted.partialRead ? PARTIAL_READ_RULE : null,
     "",
     `The paper: ${input.title}`,
     input.field ? `The student's field: ${input.field}` : null,
@@ -126,10 +173,53 @@ export function buildCardPrompt(
       : '- "relevanceToQuestion": return an empty string. The student has not settled on a research question yet, so there is nothing to judge relevance against.',
     "",
     "The paper's text:",
-    truncateGrounding(input.extractedText),
+    fitted.text,
   ]
     .filter((line): line is string => line !== null)
     .join("\n");
+
+  return { prompt, fitted };
+}
+
+/**
+ * The prompt, in both its forms.
+ *
+ * Exported because these rules are the substance of SOURCE level, and a test
+ * asserting they are present is worth more than one asserting the chain
+ * ordered its attempts correctly.
+ */
+export function buildCardPrompt(
+  input: SourceCardInput,
+  options: { strict: boolean; maxPaperChars?: number },
+): string {
+  return prepareCardPrompt(input, options).prompt;
+}
+
+/**
+ * Room for the paper in one request to this provider, or `FULL_READ_CHARS`
+ * when it has no request limit.
+ *
+ * The prompt around the paper is measured rather than guessed, with the
+ * partial-read rule counted in: whether that rule appears depends on the
+ * answer, so the budget has to leave room for it either way.
+ */
+export function paperCharBudget(
+  input: SourceCardInput,
+  options: { strict: boolean; maxRequestTokens: number | null | undefined },
+): number {
+  if (!options.maxRequestTokens) {
+    return FULL_READ_CHARS;
+  }
+
+  const overhead =
+    buildCardPrompt(
+      { ...input, extractedText: "" },
+      { strict: options.strict },
+    ).length +
+    PARTIAL_READ_RULE.length +
+    1;
+
+  return Math.max(0, promptCharBudget(options.maxRequestTokens) - overhead);
 }
 
 const CARD_SCHEMA: Record<string, unknown> = {
@@ -217,6 +307,114 @@ function cheapAttempts(preferred?: PreferredProvider) {
   return providers;
 }
 
+type CardAttempt =
+  | { ok: true; raw: unknown; fitted: FittedPaperText }
+  | { ok: false; error: unknown };
+
+/**
+ * One provider's try at a card, with the paper fitted to what it accepts.
+ *
+ * The budget is an estimate, so a 413 can still happen on a paper the
+ * estimate reads wrong — dense tables, a non-English text. When it does, the
+ * refusal says exactly how far over the request was, and that is used once to
+ * shrink the paper and ask again. A second 413 is a real refusal. Neither one
+ * spends anything: the provider rejected the request before generating.
+ */
+async function askForCard(
+  provider: OpenAiCompatibleProvider,
+  input: SourceCardInput,
+  strict: boolean,
+): Promise<CardAttempt> {
+  let maxPaperChars = paperCharBudget(input, {
+    strict,
+    maxRequestTokens: provider.maxRequestTokens,
+  });
+
+  for (let resized = false; ; resized = true) {
+    if (maxPaperChars < MIN_PAPER_CHARS) {
+      return {
+        ok: false,
+        error: new ProviderRequestError(
+          provider.label,
+          `${provider.label} accepts too little in one request to read this paper.`,
+          {
+            kind: "too_large",
+            status: null,
+            retryAfterSeconds: null,
+            tokenLimit: provider.maxRequestTokens ?? null,
+            requestedTokens: null,
+          },
+        ),
+      };
+    }
+
+    const { prompt, fitted } = prepareCardPrompt(input, { strict, maxPaperChars });
+
+    try {
+      const raw = await completeStructured(
+        provider,
+        [{ role: "user", content: prompt }],
+        {
+          schemaName: "research_source_card",
+          schema: CARD_SCHEMA,
+          temperature: 0.2,
+        },
+      );
+
+      return { ok: true, raw, fitted };
+    } catch (error) {
+      const details = failureDetailsOf(error);
+
+      if (
+        !resized &&
+        details.kind === "too_large" &&
+        details.tokenLimit !== null &&
+        details.requestedTokens !== null &&
+        details.requestedTokens > details.tokenLimit
+      ) {
+        const overhead = prompt.length - fitted.text.length;
+        const target = Math.floor(
+          (prompt.length * details.tokenLimit * REQUEST_TOKEN_MARGIN) /
+            details.requestedTokens,
+        );
+        const next = Math.min(maxPaperChars - 1, target - overhead);
+
+        console.warn(
+          `[research.cards] ${provider.label} refused ${details.requestedTokens} tokens against ${details.tokenLimit}; retrying with ${next} characters of paper instead of ${maxPaperChars}.`,
+        );
+
+        maxPaperChars = next;
+        continue;
+      }
+
+      return { ok: false, error };
+    }
+  }
+}
+
+/** Which setting names a retired model, for the log a developer reads. */
+const STRUCTURED_MODEL_SETTING: Record<string, string> = {
+  Groq: "GROQ_STRUCTURED_MODEL",
+  OpenRouter: "OPENROUTER_STRUCTURED_MODEL",
+};
+
+function logProviderFailures(failures: ProviderFailure[]) {
+  console.error(
+    "[research.cards] provider failures:",
+    failures
+      .map(({ label, error }) => {
+        const details = failureDetailsOf(error);
+        const hint =
+          details.kind === "model_unavailable" && STRUCTURED_MODEL_SETTING[label]
+            ? ` (set ${STRUCTURED_MODEL_SETTING[label]} to a current model)`
+            : "";
+
+        return `${label} [${details.kind}${details.status ? ` ${details.status}` : ""}]: ${toMessage(error)}${hint}`;
+      })
+      .join(" | "),
+  );
+}
+
 /**
  * The default path: one card from extracted text, on a cheap provider.
  *
@@ -255,28 +453,17 @@ export async function generateSourceCardFromText(
   let sawCitation = false;
 
   for (const strict of [false, true]) {
-    const prompt = buildCardPrompt(input, { strict });
-    const failures: string[] = [];
+    const failures: ProviderFailure[] = [];
 
     for (const provider of providers) {
-      let raw: unknown;
+      const attempt = await askForCard(provider, input, strict);
 
-      try {
-        raw = await completeStructured(
-          provider,
-          [{ role: "user", content: prompt }],
-          {
-            schemaName: "research_source_card",
-            schema: CARD_SCHEMA,
-            temperature: 0.2,
-          },
-        );
-      } catch (error) {
-        failures.push(`${provider.label}: ${toMessage(error)}`);
+      if (!attempt.ok) {
+        failures.push({ label: provider.label, error: attempt.error });
         continue;
       }
 
-      const verdict = acceptCard(raw);
+      const verdict = acceptCard(attempt.raw);
 
       if (verdict.ok) {
         return {
@@ -284,6 +471,7 @@ export async function generateSourceCardFromText(
           provider: provider.id,
           model: provider.structuredModel,
           degradedGrounding: true,
+          partialRead: attempt.fitted.partialRead,
         };
       }
 
@@ -303,11 +491,12 @@ export async function generateSourceCardFromText(
     }
 
     if (failures.length === providers.length) {
-      console.error("[research.cards] provider failures:", failures.join(" | "));
+      logProviderFailures(failures);
 
-      throw new Error(
-        "Every available model failed to read this source. They may all be rate limited right now — try again in a few minutes.",
-      );
+      // Public, and chosen by cause: "busy, try again in 40 seconds" and "too
+      // large for every provider, waiting will not help" are different
+      // instructions, and the old single sentence gave the first for both.
+      throw providerChainError(failures, "build a card for this source");
     }
   }
 
@@ -385,5 +574,7 @@ export async function generateSourceCardFromPdf(
     // Gemini read the file itself, so this card is not built from a
     // degraded extraction — it is the best reading available.
     degradedGrounding: false,
+    // The whole file went to Gemini; nothing was trimmed to fit.
+    partialRead: false,
   };
 }

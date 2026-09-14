@@ -38,6 +38,9 @@ const schema = z.object({
   groqApiKey: optionalString,
   groqChatModel: optionalString,
   groqStructuredModel: optionalString,
+  // The largest single request Groq accepts. The free tier refuses anything
+  // above its tokens-per-minute cap; a paid tier raises it.
+  groqMaxRequestTokens: z.coerce.number().int().positive().optional(),
 
   openrouterApiKey: optionalString,
   openrouterChatModel: optionalString,
@@ -64,6 +67,7 @@ const parsed = schema.safeParse({
   groqApiKey: process.env.GROQ_API_KEY,
   groqChatModel: process.env.GROQ_CHAT_MODEL,
   groqStructuredModel: process.env.GROQ_STRUCTURED_MODEL,
+  groqMaxRequestTokens: process.env.GROQ_MAX_REQUEST_TOKENS?.trim() || undefined,
 
   openrouterApiKey: process.env.OPENROUTER_API_KEY,
   openrouterChatModel: process.env.OPENROUTER_CHAT_MODEL,

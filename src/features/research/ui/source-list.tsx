@@ -63,7 +63,9 @@ export function SourceList({
           maxSources={MAX_SOURCES_PER_PROJECT}
         />
 
-        {missingCardCount > 0 ? <BatchCardButton projectId={projectId} /> : null}
+        {/* Always mounted: a paced batch outlives the last missing card, and
+            unmounting at zero would end it before it could say it finished. */}
+        <BatchCardButton projectId={projectId} missingCardCount={missingCardCount} />
 
         {sources.length > 0 && !atCap ? (
           <span className="text-xs font-medium text-muted">

@@ -31,7 +31,11 @@ export type PublicErrorCode =
   | "UNAUTHORIZED"
   | "FORBIDDEN"
   | "NOT_FOUND"
-  | "CONFLICT";
+  | "CONFLICT"
+  /** Every AI provider refused, for reasons waiting will not fix. */
+  | "UNAVAILABLE"
+  /** Every AI provider refused, and at least one will accept a retry later. */
+  | "RATE_LIMITED";
 
 /** An exception whose message was deliberately written for an end user. */
 export class PublicError extends Error {

@@ -1,56 +1,116 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import {
-  generateMissingCardsAction,
+  generateNextMissingCardAction,
+  planMissingCardsAction,
   type BatchCardFormState,
 } from "@/src/features/research/actions/source-cards";
+import {
+  runCardBatch,
+  type BatchProgress,
+} from "@/src/features/research/ui/card-batch-runner";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Spinner } from "@/src/ui/spinner";
 
-// "Generate all missing", with what it costs said first.
+// "Generate all missing", with what it costs said first, then paced.
 //
 // The numbers in the confirmation come from the live usage period, not from an
-// estimate — `generateMissingCardsAction` reads the snapshot before it returns
-// a plan. That matters because the question the student is actually asking is
+// estimate — `planMissingCardsAction` reads the snapshot before it returns a
+// plan. That matters because the question the student is actually asking is
 // "will this use up my afternoon", and an estimate cannot answer it.
 //
 // The count is of cards that will *run*, not of sources missing one: a scanned
 // PDF cannot have a card on this path and is excluded from the plan, so the
 // number shown is the number that happens.
+//
+// Once confirmed, the batch runs one card per request from this component
+// (`card-batch-runner.ts`). On the free models that is the difference between
+// finishing and failing: Groq takes about one paper a minute, and the batch
+// counts down its limit instead of stopping at it. Leaving the page stops the
+// batch, and every card finished by then is already saved.
 
-export function BatchCardButton({ projectId }: { projectId: string }) {
-  const [state, formAction, pending] = useActionState<
+function plural(count: number, word: string) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+export function BatchCardButton({
+  projectId,
+  missingCardCount,
+}: {
+  projectId: string;
+  /** Rendered even at zero, so a batch that just finished can say so. */
+  missingCardCount: number;
+}) {
+  const [state, formAction, planning] = useActionState<
     BatchCardFormState,
     FormData
-  >(generateMissingCardsAction, {});
+  >(planMissingCardsAction, {});
   const [dismissed, setDismissed] = useState(false);
+  const [progress, setProgress] = useState<BatchProgress | null>(null);
+  const stopRequested = useRef(false);
 
-  const plan = dismissed ? undefined : state.plan;
+  // Unmounting — leaving the tab, navigating away — ends the loop at its next
+  // step. The card in flight still finishes and is saved server side.
+  useEffect(() => {
+    stopRequested.current = false;
+
+    return () => {
+      stopRequested.current = true;
+    };
+  }, []);
+
+  const running = progress !== null && progress.phase !== "finished";
+  const plan = dismissed || running ? undefined : state.plan;
+
+  async function start() {
+    setDismissed(true);
+    stopRequested.current = false;
+
+    await runCardBatch({
+      generateNext: (skipSourceIds) =>
+        generateNextMissingCardAction(projectId, skipSourceIds),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      onProgress: setProgress,
+      shouldStop: () => stopRequested.current,
+    });
+  }
+
+  if (missingCardCount === 0 && progress === null && !state.message) {
+    return null;
+  }
 
   return (
     <>
-      <form
-        action={formAction}
-        onSubmit={() => setDismissed(false)}
-        className="contents"
-      >
-        <input type="hidden" name="projectId" value={projectId} />
-        <Button type="submit" variant="secondary" size="sm" disabled={pending}>
-          {pending ? <Spinner className="size-4 animate-spin" /> : null}
-          {pending ? "Generating cards..." : "Generate all missing cards"}
-        </Button>
-      </form>
+      {missingCardCount > 0 && !running ? (
+        <form
+          action={formAction}
+          onSubmit={() => {
+            setDismissed(false);
+            setProgress(null);
+          }}
+          className="contents"
+        >
+          <input type="hidden" name="projectId" value={projectId} />
+          <Button type="submit" variant="secondary" size="sm" disabled={planning}>
+            {planning ? <Spinner className="size-4 animate-spin" /> : null}
+            Generate all missing cards
+          </Button>
+        </form>
+      ) : null}
 
-      {state.message && !plan ? (
+      {state.message && !plan && progress === null ? (
         <p className="w-full text-sm leading-6 text-muted">{state.message}</p>
       ) : null}
 
-      {state.saved && state.completed ? (
-        <p className="w-full text-sm leading-6 text-success">
-          {`${state.completed} card${state.completed === 1 ? "" : "s"} generated.`}
-        </p>
+      {progress ? (
+        <BatchStatus
+          progress={progress}
+          onStop={() => {
+            stopRequested.current = true;
+          }}
+        />
       ) : null}
 
       <Dialog
@@ -70,16 +130,13 @@ export function BatchCardButton({ projectId }: { projectId: string }) {
 
             <p className="mt-3 text-sm leading-6 text-muted">
               Each card is charged separately, so if you run out partway the
-              cards already written are kept.
+              cards already written are kept. On the free models this takes a
+              while — they accept about one paper a minute, and the batch waits
+              for them rather than failing. Keep this page open until it
+              finishes.
             </p>
 
-            <form
-              action={formAction}
-              className="mt-6 flex justify-end gap-3"
-              onSubmit={() => setDismissed(true)}
-            >
-              <input type="hidden" name="projectId" value={projectId} />
-              <input type="hidden" name="confirmed" value="true" />
+            <div className="mt-6 flex justify-end gap-3">
               <Button
                 type="button"
                 variant="secondary"
@@ -87,13 +144,85 @@ export function BatchCardButton({ projectId }: { projectId: string }) {
               >
                 Cancel
               </Button>
-              <Button type="submit">
-                {`Generate ${plan.count} card${plan.count === 1 ? "" : "s"}`}
+              <Button type="button" onClick={() => void start()}>
+                {`Generate ${plural(plan.count, "card")}`}
               </Button>
-            </form>
+            </div>
           </>
         ) : null}
       </Dialog>
     </>
+  );
+}
+
+function BatchStatus({
+  progress,
+  onStop,
+}: {
+  progress: BatchProgress;
+  onStop: () => void;
+}) {
+  const done = plural(progress.completed, "card");
+  const partial =
+    progress.partialReads > 0
+      ? ` ${progress.partialReads} of them ${progress.partialReads === 1 ? "is a partial read" : "are partial reads"} — the paper was too long to send whole, so check those against the PDF.`
+      : "";
+
+  return (
+    <div className="w-full space-y-2" aria-live="polite">
+      {progress.phase === "running" ? (
+        <p className="flex items-center gap-2 text-sm leading-6 text-muted">
+          <Spinner className="size-4 animate-spin" />
+          {`Generating cards — ${done} done so far.`}
+          <StopButton onStop={onStop} />
+        </p>
+      ) : null}
+
+      {progress.phase === "waiting" ? (
+        <div className="space-y-1">
+          <p className="flex flex-wrap items-center gap-2 text-sm leading-6 text-muted">
+            <Spinner className="size-4 animate-spin" />
+            {`Waiting ${progress.waitSeconds ?? 0}s for the free models' limit to reopen, then continuing with "${progress.currentTitle ?? "the next source"}" — ${done} done so far.`}
+            <StopButton onStop={onStop} />
+          </p>
+        </div>
+      ) : null}
+
+      {progress.phase === "finished" ? (
+        <p
+          className={[
+            "text-sm leading-6",
+            progress.stoppedReason ? "text-warning" : "text-success",
+          ].join(" ")}
+        >
+          {progress.cancelled
+            ? `Stopped. ${done} generated and saved.${partial}`
+            : progress.stoppedReason
+              ? `${progress.stoppedReason} ${done} generated before it stopped, and saved.${partial}`
+              : `${done} generated.${partial}`}
+        </p>
+      ) : null}
+
+      {progress.skipped.length > 0 ? (
+        <ul className="space-y-1">
+          {progress.skipped.map((entry, index) => (
+            // Titles are not unique — two uploads of differently named copies
+            // of one paper can share one — and a skipped source is listed once.
+            <li key={`${index}-${entry.title}`} className="text-sm leading-6 text-muted">
+              <span className="font-semibold">{entry.title}</span> —{" "}
+              {entry.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function StopButton({ onStop }: { onStop: () => void }) {
+  return (
+    <Button type="button" variant="secondary" size="sm" onClick={onStop}>
+      Stop
+    </Button>
   );
 }

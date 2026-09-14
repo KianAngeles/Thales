@@ -952,6 +952,11 @@ model ResearchSource {
   cardModel             String?
   cardProvider          AiProvider?
   cardDegradedGrounding Boolean     @default(false)
+  /// The card was built from the start and end of the paper only: its middle
+  /// was left out to fit the provider's request limit (Groq's free tier takes
+  /// 8,000 tokens). Set on every generation, and deliberately NOT cleared by a
+  /// hand edit — correcting a sentence does not read the part that was skipped.
+  cardPartialRead       Boolean     @default(false)
   cardGeneratedAt       DateTime?
   /// Hand-corrected by the student, which retires the degraded warning for
   /// this card — the same contract QuizQuestion.editedAt has.

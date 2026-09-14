@@ -49,6 +49,7 @@ const sourceListSelect = {
   documentId: true,
   cardGeneratedAt: true,
   cardDegradedGrounding: true,
+  cardPartialRead: true,
   cardEditedAt: true,
   updatedAt: true,
   // The card itself, which R3 needs: the literature matrix is a pure
@@ -515,6 +516,8 @@ export async function saveSourceCard(
     provider: AiProvider;
     model: string;
     degradedGrounding: boolean;
+    /** Part of the paper was left out to fit the provider. */
+    partialRead: boolean;
   },
 ): Promise<boolean> {
   const result = await prisma.researchSource.updateMany({
@@ -524,6 +527,9 @@ export async function saveSourceCard(
       cardProvider: card.provider,
       cardModel: card.model,
       cardDegradedGrounding: card.degradedGrounding,
+      // Recomputed on every generation, so regenerating a partial card on a
+      // provider that takes the whole paper clears it.
+      cardPartialRead: card.partialRead,
       cardGeneratedAt: new Date(),
       cardEditedAt: null,
     },
@@ -579,6 +585,9 @@ export async function updateSourceCard(
       sourceCard: card as Prisma.InputJsonValue,
       cardEditedAt: new Date(),
       cardDegradedGrounding: false,
+      // `cardPartialRead` is deliberately left as it was. A student checking
+      // the card against the PDF has vouched for what it says, not read the
+      // middle the model never saw on its behalf.
     },
   });
 

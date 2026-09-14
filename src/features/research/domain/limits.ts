@@ -162,3 +162,17 @@ export const MAX_CARD_LIMITATIONS = 6;
 
 /** Any one prose field on a card: the objective, a finding, a limitation. */
 export const CARD_TEXT_MAX_LENGTH = 600;
+
+/**
+ * The longest "generate all missing cards" waits on its own before handing
+ * back to the student.
+ *
+ * Groq's per-minute window reopens within a minute, so every ordinary wait is
+ * well under this. Past it the refusal is a daily cap — hours, not seconds —
+ * and a countdown through an afternoon is worse than saying so and stopping.
+ *
+ * Here rather than beside the batch action: a `"use server"` module may export
+ * only async functions, and a constant exported from one fails the build while
+ * typecheck and lint both pass.
+ */
+export const MAX_BATCH_WAIT_SECONDS = 180;

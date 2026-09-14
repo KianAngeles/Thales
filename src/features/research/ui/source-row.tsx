@@ -34,6 +34,7 @@ export type SourceRowData = {
   exclusionReason: string | null;
   cardGeneratedAt: Date | null;
   cardDegradedGrounding: boolean;
+  cardPartialRead: boolean;
   documentId: string | null;
   document: { extractionStatus: DocumentExtractionStatus } | null;
 };
@@ -66,6 +67,12 @@ function cardStatus(source: SourceRowData): {
   label: string;
   tone: "muted" | "warning" | "success";
 } {
+  if (source.cardGeneratedAt && source.cardPartialRead) {
+    // Ahead of the ordinary ready state: a card that skipped the middle of its
+    // paper is ready, and is also the one worth opening first.
+    return { label: "Card ready — partial read", tone: "warning" };
+  }
+
   if (source.cardGeneratedAt) {
     return {
       label: source.cardDegradedGrounding

@@ -6,6 +6,10 @@ import {
   reportGeminiUsage,
   type GeminiUsageMetadata,
 } from "@/src/lib/ai/gemini/client";
+import {
+  classifyProviderFailure,
+  ProviderRequestError,
+} from "@/src/lib/ai/provider-errors";
 
 // Structured JSON from Gemini for the Research workspace.
 //
@@ -80,8 +84,19 @@ export async function generateGeminiResearchJson(input: {
   };
 
   if (!response.ok) {
-    throw new Error(
-      payload.error?.message || "Gemini failed to answer the research prompt.",
+    const message =
+      payload.error?.message || "Gemini failed to answer the research prompt.";
+
+    // Kept typed so a synthesis chain can say "Gemini is at its limit" rather
+    // than folding a quota refusal into a generic failure.
+    throw new ProviderRequestError(
+      "Gemini",
+      message,
+      classifyProviderFailure({
+        status: response.status,
+        message,
+        retryAfter: response.headers.get("retry-after"),
+      }),
     );
   }
 

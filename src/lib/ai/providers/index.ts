@@ -5,6 +5,10 @@ import { publicEnv } from "@/src/lib/config/public-env";
 
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
+import {
+  classifyProviderFailure,
+  ProviderRequestError,
+} from "@/src/lib/ai/provider-errors";
 
 // Gemini is the primary provider and is called through src/lib/ai/gemini/
 // because it uses Google's own request shape. Everything below is the
@@ -14,10 +18,29 @@ import { recordProviderUsage } from "@/src/features/usage/server/meter";
 const groqApiKey = env.groqApiKey?.trim();
 const openRouterApiKey = env.openrouterApiKey?.trim();
 
+// Both defaults below are free-tier models, and free-tier slugs get retired
+// without notice: `llama-3.3-70b-versatile` and `openai/gpt-oss-20b:free` both
+// started answering 404 in September 2026. Every model here was checked against
+// the live model list and a real request when it was chosen. A retired default
+// fails as "model unavailable" rather than as a rate limit (provider-errors.ts),
+// and each one can be overridden from the environment without a deploy.
+//
+// The robust fix, if this keeps breaking, is a paid slug. On OpenRouter,
+// `openai/gpt-oss-20b` (no `:free`) costs well under a tenth of a cent per
+// source card, reads a whole paper in its 131k context, and does not disappear
+// the way free variants do — but it needs credit on the key, which is why it is
+// not the default.
+
+// `openai/gpt-oss-120b` streams its reasoning in a separate field, so the
+// visible reply carries none of it.
 export const groqChatModel =
-  env.groqChatModel?.trim() || "llama-3.3-70b-versatile";
+  env.groqChatModel?.trim() || "openai/gpt-oss-120b";
+// NVIDIA's Nemotron 3 Super: a 262k context, schema-enforced output, and the
+// one free OpenRouter model that returned a valid source card in testing
+// (September 2026) — once reasoning was switched off, below. With it on, the
+// same card took 101 seconds, past `requestTimeoutMs`.
 export const openRouterChatModel =
-  env.openrouterChatModel?.trim() || "openai/gpt-oss-20b:free";
+  env.openrouterChatModel?.trim() || "nvidia/nemotron-3-super-120b-a12b:free";
 
 // Flashcards and quizzes need a guaranteed shape, not merely valid JSON.
 // These are the models on each provider that enforce a JSON schema server
@@ -25,7 +48,18 @@ export const openRouterChatModel =
 export const groqStructuredModel =
   env.groqStructuredModel?.trim() || "openai/gpt-oss-120b";
 export const openRouterStructuredModel =
-  env.openrouterStructuredModel?.trim() || "openai/gpt-oss-20b:free";
+  env.openrouterStructuredModel?.trim() ||
+  "nvidia/nemotron-3-super-120b-a12b:free";
+
+/**
+ * The largest request Groq will accept at all.
+ *
+ * On the free (`on_demand`) tier a single request above the model's
+ * tokens-per-minute cap is refused with a 413, whatever the minute's usage —
+ * and every schema-enforcing Groq model is capped at 8,000. Counted over the
+ * prompt only: `max_tokens` is not included, which was checked directly.
+ */
+export const groqMaxRequestTokens = env.groqMaxRequestTokens ?? 8_000;
 
 const requestTimeoutMs = 60_000;
 
@@ -37,6 +71,12 @@ export type OpenAiCompatibleProvider = {
   model: string;
   /** Model on this provider that enforces a JSON schema server side. */
   structuredModel: string;
+  /**
+   * Prompt tokens one request may carry, or null when the model's context
+   * window is the only limit. Callers that can shorten what they send — a
+   * source card can; a synthesis cannot — budget to this.
+   */
+  maxRequestTokens?: number | null;
   headers: Record<string, string>;
   extraBody: Record<string, unknown>;
 };
@@ -95,6 +135,7 @@ export function getGroqProvider(): OpenAiCompatibleProvider | null {
     apiKey: groqApiKey,
     model: groqChatModel,
     structuredModel: groqStructuredModel,
+    maxRequestTokens: groqMaxRequestTokens,
     headers: {},
     extraBody: {},
   };
@@ -112,32 +153,62 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
     apiKey: openRouterApiKey,
     model: openRouterChatModel,
     structuredModel: openRouterStructuredModel,
+    // The free models' context windows are far beyond what any caller sends.
+    maxRequestTokens: null,
     headers: {
       "http-referer":
         publicEnv.siteUrl?.trim() || "http://localhost:3000",
       "x-title": "Thales Study AI",
     },
-    // Several free OpenRouter models are reasoning models that otherwise
-    // stream their scratchpad into the visible answer.
-    extraBody: { reasoning: { exclude: true } },
+    // Several free OpenRouter models are reasoning models. `exclude` keeps the
+    // scratchpad out of the visible answer; `enabled: false` stops it being
+    // generated at all, which is what brought a Nemotron source card from 101
+    // seconds down to 14.
+    extraBody: { reasoning: { enabled: false, exclude: true } },
   };
 }
 
-async function readErrorMessage(response: Response, fallback: string) {
+/**
+ * The refusal, with its status kept.
+ *
+ * The message is unchanged from before, so anything logging it reads the same;
+ * what is new is that a chain can now tell a 413 from a 429 from a retired
+ * model instead of guessing from the wording.
+ */
+async function providerError(
+  provider: OpenAiCompatibleProvider,
+  response: Response,
+) {
+  const fallback = `${provider.label} returned ${response.status}.`;
+  let message = fallback;
+  let code: string | number | null = null;
+
   try {
     const payload = (await response.json()) as {
-      error?: { message?: string } | string;
+      error?: { message?: string; code?: string | number } | string;
       message?: string;
     };
 
     if (typeof payload.error === "string") {
-      return payload.error;
+      message = payload.error;
+    } else {
+      message = payload.error?.message || payload.message || fallback;
+      code = payload.error?.code ?? null;
     }
-
-    return payload.error?.message || payload.message || fallback;
   } catch {
-    return fallback;
+    // An unreadable body still has a status, which is what classifies it.
   }
+
+  return new ProviderRequestError(
+    provider.label,
+    message,
+    classifyProviderFailure({
+      status: response.status,
+      message,
+      code,
+      retryAfter: response.headers.get("retry-after"),
+    }),
+  );
 }
 
 function buildRequestBody(
@@ -184,12 +255,7 @@ export async function completeChat(
   });
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorMessage(
-        response,
-        `${provider.label} returned ${response.status}.`,
-      ),
-    );
+    throw await providerError(provider, response);
   }
 
   const payload = (await response.json()) as {
@@ -263,12 +329,7 @@ export async function completeStructured(
   });
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorMessage(
-        response,
-        `${provider.label} returned ${response.status}.`,
-      ),
-    );
+    throw await providerError(provider, response);
   }
 
   const payload = (await response.json()) as {
@@ -317,13 +378,12 @@ export async function* streamChat(
     signal: AbortSignal.timeout(requestTimeoutMs),
   });
 
-  if (!response.ok || !response.body) {
-    throw new Error(
-      await readErrorMessage(
-        response,
-        `${provider.label} returned ${response.status}.`,
-      ),
-    );
+  if (!response.ok) {
+    throw await providerError(provider, response);
+  }
+
+  if (!response.body) {
+    throw new Error(`${provider.label} returned no response body.`);
   }
 
   const reader = response.body.getReader();

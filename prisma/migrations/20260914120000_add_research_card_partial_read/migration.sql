@@ -1,0 +1,18 @@
+-- AlterTable
+-- Whether a source card was built from only part of its paper.
+--
+-- Groq's free tier refuses any single request over 8,000 tokens, and an
+-- ordinary ten-page article's extracted text is past that on its own. Cards on
+-- the free path are therefore built from a fitted read: the reference list
+-- dropped, and when that is not enough, the start and end of the paper kept and
+-- the middle left out. A card built that way can miss a finding reported in the
+-- results, and the student needs to know which cards those are — so it is a
+-- real column the UI and the synthesis pack read, not a key inside the card
+-- JSON, where a hand edit that rewrites the card could silently drop it.
+--
+-- NOT NULL DEFAULT false: every existing card was generated from the whole
+-- extraction up to the 80 kB grounding ceiling, which is what `false` means.
+--
+-- Hand-written, following the Research migrations before it: no
+-- shadowDatabaseUrl is configured (roadmap.md §12, risk 13 — still open).
+ALTER TABLE "ResearchSource" ADD COLUMN "cardPartialRead" BOOLEAN NOT NULL DEFAULT false;
