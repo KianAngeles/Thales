@@ -363,21 +363,40 @@ const menuLinkClassName =
  * was a plain anchor for a while, and it took the student to the standalone
  * /settings page instead of opening the overlay over the page they were on.
  *
- * A `download` stays a plain anchor. It points at a route handler that answers
- * with a file, which the client router has no business fetching.
+ * Two separate choices, kept separate on purpose:
+ *
+ * - `native` renders a plain anchor, so the browser makes the request itself.
+ *   For a route handler — the client router has no business fetching a file.
+ * - `download` adds the HTML `download` attribute, and implies `native`.
+ *
+ * They are not the same thing. The `download` attribute makes the browser save
+ * whatever the final response is, redirects included — so on a route that
+ * redirects an expired session to /login, it saves the login page as a file
+ * instead of taking the student there. A route that answers with
+ * `Content-Disposition: attachment` already downloads as a `native` link, and
+ * still lets a redirect navigate.
  */
 export function MenuLinkItem({
   children,
   href,
+  native,
   download,
 }: {
   children: ReactNode;
   href: string;
+  /** A full browser request rather than a client navigation. */
+  native?: boolean;
+  /** The HTML download attribute. Only for a URL that never redirects. */
   download?: boolean;
 }) {
-  if (download) {
+  if (native || download) {
     return (
-      <a role="menuitem" href={href} download="" className={menuLinkClassName}>
+      <a
+        role="menuitem"
+        href={href}
+        {...(download ? { download: "" } : {})}
+        className={menuLinkClassName}
+      >
         {children}
       </a>
     );

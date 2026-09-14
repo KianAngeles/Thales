@@ -36,8 +36,19 @@ vi.mock("@/src/features/usage/ui/usage-summary", () => ({
   UsageSummary: () => <p>Usage summary</p>,
 }));
 
+vi.mock("@/src/features/documents/ui/detail/document-view-context", () => ({
+  useDocumentView: () => ({ setView: vi.fn() }),
+}));
+vi.mock("@/src/features/documents/ui/detail/delete-document-dialog", () => ({
+  DeleteDocumentDialog: () => null,
+}));
+vi.mock("@/src/features/documents/ui/detail/regenerate-all-dialog", () => ({
+  RegenerateAllDialog: () => null,
+}));
+
 import { Menu, MenuLinkItem } from "@/src/ui/menu";
 import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
+import { DocumentDetailHeader } from "@/src/features/documents/ui/detail/document-detail-header";
 
 afterEach(cleanup);
 
@@ -79,9 +90,9 @@ describe("MenuLinkItem", () => {
     ).toBe("true");
   });
 
-  it("keeps a download a plain anchor the browser fetches itself", () => {
+  it("lets the browser request a native link itself, without forcing a download", () => {
     open(
-      <MenuLinkItem href="/api/documents/d1/export" download>
+      <MenuLinkItem href="/api/documents/d1/export" native>
         Export study materials
       </MenuLinkItem>,
     );
@@ -89,6 +100,52 @@ describe("MenuLinkItem", () => {
     const item = screen.getByRole("menuitem", { name: "Export study materials" });
 
     expect(item.hasAttribute("data-client-navigation")).toBe(false);
+    // Without the attribute a redirect to /login still navigates; with it, the
+    // browser would save the login page as the "export".
+    expect(item.hasAttribute("download")).toBe(false);
+  });
+
+  it("adds the download attribute only when asked, as a plain anchor", () => {
+    open(
+      <MenuLinkItem href="/files/static.pdf" download>
+        Static file
+      </MenuLinkItem>,
+    );
+
+    const item = screen.getByRole("menuitem", { name: "Static file" });
+
+    expect(item.hasAttribute("data-client-navigation")).toBe(false);
     expect(item.hasAttribute("download")).toBe(true);
+  });
+});
+
+describe("the document export item", () => {
+  it("is a native link without the download attribute, so an expired session reaches /login", () => {
+    // The export route redirects an unauthenticated request to /login. The
+    // download attribute would save that redirect's HTML as the export file.
+    render(
+      <DocumentDetailHeader
+        documentId="d1"
+        title="Cell biology notes"
+        facts={[]}
+        collection={null}
+        isPending={false}
+        studyPartnerHref="/study-partner?document=d1"
+        fileUrl={null}
+        exportHref="/api/documents/d1/export"
+        regenerateTargets={[]}
+        summaryEdited={false}
+        summaryCount={0}
+        flashcardCount={0}
+        quizQuestionCount={0}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "More document actions" }));
+    const item = screen.getByRole("menuitem", { name: "Export study materials" });
+
+    expect(item.getAttribute("href")).toBe("/api/documents/d1/export");
+    expect(item.hasAttribute("data-client-navigation")).toBe(false);
+    expect(item.hasAttribute("download")).toBe(false);
   });
 });
