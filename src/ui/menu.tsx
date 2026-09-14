@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 
 const VIEWPORT_MARGIN = 8;
 const subscribeToHydration = () => () => undefined;
@@ -350,7 +351,21 @@ export function MenuItem({
   );
 }
 
-/** An item that navigates rather than acting — a download, a new tab. */
+const menuLinkClassName =
+  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/**
+ * An item that navigates rather than acting.
+ *
+ * An in-app page goes through `next/link`, and that is load-bearing rather
+ * than a nicety: a plain `<a>` is a full document load, and Next only runs an
+ * intercepting route on a client navigation. The account menu's Settings item
+ * was a plain anchor for a while, and it took the student to the standalone
+ * /settings page instead of opening the overlay over the page they were on.
+ *
+ * A `download` stays a plain anchor. It points at a route handler that answers
+ * with a file, which the client router has no business fetching.
+ */
 export function MenuLinkItem({
   children,
   href,
@@ -360,15 +375,18 @@ export function MenuLinkItem({
   href: string;
   download?: boolean;
 }) {
+  if (download) {
+    return (
+      <a role="menuitem" href={href} download="" className={menuLinkClassName}>
+        {children}
+      </a>
+    );
+  }
+
   return (
-    <a
-      role="menuitem"
-      href={href}
-      {...(download ? { download: "" } : {})}
-      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
+    <Link role="menuitem" href={href} className={menuLinkClassName}>
       {children}
-    </a>
+    </Link>
   );
 }
 

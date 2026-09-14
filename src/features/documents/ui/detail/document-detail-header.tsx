@@ -173,7 +173,9 @@ export function DocumentDetailHeader({
                 Regenerate everything
               </MenuItem>
             ) : null}
-            <MenuLinkItem href={exportHref}>
+            {/* A file from a route handler, so it stays a real download
+                rather than a client navigation. */}
+            <MenuLinkItem href={exportHref} download>
               <DownloadIcon className="size-4" />
               Export study materials
             </MenuLinkItem>
