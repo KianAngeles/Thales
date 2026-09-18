@@ -283,6 +283,59 @@ correct output never contains a bare author-year in the first place.
 
 ---
 
+## 8a. Known traps — two ways this has already failed
+
+Both were found by the R3-19 manual pass on 18 September 2026, both shipped,
+and **both had passing unit tests while being wrong**. They are recorded here
+rather than only in a commit message because neither is a typo — each is a
+shape of mistake this document is specifically supposed to prevent, and each
+will recur the next time a field is added.
+
+### Trap 1 — a field that skips the validator is a field with no rule 5
+
+`validateResponse()` in `server/synthesis.ts` passed claim bullets,
+contradiction explanations, the gap justification and the mismatch line
+through `validateProse`. It passed `theme.name` and `contradiction.summary`
+through `.trim()`.
+
+Those two are not minor fields — they are the headline a student reads before
+anything else. On that path **rule 5 was never consulted at all**. A model that
+returned a theme called `"Reyes (2021) and the attention debate"`, or a
+contradiction summarised as `"Smith (2019) contradicts the others"`, had it
+stored and rendered verbatim. The retry-with-stricter-prompt machinery above
+never ran, because nothing looked.
+
+What makes this worth writing down is that the invariant was *documented*. The
+docstring on `validateResponse()` already said it threw "the moment an
+author-year appears anywhere, including inside a contradiction's explanation".
+The comment was right, the code did not do it, and the gap survived review and
+a full unit suite — the tests asserted on the fields that were validated.
+
+**The rule, stated so it cannot be skipped: every generated string reaching a
+student passes through `validateProse` or `validateClaims`. Not most. Not the
+ones that look like prose.** A new field on a synthesis response is not done
+when it parses; it is done when it is validated. `.trim()` on model output is
+the smell — if you are reaching for it, you are writing an unvalidated field.
+
+### Trap 2 — a marker kept for the UI must actually be rendered by the UI
+
+Rule 2 removes markers that resolve to nothing, and deliberately **keeps** the
+ones that resolve, precisely so the UI can render them as clickable source
+chips. That is a contract with two halves, and only one half was implemented:
+`claim-chip.tsx` resolved markers inside claim bullets, and every other field
+was rendered as plain text. A contradiction's explanation showed the student a
+literal `[S3]` — a reference with no way to follow it, which is the exact
+inverse of what §4 promises.
+
+The validator was behaving correctly. The bug was that "keeps a resolvable
+marker" was treated as an internal detail rather than an obligation on every
+consumer. **If a field can contain `[Sn]`, it renders through `ProseWithChips`
+— there is no plain-text path for generated text.** `test/research-synthesis-
+markers.test.tsx` asserts on the whole rendered subtree rather than per field,
+so a field added later is covered before anyone remembers it exists.
+
+---
+
 ## 9. What is explicitly not attempted
 
 - **No plagiarism detection.** Out of scope, unreliable, and a false negative is

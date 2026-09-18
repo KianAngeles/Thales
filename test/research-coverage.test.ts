@@ -215,6 +215,91 @@ describe("sub-questions with nothing behind them", () => {
     expect(warnings.map((w) => w.id)).toContain("unsupported-sub-question-1");
     expect(warnings.map((w) => w.id)).not.toContain("unsupported-sub-question-0");
   });
+
+  // The rule the product spec uses as its example of this feature's value, and
+  // the case a one-row fixture cannot show: on a real collection every card
+  // repeats the project's own topic words, so a match on one of them says
+  // nothing about whether *this* sub-question is covered.
+  describe("on a collection that shares its topic words", () => {
+    // Eleven sources on screen time and attention, the shape of a real
+    // project. Every card mentions "screen" and "outcomes"; none mentions
+    // parental mediation, rural households, or anything close to them.
+    const screenTimeRows = Array.from({ length: 11 }, (_, index) =>
+      row({
+        sourceId: `s${index + 1}`,
+        title: `Screen time and attention outcomes, study ${index + 1}`,
+        relevance: "Measures screen exposure against attention outcomes.",
+        findings: [
+          "Confounding is a major concern because sleep, stress, family routines, physical activity, and baseline attention can influence both media use and outcomes.",
+        ],
+        design: `Design ${index % 5}`,
+        setting: `Setting ${index % 5}`,
+        year: 2015 + (index % 8),
+      }),
+    );
+
+    it("flags a sub-question whose distinctive terms appear nowhere", () => {
+      const warnings = buildCoverageWarnings({
+        rows: screenTimeRows,
+        subQuestions: [
+          {
+            question:
+              "How does parental screen-time mediation in rural households affect these outcomes?",
+            rationale: "",
+          },
+        ],
+        now,
+      });
+
+      expect(warnings.map((w) => w.id)).toContain("unsupported-sub-question-0");
+    });
+
+    it("stays quiet when a distinctive term does appear", () => {
+      // "passive" is not the whole collection's word, and one source uses it —
+      // that is real support, and warning here would cost a good sub-question.
+      const rows = [
+        ...screenTimeRows.slice(0, 10),
+        row({
+          sourceId: "s11",
+          title: "Passive scrolling and attention outcomes",
+          relevance: "Separates passive consumption from active posting.",
+        }),
+      ];
+
+      const warnings = buildCoverageWarnings({
+        rows,
+        subQuestions: [
+          {
+            question:
+              "Does passive scrolling change the association with attention?",
+            rationale: "",
+          },
+        ],
+        now,
+      });
+
+      expect(warnings.map((w) => w.id)).not.toContain(
+        "unsupported-sub-question-0",
+      );
+    });
+
+    it("stays quiet when every term is one the whole collection shares", () => {
+      // Nothing here can discriminate, so there is no honest answer. Silence
+      // beats a warning a student would act on by dropping a real
+      // sub-question.
+      const warnings = buildCoverageWarnings({
+        rows: screenTimeRows,
+        subQuestions: [
+          { question: "How does screen use relate to outcomes?", rationale: "" },
+        ],
+        now,
+      });
+
+      expect(warnings.map((w) => w.id)).not.toContain(
+        "unsupported-sub-question-0",
+      );
+    });
+  });
 });
 
 describe("observations, not a grade", () => {

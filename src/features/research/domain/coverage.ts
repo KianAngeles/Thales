@@ -60,33 +60,136 @@ function dominant(values: string[]): { value: string; count: number } | null {
 }
 
 /**
+ * Words long enough to survive the length filter but carrying no subject
+ * matter. A sub-question is not "covered" because a card said "these".
+ *
+ * The verbs are here for the same reason as the pronouns. Almost every
+ * sub-question is scaffolded "does X relate to Y", "does X differ by Z" — the
+ * verb is the question's grammar, not its topic, and leaving it in let a
+ * sub-question hang its entire coverage check on the word "relate".
+ */
+const STOP_WORDS = new Set([
+  "affect",
+  "affects",
+  "change",
+  "changes",
+  "compare",
+  "differ",
+  "differs",
+  "relate",
+  "relates",
+  "about",
+  "across",
+  "after",
+  "among",
+  "based",
+  "before",
+  "being",
+  "between",
+  "could",
+  "does",
+  "during",
+  "either",
+  "from",
+  "have",
+  "having",
+  "into",
+  "might",
+  "other",
+  "should",
+  "such",
+  "than",
+  "that",
+  "their",
+  "them",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "under",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "with",
+  "within",
+  "without",
+  "would",
+  "your",
+]);
+
+/** The text of one row a sub-question could be answered from. */
+function rowText(row: MatrixRow): string {
+  return [
+    row.title,
+    row.relevance,
+    row.findings.join(" "),
+    row.setting,
+    row.sample,
+  ]
+    .join(" ")
+    .toLowerCase();
+}
+
+/**
+ * The terms in a sub-question that could tell its sources apart from the rest
+ * of the collection.
+ *
+ * A term the whole collection shares is the *project's* subject, not this
+ * sub-question's: on a review of screen time and attention, every card says
+ * "screen" and every card says "outcomes", so matching one of them says
+ * nothing about whether anything actually addresses parental mediation in
+ * rural households. Counting those as support is what kept this warning
+ * silent on precisely the collection it exists to describe.
+ *
+ * Only applied once there are enough rows for a ratio to mean anything —
+ * `MIN_ROWS_FOR_CONCENTRATION`, the same threshold the skew rules use. Below
+ * it, a term appearing in "all" the rows may be appearing in one of them.
+ */
+function distinctiveTerms(question: string, rows: MatrixRow[]): string[] {
+  const terms = question
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 4 && !STOP_WORDS.has(word));
+
+  if (rows.length < MIN_ROWS_FOR_CONCENTRATION) {
+    return terms;
+  }
+
+  const texts = rows.map(rowText);
+
+  return terms.filter((term) => {
+    const hits = texts.filter((text) => text.includes(term)).length;
+
+    return hits / rows.length < CONCENTRATION_RATIO;
+  });
+}
+
+/**
  * Whether a sub-question has anything behind it.
  *
  * Word overlap rather than anything cleverer, and deliberately so: this is a
  * hint that a sub-question may be unsupported, not a claim that it is. A
  * false positive costs the student a glance; the alternative — an AI call to
  * decide — costs a generation for a question the matrix can already ask.
+ *
+ * Returns `rows.length` — "supported", say nothing — when no term can
+ * discriminate. That is the direction this rule has to fail in: a student
+ * reading a warning drops a sub-question, so an unfounded warning is worse
+ * than no warning, which is the same reason the detail line says out loud
+ * that this is a keyword check.
  */
 function supportingRows(question: string, rows: MatrixRow[]): number {
-  const terms = question
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((word) => word.length > 4);
+  const terms = distinctiveTerms(question, rows);
 
   if (terms.length === 0) {
     return rows.length;
   }
 
   return rows.filter((row) => {
-    const haystack = [
-      row.title,
-      row.relevance,
-      row.findings.join(" "),
-      row.setting,
-      row.sample,
-    ]
-      .join(" ")
-      .toLowerCase();
+    const haystack = rowText(row);
 
     return terms.some((term) => haystack.includes(term));
   }).length;
