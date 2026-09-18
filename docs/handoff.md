@@ -1,4 +1,4 @@
-# Handoff — 7 August 2026, last updated 6 September 2026
+# Handoff — 7 August 2026, last updated 18 September 2026
 
 Written at a device switch. Start here. §1 is the newest state; the sections
 below it are older entries kept for the history they carry.
@@ -58,34 +58,123 @@ that look like code bugs and are not.
 
 ---
 
-## 1. In flight — Research Workspace, verified 6 September 2026
+## 1. In flight — Research Workspace, verified 18 September 2026
 
-**Phase 13 (Research Workspace) is at R0, R1 and R2 complete. R3 has not
-started.** The plan lives in `docs/research/` — `roadmap.md` is the phase
-spec, `architecture.md` §3 is the budget argument everything downstream
-obeys, `data-model.md` §6 lists the SQL Prisma cannot express, `testing.md`
-§7 says how that SQL is verified.
+**Phase 13 (Research Workspace) is at R0, R1, R2 and R3 complete. M1 has
+shipped — the release gate in `roadmap.md` §6 was driven manually on a real
+account on 18 September 2026 and met. R4 has not started.** The plan lives in
+`docs/research/` — `roadmap.md` is the phase spec, `architecture.md` §3 is the
+budget argument everything downstream obeys, `data-model.md` §6 lists the SQL
+Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 
 ### What is built
 
 | Phase | State | Proof |
 | --- | --- | --- |
-| R0 | Done | `model ResearchProject`; `/research` library with create, rename, archive, delete; workspace shell with six phase tabs behind `?tab=`; sidebar entry; dashboard card |
+| R0 | Done | `model ResearchProject`; `/research` library with create, rename, archive, delete; workspace shell with six phase tabs behind `?tab=`; sidebar entry; dashboard card; account export and study-data delete |
 | R1 | Done | `server/question-coach.ts` at ADVICE level behind `runMetered`; §8 bare author-year backstop; candidates with trade-offs; save-and-edit question form; coach run cached on `coachOutput`/`coachGeneratedAt` |
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
-| R3–R7 | Not started | No `ResearchArtifact`, no `ResearchSection`, no synthesis, no drafting, no scholar search |
+| R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
+| R4–R7 | Not started | No `ResearchSection`, no outline, no drafting, no scholar search |
 
-### Five migrations, all applied
+### What R3-19 verified, and what it did not
+
+The M1 manual pass (`testing.md` §6) ran on a real account with real providers
+on 18 September 2026. **It was a partial pass.** Both halves are recorded here
+because a checklist that looks complete is worse than one that admits a gap.
+
+Verified live:
+
+- The matrix renders 12 rows under the "NO AI — BUILT FROM YOUR SOURCE CARDS"
+  badge; missing fields show "—" and nothing is invented.
+- Coverage excludes the unread 12th source, by name.
+- One Synthesize run produced 4 themes, contradictions with candidate
+  explanations, and a gap analysis with a drafted justification.
+- Every claim carries source chips, and the chips resolve to the correct source
+  detail page. Zero claims were demoted to interpretations.
+- The gap analysis genuinely cross-checked the saved research question.
+- Chips resolved from stored `sourceIds` with no regeneration — credits
+  unchanged across the check.
+- **Staleness**: marking the 12th source `READ` produced "1 source added since
+  this was generated." Themes, contradictions and gap were unchanged word for
+  word, no spinner, credits unchanged. Nothing re-ran. This is the specific
+  behaviour §6 names as the gate.
+
+**Not run. Do not read the checklist as complete:**
+
+- The account export check of `matchesResearchQuestion` true/false.
+- Light and dark mode over the Synthesis tab.
+- Scanned-PDF behaviour at add time — and note there is a possible spec/code
+  mismatch here, unresolved. Worth starting from.
+- Account deletion with a project present — the failure mode `Document.user`
+  once caused.
+
+### What the pass found, and what was done about it
+
+Three defects, all fixed on `fix/research-r3-19-findings`. **All three had
+passing unit tests while being wrong**, which is the reason they are written up
+as known traps rather than just closed — see `grounding-and-citations.md` §8a
+and `testing.md` §3a.
+
+1. **A hole in the citation validator.** `theme.name` and
+   `contradiction.summary` went through `.trim()` while every other generated
+   string went through `validateProse`. On those two fields — the headline text
+   a student reads first — §8 rule 5, the bare author-year backstop, was never
+   consulted. A model could have emitted "Reyes (2021) and the attention
+   debate" as a theme name and had it stored and rendered. The function's own
+   docstring already promised this could not happen. This is an integrity fix,
+   not a cosmetic one.
+2. **Raw `[Sn]` markers reaching the student** in every prose field except the
+   claim bullets.
+3. **A sub-question coverage check that could never fire**, because a single
+   word shared by the whole collection counted as full support.
+
+### Seven research migrations, all applied
 
 `add_research_project`, `add_research_writing_usage_feature`,
 `add_research_coach_output`, `add_research_source_and_note`,
-`add_research_source_metadata_usage`. `prisma migrate status` is clean.
+`add_research_source_metadata_usage`, `add_research_artifact_and_chat`,
+`add_research_card_partial_read`. 28 migrations in the tree overall.
+`prisma migrate status` is clean.
 
 **All of them are hand-written**, because no `shadowDatabaseUrl` is
 configured — `prisma migrate dev` cannot generate one and `migrate diff
 --from-migrations` fails outright (roadmap.md §12, risk 13, still open). Write
 the SQL by hand, show it before applying, and run `prisma migrate status`
 against `DIRECT_URL` afterwards.
+
+### Budget before you test anything
+
+Measured during R3-19 on the free Groq tier. Anyone driving this feature
+manually should plan against these, not against the in-app estimates:
+
+| Thing | Measured cost |
+| --- | --- |
+| One source card | ~56 credits |
+| One Synthesize run (11 cards in the pack) | **317 credits** |
+
+- **The Synthesize button's own estimate said 150-250. The run cost 317.** The
+  estimate is systematically low — issue #101. Do not budget from it.
+- **Partial reads are the norm on free providers, not the exception.** 7 of 12
+  normal-length papers required a partial read on Groq. If you are testing
+  grounding quality and the cards look thin, that is why, and it is expected
+  behaviour rather than a bug.
+- **An 11-card pack measured 6,657 tokens against Groq's 8,000 cap** — about
+  17% headroom. **13 or more sources gets refused.** The 25-source synthesis
+  scope in D5 is not reachable on a free provider; it assumes a paid tier.
+- Related and already open: **issue #95**, the 80k-vs-8K request-limit mismatch
+  on flashcards, quizzes and summaries. Same root constraint, different
+  surface. Do not let it get lost — it is the general form of the problem the
+  research pack works around locally.
+
+### Open follow-ups from the pass (logged, not implemented)
+
+| # | What |
+| --- | --- |
+| [#99](https://github.com/KianAngeles/Thales/issues/99) | Card generation fills required schema fields with boilerplate when the paper says nothing. This is what made the sub-question check blind, and what makes Theme 2 look like nine papers agreeing when it is one sentence copied nine times. The fix — fields carry only what the paper states, empty is a supported state — means regenerating every existing card, so it is deliberately not in the findings PR |
+| [#100](https://github.com/KianAngeles/Thales/issues/100) | Duplicate-claim detection surfaced as a coverage warning |
+| [#101](https://github.com/KianAngeles/Thales/issues/101) | The synthesis cost estimate being systematically low |
+| [#95](https://github.com/KianAngeles/Thales/issues/95) | The 80k-vs-8K mismatch on flashcards, quizzes and summaries (pre-existing) |
 
 ### The three things in R2 that are easy to break
 
@@ -111,6 +200,11 @@ against `DIRECT_URL` afterwards.
 
 ### Traps that cost time here
 
+- **A passing unit test is not evidence a rule fires.** All three R3-19
+  findings had green tests. The coverage rule was tested on a fixture whose
+  cards did not share vocabulary, so the case that broke it — a real
+  collection, where every card shares the project's subject — was the one
+  shape never tested. Test a rule on the input it exists to handle.
 - **A phase is not done when its server layer compiles.** R2 was marked
   complete with six Exact features that had actions, ownership checks and
   tests but no UI — most visibly a citation the badge called "unconfirmed"
@@ -143,10 +237,10 @@ during R2 to four `UsageFeature` values.
 
 ### Next task
 
-**R3-1**, roadmap.md §6. Read `architecture.md` §3 first: R3 is the reduce
-step the whole map/reduce shape exists for, and its prompt size is bounded by
-card count rather than paper length — which is where the 25-source synthesis
-scope in D5 comes from.
+**R4-1**, roadmap.md §7 — the outline phase. M1 is shipped, so R4 opens M2.
+Read `architecture.md` §3 first, and note that R4 builds on artifacts whose
+cards may be regenerated by #99; if that lands first, the outline should be
+built against honest empty fields rather than boilerplate.
 
 ---
 

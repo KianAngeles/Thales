@@ -4,7 +4,8 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0-R3 complete; M1 shipped.** R0 landed the migration and the domain layer,
+**Status: R0-R3 complete; M1 shipped, release gate met and verified 18
+September 2026.** R0 landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
 six phase tabs, the sidebar entry and dashboard card, the account export and
@@ -42,6 +43,26 @@ one structured response; and citation closure enforced in
 `citation-validation.ts` with a test per §8 rule plus the
 `synthesis-hallucinated-citation.json` fixture proving a fabricated
 citation is stripped rather than shipped.
+
+**The §6 release gate was driven manually on a real account on 18 September
+2026 and met** — eleven qualifying sources produced a matrix with no AI call,
+one Synthesize run produced themes, contradictions and a gap analysis with
+every finding linked to an uploaded source and none demoted, and a twelfth
+source marked the result stale without re-running anything or spending a
+credit. **The pass was partial**: the account export check of
+`matchesResearchQuestion`, light/dark mode over the Synthesis tab,
+scanned-PDF behaviour at add time, and account deletion with a project
+present were all left un-run, and the §6 checklist should not be read as
+complete. The pass also found three defects the unit tests had passed —
+a hole in the citation validator on `theme.name` and `contradiction.summary`,
+raw `[Sn]` markers rendering in every prose field but the claim bullets, and
+a sub-question coverage check that could never fire. All three are fixed;
+the two that are traps rather than typos are written up in
+[`grounding-and-citations.md`](./grounding-and-citations.md) §8a and
+[`testing.md`](./testing.md) §3a. Cost, measured on the free Groq tier:
+~56 credits per source card, 317 for the synthesis run against a 150-250
+estimate (issue #101), with an 11-card pack at 6,657 tokens against Groq's
+8,000 cap — so **D5's 25-source scope is not reachable on a free provider**.
 
 **Next: R4 — outline** (§7). §12 risk 13 is still open: R2 and R3 both
 appended SQL no migration diff can regenerate, and it is verified by
@@ -666,6 +687,23 @@ demonstrably stripped by the validator (fixture test). Adding a twelfth source
 marks the result stale without re-running anything. **This is the M1 release
 gate.**
 
+**Met 18 September 2026** (R3-19), on a real account with real providers.
+Every clause above was exercised: the matrix built from twelve cards with no
+AI call, one run produced 4 themes plus contradictions and a gap analysis with
+every finding source-linked and zero claims demoted, and marking the twelfth
+source `READ` produced "1 source added since this was generated" with the
+three artifacts unchanged word for word and no credits spent.
+
+**What the pass did not cover**, listed here rather than in a commit message
+so the next person does not inherit a checklist that looks complete: the
+account export check of `matchesResearchQuestion` true/false, light and dark
+mode over the Synthesis tab, scanned-PDF behaviour at add time (where a
+possible spec/code mismatch is still unresolved), and account deletion with a
+project present. Three defects found and fixed during the pass are recorded in
+`handoff.md` §1 and, for the two that generalise, in
+[`grounding-and-citations.md`](./grounding-and-citations.md) §8a and
+[`testing.md`](./testing.md) §3a.
+
 ### Explicitly NOT in R3
 No outline or sections. No drafting or prose generation of any kind beyond the
 gap-justification paragraph. No reference list formatting. No defense questions.
@@ -692,7 +730,7 @@ No external sources.
 | R3-16 | `research-chat.tsx` with mode label and provider badge |
 | R3-17 | `RESEARCH_SYNTHESIS_SAVED` progress event |
 | R3-18 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
-| R3-19 | M1 manual verification pass ([`testing.md`](./testing.md) §6) |
+| R3-19 | M1 manual verification pass ([`testing.md`](./testing.md) §6) — done 18 September 2026, partial; see the Definition of Done above for the four checks not run |
 
 ---
 

@@ -151,6 +151,51 @@ APIs.
 
 ---
 
+## 3a. Known trap — a green test is not evidence the rule fires
+
+The R3-19 manual pass (18 September 2026) found three defects. **All three had
+passing unit tests.** That is the finding worth keeping, more than any of the
+three individually: the suite was not thin, it was aimed slightly beside the
+target in each case. Two are written up in
+[`grounding-and-citations.md`](./grounding-and-citations.md) §8a. The third is
+here because it is a testing failure rather than an integrity one.
+
+`supportingRows()` in `domain/coverage.ts` decides whether a sub-question has
+any sources behind it, by matching the question's terms against the cards. It
+counted a sub-question as supported when **any** card matched **any** word
+longer than four characters. On a real collection that rule can never fire: a
+review of screen time and attention has every card saying "screen" and every
+card saying "outcomes", so every sub-question was fully supported by all twelve
+sources. The scaffolding verbs made it worse — a sub-question phrased "does X
+relate to Y" could hang its entire coverage on the word "relate", which is its
+grammar, not its topic.
+
+The tests were green because the fixture cards had **deliberately varied
+vocabulary**, one card per topic, no shared subject. That is a reasonable
+fixture and an impossible collection. The one input shape the rule exists to
+handle — a set of papers about the same thing, which is what a literature
+review *is* — was the shape never tested.
+
+Two rules come out of this:
+
+1. **Test a rule on the input it exists to handle, including the degenerate
+   one.** For anything scoring one text against a collection, that means a
+   collection whose members are all alike. Distinct-looking fixtures make a
+   discriminating rule look like it discriminates.
+2. **For a heuristic, assert the negative.** Most of these tests asserted that
+   a warning appears when it should. Not one asserted that it *stays silent*
+   when it should, or — the case that actually broke — that it *appears* on a
+   realistically homogeneous collection. A rule that always returns "supported"
+   passes every positive-only test suite ever written for it.
+
+The same reasoning applies to the direction a heuristic fails in, which is a
+product decision the test has to encode: a student who reads a coverage warning
+drops a sub-question, so an unfounded warning costs more than a missed one.
+`supportingRows()` now returns "supported" — says nothing — when no term can
+discriminate, and there is a test pinning that.
+
+---
+
 ## 4. Fixtures
 
 Add `test/fixtures/research/` when R2 lands:
