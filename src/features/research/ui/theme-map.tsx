@@ -1,7 +1,9 @@
 import type { ThemeMap } from "@/src/features/research/domain/synthesis";
 import {
   ClaimList,
+  ProseWithChips,
   type ClaimSourceLabel,
+  type PackSourceIds,
 } from "@/src/features/research/ui/claim-chip";
 import { Badge } from "@/src/ui/badge";
 
@@ -16,10 +18,12 @@ export function ThemeMapView({
   projectId,
   themeMap,
   sources,
+  packSourceIds,
 }: {
   projectId: string;
   themeMap: ThemeMap;
   sources: Map<string, ClaimSourceLabel>;
+  packSourceIds: PackSourceIds;
 }) {
   return (
     <section className="space-y-5">
@@ -42,13 +46,21 @@ export function ThemeMapView({
               >
                 {index + 1}
               </span>
-              {theme.name}
+              <span>
+                <ProseWithChips
+                  projectId={projectId}
+                  text={theme.name}
+                  packSourceIds={packSourceIds}
+                  sources={sources}
+                />
+              </span>
             </h4>
             <div className="pl-[2.25rem]">
               <ClaimList
                 projectId={projectId}
                 claims={theme.claims}
                 sources={sources}
+                packSourceIds={packSourceIds}
               />
             </div>
           </li>

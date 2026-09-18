@@ -1,7 +1,9 @@
 import type { Contradictions } from "@/src/features/research/domain/synthesis";
 import {
   ClaimList,
+  ProseWithChips,
   type ClaimSourceLabel,
+  type PackSourceIds,
 } from "@/src/features/research/ui/claim-chip";
 
 // Where the sources disagree, and a candidate reason for each conflict.
@@ -16,10 +18,12 @@ export function ContradictionsView({
   projectId,
   contradictions,
   sources,
+  packSourceIds,
 }: {
   projectId: string;
   contradictions: Contradictions;
   sources: Map<string, ClaimSourceLabel>;
+  packSourceIds: PackSourceIds;
 }) {
   if (contradictions.contradictions.length === 0) {
     return (
@@ -49,19 +53,30 @@ export function ContradictionsView({
             className="space-y-3 rounded-2xl border border-border bg-surface/70 p-[18px]"
           >
             <p className="text-wrap-balance text-base leading-7 text-foreground">
-              {entry.summary}
+              <ProseWithChips
+                projectId={projectId}
+                text={entry.summary}
+                packSourceIds={packSourceIds}
+                sources={sources}
+              />
             </p>
 
             <ClaimList
               projectId={projectId}
               claims={entry.claims}
               sources={sources}
+              packSourceIds={packSourceIds}
             />
 
             {entry.explanation ? (
               <p className="border-t border-border/60 pt-3 text-sm leading-7 text-muted">
                 <span className="font-semibold">One possible reason: </span>
-                {entry.explanation}
+                <ProseWithChips
+                  projectId={projectId}
+                  text={entry.explanation}
+                  packSourceIds={packSourceIds}
+                  sources={sources}
+                />
               </p>
             ) : null}
           </li>

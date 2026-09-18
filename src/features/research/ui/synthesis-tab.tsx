@@ -99,6 +99,7 @@ export function SynthesisTab({
                   projectId={projectId}
                   themeMap={readThemeMap(themeArtifact.content)}
                   sources={sourceLabels}
+                  packSourceIds={themeArtifact.sourceIds}
                 />
               </ArtifactEditor>
             </Card>
@@ -117,6 +118,7 @@ export function SynthesisTab({
                       contradictionArtifact.content,
                     )}
                     sources={sourceLabels}
+                    packSourceIds={contradictionArtifact.sourceIds}
                   />
                 </ArtifactEditor>
               </Card>
@@ -135,6 +137,7 @@ export function SynthesisTab({
                     gapAnalysis={readGapAnalysis(gapArtifact.content)}
                     sources={sourceLabels}
                     hasResearchQuestion={hasResearchQuestion}
+                    packSourceIds={gapArtifact.sourceIds}
                   />
                 </ArtifactEditor>
               </Card>

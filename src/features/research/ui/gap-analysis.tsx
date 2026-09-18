@@ -1,7 +1,9 @@
 import type { GapAnalysis } from "@/src/features/research/domain/synthesis";
 import {
   ClaimList,
+  ProseWithChips,
   type ClaimSourceLabel,
+  type PackSourceIds,
 } from "@/src/features/research/ui/claim-chip";
 
 // What the collected literature does not cover, and whether that is what the
@@ -18,11 +20,13 @@ export function GapAnalysisView({
   gapAnalysis,
   sources,
   hasResearchQuestion,
+  packSourceIds,
 }: {
   projectId: string;
   gapAnalysis: GapAnalysis;
   sources: Map<string, ClaimSourceLabel>;
   hasResearchQuestion: boolean;
+  packSourceIds: PackSourceIds;
 }) {
   const mismatched = gapAnalysis.matchesResearchQuestion === false;
 
@@ -38,8 +42,16 @@ export function GapAnalysisView({
             This gap is not what your research question asks about.
           </p>
           <p className="mt-1 text-sm leading-6 text-muted">
-            {gapAnalysis.mismatchExplanation ||
-              "The sources you have collected point somewhere other than the question you saved. One of the two needs to move."}
+            {gapAnalysis.mismatchExplanation ? (
+              <ProseWithChips
+                projectId={projectId}
+                text={gapAnalysis.mismatchExplanation}
+                packSourceIds={packSourceIds}
+                sources={sources}
+              />
+            ) : (
+              "The sources you have collected point somewhere other than the question you saved. One of the two needs to move."
+            )}
           </p>
         </div>
       ) : null}
@@ -56,6 +68,7 @@ export function GapAnalysisView({
         projectId={projectId}
         claims={gapAnalysis.gaps}
         sources={sources}
+        packSourceIds={packSourceIds}
       />
 
       {gapAnalysis.justification ? (
@@ -64,7 +77,12 @@ export function GapAnalysisView({
             A drafted justification
           </p>
           <p className="text-sm leading-8 text-foreground">
-            {gapAnalysis.justification}
+            <ProseWithChips
+              projectId={projectId}
+              text={gapAnalysis.justification}
+              packSourceIds={packSourceIds}
+              sources={sources}
+            />
           </p>
           <p className="text-xs leading-5 text-muted">
             A starting point in your own words, not a paragraph to paste. It is

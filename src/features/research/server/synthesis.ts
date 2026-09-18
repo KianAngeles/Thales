@@ -314,9 +314,17 @@ function validateResponse(raw: unknown, pack: SourcePack): Omit<
   const themes = rawThemes
     .map((entry) => {
       const theme = asRecord(entry);
-      const name = typeof theme?.name === "string" ? theme.name.trim() : "";
 
-      if (!name) {
+      // Through the validator like everything else. A theme name is generated
+      // prose too, and one that read "Reyes (2021) and the attention debate"
+      // used to sail past rule 5 untouched — the check was on the claims
+      // underneath it, not on the heading a student reads first.
+      const name = validateProse(
+        typeof theme?.name === "string" ? theme.name : "",
+        pack,
+      );
+
+      if (!name.value) {
         return null;
       }
 
@@ -325,9 +333,10 @@ function validateResponse(raw: unknown, pack: SourcePack): Omit<
         pack,
       );
 
+      track(name);
       track(claims);
 
-      return { name, claims: claims.value };
+      return { name: name.value, claims: claims.value };
     })
     .filter((theme): theme is ThemeMap["themes"][number] => theme !== null);
 
@@ -340,9 +349,12 @@ function validateResponse(raw: unknown, pack: SourcePack): Omit<
   )
     .map((entry) => {
       const item = asRecord(entry);
-      const summary = typeof item?.summary === "string" ? item.summary.trim() : "";
+      const summary = validateProse(
+        typeof item?.summary === "string" ? item.summary : "",
+        pack,
+      );
 
-      if (!summary) {
+      if (!summary.value) {
         return null;
       }
 
@@ -355,10 +367,15 @@ function validateResponse(raw: unknown, pack: SourcePack): Omit<
         pack,
       );
 
+      track(summary);
       track(claims);
       track(explanation);
 
-      return { summary, claims: claims.value, explanation: explanation.value };
+      return {
+        summary: summary.value,
+        claims: claims.value,
+        explanation: explanation.value,
+      };
     })
     .filter(
       (entry): entry is Contradictions["contradictions"][number] => entry !== null,
