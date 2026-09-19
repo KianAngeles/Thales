@@ -7,6 +7,7 @@ import { BriefEditor } from "@/src/features/research/ui/brief-editor";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionBriefCard } from "@/src/features/research/ui/section-brief-card";
 import { SectionRow } from "@/src/features/research/ui/section-row";
+import type { AssignableNoteRow } from "@/src/features/research/ui/note-assignment";
 import { OutlineControls } from "@/src/features/research/ui/outline-panel";
 import type { AssignableSourceRow } from "@/src/features/research/ui/source-assignment";
 import { UnassignedWarnings } from "@/src/features/research/ui/unassigned-warnings";
@@ -27,6 +28,7 @@ export function OutlineBoard({
   projectId,
   sections,
   sources,
+  notes,
   sourceLabels,
   qualifyingSourceIds,
   hasResearchQuestion,
@@ -38,6 +40,8 @@ export function OutlineBoard({
   projectId: string;
   sections: OutlineSection[];
   sources: AssignableSourceRow[];
+  /** Every note in the project. Filing one moves it, so each row needs them all. */
+  notes: AssignableNoteRow[];
   sourceLabels: Map<string, ClaimSourceLabel>;
   qualifyingSourceIds: string[];
   hasResearchQuestion: boolean;
@@ -146,6 +150,7 @@ export function OutlineBoard({
                     }}
                     orderedIds={orderedIds}
                     sources={sources}
+                    notes={notes}
                     hasBrief={brief !== null}
                     briefEdited={section.briefEditedAt !== null}
                   >

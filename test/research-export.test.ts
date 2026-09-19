@@ -148,6 +148,9 @@ describe("sources and notes are in the export too", () => {
     content: "Workload correlated with exhaustion.",
     pageRef: "p. 12",
     sourceId: "s1",
+    // R4. Which section the student filed it under, which is part of their plan
+    // and not reconstructable from anything else in the file.
+    sectionId: "sec1",
   };
 
   it("includes the sources", async () => {
@@ -166,6 +169,15 @@ describe("sources and notes are in the export too", () => {
     const payload = await runExport();
 
     expect(payload.researchNotes).toEqual([note]);
+  });
+
+  it("carries which section a note was filed under", async () => {
+    // Whole rows, so this rides along — asserted because it is part of the
+    // student's plan rather than of their text, and an export that dropped it
+    // would hand back the notes with the filing lost.
+    mocks.noteFindMany.mockResolvedValue([note]);
+
+    expect((await runExport()).researchNotes[0].sectionId).toBe("sec1");
   });
 
   it("scopes both to the caller", async () => {

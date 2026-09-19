@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   sectionAggregate: vi.fn(),
   projectFindFirst: vi.fn(),
   sourceFindFirst: vi.fn(),
+  noteFindFirst: vi.fn(),
+  noteUpdateMany: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -55,6 +57,10 @@ vi.mock("@/src/lib/db/client", () => ({
     },
     researchProject: { findFirst: mocks.projectFindFirst },
     researchSource: { findFirst: mocks.sourceFindFirst },
+    researchNote: {
+      findFirst: mocks.noteFindFirst,
+      updateMany: mocks.noteUpdateMany,
+    },
     $transaction: mocks.transaction,
   },
 }));
@@ -68,6 +74,7 @@ import {
   renameSection,
   reorderSections,
   saveBriefs,
+  setNoteAssignment,
   setSourceAssignment,
   setWordTarget,
   updateBrief,
@@ -110,6 +117,12 @@ beforeEach(() => {
     projectId: "p1",
     userId: "u1",
   });
+  mocks.noteFindFirst.mockResolvedValue({
+    id: "n1",
+    projectId: "p1",
+    userId: "u1",
+  });
+  mocks.noteUpdateMany.mockResolvedValue({ count: 1 });
   // The array form returns one result per statement.
   mocks.transaction.mockImplementation(async (ops: unknown[]) =>
     ops.map(() => ({ count: 1 })),
@@ -165,22 +178,12 @@ describe("writes are scoped to the caller", () => {
     });
   });
 
-  it("deletes through deleteMany with userId in the where", async () => {
-    await deleteSection("u1", "sec1");
-
-    expect(mocks.sectionDeleteMany).toHaveBeenCalledWith({
-      where: { id: "sec1", userId: "u1" },
-    });
-  });
-
   it("reports a miss rather than throwing when nothing matched", async () => {
     // Zero rows updated is what a stranger's id produces, and the action turns
     // it into the same "could not be found" a missing row gives.
     mocks.sectionUpdateMany.mockResolvedValue({ count: 0 });
-    mocks.sectionDeleteMany.mockResolvedValue({ count: 0 });
 
     expect(await renameSection("u1", "sec1", "x")).toBe(false);
-    expect(await deleteSection("u1", "sec1")).toBe(false);
     expect(await setWordTarget("u1", "sec1", 100)).toBe(false);
     expect(await updateBrief("u1", "sec1", {})).toBe(false);
   });
@@ -345,6 +348,192 @@ describe("createSkeleton", () => {
       }),
     ).toBeNull();
     expect(mocks.sectionCreateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteSection closes the gap it leaves", () => {
+  beforeEach(() => {
+    // The rows left behind after removing sec1 from a four-section outline.
+    mocks.sectionFindMany.mockResolvedValue([
+      { id: "sec2" },
+      { id: "sec3" },
+      { id: "sec4" },
+    ]);
+  });
+
+  it("deletes owner-scoped", async () => {
+    await deleteSection("u1", "sec1");
+
+    expect(mocks.sectionDeleteMany).toHaveBeenCalledWith({
+      where: { id: "sec1", userId: "u1" },
+    });
+  });
+
+  it("renumbers the survivors contiguously from zero", async () => {
+    // data-model.md §6 makes `order` contiguous from 0 an invariant the action
+    // layer keeps. A bare delete broke it: removing order 1 from [0,1,2,3] left
+    // [0,2,3], and since the board renders `order + 1` the outline read 1, 3, 4
+    // after a reload.
+    await deleteSection("u1", "sec1");
+
+    const finals = mocks.sectionUpdateMany.mock.calls
+      .map((call) => call[0].data.order)
+      .filter((order: number) => order >= 0);
+
+    expect(finals).toEqual([0, 1, 2]);
+  });
+
+  it("parks the survivors on negative orders first", async () => {
+    // The same non-deferrable unique index that shapes reorderSections: pulling
+    // [0,2,3] down to [0,1,2] writes 1 onto a row that has not vacated 2 yet.
+    await deleteSection("u1", "sec1");
+
+    const orders = mocks.sectionUpdateMany.mock.calls.map(
+      (call) => call[0].data.order,
+    );
+
+    expect(orders).toEqual([-1, -2, -3, 0, 1, 2]);
+  });
+
+  it("puts the delete and the renumber in one batch", async () => {
+    // So there is no observable state where the section is gone and the outline
+    // still has a hole.
+    await deleteSection("u1", "sec1");
+
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(1 + 3 + 3);
+  });
+
+  it("scopes every renumber statement to the caller and the project", async () => {
+    await deleteSection("u1", "sec1");
+
+    for (const call of mocks.sectionUpdateMany.mock.calls) {
+      expect(call[0].where).toEqual(
+        expect.objectContaining({ projectId: "p1", userId: "u1" }),
+      );
+    }
+  });
+
+  it("refuses without deleting when the section is not the caller's", async () => {
+    mocks.sectionFindFirst.mockResolvedValue(null);
+
+    expect(await deleteSection("u1", "sec1")).toBe(false);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.sectionDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("still deletes the last remaining section, with nothing to renumber", async () => {
+    mocks.sectionFindMany.mockResolvedValue([]);
+
+    expect(await deleteSection("u1", "sec1")).toBe(true);
+    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(1);
+  });
+});
+
+describe("setNoteAssignment", () => {
+  it("files a note under a section, owner-scoped on both rows", async () => {
+    const outcome = await setNoteAssignment("u1", {
+      noteId: "n1",
+      sectionId: "sec1",
+    });
+
+    expect(outcome).toEqual({ ok: true });
+    expect(mocks.noteFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "n1", userId: "u1" } }),
+    );
+    expect(mocks.sectionFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "sec1", userId: "u1" } }),
+    );
+    expect(mocks.noteUpdateMany).toHaveBeenCalledWith({
+      where: { id: "n1", userId: "u1" },
+      data: { sectionId: "sec1" },
+    });
+  });
+
+  it("refuses a note from another project and writes nothing", async () => {
+    // The same cross-project rule as source assignment, from the same helper —
+    // risk 9, with the note standing where a source stands.
+    mocks.noteFindFirst.mockResolvedValue({
+      id: "n9",
+      projectId: "p2",
+      userId: "u1",
+    });
+
+    const outcome = await setNoteAssignment("u1", {
+      noteId: "n9",
+      sectionId: "sec1",
+    });
+
+    expect(outcome).toEqual({
+      ok: false,
+      message: "A note can only be filed under a section of the same project.",
+    });
+    expect(mocks.noteUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a note belonging to another account", async () => {
+    mocks.noteFindFirst.mockResolvedValue(null);
+
+    const outcome = await setNoteAssignment("u1", {
+      noteId: "n9",
+      sectionId: "sec1",
+    });
+
+    expect(outcome.ok).toBe(false);
+    expect(mocks.noteUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a section belonging to another account", async () => {
+    mocks.sectionFindFirst.mockResolvedValue(null);
+
+    const outcome = await setNoteAssignment("u1", {
+      noteId: "n1",
+      sectionId: "sec-other",
+    });
+
+    expect(outcome).toEqual({
+      ok: false,
+      message: "That section could not be found.",
+    });
+    expect(mocks.noteUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("clears the assignment with null, without looking up a section", async () => {
+    // There is no section to cross-check against when a note is being returned to
+    // the project-level list, only a note to confirm the caller owns.
+    const outcome = await setNoteAssignment("u1", {
+      noteId: "n1",
+      sectionId: null,
+    });
+
+    expect(outcome).toEqual({ ok: true });
+    expect(mocks.sectionFindFirst).not.toHaveBeenCalled();
+    expect(mocks.noteUpdateMany).toHaveBeenCalledWith({
+      where: { id: "n1", userId: "u1" },
+      data: { sectionId: null },
+    });
+  });
+
+  it("moves rather than copies — one section per note", async () => {
+    // ResearchNote.sectionId is a scalar, so the write is an assignment and not
+    // an insert into a join table. Filing it here takes it off wherever it was.
+    await setNoteAssignment("u1", { noteId: "n1", sectionId: "sec-new" });
+
+    expect(mocks.noteUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.noteUpdateMany.mock.calls[0][0].data).toEqual({
+      sectionId: "sec-new",
+    });
+  });
+
+  it("reports a miss when the note vanished between read and write", async () => {
+    mocks.noteUpdateMany.mockResolvedValue({ count: 0 });
+
+    const outcome = await setNoteAssignment("u1", {
+      noteId: "n1",
+      sectionId: "sec1",
+    });
+
+    expect(outcome.ok).toBe(false);
   });
 });
 

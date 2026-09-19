@@ -11,6 +11,10 @@ import {
 } from "@/src/features/research/actions/outline";
 import { MAX_SECTION_WORD_TARGET } from "@/src/features/research/domain/limits";
 import {
+  NoteAssignment,
+  type AssignableNoteRow,
+} from "@/src/features/research/ui/note-assignment";
+import {
   SourceAssignment,
   type AssignableSourceRow,
 } from "@/src/features/research/ui/source-assignment";
@@ -199,6 +203,7 @@ export function SectionRow({
   section,
   orderedIds,
   sources,
+  notes,
   hasBrief,
   briefEdited,
   children,
@@ -213,6 +218,8 @@ export function SectionRow({
   };
   orderedIds: string[];
   sources: AssignableSourceRow[];
+  /** Every note in the project, wherever it is filed — a note moves, not copies. */
+  notes: AssignableNoteRow[];
   hasBrief: boolean;
   briefEdited: boolean;
   /** The brief, rendered on the server. */
@@ -284,6 +291,15 @@ export function SectionRow({
                 sectionTitle={section.title}
                 sources={sources}
                 assignedIds={section.sourceIds}
+              />
+              <span aria-hidden className="text-muted/50">
+                ·
+              </span>
+              <NoteAssignment
+                projectId={projectId}
+                sectionId={section.id}
+                sectionTitle={section.title}
+                notes={notes}
               />
             </div>
           </div>

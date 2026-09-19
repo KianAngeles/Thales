@@ -24,6 +24,7 @@ import {
 } from "@/src/features/research/domain/templates";
 import {
   BareCitationError,
+  buildSourcePack,
   logValidation,
   validateClaims,
   validateProse,
@@ -164,6 +165,43 @@ export type OutlineBriefRun = {
   /** No synthesis was available, so the briefs are structural only. */
   generic: boolean;
 };
+
+/**
+ * Whether this run has to degrade to a structural brief.
+ *
+ * **Keyed on the synthesis, not on the source cards**, and that is a decision
+ * rather than an implementation detail. `roadmap.md` §7 says it twice: the R3
+ * dependency is to "degrade to a generic brief and say so when synthesis is
+ * absent", and the empty state is "generation is allowed, with a banner saying
+ * briefs will be generic".
+ *
+ * The alternative — grounding briefs on the cached source cards directly when no
+ * synthesis exists — was considered and rejected. It would work, and the
+ * citation validator would apply identically, but it would mean doing R3's reduce
+ * step inside R4's call:
+ *
+ * - **The student never reviews it.** Synthesis artifacts are shown, editable,
+ *   and carry `editedAt`; briefs built from them inherit those corrections.
+ *   Briefs built from raw cards would reduce eleven papers into per-section
+ *   claims that nobody ever sees as claims, at outline quality, with no step at
+ *   which a student could disagree.
+ * - **It duplicates the map/reduce shape** `architecture.md` §3 exists to
+ *   protect, producing a second, cheaper, invisible synthesis alongside the real
+ *   one.
+ * - **It needs a third provenance state.** `generic` is a boolean meaning "this
+ *   brief does not draw on your literature". A brief grounded on cards but not on
+ *   a synthesis is neither, and nothing records the difference.
+ *
+ * The remedy for the student is cheap and already signposted: synthesise, then
+ * regenerate. The banner says exactly that.
+ *
+ * A digest that comes back empty although artifacts exist — every claim dropped
+ * because its sources are not in this pack — also counts as generic, which is
+ * correct: there is genuinely nothing grounded to build on.
+ */
+function isGenericRun(input: OutlineBriefInput): boolean {
+  return input.synthesisDigest.trim().length === 0;
+}
 
 const CITATION_RULES = [
   "- Every source is numbered. Refer to a source ONLY as [S1], [S2] and so on, matching the numbers below.",
@@ -503,12 +541,24 @@ export async function runOutlineBriefs(
     );
   }
 
-  const generic = input.packed.length === 0;
+  // Keyed on the synthesis, not on the pack. See `isGenericRun`.
+  const generic = isGenericRun(input);
+
+  // When there is no synthesis, the pack is not sent at all. That is what makes
+  // "generic" true rather than merely labelled: with no sources in the prompt
+  // there are no `[Sn]` to cite, the citation rules are omitted, and
+  // `literaturePoints` is explicitly asked for as an empty array. Enforced here
+  // rather than trusted to the caller, so the contradictory combination — a pack
+  // in the prompt and a generic flag on the result — cannot be constructed.
+  const effective: OutlineBriefInput = generic
+    ? { ...input, packed: [], pack: buildSourcePack([]), synthesisDigest: "" }
+    : input;
+
   let sawBareCitation = false;
   let citationExamples: string[] = [];
 
   for (const strict of [false, true]) {
-    const prompt = buildOutlinePrompt(input, { strict });
+    const prompt = buildOutlinePrompt(effective, { strict });
     const failures: ProviderFailure[] = [];
 
     for (const attempt of attempts) {
@@ -524,11 +574,14 @@ export async function runOutlineBriefs(
       let briefs: Map<string, SectionBrief> | null;
 
       try {
-        briefs = validateBriefs(raw, input.sections, input.pack, {
+        // Validated against the pack that was actually **sent**, which on a
+        // generic run is empty — so a model that invented an `[Sn]` anyway has it
+        // dropped rather than resolved against sources it never saw.
+        briefs = validateBriefs(raw, effective.sections, effective.pack, {
           generic,
           // The pack in the order it was numbered, so `[S3]` in a stored brief
           // still means the third source that was sent.
-          packSourceIds: input.packed.map((entry) => entry.id),
+          packSourceIds: effective.packed.map((entry) => entry.id),
         });
       } catch (error) {
         if (error instanceof BareCitationError) {

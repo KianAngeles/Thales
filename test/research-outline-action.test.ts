@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   deleteSection: vi.fn(),
   reorderSections: vi.fn(),
   setSourceAssignment: vi.fn(),
+  setNoteAssignment: vi.fn(),
   setWordTarget: vi.fn(),
   updateBrief: vi.fn(),
   runMetered: vi.fn(),
@@ -66,6 +67,7 @@ vi.mock("@/src/features/research/server/sections", () => ({
   deleteSection: mocks.deleteSection,
   reorderSections: mocks.reorderSections,
   setSourceAssignment: mocks.setSourceAssignment,
+  setNoteAssignment: mocks.setNoteAssignment,
   setWordTarget: mocks.setWordTarget,
   updateBrief: mocks.updateBrief,
 }));
@@ -90,6 +92,7 @@ import { UsageLimitError } from "@/src/features/usage/server/meter";
 import { BareCitationError } from "@/src/features/research/server/citation-validation";
 import {
   addSectionAction,
+  assignNoteAction,
   assignSourceAction,
   createOutlineAction,
   deleteSectionAction,
@@ -192,6 +195,7 @@ beforeEach(() => {
   mocks.deleteSection.mockResolvedValue(true);
   mocks.reorderSections.mockResolvedValue(true);
   mocks.setSourceAssignment.mockResolvedValue({ ok: true });
+  mocks.setNoteAssignment.mockResolvedValue({ ok: true });
   mocks.setWordTarget.mockResolvedValue(true);
   mocks.updateBrief.mockResolvedValue(true);
 });
@@ -489,6 +493,59 @@ describe("the free operations never meter", () => {
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 
+  it("files a note under a section without spending", async () => {
+    const state = await assignNoteAction(
+      {},
+      form({ projectId: "p1", noteId: "n1", sectionId: "sec1" }),
+    );
+
+    expect(state.saved).toBe(true);
+    expect(mocks.setNoteAssignment).toHaveBeenCalledWith("u1", {
+      noteId: "n1",
+      sectionId: "sec1",
+    });
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("returns a note to the project list when the section is empty", async () => {
+    // An empty value is "no section", which is how unfiling is expressed — a note
+    // has one section, so the form states a destination rather than a toggle.
+    await assignNoteAction(
+      {},
+      form({ projectId: "p1", noteId: "n1", sectionId: "" }),
+    );
+
+    expect(mocks.setNoteAssignment).toHaveBeenCalledWith("u1", {
+      noteId: "n1",
+      sectionId: null,
+    });
+  });
+
+  it("surfaces the cross-project refusal for a note", async () => {
+    mocks.setNoteAssignment.mockResolvedValue({
+      ok: false,
+      message: "A note can only be filed under a section of the same project.",
+    });
+
+    const state = await assignNoteAction(
+      {},
+      form({ projectId: "p1", noteId: "n9", sectionId: "sec1" }),
+    );
+
+    expect(state.message).toContain("same project");
+    expect(state.saved).toBeUndefined();
+  });
+
+  it("rejects a missing note reference without calling the server", async () => {
+    const state = await assignNoteAction(
+      {},
+      form({ projectId: "p1", noteId: "", sectionId: "sec1" }),
+    );
+
+    expect(state.message).toBe("That note could not be filed.");
+    expect(mocks.setNoteAssignment).not.toHaveBeenCalled();
+  });
+
   it("adds a section with a derived slot, never a typed one", async () => {
     await addSectionAction(
       {},
@@ -501,6 +558,48 @@ describe("the free operations never meter", () => {
     // Prefixed, so naming a section "Methodology" cannot acquire the methodology
     // slot's guidance.
     expect(input.slot).toMatch(/^custom-definition-of-terms-/);
+  });
+
+  it("gives distinct slots across add, delete, add", async () => {
+    // The collision a review caught. The suffix used to be the section count, so:
+    // add "Appendix" to a 4-section outline -> custom-appendix-4; delete any
+    // section, count is 4 again; add "Appendix" -> the same slot.
+    //
+    // That does not error anywhere. `validateBriefs` indexes its targets by slot
+    // in a Map, so two sections collapse to one entry and **one section silently
+    // never receives a generated brief** while the other is written twice.
+    const four = Array.from({ length: 4 }, (_, index) => ({
+      ...section,
+      id: `sec${index}`,
+    }));
+
+    mocks.listSections.mockResolvedValue(four);
+    await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
+    const first = mocks.createSection.mock.calls[0][1].slot;
+
+    // A section is deleted, so the count returns to what it was.
+    mocks.createSection.mockClear();
+    mocks.listSections.mockResolvedValue(four);
+    await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
+    const second = mocks.createSection.mock.calls[0][1].slot;
+
+    expect(first).not.toBe(second);
+    expect(first).toMatch(/^custom-appendix-/);
+    expect(second).toMatch(/^custom-appendix-/);
+  });
+
+  it("gives distinct slots to two sections added with the same title", async () => {
+    // The same hazard without a deletion: titles are not unique, and neither is
+    // `slot` in the database, so nothing but the suffix keeps these apart.
+    mocks.listSections.mockResolvedValue([section]);
+    await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
+    const first = mocks.createSection.mock.calls[0][1].slot;
+
+    mocks.createSection.mockClear();
+    await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
+    const second = mocks.createSection.mock.calls[0][1].slot;
+
+    expect(first).not.toBe(second);
   });
 
   it("refuses to add past the section cap", async () => {

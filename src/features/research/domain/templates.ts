@@ -219,10 +219,23 @@ export function isMethodologySlot(slot: string): boolean {
  * guidance a template slot carries, and a key that cannot collide with a
  * template's is a key a later template change cannot break.
  *
- * The suffix keeps two custom sections apart when their titles normalise to the
- * same thing — "Definition of Terms" and "Definition of terms!" both reduce to
- * `definition-of-terms`, and `slot` is not unique in the database, but a
- * collision would make the two indistinguishable to anything reading by slot.
+ * ## The suffix has to be unique, not merely present
+ *
+ * `slot` is not unique in the database, so nothing stops two sections sharing
+ * one — but `validateBriefs` indexes its targets by slot, in a `Map`. Two
+ * sections with the same slot collapse to one entry there, and the consequence
+ * is not a visible error: one section silently never receives a generated brief,
+ * while the other receives it twice.
+ *
+ * **A positional suffix is therefore wrong**, and this originally took the
+ * section count. Counts are reused: add "Appendix" as the fifth section and it
+ * becomes `custom-appendix-4`; delete any other section and add "Appendix"
+ * again, and the count is 4 once more. The caller passes a value that is unique
+ * per section instead — see `addSectionAction`.
+ *
+ * The suffix also keeps two custom sections apart when their titles normalise to
+ * the same thing: "Definition of Terms" and "Definition of terms!" both reduce
+ * to `definition-of-terms`.
  */
 export function deriveSlot(title: string, suffix: string): string {
   const base = title

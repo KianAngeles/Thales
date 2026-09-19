@@ -19,6 +19,10 @@ const noteSelect = {
   themeTag: true,
   position: true,
   sourceId: true,
+  /// R4. Which outline section the note is filed under, or null for the
+  /// project-level list. Selected so the Outline tab can show a section's notes
+  /// without a second query.
+  sectionId: true,
   createdAt: true,
   updatedAt: true,
 } as const;

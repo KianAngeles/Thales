@@ -464,6 +464,72 @@ describe("one call for every brief", () => {
   });
 });
 
+describe("generic mode keys on the synthesis, not on the source cards", () => {
+  // The case a review caught: cards exist, so `packed` is non-empty, but no
+  // synthesis has been run. Keying generic mode off the pack marked this run
+  // grounded — the prompt asked for source-specific literature points while the
+  // pre-generation banner promised generic briefs, and the per-brief warning was
+  // suppressed. roadmap.md §7 is explicit: "degrade to a generic brief and say so
+  // when synthesis is absent".
+  const cardsButNoSynthesis = { ...input, synthesisDigest: "" };
+
+  it("is generic when there is no synthesis, even with a full pack", async () => {
+    const run = await runOutlineBriefs(cardsButNoSynthesis);
+
+    expect(run.generic).toBe(true);
+    expect([...run.briefs.values()].every((brief) => brief.generic)).toBe(true);
+  });
+
+  it("does not send the pack, so there is nothing to cite", async () => {
+    // "Generic" is made true rather than merely labelled: with no sources in the
+    // prompt there are no [Sn] to ask for.
+    await runOutlineBriefs(cardsButNoSynthesis);
+
+    const prompt = mocks.completeStructured.mock.calls[0][1][0].content;
+
+    expect(prompt).not.toContain("=== [S1] ===");
+    expect(prompt).not.toContain("Every source is numbered");
+    expect(prompt).toContain('"literaturePoints": an empty array');
+  });
+
+  it("drops a marker the model invented anyway", async () => {
+    // Validated against the pack that was actually sent — empty — so an [S1]
+    // cannot resolve against a source the model never saw.
+    mocks.completeStructured.mockResolvedValue({
+      sections: [
+        {
+          slot: "rrl",
+          argument: "Building on [S1].",
+          literaturePoints: [{ text: "A claim [S1].", sourceIds: ["S1"] }],
+        },
+      ],
+    });
+
+    const run = await runOutlineBriefs(cardsButNoSynthesis);
+    const brief = run.briefs.get("sec1")!;
+
+    expect(brief.argument).not.toContain("[S1]");
+    expect(brief.literaturePoints[0].kind).toBe("interpretation");
+    expect(brief.packSourceIds).toEqual([]);
+  });
+
+  it("is not generic once a synthesis digest exists", async () => {
+    const run = await runOutlineBriefs(input);
+
+    expect(run.generic).toBe(false);
+    expect([...run.briefs.values()].every((brief) => !brief.generic)).toBe(true);
+  });
+
+  it("is generic when artifacts exist but every claim fell outside this pack", async () => {
+    // `buildSynthesisDigest` drops a claim whose sources are not in the current
+    // pack, so an empty digest means there is genuinely nothing grounded to build
+    // on — whatever rows exist in the database.
+    const run = await runOutlineBriefs({ ...input, synthesisDigest: "   " });
+
+    expect(run.generic).toBe(true);
+  });
+});
+
 describe("generating without a synthesis", () => {
   const genericInput = {
     ...input,

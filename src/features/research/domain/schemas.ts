@@ -434,3 +434,20 @@ export const assignSourceSchema = z.object({
   sourceId: z.string().min(1),
   assigned: z.coerce.boolean(),
 });
+
+/**
+ * Filing a note under a section, or returning it to the project-level list.
+ *
+ * `sectionId` is the section it should end up under, and an empty string means
+ * none — a note has one section, not many, so this is a move rather than a
+ * toggle, and stating the destination is what makes a double-submit land on the
+ * same value instead of flipping twice.
+ */
+export const assignNoteSchema = z.object({
+  projectId: z.string().min(1),
+  noteId: z.string().min(1),
+  sectionId: z
+    .string()
+    .transform((value) => value.trim())
+    .transform((value) => (value.length === 0 ? null : value)),
+});

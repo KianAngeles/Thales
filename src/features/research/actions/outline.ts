@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import {
   ResearchArtifactKind,
@@ -23,6 +24,7 @@ import {
   readThemeMap,
 } from "@/src/features/research/domain/synthesis";
 import {
+  assignNoteSchema,
   assignSourceSchema,
   createSectionSchema,
   editBriefSchema,
@@ -50,6 +52,7 @@ import {
   renameSection,
   reorderSections,
   saveBriefs,
+  setNoteAssignment,
   setSourceAssignment,
   setWordTarget,
   updateBrief,
@@ -454,7 +457,12 @@ export async function addSectionAction(
     projectId: parsed.data.projectId,
     // Derived, never typed: `slot` is a key, and a custom section must not
     // silently acquire a template slot's meaning by being named after it.
-    slot: deriveSlot(parsed.data.title, String(existing.length)),
+    //
+    // The suffix is random rather than positional. A count is reused after any
+    // deletion, and two sections sharing a slot collapse into one entry in
+    // `validateBriefs`'s target map — which does not error, it just means one
+    // section never receives a brief. See `deriveSlot`.
+    slot: deriveSlot(parsed.data.title, randomUUID().slice(0, 8)),
     title: parsed.data.title,
     wordTarget: parsed.data.wordTarget,
   });
@@ -573,6 +581,42 @@ export async function assignSourceAction(
     sectionId: parsed.data.sectionId,
     sourceId: parsed.data.sourceId,
     assigned: parsed.data.assigned,
+  });
+
+  if (!outcome.ok) {
+    return { message: outcome.message };
+  }
+
+  revalidatePath(`/research/${parsed.data.projectId}`);
+
+  return { saved: true };
+}
+
+/**
+ * File a note under a section, or return it to the project-level list.
+ *
+ * Free — no provider, no meter. The cross-project rejection lives in
+ * `setNoteAssignment`, which compares both rows rather than trusting either
+ * one's parent chain.
+ */
+export async function assignNoteAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = assignNoteSchema.safeParse({
+    projectId: formData.get("projectId"),
+    noteId: formData.get("noteId"),
+    sectionId: formData.get("sectionId") ?? "",
+  });
+
+  if (!parsed.success) {
+    return { message: "That note could not be filed." };
+  }
+
+  const outcome = await setNoteAssignment(appUser.id, {
+    noteId: parsed.data.noteId,
+    sectionId: parsed.data.sectionId,
   });
 
   if (!outcome.ok) {

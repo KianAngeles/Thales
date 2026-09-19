@@ -151,18 +151,109 @@ export async function renameSection(
   return result.count > 0;
 }
 
+/**
+ * Delete a section, and close the gap it leaves.
+ *
+ * **The renumber is not cosmetic.** `data-model.md` §6 makes `order` contiguous
+ * from 0 an invariant the action layer keeps, and a bare delete breaks it:
+ * removing order 1 from `[0,1,2,3]` leaves `[0,2,3]`. The board renders
+ * `order + 1`, so the outline then reads 1, 3, 4 after a reload, and `nextOrder`
+ * takes max + 1 so every later section is appended past the gap rather than into
+ * it.
+ *
+ * The delete and the renumber go in **one** batched `$transaction`, so there is
+ * no observable state where the outline is missing a section *and* still has a
+ * hole.
+ *
+ * **On the two-phase renumber, which this does not strictly need.** A shift-down
+ * after a delete cannot collide on `@@unique([projectId, order])`, even in one
+ * pass: read ascending, the i-th survivor always holds an order ≥ i, and slots
+ * below i are already held by rows written earlier in the pass — so the slot
+ * being written was just vacated, by the delete or by the previous statement.
+ * `test/research-section-sql.test.ts` demonstrates that directly. The collision
+ * hazard belongs to *permutations*, which is `reorderSections`.
+ *
+ * This still goes through `renumberStatements` for two reasons: one renumber
+ * implementation cannot diverge from the other, and that helper is safe for any
+ * target ordering rather than only a monotonic one — including a project whose
+ * orders are *already* holed, which is exactly the state the bug this fixes used
+ * to leave behind. The extra statements are free inside a batch that is already
+ * being sent.
+ *
+ * Notes filed under this section survive it: `ResearchNote.sectionId` is
+ * SetNull, so they return to the project-level list. That is what the delete
+ * confirmation promises, and the migration test asserts it.
+ *
+ * A section inserted concurrently, between the read below and the write, could
+ * leave one gap behind. That is self-healing — the next delete or reorder
+ * renumbers everything — and the alternative is a lock the transaction pooler
+ * cannot hold (architecture.md §2).
+ */
 export async function deleteSection(
   userId: string,
   sectionId: string,
 ): Promise<boolean> {
-  // Notes filed under this section survive it: `ResearchNote.sectionId` is
-  // SetNull, so they return to the project-level list. That is what the delete
-  // confirmation promises, and the migration test asserts it.
-  const result = await prisma.researchSection.deleteMany({
+  // Owner-scoped, and needed for the renumber: the remaining rows have to be
+  // found by project, and the project is only known from the row being removed.
+  const section = await prisma.researchSection.findFirst({
     where: { id: sectionId, userId },
+    select: { id: true, projectId: true },
   });
 
-  return result.count > 0;
+  if (!section) {
+    return false;
+  }
+
+  const remaining = await prisma.researchSection.findMany({
+    where: { projectId: section.projectId, userId, id: { not: sectionId } },
+    orderBy: { order: "asc" },
+    select: { id: true },
+  });
+
+  const orderedIds = remaining.map((row) => row.id);
+
+  await prisma.$transaction([
+    prisma.researchSection.deleteMany({
+      where: { id: sectionId, userId },
+    }),
+    ...renumberStatements(userId, section.projectId, orderedIds),
+  ]);
+
+  return true;
+}
+
+/**
+ * The statements that renumber a list of sections to `0..n-1`, collision-safely.
+ *
+ * Shared by `reorderSections` and `deleteSection` rather than written twice. Both
+ * need the same two-phase shape for the same reason, and a second copy is how one
+ * of them would later be "simplified" into the bug the other is protected from.
+ *
+ * Returns statements rather than executing them, so a caller can put them in the
+ * same batch as its own write — which is what makes a delete-and-renumber atomic.
+ */
+function renumberStatements(
+  userId: string,
+  projectId: string,
+  orderedIds: string[],
+) {
+  return [
+    ...orderedIds.map((id, index) =>
+      prisma.researchSection.updateMany({
+        where: { id, projectId, userId },
+        // -1 downward rather than 0 downward: 0 is a legitimate current order,
+        // and parking a row on one that another row still holds is the very
+        // collision this pass exists to avoid.
+        data: { order: -(index + 1) },
+      }),
+    ),
+    ...orderedIds.map((id, index) =>
+      prisma.researchSection.updateMany({
+        where: { id, projectId, userId },
+        data: { order: index },
+      }),
+    ),
+  ];
 }
 
 /**
@@ -199,23 +290,9 @@ export async function reorderSections(
     return true;
   }
 
-  await prisma.$transaction([
-    ...orderedIds.map((id, index) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId, userId },
-        // -1 downward rather than 0 downward: 0 is a legitimate current order,
-        // and parking a row on one that another row still holds is the very
-        // collision this pass exists to avoid.
-        data: { order: -(index + 1) },
-      }),
-    ),
-    ...orderedIds.map((id, index) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId, userId },
-        data: { order: index },
-      }),
-    ),
-  ]);
+  await prisma.$transaction(
+    renumberStatements(userId, projectId, orderedIds),
+  );
 
   return true;
 }
@@ -283,6 +360,74 @@ export async function setSourceAssignment(
   });
 
   return { ok: true };
+}
+
+/**
+ * File a note under a section, or return it to the project-level list.
+ *
+ * Lives beside `setSourceAssignment` rather than in `notes.ts`, although it
+ * writes the note table: both are the outline's assignment operation, and both
+ * have to apply the same cross-project rule. Keeping them apart is how that rule
+ * gets implemented twice and then diverges.
+ *
+ * **The difference from a source is that a note has one section, not many.**
+ * `ResearchNote.sectionId` is a scalar, so filing a note under a section moves it
+ * off whichever section it was under before — there is no state where a note is
+ * in two places. The dialog says so rather than leaving a student to discover it.
+ *
+ * `sectionId: null` clears the assignment. Passing null skips the section lookup
+ * entirely: there is no section to cross-check against, only a note to confirm
+ * the caller owns.
+ */
+export async function setNoteAssignment(
+  userId: string,
+  input: { noteId: string; sectionId: string | null },
+): Promise<AssignmentOutcome> {
+  const [note, section] = await Promise.all([
+    prisma.researchNote.findFirst({
+      where: { id: input.noteId, userId },
+      select: { id: true, projectId: true, userId: true },
+    }),
+    input.sectionId
+      ? prisma.researchSection.findFirst({
+          where: { id: input.sectionId, userId },
+          select: { id: true, projectId: true, userId: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  if (!note) {
+    return { ok: false, message: "That note could not be found." };
+  }
+
+  if (input.sectionId) {
+    // The same rule, from the same helper, with the note standing where a source
+    // stands: a note from project A can never be filed under a section in
+    // project B, and neither row's parent chain is trusted to say so.
+    const refusal = assignmentRefusal(section, note);
+
+    if (refusal) {
+      return {
+        ok: false,
+        // `assignmentRefusal` is written for sources, and its project-mismatch
+        // wording says so. Reworded here rather than made generic, because a
+        // student reading it should see the thing they were moving.
+        message: refusal.replace(
+          "A source can only be assigned to a section of the same project.",
+          "A note can only be filed under a section of the same project.",
+        ),
+      };
+    }
+  }
+
+  const result = await prisma.researchNote.updateMany({
+    where: { id: input.noteId, userId },
+    data: { sectionId: input.sectionId },
+  });
+
+  return result.count > 0
+    ? { ok: true }
+    : { ok: false, message: "That note could not be found." };
 }
 
 /**

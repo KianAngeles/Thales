@@ -69,9 +69,13 @@ R4 landed the outline: `ResearchSection` with the `SectionSources` join and
 `ResearchNote.sectionId`; a template-driven skeleton created with `createMany`
 and `skipDuplicates` at **no AI cost**; one metered call producing every
 section's brief together, with regenerating a single brief as the cheaper
-default; source assignment with the cross-project rejection; add, rename,
-reorder and delete; methodology guidance on the methodology brief; and word
-targets apportioned from the template. **Mixed grounding is enforced by the
+default; source **and note** assignment, both with the cross-project rejection;
+add, rename, reorder and delete, where deleting closes the order gap it leaves
+in the same batch; methodology guidance on the methodology brief; and word
+targets apportioned from the template. Briefs degrade to structural-only when
+there is no synthesis to ground on, which §7's R3 dependency requires — and
+"generic" is keyed on the synthesis rather than on the source cards, so the
+pack is not sent at all on such a run and there is nothing to mis-cite. **Mixed grounding is enforced by the
 shape of `SectionBrief` rather than by prompt wording** — `purpose` and `avoid`
 are template constants no model writes, and `literaturePoints` is the only field
 that may carry a claim about the literature, typed as validated claims so an

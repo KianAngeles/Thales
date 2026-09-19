@@ -175,6 +175,128 @@ describe("@@unique([projectId, order])", () => {
   });
 });
 
+describe("deleting a section and closing the gap", () => {
+  /** A four-section outline, orders 0-3. */
+  async function fourSections() {
+    await insertSection("sec1", "p1", 0);
+    await insertSection("sec2", "p1", 1);
+    await insertSection("sec3", "p1", 2);
+    await insertSection("sec4", "p1", 3);
+  }
+
+  async function orders() {
+    const rows = await db.query<{ id: string; order: number }>(
+      `SELECT "id", "order" FROM "ResearchSection" WHERE "projectId" = 'p1' ORDER BY "order" ASC`,
+    );
+
+    return rows.rows;
+  }
+
+  it("leaves a hole when the delete does not renumber", async () => {
+    // What the bug looked like. The board renders `order + 1`, so [0,2,3] reads
+    // as sections 1, 3, 4 after a reload, and nextOrder takes max + 1 so every
+    // later section is appended past the gap rather than into it.
+    await fourSections();
+
+    await db.exec(`DELETE FROM "ResearchSection" WHERE "id" = 'sec2'`);
+
+    expect((await orders()).map((row) => row.order)).toEqual([0, 2, 3]);
+  });
+
+  it("does NOT collide when a shift-down is written in one ascending pass", async () => {
+    // Worth pinning because it corrects the obvious assumption. A delete-and-
+    // shift-down is *not* the same hazard as a reorder: read ascending, the i-th
+    // survivor holds an order >= i, and the slot being written was just vacated —
+    // by the delete, or by the previous statement. So this succeeds.
+    //
+    // `deleteSection` still routes through the shared two-phase helper, for the
+    // reasons its docstring gives: one renumber implementation rather than two,
+    // and safety for any target ordering rather than only a monotonic one. This
+    // test exists so nobody "discovers" that the second pass is redundant here
+    // and removes it from the shared helper, where reordering does need it.
+    await fourSections();
+
+    await db.exec(`
+      BEGIN;
+      DELETE FROM "ResearchSection" WHERE "id" = 'sec2';
+      UPDATE "ResearchSection" SET "order" = 1 WHERE "id" = 'sec3';
+      UPDATE "ResearchSection" SET "order" = 2 WHERE "id" = 'sec4';
+      COMMIT;
+    `);
+
+    expect((await orders()).map((row) => row.order)).toEqual([0, 1, 2]);
+  });
+
+  it("renumbers an already-holed outline without colliding either", async () => {
+    // The state the bug left behind, which a later delete or reorder has to be
+    // able to repair.
+    await insertSection("sec1", "p1", 0);
+    await insertSection("sec3", "p1", 2);
+    await insertSection("sec4", "p1", 3);
+
+    await db.exec(`
+      BEGIN;
+      UPDATE "ResearchSection" SET "order" = -1 WHERE "id" = 'sec1';
+      UPDATE "ResearchSection" SET "order" = -2 WHERE "id" = 'sec3';
+      UPDATE "ResearchSection" SET "order" = -3 WHERE "id" = 'sec4';
+      UPDATE "ResearchSection" SET "order" = 0 WHERE "id" = 'sec1';
+      UPDATE "ResearchSection" SET "order" = 1 WHERE "id" = 'sec3';
+      UPDATE "ResearchSection" SET "order" = 2 WHERE "id" = 'sec4';
+      COMMIT;
+    `);
+
+    expect((await orders()).map((row) => row.order)).toEqual([0, 1, 2]);
+  });
+
+  it("accepts the delete-and-renumber the server actually issues", async () => {
+    // One batch: the delete, then the survivors parked on negative orders, then
+    // their final ones. No observable state has the section gone and a hole left.
+    await fourSections();
+
+    await db.exec(`
+      BEGIN;
+      DELETE FROM "ResearchSection" WHERE "id" = 'sec2';
+      UPDATE "ResearchSection" SET "order" = -1 WHERE "id" = 'sec1';
+      UPDATE "ResearchSection" SET "order" = -2 WHERE "id" = 'sec3';
+      UPDATE "ResearchSection" SET "order" = -3 WHERE "id" = 'sec4';
+      UPDATE "ResearchSection" SET "order" = 0 WHERE "id" = 'sec1';
+      UPDATE "ResearchSection" SET "order" = 1 WHERE "id" = 'sec3';
+      UPDATE "ResearchSection" SET "order" = 2 WHERE "id" = 'sec4';
+      COMMIT;
+    `);
+
+    expect(await orders()).toEqual([
+      { id: "sec1", order: 0 },
+      { id: "sec3", order: 1 },
+      { id: "sec4", order: 2 },
+    ]);
+  });
+
+  it("frees the order a new section then appends into", async () => {
+    // The second half of the bug: with the gap closed, max + 1 lands at the end
+    // of the outline rather than past a hole in it.
+    await fourSections();
+
+    await db.exec(`
+      BEGIN;
+      DELETE FROM "ResearchSection" WHERE "id" = 'sec2';
+      UPDATE "ResearchSection" SET "order" = -1 WHERE "id" = 'sec1';
+      UPDATE "ResearchSection" SET "order" = -2 WHERE "id" = 'sec3';
+      UPDATE "ResearchSection" SET "order" = -3 WHERE "id" = 'sec4';
+      UPDATE "ResearchSection" SET "order" = 0 WHERE "id" = 'sec1';
+      UPDATE "ResearchSection" SET "order" = 1 WHERE "id" = 'sec3';
+      UPDATE "ResearchSection" SET "order" = 2 WHERE "id" = 'sec4';
+      COMMIT;
+    `);
+
+    const next = await db.query<{ max: number | null }>(
+      `SELECT max("order") AS max FROM "ResearchSection" WHERE "projectId" = 'p1'`,
+    );
+
+    expect((next.rows[0].max ?? -1) + 1).toBe(3);
+  });
+});
+
 describe("deleting a section", () => {
   it("keeps the student's notes and clears their sectionId", async () => {
     // The promise the delete confirmation makes. A note is the one part of a

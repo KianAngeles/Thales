@@ -7,6 +7,7 @@ import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionBriefCard } from "@/src/features/research/ui/section-brief-card";
 import { UnassignedWarnings } from "@/src/features/research/ui/unassigned-warnings";
 import { BriefEditor } from "@/src/features/research/ui/brief-editor";
+import { NoteAssignment } from "@/src/features/research/ui/note-assignment";
 
 // The editor reaches a Server Action, which jsdom cannot run. Stubbed so the
 // form renders and its fields can be inspected — what these tests assert is which
@@ -14,6 +15,7 @@ import { BriefEditor } from "@/src/features/research/ui/brief-editor";
 // has to hold.
 vi.mock("@/src/features/research/actions/outline", () => ({
   editBriefAction: vi.fn(),
+  assignNoteAction: vi.fn(),
 }));
 
 // The rendered brief.
@@ -501,5 +503,127 @@ describe("the brief editor", () => {
     expect(document.body.textContent).toContain(
       "kept when the whole outline is regenerated",
     );
+  });
+});
+
+describe("filing notes under a section", () => {
+  const notes = [
+    {
+      id: "n1",
+      kind: "QUOTE",
+      preview: "Workload correlated with exhaustion.",
+      sectionId: "sec1",
+      sectionTitle: null,
+      sourceTitle: "Hartwell 2011",
+    },
+    {
+      id: "n2",
+      kind: "IDEA",
+      preview: "Worth checking the rural sample.",
+      sectionId: "sec2",
+      sectionTitle: "Methodology",
+      sourceTitle: null,
+    },
+    {
+      id: "n3",
+      kind: "GAP",
+      preview: "Nobody measures this directly.",
+      sectionId: null,
+      sectionTitle: null,
+      sourceTitle: null,
+    },
+  ];
+
+  /** Opens the dialog and returns the destination each row would submit. */
+  function openAndReadDestinations() {
+    const view = render(
+      <NoteAssignment
+        projectId={projectId}
+        sectionId="sec1"
+        sectionTitle="Introduction"
+        notes={notes}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /note/i }));
+
+    return [...view.container.querySelectorAll("form")].map((form) => ({
+      noteId: form.querySelector<HTMLInputElement>('[name="noteId"]')!.value,
+      sectionId: form.querySelector<HTMLInputElement>('[name="sectionId"]')!.value,
+    }));
+  }
+
+  it("counts only the notes filed under this section", () => {
+    render(
+      <NoteAssignment
+        projectId={projectId}
+        sectionId="sec1"
+        sectionTitle="Introduction"
+        notes={notes}
+      />,
+    );
+
+    // n1 is here; n2 is under another section; n3 is unfiled.
+    expect(screen.getByRole("button", { name: "1 note" })).toBeTruthy();
+  });
+
+  it("submits an empty destination for a note already filed here", () => {
+    // Unfiling. The form states where the note should end up rather than
+    // toggling, so a double-submit lands on the same value.
+    const destinations = openAndReadDestinations();
+
+    expect(destinations[0]).toEqual({ noteId: "n1", sectionId: "" });
+  });
+
+  it("submits this section as the destination for a note filed elsewhere", () => {
+    const destinations = openAndReadDestinations();
+
+    expect(destinations[1]).toEqual({ noteId: "n2", sectionId: "sec1" });
+    expect(destinations[2]).toEqual({ noteId: "n3", sectionId: "sec1" });
+  });
+
+  it("says where a note is currently filed, because filing it here moves it", () => {
+    // A note sits under one section at a time. A student who did not know it was
+    // somewhere else would experience this as a note going missing from another
+    // section.
+    openAndReadDestinations();
+
+    expect(document.body.textContent).toContain("filed under Methodology");
+  });
+
+  it("says a note moves rather than copies", () => {
+    openAndReadDestinations();
+
+    expect(document.body.textContent).toContain(
+      "filing it here moves it off any section it is under now",
+    );
+  });
+
+  it("marks the notes filed here as pressed, and the others not", () => {
+    openAndReadDestinations();
+
+    const toggles = screen.getAllByRole("button", { pressed: true });
+    const unpressed = screen.getAllByRole("button", { pressed: false });
+
+    expect(toggles).toHaveLength(1);
+    expect(unpressed).toHaveLength(2);
+  });
+
+  it("offers nothing to file when the project has no notes", () => {
+    render(
+      <NoteAssignment
+        projectId={projectId}
+        sectionId="sec1"
+        sectionTitle="Introduction"
+        notes={[]}
+      />,
+    );
+
+    // jest-dom matchers are not registered in this suite, so this reads the DOM
+    // property rather than using toBeDisabled.
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "File notes" })
+        .disabled,
+    ).toBe(true);
   });
 });

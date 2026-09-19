@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ResearchPhase } from "@prisma/client";
+import { ResearchArtifactKind, ResearchPhase } from "@prisma/client";
 import { getProjectMeta } from "@/src/features/research/domain/labels";
 import {
   getNextStep,
@@ -132,6 +132,13 @@ export default async function ResearchProjectPage(props: {
   // already fetched rather than by a join, so the project-level list can say
   // which paper a note came from without a second query.
   const sourceTitles = new Map(sources.map((entry) => [entry.id, entry.title]));
+
+  // The same trick for sections: a note row carries a sectionId, and the Outline
+  // tab has to be able to say which section a note is currently filed under
+  // without a join.
+  const sectionTitles = new Map(
+    sections.map((entry) => [entry.id, entry.title]),
+  );
   const notesWithSource = notes.map((note) => ({
     ...note,
     sourceTitle: note.sourceId ? (sourceTitles.get(note.sourceId) ?? null) : null,
@@ -167,10 +174,36 @@ export default async function ResearchProjectPage(props: {
             label: sourceLabels.get(source.id)?.label ?? source.title,
             qualifies: qualifyingSourceIds.includes(source.id),
           }))}
+          // Every note, wherever it is filed: a note sits under one section at a
+          // time, so each row has to be able to show that it would be moving one
+          // rather than adding it.
+          notes={notesWithSource.map((note) => ({
+            id: note.id,
+            kind: note.kind,
+            // Trimmed here rather than in the client: a note runs to four
+            // thousand characters and the dialog shows a row per note.
+            preview:
+              note.content.length > 140
+                ? `${note.content.slice(0, 140).trimEnd()}…`
+                : note.content,
+            sectionId: note.sectionId,
+            sectionTitle: note.sectionId
+              ? (sectionTitles.get(note.sectionId) ?? null)
+              : null,
+            sourceTitle: note.sourceTitle,
+          }))}
           sourceLabels={sourceLabels}
           qualifyingSourceIds={qualifyingSourceIds}
           hasResearchQuestion={Boolean(project.researchQuestion)}
-          hasSynthesis={artifacts.length > 0}
+          // The two artifacts a brief actually grounds on, not "any artifact".
+          // This is the pre-flight estimate the banner shows; the truth for a
+          // brief already written is its own `generic` flag, which the server
+          // sets from the digest it could build.
+          hasSynthesis={artifacts.some(
+            (artifact) =>
+              artifact.kind === ResearchArtifactKind.THEME_MAP ||
+              artifact.kind === ResearchArtifactKind.GAP_ANALYSIS,
+          )}
           wordTarget={defaultWordTarget(project.level, project.paperType)}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
