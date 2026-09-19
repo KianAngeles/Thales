@@ -5,7 +5,8 @@ project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
 **Status: R0-R3 complete; M1 shipped, release gate met and verified 18
-September 2026.** R0 landed the migration and the domain layer,
+September 2026. R4 built, awaiting review — not yet manually verified.** R0
+landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
 six phase tabs, the sidebar entry and dashboard card, the account export and
@@ -64,10 +65,32 @@ the two that are traps rather than typos are written up in
 estimate (issue #101), with an 11-card pack at 6,657 tokens against Groq's
 8,000 cap — so **D5's 25-source scope is not reachable on a free provider**.
 
-**Next: R4 — outline** (§7). §12 risk 13 is still open: R2 and R3 both
-appended SQL no migration diff can regenerate, and it is verified by
-executing it (`testing.md` §7) rather than by replaying history, which is
-still impossible. D4 remains the one unapproved decision and blocks R5.
+R4 landed the outline: `ResearchSection` with the `SectionSources` join and
+`ResearchNote.sectionId`; a template-driven skeleton created with `createMany`
+and `skipDuplicates` at **no AI cost**; one metered call producing every
+section's brief together, with regenerating a single brief as the cheaper
+default; source assignment with the cross-project rejection; add, rename,
+reorder and delete; methodology guidance on the methodology brief; and word
+targets apportioned from the template. **Mixed grounding is enforced by the
+shape of `SectionBrief` rather than by prompt wording** — `purpose` and `avoid`
+are template constants no model writes, and `literaturePoints` is the only field
+that may carry a claim about the literature, typed as validated claims so an
+unanchored sentence is demoted rather than stored as a finding. R4 has **not**
+had a manual verification pass; its Definition of Done is asserted by tests, not
+yet driven on a real account.
+
+**Next: R5 — draft** (§8), once R4 is reviewed. **D4 is the blocker and is
+still unapproved**: it decides how hard Draft mode is gated, it is the one
+remaining open decision, and R5 cannot start without it.
+
+§12 risk 13 is still open. R2, R3 and R4 all shipped hand-written migrations
+that no diff can regenerate, and each is verified by executing it against an
+ephemeral Postgres (`testing.md` §7) rather than by replaying history, which
+remains impossible. R4's own SQL is exercised by
+`test/research-section-sql.test.ts`, which also pins the one property that
+shapes its server code: the unique index on `(projectId, order)` is **not**
+deferrable, so reordering has to park rows on negative orders before writing
+their final ones.
 
 | This document owns | Lives elsewhere |
 | --- | --- |
@@ -840,6 +863,10 @@ No prose. No drafting. No critique. No reference list. `studentContent` and
 | R4-12 | Methodology guidance on the methodology brief |
 | R4-13 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
 | R4-14 | Tests |
+
+All fourteen landed. **R4-14 is asserted by tests, not by a manual pass** —
+unlike R3-19 there was no run on a real account, so the Definition of Done above
+is verified in the suite and not yet in the product.
 
 ---
 

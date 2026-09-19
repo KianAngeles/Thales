@@ -20,6 +20,15 @@ const R2_MIGRATION =
 const R3_MIGRATION =
   "prisma/migrations/20260907090000_add_research_artifact_and_chat/migration.sql";
 
+// R4's half of the same obligation (roadmap.md §2, item 2): account deletion
+// relies on cascade, so a phase adding a model has to *verify* deletion still
+// runs rather than edit anything. R4 adds two things in its way — a section
+// table hanging off both User and ResearchProject, and a join table with foreign
+// keys to sections and sources — and a note whose sectionId is SetNull, which
+// like documentId means deletion performs an UPDATE on the way through.
+const R4_MIGRATION =
+  "prisma/migrations/20260919090000_add_research_section/migration.sql";
+
 function r2Sql() {
   return readFileSync(R2_MIGRATION, "utf8").replace(
     /^ALTER TYPE "(?:DocumentOrigin|UsageFeature|ProgressEventType)"[^;]*;$/gm,
@@ -59,6 +68,9 @@ beforeAll(async () => {
 
   await db.exec(r2Sql());
   await db.exec(r3Sql());
+  // R4 needs no ALTER TYPE stripping: it adds no enum values, which is what
+  // keeps its own migration a single file.
+  await db.exec(readFileSync(R4_MIGRATION, "utf8"));
 }, 60_000);
 
 afterAll(async () => {
@@ -67,9 +79,11 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.exec(`
+    DELETE FROM "_SectionSources";
     DELETE FROM "ResearchArtifact";
     DELETE FROM "ChatSession";
     DELETE FROM "ResearchNote";
+    DELETE FROM "ResearchSection";
     DELETE FROM "ResearchSource";
     DELETE FROM "ResearchProject";
     DELETE FROM "Document";
@@ -101,7 +115,21 @@ beforeEach(async () => {
 
     INSERT INTO "ChatSession"("id","userId","researchProjectId")
     VALUES ('c1','u1','p1');
+
+    INSERT INTO "ResearchSection"
+      ("id","slot","title","order","updatedAt","projectId","userId")
+    VALUES
+      ('sec1','introduction','Introduction',0,NOW(),'p1','u1'),
+      ('sec2','rrl','Review of Related Literature',1,NOW(),'p1','u1'),
+      ('sec3','introduction','Introduction',0,NOW(),'p2','u2');
+
+    INSERT INTO "_SectionSources"("A","B")
+    VALUES ('sec1','s1'), ('sec2','s1'), ('sec2','s2'), ('sec3','s3');
   `);
+
+  // Filed under a section, so deletion has to perform the sectionId SET NULL on
+  // its way through rather than only dropping rows.
+  await db.exec(`UPDATE "ResearchNote" SET "sectionId" = 'sec2' WHERE "id" = 'n1';`);
 });
 
 async function count(table: string, where = "TRUE") {
@@ -135,6 +163,60 @@ describe("deleting the account", () => {
 
     expect(await count("ResearchSource", `"userId" = 'u2'`)).toBe(1);
     expect(await count("ResearchProject", `"userId" = 'u2'`)).toBe(1);
+  });
+
+  it("succeeds with an outline present, assignments and filed notes included", async () => {
+    // R4's verification of obligation 2. Three things are new in the path: the
+    // section rows themselves, the join table's foreign keys, and a note whose
+    // sectionId is SetNull — which, like documentId, makes deletion an UPDATE
+    // partway through rather than a pure cascade.
+    await expect(
+      db.exec(`DELETE FROM "User" WHERE "id" = 'u1';`),
+    ).resolves.toBeDefined();
+  });
+
+  it("takes the sections and their assignments with it", async () => {
+    await db.exec(`DELETE FROM "User" WHERE "id" = 'u1';`);
+
+    expect(await count("ResearchSection", `"userId" = 'u1'`)).toBe(0);
+    // Both ends of every assignment for u1 are gone, so no orphan row is left
+    // pointing at a section that no longer exists.
+    expect(await count("_SectionSources", `"A" IN ('sec1','sec2')`)).toBe(0);
+  });
+
+  it("leaves another student's outline standing", async () => {
+    await db.exec(`DELETE FROM "User" WHERE "id" = 'u1';`);
+
+    expect(await count("ResearchSection", `"userId" = 'u2'`)).toBe(1);
+    expect(await count("_SectionSources", `"A" = 'sec3'`)).toBe(1);
+  });
+});
+
+describe("deleting a section, mid-project", () => {
+  it("keeps the note filed under it and clears the link", async () => {
+    // The promise the delete confirmation makes to the student. A note is the
+    // one part of a project nothing can regenerate.
+    await db.exec(`DELETE FROM "ResearchSection" WHERE "id" = 'sec2';`);
+
+    expect(await count("ResearchNote", `"id" = 'n1'`)).toBe(1);
+    expect(await count("ResearchNote", `"id" = 'n1' AND "sectionId" IS NULL`)).toBe(
+      1,
+    );
+  });
+
+  it("drops only that section's assignments", async () => {
+    await db.exec(`DELETE FROM "ResearchSection" WHERE "id" = 'sec2';`);
+
+    expect(await count("_SectionSources", `"A" = 'sec2'`)).toBe(0);
+    expect(await count("_SectionSources", `"A" = 'sec1'`)).toBe(1);
+  });
+
+  it("leaves the sources themselves alone", async () => {
+    // Unassigning is not deleting. A source removed from the plan is still in
+    // the library and still in the reference list.
+    await db.exec(`DELETE FROM "ResearchSection" WHERE "id" = 'sec2';`);
+
+    expect(await count("ResearchSource", `"id" IN ('s1','s2')`)).toBe(2);
   });
 });
 
