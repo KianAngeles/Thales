@@ -9,11 +9,15 @@ import {
 import { z } from "zod";
 
 import {
+  BRIEF_TEXT_MAX_LENGTH,
   EXCLUSION_REASON_MAX_LENGTH,
+  MAX_BRIEF_LITERATURE_POINTS,
+  MAX_SECTION_WORD_TARGET,
   MAX_SOURCE_AUTHORS,
   NOTE_CONTENT_MAX_LENGTH,
   PAGE_REF_MAX_LENGTH,
   RESEARCH_FIELD_MAX_LENGTH,
+  SECTION_TITLE_MAX_LENGTH,
   SOURCE_ABSTRACT_MAX_LENGTH,
   RESEARCH_TITLE_MAX_LENGTH,
   SOURCE_FIELD_MAX_LENGTH,
@@ -326,3 +330,107 @@ export const noteSchema = z
   });
 
 export type NoteInput = z.infer<typeof noteSchema>;
+
+// --- R4: the outline -------------------------------------------------------
+
+/**
+ * A section heading.
+ *
+ * Whitespace-collapsed like every other title here: a heading pasted out of a
+ * Word document arrives with a trailing newline, and that is not the student's
+ * intent.
+ */
+const sectionTitle = z
+  .string()
+  .transform(collapseWhitespace)
+  .pipe(
+    z
+      .string()
+      .min(1, "Give the section a title.")
+      .max(
+        SECTION_TITLE_MAX_LENGTH,
+        `Keep the title under ${SECTION_TITLE_MAX_LENGTH} characters.`,
+      ),
+  );
+
+/**
+ * A section a student added by hand.
+ *
+ * `slot` is derived from the title rather than asked for. It is a key, not a
+ * label — nothing a student types belongs in it — and deriving it here means the
+ * one place that decides what a slot may look like is this schema.
+ */
+export const createSectionSchema = z.object({
+  projectId: z.string().min(1),
+  title: sectionTitle,
+  wordTarget: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_SECTION_WORD_TARGET)
+    .nullable()
+    .default(null),
+});
+
+export type CreateSectionInputShape = z.infer<typeof createSectionSchema>;
+
+export const renameSectionSchema = z.object({
+  projectId: z.string().min(1),
+  sectionId: z.string().min(1),
+  title: sectionTitle,
+});
+
+export const wordTargetSchema = z.object({
+  projectId: z.string().min(1),
+  sectionId: z.string().min(1),
+  /**
+   * An empty field clears the target. `null` and `0` are different answers —
+   * "no target" versus "a target of nothing" — and only the first is reachable.
+   */
+  wordTarget: z
+    .union([z.literal(""), z.coerce.number().int().min(1).max(MAX_SECTION_WORD_TARGET)])
+    .transform((value) => (value === "" ? null : value)),
+});
+
+/**
+ * One brief, as a hand edit submits it.
+ *
+ * **`purpose` and `avoid` are absent on purpose.** They are template constants,
+ * not student text, and accepting them here would make the structural half of
+ * the brief editable into a field-specific claim that never passed a citation
+ * check — the exact separation `domain/outline.ts` exists to hold.
+ *
+ * `literaturePoints` keeps its `sourceIds` so an edit does not silently strip a
+ * claim's anchoring, but `kind` is not accepted: the validator sets that, never
+ * the client (§4).
+ */
+export const editBriefSchema = z.object({
+  projectId: z.string().min(1),
+  sectionId: z.string().min(1),
+  argument: z
+    .string()
+    .transform((value) => value.trim())
+    .pipe(z.string().max(BRIEF_TEXT_MAX_LENGTH))
+    .default(""),
+  literaturePoints: z
+    .array(
+      z.object({
+        text: z
+          .string()
+          .transform((value) => value.trim())
+          .pipe(z.string().min(1).max(BRIEF_TEXT_MAX_LENGTH)),
+        sourceIds: z.array(z.string().min(1)).default([]),
+      }),
+    )
+    .max(MAX_BRIEF_LITERATURE_POINTS)
+    .default([]),
+});
+
+export type EditBriefInput = z.infer<typeof editBriefSchema>;
+
+export const assignSourceSchema = z.object({
+  projectId: z.string().min(1),
+  sectionId: z.string().min(1),
+  sourceId: z.string().min(1),
+  assigned: z.coerce.boolean(),
+});

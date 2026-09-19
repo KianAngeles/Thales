@@ -176,3 +176,49 @@ export const CARD_TEXT_MAX_LENGTH = 600;
  * typecheck and lint both pass.
  */
 export const MAX_BATCH_WAIT_SECONDS = 180;
+
+// --- R4: the outline -------------------------------------------------------
+
+/** A section heading, which for a five-chapter thesis runs long. */
+export const SECTION_TITLE_MAX_LENGTH = 200;
+
+/**
+ * The slot key on a section a student added themselves.
+ *
+ * Short because it is a key, not a label: the title carries the words a reader
+ * sees, and `slot` exists so a rename cannot orphan the rows pointing at it.
+ */
+export const SECTION_SLOT_MAX_LENGTH = 60;
+
+/**
+ * How many sections one outline may hold.
+ *
+ * The templates ship four to five. The ceiling is for the sections a student
+ * adds beyond them — appendices, a conceptual framework, a definition of terms —
+ * and is set where one AI call can still write a brief for every one of them:
+ * briefs are generated together in a single response, so the section count is
+ * what bounds that response's size. Past this the generation would be truncated
+ * mid-object, which reads to a student as a failed run.
+ */
+export const MAX_SECTIONS_PER_PROJECT = 15;
+
+/** Any one prose field on a brief: the argument, a literature point. */
+export const BRIEF_TEXT_MAX_LENGTH = 800;
+
+/**
+ * How many literature points one brief carries.
+ *
+ * The model is asked for 2-5. The cap is what keeps the outline generation's
+ * response inside its token ceiling once every section carries points of its
+ * own, and a brief with a dozen is a literature review rather than a plan.
+ */
+export const MAX_BRIEF_LITERATURE_POINTS = 6;
+
+/**
+ * The largest word target a section may be given.
+ *
+ * A sanity bound on a hand-typed number, not a judgement about paper length: it
+ * stops a typo of 120000 from rendering a total that makes the whole strip
+ * meaningless.
+ */
+export const MAX_SECTION_WORD_TARGET = 50_000;
