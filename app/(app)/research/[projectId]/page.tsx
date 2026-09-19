@@ -19,6 +19,9 @@ import {
 } from "@/src/features/research/server/sources";
 import { listNotes } from "@/src/features/research/server/notes";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
+import { listSections } from "@/src/features/research/server/sections";
+import { defaultWordTarget } from "@/src/features/research/domain/templates";
+import { OutlineBoard } from "@/src/features/research/ui/outline-board";
 import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/domain/matrix";
 import { readQuestionFields } from "@/src/features/research/domain/project-fields";
 import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
@@ -93,13 +96,15 @@ export default async function ResearchProjectPage(props: {
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const [sources, needingCards, notes, artifacts, usage] = await Promise.all([
-    listSources(appUser.id, project.id),
-    listSourcesNeedingCards(appUser.id, project.id),
-    listNotes(appUser.id, project.id),
-    listArtifacts(appUser.id, project.id),
-    getUsageSnapshotForUser(appUser.id, appUser.timeZone),
-  ]);
+  const [sources, needingCards, notes, artifacts, sections, usage] =
+    await Promise.all([
+      listSources(appUser.id, project.id),
+      listSourcesNeedingCards(appUser.id, project.id),
+      listNotes(appUser.id, project.id),
+      listArtifacts(appUser.id, project.id),
+      listSections(appUser.id, project.id),
+      getUsageSnapshotForUser(appUser.id, appUser.timeZone),
+    ]);
 
   // The matrix and the coverage warnings are derived here, on the server,
   // from rows already fetched. No AI call, no second query — which is the
@@ -146,6 +151,27 @@ export default async function ResearchProjectPage(props: {
           sourceLabels={sourceLabels}
           qualifyingSourceIds={qualifyingSourceIds}
           hasResearchQuestion={Boolean(project.researchQuestion)}
+          remainingCredits={usage.remainingCredits}
+          allowanceCredits={usage.allowanceCredits}
+        />
+      ) : descriptor.phase === ResearchPhase.OUTLINE ? (
+        <OutlineBoard
+          key={descriptor.phase}
+          projectId={project.id}
+          sections={sections}
+          // The assignment dialog lists every source, qualifying or not: a
+          // student may legitimately plan around a paper they have not finished
+          // reading, and the row says so rather than hiding it.
+          sources={sources.map((source) => ({
+            id: source.id,
+            label: sourceLabels.get(source.id)?.label ?? source.title,
+            qualifies: qualifyingSourceIds.includes(source.id),
+          }))}
+          sourceLabels={sourceLabels}
+          qualifyingSourceIds={qualifyingSourceIds}
+          hasResearchQuestion={Boolean(project.researchQuestion)}
+          hasSynthesis={artifacts.length > 0}
+          wordTarget={defaultWordTarget(project.level, project.paperType)}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />

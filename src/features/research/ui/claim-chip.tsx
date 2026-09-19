@@ -158,8 +158,14 @@ export function ClaimChips({
   );
 }
 
-/** The ids a string's own markers resolve to, so they are not repeated after it. */
-function inlineIds(text: string, packSourceIds: PackSourceIds): Set<string> {
+/**
+ * The ids a string's own markers resolve to, so they are not repeated after it.
+ *
+ * Exported because any surface rendering prose beside `ClaimChips` needs the same
+ * de-duplication — R4's section briefs do. A second copy of this rule would be
+ * how "chipped once here, twice there" gets shipped.
+ */
+export function inlineIds(text: string, packSourceIds: PackSourceIds): Set<string> {
   const ids = new Set<string>();
   const pattern = new RegExp(MARKER_PATTERN.source, "gi");
   let match: RegExpExecArray | null;
