@@ -1,0 +1,596 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// R4's brief generation: the one AI call, and the grounding separation it has to
+// hold.
+//
+// **This is the file that matters most in R4.** §3 makes R4 the first phase with
+// mixed grounding, and the risk is not that a brief is unhelpful — it is that a
+// structural field quietly carries an empirical claim about the student's field
+// with nothing behind it. The R3-19 pass found exactly that failure shipped in
+// synthesis: two fields skipped the validator and rule 5 was never consulted on
+// them (`grounding-and-citations.md` §8a, trap 1). These tests exist so R4 cannot
+// repeat it.
+
+const mocks = vi.hoisted(() => ({
+  completeStructured: vi.fn(),
+  getGroqProvider: vi.fn(),
+  getOpenRouterProvider: vi.fn(),
+  isGeminiConfigured: vi.fn(),
+  generateGeminiResearchJson: vi.fn(),
+}));
+
+vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/lib/ai/providers/index", () => ({
+  completeStructured: mocks.completeStructured,
+  getGroqProvider: mocks.getGroqProvider,
+  getOpenRouterProvider: mocks.getOpenRouterProvider,
+}));
+vi.mock("@/src/lib/ai/gemini/client", () => ({
+  isGeminiConfigured: mocks.isGeminiConfigured,
+  geminiResearchModel: "gemini-test",
+}));
+vi.mock("@/src/lib/ai/gemini/research", () => ({
+  generateGeminiResearchJson: mocks.generateGeminiResearchJson,
+}));
+
+import {
+  buildOutlinePrompt,
+  runOutlineBriefs,
+  runSingleBrief,
+  validateBriefs,
+  type BriefTarget,
+} from "@/src/features/research/server/outline";
+import {
+  BareCitationError,
+  buildSourcePack,
+} from "@/src/features/research/server/citation-validation";
+
+const groq = {
+  id: "GROQ",
+  label: "Groq",
+  endpoint: "https://example.invalid",
+  structuredModel: "groq-test",
+  maxRequestTokens: 8_000,
+};
+
+const packed = [
+  { index: 1, id: "s1", title: "Paper one", text: "Findings:\n- A relates to B." },
+  { index: 2, id: "s2", title: "Paper two", text: "Findings:\n- A does not relate to B." },
+];
+
+const pack = buildSourcePack(packed);
+
+const targets: BriefTarget[] = [
+  {
+    id: "sec1",
+    slot: "rrl",
+    title: "Review of Related Literature",
+    order: 0,
+    purpose: "Organise the literature by theme and end at the gap.",
+    avoid: "A chain of one-paragraph summaries.",
+  },
+  {
+    id: "sec2",
+    slot: "methodology",
+    title: "Research Methodology",
+    order: 1,
+    purpose: "Justify the design and describe the respondents.",
+    avoid: "Presenting findings.",
+  },
+];
+
+const input = {
+  sections: targets,
+  packed,
+  pack,
+  researchQuestion: "How does A relate to B?",
+  field: "Education",
+  level: "UNDERGRADUATE",
+  paperType: "THESIS",
+  synthesisDigest: "Theme: Measurement\n  - Instruments differ. [S1] [S2]",
+};
+
+/** A well-formed response for the two targets above. */
+function answer() {
+  return {
+    sections: [
+      {
+        slot: "rrl",
+        argument: "Establish that the field has not settled the question.",
+        literaturePoints: [
+          { text: "The two disagree about measurement [S1].", sourceIds: ["S1", "S2"] },
+        ],
+      },
+      {
+        slot: "methodology",
+        argument: "Justify a design that can separate the two effects.",
+        literaturePoints: [],
+        methodology: {
+          design: "Choose a design that can answer the question as asked.",
+          sampling: "Define the frame before the size.",
+          instrument: "Say how validity was established.",
+          analysis: "Name the test and why it fits the data.",
+          ethics: "Consent, and what happens to the data afterwards.",
+        },
+      },
+    ],
+  };
+}
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) {
+    mock.mockReset();
+  }
+
+  mocks.isGeminiConfigured.mockReturnValue(false);
+  mocks.getGroqProvider.mockReturnValue(groq);
+  mocks.getOpenRouterProvider.mockReturnValue(null);
+  mocks.completeStructured.mockResolvedValue(answer());
+});
+
+describe("the structural half never comes from the model", () => {
+  it("takes purpose and avoid from the template, ignoring what the model sent", () => {
+    // The hard line in §3. If the model could write `purpose`, a field-specific
+    // empirical claim could enter a brief without ever passing a citation check —
+    // which is the one route the type system is there to close.
+    const briefs = validateBriefs(
+      {
+        sections: [
+          {
+            slot: "rrl",
+            argument: "x",
+            literaturePoints: [],
+            purpose: "Screen time definitely reduces attention in children.",
+            avoid: "Anything I disagree with.",
+          },
+        ],
+      },
+      targets,
+      pack,
+      { generic: false, packSourceIds: ["s1", "s2"] },
+    );
+
+    const brief = briefs?.get("sec1");
+
+    expect(brief?.purpose).toBe(
+      "Organise the literature by theme and end at the gap.",
+    );
+    expect(brief?.avoid).toBe("A chain of one-paragraph summaries.");
+    expect(brief?.purpose).not.toContain("Screen time");
+  });
+});
+
+describe("a brief never asserts a finding without a marker", () => {
+  it("demotes an unanchored literature point to an interpretation", () => {
+    const briefs = validateBriefs(
+      {
+        sections: [
+          {
+            slot: "rrl",
+            argument: "x",
+            literaturePoints: [
+              { text: "Everyone agrees screen time is harmful.", sourceIds: [] },
+            ],
+          },
+        ],
+      },
+      targets,
+      pack,
+      { generic: false, packSourceIds: ["s1", "s2"] },
+    );
+
+    const point = briefs?.get("sec1")?.literaturePoints[0];
+
+    // §4: it never renders looking like a finding, and the UI puts it in its own
+    // labelled block.
+    expect(point?.kind).toBe("interpretation");
+    expect(point?.sourceIds).toEqual([]);
+  });
+
+  it("keeps a point anchored to a source in the pack as a finding", () => {
+    const briefs = validateBriefs(answer(), targets, pack, {
+      generic: false,
+      packSourceIds: ["s1", "s2"],
+    });
+
+    const point = briefs?.get("sec1")?.literaturePoints[0];
+
+    expect(point?.kind).toBe("finding");
+    expect(point?.sourceIds).toEqual(["s1", "s2"]);
+  });
+
+  it("drops a marker that resolves to nothing and demotes what is left", () => {
+    // Rule 2 and rule 4 together: [S9] does not exist in a two-source pack.
+    const briefs = validateBriefs(
+      {
+        sections: [
+          {
+            slot: "rrl",
+            argument: "x",
+            literaturePoints: [{ text: "A claim [S9].", sourceIds: ["S9"] }],
+          },
+        ],
+      },
+      targets,
+      pack,
+      { generic: false, packSourceIds: ["s1", "s2"] },
+    );
+
+    const point = briefs?.get("sec1")?.literaturePoints[0];
+
+    expect(point?.kind).toBe("interpretation");
+    expect(point?.text).not.toContain("[S9]");
+  });
+});
+
+describe("rule 5 applies to every generated field", () => {
+  it("rejects an author-year in the argument", () => {
+    // The argument is structural, which is exactly why this is worth asserting:
+    // trap 1 in §8a was a field nobody thought needed the check.
+    expect(() =>
+      validateBriefs(
+        {
+          sections: [
+            {
+              slot: "rrl",
+              argument: "As Reyes (2021) showed, the field is unsettled.",
+              literaturePoints: [],
+            },
+          ],
+        },
+        targets,
+        pack,
+        { generic: false, packSourceIds: ["s1", "s2"] },
+      ),
+    ).toThrow(BareCitationError);
+  });
+
+  it("rejects an author-year inside methodology guidance", () => {
+    // ADVICE-level content has even less business naming a source than a
+    // literature point does, and §3 calls ADVICE the level most likely to drift.
+    expect(() =>
+      validateBriefs(
+        {
+          sections: [
+            {
+              slot: "methodology",
+              argument: "Justify the design.",
+              literaturePoints: [],
+              methodology: {
+                design: "Use the approach of (Creswell, 2014).",
+                sampling: "",
+                instrument: "",
+                analysis: "",
+                ethics: "",
+              },
+            },
+          ],
+        },
+        targets,
+        pack,
+        { generic: false, packSourceIds: ["s1", "s2"] },
+      ),
+    ).toThrow(BareCitationError);
+  });
+
+  it("rejects an author-year in a literature point", () => {
+    expect(() =>
+      validateBriefs(
+        {
+          sections: [
+            {
+              slot: "rrl",
+              argument: "x",
+              literaturePoints: [
+                { text: "Smith (2019) disagrees.", sourceIds: ["S1"] },
+              ],
+            },
+          ],
+        },
+        targets,
+        pack,
+        { generic: false, packSourceIds: ["s1", "s2"] },
+      ),
+    ).toThrow(BareCitationError);
+  });
+});
+
+describe("methodology guidance is attached to one section only", () => {
+  it("keeps it on the methodology section", () => {
+    const briefs = validateBriefs(answer(), targets, pack, {
+      generic: false,
+      packSourceIds: ["s1", "s2"],
+    });
+
+    expect(briefs?.get("sec2")?.methodology?.sampling).toContain("frame");
+  });
+
+  it("ignores it on any other section, whatever the model returned", () => {
+    // Not a retry — the field is simply not read there. A model that attached
+    // methodology guidance to the introduction is wrong about where it goes, not
+    // about how to write it.
+    const briefs = validateBriefs(
+      {
+        sections: [
+          {
+            slot: "rrl",
+            argument: "x",
+            literaturePoints: [],
+            methodology: {
+              design: "This does not belong here.",
+              sampling: "",
+              instrument: "",
+              analysis: "",
+              ethics: "",
+            },
+          },
+        ],
+      },
+      targets,
+      pack,
+      { generic: false, packSourceIds: ["s1", "s2"] },
+    );
+
+    expect(briefs?.get("sec1")?.methodology).toBeNull();
+  });
+
+  it("stores null rather than five empty strings", () => {
+    const briefs = validateBriefs(
+      {
+        sections: [
+          {
+            slot: "methodology",
+            argument: "x",
+            literaturePoints: [],
+            methodology: {
+              design: "",
+              sampling: "",
+              instrument: "",
+              analysis: "",
+              ethics: "",
+            },
+          },
+        ],
+      },
+      targets,
+      pack,
+      { generic: false, packSourceIds: ["s1", "s2"] },
+    );
+
+    expect(briefs?.get("sec2")?.methodology).toBeNull();
+  });
+});
+
+describe("matching briefs to sections", () => {
+  it("matches on slot, never on position", () => {
+    // A response one entry short would otherwise shift every brief onto the wrong
+    // section — worse than a missing brief, because it looks correct.
+    const briefs = validateBriefs(
+      {
+        sections: [
+          { slot: "methodology", argument: "Second section's brief.", literaturePoints: [] },
+        ],
+      },
+      targets,
+      pack,
+      { generic: false, packSourceIds: ["s1", "s2"] },
+    );
+
+    expect(briefs?.has("sec1")).toBe(false);
+    expect(briefs?.get("sec2")?.argument).toBe("Second section's brief.");
+  });
+
+  it("drops a slot the model invented", () => {
+    const briefs = validateBriefs(
+      {
+        sections: [
+          { slot: "conclusion", argument: "No such section here.", literaturePoints: [] },
+          { slot: "rrl", argument: "Real.", literaturePoints: [] },
+        ],
+      },
+      targets,
+      pack,
+      { generic: false, packSourceIds: ["s1", "s2"] },
+    );
+
+    expect(briefs?.size).toBe(1);
+    expect(briefs?.get("sec1")?.argument).toBe("Real.");
+  });
+
+  it("returns null for a response with nothing usable", () => {
+    for (const raw of [null, {}, { sections: [] }, { sections: "no" }]) {
+      expect(
+        validateBriefs(raw, targets, pack, {
+          generic: false,
+          packSourceIds: [],
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it("records the pack order, so a stored marker stays resolvable", () => {
+    // Without this, `[S1]` in a brief renders as literal text a month later —
+    // §8a trap 2, which R3-19 found shipped.
+    const briefs = validateBriefs(answer(), targets, pack, {
+      generic: false,
+      packSourceIds: ["s1", "s2"],
+    });
+
+    expect(briefs?.get("sec1")?.packSourceIds).toEqual(["s1", "s2"]);
+  });
+});
+
+describe("one call for every brief", () => {
+  it("makes exactly one provider call for the whole outline", async () => {
+    // Roadmap §7 is explicit. Splitting it would multiply the spend by the
+    // section count for no gain.
+    await runOutlineBriefs(input);
+
+    expect(mocks.completeStructured).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts every section in that one prompt", async () => {
+    await runOutlineBriefs(input);
+
+    const prompt = mocks.completeStructured.mock.calls[0][1][0].content;
+
+    expect(prompt).toContain("slot: rrl");
+    expect(prompt).toContain("slot: methodology");
+  });
+
+  it("returns a brief per section, keyed by section id", async () => {
+    const run = await runOutlineBriefs(input);
+
+    expect([...run.briefs.keys()].sort()).toEqual(["sec1", "sec2"]);
+    expect(run.provider).toBe("GROQ");
+    expect(run.model).toBe("groq-test");
+  });
+
+  it("regenerates a single brief through the same call, with one section", async () => {
+    await runSingleBrief({ ...input, sections: [targets[0]] });
+
+    const prompt = mocks.completeStructured.mock.calls[0][1][0].content;
+
+    expect(mocks.completeStructured).toHaveBeenCalledTimes(1);
+    expect(prompt).toContain("slot: rrl");
+    expect(prompt).not.toContain("slot: methodology");
+  });
+
+  it("refuses to use the single-brief path for several sections", async () => {
+    // A guard against the cheap path quietly becoming the expensive one.
+    await expect(runSingleBrief(input)).rejects.toThrow(
+      /regenerates exactly one section/,
+    );
+  });
+});
+
+describe("generating without a synthesis", () => {
+  const genericInput = {
+    ...input,
+    packed: [],
+    pack: buildSourcePack([]),
+    synthesisDigest: "",
+  };
+
+  it("is allowed, and marks every brief generic", async () => {
+    // Roadmap §7: allowed, with a banner. The structure is useful on its own.
+    const run = await runOutlineBriefs(genericInput);
+
+    expect(run.generic).toBe(true);
+    // Every brief carries the flag, not just the run: the board renders the
+    // banner per section, and a section whose brief did not admit it would read
+    // as grounded.
+    expect([...run.briefs.values()].every((brief) => brief.generic)).toBe(true);
+  });
+
+  it("tells the model to make no claim about the literature", async () => {
+    await runOutlineBriefs(genericInput);
+
+    const prompt = mocks.completeStructured.mock.calls[0][1][0].content;
+
+    expect(prompt).toContain("make no claim about what the literature says");
+    expect(prompt).toContain('"literaturePoints": an empty array');
+  });
+
+  it("omits the citation rules, having no sources to cite", async () => {
+    await runOutlineBriefs(genericInput);
+
+    const prompt = mocks.completeStructured.mock.calls[0][1][0].content;
+
+    expect(prompt).not.toContain("Every source is numbered");
+  });
+});
+
+describe("the prompt", () => {
+  it("carries the citation rules and the separation rules when sources exist", () => {
+    const prompt = buildOutlinePrompt(input, { strict: false });
+
+    expect(prompt).toContain("Every source is numbered");
+    expect(prompt).toContain('"literaturePoints" is the ONLY place');
+    expect(prompt).toContain("Do not put findings there.");
+  });
+
+  it("includes the numbered pack", () => {
+    const prompt = buildOutlinePrompt(input, { strict: false });
+
+    expect(prompt).toContain("=== [S1] ===");
+    expect(prompt).toContain("=== [S2] ===");
+  });
+
+  it("includes the synthesis digest when there is one", () => {
+    expect(buildOutlinePrompt(input, { strict: false })).toContain(
+      "Instruments differ. [S1] [S2]",
+    );
+  });
+
+  it("adds the stricter prefix on the retry", () => {
+    const prompt = buildOutlinePrompt(input, { strict: true });
+
+    expect(prompt).toContain("a previous attempt was rejected");
+  });
+
+  it("says plainly when there is no research question", () => {
+    const prompt = buildOutlinePrompt(
+      { ...input, researchQuestion: null },
+      { strict: false },
+    );
+
+    expect(prompt).toContain("not settled on a research question");
+  });
+});
+
+describe("the retry loop", () => {
+  it("retries once with a stricter prompt after a bare citation", async () => {
+    mocks.completeStructured
+      .mockResolvedValueOnce({
+        sections: [
+          { slot: "rrl", argument: "As Reyes (2021) showed.", literaturePoints: [] },
+        ],
+      })
+      .mockResolvedValueOnce(answer());
+
+    const run = await runOutlineBriefs(input);
+
+    expect(mocks.completeStructured).toHaveBeenCalledTimes(2);
+    expect(
+      mocks.completeStructured.mock.calls[1][1][0].content,
+    ).toContain("a previous attempt was rejected");
+    expect(run.briefs.size).toBe(2);
+  });
+
+  it("throws BareCitationError when the stricter prompt also cites by name", async () => {
+    mocks.completeStructured.mockResolvedValue({
+      sections: [
+        { slot: "rrl", argument: "Reyes (2021) again.", literaturePoints: [] },
+      ],
+    });
+
+    await expect(runOutlineBriefs(input)).rejects.toThrow(BareCitationError);
+  });
+
+  it("fails honestly when the response is unreadable twice", async () => {
+    mocks.completeStructured.mockResolvedValue({ nonsense: true });
+
+    await expect(runOutlineBriefs(input)).rejects.toThrow(
+      /came back unreadable, twice/,
+    );
+  });
+
+  it("refuses up front when no provider is configured", async () => {
+    mocks.getGroqProvider.mockReturnValue(null);
+    mocks.getOpenRouterProvider.mockReturnValue(null);
+    mocks.isGeminiConfigured.mockReturnValue(false);
+
+    await expect(runOutlineBriefs(input)).rejects.toThrow(
+      /No AI provider is configured/,
+    );
+    expect(mocks.completeStructured).not.toHaveBeenCalled();
+  });
+
+  it("carries degraded grounding through to the result", async () => {
+    // A brief is only as grounded as the cards it read, and the badge says so.
+    const run = await runOutlineBriefs(input, undefined, true);
+
+    expect(run.degradedGrounding).toBe(true);
+  });
+});

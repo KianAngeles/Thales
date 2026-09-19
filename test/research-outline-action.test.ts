@@ -1,0 +1,641 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ResearchTemplate, UsageFeature } from "@prisma/client";
+
+// The outline actions: the two refusals, metering, and which button spends what.
+//
+// The refusal tests are the ones that matter, per testing.md §5: proof the AI
+// call is **not made**, not merely that a message came back. A refusal that still
+// spends a request is a bug the error message hides.
+//
+// The other property asserted here is the cost split. Creating the skeleton is
+// free and writing the briefs is metered, and that separation is the reason a
+// student can lay out their paper before deciding to pay — so a regression that
+// quietly metered the skeleton, or stopped metering the briefs, has to fail.
+
+const mocks = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  revalidatePath: vi.fn(),
+  readOwnedProject: vi.fn(),
+  assembleSourcePack: vi.fn(),
+  listArtifacts: vi.fn(),
+  createSkeleton: vi.fn(),
+  runOutlineBriefs: vi.fn(),
+  runSingleBrief: vi.fn(),
+  listSections: vi.fn(),
+  saveBriefs: vi.fn(),
+  createSection: vi.fn(),
+  renameSection: vi.fn(),
+  deleteSection: vi.fn(),
+  reorderSections: vi.fn(),
+  setSourceAssignment: vi.fn(),
+  setWordTarget: vi.fn(),
+  updateBrief: vi.fn(),
+  runMetered: vi.fn(),
+  estimateGeneration: vi.fn(),
+  readPreferences: vi.fn(),
+  isAnyChatProviderConfigured: vi.fn(),
+  count: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: { researchSource: { count: mocks.count } },
+}));
+vi.mock("@/src/server/auth/session", () => ({
+  requireOnboardedAppUser: mocks.requireUser,
+}));
+vi.mock("@/src/features/research/server/projects", () => ({
+  readOwnedProject: mocks.readOwnedProject,
+}));
+vi.mock("@/src/features/research/server/source-pack", () => ({
+  assembleSourcePack: mocks.assembleSourcePack,
+}));
+vi.mock("@/src/features/research/server/artifacts", () => ({
+  listArtifacts: mocks.listArtifacts,
+}));
+vi.mock("@/src/features/research/server/outline", () => ({
+  createSkeleton: mocks.createSkeleton,
+  runOutlineBriefs: mocks.runOutlineBriefs,
+  runSingleBrief: mocks.runSingleBrief,
+}));
+vi.mock("@/src/features/research/server/sections", () => ({
+  listSections: mocks.listSections,
+  saveBriefs: mocks.saveBriefs,
+  createSection: mocks.createSection,
+  renameSection: mocks.renameSection,
+  deleteSection: mocks.deleteSection,
+  reorderSections: mocks.reorderSections,
+  setSourceAssignment: mocks.setSourceAssignment,
+  setWordTarget: mocks.setWordTarget,
+  updateBrief: mocks.updateBrief,
+}));
+vi.mock("@/src/features/study-partner/server/chain", () => ({
+  isAnyChatProviderConfigured: mocks.isAnyChatProviderConfigured,
+}));
+vi.mock("@/src/features/settings/server/read", () => ({
+  readPreferences: mocks.readPreferences,
+}));
+vi.mock("@/src/features/usage/domain/estimates", () => ({
+  estimateGeneration: mocks.estimateGeneration,
+}));
+vi.mock("@/src/features/usage/server/meter", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/src/features/usage/server/meter")
+  >("@/src/features/usage/server/meter");
+
+  return { ...actual, runMetered: mocks.runMetered };
+});
+
+import { UsageLimitError } from "@/src/features/usage/server/meter";
+import { BareCitationError } from "@/src/features/research/server/citation-validation";
+import {
+  addSectionAction,
+  assignSourceAction,
+  createOutlineAction,
+  deleteSectionAction,
+  editBriefAction,
+  generateBriefsAction,
+  regenerateBriefAction,
+  renameSectionAction,
+  reorderSectionsAction,
+} from "@/src/features/research/actions/outline";
+
+const project = {
+  id: "p1",
+  researchQuestion: "How does A relate to B?",
+  field: "Education",
+  level: "UNDERGRADUATE",
+  paperType: "THESIS",
+  template: ResearchTemplate.IMRAD,
+};
+
+const section = {
+  id: "sec1",
+  slot: "introduction",
+  title: "Introduction",
+  order: 0,
+  brief: null,
+  wordTarget: 2400,
+  generationCount: 0,
+  briefEditedAt: null,
+  projectId: "p1",
+  sourceIds: [],
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+function form(entries: Record<string, string>) {
+  const data = new FormData();
+
+  for (const [key, value] of Object.entries(entries)) {
+    data.set(key, value);
+  }
+
+  return data;
+}
+
+function briefRun() {
+  return {
+    briefs: new Map([
+      [
+        "sec1",
+        {
+          purpose: "p",
+          avoid: "a",
+          argument: "arg",
+          literaturePoints: [],
+          methodology: null,
+          generic: false,
+          packSourceIds: ["s1"],
+        },
+      ],
+    ]),
+    provider: "GROQ",
+    model: "groq-test",
+    degradedGrounding: false,
+    generic: false,
+  };
+}
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) {
+    mock.mockReset();
+  }
+
+  mocks.requireUser.mockResolvedValue({
+    id: "u1",
+    timeZone: "Asia/Manila",
+  });
+  mocks.readOwnedProject.mockResolvedValue(project);
+  mocks.isAnyChatProviderConfigured.mockReturnValue(true);
+  mocks.listSections.mockResolvedValue([section]);
+  mocks.assembleSourcePack.mockResolvedValue({
+    packed: [{ index: 1, id: "s1", title: "Paper", text: "text" }],
+    excluded: [],
+    pack: { byIndex: new Map([[1, "s1"]]), allowed: new Set(["s1"]) },
+    rows: [],
+    sourceIds: ["s1"],
+  });
+  mocks.listArtifacts.mockResolvedValue([]);
+  mocks.count.mockResolvedValue(0);
+  mocks.createSkeleton.mockResolvedValue({ created: 4, alreadyPresent: false });
+  mocks.runOutlineBriefs.mockResolvedValue(briefRun());
+  mocks.runSingleBrief.mockResolvedValue(briefRun());
+  mocks.saveBriefs.mockResolvedValue(1);
+  mocks.readPreferences.mockResolvedValue({ preferredProvider: null });
+  mocks.estimateGeneration.mockReturnValue({ credits: 200 });
+  mocks.runMetered.mockImplementation(async (_config: unknown, run: () => unknown) => ({
+    value: await run(),
+  }));
+  mocks.createSection.mockResolvedValue(section);
+  mocks.renameSection.mockResolvedValue(true);
+  mocks.deleteSection.mockResolvedValue(true);
+  mocks.reorderSections.mockResolvedValue(true);
+  mocks.setSourceAssignment.mockResolvedValue({ ok: true });
+  mocks.setWordTarget.mockResolvedValue(true);
+  mocks.updateBrief.mockResolvedValue(true);
+});
+
+describe("creating the outline is free", () => {
+  it("never touches the meter", async () => {
+    // The whole point of splitting the two buttons: a student sees the shape of
+    // their paper without spending anything.
+    const state = await createOutlineAction({}, form({ projectId: "p1" }));
+
+    expect(state.saved).toBe(true);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+  });
+
+  it("passes the project's own template through", async () => {
+    await createOutlineAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.createSkeleton).toHaveBeenCalledWith(
+      "u1",
+      expect.objectContaining({ projectId: "p1", template: ResearchTemplate.IMRAD }),
+    );
+  });
+
+  it("works before a question is saved", async () => {
+    // Structure first, briefs later — the structure does not depend on the
+    // question the way a brief does.
+    mocks.readOwnedProject.mockResolvedValue({ ...project, researchQuestion: null });
+
+    expect((await createOutlineAction({}, form({ projectId: "p1" }))).saved).toBe(
+      true,
+    );
+  });
+
+  it("says so quietly when the outline was already there", async () => {
+    mocks.createSkeleton.mockResolvedValue({ created: 0, alreadyPresent: true });
+
+    const state = await createOutlineAction({}, form({ projectId: "p1" }));
+
+    expect(state.alreadyPresent).toBe(true);
+  });
+
+  it("refuses a project that is not the caller's", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    const state = await createOutlineAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toBe("That project could not be found.");
+    expect(mocks.createSkeleton).not.toHaveBeenCalled();
+  });
+});
+
+describe("the refusals spend nothing", () => {
+  it("refuses to write briefs with no research question, and makes no call", async () => {
+    mocks.readOwnedProject.mockResolvedValue({ ...project, researchQuestion: null });
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toContain("Save a research question first");
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+    expect(mocks.saveBriefs).not.toHaveBeenCalled();
+  });
+
+  it("refuses to write briefs with no sections, and makes no call", async () => {
+    mocks.listSections.mockResolvedValue([]);
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toContain("Create the outline first");
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+  });
+
+  it("refuses when no provider is configured, before the meter", async () => {
+    mocks.isAnyChatProviderConfigured.mockReturnValue(false);
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toContain("No AI provider is configured");
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("refuses a single-brief regeneration with no question", async () => {
+    mocks.readOwnedProject.mockResolvedValue({ ...project, researchQuestion: null });
+
+    const state = await regenerateBriefAction(
+      {},
+      form({ projectId: "p1", sectionId: "sec1" }),
+    );
+
+    expect(state.message).toContain("Save a research question first");
+    expect(mocks.runSingleBrief).not.toHaveBeenCalled();
+  });
+
+  it("refuses a section that is not in this project", async () => {
+    // A sectionId from another of the student's papers would otherwise have its
+    // brief rewritten from this project's sources.
+    const state = await regenerateBriefAction(
+      {},
+      form({ projectId: "p1", sectionId: "sec-other" }),
+    );
+
+    expect(state.message).toBe("That section could not be found.");
+    expect(mocks.runSingleBrief).not.toHaveBeenCalled();
+  });
+});
+
+describe("brief generation is metered", () => {
+  it("runs under RESEARCH_WRITING", async () => {
+    await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.runMetered).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "u1",
+        feature: UsageFeature.RESEARCH_WRITING,
+      }),
+      expect.any(Function),
+    );
+  });
+
+  it("makes the provider call inside the metered callback, not beside it", async () => {
+    // Called next to runMetered, the allowance would be checked while the request
+    // was already away.
+    let ranInside = false;
+
+    mocks.runMetered.mockImplementation(async (_c: unknown, run: () => unknown) => {
+      expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+      const value = await run();
+      ranInside = mocks.runOutlineBriefs.mock.calls.length === 1;
+
+      return { value };
+    });
+
+    await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(ranInside).toBe(true);
+  });
+
+  it("surfaces a usage limit as the form's normal message, writing nothing", async () => {
+    // The error builds its own message from a UsageSnapshot, as the synthesis
+    // action's test does — what matters here is that it arrives as a message
+    // rather than a crash, and that nothing was written.
+    mocks.runMetered.mockRejectedValue(new UsageLimitError({} as never));
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toBeTruthy();
+    expect(state.saved).toBeUndefined();
+    expect(mocks.saveBriefs).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a fabricated citation as a message, leaving the outline untouched", async () => {
+    mocks.runMetered.mockRejectedValue(new BareCitationError(["Reyes (2021)"]));
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toBeTruthy();
+    expect(state.saved).toBeUndefined();
+    expect(mocks.saveBriefs).not.toHaveBeenCalled();
+  });
+
+  it("regenerating one brief is also metered", async () => {
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }));
+
+    expect(mocks.runMetered).toHaveBeenCalledWith(
+      expect.objectContaining({ feature: UsageFeature.RESEARCH_WRITING }),
+      expect.any(Function),
+    );
+    expect(mocks.runSingleBrief).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends exactly one section to the single-brief path", async () => {
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }));
+
+    expect(mocks.runSingleBrief.mock.calls[0][0].sections).toHaveLength(1);
+  });
+});
+
+describe("regeneration and student edits", () => {
+  it("preserves edited briefs by default", async () => {
+    await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.saveBriefs).toHaveBeenCalledWith(
+      "u1",
+      expect.any(Array),
+      { preserveEdited: true },
+    );
+  });
+
+  it("replaces them only when the student opted in", async () => {
+    await generateBriefsAction(
+      {},
+      form({ projectId: "p1", replaceEdits: "on" }),
+    );
+
+    expect(mocks.saveBriefs).toHaveBeenCalledWith("u1", expect.any(Array), {
+      preserveEdited: false,
+    });
+  });
+
+  it("reports how many edits were preserved", async () => {
+    // One brief returned, none written, so one was kept.
+    mocks.saveBriefs.mockResolvedValue(0);
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.preservedEdits).toBe(1);
+  });
+
+  it("replaces the brief when regenerating that one section explicitly", async () => {
+    // The student pressed the button on that section, which is consent the
+    // whole-outline path cannot assume.
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }));
+
+    expect(mocks.saveBriefs).toHaveBeenCalledWith("u1", expect.any(Array), {
+      preserveEdited: false,
+    });
+  });
+});
+
+describe("the free operations never meter", () => {
+  it("renames without spending", async () => {
+    const state = await renameSectionAction(
+      {},
+      form({ projectId: "p1", sectionId: "sec1", title: "Chapter One" }),
+    );
+
+    expect(state.saved).toBe(true);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty title", async () => {
+    const state = await renameSectionAction(
+      {},
+      form({ projectId: "p1", sectionId: "sec1", title: "   " }),
+    );
+
+    expect(state.message).toBe("Give the section a title.");
+    expect(mocks.renameSection).not.toHaveBeenCalled();
+  });
+
+  it("deletes without spending", async () => {
+    const state = await deleteSectionAction(
+      {},
+      form({ projectId: "p1", sectionId: "sec1" }),
+    );
+
+    expect(state.saved).toBe(true);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("reorders without spending", async () => {
+    await reorderSectionsAction(
+      {},
+      form({ projectId: "p1", orderedIds: "sec2,sec1" }),
+    );
+
+    expect(mocks.reorderSections).toHaveBeenCalledWith("u1", "p1", [
+      "sec2",
+      "sec1",
+    ]);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("ignores empty ids in a submitted order", async () => {
+    await reorderSectionsAction(
+      {},
+      form({ projectId: "p1", orderedIds: "sec1,,sec2," }),
+    );
+
+    expect(mocks.reorderSections).toHaveBeenCalledWith("u1", "p1", [
+      "sec1",
+      "sec2",
+    ]);
+  });
+
+  it("assigns a source without spending, and surfaces a refusal", async () => {
+    mocks.setSourceAssignment.mockResolvedValue({
+      ok: false,
+      message: "A source can only be assigned to a section of the same project.",
+    });
+
+    const state = await assignSourceAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        sourceId: "s9",
+        assigned: "on",
+      }),
+    );
+
+    expect(state.message).toContain("same project");
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("adds a section with a derived slot, never a typed one", async () => {
+    await addSectionAction(
+      {},
+      form({ projectId: "p1", title: "Definition of Terms" }),
+    );
+
+    const input = mocks.createSection.mock.calls[0][1];
+
+    expect(input.title).toBe("Definition of Terms");
+    // Prefixed, so naming a section "Methodology" cannot acquire the methodology
+    // slot's guidance.
+    expect(input.slot).toMatch(/^custom-definition-of-terms-/);
+  });
+
+  it("refuses to add past the section cap", async () => {
+    mocks.listSections.mockResolvedValue(
+      Array.from({ length: 15 }, (_, index) => ({ ...section, id: `sec${index}` })),
+    );
+
+    const state = await addSectionAction({}, form({ projectId: "p1", title: "X" }));
+
+    expect(state.message).toContain("holds up to");
+    expect(mocks.createSection).not.toHaveBeenCalled();
+  });
+});
+
+describe("editing a brief by hand", () => {
+  const edited = {
+    ...section,
+    brief: {
+      purpose: "From the template.",
+      avoid: "Also from the template.",
+      argument: "The model wrote this.",
+      literaturePoints: [],
+      methodology: null,
+      generic: false,
+      packSourceIds: ["s1", "s2"],
+    },
+  };
+
+  beforeEach(() => {
+    mocks.listSections.mockResolvedValue([edited]);
+  });
+
+  it("is free", async () => {
+    const state = await editBriefAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        argument: "Mine now.",
+        literaturePoints: "[]",
+      }),
+    );
+
+    expect(state.saved).toBe(true);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("keeps purpose and avoid from the stored brief, not the form", async () => {
+    // The structural half is not editable into a claim about the literature that
+    // never passed a citation check.
+    await editBriefAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        argument: "Mine now.",
+        literaturePoints: "[]",
+        purpose: "Screen time reduces attention.",
+      }),
+    );
+
+    const written = mocks.updateBrief.mock.calls[0][2];
+
+    expect(written.purpose).toBe("From the template.");
+    expect(written.avoid).toBe("Also from the template.");
+  });
+
+  it("preserves packSourceIds, so markers stay resolvable", async () => {
+    await editBriefAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        argument: "Still mentions [S1].",
+        literaturePoints: "[]",
+      }),
+    );
+
+    expect(mocks.updateBrief.mock.calls[0][2].packSourceIds).toEqual([
+      "s1",
+      "s2",
+    ]);
+  });
+
+  it("sets kind from the sourceIds rather than trusting the client", async () => {
+    // §4 puts this in code. A client that could send kind: "finding" could dress
+    // an unanchored sentence as a cited one.
+    await editBriefAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        argument: "x",
+        literaturePoints: JSON.stringify([
+          { text: "Anchored.", sourceIds: ["s1"], kind: "interpretation" },
+          { text: "Unanchored.", sourceIds: [], kind: "finding" },
+        ]),
+      }),
+    );
+
+    const points = mocks.updateBrief.mock.calls[0][2].literaturePoints;
+
+    expect(points[0].kind).toBe("finding");
+    expect(points[1].kind).toBe("interpretation");
+  });
+
+  it("rejects unreadable JSON without writing", async () => {
+    const state = await editBriefAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        argument: "x",
+        literaturePoints: "{not json",
+      }),
+    );
+
+    expect(state.message).toContain("could not be read");
+    expect(mocks.updateBrief).not.toHaveBeenCalled();
+  });
+
+  it("refuses a section that is not the caller's", async () => {
+    mocks.listSections.mockResolvedValue([]);
+
+    const state = await editBriefAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        argument: "x",
+        literaturePoints: "[]",
+      }),
+    );
+
+    expect(state.message).toBe("That section could not be found.");
+    expect(mocks.updateBrief).not.toHaveBeenCalled();
+  });
+});
