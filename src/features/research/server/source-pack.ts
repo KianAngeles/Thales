@@ -2,6 +2,14 @@ import "server-only";
 
 import { prisma } from "@/src/lib/db/client";
 import { allocateBudget } from "@/src/lib/ai/grounding/budget";
+import {
+  ProviderChainError,
+  ProviderRequestError,
+} from "@/src/lib/ai/provider-errors";
+import {
+  estimatePromptTokens,
+  promptCharBudget,
+} from "@/src/lib/ai/token-budget";
 import { MAX_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import {
   buildMatrix,
@@ -215,4 +223,144 @@ export function renderPack(packed: PackedSource[]): string {
         `=== [S${source.index}] ===\n${source.text}`,
     )
     .join("\n\n");
+}
+
+// --- Pre-flight: does this prompt fit one request to this provider? ---------
+
+/**
+ * A pack that will not fit, and what would.
+ *
+ * `maxSources` is the number of cards that *would* fit, derived from the
+ * average card actually in this pack rather than from a nominal card size. That
+ * matters because card sizes vary by several hundred characters — a figure
+ * derived from an assumed size would tell a student to drop to a count that
+ * still does not fit.
+ */
+export type PackTooLarge = {
+  /** The provider's per-request ceiling, in tokens. */
+  limitTokens: number;
+  /** What this prompt is estimated to cost, in tokens. */
+  estimatedTokens: number;
+  /** How many of these cards would fit. May be 0. */
+  maxSources: number;
+  /** How many were in the prompt. */
+  sourceCount: number;
+};
+
+/**
+ * Whether a built prompt fits one request to a provider, or null when it does.
+ *
+ * **Why this exists at all.** `maxRequestTokens` was honoured only in
+ * `source-cards.ts`, so an over-budget synthesis or outline prompt was sent,
+ * rejected, recorded as a generic attempt failure, and the chain fell through —
+ * leaving the student with no statement that the request was too large and no
+ * hint that reducing the source count is the one action that fixes it (#105).
+ *
+ * **Why it refuses rather than trims.** `source-cards.ts` can shrink a paper and
+ * ask again, because the middle of a paper is the least load-bearing part of it.
+ * A pack has no equivalent: every card is a source the analysis is supposed to
+ * see, and quietly dropping one would change the answer while looking like a
+ * success. So the honest outcomes are to send it or to say how many would fit.
+ *
+ * A provider with no ceiling (`null`) always fits — this narrows nothing that
+ * works today.
+ *
+ * The estimate is `promptCharBudget`'s, which is deliberately conservative: at
+ * 3.5 characters per token against a measured 3.96-4.28, a prompt this says
+ * will not fit is genuinely close to the ceiling rather than comfortably under
+ * it. Erring this way costs a student a refusal they could perhaps have
+ * squeezed past; erring the other way costs them the opaque fall-through this
+ * check exists to remove.
+ */
+export function checkPackFits(input: {
+  /** The prompt as it would be sent, pack included. */
+  promptChars: number;
+  /** The same prompt built with an empty pack — everything that is not a card. */
+  overheadChars: number;
+  sourceCount: number;
+  maxRequestTokens: number | null | undefined;
+}): PackTooLarge | null {
+  if (!input.maxRequestTokens) {
+    return null;
+  }
+
+  const budget = promptCharBudget(input.maxRequestTokens);
+
+  if (input.promptChars <= budget) {
+    return null;
+  }
+
+  const packChars = Math.max(0, input.promptChars - input.overheadChars);
+  const perCard = input.sourceCount > 0 ? packChars / input.sourceCount : 0;
+  const roomForCards = Math.max(0, budget - input.overheadChars);
+
+  return {
+    limitTokens: input.maxRequestTokens,
+    estimatedTokens: estimatePromptTokens(input.promptChars),
+    // Floored: a fractional card is a card that does not fit.
+    maxSources: perCard > 0 ? Math.floor(roomForCards / perCard) : 0,
+    sourceCount: input.sourceCount,
+  };
+}
+
+/**
+ * The refusal a provider gets instead of a doomed request.
+ *
+ * Shaped as a `ProviderRequestError` with `kind: "too_large"` so it travels the
+ * path the card path's refusal already travels: `describeOne` renders the limit
+ * and the requested size, and `providerChainError` raises its `tooLarge` flag.
+ * Nothing new had to be taught to `provider-errors.ts`.
+ */
+export function packTooLargeError(
+  providerLabel: string,
+  fit: PackTooLarge,
+): ProviderRequestError {
+  return new ProviderRequestError(
+    providerLabel,
+    `${providerLabel} cannot take ${fit.sourceCount} sources in one request.`,
+    {
+      kind: "too_large",
+      status: null,
+      retryAfterSeconds: null,
+      tokenLimit: fit.limitTokens,
+      requestedTokens: fit.estimatedTokens,
+    },
+  );
+}
+
+/**
+ * What to tell a student when no configured provider can take the pack.
+ *
+ * Built here rather than in `provider-errors.ts` because only this layer knows
+ * what a "source" is, and "reduce to N sources" is the entire value of the
+ * message. Plain prose with no markdown: the form states render this straight
+ * into a paragraph, so asterisks would reach the student as asterisks.
+ *
+ * `maxSources` of 0 is a different sentence, because telling someone to reduce
+ * to zero sources tells them nothing — at that point the cards themselves are
+ * the problem.
+ *
+ * A `ProviderChainError` rather than a new error class: it already extends
+ * `PublicError`, so `getErrorMessage` surfaces the message verbatim, and it
+ * already carries the `tooLarge` flag any caller would want to branch on.
+ * `transient: false` is the honest value — waiting cannot make a prompt smaller.
+ */
+export function packTooLargeChainError(
+  fit: PackTooLarge,
+  subject: string,
+): ProviderChainError {
+  const limit = fit.limitTokens.toLocaleString("en-US");
+  const estimated = fit.estimatedTokens.toLocaleString("en-US");
+
+  const message =
+    fit.maxSources <= 0
+      ? `Your sources are too large to ${subject} on the free AI tier — one source card alone exceeds the ${limit}-token limit per request. Nothing was saved, and waiting will not change it. Shortening the cards, or adding a paid provider key, is what would.`
+      : `${fit.sourceCount} sources are too large to ${subject} in one request on the free AI tier — about ${estimated} tokens against a ${limit}-token limit. Nothing was saved, and waiting will not change it. Reduce to ${fit.maxSources} ${fit.maxSources === 1 ? "source" : "sources"} by reordering so the ones you want come first and marking the rest excluded, or add a paid provider key.`;
+
+  return new ProviderChainError(message, {
+    transient: false,
+    retryAfterSeconds: null,
+    tooLarge: true,
+    misconfigured: false,
+  });
 }
