@@ -1,0 +1,653 @@
+import "server-only";
+
+import { AiProvider, type ResearchTemplate } from "@prisma/client";
+import { prisma } from "@/src/lib/db/client";
+import {
+  completeStructured,
+  getGroqProvider,
+  getOpenRouterProvider,
+  type OpenAiCompatibleProvider,
+} from "@/src/lib/ai/providers/index";
+import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
+import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
+import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import {
+  providerChainError,
+  type ProviderFailure,
+} from "@/src/lib/ai/provider-errors";
+import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
+import type { SectionBrief } from "@/src/features/research/domain/outline";
+import {
+  getTemplateSlots,
+  isMethodologySlot,
+  sectionWordTarget,
+} from "@/src/features/research/domain/templates";
+import {
+  BareCitationError,
+  buildSourcePack,
+  logValidation,
+  validateClaims,
+  validateProse,
+  type SourcePack,
+} from "@/src/features/research/server/citation-validation";
+import { renderPack, type PackedSource } from "@/src/features/research/server/source-pack";
+import { toMessage } from "@/src/lib/errors";
+
+// Creating the outline skeleton, and generating the briefs that hang off it.
+//
+// **Two operations with very different costs, deliberately kept apart.**
+// Creating the skeleton is free: it is `createMany` over the project's template
+// and spends nothing. Generating the briefs is one metered AI call. A student
+// gets the shape of their paper without paying for it, and pays only when they
+// want the briefs written — which also means a failed generation leaves a usable
+// outline behind rather than nothing.
+//
+// ## Grounding: mixed, and separated by type rather than by instruction
+//
+// R4 is the first phase with mixed grounding (`grounding-and-citations.md` §3).
+// Structural guidance is `ADVICE`; anything about what the literature says is
+// `PROJECT`-grounded, carries `[Sn]`, and goes through the same validator.
+//
+// The separation is enforced by the shape of `SectionBrief`, not by asking the
+// model nicely — see the long note at the top of `domain/outline.ts`. In this
+// file that means:
+//
+// - `purpose` and `avoid` are **never read from the model's response**. They are
+//   copied from `templates.ts` after the call returns. Even a model that
+//   returned them is ignored.
+// - `argument` goes through `validateProse`, so rule 5 applies.
+// - `literaturePoints` goes through `validateClaims`, so an unanchored sentence
+//   is demoted to an interpretation rather than stored as a finding.
+// - methodology guidance goes through `validateProse` field by field. It is
+//   `ADVICE` and should carry no citation at all, which is exactly why it is
+//   checked — §3 calls `ADVICE` the level most likely to drift into confident
+//   field-specific claims.
+//
+// Briefs are cached and read by R5's drafting, so the student's grounding
+// preference is overridden to strict. §3 states that as a property of any
+// generation whose output becomes grounding for other work, and names R4's
+// briefs specifically. Like the other research generations, that is honoured by
+// stating the rules inline rather than by calling `groundingRule()`.
+
+// --- R4-4: the skeleton ----------------------------------------------------
+
+export type SkeletonResult = {
+  /** How many rows this call actually inserted. Zero means it was already there. */
+  created: number;
+  /** Whether the project already had an outline before this ran. */
+  alreadyPresent: boolean;
+};
+
+/**
+ * Create the sections a template calls for.
+ *
+ * **`createMany` with `skipDuplicates`, and never a read-then-write.** The
+ * transaction pooler makes `prisma.$transaction(async tx => …)` unsafe
+ * (architecture.md §2), so idempotency under a double-submit comes from
+ * `@@unique([projectId, order])` plus `skipDuplicates` instead of from a lock we
+ * cannot take (data-model.md §7). A student who double-clicks Generate gets one
+ * outline, not two interleaved ones.
+ *
+ * The count `createMany` returns is what tells the caller whether anything was
+ * inserted, so "you already have an outline" is a fact read off the write rather
+ * than a guess from a preceding count that could have been stale.
+ */
+export async function createSkeleton(
+  userId: string,
+  input: {
+    projectId: string;
+    template: ResearchTemplate;
+    wordTarget: number;
+  },
+): Promise<SkeletonResult | null> {
+  // Ownership of the parent, before writing children that point at it. A
+  // `createMany` cannot be scoped by a `where`, so this check is its own query.
+  const project = await prisma.researchProject.findFirst({
+    where: { id: input.projectId, userId },
+    select: { id: true },
+  });
+
+  if (!project) {
+    return null;
+  }
+
+  const slots = getTemplateSlots(input.template);
+
+  const result = await prisma.researchSection.createMany({
+    data: slots.map((slot) => ({
+      projectId: input.projectId,
+      userId,
+      slot: slot.slot,
+      title: slot.title,
+      order: slot.order,
+      wordTarget: sectionWordTarget(slot.wordShare, input.wordTarget),
+    })),
+    skipDuplicates: true,
+  });
+
+  return {
+    created: result.count,
+    alreadyPresent: result.count < slots.length,
+  };
+}
+
+// --- R4-5: brief generation ------------------------------------------------
+
+/** One section the generator has to write a brief for. */
+export type BriefTarget = {
+  id: string;
+  slot: string;
+  title: string;
+  order: number;
+  purpose: string;
+  avoid: string;
+};
+
+export type OutlineBriefInput = {
+  sections: BriefTarget[];
+  /** The numbered pack, or empty when there is no synthesis to draw on. */
+  packed: PackedSource[];
+  pack: SourcePack;
+  researchQuestion: string | null;
+  field: string | null;
+  level: string;
+  paperType: string;
+  /** Themes and gaps, rendered compactly. Empty when synthesis is absent. */
+  synthesisDigest: string;
+};
+
+export type OutlineBriefRun = {
+  /** Brief per section id. A section the model skipped is simply absent. */
+  briefs: Map<string, SectionBrief>;
+  provider: AiProvider;
+  model: string;
+  degradedGrounding: boolean;
+  /** No synthesis was available, so the briefs are structural only. */
+  generic: boolean;
+};
+
+/**
+ * Whether this run has to degrade to a structural brief.
+ *
+ * **Keyed on the synthesis, not on the source cards**, and that is a decision
+ * rather than an implementation detail. `roadmap.md` §7 says it twice: the R3
+ * dependency is to "degrade to a generic brief and say so when synthesis is
+ * absent", and the empty state is "generation is allowed, with a banner saying
+ * briefs will be generic".
+ *
+ * The alternative — grounding briefs on the cached source cards directly when no
+ * synthesis exists — was considered and rejected. It would work, and the
+ * citation validator would apply identically, but it would mean doing R3's reduce
+ * step inside R4's call:
+ *
+ * - **The student never reviews it.** Synthesis artifacts are shown, editable,
+ *   and carry `editedAt`; briefs built from them inherit those corrections.
+ *   Briefs built from raw cards would reduce eleven papers into per-section
+ *   claims that nobody ever sees as claims, at outline quality, with no step at
+ *   which a student could disagree.
+ * - **It duplicates the map/reduce shape** `architecture.md` §3 exists to
+ *   protect, producing a second, cheaper, invisible synthesis alongside the real
+ *   one.
+ * - **It needs a third provenance state.** `generic` is a boolean meaning "this
+ *   brief does not draw on your literature". A brief grounded on cards but not on
+ *   a synthesis is neither, and nothing records the difference.
+ *
+ * The remedy for the student is cheap and already signposted: synthesise, then
+ * regenerate. The banner says exactly that.
+ *
+ * A digest that comes back empty although artifacts exist — every claim dropped
+ * because its sources are not in this pack — also counts as generic, which is
+ * correct: there is genuinely nothing grounded to build on.
+ */
+function isGenericRun(input: OutlineBriefInput): boolean {
+  return input.synthesisDigest.trim().length === 0;
+}
+
+const CITATION_RULES = [
+  "- Every source is numbered. Refer to a source ONLY as [S1], [S2] and so on, matching the numbers below.",
+  "- NEVER write an author name, a year, a title, or a journal in a citation position. Not once, not as an example, not in an explanation. Write [S3], never \"Reyes (2021)\".",
+  "- Only cite numbers that appear in the list. Do not invent a source, and do not refer to work you know of that is not listed.",
+  "- Every literature point must carry the numbers of the sources behind it in its sourceIds array, using the same [Sn] form.",
+  "- If you cannot support a statement from the listed sources, leave sourceIds empty. It will be shown separately as your interpretation rather than as a finding.",
+];
+
+/**
+ * The instruction that keeps the two grounding levels apart in the *output*.
+ *
+ * The type enforces it regardless, but a model told plainly which field is for
+ * which produces a usable brief on the first attempt instead of a repaired one.
+ */
+const SEPARATION_RULES = [
+  '- "argument" is about the STRUCTURE of the paper: what this section has to establish for the next one to follow. Do not put findings there.',
+  '- "literaturePoints" is the ONLY place to say what the sources show. Every entry needs its [Sn] numbers.',
+  "- Do not state anything about the student's field as fact unless a listed source supports it and you cite that source.",
+];
+
+const STRICTER_PREFIX = [
+  "IMPORTANT: a previous attempt was rejected because it cited a source by name instead of by number.",
+  "Write [S1], [S2] and nothing else in every citation position. No authors. No years. No titles.",
+];
+
+export function buildOutlinePrompt(
+  input: OutlineBriefInput,
+  options: { strict: boolean },
+): string {
+  const hasSources = input.packed.length > 0;
+
+  return [
+    ...(options.strict ? STRICTER_PREFIX : []),
+    "You are helping a student turn their research into a writing plan. For each section of their paper, write a brief.",
+    hasSources
+      ? "You have their structured notes on the papers they have read — not the papers themselves. Work only from what is below."
+      : "They have not synthesised any sources yet, so write the briefs structurally and make no claim about what the literature says.",
+    "",
+    "Rules:",
+    ...(hasSources ? CITATION_RULES : []),
+    ...SEPARATION_RULES,
+    "",
+    `The student is writing a ${input.paperType} at ${input.level} level.`,
+    input.field ? `Their field: ${input.field}` : null,
+    input.researchQuestion
+      ? `Their research question: ${input.researchQuestion}`
+      : "They have not settled on a research question yet.",
+    "",
+    input.synthesisDigest
+      ? `What their synthesis found:\n${input.synthesisDigest}`
+      : null,
+    "",
+    "Return JSON with a \"sections\" array. One entry per section below, each with:",
+    '- "slot": the section\'s slot, copied exactly from the list.',
+    '- "argument": one or two sentences on what this section must establish for the paper to hold together. Structural, not empirical.',
+    hasSources
+      ? '- "literaturePoints": 2-5 entries, each { "text", "sourceIds" }, saying what the collected sources contribute to THIS section. Omit or leave empty for a section the literature does not bear on, such as the methodology.'
+      : '- "literaturePoints": an empty array. There is no synthesis to draw on.',
+    '- "methodology": ONLY on the section whose slot is "methodology". An object with "design", "sampling", "instrument", "analysis" and "ethics" — process guidance on how to choose and justify each, not claims about this field. Omit it entirely for every other section.',
+    "",
+    "The sections, in order:",
+    input.sections
+      .map(
+        (section) =>
+          `- slot: ${section.slot}\n  title: ${section.title}\n  what it must accomplish: ${section.purpose}\n  what belongs elsewhere: ${section.avoid}`,
+      )
+      .join("\n"),
+    hasSources ? `\nThe ${input.packed.length} sources:` : null,
+    hasSources ? renderPack(input.packed) : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+}
+
+const OUTLINE_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    sections: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        properties: {
+          slot: { type: "string" },
+          argument: { type: "string" },
+          literaturePoints: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                text: { type: "string" },
+                sourceIds: { type: "array", items: { type: "string" } },
+              },
+              required: ["text", "sourceIds"],
+              additionalProperties: false,
+            },
+          },
+          methodology: {
+            type: "object",
+            properties: {
+              design: { type: "string" },
+              sampling: { type: "string" },
+              instrument: { type: "string" },
+              analysis: { type: "string" },
+              ethics: { type: "string" },
+            },
+            required: ["design", "sampling", "instrument", "analysis", "ethics"],
+            additionalProperties: false,
+          },
+        },
+        required: ["slot", "argument", "literaturePoints"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["sections"],
+  additionalProperties: false,
+};
+
+/**
+ * Room for the answer.
+ *
+ * Five to seven briefs, each with an argument, several anchored literature
+ * points, and one of them carrying five fields of methodology guidance, runs
+ * past the 4,096-token default — and a response cut off mid-object is
+ * unreadable JSON, which reads to the student as a failed run. The same
+ * reasoning, and the same number, as the synthesis call next door.
+ */
+const OUTLINE_MAX_OUTPUT_TOKENS = 8_192;
+
+type Attempt = {
+  provider: AiProvider;
+  label: string;
+  model: string;
+  run: (prompt: string) => Promise<unknown>;
+};
+
+/**
+ * The chain, Gemini included.
+ *
+ * Like a synthesis and unlike a source card, this reads cards rather than a PDF,
+ * so no request here is PDF-capable and the reason cards avoid Gemini does not
+ * apply. This is asked-for work, so honouring the student's preferred provider
+ * is the ordinary case of architecture.md §3 property 4.
+ */
+function buildAttempts(): Attempt[] {
+  const attempts: Attempt[] = [];
+
+  if (isGeminiConfigured()) {
+    attempts.push({
+      provider: AiProvider.GEMINI,
+      label: "Gemini",
+      model: geminiResearchModel,
+      run: (prompt) =>
+        generateGeminiResearchJson({
+          prompt,
+          schema: OUTLINE_SCHEMA,
+          temperature: 0.3,
+        }),
+    });
+  }
+
+  for (const provider of [getGroqProvider(), getOpenRouterProvider()].filter(
+    (entry): entry is OpenAiCompatibleProvider => Boolean(entry),
+  )) {
+    attempts.push({
+      provider: provider.id,
+      label: provider.label,
+      model: provider.structuredModel,
+      run: (prompt) =>
+        completeStructured(provider, [{ role: "user", content: prompt }], {
+          schemaName: "research_outline_briefs",
+          schema: OUTLINE_SCHEMA,
+          temperature: 0.3,
+          maxTokens: OUTLINE_MAX_OUTPUT_TOKENS,
+        }),
+    });
+  }
+
+  return attempts;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || Array.isArray(value) || typeof value !== "object") {
+    return null;
+  }
+
+  return value as Record<string, unknown>;
+}
+
+/**
+ * Everything the model returned, put through the validator before any of it is
+ * believed.
+ *
+ * Throws `BareCitationError` the moment an author-year appears anywhere —
+ * including inside methodology guidance, which is `ADVICE` and has even less
+ * business naming a source than a literature point does. §8 rule 5 is
+ * deliberately all-or-nothing: a response that invented one citation has no
+ * claim on being trusted for the rest.
+ *
+ * Returns null for a shape with nothing usable in it, which the caller treats as
+ * a retryable failure.
+ *
+ * **`purpose` and `avoid` are taken from `targets`, never from `raw`.** That is
+ * the structural half of the mixed-grounding rule, and reading it from the model
+ * would be the one place a field-specific claim could enter a brief without
+ * passing a citation check.
+ */
+export function validateBriefs(
+  raw: unknown,
+  targets: BriefTarget[],
+  pack: SourcePack,
+  options: { generic: boolean; packSourceIds: string[] },
+): Map<string, SectionBrief> | null {
+  const record = asRecord(raw);
+  const entries = Array.isArray(record?.sections) ? record.sections : [];
+
+  if (entries.length === 0) {
+    return null;
+  }
+
+  const bySlot = new Map(targets.map((target) => [target.slot, target]));
+  const briefs = new Map<string, SectionBrief>();
+
+  for (const entry of entries) {
+    const item = asRecord(entry);
+    const slot = typeof item?.slot === "string" ? item.slot.trim() : "";
+    const target = bySlot.get(slot);
+
+    // A slot the model invented has no section to attach to. Dropped rather
+    // than guessed at by position: a response one entry short would otherwise
+    // shift every brief onto the wrong section, which is worse than a missing
+    // brief because it looks correct.
+    if (!target) {
+      continue;
+    }
+
+    const argument = validateProse(
+      typeof item?.argument === "string" ? item.argument : "",
+      pack,
+    );
+
+    const rawPoints = Array.isArray(item?.literaturePoints)
+      ? item.literaturePoints
+      : [];
+    const literaturePoints = validateClaims(
+      rawPoints
+        .map((point) => asRecord(point))
+        .filter((point): point is Record<string, unknown> => point !== null)
+        .map((point) => ({
+          text: typeof point.text === "string" ? point.text : "",
+          sourceIds: Array.isArray(point.sourceIds) ? point.sourceIds : [],
+        }))
+        .filter((point) => point.text.trim().length > 0),
+      pack,
+    );
+
+    logValidation(`outline brief (${slot}) argument`, argument);
+    logValidation(`outline brief (${slot}) literature points`, literaturePoints);
+
+    // Guidance only on the methodology section, whatever the model returned.
+    // A model that attached methodology guidance to the introduction is not
+    // asked twice; the field is simply not read there.
+    const methodologyRaw = isMethodologySlot(target.slot)
+      ? asRecord(item?.methodology)
+      : null;
+
+    let methodology: SectionBrief["methodology"] = null;
+
+    if (methodologyRaw) {
+      const fields = (["design", "sampling", "instrument", "analysis", "ethics"] as const).map(
+        (key) => {
+          const result = validateProse(
+            typeof methodologyRaw[key] === "string"
+              ? (methodologyRaw[key] as string)
+              : "",
+            pack,
+          );
+
+          logValidation(`outline brief methodology.${key}`, result);
+
+          return [key, result.value] as const;
+        },
+      );
+
+      const guidance = Object.fromEntries(fields) as NonNullable<
+        SectionBrief["methodology"]
+      >;
+
+      methodology = Object.values(guidance).some((value) => value.length > 0)
+        ? guidance
+        : null;
+    }
+
+    briefs.set(target.id, {
+      // Structural half: from the template, not the model.
+      purpose: target.purpose,
+      avoid: target.avoid,
+      argument: argument.value,
+      literaturePoints: literaturePoints.value,
+      methodology,
+      generic: options.generic,
+      // What a marker in `argument` resolves against when this is rendered,
+      // long after the run. See the field's own note in domain/outline.ts.
+      packSourceIds: options.packSourceIds,
+    });
+  }
+
+  return briefs.size > 0 ? briefs : null;
+}
+
+/**
+ * One outline-brief run: **one AI call for every section**, not one per section.
+ *
+ * Roadmap §7 is explicit that this is one call covering all briefs. Splitting it
+ * would multiply the cost by the section count for no gain — the model needs the
+ * same pack and the same question in context for all of them, and a brief for
+ * the discussion is only coherent while the introduction's is in view.
+ * Regenerating a *single* brief is a separate, smaller, cheaper call
+ * (`runSingleBrief`) and is the default action a student is offered.
+ *
+ * The retry loop is the synthesis one, for the same reason: a response that
+ * cited by name or came back unreadable is a prompt problem rather than a
+ * provider problem, so the same chain is asked more firmly rather than rotated.
+ */
+export async function runOutlineBriefs(
+  input: OutlineBriefInput,
+  preferredProvider?: PreferredProvider,
+  degradedGrounding = false,
+): Promise<OutlineBriefRun> {
+  const attempts = orderAttemptsByPreference(buildAttempts(), preferredProvider);
+
+  if (attempts.length === 0) {
+    throw new Error(
+      "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
+    );
+  }
+
+  // Keyed on the synthesis, not on the pack. See `isGenericRun`.
+  const generic = isGenericRun(input);
+
+  // When there is no synthesis, the pack is not sent at all. That is what makes
+  // "generic" true rather than merely labelled: with no sources in the prompt
+  // there are no `[Sn]` to cite, the citation rules are omitted, and
+  // `literaturePoints` is explicitly asked for as an empty array. Enforced here
+  // rather than trusted to the caller, so the contradictory combination — a pack
+  // in the prompt and a generic flag on the result — cannot be constructed.
+  const effective: OutlineBriefInput = generic
+    ? { ...input, packed: [], pack: buildSourcePack([]), synthesisDigest: "" }
+    : input;
+
+  let sawBareCitation = false;
+  let citationExamples: string[] = [];
+
+  for (const strict of [false, true]) {
+    const prompt = buildOutlinePrompt(effective, { strict });
+    const failures: ProviderFailure[] = [];
+
+    for (const attempt of attempts) {
+      let raw: unknown;
+
+      try {
+        raw = await attempt.run(prompt);
+      } catch (error) {
+        failures.push({ label: attempt.label, error });
+        continue;
+      }
+
+      let briefs: Map<string, SectionBrief> | null;
+
+      try {
+        // Validated against the pack that was actually **sent**, which on a
+        // generic run is empty — so a model that invented an `[Sn]` anyway has it
+        // dropped rather than resolved against sources it never saw.
+        briefs = validateBriefs(raw, effective.sections, effective.pack, {
+          generic,
+          // The pack in the order it was numbered, so `[S3]` in a stored brief
+          // still means the third source that was sent.
+          packSourceIds: effective.packed.map((entry) => entry.id),
+        });
+      } catch (error) {
+        if (error instanceof BareCitationError) {
+          sawBareCitation = true;
+          citationExamples = error.examples;
+          break;
+        }
+
+        throw error;
+      }
+
+      if (!briefs) {
+        console.warn(
+          `[research.outline] ${attempt.label} returned an unusable shape — retrying with the stricter prompt.`,
+        );
+        break;
+      }
+
+      return {
+        briefs,
+        provider: attempt.provider,
+        model: attempt.model,
+        degradedGrounding,
+        generic,
+      };
+    }
+
+    if (failures.length === attempts.length) {
+      console.error(
+        "[research.outline] provider failures:",
+        failures
+          .map(({ label, error }) => `${label}: ${toMessage(error)}`)
+          .join(" | "),
+      );
+
+      throw providerChainError(failures, "write these section briefs");
+    }
+  }
+
+  if (sawBareCitation) {
+    throw new BareCitationError(citationExamples);
+  }
+
+  throw new Error(
+    "The briefs came back unreadable, twice in a row. Nothing was saved and your outline is untouched — try again in a moment.",
+  );
+}
+
+/**
+ * Regenerate one section's brief.
+ *
+ * The cheaper default, per roadmap §7. It is the same call with one section in
+ * `sections`, which is why there is no second prompt builder and no second
+ * schema: a divergence between the two would show up as one brief that reads
+ * differently from its neighbours, which is the kind of bug nobody files.
+ */
+export async function runSingleBrief(
+  input: OutlineBriefInput,
+  preferredProvider?: PreferredProvider,
+  degradedGrounding = false,
+): Promise<OutlineBriefRun> {
+  if (input.sections.length !== 1) {
+    throw new Error(
+      "runSingleBrief regenerates exactly one section. Use runOutlineBriefs for the whole outline.",
+    );
+  }
+
+  return runOutlineBriefs(input, preferredProvider, degradedGrounding);
+}

@@ -39,6 +39,7 @@ async function buildExport(userId: string) {
     researchSources,
     researchNotes,
     researchArtifacts,
+    researchSections,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -119,6 +120,16 @@ async function buildExport(userId: string) {
       where: { userId },
       orderBy: { createdAt: "asc" },
     }),
+    // The outline, brief included — the plan the paper is being written to, and
+    // the thing a student would most obviously notice missing. `sources` comes
+    // as ids rather than whole rows: the papers themselves are already in
+    // `researchSources` above, and duplicating them per section would multiply
+    // the file by the number of sections each one supports.
+    prisma.researchSection.findMany({
+      where: { userId },
+      orderBy: [{ projectId: "asc" }, { order: "asc" }],
+      include: { sources: { select: { id: true } } },
+    }),
   ]);
 
   return {
@@ -142,6 +153,7 @@ async function buildExport(userId: string) {
     researchSources,
     researchNotes,
     researchArtifacts,
+    researchSections,
   };
 }
 
@@ -157,7 +169,7 @@ export async function GET(request: NextRequest) {
 
   const { appUser, finalizeResponse } = auth;
 
-  // Ten unbounded queries over the whole library on every call, and no credit
+  // A dozen-odd unbounded queries over the whole library on every call, and no credit
   // is spent doing it — so the usage meter never sees this endpoint. It is the
   // most expensive thing an authenticated user can do for free.
   const limit = await checkRateLimit(rateLimits.export, appUser.id);

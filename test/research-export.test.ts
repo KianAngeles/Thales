@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
     sourceFindMany: vi.fn(),
     noteFindMany: vi.fn(),
     artifactFindMany: vi.fn(),
+    sectionFindMany: vi.fn(),
     requireApiUser: vi.fn(),
     checkRateLimit: vi.fn(),
   };
@@ -47,6 +48,7 @@ vi.mock("@/src/lib/db/client", () => ({
     researchSource: { findMany: mocks.sourceFindMany },
     researchNote: { findMany: mocks.noteFindMany },
     researchArtifact: { findMany: mocks.artifactFindMany },
+    researchSection: { findMany: mocks.sectionFindMany },
   },
 }));
 
@@ -83,12 +85,14 @@ beforeEach(() => {
   mocks.sourceFindMany.mockReset();
   mocks.noteFindMany.mockReset();
   mocks.artifactFindMany.mockReset();
+  mocks.sectionFindMany.mockReset();
   mocks.findMany.mockResolvedValue([]);
   mocks.findUnique.mockResolvedValue({ id: "user-1" });
   mocks.researchFindMany.mockResolvedValue([]);
   mocks.sourceFindMany.mockResolvedValue([]);
   mocks.noteFindMany.mockResolvedValue([]);
   mocks.artifactFindMany.mockResolvedValue([]);
+  mocks.sectionFindMany.mockResolvedValue([]);
   mocks.checkRateLimit.mockResolvedValue({ ok: true });
   mocks.requireApiUser.mockResolvedValue({
     ok: true,
@@ -144,6 +148,9 @@ describe("sources and notes are in the export too", () => {
     content: "Workload correlated with exhaustion.",
     pageRef: "p. 12",
     sourceId: "s1",
+    // R4. Which section the student filed it under, which is part of their plan
+    // and not reconstructable from anything else in the file.
+    sectionId: "sec1",
   };
 
   it("includes the sources", async () => {
@@ -162,6 +169,15 @@ describe("sources and notes are in the export too", () => {
     const payload = await runExport();
 
     expect(payload.researchNotes).toEqual([note]);
+  });
+
+  it("carries which section a note was filed under", async () => {
+    // Whole rows, so this rides along — asserted because it is part of the
+    // student's plan rather than of their text, and an export that dropped it
+    // would hand back the notes with the filing lost.
+    mocks.noteFindMany.mockResolvedValue([note]);
+
+    expect((await runExport()).researchNotes[0].sectionId).toBe("sec1");
   });
 
   it("scopes both to the caller", async () => {
@@ -232,5 +248,90 @@ describe("synthesis artifacts are in the export", () => {
 
   it("returns an empty array rather than omitting the key", async () => {
     expect((await runExport()).researchArtifacts).toEqual([]);
+  });
+});
+
+describe("the outline is in the export", () => {
+  const section = {
+    id: "sec1",
+    slot: "rrl",
+    title: "Review of Related Literature",
+    order: 1,
+    projectId: "p1",
+    wordTarget: 3000,
+    brief: {
+      purpose: "Organise the literature by theme.",
+      argument: "The field disagrees about measurement [S1].",
+      literaturePoints: [
+        { text: "Two studies use different instruments.", sourceIds: ["s1"], kind: "finding" },
+      ],
+      packSourceIds: ["s1", "s2"],
+      generic: false,
+    },
+    sources: [{ id: "s1" }, { id: "s2" }],
+  };
+
+  it("includes the sections", async () => {
+    mocks.sectionFindMany.mockResolvedValue([section]);
+
+    expect((await runExport()).researchSections).toEqual([section]);
+  });
+
+  it("scopes them to the caller", async () => {
+    await runExport();
+
+    expect(mocks.sectionFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "user-1" } }),
+    );
+  });
+
+  it("carries the brief, which is the plan the paper is written to", async () => {
+    // A section row without its brief is a heading. The brief is what the
+    // student spent a generation on and then corrected by hand.
+    mocks.sectionFindMany.mockResolvedValue([section]);
+
+    const exported = (await runExport()).researchSections[0];
+
+    expect(exported.brief.argument).toContain("[S1]");
+    expect(exported.brief.literaturePoints).toHaveLength(1);
+  });
+
+  it("carries packSourceIds, so a marker in the brief can still be resolved", async () => {
+    // The same reasoning as an artifact's sourceIds: `[S1]` is a position in a
+    // prompt, and without the pack order an exported brief's markers point at
+    // nothing.
+    mocks.sectionFindMany.mockResolvedValue([section]);
+
+    expect(
+      (await runExport()).researchSections[0].brief.packSourceIds,
+    ).toEqual(["s1", "s2"]);
+  });
+
+  it("carries the source assignments as ids", async () => {
+    // Ids rather than whole rows: the papers are already in researchSources, and
+    // embedding them per section would multiply the file by how many sections
+    // each one supports.
+    mocks.sectionFindMany.mockResolvedValue([section]);
+
+    expect((await runExport()).researchSections[0].sources).toEqual([
+      { id: "s1" },
+      { id: "s2" },
+    ]);
+  });
+
+  it("orders them so the outline reads top to bottom", async () => {
+    // An export whose sections arrived in insertion order would hand back a
+    // plan in the order it was edited rather than the order it is written in.
+    await runExport();
+
+    expect(mocks.sectionFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ projectId: "asc" }, { order: "asc" }],
+      }),
+    );
+  });
+
+  it("returns an empty array rather than omitting the key", async () => {
+    expect((await runExport()).researchSections).toEqual([]);
   });
 });

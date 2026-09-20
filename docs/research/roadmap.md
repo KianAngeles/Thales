@@ -5,7 +5,8 @@ project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
 **Status: R0-R3 complete; M1 shipped, release gate met and verified 18
-September 2026.** R0 landed the migration and the domain layer,
+September 2026. R4 built, awaiting review — not yet manually verified.** R0
+landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
 six phase tabs, the sidebar entry and dashboard card, the account export and
@@ -64,10 +65,39 @@ the two that are traps rather than typos are written up in
 estimate (issue #101), with an 11-card pack at 6,657 tokens against Groq's
 8,000 cap — so **D5's 25-source scope is not reachable on a free provider**.
 
-**Next: R4 — outline** (§7). §12 risk 13 is still open: R2 and R3 both
-appended SQL no migration diff can regenerate, and it is verified by
-executing it (`testing.md` §7) rather than by replaying history, which is
-still impossible. D4 remains the one unapproved decision and blocks R5.
+R4 landed the outline: `ResearchSection` with the `SectionSources` join and
+`ResearchNote.sectionId`; a template-driven skeleton created with `createMany`
+and `skipDuplicates` at **no AI cost**; one metered call producing every
+section's brief together, with regenerating a single brief as the cheaper
+default; source **and note** assignment, both with the cross-project rejection;
+add, rename, reorder and delete, where deleting closes the order gap it leaves
+in the same batch; methodology guidance on the methodology brief; and word
+targets apportioned from the template. Briefs degrade to structural-only when
+there is no synthesis to ground on, which §7's R3 dependency requires — and
+"generic" is keyed on the synthesis rather than on the source cards, so the
+pack is not sent at all on such a run and there is nothing to mis-cite. **Mixed grounding is enforced by the
+shape of `SectionBrief` rather than by prompt wording** — `purpose` and `avoid`
+are template constants no model writes, and `literaturePoints` is the only field
+that may carry a claim about the literature, typed as validated claims so an
+unanchored sentence is demoted rather than stored as a finding. R4 has **not**
+had a manual verification pass; its Definition of Done is asserted by tests, not
+yet driven on a real account.
+
+**Next: R5 — draft** (§8), once R4 is reviewed. **D4 was approved on 2026-09-20
+as recommended, so R5 is no longer blocked on a decision** — Coach default per
+section, Draft opt-in per section, `researchDraftMode` defaulting to
+`"assisted"`, provenance recorded in every mode, and no bulk drafting action.
+§11 records the terms; R5 implements them rather than revisiting them. **Nothing
+else is open**, so the only thing standing before R5 is R4's review.
+
+§12 risk 13 is still open. R2, R3 and R4 all shipped hand-written migrations
+that no diff can regenerate, and each is verified by executing it against an
+ephemeral Postgres (`testing.md` §7) rather than by replaying history, which
+remains impossible. R4's own SQL is exercised by
+`test/research-section-sql.test.ts`, which also pins the one property that
+shapes its server code: the unique index on `(projectId, order)` is **not**
+deferrable, so reordering has to park rows on negative orders before writing
+their final ones.
 
 | This document owns | Lives elsewhere |
 | --- | --- |
@@ -841,6 +871,10 @@ No prose. No drafting. No critique. No reference list. `studentContent` and
 | R4-13 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
 | R4-14 | Tests |
 
+All fourteen landed. **R4-14 is asserted by tests, not by a manual pass** —
+unlike R3-19 there was no run on a real account, so the Definition of Done above
+is verified in the suite and not yet in the product.
+
 ---
 
 ## 8. R5 — Draft
@@ -1134,20 +1168,43 @@ R7-14 upload↔discovered merge · R7-15 tests.
 
 ## 11. Open decisions
 
-Recommendations are made for all of them. **One remains open: D4, marked ⚠,
-which needs your approval before R5.** D1, D5 and D6 were approved on
-2026-09-05 and their recommendations are now the decision; the rest are
-engineering calls, recorded so nobody relitigates them mid-build.
+Recommendations are made for all of them. **None remains open.** D1, D5 and D6
+were approved on 2026-09-05 and D4 on 2026-09-20; their recommendations are now
+the decision. The rest are engineering calls, recorded so nobody relitigates
+them mid-build.
 
 An approved row is settled. Reopening one is a new decision with its own
 reasoning, not a re-reading of this table.
+
+**D4's approval is what R5 was waiting on, and the terms it settles are now
+requirements rather than proposals:**
+
+1. `UserPreference.researchDraftMode` defaults to **`"assisted"`**.
+2. **Coach is the default mode for every section** — not per project, not
+   remembered from the last section drafted.
+3. **Draft is opt-in per section.** Choosing it once does not enable it for the
+   next section.
+4. **Provenance is recorded regardless of which mode produced the prose** — the
+   recording is never conditional on the mode being Draft. Precisely, per §7 of
+   [`grounding-and-citations.md`](./grounding-and-citations.md): `assistMode` is
+   stored per section, and `aiFirstUsedAt` is stamped the first time `aiContent`
+   is non-empty and never cleared. Coach writes nothing to `aiContent` — it
+   produces no prose a student could paste — so there is nothing for it to
+   stamp, and that is the absence of an event rather than an exemption.
+5. There is **never a "draft my whole paper" action** — no bulk drafting
+   surface, and no action that drafts a section the student did not open.
+
+Term 5 is the one to hold onto under pressure, because it is the only one a
+later convenience request would read as arbitrary. It is not: a paper drafted
+section by section is a paper a student opened section by section, and the
+appendix in R6 can only be honest about work that happened that way.
 
 | # | Decision | Recommendation | Status |
 | --- | --- | --- | --- |
 | **D1** | Do research sources appear in the main `/documents` library? | **No by default.** They get `DocumentOrigin.RESEARCH_SOURCE` and are hidden from `/documents` behind a "Show research sources" filter, with the owning project named on each. Forty papers would otherwise bury a student's actual study material. They remain fully usable — a source can still be summarised and quizzed from its own detail page. | **Approved** (R2) |
 | **D2** | Default citation style | **APA7**, as a per-project column seeded from `UserPreference.researchCitationStyle`. Per-project, not global: a student may have different requirements per class. | Recommended — proceed |
 | **D3** | Which section templates ship | **All three**, as data: IMRaD, five-chapter, and proposal (Chapters 1–3). Default **IMRaD**, chosen at project creation and changeable while the outline is empty. | Recommended — proceed |
-| **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | ⚠ **Needs approval — blocks R5, and nothing before it.** R2 through R4 do not depend on it |
+| **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | **Approved** (2026-09-20), as recommended and unamended. R5 is unblocked |
 | **D5** | Per-project source cap | **25 for synthesis participation, 50 stored.** 25 is a consequence, not a product limit: a cached source card is ~1.5–2 kB, so 25 of them is ~50 kB, inside the 80 kB ceiling `truncateGrounding` enforces — and 50 cards is not ([`architecture.md`](./architecture.md) §3). Synthesis quality degrades past it anyway. Above 25 the student chooses which sources are in scope. Changing the ceiling, the card size, or what a card holds changes this number; nothing else should. | **Approved** (R2) |
 | **D6** | Does research activity light the study streak? | **Yes**, via three new `ProgressEventType` values, counting under `streakCountsAs = "any"` but **not** under `"review"` — research is study, but it is not review, and silently changing what `"review"` means would rewrite streaks students already earned. | **Approved** (R2) |
 | **D7** | One `UsageFeature.RESEARCH` or several? | **Four**, amended from three during R2: `RESEARCH_SOURCE_CARD`, `RESEARCH_SOURCE_METADATA`, `RESEARCH_SYNTHESIS`, `RESEARCH_WRITING`. Matches the existing split of `QUIZ` / `COLLECTION_QUIZ` / `REMEDIATION_FLASHCARDS`, and the `/settings` breakdown is only useful if it names what was expensive. See the amendment note below. | Recommended — proceed |

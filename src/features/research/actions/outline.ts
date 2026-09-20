@@ -1,0 +1,741 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import {
+  ResearchArtifactKind,
+  UsageFeature,
+  type Prisma,
+} from "@prisma/client";
+import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { prisma } from "@/src/lib/db/client";
+import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
+import { readPreferences } from "@/src/features/settings/server/read";
+import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { runMetered } from "@/src/features/usage/server/meter";
+import { MAX_SECTIONS_PER_PROJECT } from "@/src/features/research/domain/limits";
+import {
+  buildSynthesisDigest,
+  readSectionBrief,
+  type SectionBrief,
+} from "@/src/features/research/domain/outline";
+import {
+  readGapAnalysis,
+  readThemeMap,
+} from "@/src/features/research/domain/synthesis";
+import {
+  assignNoteSchema,
+  assignSourceSchema,
+  createSectionSchema,
+  editBriefSchema,
+  renameSectionSchema,
+  wordTargetSchema,
+} from "@/src/features/research/domain/schemas";
+import {
+  defaultWordTarget,
+  deriveSlot,
+  getTemplateSlots,
+} from "@/src/features/research/domain/templates";
+import { readOwnedProject } from "@/src/features/research/server/projects";
+import { listArtifacts } from "@/src/features/research/server/artifacts";
+import { assembleSourcePack } from "@/src/features/research/server/source-pack";
+import {
+  createSkeleton,
+  runOutlineBriefs,
+  runSingleBrief,
+  type BriefTarget,
+} from "@/src/features/research/server/outline";
+import {
+  createSection,
+  deleteSection,
+  listSections,
+  renameSection,
+  reorderSections,
+  saveBriefs,
+  setNoteAssignment,
+  setSourceAssignment,
+  setWordTarget,
+  updateBrief,
+} from "@/src/features/research/server/sections";
+import { getErrorMessage } from "@/src/lib/errors";
+
+// Building the outline, and everything a student can do to it afterwards.
+//
+// **Only one action in this file spends anything.** Creating the skeleton,
+// renaming, reordering, deleting, assigning a source and correcting a brief by
+// hand are all free. `generateBriefsAction` is the metered one, and it is
+// deliberately a separate button from "create the outline" so a student gets the
+// shape of their paper without paying for it — and so a failed generation leaves
+// a usable outline behind instead of nothing.
+//
+// Two refusals here make no AI call at all, and that is the property worth
+// testing rather than the message: no research question (the outline has nothing
+// to be about), and no sections (there is nothing to write a brief for).
+
+export type OutlineFormState = {
+  message?: string;
+  saved?: boolean;
+  /** Set when the outline existed already, so the UI can say so quietly. */
+  alreadyPresent?: boolean;
+  /** Briefs skipped because the student had edited them. */
+  preservedEdits?: number;
+};
+
+/**
+ * Create the skeleton from the project's template.
+ *
+ * Free, and idempotent: `createSkeleton` relies on `@@unique([projectId, order])`
+ * plus `skipDuplicates`, so a double-submit produces one outline.
+ */
+export async function createOutlineAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+
+  if (!projectId) {
+    return { message: "Project reference is missing." };
+  }
+
+  const project = await readOwnedProject(appUser.id, projectId);
+
+  if (!project) {
+    return { message: "That project could not be found." };
+  }
+
+  const result = await createSkeleton(appUser.id, {
+    projectId,
+    template: project.template,
+    wordTarget: defaultWordTarget(project.level, project.paperType),
+  });
+
+  if (!result) {
+    return { message: "That project could not be found." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return {
+    saved: true,
+    alreadyPresent: result.created === 0 && result.alreadyPresent,
+  };
+}
+
+/** The pack, the digest, and the targets one brief generation needs. */
+async function buildBriefInput(
+  userId: string,
+  projectId: string,
+  targets: BriefTarget[],
+) {
+  const [project, pack, artifacts] = await Promise.all([
+    readOwnedProject(userId, projectId),
+    assembleSourcePack(userId, projectId),
+    listArtifacts(userId, projectId),
+  ]);
+
+  if (!project) {
+    return null;
+  }
+
+  // Renumbered against *this* pack rather than reusing the ids the artifact
+  // stored: a source excluded from this pack shifts every index after it, and a
+  // digest citing the old numbering would hand the model markers that resolve
+  // to the wrong paper.
+  const packIndexById = new Map(
+    pack.packed.map((entry) => [entry.id, entry.index]),
+  );
+
+  const themeMap = artifacts.find(
+    (artifact) => artifact.kind === ResearchArtifactKind.THEME_MAP,
+  );
+  const gapAnalysis = artifacts.find(
+    (artifact) => artifact.kind === ResearchArtifactKind.GAP_ANALYSIS,
+  );
+
+  const digest =
+    themeMap || gapAnalysis
+      ? buildSynthesisDigest(
+          readThemeMap(themeMap?.content),
+          readGapAnalysis(gapAnalysis?.content),
+          packIndexById,
+        )
+      : "";
+
+  const degraded = await prisma.researchSource.count({
+    where: {
+      id: { in: pack.sourceIds },
+      userId,
+      cardDegradedGrounding: true,
+    },
+  });
+
+  return {
+    project,
+    degraded: degraded > 0,
+    input: {
+      sections: targets,
+      packed: pack.packed,
+      pack: pack.pack,
+      researchQuestion: project.researchQuestion,
+      field: project.field,
+      level: project.level,
+      paperType: project.paperType,
+      synthesisDigest: digest,
+    },
+  };
+}
+
+function toTargets(
+  sections: Array<{ id: string; slot: string; title: string; order: number }>,
+  template: Parameters<typeof getTemplateSlots>[0],
+): BriefTarget[] {
+  const bySlot = new Map(
+    getTemplateSlots(template).map((slot) => [slot.slot, slot]),
+  );
+
+  return sections.map((section) => {
+    const slot = bySlot.get(section.slot);
+
+    return {
+      id: section.id,
+      slot: section.slot,
+      title: section.title,
+      order: section.order,
+      // A section the student added has no template entry, so it gets a generic
+      // structural purpose rather than nothing. The model still writes its
+      // argument and its literature points; only this framing is absent.
+      purpose:
+        slot?.purpose ??
+        "A section the student added themselves. Infer what it has to accomplish from its title and its position in the paper.",
+      avoid: slot?.avoid ?? "Anything another section already covers.",
+    };
+  });
+}
+
+/**
+ * Generate every section's brief — **one AI call, not one per section.**
+ *
+ * Roadmap §7 is explicit about that, and the cost is why: splitting it would
+ * multiply the spend by the section count for no gain, since the model needs the
+ * same pack and question in context for all of them.
+ *
+ * Regeneration preserves hand-edited briefs by default. `replaceEdits` is the
+ * explicit override, and the UI has to warn before sending it.
+ */
+export async function generateBriefsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const replaceEdits = formData.get("replaceEdits") === "on";
+
+  if (!projectId) {
+    return { message: "Project reference is missing." };
+  }
+
+  if (!isAnyChatProviderConfigured()) {
+    return {
+      message:
+        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
+    };
+  }
+
+  const project = await readOwnedProject(appUser.id, projectId);
+
+  if (!project) {
+    return { message: "That project could not be found." };
+  }
+
+  // Refused before the meter, and no provider is touched. An outline with no
+  // question behind it would be a plan for a paper nobody has decided on.
+  if (!project.researchQuestion) {
+    return {
+      message:
+        "Save a research question first. A brief has to be about something, and nothing was generated.",
+    };
+  }
+
+  const sections = await listSections(appUser.id, projectId);
+
+  if (sections.length === 0) {
+    return {
+      message:
+        "Create the outline first. There are no sections to write briefs for, so nothing was generated.",
+    };
+  }
+
+  const prepared = await buildBriefInput(
+    appUser.id,
+    projectId,
+    toTargets(sections, project.template),
+  );
+
+  if (!prepared) {
+    return { message: "That project could not be found." };
+  }
+
+  try {
+    const metered = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.RESEARCH_WRITING,
+        estimate: estimateGeneration({ documents: [], structured: true }),
+      },
+      // Inside the callback rather than beside it: called next to runMetered the
+      // allowance would be checked while the request was already away.
+      async () =>
+        runOutlineBriefs(
+          prepared.input,
+          (await readPreferences(appUser.id)).preferredProvider,
+          prepared.degraded,
+        ),
+    );
+
+    const run = metered.value;
+    const written = await saveBriefs(
+      appUser.id,
+      [...run.briefs.entries()].map(([sectionId, brief]) => ({
+        sectionId,
+        brief: brief as unknown as Prisma.InputJsonValue,
+      })),
+      { preserveEdited: !replaceEdits },
+    );
+
+    revalidatePath(`/research/${projectId}`);
+
+    return {
+      saved: true,
+      preservedEdits: run.briefs.size - written,
+    };
+  } catch (error) {
+    // A usage limit, a fabricated citation, or an unreadable response all arrive
+    // here and leave as the form's normal message. The outline itself is
+    // untouched, because nothing was written.
+    return {
+      message: getErrorMessage(
+        error,
+        "The briefs could not be generated. Your outline is untouched — try again in a moment.",
+      ),
+    };
+  }
+}
+
+/**
+ * Regenerate one section's brief.
+ *
+ * The cheaper default, per roadmap §7. Still metered, still one call — the point
+ * is that the call carries one section rather than all of them.
+ */
+export async function regenerateBriefAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const sectionId = String(formData.get("sectionId") ?? "").trim();
+
+  if (!projectId || !sectionId) {
+    return { message: "Section reference is missing." };
+  }
+
+  if (!isAnyChatProviderConfigured()) {
+    return {
+      message:
+        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
+    };
+  }
+
+  const project = await readOwnedProject(appUser.id, projectId);
+
+  if (!project) {
+    return { message: "That project could not be found." };
+  }
+
+  if (!project.researchQuestion) {
+    return {
+      message:
+        "Save a research question first. A brief has to be about something, and nothing was generated.",
+    };
+  }
+
+  // Owner-scoped, and the section has to be in *this* project: a sectionId from
+  // another of the student's papers would otherwise have its brief rewritten
+  // from this project's sources.
+  const sections = await listSections(appUser.id, projectId);
+  const section = sections.find((entry) => entry.id === sectionId);
+
+  if (!section) {
+    return { message: "That section could not be found." };
+  }
+
+  const prepared = await buildBriefInput(
+    appUser.id,
+    projectId,
+    toTargets([section], project.template),
+  );
+
+  if (!prepared) {
+    return { message: "That project could not be found." };
+  }
+
+  try {
+    const metered = await runMetered(
+      {
+        userId: appUser.id,
+        timeZone: appUser.timeZone,
+        feature: UsageFeature.RESEARCH_WRITING,
+        estimate: estimateGeneration({ documents: [], structured: true }),
+      },
+      async () =>
+        runSingleBrief(
+          prepared.input,
+          (await readPreferences(appUser.id)).preferredProvider,
+          prepared.degraded,
+        ),
+    );
+
+    // An explicit regeneration of one brief replaces it, edit or not: the
+    // student pressed the button on that section, which is the consent the
+    // whole-outline path cannot assume.
+    await saveBriefs(
+      appUser.id,
+      [...metered.value.briefs.entries()].map(([id, brief]) => ({
+        sectionId: id,
+        brief: brief as unknown as Prisma.InputJsonValue,
+      })),
+      { preserveEdited: false },
+    );
+
+    revalidatePath(`/research/${projectId}`);
+
+    return { saved: true };
+  } catch (error) {
+    return {
+      message: getErrorMessage(
+        error,
+        "That brief could not be regenerated. It is untouched — try again in a moment.",
+      ),
+    };
+  }
+}
+
+// --- Free operations -------------------------------------------------------
+
+export async function addSectionAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = createSectionSchema.safeParse({
+    projectId: formData.get("projectId"),
+    title: formData.get("title"),
+    wordTarget: formData.get("wordTarget") || null,
+  });
+
+  if (!parsed.success) {
+    return {
+      message:
+        parsed.error.issues[0]?.message ?? "That section could not be added.",
+    };
+  }
+
+  const existing = await listSections(appUser.id, parsed.data.projectId);
+
+  // A ceiling on what one generation has to write briefs for. Named rather than
+  // silent: a student at the cap is told, not left with a button that does
+  // nothing.
+  if (existing.length >= MAX_SECTIONS_PER_PROJECT) {
+    return {
+      message: `An outline holds up to ${MAX_SECTIONS_PER_PROJECT} sections. Delete one before adding another.`,
+    };
+  }
+
+  const created = await createSection(appUser.id, {
+    projectId: parsed.data.projectId,
+    // Derived, never typed: `slot` is a key, and a custom section must not
+    // silently acquire a template slot's meaning by being named after it.
+    //
+    // The suffix is random rather than positional. A count is reused after any
+    // deletion, and two sections sharing a slot collapse into one entry in
+    // `validateBriefs`'s target map — which does not error, it just means one
+    // section never receives a brief. See `deriveSlot`.
+    slot: deriveSlot(parsed.data.title, randomUUID().slice(0, 8)),
+    title: parsed.data.title,
+    wordTarget: parsed.data.wordTarget,
+  });
+
+  if (!created) {
+    return { message: "That project could not be found." };
+  }
+
+  revalidatePath(`/research/${parsed.data.projectId}`);
+
+  return { saved: true };
+}
+
+export async function renameSectionAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = renameSectionSchema.safeParse({
+    projectId: formData.get("projectId"),
+    sectionId: formData.get("sectionId"),
+    title: formData.get("title"),
+  });
+
+  if (!parsed.success) {
+    return {
+      message:
+        parsed.error.issues[0]?.message ?? "That section could not be renamed.",
+    };
+  }
+
+  if (!(await renameSection(appUser.id, parsed.data.sectionId, parsed.data.title))) {
+    return { message: "That section could not be found." };
+  }
+
+  revalidatePath(`/research/${parsed.data.projectId}`);
+
+  return { saved: true };
+}
+
+export async function deleteSectionAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const sectionId = String(formData.get("sectionId") ?? "").trim();
+
+  if (!projectId || !sectionId) {
+    return { message: "Section reference is missing." };
+  }
+
+  if (!(await deleteSection(appUser.id, sectionId))) {
+    return { message: "That section could not be found." };
+  }
+
+  // Notes filed under it survive — `ResearchNote.sectionId` is SetNull — and
+  // return to the project-level list. The confirmation dialog says so.
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true };
+}
+
+/**
+ * Reorder the outline.
+ *
+ * Takes the whole order rather than a swap, for the reason the source list
+ * does: `order` is unique per project, so "these are the ids, in this order"
+ * lets the server renumber in one batched transaction. The two-pass renumber
+ * that makes that safe under a non-deferrable unique index lives in
+ * `server/sections.ts`.
+ */
+export async function reorderSectionsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const rawOrder = String(formData.get("orderedIds") ?? "");
+
+  if (!projectId) {
+    return { message: "Project reference is missing." };
+  }
+
+  const orderedIds = rawOrder.split(",").filter((id) => id.length > 0);
+
+  await reorderSections(appUser.id, projectId, orderedIds);
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true };
+}
+
+/**
+ * Assign a source to a section, or take it off.
+ *
+ * The cross-project rejection lives in `setSourceAssignment`, which compares
+ * both rows rather than trusting either one's parent chain.
+ */
+export async function assignSourceAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = assignSourceSchema.safeParse({
+    projectId: formData.get("projectId"),
+    sectionId: formData.get("sectionId"),
+    sourceId: formData.get("sourceId"),
+    assigned: formData.get("assigned") === "on",
+  });
+
+  if (!parsed.success) {
+    return { message: "That assignment could not be made." };
+  }
+
+  const outcome = await setSourceAssignment(appUser.id, {
+    sectionId: parsed.data.sectionId,
+    sourceId: parsed.data.sourceId,
+    assigned: parsed.data.assigned,
+  });
+
+  if (!outcome.ok) {
+    return { message: outcome.message };
+  }
+
+  revalidatePath(`/research/${parsed.data.projectId}`);
+
+  return { saved: true };
+}
+
+/**
+ * File a note under a section, or return it to the project-level list.
+ *
+ * Free — no provider, no meter. The cross-project rejection lives in
+ * `setNoteAssignment`, which compares both rows rather than trusting either
+ * one's parent chain.
+ */
+export async function assignNoteAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = assignNoteSchema.safeParse({
+    projectId: formData.get("projectId"),
+    noteId: formData.get("noteId"),
+    sectionId: formData.get("sectionId") ?? "",
+  });
+
+  if (!parsed.success) {
+    return { message: "That note could not be filed." };
+  }
+
+  const outcome = await setNoteAssignment(appUser.id, {
+    noteId: parsed.data.noteId,
+    sectionId: parsed.data.sectionId,
+  });
+
+  if (!outcome.ok) {
+    return { message: outcome.message };
+  }
+
+  revalidatePath(`/research/${parsed.data.projectId}`);
+
+  return { saved: true };
+}
+
+/**
+ * A brief corrected by hand. Free — no provider, no meter.
+ *
+ * `purpose` and `avoid` are not accepted from the client and are re-read from
+ * the stored brief, so an edit cannot turn the structural half of a brief into a
+ * claim about the literature that never passed a citation check.
+ */
+export async function editBriefAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+
+  let points: unknown = [];
+
+  try {
+    points = JSON.parse(String(formData.get("literaturePoints") ?? "[]"));
+  } catch {
+    return { message: "That edit could not be read. Nothing was changed." };
+  }
+
+  const parsed = editBriefSchema.safeParse({
+    projectId: formData.get("projectId"),
+    sectionId: formData.get("sectionId"),
+    argument: formData.get("argument") ?? "",
+    literaturePoints: points,
+  });
+
+  if (!parsed.success) {
+    return {
+      message:
+        parsed.error.issues[0]?.message ?? "That edit could not be saved.",
+    };
+  }
+
+  const sections = await listSections(appUser.id, parsed.data.projectId);
+  const section = sections.find((entry) => entry.id === parsed.data.sectionId);
+
+  if (!section) {
+    return { message: "That section could not be found." };
+  }
+
+  // Through the safe reader, not a cast: the column is Json, and a malformed row
+  // must yield a typed default rather than throwing inside a form action.
+  const existing = readSectionBrief(section.brief);
+
+  const brief: SectionBrief = {
+    // From the stored brief, never from the form.
+    purpose: existing?.purpose ?? "",
+    avoid: existing?.avoid ?? "",
+    argument: parsed.data.argument,
+    literaturePoints: parsed.data.literaturePoints.map((point) => ({
+      text: point.text,
+      sourceIds: point.sourceIds,
+      // Set here rather than accepted: §4 puts this decision in code, and a
+      // client that could send `kind: "finding"` could dress an unanchored
+      // sentence as a cited one.
+      kind: point.sourceIds.length > 0 ? "finding" : "interpretation",
+    })),
+    methodology: existing?.methodology ?? null,
+    generic: existing?.generic ?? true,
+    // Preserved, not recomputed: it records the pack this brief was *generated*
+    // against, and a hand edit does not change which sources those were. Losing
+    // it here would leave every marker in the edited text unresolvable.
+    packSourceIds: existing?.packSourceIds ?? [],
+  };
+
+  if (
+    !(await updateBrief(
+      appUser.id,
+      parsed.data.sectionId,
+      brief as unknown as Prisma.InputJsonValue,
+    ))
+  ) {
+    return { message: "That section could not be found." };
+  }
+
+  revalidatePath(`/research/${parsed.data.projectId}`);
+
+  return { saved: true };
+}
+
+export async function setWordTargetAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = wordTargetSchema.safeParse({
+    projectId: formData.get("projectId"),
+    sectionId: formData.get("sectionId"),
+    wordTarget: formData.get("wordTarget") ?? "",
+  });
+
+  if (!parsed.success) {
+    return { message: "That word target could not be saved." };
+  }
+
+  if (
+    !(await setWordTarget(
+      appUser.id,
+      parsed.data.sectionId,
+      parsed.data.wordTarget,
+    ))
+  ) {
+    return { message: "That section could not be found." };
+  }
+
+  revalidatePath(`/research/${parsed.data.projectId}`);
+
+  return { saved: true };
+}

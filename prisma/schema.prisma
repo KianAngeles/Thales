@@ -126,6 +126,7 @@ model User {
   researchSources  ResearchSource[]
   researchNotes    ResearchNote[]
   researchArtifacts ResearchArtifact[]
+  researchSections ResearchSection[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -859,6 +860,10 @@ model ResearchProject {
   artifacts    ResearchArtifact[]
   chatSessions ChatSession[]
 
+  /// R4's, and the outline's spine. Cascade, like every other child of a
+  /// project: deleting the project takes the plan with it.
+  sections ResearchSection[]
+
   @@index([userId, archivedAt, updatedAt])
 }
 
@@ -990,6 +995,15 @@ model ResearchSource {
 
   notes ResearchNote[]
 
+  /// R4. The sections this source was assigned to support. Implicit
+  /// many-to-many: an assignment carries no data of its own, so a join model
+  /// would be a table of two foreign keys and nothing else.
+  ///
+  /// A source may support several sections, and assignment is a plan rather
+  /// than a claim — nothing here says the source was cited, only that the
+  /// student intends it to bear on that section.
+  sections ResearchSection[] @relation("SectionSources")
+
   @@unique([projectId, position])
   @@index([projectId, state])
   @@index([userId, updatedAt])
@@ -1022,8 +1036,17 @@ model ResearchNote {
   sourceId String?
   source   ResearchSource? @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
+  /// R4. Which outline section this note was filed under, when the student
+  /// filed it. SetNull rather than Cascade, deliberately: deleting a section
+  /// must not destroy the student's own writing. A note outliving its section
+  /// returns to the project-level list, which is what the delete confirmation
+  /// promises.
+  sectionId String?
+  section   ResearchSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+
   @@index([projectId, createdAt])
   @@index([sourceId, createdAt])
+  @@index([sectionId, createdAt])
 }
 
 enum ResearchArtifactKind {
@@ -1034,6 +1057,63 @@ enum ResearchArtifactKind {
   OUTLINE
   DEFENSE_QUESTIONS
   READINESS_REPORT
+}
+
+/// One section of the paper's plan.
+///
+/// R4 creates these from the project's template and generates a brief for
+/// each. The draft columns the data model also specifies for this table —
+/// studentContent, aiContent, assistMode, aiFirstUsedAt — belong to **R5** and
+/// are deliberately absent here (docs/research/data-model.md §5). R4 plans the
+/// paper; it writes no prose.
+model ResearchSection {
+  id String @id @default(cuid())
+
+  /// The template slot this fills ("introduction", "rrl", "methodology").
+  /// A String rather than an enum because templates are data and a student may
+  /// add a section the template never named — see domain/templates.ts.
+  slot  String
+  title String
+  /// Contiguous from 0. Enforced in the action layer, not the database
+  /// (data-model.md §6): a gap is a UI bug, not a falsehood taught to a
+  /// student. The unique index below is what makes a double-submit safe.
+  order Int
+
+  /// What this section must accomplish: its purpose, what to avoid, the
+  /// argument it has to land, and the literature points it rests on. Generated
+  /// at R4 and editable by hand. Read through the safe reader in
+  /// domain/outline.ts, which returns a typed default for a malformed row.
+  brief      Json?
+  /// Set from the project's word target, divided by the template's share.
+  wordTarget Int?
+
+  /// Mirrors Summary, as ResearchArtifact does: a regeneration bumps the count
+  /// and a hand edit stamps editedAt, so "regenerate" can preserve an edited
+  /// brief rather than overwriting the student's correction.
+  generationCount Int       @default(0)
+  briefEditedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Denormalized owner, per roadmap.md §12 risk 9: a section is reached
+  /// through a project, and every query filters on this column directly rather
+  /// than trusting the parent chain.
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  notes   ResearchNote[]
+  sources ResearchSource[] @relation("SectionSources")
+
+  /// What makes skeleton creation idempotent under a double-submit:
+  /// createMany with skipDuplicates relies on this rather than on a
+  /// read-then-write, which the transaction pooler cannot make safe
+  /// (data-model.md §7).
+  @@unique([projectId, order])
+  @@index([projectId, order])
+  @@index([userId, updatedAt])
 }
 
 /// One generated cross-source analysis.

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ResearchPhase } from "@prisma/client";
+import { ResearchArtifactKind, ResearchPhase } from "@prisma/client";
 import { getProjectMeta } from "@/src/features/research/domain/labels";
 import {
   getNextStep,
@@ -19,6 +19,9 @@ import {
 } from "@/src/features/research/server/sources";
 import { listNotes } from "@/src/features/research/server/notes";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
+import { listSections } from "@/src/features/research/server/sections";
+import { defaultWordTarget } from "@/src/features/research/domain/templates";
+import { OutlineBoard } from "@/src/features/research/ui/outline-board";
 import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/domain/matrix";
 import { readQuestionFields } from "@/src/features/research/domain/project-fields";
 import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
@@ -93,13 +96,15 @@ export default async function ResearchProjectPage(props: {
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const [sources, needingCards, notes, artifacts, usage] = await Promise.all([
-    listSources(appUser.id, project.id),
-    listSourcesNeedingCards(appUser.id, project.id),
-    listNotes(appUser.id, project.id),
-    listArtifacts(appUser.id, project.id),
-    getUsageSnapshotForUser(appUser.id, appUser.timeZone),
-  ]);
+  const [sources, needingCards, notes, artifacts, sections, usage] =
+    await Promise.all([
+      listSources(appUser.id, project.id),
+      listSourcesNeedingCards(appUser.id, project.id),
+      listNotes(appUser.id, project.id),
+      listArtifacts(appUser.id, project.id),
+      listSections(appUser.id, project.id),
+      getUsageSnapshotForUser(appUser.id, appUser.timeZone),
+    ]);
 
   // The matrix and the coverage warnings are derived here, on the server,
   // from rows already fetched. No AI call, no second query — which is the
@@ -127,6 +132,13 @@ export default async function ResearchProjectPage(props: {
   // already fetched rather than by a join, so the project-level list can say
   // which paper a note came from without a second query.
   const sourceTitles = new Map(sources.map((entry) => [entry.id, entry.title]));
+
+  // The same trick for sections: a note row carries a sectionId, and the Outline
+  // tab has to be able to say which section a note is currently filed under
+  // without a join.
+  const sectionTitles = new Map(
+    sections.map((entry) => [entry.id, entry.title]),
+  );
   const notesWithSource = notes.map((note) => ({
     ...note,
     sourceTitle: note.sourceId ? (sourceTitles.get(note.sourceId) ?? null) : null,
@@ -146,6 +158,53 @@ export default async function ResearchProjectPage(props: {
           sourceLabels={sourceLabels}
           qualifyingSourceIds={qualifyingSourceIds}
           hasResearchQuestion={Boolean(project.researchQuestion)}
+          remainingCredits={usage.remainingCredits}
+          allowanceCredits={usage.allowanceCredits}
+        />
+      ) : descriptor.phase === ResearchPhase.OUTLINE ? (
+        <OutlineBoard
+          key={descriptor.phase}
+          projectId={project.id}
+          sections={sections}
+          // The assignment dialog lists every source, qualifying or not: a
+          // student may legitimately plan around a paper they have not finished
+          // reading, and the row says so rather than hiding it.
+          sources={sources.map((source) => ({
+            id: source.id,
+            label: sourceLabels.get(source.id)?.label ?? source.title,
+            qualifies: qualifyingSourceIds.includes(source.id),
+          }))}
+          // Every note, wherever it is filed: a note sits under one section at a
+          // time, so each row has to be able to show that it would be moving one
+          // rather than adding it.
+          notes={notesWithSource.map((note) => ({
+            id: note.id,
+            kind: note.kind,
+            // Trimmed here rather than in the client: a note runs to four
+            // thousand characters and the dialog shows a row per note.
+            preview:
+              note.content.length > 140
+                ? `${note.content.slice(0, 140).trimEnd()}…`
+                : note.content,
+            sectionId: note.sectionId,
+            sectionTitle: note.sectionId
+              ? (sectionTitles.get(note.sectionId) ?? null)
+              : null,
+            sourceTitle: note.sourceTitle,
+          }))}
+          sourceLabels={sourceLabels}
+          qualifyingSourceIds={qualifyingSourceIds}
+          hasResearchQuestion={Boolean(project.researchQuestion)}
+          // The two artifacts a brief actually grounds on, not "any artifact".
+          // This is the pre-flight estimate the banner shows; the truth for a
+          // brief already written is its own `generic` flag, which the server
+          // sets from the digest it could build.
+          hasSynthesis={artifacts.some(
+            (artifact) =>
+              artifact.kind === ResearchArtifactKind.THEME_MAP ||
+              artifact.kind === ResearchArtifactKind.GAP_ANALYSIS,
+          )}
+          wordTarget={defaultWordTarget(project.level, project.paperType)}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
