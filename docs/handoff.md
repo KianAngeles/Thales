@@ -1,4 +1,4 @@
-# Handoff — 7 August 2026, last updated 18 September 2026
+# Handoff — 7 August 2026, last updated 20 September 2026
 
 Written at a device switch. Start here. §1 is the newest state; the sections
 below it are older entries kept for the history they carry.
@@ -76,7 +76,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Built, **not manually verified** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration as the cheaper default; cross-project assignment rejection; methodology guidance; word targets. Awaiting review |
-| R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 blocks R5** |
+| R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 approved 20 Sept 2026, so nothing blocks R5 but R4's review** |
 
 ### What R3-19 verified, and what it did not
 
@@ -230,11 +230,30 @@ manually should plan against these, not against the in-app estimates:
   relation.** `source: { userId }` reads naturally and asks the wrong
   question. Tests assert on the `where` clause, per `testing.md` §2.
 
-### The one open product decision
+### Product decisions: none open
 
-**D4 — how hard Draft mode is gated** (roadmap.md §11). It blocks R5 and
-nothing earlier. D1, D5 and D6 were approved 5 September 2026; D7 was amended
-during R2 to four `UsageFeature` values.
+**D4 — how hard Draft mode is gated — was approved 20 September 2026**, as
+recommended and unamended (roadmap.md §11). It was the last open one, so **no
+product decision now blocks any phase.** D1, D5 and D6 were approved
+5 September 2026; D7 was amended during R2 to four `UsageFeature` values.
+
+What D4 settles, because R5 has to build all of it and none is negotiable:
+
+1. `UserPreference.researchDraftMode` defaults to `"assisted"`.
+2. Coach is the default mode for **every section** — not per project, and not
+   inherited from the last section drafted.
+3. Draft is **opt-in per section**; choosing it once does not enable it again.
+4. Provenance recording is **never conditional on the mode**: `assistMode` is
+   stored per section, and `aiFirstUsedAt` is stamped the first time `aiContent`
+   is non-empty and never cleared. Coach writes no prose, so there is nothing
+   for it to stamp — an absent event, not an exemption
+   (`grounding-and-citations.md` §7).
+5. There is **never a "draft my whole paper" action.**
+
+Item 5 is the one that will come under pressure later, because a bulk action
+looks like an obvious convenience. It is refused on purpose: a paper drafted
+section by section is one the student opened section by section, and the R6
+AI-use appendix can only be honest about work that happened that way.
 
 ### Next task
 
@@ -253,8 +272,9 @@ R3-19 existed to close for R3. Worth checking first, because a test cannot:
   tokens. The pack alone measured 6,657 (see above), and this response is
   larger than a synthesis's.
 
-**R5 is blocked on D4** — how hard Draft mode is gated. It is the one open
-product decision and it needs approving before R5 can start, not during it.
+**R5 is no longer blocked.** D4 was approved 20 September 2026 as recommended,
+so the only thing standing before R5 is R4's review — see the section above for
+the four terms R5 has to implement rather than re-decide.
 
 Also note #99: R4's briefs are generated from source cards, so boilerplate card
 fields feed straight into them. If #99 lands first, briefs should be regenerated

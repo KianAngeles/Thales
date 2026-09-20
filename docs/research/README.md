@@ -87,9 +87,13 @@ per-project cap is 25 sources in synthesis scope and 50 stored (D5), and
 research activity lights the streak under `streakCountsAs = "any"` but not
 under `"review"` (D6).
 
-**One is still open: D4**, how hard Draft mode is gated. It blocks R5 and
-nothing earlier.
+**None is still open.** D4 — how hard Draft mode is gated — was approved on
+2026-09-20 as recommended: Coach is the default mode for every section, Draft is
+opt-in per section, `UserPreference.researchDraftMode` defaults to `"assisted"`,
+provenance is recorded in every mode, and there is never a "draft my whole
+paper" action.
 
-**Next task: R4-1.** [`roadmap.md`](./roadmap.md) §7. R4 turns the synthesis
-into a section outline; `domain/templates.ts` has been sitting unused since
-R0 waiting for it.
+**Next task: R4's review, then R5.** [`roadmap.md`](./roadmap.md) §8. R4 is
+built but has had no manual verification pass, so its Definition of Done is
+asserted by the suite rather than driven on a real account — unlike R3, which
+R3-19 covered. R5 implements D4's terms rather than revisiting them.
