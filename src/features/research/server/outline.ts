@@ -30,7 +30,14 @@ import {
   validateProse,
   type SourcePack,
 } from "@/src/features/research/server/citation-validation";
-import { renderPack, type PackedSource } from "@/src/features/research/server/source-pack";
+import {
+  checkPackFits,
+  packTooLargeChainError,
+  packTooLargeError,
+  renderPack,
+  type PackedSource,
+  type PackTooLarge,
+} from "@/src/features/research/server/source-pack";
 import { toMessage } from "@/src/lib/errors";
 
 // Creating the outline skeleton, and generating the briefs that hang off it.
@@ -337,6 +344,13 @@ type Attempt = {
   provider: AiProvider;
   label: string;
   model: string;
+  /**
+   * This provider's per-request token ceiling, or null when it has none.
+   *
+   * Carried on the attempt so the loop can refuse an over-budget prompt before
+   * sending it, rather than learning the ceiling from a rejection (#105).
+   */
+  maxRequestTokens: number | null;
   run: (prompt: string) => Promise<unknown>;
 };
 
@@ -356,6 +370,9 @@ function buildAttempts(): Attempt[] {
       provider: AiProvider.GEMINI,
       label: "Gemini",
       model: geminiResearchModel,
+      // No per-request ceiling worth enforcing: Gemini's context dwarfs any pack
+      // this feature can assemble. Its scarcity is requests per day.
+      maxRequestTokens: null,
       run: (prompt) =>
         generateGeminiResearchJson({
           prompt,
@@ -372,6 +389,7 @@ function buildAttempts(): Attempt[] {
       provider: provider.id,
       label: provider.label,
       model: provider.structuredModel,
+      maxRequestTokens: provider.maxRequestTokens ?? null,
       run: (prompt) =>
         completeStructured(provider, [{ role: "user", content: prompt }], {
           schemaName: "research_outline_briefs",
@@ -559,9 +577,47 @@ export async function runOutlineBriefs(
 
   for (const strict of [false, true]) {
     const prompt = buildOutlinePrompt(effective, { strict });
+    // Everything in the prompt that is not card *text*: the rules, the section
+    // list with its purpose/avoid prose, the digest, the schema description, the
+    // "N sources" header and the `[Sn]` delimiters.
+    //
+    // Measured with the cards **present but empty**, not with an empty pack. An
+    // empty pack flips `hasSources` false, which drops the citation rules and
+    // swaps the literaturePoints instruction — so it measures a different prompt
+    // and understates the real overhead. That produced a fitting count one
+    // source too high, which is worse than no count at all: it sends a student
+    // to a number that still does not fit.
+    const overheadChars = buildOutlinePrompt(
+      {
+        ...effective,
+        packed: effective.packed.map((source) => ({ ...source, text: "" })),
+      },
+      { strict },
+    ).length;
     const failures: ProviderFailure[] = [];
+    let tooLarge: PackTooLarge | null = null;
+    let sizeRefusals = 0;
 
     for (const attempt of attempts) {
+      // Before the request, not after its rejection (#105). A pack cannot be
+      // trimmed the way a paper can, so this is a refusal rather than a resize.
+      const fit = checkPackFits({
+        promptChars: prompt.length,
+        overheadChars,
+        sourceCount: effective.packed.length,
+        maxRequestTokens: attempt.maxRequestTokens,
+      });
+
+      if (fit) {
+        tooLarge = fit;
+        sizeRefusals += 1;
+        failures.push({
+          label: attempt.label,
+          error: packTooLargeError(attempt.label, fit),
+        });
+        continue;
+      }
+
       let raw: unknown;
 
       try {
@@ -616,6 +672,19 @@ export async function runOutlineBriefs(
           .map(({ label, error }) => `${label}: ${toMessage(error)}`)
           .join(" | "),
       );
+
+      // Every provider refused on size, so the actionable sentence is the source
+      // count rather than the chain's "try again in a moment" — waiting cannot
+      // make a prompt smaller. Only this layer knows what a source is, which is
+      // why the message is built here and not in provider-errors.ts.
+      //
+      // `sizeRefusals === attempts.length` rather than merely "some refusal was
+      // a size one": if Gemini was rate-limited and only Groq refused on size,
+      // the chain's message is the more honest one, because a retry genuinely
+      // might succeed on Gemini.
+      if (tooLarge && sizeRefusals === attempts.length) {
+        throw packTooLargeChainError(tooLarge, "write section briefs for");
+      }
 
       throw providerChainError(failures, "write these section briefs");
     }

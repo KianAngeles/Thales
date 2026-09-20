@@ -27,7 +27,14 @@ import {
   validateProse,
   type SourcePack,
 } from "@/src/features/research/server/citation-validation";
-import { renderPack, type PackedSource } from "@/src/features/research/server/source-pack";
+import {
+  checkPackFits,
+  packTooLargeChainError,
+  packTooLargeError,
+  renderPack,
+  type PackedSource,
+  type PackTooLarge,
+} from "@/src/features/research/server/source-pack";
 import { toMessage } from "@/src/lib/errors";
 
 // The reduce step: one call over the cached cards, producing themes,
@@ -215,6 +222,13 @@ type Attempt = {
   provider: AiProvider;
   label: string;
   model: string;
+  /**
+   * This provider's per-request token ceiling, or null when it has none.
+   *
+   * Carried on the attempt so the loop can refuse an over-budget pack before
+   * sending it, rather than learning the ceiling from a rejection (#105).
+   */
+  maxRequestTokens: number | null;
   run: (prompt: string) => Promise<unknown>;
 };
 
@@ -235,6 +249,9 @@ function buildAttempts(): Attempt[] {
       provider: AiProvider.GEMINI,
       label: "Gemini",
       model: geminiResearchModel,
+      // No per-request ceiling worth enforcing: Gemini's context dwarfs any pack
+      // this feature can assemble. Its scarcity is requests per day.
+      maxRequestTokens: null,
       run: (prompt) =>
         generateGeminiResearchJson({
           prompt,
@@ -251,6 +268,7 @@ function buildAttempts(): Attempt[] {
       provider: provider.id,
       label: provider.label,
       model: provider.structuredModel,
+      maxRequestTokens: provider.maxRequestTokens ?? null,
       run: (prompt) =>
         completeStructured(provider, [{ role: "user", content: prompt }], {
           schemaName: "research_synthesis",
@@ -461,9 +479,44 @@ export async function runSynthesis(
 
   for (const strict of [false, true]) {
     const prompt = buildSynthesisPrompt(input, { strict });
+    // Everything in the prompt that is not card *text*: the rules, the question,
+    // the key descriptions, the "N sources" header and the `[Sn]` delimiters.
+    //
+    // Measured with the cards **present but empty** rather than with an empty
+    // pack, so the header and delimiters are counted and the prompt's shape is
+    // the one actually being sized. See the longer note on the outline side.
+    const overheadChars = buildSynthesisPrompt(
+      {
+        ...input,
+        packed: input.packed.map((source) => ({ ...source, text: "" })),
+      },
+      { strict },
+    ).length;
     const failures: ProviderFailure[] = [];
+    let tooLarge: PackTooLarge | null = null;
+    let sizeRefusals = 0;
 
     for (const attempt of attempts) {
+      // Before the request, not after its rejection (#105). A pack cannot be
+      // trimmed the way a paper can — every card is a source the analysis has to
+      // see — so this is a refusal rather than a resize.
+      const fit = checkPackFits({
+        promptChars: prompt.length,
+        overheadChars,
+        sourceCount: input.packed.length,
+        maxRequestTokens: attempt.maxRequestTokens,
+      });
+
+      if (fit) {
+        tooLarge = fit;
+        sizeRefusals += 1;
+        failures.push({
+          label: attempt.label,
+          error: packTooLargeError(attempt.label, fit),
+        });
+        continue;
+      }
+
       let raw: unknown;
 
       try {
@@ -509,6 +562,19 @@ export async function runSynthesis(
           .map(({ label, error }) => `${label}: ${toMessage(error)}`)
           .join(" | "),
       );
+
+      // When *every* provider refused on size, the actionable sentence is the
+      // source count rather than "try again" — waiting cannot make a prompt
+      // smaller. Only this layer knows what a source is, which is why the
+      // message is built here and not in provider-errors.ts.
+      //
+      // `sizeRefusals === attempts.length` rather than "any refusal was a size
+      // one": the usual free-tier mix is Groq refusing on size *alongside*
+      // OpenRouter being busy, and there the chain's message is the honest one,
+      // because waiting really can fix the second half.
+      if (tooLarge && sizeRefusals === attempts.length) {
+        throw packTooLargeChainError(tooLarge, "synthesise");
+      }
 
       // By cause, not one sentence for all of them. On the free path the usual
       // mix is Groq refusing an eleven-card pack as too large (it cannot be
