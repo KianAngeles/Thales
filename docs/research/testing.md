@@ -253,6 +253,127 @@ milestone (R3 and R6), on a real account with real providers:
 
 ---
 
+## 6a. The R4 manual pass — Outline (21 September 2026)
+
+Driven in the browser over two days against a real account, project
+`cmu14e6tn0000jkv8d99tlkqv`, on the free Groq tier. §6 above is the M1
+checklist; this is the R4 equivalent, recorded here rather than in the roadmap
+because what a pass *did not* cover is a testing fact and belongs next to the
+harness that will have to cover it later.
+
+**R4's Definition of Done is now verified in the product, not only in the
+suite**, with the exceptions in *Not covered* below. Read that list before
+treating the Outline tab as done.
+
+### Verified live
+
+| Area | Result |
+| --- | --- |
+| Skeleton | "Create the outline" produced 4 IMRaD sections with word targets, 12,000 words across 4. **Cost nothing**, as `roadmap.md` §7 requires |
+| Coverage flags | Named every unassigned section and listed every unassigned source, and updated correctly after assigning — 4 sections → "3 of 4 sections", 12 sources → 9 sources. Free |
+| Assignment persistence | Survived a reload; the badge moved from NO SOURCES to "3 sources" |
+| Brief generation at scale | 11 qualifying sources and 4 sections **fit** — no refusal |
+| Mixed grounding | Introduction and Discussion show "What your sources contribute" with resolved chips; Methods shows Methodology Guidance badged PROCESS GUIDANCE with no chips; Results has no literature block at all; guidance appears **only** on the Methods slot; no raw `[Sn]` anywhere |
+| Reorder | Survived a full reload — the Definition of Done clause in `roadmap.md` §7 |
+| Middle delete | Deleted position 2, reloaded, numbering stayed 1, 2, 3 — the order gap closes in the same batch |
+| Slot collision | Add "Appendix" → delete another section → add "Appendix" again → regenerate all. Both Appendix sections received **distinct** briefs. This is the case `deriveSlot`'s random suffix exists for, and it holds |
+| Edits survive regeneration | Edited the Discussion brief, reloaded (shows EDITED BY YOU), regenerated all. The confirm dialog said "1 brief you edited by hand is kept by default" with overwrite as an **unchecked** opt-in; afterwards "1 brief you had edited was left as it was", the edit intact. Single-section regenerate warns "This replaces your edit." |
+| Citation chips are locked | The brief editor refuses to let them be edited: "The sources on each point are the ones the validator resolved, so they cannot be edited here" |
+| Light mode | Chips, badges, coverage warning and buttons all legible |
+
+**The pre-flight refusal from [#105](https://github.com/KianAngeles/Thales/pull/105)
+did not fire, and that is the correct result.** 11 sources across 4 IMRaD
+sections fit. The predicted overflow was for **five** sections, so the
+five-chapter template is where the pre-flight will actually matter. Anyone
+testing it by hand should use five-chapter, not IMRaD, or they will conclude it
+does nothing.
+
+### Measured cost
+
+| Run | Reserved | Actual |
+| --- | --- | --- |
+| First full brief generation (11 sources, 4 sections) | ~49 credits | **189 credits** — about 3.9x |
+| Regenerate, 3 of 4 sections rewritten | — | 170 credits |
+
+3.9x sits inside the 3-6x predicted on
+[#101](https://github.com/KianAngeles/Thales/issues/101), and is logged there as
+evidence. The point worth carrying: the under-estimate reproduced on a second
+feature, `RESEARCH_WRITING`, with a different prompt and a different schema — so
+it is the reservation calculation rather than anything about the synthesis call.
+
+### Found — filed, not fixed
+
+| # | What |
+| --- | --- |
+| [#107](https://github.com/KianAngeles/Thales/issues/107) | **Methodology guidance crosses from advising into deciding, nondeterministically.** Same project, same inputs: one run wrote "The study design will be correlational…", the next wrote "Choose a research design (e.g., cross-sectional, correlational)…". The second is right; the first contradicts the panel's own label, "not a decision made for you". See §6b — this is the finding the pass exists for |
+| [#108](https://github.com/KianAngeles/Thales/issues/108) | Section source assignment has no effect on brief content — Introduction had 3 sources assigned and its brief cited 11. Correct against `PROJECT`-level grounding as specced, and a product question for R5, where generation becomes section-scoped. Not a defect in R4 |
+| [#109](https://github.com/KianAngeles/Thales/issues/109) | A custom section gets no word target; the number input renders empty. The add-section dialog never sends the field the action reads |
+| [#110](https://github.com/KianAngeles/Thales/issues/110) | Three **unconfirmed** observations: the reorder arrows looked nearly invisible in screenshots, the settings tabs sometimes needed two clicks, and the accessibility tree reported two copies of each section's controls. Reading the code does not explain the third, which is why it is filed as a check rather than a fix |
+
+### Not covered — do not read this as a full pass
+
+- **Note filing, the move-not-duplicate behaviour.** The project has no notes, so
+  "File notes" was disabled throughout. A note moves between sections rather
+  than copying, and nothing here tested that.
+- **Section B, the generic path** — a project with source cards but no
+  synthesis, where briefs must degrade to structural-only and say so. Needs a
+  second project with its own uploaded PDFs; the one used here had a synthesis
+  from the start.
+- **A dark-mode visual pass of the Outline tab.** Dark was the default for most
+  of the run and nothing looked wrong, but it was never walked methodically the
+  way light mode was.
+
+---
+
+## 6b. Known trap — an integrity boundary no test can see
+
+§3a is about a rule that was tested beside its target. This is the harder case:
+a rule with **nothing to test against**.
+
+The methodology guidance in [#107](https://github.com/KianAngeles/Thales/issues/107)
+came back as advice on one run and as decisions already made on the next, from
+the same project and the same inputs. Both outputs are well-formed JSON. Both
+fill every required field. Both pass `validateProse`. Both carry no citation, so
+the bare author-year backstop has nothing to catch. Both render without a
+warning.
+
+The difference between them is **grammatical mood**, and nothing in the pipeline
+looks at mood.
+
+The separation R4 actually enforces is between grounding *levels* — `purpose`
+and `avoid` are template constants no model writes, and `literaturePoints` is
+typed as validated claims, so an unanchored sentence is demoted rather than
+stored as a finding. That separation is structural and it holds. But inside an
+`ADVICE` field the boundary is between **advising and deciding**, and that one
+is not structural at all: "Choose a sampling method" and "A convenience sampling
+method will be employed" are the same type, the same length, and the same shape.
+
+Two rules come out of this:
+
+1. **A boundary enforced only by prompt wording is not enforced.** Run 2 obeyed
+   the current prompt and Run 1 did not, with no input difference to explain
+   why. Where a boundary matters — and this one is the difference between a
+   study tool and one that writes a student's methodology chapter for them — it
+   has to be carried by the *shape of the output* or by a check that runs over
+   it, the way citation closure is. #107 proposes both; neither is implemented.
+2. **When a defect is invisible to the schema, capture the evidence as
+   fixtures.** Run 1 and Run 2's real output are the only ground truth anyone
+   has for this boundary. Any future check must be tested against **both** —
+   firing on Run 1 and, per §3a's second rule, staying silent on Run 2. A mood
+   check that flags correct advice is worse than no check, because the failure
+   direction here is the one `supportingRows()` also had to get right: dropping
+   a line of advice costs the student less than handing them a decision under a
+   badge saying it is not one.
+
+The general form, and the reason this sits in the testing document rather than
+in `grounding-and-citations.md`: **the suite can prove an output is well-formed
+and cannot prove it is honest.** Every integrity property that survives
+serialization intact needs either a type that cannot express the violation, or a
+manual pass that goes looking for it. R4 now has the second. It does not yet
+have the first.
+
+---
+
 ## 7. Hand-written SQL is verified by executing it
 
 **Standing requirement for any phase that adds SQL Prisma cannot express** —

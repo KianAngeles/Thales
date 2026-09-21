@@ -4,14 +4,16 @@ Documentation for Thales' Research Workspace — a persistent project surface th
 carries a student through a formal academic paper: research question → sources →
 synthesis → outline → draft → defense.
 
-**Status: R0-R3 complete; R4-R7 planned. M1 has shipped.** A student can
+**Status: R0-R4 complete; R5-R7 planned. M1 has shipped.** A student can
 create a research project, turn a topic into a saved research question, add
 sources by upload or by hand, confirm the citation, triage and reorder them,
 keep notes, get a cached card per source — and then synthesise across all of
 them: a literature matrix and coverage warnings that cost no AI call at all,
 and one metered run producing themes, contradictions and a gap analysis in
-which every finding links to a source they uploaded. Nothing is outlined or
-drafted yet; that is R4 and R5.
+which every finding links to a source they uploaded. From R4 they can also
+turn that into a writing plan: a template skeleton that costs nothing, a brief
+per section, sources and notes assigned across them, and a visible flag on any
+section nothing supports. Nothing is drafted yet; that is R5.
 
 "Complete" here means the phase's Exact features in
 [`roadmap.md`](./roadmap.md) are reachable from the interface, not merely
@@ -93,7 +95,17 @@ opt-in per section, `UserPreference.researchDraftMode` defaults to `"assisted"`,
 provenance is recorded in every mode, and there is never a "draft my whole
 paper" action.
 
-**Next task: R4's review, then R5.** [`roadmap.md`](./roadmap.md) §8. R4 is
-built but has had no manual verification pass, so its Definition of Done is
-asserted by the suite rather than driven on a real account — unlike R3, which
-R3-19 covered. R5 implements D4's terms rather than revisiting them.
+**Next task: R5.** [`roadmap.md`](./roadmap.md) §8. R4's manual pass ran on
+21 September 2026 and its Definition of Done is met in the product, so nothing
+stands before R5; it implements D4's terms rather than revisiting them.
+
+Read [`testing.md`](./testing.md) §6a and §6b first. The pass was **partial** —
+note filing, the generic no-synthesis path and a methodical dark-mode walk of
+the Outline tab were left un-run — and it found one thing R5 inherits:
+**methodology guidance crosses from advising into deciding, nondeterministically**
+(issue #107). Inside an `ADVICE` field the boundary between advising a student
+and deciding for them is carried by prompt wording alone, and nothing in the
+type or the validator can see the difference. R5 generates considerably more
+ADVICE-level prose than R4 does. Issue #108 is the other one to settle inside
+R5 rather than after it: whether a section-scoped draft grounds on that
+section's assigned sources or on the whole project pack.

@@ -1,4 +1,4 @@
-# Handoff — 7 August 2026, last updated 20 September 2026
+# Handoff — 7 August 2026, last updated 21 September 2026
 
 Written at a device switch. Start here. §1 is the newest state; the sections
 below it are older entries kept for the history they carry.
@@ -58,11 +58,13 @@ that look like code bugs and are not.
 
 ---
 
-## 1. In flight — Research Workspace, verified 18 September 2026
+## 1. In flight — Research Workspace, verified 21 September 2026
 
-**Phase 13 (Research Workspace) is at R0, R1, R2 and R3 complete. M1 has
-shipped — the release gate in `roadmap.md` §6 was driven manually on a real
-account on 18 September 2026 and met. R4 has not started.** The plan lives in
+**Phase 13 (Research Workspace) is at R0-R4 complete. M1 has shipped — the
+release gate in `roadmap.md` §6 was driven manually on a real account on
+18 September 2026 and met. R4 is built and, as of 21 September 2026, manually
+verified too, partially: `testing.md` §6a records what the pass covered and the
+three things it did not. R5 has not started.** The plan lives in
 `docs/research/` — `roadmap.md` is the phase spec, `architecture.md` §3 is the
 budget argument everything downstream obeys, `data-model.md` §6 lists the SQL
 Prisma cannot express, `testing.md` §7 says how that SQL is verified.
@@ -75,8 +77,8 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R1 | Done | `server/question-coach.ts` at ADVICE level behind `runMetered`; §8 bare author-year backstop; candidates with trade-offs; save-and-edit question form; coach run cached on `coachOutput`/`coachGeneratedAt` |
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
-| R4 | Built, **not manually verified** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration as the cheaper default; cross-project assignment rejection; methodology guidance; word targets. Awaiting review |
-| R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 approved 20 Sept 2026, so nothing blocks R5 but R4's review** |
+| R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration as the cheaper default; cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met. Four issues filed and unfixed — #107, #108, #109, #110. Note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
+| R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 approved 20 Sept 2026 and R4's pass is done, so nothing blocks R5** |
 
 ### What R3-19 verified, and what it did not
 
@@ -167,8 +169,10 @@ manually should plan against these, not against the in-app estimates:
   on flashcards, quizzes and summaries. Same root constraint, different
   surface. Do not let it get lost — it is the general form of the problem the
   research pack works around locally.
+- R4 measured the same under-estimate on a different feature — 189 credits
+  against a ~49-credit reservation. See *R4 cost, measured* below.
 
-### Open follow-ups from the pass (logged, not implemented)
+### Open follow-ups from the R3-19 pass (logged, not implemented)
 
 | # | What |
 | --- | --- |
@@ -176,6 +180,103 @@ manually should plan against these, not against the in-app estimates:
 | [#100](https://github.com/KianAngeles/Thales/issues/100) | Duplicate-claim detection surfaced as a coverage warning |
 | [#101](https://github.com/KianAngeles/Thales/issues/101) | The synthesis cost estimate being systematically low |
 | [#95](https://github.com/KianAngeles/Thales/issues/95) | The 80k-vs-8K mismatch on flashcards, quizzes and summaries (pre-existing) |
+
+### What the R4 pass verified, and what it did not
+
+The Outline pass ran in the browser over two days, ending 21 September 2026,
+on project `cmu14e6tn0000jkv8d99tlkqv`, free Groq tier. Full record in
+`testing.md` §6a. Same discipline as R3-19 above: both halves, because a
+checklist that looks complete is worse than one that admits a gap.
+
+Verified live:
+
+- The skeleton produced 4 IMRaD sections with word targets, 12,000 across 4,
+  and **cost nothing**. Coverage flags named every unassigned section and
+  source and updated correctly as assignments were made.
+- Source assignment persisted across a reload; the badge moved NO SOURCES →
+  "3 sources".
+- **11 qualifying sources across 4 sections fit — no refusal.**
+- Mixed grounding reads correctly: Introduction and Discussion carry "What your
+  sources contribute" with resolved chips, Methods carries Methodology Guidance
+  badged PROCESS GUIDANCE with no chips, Results has no literature block, and
+  no raw `[Sn]` appears anywhere.
+- Reordering survived a full reload. A middle delete left numbering 1, 2, 3.
+- Two sections both named "Appendix", created either side of a delete, got
+  **distinct** briefs.
+- A hand-edited brief survived regenerate-all: the dialog offered overwrite as
+  an unchecked opt-in, said afterwards that the edit was left as it was, and it
+  was. Single-section regenerate warns first.
+- The brief editor locks citation chips against editing.
+- Light mode is legible throughout.
+
+**Not run. Do not read §6a as complete:**
+
+- **Note filing** — the move-not-duplicate behaviour. The project had no notes,
+  so "File notes" was disabled the whole time.
+- **Section B, the generic path** — a project with source cards but no
+  synthesis, where briefs must degrade to structural-only and say so. Needs a
+  second project with its own PDFs.
+- **A methodical dark-mode pass of the Outline tab.** Dark was the default for
+  most of the run and nothing looked wrong, but it was never walked the way
+  light mode was.
+
+### The R4 finding worth reading before touching R5
+
+Three of the four issues below are ordinary. One is not.
+
+**Methodology guidance crosses from advising into deciding, and does it
+nondeterministically** (#107). Same project, same inputs, two runs:
+
+| Run 1 — wrong | Run 2 — right |
+| --- | --- |
+| "The study design will be correlational…" | "Choose a research design (e.g., cross-sectional, correlational)…" |
+| "A convenience sampling method will be employed…" | "Select a sampling method…" |
+| "Pearson correlation coefficients will be calculated…" | "Outline the statistical methods…" |
+
+Run 1 hands the student their methodology decisions already made, under a panel
+that says in so many words *not a decision made for you*.
+
+What makes this the interesting one is that **nothing in the pipeline can see
+it**. Both runs are well-formed JSON, fill every required field, pass
+`validateProse`, carry no citation for the author-year backstop to catch, and
+render without a warning. The difference is grammatical mood. R4's grounding
+separation is structural and it holds — `purpose` and `avoid` are template
+constants, `literaturePoints` is typed as validated claims — but inside an
+`ADVICE` field the advising/deciding boundary has no structure at all, and is
+carried by one line of prompt wording. A boundary carried by prompt wording is
+not enforced. Written up as a trap in `testing.md` §6b; #107 proposes a schema
+shape and a deterministic mood check, and **neither is implemented**.
+
+This matters most for R5, which generates far more ADVICE-level prose than R4
+does.
+
+### R4 cost, measured
+
+| Run | Reserved | Actual |
+| --- | --- | --- |
+| First full brief generation (11 sources, 4 sections) | ~49 credits | **189 credits**, about 3.9x |
+| Regenerate, 3 of 4 sections rewritten | — | 170 credits |
+
+Two things to carry from this. The 3.9x is inside the 3-6x predicted on #101,
+and it reproduced on `RESEARCH_WRITING` — a different feature, prompt and
+schema from the synthesis call — so the under-estimate is in the reservation
+calculation, not in anything specific to synthesis. And regenerating 3 of 4
+sections cost ~90% of a full run for 75% of the work: single-section
+regeneration is genuinely cheaper, a multi-section one is not.
+
+**The #105 pre-flight never fired on this pass, and that is correct.** 11
+sources across 4 IMRaD sections fit. The overflow it guards was predicted at
+**five** sections, so the five-chapter template is what exercises it. Testing
+#105 by hand on IMRaD will look like it does nothing.
+
+### Open follow-ups from the R4 pass (logged, not implemented)
+
+| # | What |
+| --- | --- |
+| [#107](https://github.com/KianAngeles/Thales/issues/107) | Methodology guidance decides for the student, nondeterministically. The one above. Read it before R5 |
+| [#108](https://github.com/KianAngeles/Thales/issues/108) | Section source assignment has no effect on brief content — 3 assigned, 11 cited. Correct against `PROJECT`-level grounding as specced, so not an R4 defect; a product question for R5, where generation becomes section-scoped |
+| [#109](https://github.com/KianAngeles/Thales/issues/109) | A custom section gets no word target — the add-section dialog never sends the field the action reads, so the number input renders empty |
+| [#110](https://github.com/KianAngeles/Thales/issues/110) | Three unconfirmed observations: near-invisible reorder arrows, settings tabs needing two clicks, and two copies of each section's controls in the accessibility tree. Reading the code does not explain the third |
 
 ### The three things in R2 that are easy to break
 
@@ -257,28 +358,32 @@ AI-use appendix can only be honest about work that happened that way.
 
 ### Next task
 
-**Review R4, then a manual pass over it.** R4-1 to R4-14 are built and the
-suite is green, but nothing has been driven on a real account — the Definition
-of Done in roadmap.md §7 is asserted by tests only, which is precisely the gap
-R3-19 existed to close for R3. Worth checking first, because a test cannot:
+**R5 — draft** (roadmap.md §8). R4 is built, its suite is green, and its
+manual pass ran on 21 September 2026, so nothing procedural stands before R5.
+D4 was approved 20 September 2026 as recommended; see *Product decisions* above
+for the five terms R5 implements rather than re-decides.
 
-- Reordering survives a reload (the §7 Definition of Done names this).
-- The brief's grounding separation reads correctly on screen in **both light and
-  dark mode** — the Outline tab has had no visual pass.
-- What one brief generation actually costs. R4 is metered against
-  `RESEARCH_WRITING`, and #101 records that the synthesis estimate is
-  systematically low; there is no reason to assume this one is better.
-- Whether an 11-card pack plus five briefs' worth of output fits Groq's 8,000
-  tokens. The pack alone measured 6,657 (see above), and this response is
-  larger than a synthesis's.
+Three things from R4 belong inside R5 rather than after it:
 
-**R5 is no longer blocked.** D4 was approved 20 September 2026 as recommended,
-so the only thing standing before R5 is R4's review — see the section above for
-the four terms R5 has to implement rather than re-decide.
+- **#107 — the advising/deciding boundary.** R5 generates far more
+  `ADVICE`-level prose than R4 does, and R4 has just demonstrated that this
+  boundary is currently held by prompt wording alone and fails silently. #107
+  proposes a schema shape and a deterministic check. Whatever R5 does about it,
+  it should not add a second surface with the same hole.
+- **#108 — what a section-scoped draft grounds on.** R5 is where section
+  assignment either starts meaning what students already read it as meaning, or
+  is permanently a planning-only control the UI has to stop overselling.
+  Decide, do not inherit.
+- **#99 — boilerplate card fields.** R4's briefs are generated from source
+  cards and R5's prose is generated downstream of both, so boilerplate feeds
+  straight through. If #99 lands first, briefs should be regenerated against
+  honest empty fields.
 
-Also note #99: R4's briefs are generated from source cards, so boilerplate card
-fields feed straight into them. If #99 lands first, briefs should be regenerated
-against honest empty fields.
+Left over from R4 and not blocking: #109 (a custom section gets no word target)
+and #110 (three unconfirmed UI observations). Also still un-run from R4's pass
+itself — note filing, the generic no-synthesis path, and a methodical dark-mode
+walk of the Outline tab (`testing.md` §6a). Any of them could ride along with
+R5 work on the same surface.
 
 ---
 

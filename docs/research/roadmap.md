@@ -4,8 +4,9 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0-R3 complete; M1 shipped, release gate met and verified 18
-September 2026. R4 built, awaiting review — not yet manually verified.** R0
+**Status: R0-R4 complete. M1 shipped, release gate met and verified 18
+September 2026; R4 built and manually verified 21 September 2026, with the
+three gaps [`testing.md`](./testing.md) §6a names.** R0
 landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
@@ -79,16 +80,57 @@ pack is not sent at all on such a run and there is nothing to mis-cite. **Mixed 
 shape of `SectionBrief` rather than by prompt wording** — `purpose` and `avoid`
 are template constants no model writes, and `literaturePoints` is the only field
 that may carry a claim about the literature, typed as validated claims so an
-unanchored sentence is demoted rather than stored as a finding. R4 has **not**
-had a manual verification pass; its Definition of Done is asserted by tests, not
-yet driven on a real account.
+unanchored sentence is demoted rather than stored as a finding.
 
-**Next: R5 — draft** (§8), once R4 is reviewed. **D4 was approved on 2026-09-20
-as recommended, so R5 is no longer blocked on a decision** — Coach default per
-section, Draft opt-in per section, `researchDraftMode` defaulting to
-`"assisted"`, provenance recorded in every mode, and no bulk drafting action.
-§11 records the terms; R5 implements them rather than revisiting them. **Nothing
-else is open**, so the only thing standing before R5 is R4's review.
+**R4's Definition of Done was driven manually on a real account on 21 September
+2026 and met** ([`testing.md`](./testing.md) §6a). The skeleton cost nothing,
+coverage flags named every unassigned section and source and updated as
+assignments changed, 11 sources across 4 IMRaD sections generated without a
+refusal, mixed grounding read correctly on every slot with no raw `[Sn]`
+anywhere, reordering and a middle delete both survived a reload with numbering
+intact, two sections sharing the name "Appendix" received distinct briefs, and a
+hand-edited brief survived a regenerate-all with overwrite offered as an
+unchecked opt-in. **The pass was partial** in three named ways: note filing was
+untestable because the project had no notes, the generic no-synthesis path was
+never exercised, and dark mode over the Outline tab was never walked
+methodically. §6a lists them; do not read the phase as fully covered.
+
+The run cost 189 credits against a ~49-credit reservation — about 3.9x, inside
+the range predicted on issue #101 and logged there as evidence, which makes that
+under-estimate a property of the reservation calculation rather than of the
+synthesis call.
+
+The pass found one thing that matters more than the other three together.
+**Methodology guidance crosses from advising into deciding, nondeterministically**
+— the same project and the same inputs produced "The study design will be
+correlational…" on one run and "Choose a research design…" on the next, the
+first contradicting the panel's own label, *not a decision made for you*
+(issue #107). The type does not catch it, because both runs are the same type;
+the validator does not catch it, because both parse and neither cites. It is
+written up as a trap in [`testing.md`](./testing.md) §6b: **inside an `ADVICE`
+field the boundary between advising and deciding is carried by prompt wording
+alone, and a boundary carried by prompt wording is not enforced.** #107 proposes
+a schema shape and a deterministic check; neither is implemented, and R4 ships
+with the gap open and recorded. The other three — assignment not reaching brief
+content (#108, a product question for R5 rather than a defect), no word target
+on a custom section (#109), and three unconfirmed UI observations (#110) — are
+filed and unfixed.
+
+**Next: R5 — draft** (§8). **D4 was approved on 2026-09-20 as recommended, so
+R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
+section, `researchDraftMode` defaulting to `"assisted"`, provenance recorded in
+every mode, and no bulk drafting action. §11 records the terms; R5 implements
+them rather than revisiting them.
+
+R4's manual pass is done, so nothing procedural stands before R5 either. Two
+things belong in it rather than after it. **#108** — whether a section-scoped
+draft grounds on that section's assigned sources or on the whole project pack.
+R5 is the phase where that stops being hypothetical, and a student who assigns
+three papers and reads a brief citing eleven has already been shown a control
+that does not do what it looks like it does. And **#107**, because R5 generates
+considerably more `ADVICE`-level prose than R4 does, so an unenforced
+advising/deciding boundary gets proportionally more expensive to leave open.
+Neither blocks the phase starting.
 
 §12 risk 13 is still open. R2, R3 and R4 all shipped hand-written migrations
 that no diff can regenerate, and each is verified by executing it against an
@@ -849,6 +891,14 @@ A student generates a five-chapter or IMRaD outline with briefs, assigns their
 eleven sources across it, and can see at a glance which sections have no support.
 Reordering survives a reload.
 
+**Met, and verified on a real account on 21 September 2026** — with IMRaD rather
+than five-chapter, which matters for one reason recorded in
+[`testing.md`](./testing.md) §6a: 11 sources across 4 IMRaD sections fit inside
+the request budget, so the pre-flight refusal added in #105 never fired. The
+overflow it exists for was predicted at **five** sections, so five-chapter is
+the shape that exercises it. Anyone re-running this by hand on IMRaD will
+conclude the pre-flight does nothing.
+
 ### Explicitly NOT in R4
 No prose. No drafting. No critique. No reference list. `studentContent` and
 `aiContent` columns are not written by R4.
@@ -870,10 +920,17 @@ No prose. No drafting. No critique. No reference list. `studentContent` and
 | R4-12 | Methodology guidance on the methodology brief |
 | R4-13 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
 | R4-14 | Tests |
+| R4-15 | R4 manual verification pass ([`testing.md`](./testing.md) §6a) — done 21 September 2026, partial; note filing, the generic no-synthesis path and a dark-mode walk of the Outline tab were not covered |
 
-All fourteen landed. **R4-14 is asserted by tests, not by a manual pass** —
-unlike R3-19 there was no run on a real account, so the Definition of Done above
-is verified in the suite and not yet in the product.
+All fourteen build tasks landed, and R4-15 closed the gap R3 had to close
+separately: the Definition of Done above is now verified in the product as well
+as in the suite, driven manually on a real account on 21 September 2026 and
+met, recorded in [`testing.md`](./testing.md) §6a. **The
+pass was partial**: note filing, the generic no-synthesis path, and a methodical
+dark-mode walk of the Outline tab were all left un-run, and §6a names them
+rather than letting the checklist imply coverage it does not have. Four issues
+came out of it — #107, #108, #109, #110 — none fixed, and #107 is the one to
+read first.
 
 ---
 
