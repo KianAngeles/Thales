@@ -82,18 +82,24 @@ are template constants no model writes, and `literaturePoints` is the only field
 that may carry a claim about the literature, typed as validated claims so an
 unanchored sentence is demoted rather than stored as a finding.
 
-**R4's Definition of Done was driven manually on a real account on 21 September
-2026 and met** ([`testing.md`](./testing.md) §6a). The skeleton cost nothing,
-coverage flags named every unassigned section and source and updated as
-assignments changed, 11 sources across 4 IMRaD sections generated without a
-refusal, mixed grounding read correctly on every slot with no raw `[Sn]`
-anywhere, reordering and a middle delete both survived a reload with numbering
-intact, two sections sharing the name "Appendix" received distinct briefs, and a
-hand-edited brief survived a regenerate-all with overwrite offered as an
-unchecked opt-in. **The pass was partial** in three named ways: note filing was
-untestable because the project had no notes, the generic no-synthesis path was
-never exercised, and dark mode over the Outline tab was never walked
-methodically. §6a lists them; do not read the phase as fully covered.
+**Most of R4's Definition of Done was driven manually on a real account on
+21 September 2026 and met** ([`testing.md`](./testing.md) §6a). The skeleton
+cost nothing, coverage flags named every unassigned section and source and
+updated correctly when sources were assigned, 11 sources across 4 IMRaD
+sections generated without a refusal, mixed grounding read correctly on every
+slot with no raw `[Sn]` anywhere, reordering and a middle delete both survived
+a reload with numbering intact, two sections sharing the name "Appendix"
+received distinct briefs, and a hand-edited brief survived a regenerate-all
+with overwrite offered as an unchecked opt-in.
+
+**The pass was partial** in four named ways. One is a clause of the Definition
+of Done itself: "assigns their eleven sources across it" was not driven — three
+sources onto one section were, which verifies the write, its persistence and
+the coverage derivation but never takes an outline to full support. The other
+three are whole areas: note filing was untestable because the project had no
+notes, the generic no-synthesis path was never exercised, and dark mode over
+the Outline tab was never walked methodically. §6a lists all four; do not read
+the phase as fully covered.
 
 The run cost 189 credits against a ~49-credit reservation — about 3.9x, inside
 the range predicted on issue #101 and logged there as evidence, which makes that
@@ -891,13 +897,23 @@ A student generates a five-chapter or IMRaD outline with briefs, assigns their
 eleven sources across it, and can see at a glance which sections have no support.
 Reordering survives a reload.
 
-**Met, and verified on a real account on 21 September 2026** — with IMRaD rather
-than five-chapter, which matters for one reason recorded in
-[`testing.md`](./testing.md) §6a: 11 sources across 4 IMRaD sections fit inside
-the request budget, so the pre-flight refusal added in #105 never fired. The
-overflow it exists for was predicted at **five** sections, so five-chapter is
-the shape that exercises it. Anyone re-running this by hand on IMRaD will
-conclude the pre-flight does nothing.
+**Verified on a real account on 21 September 2026, except the assignment
+clause.** Generation, the at-a-glance support flags and reorder-survives-reload
+were all driven and met. "Assigns their eleven sources across it" was not:
+three sources onto one section were, which exercises the write, its persistence
+and the coverage derivation without ever taking the outline to full support
+([`testing.md`](./testing.md) §6a). The eleven-source number recorded elsewhere
+in that section is the brief-generation pack, which #108 establishes is
+independent of assignment — the two must not be read as one result. **Finishing
+this clause is the cheapest outstanding verification R4 has**, and it needs no
+new project.
+
+The pass ran on IMRaD rather than five-chapter, which matters for a second
+reason: 11 sources across 4 IMRaD sections fit inside the request budget, so
+the pre-flight refusal added in #105 never fired. The overflow it exists for
+was predicted at **five** sections, so five-chapter is the shape that exercises
+it. Anyone re-running this by hand on IMRaD will conclude the pre-flight does
+nothing.
 
 ### Explicitly NOT in R4
 No prose. No drafting. No critique. No reference list. `studentContent` and
@@ -920,17 +936,18 @@ No prose. No drafting. No critique. No reference list. `studentContent` and
 | R4-12 | Methodology guidance on the methodology brief |
 | R4-13 | Account export (`buildExport()`) + `deleteStudyDataAction` + deletion check |
 | R4-14 | Tests |
-| R4-15 | R4 manual verification pass ([`testing.md`](./testing.md) §6a) — done 21 September 2026, partial; note filing, the generic no-synthesis path and a dark-mode walk of the Outline tab were not covered |
+| R4-15 | R4 manual verification pass ([`testing.md`](./testing.md) §6a) — done 21 September 2026, **partial**; the Definition of Done's own assignment clause (all eleven sources distributed across the outline) plus note filing, the generic no-synthesis path and a dark-mode walk of the Outline tab were not covered |
 
-All fourteen build tasks landed, and R4-15 closed the gap R3 had to close
-separately: the Definition of Done above is now verified in the product as well
-as in the suite, driven manually on a real account on 21 September 2026 and
-met, recorded in [`testing.md`](./testing.md) §6a. **The
-pass was partial**: note filing, the generic no-synthesis path, and a methodical
-dark-mode walk of the Outline tab were all left un-run, and §6a names them
-rather than letting the checklist imply coverage it does not have. Four issues
-came out of it — #107, #108, #109, #110 — none fixed, and #107 is the one to
-read first.
+All fourteen build tasks landed, and R4-15 closed most of the gap R3 had to
+close separately: the Definition of Done above is now verified in the product
+as well as in the suite, driven manually on a real account on 21 September 2026
+and met apart from its assignment clause, recorded in
+[`testing.md`](./testing.md) §6a. **The pass was partial** in four ways — the
+full eleven-source distribution, note filing, the generic no-synthesis path,
+and a methodical dark-mode walk of the Outline tab were all left un-run, and
+§6a names them rather than letting the checklist imply coverage it does not
+have. Four issues came out of it — #107, #108, #109, #110 — none fixed, and
+#107 is the one to read first.
 
 ---
 

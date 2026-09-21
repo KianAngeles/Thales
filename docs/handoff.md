@@ -64,7 +64,8 @@ that look like code bugs and are not.
 release gate in `roadmap.md` §6 was driven manually on a real account on
 18 September 2026 and met. R4 is built and, as of 21 September 2026, manually
 verified too, partially: `testing.md` §6a records what the pass covered and the
-three things it did not. R5 has not started.** The plan lives in
+four things it did not — one of them a clause of R4's own Definition of Done.
+R5 has not started.** The plan lives in
 `docs/research/` — `roadmap.md` is the phase spec, `architecture.md` §3 is the
 budget argument everything downstream obeys, `data-model.md` §6 lists the SQL
 Prisma cannot express, `testing.md` §7 says how that SQL is verified.
@@ -77,7 +78,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R1 | Done | `server/question-coach.ts` at ADVICE level behind `runMetered`; §8 bare author-year backstop; candidates with trade-offs; save-and-edit question form; coach run cached on `coachOutput`/`coachGeneratedAt` |
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
-| R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration as the cheaper default; cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met. Four issues filed and unfixed — #107, #108, #109, #110. Note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
+| R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration as the cheaper default; cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed and unfixed — #107, #108, #109, #110. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
 | R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 approved 20 Sept 2026 and R4's pass is done, so nothing blocks R5** |
 
 ### What R3-19 verified, and what it did not
@@ -192,10 +193,14 @@ Verified live:
 
 - The skeleton produced 4 IMRaD sections with word targets, 12,000 across 4,
   and **cost nothing**. Coverage flags named every unassigned section and
-  source and updated correctly as assignments were made.
-- Source assignment persisted across a reload; the badge moved NO SOURCES →
+  source, and updated correctly when three sources were assigned to one
+  section: 4 unsupported sections → "3 of 4", 12 unassigned sources → 9.
+- That assignment persisted across a reload; the badge moved NO SOURCES →
   "3 sources".
-- **11 qualifying sources across 4 sections fit — no refusal.**
+- **11 qualifying sources across 4 sections fit — no refusal.** Note this is
+  the pack brief generation sends, not an assignment result — nine of the
+  eleven were unassigned at the time, and #108 is the proof the two are
+  independent. Do not read them as one number.
 - Mixed grounding reads correctly: Introduction and Discussion carry "What your
   sources contribute" with resolved chips, Methods carries Methodology Guidance
   badged PROCESS GUIDANCE with no chips, Results has no literature block, and
@@ -211,6 +216,11 @@ Verified live:
 
 **Not run. Do not read §6a as complete:**
 
+- **The Definition of Done's own assignment clause** — "assigns their eleven
+  sources across it". One section got three sources; the outline never reached
+  full support, so nothing proved the coverage warning goes *silent* rather
+  than merely counting down. Cheapest outstanding check R4 has, and it needs no
+  new project.
 - **Note filing** — the move-not-duplicate behaviour. The project had no notes,
   so "File notes" was disabled the whole time.
 - **Section B, the generic path** — a project with source cards but no
@@ -381,9 +391,12 @@ Three things from R4 belong inside R5 rather than after it:
 
 Left over from R4 and not blocking: #109 (a custom section gets no word target)
 and #110 (three unconfirmed UI observations). Also still un-run from R4's pass
-itself — note filing, the generic no-synthesis path, and a methodical dark-mode
-walk of the Outline tab (`testing.md` §6a). Any of them could ride along with
-R5 work on the same surface.
+itself — the full eleven-source distribution across the outline, note filing,
+the generic no-synthesis path, and a methodical dark-mode walk of the Outline
+tab (`testing.md` §6a). The distribution one is worth doing before R5 rather
+than alongside it: R5 makes generation section-scoped, and #108 turns on what
+assignment is supposed to mean, so knowing the assignment surface holds up at
+full scale is input to that decision rather than cleanup after it.
 
 ---
 

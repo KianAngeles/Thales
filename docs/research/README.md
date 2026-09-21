@@ -96,8 +96,10 @@ provenance is recorded in every mode, and there is never a "draft my whole
 paper" action.
 
 **Next task: R5.** [`roadmap.md`](./roadmap.md) §8. R4's manual pass ran on
-21 September 2026 and its Definition of Done is met in the product, so nothing
-stands before R5; it implements D4's terms rather than revisiting them.
+21 September 2026 and its Definition of Done is met in the product apart from
+one clause — all eleven sources distributed across the outline, which the pass
+exercised on one section only. Nothing blocks R5; it implements D4's terms
+rather than revisiting them.
 
 Read [`testing.md`](./testing.md) §6a and §6b first. The pass was **partial** —
 note filing, the generic no-synthesis path and a methodical dark-mode walk of

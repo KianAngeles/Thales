@@ -261,18 +261,30 @@ checklist; this is the R4 equivalent, recorded here rather than in the roadmap
 because what a pass *did not* cover is a testing fact and belongs next to the
 harness that will have to cover it later.
 
-**R4's Definition of Done is now verified in the product, not only in the
-suite**, with the exceptions in *Not covered* below. Read that list before
-treating the Outline tab as done.
+**Most of R4's Definition of Done is now verified in the product rather than
+only in the suite** — with one clause of it, and three whole areas, still
+un-run. Read *Not covered* below before treating the Outline tab as done.
+
+The clause is worth naming here rather than only in the list. The Definition of
+Done reads "assigns their **eleven** sources across it, and can see at a glance
+which sections have no support". What the pass actually drove was three sources
+onto one section. That is enough to verify the assignment write, its
+persistence, and the coverage derivation reacting correctly to it — but it is
+not the distribution step, and an outline was never taken to full support. The
+eleven-source figure recorded further down is the **brief-generation pack**,
+which is a different thing; [#108](https://github.com/KianAngeles/Thales/issues/108)
+is the proof that it is a different thing, since assignment demonstrably does
+not reach brief content. The two numbers sit close together and must not be
+read as one result.
 
 ### Verified live
 
 | Area | Result |
 | --- | --- |
 | Skeleton | "Create the outline" produced 4 IMRaD sections with word targets, 12,000 words across 4. **Cost nothing**, as `roadmap.md` §7 requires |
-| Coverage flags | Named every unassigned section and listed every unassigned source, and updated correctly after assigning — 4 sections → "3 of 4 sections", 12 sources → 9 sources. Free |
-| Assignment persistence | Survived a reload; the badge moved from NO SOURCES to "3 sources" |
-| Brief generation at scale | 11 qualifying sources and 4 sections **fit** — no refusal |
+| Coverage flags | Named every unassigned section and listed every unassigned source, and updated correctly after **one** assignment of three sources onto one section — 4 unsupported sections → "3 of 4 sections", 12 unassigned sources → 9. Free. The derivation is verified; the full distribution is not (see *Not covered*) |
+| Assignment persistence | Survived a reload; the badge moved from NO SOURCES to "3 sources". One section, three sources |
+| Brief generation at scale | 11 qualifying sources and 4 sections **fit** — no refusal. This is the pack the call sends, not an assignment result; nine of those eleven were unassigned at the time |
 | Mixed grounding | Introduction and Discussion show "What your sources contribute" with resolved chips; Methods shows Methodology Guidance badged PROCESS GUIDANCE with no chips; Results has no literature block at all; guidance appears **only** on the Methods slot; no raw `[Sn]` anywhere |
 | Reorder | Survived a full reload — the Definition of Done clause in `roadmap.md` §7 |
 | Middle delete | Deleted position 2, reloaded, numbering stayed 1, 2, 3 — the order gap closes in the same batch |
@@ -312,6 +324,15 @@ it is the reservation calculation rather than anything about the synthesis call.
 
 ### Not covered — do not read this as a full pass
 
+- **The distribution step in the Definition of Done.** "Assigns their eleven
+  sources across it" was never driven: one section received three sources, and
+  the outline never reached a state with every section supported. What this
+  leaves untested is the shape assignment has at scale rather than the
+  mechanism — an outline where every section has sources, the unassigned list
+  empties, and the coverage warning disappears entirely rather than counting
+  down. The last of those is the one a heuristic is most likely to get wrong,
+  on §3a's reasoning: nothing here proved the warning goes *silent*, only that
+  it decrements.
 - **Note filing, the move-not-duplicate behaviour.** The project has no notes, so
   "File notes" was disabled throughout. A note moves between sections rather
   than copying, and nothing here tested that.
