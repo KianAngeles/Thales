@@ -25,10 +25,10 @@ Thales AI Study Assistant is a document-centered AI study product built on Next.
 Feature areas large enough to need several documents get their own folder with a
 `README.md` entrypoint. Read the folder's README first; it indexes the rest.
 
-- `docs/research/` - **Research Workspace** (planned, not started): product spec,
-  the detailed R0-R7 implementation roadmap, architecture, data model,
-  grounding and citation rules, scholar search design, and testing. Start at
-  `docs/research/README.md`.
+- `docs/research/` - **Research Workspace** (in progress: R0-R4 shipped, R5-R7
+  planned): product spec, the detailed R0-R7 implementation roadmap,
+  architecture, data model, grounding and citation rules, scholar search
+  design, and testing. Start at `docs/research/README.md`.
 
 ## How to Use These Docs with Codex
 
