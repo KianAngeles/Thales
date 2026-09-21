@@ -3,6 +3,7 @@ import {
   ResearchPaperType,
   ResearchTemplate,
 } from "@prisma/client";
+import { MAX_SECTION_WORD_TARGET } from "@/src/features/research/domain/limits";
 
 // The three paper shapes, as data.
 //
@@ -308,6 +309,58 @@ export function sectionWordTarget(
   }
 
   return Math.max(50, Math.round((wordShare * total) / 50) * 50);
+}
+
+/**
+ * The word target for a section the student added by hand — #109.
+ *
+ * A template section gets an apportioned share of the paper. A custom section
+ * has no share, and before this it got nothing at all: the add dialog never
+ * sent the field the action read, so the row was written with null and the
+ * number input rendered empty on the one section the student created
+ * themselves.
+ *
+ * **Derived rather than asked for**, because the moment a student types
+ * "Definition of Terms" is the moment they know least about how long it will
+ * be. A field in the dialog would be the kind a student skips, which leaves
+ * the same empty box with one more thing to ignore in front of it.
+ *
+ * The **average of what is already there**, rather than a re-apportionment of
+ * the whole outline. Re-apportioning would silently rewrite targets the
+ * student may have set by hand, and a number they chose is worth more than a
+ * number that makes the arithmetic tidy. It also keeps the board's
+ * "N words across M sections" line honest — an untargeted section quietly
+ * breaks it by adding to the count and nothing to the total.
+ *
+ * Null only when there is nothing to go on at all: no targeted sections and
+ * no project total. A section with no target beats one told to write nothing,
+ * which is the reasoning `sectionWordTarget` already uses.
+ */
+export function addedSectionWordTarget(
+  existingTargets: Array<number | null>,
+  projectTotal: number,
+): number | null {
+  const set = existingTargets.filter(
+    (target): target is number => typeof target === "number" && target > 0,
+  );
+
+  const raw =
+    set.length > 0
+      ? set.reduce((sum, target) => sum + target, 0) / set.length
+      : // Nothing to average: an equal share of the paper across the sections
+        // there would be once this one lands.
+        projectTotal / (existingTargets.length + 1);
+
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return null;
+  }
+
+  // Capped at what the inline editor accepts. A target the student could not
+  // then edit without the form rejecting their own row would be a trap.
+  return Math.min(
+    MAX_SECTION_WORD_TARGET,
+    Math.max(50, Math.round(raw / 50) * 50),
+  );
 }
 
 /**

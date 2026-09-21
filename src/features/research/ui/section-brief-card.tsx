@@ -182,27 +182,75 @@ export function SectionBriefCard({
               guidance rather than findings. This is that label. */}
           <p className="text-xs leading-5 text-muted">
             How to choose and justify each of these — not a claim about what is
-            true in your field, and not a decision made for you.
+            true in your field, and not a decision made for you. Each one is a
+            question only you can answer.
           </p>
 
           <dl className="space-y-2.5">
-            {METHODOLOGY_FIELDS.map(([key, label]) =>
-              brief.methodology?.[key] ? (
-                <div key={key} className="space-y-0.5">
+            {METHODOLOGY_FIELDS.map(([key, label]) => {
+              const point = brief.methodology?.[key];
+
+              if (!point) {
+                return null;
+              }
+
+              return (
+                <div key={key} className="space-y-1">
                   <dt className="text-xs font-semibold text-foreground">
                     {label}
                   </dt>
-                  <dd className="text-sm leading-7 text-muted">
-                    <ProseWithChips
-                      projectId={projectId}
-                      text={brief.methodology[key]}
-                      packSourceIds={brief.packSourceIds}
-                      sources={sources}
-                    />
+                  <dd className="space-y-1.5 text-sm leading-7 text-muted">
+                    {/* The question first, and typographically the loudest
+                        thing in the row. #107: the panel claimed this was not
+                        a decision made for the student while the text under it
+                        sometimes was, and a question is the one form that
+                        cannot be read as an answer. A brief written before
+                        #107 has no question — its advice was migrated into the
+                        considerations — so this is conditional rather than
+                        assumed. */}
+                    {point.decision ? (
+                      <p className="font-medium text-foreground">
+                        <ProseWithChips
+                          projectId={projectId}
+                          text={point.decision}
+                          packSourceIds={brief.packSourceIds}
+                          sources={sources}
+                        />
+                      </p>
+                    ) : null}
+
+                    {point.considerations.length > 0 ? (
+                      <ul className="list-disc space-y-1 pl-5">
+                        {point.considerations.map((entry, index) => (
+                          <li key={index}>
+                            <ProseWithChips
+                              projectId={projectId}
+                              text={entry}
+                              packSourceIds={brief.packSourceIds}
+                              sources={sources}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+
+                    {point.justifyAgainst ? (
+                      <p className="text-xs leading-6">
+                        <span className="font-semibold uppercase tracking-[0.12em] text-muted/80">
+                          Be ready to defend it against
+                        </span>{" "}
+                        <ProseWithChips
+                          projectId={projectId}
+                          text={point.justifyAgainst}
+                          packSourceIds={brief.packSourceIds}
+                          sources={sources}
+                        />
+                      </p>
+                    ) : null}
                   </dd>
                 </div>
-              ) : null,
-            )}
+              );
+            })}
           </dl>
         </div>
       ) : null}

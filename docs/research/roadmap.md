@@ -115,12 +115,25 @@ first contradicting the panel's own label, *not a decision made for you*
 the validator does not catch it, because both parse and neither cites. It is
 written up as a trap in [`testing.md`](./testing.md) §6b: **inside an `ADVICE`
 field the boundary between advising and deciding is carried by prompt wording
-alone, and a boundary carried by prompt wording is not enforced.** #107 proposes
-a schema shape and a deterministic check; neither is implemented, and R4 ships
-with the gap open and recorded. The other three — assignment not reaching brief
-content (#108, a product question for R5 rather than a defect), no word target
-on a custom section (#109), and three unconfirmed UI observations (#110) — are
-filed and unfixed.
+alone, and a boundary carried by prompt wording is not enforced.**
+
+**#107 and #109 were fixed before R5 started**, in one change. The boundary now
+lives in `domain/advice-mood.ts` and holds in two layers: `GuidancePoint`
+replaces the flat guidance string with a question, what to weigh, and what the
+answer must survive — a shape the violation cannot take — and a
+commitment-language check runs beside `validateProse`, retries once on the
+stricter preamble, and **drops** the guidance rather than storing it on a
+second failure. The same module holds the prompt wording, so the rule that is
+asked for and the rule that is enforced cannot drift apart. It is deliberately
+a module and not a block inside `server/outline.ts`: R5 generates far more
+`ADVICE`-level prose than R4 does, and a boundary re-implemented per feature is
+one that holds in some features and not others. #109 was the add-section dialog
+never sending the word target its action read; a hand-added section now derives
+one from the outline's existing average.
+
+The other two — assignment not reaching brief content (#108, a product question
+for R5 rather than a defect) and three unconfirmed UI observations (#110) —
+remain filed and unfixed.
 
 **Next: R5 — draft** (§8). **D4 was approved on 2026-09-20 as recommended, so
 R5 is not blocked on a decision** — Coach default per section, Draft opt-in per

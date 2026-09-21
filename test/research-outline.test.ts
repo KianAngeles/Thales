@@ -99,17 +99,20 @@ describe("readSectionBrief — the safe-reader contract", () => {
 });
 
 describe("readMethodologyGuidance", () => {
+  // The shape changed in #107 and the mood check now runs at read time.
+  // `research-guidance-shape.test.ts` covers both in full; this is the
+  // safe-reader case that belongs beside the rest of the reader contract.
   it("reads guidance with at least one field", () => {
     const guidance = readMethodologyGuidance({
-      design: "Justify the design against the question.",
-      sampling: "",
-      instrument: "",
-      analysis: "",
-      ethics: "",
+      design: {
+        decision: "Which design answers the question as asked?",
+        considerations: ["Justify the design against the question."],
+        justifyAgainst: "A reader expecting a causal claim.",
+      },
     });
 
-    expect(guidance?.design).toContain("Justify");
-    expect(guidance?.sampling).toBe("");
+    expect(guidance?.design?.considerations[0]).toContain("Justify");
+    expect(guidance?.sampling).toBeNull();
   });
 
   it("returns null when every field is empty", () => {
@@ -177,11 +180,15 @@ describe("hasBriefContent", () => {
         argument: "",
         literaturePoints: [],
         methodology: {
-          design: "Pick a design that answers the question.",
-          sampling: "",
-          instrument: "",
-          analysis: "",
-          ethics: "",
+          design: {
+            decision: "Which design answers the question?",
+            considerations: ["Pick one that matches what you are asking."],
+            justifyAgainst: "A reader expecting a causal claim.",
+          },
+          sampling: null,
+          instrument: null,
+          analysis: null,
+          ethics: null,
         },
         generic: true,
         packSourceIds: [],

@@ -40,6 +40,18 @@ import {
   validateBriefs,
   type BriefTarget,
 } from "@/src/features/research/server/outline";
+import type { SectionBrief } from "@/src/features/research/domain/outline";
+
+/**
+ * `validateBriefs` reports rejected guidance alongside the briefs since #107.
+ * These tests predate that and care only about the map, so they go through a
+ * helper rather than growing a `.briefs` on every line.
+ */
+function briefsOf(
+  ...args: Parameters<typeof validateBriefs>
+): Map<string, SectionBrief> | null {
+  return validateBriefs(...args)?.briefs ?? null;
+}
 import {
   BareCitationError,
   buildSourcePack,
@@ -106,11 +118,31 @@ function answer() {
         argument: "Justify a design that can separate the two effects.",
         literaturePoints: [],
         methodology: {
-          design: "Choose a design that can answer the question as asked.",
-          sampling: "Define the frame before the size.",
-          instrument: "Say how validity was established.",
-          analysis: "Name the test and why it fits the data.",
-          ethics: "Consent, and what happens to the data afterwards.",
+          design: {
+            decision: "Which design can answer the question as asked?",
+            considerations: ["A single time point cannot show change."],
+            justifyAgainst: "A reader expecting a causal claim.",
+          },
+          sampling: {
+            decision: "Which sampling frame can you actually reach?",
+            considerations: ["Define the frame before the size."],
+            justifyAgainst: "Why these respondents and not others.",
+          },
+          instrument: {
+            decision: "How do you know your instrument measures what you think?",
+            considerations: ["Say how validity was established."],
+            justifyAgainst: "A reader who doubts the scale.",
+          },
+          analysis: {
+            decision: "Which test fits your variables' measurement level?",
+            considerations: ["Name the test and why it fits the data."],
+            justifyAgainst: "An examiner asking why not a different test.",
+          },
+          ethics: {
+            decision: "What does consent have to cover for these respondents?",
+            considerations: ["Consent, and what happens to the data afterwards."],
+            justifyAgainst: "An ethics board reading only your protocol.",
+          },
         },
       },
     ],
@@ -133,7 +165,7 @@ describe("the structural half never comes from the model", () => {
     // The hard line in §3. If the model could write `purpose`, a field-specific
     // empirical claim could enter a brief without ever passing a citation check —
     // which is the one route the type system is there to close.
-    const briefs = validateBriefs(
+    const briefs = briefsOf(
       {
         sections: [
           {
@@ -147,7 +179,7 @@ describe("the structural half never comes from the model", () => {
       },
       targets,
       pack,
-      { generic: false, packSourceIds: ["s1", "s2"] },
+      { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
     );
 
     const brief = briefs?.get("sec1");
@@ -162,7 +194,7 @@ describe("the structural half never comes from the model", () => {
 
 describe("a brief never asserts a finding without a marker", () => {
   it("demotes an unanchored literature point to an interpretation", () => {
-    const briefs = validateBriefs(
+    const briefs = briefsOf(
       {
         sections: [
           {
@@ -176,7 +208,7 @@ describe("a brief never asserts a finding without a marker", () => {
       },
       targets,
       pack,
-      { generic: false, packSourceIds: ["s1", "s2"] },
+      { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
     );
 
     const point = briefs?.get("sec1")?.literaturePoints[0];
@@ -188,9 +220,10 @@ describe("a brief never asserts a finding without a marker", () => {
   });
 
   it("keeps a point anchored to a source in the pack as a finding", () => {
-    const briefs = validateBriefs(answer(), targets, pack, {
+    const briefs = briefsOf(answer(), targets, pack, {
       generic: false,
       packSourceIds: ["s1", "s2"],
+      dropRejectedGuidance: true,
     });
 
     const point = briefs?.get("sec1")?.literaturePoints[0];
@@ -201,7 +234,7 @@ describe("a brief never asserts a finding without a marker", () => {
 
   it("drops a marker that resolves to nothing and demotes what is left", () => {
     // Rule 2 and rule 4 together: [S9] does not exist in a two-source pack.
-    const briefs = validateBriefs(
+    const briefs = briefsOf(
       {
         sections: [
           {
@@ -213,7 +246,7 @@ describe("a brief never asserts a finding without a marker", () => {
       },
       targets,
       pack,
-      { generic: false, packSourceIds: ["s1", "s2"] },
+      { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
     );
 
     const point = briefs?.get("sec1")?.literaturePoints[0];
@@ -240,7 +273,7 @@ describe("rule 5 applies to every generated field", () => {
         },
         targets,
         pack,
-        { generic: false, packSourceIds: ["s1", "s2"] },
+        { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
       ),
     ).toThrow(BareCitationError);
   });
@@ -268,7 +301,7 @@ describe("rule 5 applies to every generated field", () => {
         },
         targets,
         pack,
-        { generic: false, packSourceIds: ["s1", "s2"] },
+        { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
       ),
     ).toThrow(BareCitationError);
   });
@@ -289,7 +322,7 @@ describe("rule 5 applies to every generated field", () => {
         },
         targets,
         pack,
-        { generic: false, packSourceIds: ["s1", "s2"] },
+        { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
       ),
     ).toThrow(BareCitationError);
   });
@@ -297,19 +330,22 @@ describe("rule 5 applies to every generated field", () => {
 
 describe("methodology guidance is attached to one section only", () => {
   it("keeps it on the methodology section", () => {
-    const briefs = validateBriefs(answer(), targets, pack, {
+    const briefs = briefsOf(answer(), targets, pack, {
       generic: false,
       packSourceIds: ["s1", "s2"],
+      dropRejectedGuidance: true,
     });
 
-    expect(briefs?.get("sec2")?.methodology?.sampling).toContain("frame");
+    expect(
+      briefs?.get("sec2")?.methodology?.sampling?.considerations[0],
+    ).toContain("frame");
   });
 
   it("ignores it on any other section, whatever the model returned", () => {
     // Not a retry — the field is simply not read there. A model that attached
     // methodology guidance to the introduction is wrong about where it goes, not
     // about how to write it.
-    const briefs = validateBriefs(
+    const briefs = briefsOf(
       {
         sections: [
           {
@@ -317,25 +353,25 @@ describe("methodology guidance is attached to one section only", () => {
             argument: "x",
             literaturePoints: [],
             methodology: {
-              design: "This does not belong here.",
-              sampling: "",
-              instrument: "",
-              analysis: "",
-              ethics: "",
+              design: {
+                decision: "Does this belong here?",
+                considerations: ["It does not."],
+                justifyAgainst: "The template.",
+              },
             },
           },
         ],
       },
       targets,
       pack,
-      { generic: false, packSourceIds: ["s1", "s2"] },
+      { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
     );
 
     expect(briefs?.get("sec1")?.methodology).toBeNull();
   });
 
-  it("stores null rather than five empty strings", () => {
-    const briefs = validateBriefs(
+  it("stores null rather than five empty points", () => {
+    const briefs = briefsOf(
       {
         sections: [
           {
@@ -343,18 +379,15 @@ describe("methodology guidance is attached to one section only", () => {
             argument: "x",
             literaturePoints: [],
             methodology: {
-              design: "",
-              sampling: "",
-              instrument: "",
-              analysis: "",
-              ethics: "",
+              design: { decision: "", considerations: [], justifyAgainst: "" },
+              sampling: { decision: "", considerations: [], justifyAgainst: "" },
             },
           },
         ],
       },
       targets,
       pack,
-      { generic: false, packSourceIds: ["s1", "s2"] },
+      { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
     );
 
     expect(briefs?.get("sec2")?.methodology).toBeNull();
@@ -365,7 +398,7 @@ describe("matching briefs to sections", () => {
   it("matches on slot, never on position", () => {
     // A response one entry short would otherwise shift every brief onto the wrong
     // section — worse than a missing brief, because it looks correct.
-    const briefs = validateBriefs(
+    const briefs = briefsOf(
       {
         sections: [
           { slot: "methodology", argument: "Second section's brief.", literaturePoints: [] },
@@ -373,7 +406,7 @@ describe("matching briefs to sections", () => {
       },
       targets,
       pack,
-      { generic: false, packSourceIds: ["s1", "s2"] },
+      { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
     );
 
     expect(briefs?.has("sec1")).toBe(false);
@@ -381,7 +414,7 @@ describe("matching briefs to sections", () => {
   });
 
   it("drops a slot the model invented", () => {
-    const briefs = validateBriefs(
+    const briefs = briefsOf(
       {
         sections: [
           { slot: "conclusion", argument: "No such section here.", literaturePoints: [] },
@@ -390,7 +423,7 @@ describe("matching briefs to sections", () => {
       },
       targets,
       pack,
-      { generic: false, packSourceIds: ["s1", "s2"] },
+      { generic: false, packSourceIds: ["s1", "s2"], dropRejectedGuidance: true },
     );
 
     expect(briefs?.size).toBe(1);
@@ -403,6 +436,7 @@ describe("matching briefs to sections", () => {
         validateBriefs(raw, targets, pack, {
           generic: false,
           packSourceIds: [],
+          dropRejectedGuidance: true,
         }),
       ).toBeNull();
     }
@@ -411,9 +445,10 @@ describe("matching briefs to sections", () => {
   it("records the pack order, so a stored marker stays resolvable", () => {
     // Without this, `[S1]` in a brief renders as literal text a month later —
     // §8a trap 2, which R3-19 found shipped.
-    const briefs = validateBriefs(answer(), targets, pack, {
+    const briefs = briefsOf(answer(), targets, pack, {
       generic: false,
       packSourceIds: ["s1", "s2"],
+      dropRejectedGuidance: true,
     });
 
     expect(briefs?.get("sec1")?.packSourceIds).toEqual(["s1", "s2"]);
