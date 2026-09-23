@@ -1,4 +1,9 @@
 import {
+  guidancePointViolations,
+  isDecisionQuestion,
+  type GuidancePoint,
+} from "@/src/features/research/domain/advice-mood";
+import {
   readClaims,
   type GapAnalysis,
   type SynthesisClaim,
@@ -43,7 +48,7 @@ import {
 // `argument` where it reads as structure and carries no authority.
 
 /**
- * Process guidance for the methodology section — R4-12.
+ * Process guidance for the methodology section — R4-12, reshaped for #107.
  *
  * Every field is `ADVICE` level: how a sampling frame works, what validating an
  * instrument means, which ethical safeguards a study involving people needs.
@@ -51,14 +56,37 @@ import {
  * names `ADVICE` as the level most likely to drift into confident
  * field-specific assertions — so these still pass through the validator for
  * rule 5, and the UI labels them as process guidance rather than findings.
+ *
+ * **Each field was a `string` until #107, and that was the defect.** A flat
+ * string can hold "Choose a sampling method" or "A convenience sampling method
+ * will be employed" equally well; they are the same type, the same length, and
+ * the same shape, so nothing but a human reading the output could tell them
+ * apart. `GuidancePoint` splits the field into the parts an instruction
+ * actually has — the question, what to weigh, what the answer must survive —
+ * and none of the three is a place to put an answer.
+ *
+ * Each field is nullable rather than the object being all-or-nothing: guidance
+ * that decides for the student in `sampling` says nothing about `ethics`, and
+ * dropping four good points to punish one is not the trade to make.
  */
 export type MethodologyGuidance = {
-  design: string;
-  sampling: string;
-  instrument: string;
-  analysis: string;
-  ethics: string;
+  design: GuidancePoint | null;
+  sampling: GuidancePoint | null;
+  instrument: GuidancePoint | null;
+  analysis: GuidancePoint | null;
+  ethics: GuidancePoint | null;
 };
+
+/** The five fields, in the order the panel renders them. */
+export const METHODOLOGY_FIELD_KEYS = [
+  "design",
+  "sampling",
+  "instrument",
+  "analysis",
+  "ethics",
+] as const;
+
+export type MethodologyField = (typeof METHODOLOGY_FIELD_KEYS)[number];
 
 export type SectionBrief = {
   /**
@@ -126,10 +154,105 @@ function readText(value: unknown): string {
 }
 
 /**
+ * One guidance point from a stored value, or null if it may not stand.
+ *
+ * **The mood check runs at read time, not only at write time.** A row reaches
+ * here from three directions and only one of them went through the generator:
+ * a brief written before #107 existed, a row hand-edited in the database, and
+ * a fresh generation. Checking here covers all three from one place, and costs
+ * a handful of regexes on a render.
+ *
+ * ## The legacy shape
+ *
+ * Every brief generated before #107 stored a flat `string` per field, and by
+ * the issue's own evidence some of those strings are Run 1 — a student's
+ * methodology decided for them, sitting in a database today. Two bad options
+ * and one good one:
+ *
+ * - Drop all legacy guidance. Safe, and throws away advice that was correct
+ *   for the large majority of rows, at a cost the student pays in credits to
+ *   regenerate.
+ * - Keep all legacy guidance. Ships #107 to everyone who already has an
+ *   outline.
+ * - **Read it through the same check.** Advisory text survives as a
+ *   consideration; text that decides for the student does not. That is #107's
+ *   remedy applied backwards, for free, with no AI call.
+ *
+ * A migrated point gets an empty `decision`. Synthesising a question for it
+ * would be putting words in the model's mouth a month after the run, and the
+ * panel renders an absent question as absent.
+ *
+ * ## `requireDecision`
+ *
+ * Which is exactly what a **fresh** response may not do, so the generator
+ * passes `requireDecision: true` and this default is the legacy one. The two
+ * callers are asking different questions: a stored row asks "may what is here
+ * stand", where a missing question is a fact about when the row was written; a
+ * response asks "does this meet the contract", where a missing question is a
+ * skipped layer 1. Reading both with the legacy answer let a generated point
+ * with no question through (#112 review, P2).
+ */
+export function readGuidancePoint(
+  value: unknown,
+  label: string,
+  options: { requireDecision?: boolean } = {},
+): GuidancePoint | null {
+  const record = asRecord(value);
+
+  const point: GuidancePoint =
+    record === null
+      ? // The pre-#107 shape: one flat string, promoted to the one slot that
+        // cannot hold a decision.
+        {
+          decision: "",
+          considerations: typeof value === "string" ? [readText(value)] : [],
+          justifyAgainst: "",
+        }
+      : {
+          decision: readText(record.decision),
+          considerations: Array.isArray(record.considerations)
+            ? record.considerations
+                .map((entry) => readText(entry))
+                .filter((entry) => entry.length > 0)
+            : [],
+          justifyAgainst: readText(record.justifyAgainst),
+        };
+
+  point.considerations = point.considerations.filter(
+    (entry) => entry.length > 0,
+  );
+
+  const empty =
+    point.decision.length === 0 &&
+    point.considerations.length === 0 &&
+    point.justifyAgainst.length === 0;
+
+  if (empty) {
+    return null;
+  }
+
+  // Layer 1, for guidance being generated now. `guidancePointViolations` asks
+  // whether what is present may stand, which is the right question of a
+  // migrated row — it has no question, never will, and its advisory text is
+  // still worth keeping. It is the wrong question of a fresh response, where a
+  // blank `decision` is a point that skipped the enforced half of the contract
+  // and would render as a decision panel with no decision in it.
+  if (options.requireDecision && !isDecisionQuestion(point.decision)) {
+    return null;
+  }
+
+  // The boundary. A point that decides for the student is dropped rather than
+  // stored — `testing.md` §6b, and the same failure direction `supportingRows()`
+  // had to get right: a missing line of advice costs less than a decision made
+  // for them under a badge saying it is not one.
+  return guidancePointViolations(point, label).length === 0 ? point : null;
+}
+
+/**
  * Methodology guidance from a stored row, or null.
  *
- * Null unless at least one field has something in it: an object of five empty
- * strings would render as five empty headings, which reads as a broken panel
+ * Null unless at least one field survives: an object of five empty or rejected
+ * points would render as five empty headings, which reads as a broken panel
  * rather than as an absent one.
  */
 export function readMethodologyGuidance(
@@ -141,15 +264,14 @@ export function readMethodologyGuidance(
     return null;
   }
 
-  const guidance: MethodologyGuidance = {
-    design: readText(record.design),
-    sampling: readText(record.sampling),
-    instrument: readText(record.instrument),
-    analysis: readText(record.analysis),
-    ethics: readText(record.ethics),
-  };
+  const guidance = Object.fromEntries(
+    METHODOLOGY_FIELD_KEYS.map((key) => [
+      key,
+      readGuidancePoint(record[key], key),
+    ]),
+  ) as MethodologyGuidance;
 
-  return Object.values(guidance).some((entry) => entry.length > 0)
+  return Object.values(guidance).some((entry) => entry !== null)
     ? guidance
     : null;
 }

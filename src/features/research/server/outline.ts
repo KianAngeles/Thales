@@ -16,7 +16,15 @@ import {
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
-import type { SectionBrief } from "@/src/features/research/domain/outline";
+import {
+  METHODOLOGY_FIELD_KEYS,
+  readGuidancePoint,
+  type SectionBrief,
+} from "@/src/features/research/domain/outline";
+import {
+  ADVICE_MOOD_RULES,
+  ADVICE_MOOD_STRICT_PREFIX,
+} from "@/src/features/research/domain/advice-mood";
 import {
   getTemplateSlots,
   isMethodologySlot,
@@ -233,6 +241,11 @@ const SEPARATION_RULES = [
 const STRICTER_PREFIX = [
   "IMPORTANT: a previous attempt was rejected because it cited a source by name instead of by number.",
   "Write [S1], [S2] and nothing else in every citation position. No authors. No years. No titles.",
+  // Both failures share one retry, because there is only one retry to share.
+  // A response can be wrong in both ways at once and a second stricter pass
+  // costs the same call either way; two separate retries would double the
+  // price of a bad run to fix two halves of the same prompt problem.
+  ...ADVICE_MOOD_STRICT_PREFIX,
 ];
 
 export function buildOutlinePrompt(
@@ -268,7 +281,12 @@ export function buildOutlinePrompt(
     hasSources
       ? '- "literaturePoints": 2-5 entries, each { "text", "sourceIds" }, saying what the collected sources contribute to THIS section. Omit or leave empty for a section the literature does not bear on, such as the methodology.'
       : '- "literaturePoints": an empty array. There is no synthesis to draw on.',
-    '- "methodology": ONLY on the section whose slot is "methodology". An object with "design", "sampling", "instrument", "analysis" and "ethics" — process guidance on how to choose and justify each, not claims about this field. Omit it entirely for every other section.',
+    '- "methodology": ONLY on the section whose slot is "methodology". An object with "design", "sampling", "instrument", "analysis" and "ethics". Each is an object with "decision" (a question the student answers, ending in "?"), "considerations" (2-4 short entries on what to weigh) and "justifyAgainst" (what their answer has to stand up to). Omit it entirely for every other section.',
+    // From `domain/advice-mood.ts`, which also holds the check that enforces
+    // them. One definition: a prompt asking for one thing while a check
+    // enforces another is `grounding-and-citations.md` §8a trap 1 with two
+    // files instead of one.
+    ...ADVICE_MOOD_RULES,
     "",
     "The sections, in order:",
     input.sections
@@ -283,6 +301,29 @@ export function buildOutlinePrompt(
     .filter((line): line is string => line !== null)
     .join("\n");
 }
+
+/**
+ * One guidance point, as the model is asked for it — #107.
+ *
+ * **This is half of the fix, and the more durable half.** The old shape was
+ * five strings, and a string can hold "Choose a sampling method" or "A
+ * convenience sampling method will be employed" with nothing to tell them
+ * apart. Three named slots, none of which is a place to put an answer, make
+ * the violation awkward to express before any check runs.
+ *
+ * The check in `domain/advice-mood.ts` is the other half, because "awkward to
+ * express" is not "impossible to express".
+ */
+const GUIDANCE_POINT_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    decision: { type: "string" },
+    considerations: { type: "array", items: { type: "string" } },
+    justifyAgainst: { type: "string" },
+  },
+  required: ["decision", "considerations", "justifyAgainst"],
+  additionalProperties: false,
+};
 
 const OUTLINE_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -309,14 +350,10 @@ const OUTLINE_SCHEMA: Record<string, unknown> = {
           },
           methodology: {
             type: "object",
-            properties: {
-              design: { type: "string" },
-              sampling: { type: "string" },
-              instrument: { type: "string" },
-              analysis: { type: "string" },
-              ethics: { type: "string" },
-            },
-            required: ["design", "sampling", "instrument", "analysis", "ethics"],
+            properties: Object.fromEntries(
+              METHODOLOGY_FIELD_KEYS.map((key) => [key, GUIDANCE_POINT_SCHEMA]),
+            ),
+            required: [...METHODOLOGY_FIELD_KEYS],
             additionalProperties: false,
           },
         },
@@ -411,6 +448,15 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
+/** One guidance string through the citation validator, logged like the rest. */
+function cleanProse(value: unknown, pack: SourcePack, label: string): string {
+  const result = validateProse(typeof value === "string" ? value : "", pack);
+
+  logValidation(`outline brief ${label}`, result);
+
+  return result.value;
+}
+
 /**
  * Everything the model returned, put through the validator before any of it is
  * believed.
@@ -424,17 +470,44 @@ function asRecord(value: unknown): Record<string, unknown> | null {
  * Returns null for a shape with nothing usable in it, which the caller treats as
  * a retryable failure.
  *
+ * **Methodology guidance additionally goes through the mood check** (#107,
+ * `domain/advice-mood.ts`). A point that decides the student's methodology for
+ * them is never stored. On the first attempt the rejected slots are reported
+ * and the caller retries with the stricter preamble; on the second the caller
+ * passes `dropRejectedGuidance` and the point is dropped while the rest of the
+ * brief stands. Dropping is the whole point of the design: `testing.md` §6b
+ * settles the failure direction, and it is the same one `supportingRows()` had
+ * to get right.
+ *
  * **`purpose` and `avoid` are taken from `targets`, never from `raw`.** That is
  * the structural half of the mixed-grounding rule, and reading it from the model
  * would be the one place a field-specific claim could enter a brief without
  * passing a citation check.
  */
+export type BriefValidation = {
+  briefs: Map<string, SectionBrief>;
+  /**
+   * Slots whose methodology guidance failed the mood check.
+   *
+   * Reported rather than thrown: unlike a bare citation, guidance in the wrong
+   * mood does not discredit the rest of the response. The argument and the
+   * literature points went through their own validators and are as trustworthy
+   * as they ever were.
+   */
+  guidanceRejectedSlots: string[];
+};
+
 export function validateBriefs(
   raw: unknown,
   targets: BriefTarget[],
   pack: SourcePack,
-  options: { generic: boolean; packSourceIds: string[] },
-): Map<string, SectionBrief> | null {
+  options: {
+    generic: boolean;
+    packSourceIds: string[];
+    /** Second attempt: drop rejected guidance instead of asking for a retry. */
+    dropRejectedGuidance: boolean;
+  },
+): BriefValidation | null {
   const record = asRecord(raw);
   const entries = Array.isArray(record?.sections) ? record.sections : [];
 
@@ -444,6 +517,7 @@ export function validateBriefs(
 
   const bySlot = new Map(targets.map((target) => [target.slot, target]));
   const briefs = new Map<string, SectionBrief>();
+  const guidanceRejectedSlots: string[] = [];
 
   for (const entry of entries) {
     const item = asRecord(entry);
@@ -491,26 +565,76 @@ export function validateBriefs(
     let methodology: SectionBrief["methodology"] = null;
 
     if (methodologyRaw) {
-      const fields = (["design", "sampling", "instrument", "analysis", "ethics"] as const).map(
-        (key) => {
-          const result = validateProse(
-            typeof methodologyRaw[key] === "string"
-              ? (methodologyRaw[key] as string)
-              : "",
+      // Two checks, in this order, and they answer different questions.
+      // `validateProse` asks "does this cite anything it may not" — rule 5
+      // applies to ADVICE as much as anywhere, and §3 calls ADVICE the level
+      // most likely to drift into confident field-specific claims.
+      // `readGuidancePoint` asks "is this advice at all, or is it a decision" —
+      // the #107 boundary, which no citation check can see.
+      const fields = METHODOLOGY_FIELD_KEYS.map((key) => {
+        const sent = methodologyRaw[key];
+        const rawPoint = asRecord(sent);
+
+        // A model that answered with the pre-#107 flat string is read as one
+        // rather than skipped. Skipping would drop the content — harmless —
+        // but would also carry it past `validateProse`, and §8 rule 5 is
+        // all-or-nothing: a response that named a source must be refused
+        // outright, not quietly relieved of the field that named it while its
+        // argument and literature points are kept.
+        const considerationsRaw: unknown[] = rawPoint
+          ? Array.isArray(rawPoint.considerations)
+            ? rawPoint.considerations
+            : []
+          : typeof sent === "string"
+            ? [sent]
+            : [];
+
+        const cleaned = {
+          decision: cleanProse(rawPoint?.decision, pack, `methodology.${key}.decision`),
+          considerations: considerationsRaw.map((entry) =>
+            cleanProse(entry, pack, `methodology.${key}.considerations`),
+          ),
+          justifyAgainst: cleanProse(
+            rawPoint?.justifyAgainst,
             pack,
-          );
+            `methodology.${key}.justifyAgainst`,
+          ),
+        };
 
-          logValidation(`outline brief methodology.${key}`, result);
+        // `requireDecision` because this is a response, not a stored row: the
+        // question is the enforced half of the contract, and a point that
+        // skipped it is refused here rather than rendered as an empty panel.
+        // The safe reader keeps the other default, for rows written before the
+        // contract existed.
+        const point = readGuidancePoint(cleaned, key, { requireDecision: true });
 
-          return [key, result.value] as const;
-        },
-      );
+        // Null means one of two very different things, and only one of them
+        // is worth a second metered call: the field was **empty**, which is a
+        // legitimate answer, or it was **refused**, which is #107.
+        const hadContent =
+          cleaned.decision.length > 0 ||
+          cleaned.justifyAgainst.length > 0 ||
+          cleaned.considerations.some((entry) => entry.trim().length > 0);
 
-      const guidance = Object.fromEntries(fields) as NonNullable<
-        SectionBrief["methodology"]
-      >;
+        return [key, point, point === null && hadContent] as const;
+      });
 
-      methodology = Object.values(guidance).some((value) => value.length > 0)
+      const rejected = fields.filter(([, , wasRefused]) => wasRefused);
+
+      if (rejected.length > 0) {
+        guidanceRejectedSlots.push(target.slot);
+        console.warn(
+          `[research.outline] ${target.slot}: guidance decided for the student in ` +
+            `${rejected.map(([key]) => key).join(", ")} — ` +
+            (options.dropRejectedGuidance ? "dropped." : "retrying stricter."),
+        );
+      }
+
+      const guidance = Object.fromEntries(
+        fields.map(([key, point]) => [key, point]),
+      ) as NonNullable<SectionBrief["methodology"]>;
+
+      methodology = Object.values(guidance).some((value) => value !== null)
         ? guidance
         : null;
     }
@@ -529,7 +653,7 @@ export function validateBriefs(
     });
   }
 
-  return briefs.size > 0 ? briefs : null;
+  return briefs.size > 0 ? { briefs, guidanceRejectedSlots } : null;
 }
 
 /**
@@ -627,17 +751,20 @@ export async function runOutlineBriefs(
         continue;
       }
 
-      let briefs: Map<string, SectionBrief> | null;
+      let validated: BriefValidation | null;
 
       try {
         // Validated against the pack that was actually **sent**, which on a
         // generic run is empty — so a model that invented an `[Sn]` anyway has it
         // dropped rather than resolved against sources it never saw.
-        briefs = validateBriefs(raw, effective.sections, effective.pack, {
+        validated = validateBriefs(raw, effective.sections, effective.pack, {
           generic,
           // The pack in the order it was numbered, so `[S3]` in a stored brief
           // still means the third source that was sent.
           packSourceIds: effective.packed.map((entry) => entry.id),
+          // On the second pass there is nothing left to retry with, so a point
+          // that still decides for the student is dropped (#107).
+          dropRejectedGuidance: strict,
         });
       } catch (error) {
         if (error instanceof BareCitationError) {
@@ -649,15 +776,22 @@ export async function runOutlineBriefs(
         throw error;
       }
 
-      if (!briefs) {
+      if (!validated) {
         console.warn(
           `[research.outline] ${attempt.label} returned an unusable shape — retrying with the stricter prompt.`,
         );
         break;
       }
 
+      // The #107 retry. Only on the first pass: on the second, `validateBriefs`
+      // was told to drop instead, so there is nothing left to reject and this
+      // cannot loop.
+      if (!strict && validated.guidanceRejectedSlots.length > 0) {
+        break;
+      }
+
       return {
-        briefs,
+        briefs: validated.briefs,
         provider: attempt.provider,
         model: attempt.model,
         degradedGrounding,

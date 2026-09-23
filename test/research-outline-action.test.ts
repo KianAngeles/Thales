@@ -560,6 +560,32 @@ describe("the free operations never meter", () => {
     expect(input.slot).toMatch(/^custom-definition-of-terms-/);
   });
 
+  it("gives a hand-added section a word target — #109", async () => {
+    // The dialog sends a title and nothing else. Before this the action read a
+    // wordTarget the form never sent, wrote null, and the row rendered an
+    // empty number input on the one section the student created themselves.
+    mocks.listSections.mockResolvedValue([
+      { ...section, wordTarget: 3_000 },
+      { ...section, id: "sec2", wordTarget: 1_000 },
+    ]);
+
+    await addSectionAction(
+      {},
+      form({ projectId: "p1", title: "Definition of Terms" }),
+    );
+
+    expect(mocks.createSection.mock.calls[0][1].wordTarget).toBe(2_000);
+  });
+
+  it("keeps a word target the caller did supply", async () => {
+    await addSectionAction(
+      {},
+      form({ projectId: "p1", title: "Appendix", wordTarget: "800" }),
+    );
+
+    expect(mocks.createSection.mock.calls[0][1].wordTarget).toBe(800);
+  });
+
   it("gives distinct slots across add, delete, add", async () => {
     // The collision a review caught. The suffix used to be the section count, so:
     // add "Appendix" to a 4-section outline -> custom-appendix-4; delete any

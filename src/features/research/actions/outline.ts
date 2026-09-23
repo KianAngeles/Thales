@@ -32,6 +32,7 @@ import {
   wordTargetSchema,
 } from "@/src/features/research/domain/schemas";
 import {
+  addedSectionWordTarget,
   defaultWordTarget,
   deriveSlot,
   getTemplateSlots,
@@ -442,7 +443,14 @@ export async function addSectionAction(
     };
   }
 
-  const existing = await listSections(appUser.id, parsed.data.projectId);
+  const [existing, project] = await Promise.all([
+    listSections(appUser.id, parsed.data.projectId),
+    readOwnedProject(appUser.id, parsed.data.projectId),
+  ]);
+
+  if (!project) {
+    return { message: "That project could not be found." };
+  }
 
   // A ceiling on what one generation has to write briefs for. Named rather than
   // silent: a student at the cap is told, not left with a button that does
@@ -464,7 +472,17 @@ export async function addSectionAction(
     // section never receives a brief. See `deriveSlot`.
     slot: deriveSlot(parsed.data.title, randomUUID().slice(0, 8)),
     title: parsed.data.title,
-    wordTarget: parsed.data.wordTarget,
+    // #109: the dialog collects a title and nothing else, and this used to
+    // read a `wordTarget` the form never sent — so the one section a student
+    // created by hand was the one with an empty target box. Derived from what
+    // the outline already has rather than asked for; see
+    // `addedSectionWordTarget` for why that way round.
+    wordTarget:
+      parsed.data.wordTarget ??
+      addedSectionWordTarget(
+        existing.map((section) => section.wordTarget),
+        defaultWordTarget(project.level, project.paperType),
+      ),
   });
 
   if (!created) {

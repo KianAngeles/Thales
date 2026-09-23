@@ -376,15 +376,61 @@ Two rules come out of this:
    why. Where a boundary matters — and this one is the difference between a
    study tool and one that writes a student's methodology chapter for them — it
    has to be carried by the *shape of the output* or by a check that runs over
-   it, the way citation closure is. #107 proposes both; neither is implemented.
+   it, the way citation closure is. **Both now exist**, in
+   `domain/advice-mood.ts`: `GuidancePoint` splits the old flat string into a
+   question, what to weigh, and what the answer must survive, and the check
+   runs beside `validateProse` on the way in and again in the safe reader on
+   the way out. The prompt wording lives in the same module as the check, so
+   the two cannot drift.
 2. **When a defect is invisible to the schema, capture the evidence as
    fixtures.** Run 1 and Run 2's real output are the only ground truth anyone
-   has for this boundary. Any future check must be tested against **both** —
-   firing on Run 1 and, per §3a's second rule, staying silent on Run 2. A mood
-   check that flags correct advice is worse than no check, because the failure
-   direction here is the one `supportingRows()` also had to get right: dropping
-   a line of advice costs the student less than handing them a decision under a
-   badge saying it is not one.
+   has for this boundary, and they are now both fixtures in
+   `test/research-advice-mood.test.ts` — the check is asserted to fire on Run 1
+   and, per §3a's second rule, to stay silent on Run 2. A mood check that flags
+   correct advice is worse than no check, because the failure direction here is
+   the one `supportingRows()` also had to get right: dropping a line of advice
+   costs the student less than handing them a decision under a badge saying it
+   is not one.
+
+   Both directions are mutation-checked. Removing the rescue clause fails the
+   four "keeps advice" tests; making the check inert fails the eight rejection
+   tests. A rule that passes only because its fixtures were conveniently
+   distinct is the §3a trap, and that is what the mutation check is for.
+
+3. **Say which layer is enforcement and which is detection.** The question
+   format on `decision` is a contract: a question cannot state a decision as
+   already made, so the violation has no shape to take. The commitment-language
+   check over the prose fields is a heuristic, and is labelled as one in the
+   module. Two independent signals have to agree before it rejects anything —
+   the sentence commits to a choice **and** does not address the student —
+   because either alone is far too broad. Recording this distinction matters
+   more than the code: a heuristic presented as an enforcement is how the next
+   §6b gets written.
+
+4. **A heuristic's rescue clause is a hole in it, and gets the same scrutiny
+   as the check.** All three findings on
+   [#112](https://github.com/KianAngeles/Thales/pull/112) were in the
+   permissive halves, not the detecting one, which is where a check written to
+   fail safe naturally puts its defects:
+
+   - The second-person rescue fired on *any* "you" or "your", so "Your study
+     will use convenience sampling" — Run 1 with a possessive in front — was
+     stored. A pronoun says the student is mentioned, not that they are
+     addressed; where their study is the *subject* of the commitment, the
+     sentence is about them rather than to them.
+   - The check had no exemption for questions, so "Which sampling method will
+     be defensible given the population?" bought a retry and was then dropped
+     for asking. Layer 1's own reasoning — a question asserts nothing — had
+     not been carried into layer 2.
+   - `readGuidancePoint` served the generator and the safe reader from one
+     default, so the legacy tolerance for a missing question (correct for a
+     migrated row, which has none and never will) also let a *fresh* response
+     skip layer 1 entirely. The callers ask different questions of the same
+     value and now say so: `requireDecision` on the way in.
+
+   The general form: when a check is deliberately built to fail in one
+   direction, review the clauses that make it fail that way, not the ones that
+   make it fire.
 
 The general form, and the reason this sits in the testing document rather than
 in `grounding-and-citations.md`: **the suite can prove an output is well-formed

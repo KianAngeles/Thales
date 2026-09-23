@@ -254,8 +254,17 @@ separation is structural and it holds — `purpose` and `avoid` are template
 constants, `literaturePoints` is typed as validated claims — but inside an
 `ADVICE` field the advising/deciding boundary has no structure at all, and is
 carried by one line of prompt wording. A boundary carried by prompt wording is
-not enforced. Written up as a trap in `testing.md` §6b; #107 proposes a schema
-shape and a deterministic mood check, and **neither is implemented**.
+not enforced. Written up as a trap in `testing.md` §6b.
+
+**Fixed before R5, in `domain/advice-mood.ts`.** Two layers, and the
+distinction between them is the part worth carrying: `GuidancePoint` replaces
+the flat string with a question, what to weigh, and what the answer must
+survive, which is a **contract** — a question cannot state a decision as
+already made. The commitment-language check over the remaining prose is a
+**heuristic**, and needs two signals to agree before it rejects: the sentence
+commits to a choice and does not address the student. One retry on the stricter
+preamble, then the guidance is dropped rather than stored. Both of #107's real
+runs are fixtures, and both directions are mutation-checked.
 
 This matters most for R5, which generates far more ADVICE-level prose than R4
 does.
@@ -375,11 +384,12 @@ for the five terms R5 implements rather than re-decides.
 
 Three things from R4 belong inside R5 rather than after it:
 
-- **#107 — the advising/deciding boundary.** R5 generates far more
-  `ADVICE`-level prose than R4 does, and R4 has just demonstrated that this
-  boundary is currently held by prompt wording alone and fails silently. #107
-  proposes a schema shape and a deterministic check. Whatever R5 does about it,
-  it should not add a second surface with the same hole.
+- **#107 — the advising/deciding boundary. Fixed, and built to be reused.**
+  The check, the guidance shape and the prompt wording live together in
+  `domain/advice-mood.ts`. R5 generates far more `ADVICE`-level prose than R4
+  does, and the module is a module for that reason — import it rather than
+  writing a second one, and any new ADVICE-level field should carry
+  `GuidancePoint` or go through `decidingPhrases` before it is stored.
 - **#108 — what a section-scoped draft grounds on.** R5 is where section
   assignment either starts meaning what students already read it as meaning, or
   is permanently a planning-only control the UI has to stop overselling.

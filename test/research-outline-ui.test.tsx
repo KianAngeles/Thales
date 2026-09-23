@@ -102,11 +102,31 @@ describe("no raw source marker survives to the rendered brief", () => {
         sources={sources}
         brief={brief({
           methodology: {
-            design: "A design like the one in [S1].",
-            sampling: "Sampling as [S2] describes.",
-            instrument: "An instrument validated the way [S1] reports.",
-            analysis: "The analysis [S2] used.",
-            ethics: "Consent, as in [S1].",
+            design: {
+              decision: "A design like the one in [S1]?",
+              considerations: ["Weigh it against [S2]."],
+              justifyAgainst: "A reader who prefers [S1].",
+            },
+            sampling: {
+              decision: "Sampling as [S2] describes?",
+              considerations: ["Weigh what [S1] reports."],
+              justifyAgainst: "Why not [S2]'s frame.",
+            },
+            instrument: {
+              decision: "An instrument validated the way [S1] reports?",
+              considerations: ["Check [S2]."],
+              justifyAgainst: "A reader who doubts [S1].",
+            },
+            analysis: {
+              decision: "The analysis [S2] used?",
+              considerations: ["Compare with [S1]."],
+              justifyAgainst: "An examiner citing [S2].",
+            },
+            ethics: {
+              decision: "Consent, as in [S1]?",
+              considerations: ["Check [S2]."],
+              justifyAgainst: "A board reading [S1].",
+            },
           },
         })}
       />,
@@ -194,11 +214,15 @@ describe("the grounding separation is visible", () => {
         sources={sources}
         brief={brief({
           methodology: {
-            design: "Choose a design that answers the question.",
-            sampling: "",
-            instrument: "",
-            analysis: "",
-            ethics: "",
+            design: {
+              decision: "Which design answers the question?",
+              considerations: ["Choose one that matches what you are asking."],
+              justifyAgainst: "A reader expecting a causal claim.",
+            },
+            sampling: null,
+            instrument: null,
+            analysis: null,
+            ethics: null,
           },
         })}
       />,
@@ -217,11 +241,15 @@ describe("the grounding separation is visible", () => {
         sources={sources}
         brief={brief({
           methodology: {
-            design: "Only this one.",
-            sampling: "",
-            instrument: "",
-            analysis: "",
-            ethics: "",
+            design: {
+              decision: "Only this one?",
+              considerations: ["Yes."],
+              justifyAgainst: "Nothing.",
+            },
+            sampling: null,
+            instrument: null,
+            analysis: null,
+            ethics: null,
           },
         })}
       />,
