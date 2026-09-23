@@ -169,3 +169,76 @@ describe("guidancePointViolations", () => {
     expect(violations[0]?.field).toBe("sampling.justifyAgainst");
   });
 });
+
+describe("decidingPhrases — a second person is not by itself an address", () => {
+  // #112 review, P1. The rescue originally fired on any sentence containing
+  // "you" or "your", so a decided statement escaped it by owning its subject:
+  // "Your study will use convenience sampling" is #107's Run 1 with a
+  // possessive bolted to the front, and it was being stored.
+  //
+  // The signal was never the pronoun. It is whether the sentence is addressed
+  // to the student, and a sentence whose committed subject *is* the student's
+  // study is talking about them, not to them.
+
+  it("rejects a commitment whose own subject is the student's study", () => {
+    expect(
+      decidingPhrases("Your study will use convenience sampling."),
+    ).not.toEqual([]);
+    expect(
+      decidingPhrases("Your sample will be drawn from one campus."),
+    ).not.toEqual([]);
+    expect(decidingPhrases("Your design will be correlational.")).not.toEqual(
+      [],
+    );
+  });
+
+  it("keeps advice where the second person is not what was committed", () => {
+    // The imperative opener still rescues, and it is checked first: the
+    // subject of "will be" here is "your instrument", but the sentence opens
+    // by telling the student to do something, which is what mood means.
+    expect(
+      decidingPhrases(
+        "Consider whether your instrument will be valid across both age groups.",
+      ),
+    ).toEqual([]);
+    expect(
+      decidingPhrases(
+        "Weigh what a convenience sample will be worth to a reader who asks about generalisability.",
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps advice where the student is addressed in another clause", () => {
+    expect(
+      decidingPhrases(
+        "Whether the design will be correlational depends on what you can actually measure.",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("decidingPhrases — interrogative mood", () => {
+  // #112 review, P2. Layer 1's own reasoning, applied to layer 2: a question
+  // cannot state a decision as already made. A question that happened to
+  // contain "will be" was being charged a second metered call and then dropped
+  // for asking — the exact false positive §6b says costs more than a miss.
+
+  it("keeps a question that contains commitment language", () => {
+    expect(
+      decidingPhrases(
+        "Which sampling method will be defensible given the population?",
+      ),
+    ).toEqual([]);
+    expect(decidingPhrases("Will the sample be stratified?")).toEqual([]);
+  });
+
+  it("still rejects a declarative sitting beside a question", () => {
+    // Sentence by sentence, so the question does not launder the statement
+    // after it.
+    expect(
+      decidingPhrases(
+        "Which design fits? A convenience sample will be drawn from three schools.",
+      ),
+    ).not.toEqual([]);
+  });
+});

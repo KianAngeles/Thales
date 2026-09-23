@@ -70,6 +70,25 @@
 // nothing. Only the conjunction — a settled choice stated to nobody — is the
 // report voice that #107 is about.
 //
+// ### What "addresses the student" is not
+//
+// It is not the presence of "you" or "your". That was the first version of
+// this check and it left the boundary open at exactly the point it was built
+// to close: "Your study will use convenience sampling" trips a commitment
+// pattern, contains a second person, and was therefore *stored* — #107's Run 1
+// with a possessive bolted to the front (#112 review, P1).
+//
+// A sentence whose committed subject is the student's study is talking
+// **about** them, not **to** them. So the second person rescues a commitment
+// only where it is not what was committed, and an imperative opener — a
+// sentence that begins by telling the student to do something — settles it
+// outright, whatever its subordinate clauses say.
+//
+// A question is exempt before either test runs. Layer 1's reasoning applies
+// here too: a question cannot state a decision as already made, so "Which
+// sampling method will be defensible given the population?" is the feature
+// working, not a commitment (#112 review, P2).
+//
 // That conjunction is also why this is not fixture-tuning. A single
 // `/will be/` test would pass #107's two runs and catch almost nothing else,
 // which is exactly the shape of failure `testing.md` §3a records: a rule that
@@ -149,8 +168,17 @@ const COMMITMENT_PATTERNS: RegExp[] = [
   /\bthis\s+(?:study|research|paper|thesis)\s+(?:uses|used|employs|employed|adopts|adopted)\b/i,
 ];
 
-/** Second person: the plainest evidence a sentence is talking to the student. */
+/** Second person — necessary evidence a sentence talks to the student, not sufficient. */
 const SECOND_PERSON = /\b(?:you|your|yours|yourself)\b/i;
+
+/**
+ * How far back the subject of a commitment is looked for.
+ *
+ * Three words covers "your study", "your sampling method", "your chosen
+ * design". Wider, and a subordinate clause ("you should think about whether
+ * the sample") starts reading as the subject of a commitment it only precedes.
+ */
+const SUBJECT_WINDOW_WORDS = 3;
 
 /**
  * Verbs that open an instruction to the student.
@@ -188,17 +216,73 @@ function sentences(text: string): string[] {
     .filter((entry) => entry.length > 0);
 }
 
-function addressesStudent(sentence: string): boolean {
-  if (SECOND_PERSON.test(sentence)) {
-    return true;
-  }
-
+/** A sentence that opens by telling the student to do something. */
+function opensWithInstruction(sentence: string): boolean {
   const firstWord = sentence
     .replace(/^["'([\s]+/, "")
     .split(/[\s,.;:]+/)[0]
     ?.toLowerCase();
 
   return firstWord ? IMPERATIVE_OPENERS.has(firstWord) : false;
+}
+
+/**
+ * A question, which asks rather than asserts.
+ *
+ * Layer 1's reasoning applied to layer 2: a question cannot state a decision as
+ * already made, whatever verbs it contains. "Which sampling method will be
+ * defensible given the population?" is the feature working, and it was being
+ * charged a retry and then dropped for containing "will be" — the false
+ * positive §6b says costs more than a miss.
+ */
+function isInterrogative(sentence: string): boolean {
+  return sentence.trim().endsWith("?");
+}
+
+/**
+ * Whether the student's study is what the commitment is *about*.
+ *
+ * The distinction the pronoun alone cannot make. "Your study will use
+ * convenience sampling" is #107's Run 1 with a possessive bolted to the front:
+ * the second person is the subject of the commitment, so the sentence talks
+ * *about* the student rather than *to* them, and their methodology arrives
+ * decided either way.
+ */
+function commitmentSubjectIsSecondPerson(
+  sentence: string,
+  matchIndex: number,
+): boolean {
+  // Back to the nearest clause break only: a second person on the far side of
+  // a comma belongs to a different clause and is not this commitment's subject.
+  const clause = sentence.slice(0, matchIndex).split(/[,;:—–(]/).pop() ?? "";
+
+  return clause
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 0)
+    .slice(-SUBJECT_WINDOW_WORDS)
+    .some((word) => SECOND_PERSON.test(word));
+}
+
+/**
+ * Whether the sentence is addressed to the student rather than about them.
+ *
+ * Evaluated per commitment, because that is what the second person has to be
+ * distinguished from. An imperative opener settles it outright — a sentence
+ * that opens by telling the student to do something is an instruction however
+ * its subordinate clauses read. Otherwise the second person rescues the
+ * sentence only where it is not the thing being committed.
+ */
+function addressesStudent(sentence: string, matchIndex: number): boolean {
+  if (opensWithInstruction(sentence)) {
+    return true;
+  }
+
+  if (!SECOND_PERSON.test(sentence)) {
+    return false;
+  }
+
+  return !commitmentSubjectIsSecondPerson(sentence, matchIndex);
 }
 
 /**
@@ -216,17 +300,22 @@ export function decidingPhrases(text: string): string[] {
   const found: string[] = [];
 
   for (const sentence of sentences(text)) {
-    // Both signals, and in this order: the cheap test first, and the rescue
-    // only for a sentence that already looks like a commitment.
-    const matches = COMMITMENT_PATTERNS.map((pattern) =>
-      pattern.exec(sentence),
-    ).filter((match): match is RegExpExecArray => match !== null);
-
-    if (matches.length === 0 || addressesStudent(sentence)) {
+    // A question asserts nothing, so nothing in it can be a settled choice.
+    if (isInterrogative(sentence)) {
       continue;
     }
 
-    found.push(...matches.map((match) => match[0]));
+    for (const pattern of COMMITMENT_PATTERNS) {
+      // Both signals, and in this order: the cheap test first, and the rescue
+      // only for a sentence that already looks like a commitment.
+      const match = pattern.exec(sentence);
+
+      if (match === null || addressesStudent(sentence, match.index)) {
+        continue;
+      }
+
+      found.push(match[0]);
+    }
   }
 
   return found;

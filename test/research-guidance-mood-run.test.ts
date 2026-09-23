@@ -267,3 +267,65 @@ describe("validateBriefs reports what it rejected", () => {
     expect(result?.guidanceRejectedSlots).toEqual([]);
   });
 });
+
+describe("guidance that skipped the question", () => {
+  // #112 review, P2. `decision` is layer 1 — the half of this boundary that is
+  // enforced rather than detected — and a response that left it blank was
+  // being stored anyway, rendering a decision panel with no decision in it.
+  // It is a refusal, not an absence: there is content, it just isn't in the
+  // shape the contract requires, so it earns the same retry as a wrong mood.
+
+  function noQuestionAnswer() {
+    return {
+      sections: [
+        {
+          slot: "methodology",
+          argument: "Justify a design that can separate the two effects.",
+          literaturePoints: [],
+          methodology: {
+            design: {
+              decision: "",
+              considerations: [
+                "Choose a research design (e.g., cross-sectional, correlational).",
+              ],
+              justifyAgainst: "A reader who expects a causal claim.",
+            },
+          },
+        },
+      ],
+    };
+  }
+
+  it("retries once, and keeps the retry that asks one", async () => {
+    mocks.completeStructured
+      .mockResolvedValueOnce(noQuestionAnswer())
+      .mockResolvedValueOnce(advisingAnswer());
+
+    const run = await runOutlineBriefs(input);
+
+    expect(mocks.completeStructured).toHaveBeenCalledTimes(2);
+    expect(run.briefs.get("sec1")?.methodology?.design?.decision).toContain(
+      "Which research design",
+    );
+  });
+
+  it("drops it when the retry omits the question too", async () => {
+    mocks.completeStructured.mockResolvedValue(noQuestionAnswer());
+
+    const run = await runOutlineBriefs(input);
+
+    expect(mocks.completeStructured).toHaveBeenCalledTimes(2);
+    expect(run.briefs.get("sec1")?.methodology).toBeNull();
+    expect(run.briefs.get("sec1")?.argument).toContain("separate the two effects");
+  });
+
+  it("names the slot it refused", () => {
+    const result = validateBriefs(noQuestionAnswer(), targets, pack, {
+      generic: false,
+      packSourceIds: ["s1"],
+      dropRejectedGuidance: false,
+    });
+
+    expect(result?.guidanceRejectedSlots).toEqual(["methodology"]);
+  });
+});

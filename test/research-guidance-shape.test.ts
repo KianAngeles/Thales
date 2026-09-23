@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 // not. That is #107's remedy applied backwards, at no AI cost.
 
 import {
+  readGuidancePoint,
   readMethodologyGuidance,
   readSectionBrief,
 } from "@/src/features/research/domain/outline";
@@ -147,5 +148,67 @@ describe("readSectionBrief carries the new guidance shape", () => {
 
     expect(brief?.argument).toBe("Establish the gap.");
     expect(brief?.methodology).toBeNull();
+  });
+});
+
+describe("readGuidancePoint — the question is required of new guidance only", () => {
+  // #112 review, P2. The two callers want different things from an empty
+  // `decision`, and one reader was giving both the legacy answer.
+  //
+  // A migrated row has no question and never will: promoting a flat string to
+  // a consideration is the whole of the backward remedy, and synthesising a
+  // question for it a month later would be putting words in the model's mouth.
+  // A *freshly generated* point with an empty decision is a different animal —
+  // it is a response that skipped layer 1, the one part of this boundary that
+  // is enforced rather than detected, and storing it renders a guidance panel
+  // with no decision in it.
+
+  it("rejects a generated point whose decision is empty", () => {
+    expect(
+      readGuidancePoint(
+        {
+          decision: "",
+          considerations: ["Choose a design that matches your question."],
+          justifyAgainst: "A reader who expects a causal claim.",
+        },
+        "design",
+        { requireDecision: true },
+      ),
+    ).toBeNull();
+  });
+
+  it("rejects a generated point whose decision is not a question", () => {
+    expect(
+      readGuidancePoint(
+        { ...point, decision: "Use a correlational design." },
+        "design",
+        { requireDecision: true },
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps a generated point that asks one", () => {
+    expect(readGuidancePoint(point, "design", { requireDecision: true }))
+      .not.toBeNull();
+  });
+
+  it("still admits a legacy point with no question, by default", () => {
+    const legacy = readGuidancePoint(
+      "Choose a design that can answer the question as asked.",
+      "design",
+    );
+
+    expect(legacy?.decision).toBe("");
+    expect(legacy?.considerations).toHaveLength(1);
+  });
+
+  it("returns null for an entirely empty point either way", () => {
+    // Empty is not refused — the distinction that stops a blank field buying
+    // a second metered call.
+    const empty = { decision: "", considerations: [], justifyAgainst: "" };
+
+    expect(readGuidancePoint(empty, "design")).toBeNull();
+    expect(readGuidancePoint(empty, "design", { requireDecision: true }))
+      .toBeNull();
   });
 });

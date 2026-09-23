@@ -601,7 +601,12 @@ export function validateBriefs(
           ),
         };
 
-        const point = readGuidancePoint(cleaned, key);
+        // `requireDecision` because this is a response, not a stored row: the
+        // question is the enforced half of the contract, and a point that
+        // skipped it is refused here rather than rendered as an empty panel.
+        // The safe reader keeps the other default, for rows written before the
+        // contract existed.
+        const point = readGuidancePoint(cleaned, key, { requireDecision: true });
 
         // Null means one of two very different things, and only one of them
         // is worth a second metered call: the field was **empty**, which is a

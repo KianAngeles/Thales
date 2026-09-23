@@ -1,5 +1,6 @@
 import {
   guidancePointViolations,
+  isDecisionQuestion,
   type GuidancePoint,
 } from "@/src/features/research/domain/advice-mood";
 import {
@@ -180,10 +181,21 @@ function readText(value: unknown): string {
  * A migrated point gets an empty `decision`. Synthesising a question for it
  * would be putting words in the model's mouth a month after the run, and the
  * panel renders an absent question as absent.
+ *
+ * ## `requireDecision`
+ *
+ * Which is exactly what a **fresh** response may not do, so the generator
+ * passes `requireDecision: true` and this default is the legacy one. The two
+ * callers are asking different questions: a stored row asks "may what is here
+ * stand", where a missing question is a fact about when the row was written; a
+ * response asks "does this meet the contract", where a missing question is a
+ * skipped layer 1. Reading both with the legacy answer let a generated point
+ * with no question through (#112 review, P2).
  */
 export function readGuidancePoint(
   value: unknown,
   label: string,
+  options: { requireDecision?: boolean } = {},
 ): GuidancePoint | null {
   const record = asRecord(value);
 
@@ -216,6 +228,16 @@ export function readGuidancePoint(
     point.justifyAgainst.length === 0;
 
   if (empty) {
+    return null;
+  }
+
+  // Layer 1, for guidance being generated now. `guidancePointViolations` asks
+  // whether what is present may stand, which is the right question of a
+  // migrated row — it has no question, never will, and its advisory text is
+  // still worth keeping. It is the wrong question of a fresh response, where a
+  // blank `decision` is a point that skipped the enforced half of the contract
+  // and would render as a decision panel with no decision in it.
+  if (options.requireDecision && !isDecisionQuestion(point.decision)) {
     return null;
   }
 

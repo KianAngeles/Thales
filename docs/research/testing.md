@@ -393,7 +393,7 @@ Two rules come out of this:
    is not one.
 
    Both directions are mutation-checked. Removing the rescue clause fails the
-   two "keeps advice" tests; making the check inert fails the six rejection
+   four "keeps advice" tests; making the check inert fails the eight rejection
    tests. A rule that passes only because its fixtures were conveniently
    distinct is the §3a trap, and that is what the mutation check is for.
 
@@ -406,6 +406,31 @@ Two rules come out of this:
    because either alone is far too broad. Recording this distinction matters
    more than the code: a heuristic presented as an enforcement is how the next
    §6b gets written.
+
+4. **A heuristic's rescue clause is a hole in it, and gets the same scrutiny
+   as the check.** All three findings on
+   [#112](https://github.com/KianAngeles/Thales/pull/112) were in the
+   permissive halves, not the detecting one, which is where a check written to
+   fail safe naturally puts its defects:
+
+   - The second-person rescue fired on *any* "you" or "your", so "Your study
+     will use convenience sampling" — Run 1 with a possessive in front — was
+     stored. A pronoun says the student is mentioned, not that they are
+     addressed; where their study is the *subject* of the commitment, the
+     sentence is about them rather than to them.
+   - The check had no exemption for questions, so "Which sampling method will
+     be defensible given the population?" bought a retry and was then dropped
+     for asking. Layer 1's own reasoning — a question asserts nothing — had
+     not been carried into layer 2.
+   - `readGuidancePoint` served the generator and the safe reader from one
+     default, so the legacy tolerance for a missing question (correct for a
+     migrated row, which has none and never will) also let a *fresh* response
+     skip layer 1 entirely. The callers ask different questions of the same
+     value and now say so: `requireDecision` on the way in.
+
+   The general form: when a check is deliberately built to fail in one
+   direction, review the clauses that make it fail that way, not the ones that
+   make it fire.
 
 The general form, and the reason this sits in the testing document rather than
 in `grounding-and-citations.md`: **the suite can prove an output is well-formed
