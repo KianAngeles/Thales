@@ -5,7 +5,15 @@ import { DocumentExtractionStatus } from "@prisma/client";
 // providers are allowed to claim they read is shared by chat replies and by
 // generated summaries, flashcards, and quizzes.
 
-const maxGroundingChars = 80_000;
+/**
+ * The ceiling `truncateGrounding` applies.
+ *
+ * Exported because the usage estimator has to price the text that is actually
+ * sent rather than the text that was extracted: a hold computed against a
+ * different number than the prompt carries is a refusal the student cannot
+ * account for.
+ */
+export const maxGroundingChars = 80_000;
 
 export type AiDocumentContext = {
   title: string;

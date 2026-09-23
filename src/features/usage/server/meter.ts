@@ -46,15 +46,92 @@ type UsageAccumulator = {
 
 const usageContext = new AsyncLocalStorage<UsageAccumulator>();
 
-/** Thrown by runMetered when the allowance is gone. */
+/**
+ * Why the gate refused.
+ *
+ * `reserveCreditsWithEntry` has three independent refusal conditions and they
+ * call for three different things from the student. Reporting all of them as
+ * "your allowance is gone" sent someone with 291 of 1000 credits away to wait
+ * nine hours for an allowance they had not spent — the request was simply
+ * larger than what remained, and a smaller document would have worked.
+ */
+export type UsageLimitReason =
+  /** Nothing left today. Waiting is the only remedy. */
+  | "allowance"
+  /** Credits remain, but fewer than this one request needs. */
+  | "requestTooLarge"
+  /** The Gemini per-day request cap, which is a separate dial from credits. */
+  | "geminiRequests"
+  /** Another turn is still holding the budget. Retrying works. */
+  | "reserved";
+
+/** Thrown by runMetered when the gate refuses. */
 export class UsageLimitError extends Error {
   readonly snapshot: UsageSnapshot;
+  readonly reason: UsageLimitReason;
+  /** What the refused request would have held, for the `requestTooLarge` case. */
+  readonly requiredCredits: number;
 
-  constructor(snapshot: UsageSnapshot) {
-    super(buildLimitMessage(snapshot));
+  constructor(
+    snapshot: UsageSnapshot,
+    // Defaulted so the existing callers and their tests keep the wording they
+    // already assert on.
+    reason: UsageLimitReason = "allowance",
+    requiredCredits = 0,
+  ) {
+    super(buildLimitMessage(snapshot, reason, requiredCredits));
     this.name = "UsageLimitError";
     this.snapshot = snapshot;
+    this.reason = reason;
+    this.requiredCredits = requiredCredits;
   }
+}
+
+/**
+ * Which of the gate's conditions turned this request away.
+ *
+ * Read from the snapshot rather than from the failed statement, which returns
+ * no rows and so says nothing about why. The order matters: the request cap is
+ * checked first because it refuses regardless of how many credits are left,
+ * and an exhausted allowance is checked before an oversized request so that
+ * "nothing left" is never reported as "too big".
+ *
+ * **This mirrors the predicate in `reserveCreditsWithEntry`, and is only
+ * exhaustive while it does.** The final branch names the one term the earlier
+ * checks did not account for, so a third condition added to that statement
+ * without a branch here would be reported as a concurrent hold. The two are
+ * edited together.
+ */
+export function resolveLimitReason(
+  snapshot: UsageSnapshot,
+  requiredCredits: number,
+): UsageLimitReason {
+  if (snapshot.geminiRequests >= snapshot.geminiRequestAllowance) {
+    return "geminiRequests";
+  }
+
+  if (snapshot.remainingCredits <= 0) {
+    return "allowance";
+  }
+
+  if (requiredCredits > snapshot.remainingCredits) {
+    return "requestTooLarge";
+  }
+
+  // By elimination, and it is exhaustive rather than a guess.
+  //
+  // `remainingCredits` is `allowanceCredits - spentCredits`, so reaching here
+  // means the request fits in the unspent allowance and the request cap is
+  // clear — yet the gate still refused. The only term left in its predicate is
+  // `reservedCredits`, so budget held by a turn still in flight is the only
+  // thing that can have done it.
+  //
+  // Deriving it rather than reading it is what makes this correct under a
+  // race. An earlier version passed the `reservedCredits` that `openPeriod`
+  // read *before* the attempt; a turn taking the last of the budget in between
+  // left that read saying zero and sent the student away to wait for a reset
+  // that a retry seconds later would not have needed (#113 review).
+  return "reserved";
 }
 
 export function isUsageLimitError(error: unknown): error is UsageLimitError {
@@ -80,10 +157,36 @@ export function formatResetDistance(resetsAt: string) {
   return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 }
 
-function buildLimitMessage(snapshot: UsageSnapshot) {
-  return `You have used your daily AI allowance. It resets in ${formatResetDistance(
-    snapshot.resetsAt,
-  )}.`;
+function buildLimitMessage(
+  snapshot: UsageSnapshot,
+  reason: UsageLimitReason,
+  requiredCredits: number,
+) {
+  const resets = formatResetDistance(snapshot.resetsAt);
+
+  if (reason === "geminiRequests") {
+    return (
+      `You have used today's limit of ${snapshot.geminiRequestAllowance} ` +
+      `document AI requests. It resets in ${resets}.`
+    );
+  }
+
+  if (reason === "requestTooLarge") {
+    // Both numbers, because the gap between them is the whole point: this is
+    // the one case the student can act on without waiting, by choosing a
+    // smaller document.
+    return (
+      `This request needs about ${requiredCredits.toLocaleString()} credits and ` +
+      `you have ${snapshot.remainingCredits.toLocaleString()} left today. Try a ` +
+      `shorter document, or wait ${resets} for your allowance to reset.`
+    );
+  }
+
+  if (reason === "reserved") {
+    return "Another AI request is still finishing. Try again in a moment.";
+  }
+
+  return `You have used your daily AI allowance. It resets in ${resets}.`;
 }
 
 /**
@@ -188,11 +291,18 @@ export async function beginMeteredTurn(input: {
   });
 
   if (!entry) {
+    const snapshot = await readUsageSnapshot({
+      userId: input.userId,
+      timeZone: input.timeZone,
+    });
+
     throw new UsageLimitError(
-      await readUsageSnapshot({
-        userId: input.userId,
-        timeZone: input.timeZone,
-      }),
+      snapshot,
+      // The snapshot is read after the failure and is the only input: nothing
+      // here carries a balance from before the attempt, which is what kept a
+      // concurrent hold from being mistaken for a spent allowance.
+      resolveLimitReason(snapshot, input.estimate.credits),
+      input.estimate.credits,
     );
   }
 

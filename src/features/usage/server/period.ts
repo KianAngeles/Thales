@@ -254,6 +254,14 @@ export async function reserveCredits(input: {
  * materialized reservation CTE reads clock_timestamp() only after that update
  * returns, so time spent waiting for the period-row lock does not consume TTL.
  */
+/**
+ * Takes the hold, or returns null.
+ *
+ * **Two refusal conditions, and `resolveLimitReason` in `server/meter.ts`
+ * enumerates exactly these.** It tells the student which one they hit by
+ * eliminating the others against a fresh snapshot, so a third condition added
+ * here needs a branch there or it will be reported as a concurrent hold.
+ */
 export async function reserveCreditsWithEntry(input: {
   entryId: string;
   userId: string;
