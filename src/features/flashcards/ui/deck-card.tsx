@@ -5,6 +5,7 @@ import { buttonVariants } from "@/src/ui/button";
 import { PencilIcon } from "@/src/ui/icons";
 import { formatDisplayDate } from "@/src/ui/format/dates";
 import { summarizeDeck } from "@/src/features/flashcards/domain/maturity";
+import { getFlashcardDeckSource } from "@/src/features/flashcards/domain/source";
 import type { FlashcardSetSnapshot } from "@/src/features/flashcards/domain/types";
 
 const iconButtonClassName =
@@ -18,12 +19,13 @@ type DeckCardProps = {
 
 export function DeckCard({ deck, onStudy, onEdit }: DeckCardProps) {
   const summary = summarizeDeck(deck.cards);
+  const source = getFlashcardDeckSource(deck);
 
   return (
     <article className="lift-card flex flex-col overflow-hidden rounded-[28px] border border-border bg-surface shadow-[var(--shadow-soft)]">
       <div className="flex items-center justify-between gap-3 px-6 pt-5">
         <span className="truncate text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-          {deck.document.title}
+          {source ? source.title : "Made by you"}
         </span>
         <Badge size="sm" tone={summary.due > 0 ? "primary" : "neutral"}>
           {summary.due > 0 ? `${summary.due} due` : "Nothing due"}
@@ -78,10 +80,17 @@ export function DeckCard({ deck, onStudy, onEdit }: DeckCardProps) {
 
       <div className="mt-5 flex flex-wrap gap-x-4 gap-y-1 border-t border-border bg-background/50 px-6 py-3 text-xs uppercase tracking-[0.1em] text-muted">
         <span>Updated {formatDisplayDate(deck.updatedAt)}</span>
-        <span>
-          {deck.generationCount} {deck.generationCount === 1 ? "run" : "runs"}
-        </span>
-        <span>{deck.model}</span>
+        {/* A hand-written deck has been through no generation runs and no
+            model wrote it, so both chips would render as blanks. */}
+        {deck.model ? (
+          <>
+            <span>
+              {deck.generationCount}{" "}
+              {deck.generationCount === 1 ? "run" : "runs"}
+            </span>
+            <span>{deck.model}</span>
+          </>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-2 border-t border-border px-6 py-4">

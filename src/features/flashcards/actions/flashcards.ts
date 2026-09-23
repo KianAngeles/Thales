@@ -130,10 +130,13 @@ export async function submitFlashcardReviewAction(
   const flashcard = await prisma.flashcard.findFirst({
     where: {
       id: flashcardId,
+      // Through the deck's own owner, not through its document's. The two were
+      // equivalent while every deck had a document; a hand-written deck has
+      // none, and the nested form matched no row — so a real card the user owns
+      // returned `{ success: false }` and the review was dropped. Every other
+      // action in this file already scopes it this way.
       flashcardSet: {
-        document: {
-          userId: appUser.id,
-        },
+        userId: appUser.id,
       },
     },
     select: {

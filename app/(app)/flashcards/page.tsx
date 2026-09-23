@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FlashcardsWorkspace } from "@/src/features/flashcards/ui/flashcards-workspace";
+import { CreateDeckButton } from "@/src/features/flashcards/ui/create-deck-button";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { PageIntro } from "@/src/ui/app/page-intro";
 import { EmptyState } from "@/src/ui/empty-state";
@@ -36,7 +37,7 @@ export default async function FlashcardsPage(props: {
         <PageIntro
           eyebrow="Flashcards"
           title="A dedicated review surface for saved study cards."
-          description="Flashcards persist per document and reopen here for active recall without leaving the protected workspace."
+          description="Decks reopen here for active recall, whether you wrote the cards yourself or generated them from a document."
         />
 
         <NoticeToast notice={notice} />
@@ -44,11 +45,19 @@ export default async function FlashcardsPage(props: {
         <EmptyState
           icon={<CardsIcon className="size-6" />}
           title="No flashcards yet"
-          description="Generate flashcards from a document to start a reusable review deck, scheduled card by card."
+          description="Make a deck and write the cards yourself, or generate one from a document you have already uploaded. Either way, every card is scheduled on its own."
           action={
-            <Link href="/documents" className={buttonVariants()}>
-              Go to documents
-            </Link>
+            // Two ways in, so the AI path stops being presented as the only
+            // one. `EmptyState` centres a single node, hence the wrapper.
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <CreateDeckButton />
+              <Link
+                href="/documents"
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                Generate from a document
+              </Link>
+            </div>
           }
         />
       </div>

@@ -26,12 +26,13 @@ type FlashcardReviewSurfaceProps = {
   flashcardSet: {
     id: string;
     title: string;
-    model: string;
+    /** Null on a deck the student wrote themselves. */
+    model: string | null;
     generationCount: number;
     document: {
       id: string;
       title: string;
-    };
+    } | null;
     cards: Array<{
       id: string;
       prompt: string;
@@ -143,8 +144,7 @@ export function FlashcardReviewSurface({
           This deck has no cards left
         </p>
         <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-muted">
-          Add one from the deck editor, or regenerate the deck from its
-          document.
+          Add one from the deck editor.
         </p>
       </div>
     );
@@ -155,7 +155,9 @@ export function FlashcardReviewSurface({
       <div className="rounded-[24px] border border-border bg-surface/70 px-5 pb-4 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <Badge size="sm">{flashcardSet.document.title}</Badge>
+            <Badge size="sm">
+              {flashcardSet.document ? flashcardSet.document.title : "Your deck"}
+            </Badge>
             <p className="mt-2 text-lg font-semibold text-foreground">
               Card {activeIndex + 1} of {total}
             </p>

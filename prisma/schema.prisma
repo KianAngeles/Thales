@@ -104,29 +104,29 @@ model User {
   displayName           String?
   createdAt             DateTime  @default(now())
 
-  documents        Document[]
-  collections      Collection[]
-  chatSessions     ChatSession[]
-  progressEvents   ProgressEvent[]
+  documents         Document[]
+  collections       Collection[]
+  chatSessions      ChatSession[]
+  progressEvents    ProgressEvent[]
   // Study artifacts point back at their owner directly. See the note on
   // Summary.userId for why this is denormalized rather than reached through
   // the document.
-  summaries        Summary[]
-  flashcardSets    FlashcardSet[]
-  quizSets         QuizSet[]
+  summaries         Summary[]
+  flashcardSets     FlashcardSet[]
+  quizSets          QuizSet[]
   // Daily AI allowance: one period row per local day, plus one entry per
   // metered turn. See the notes on UsagePeriod for why both exist.
-  usagePeriods     UsagePeriod[]
-  usageEntries     UsageEntry[]
-  preference       UserPreference?
+  usagePeriods      UsagePeriod[]
+  usageEntries      UsageEntry[]
+  preference        UserPreference?
   // The Research Workspace's root. The other research models each carry
   // their own denormalized `userId` and arrive with the phase that creates
   // them; see docs/research/data-model.md §5.
-  researchProjects ResearchProject[]
-  researchSources  ResearchSource[]
-  researchNotes    ResearchNote[]
+  researchProjects  ResearchProject[]
+  researchSources   ResearchSource[]
+  researchNotes     ResearchNote[]
   researchArtifacts ResearchArtifact[]
-  researchSections ResearchSection[]
+  researchSections  ResearchSection[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -305,22 +305,22 @@ model Document {
   createdAt           DateTime                 @default(now())
   updatedAt           DateTime                 @updatedAt
 
-  userId         String
+  userId          String
   // Cascades, like every other user relation. It was the one that did not:
   // omitting `onDelete` defaults to `Restrict`, so `prisma.user.delete()`
   // failed outright while the user still owned a document — which is to say,
   // for anyone who had ever used the app. Deleting an account is the whole
   // point of the Data & privacy section, and this was what blocked it.
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   // Deleting a collection un-groups its documents rather than deleting them
   // — the document is the valuable asset, the collection is just a label.
-  collectionId   String?
-  collection     Collection?     @relation(fields: [collectionId], references: [id], onDelete: SetNull)
-  summary        Summary?
-  flashcardSet   FlashcardSet?
-  quizSet        QuizSet?
-  chatSessions   ChatSession[]
-  progressEvents ProgressEvent[]
+  collectionId    String?
+  collection      Collection?      @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  summary         Summary?
+  flashcardSet    FlashcardSet?
+  quizSet         QuizSet?
+  chatSessions    ChatSession[]
+  progressEvents  ProgressEvent[]
   // The sources citing this upload. Nothing cascades from here: see the
   // SetNull note on ResearchSource.documentId.
   researchSources ResearchSource[]
@@ -362,15 +362,22 @@ model Summary {
 model FlashcardSet {
   id                String      @id @default(cuid())
   title             String
-  model             String
+  /// Null on a hand-written deck, which no model produced. A `"manual"`
+  /// sentinel would read as a model name everywhere `model` is displayed.
+  model             String?
   provider          AiProvider?
   degradedGrounding Boolean     @default(false)
+  /// Zero on a hand-written deck: nothing was ever generated into it.
   generationCount   Int         @default(1)
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
 
-  documentId String      @unique
-  document   Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// Null on a hand-written deck. `@unique` still holds the one-deck-per-
+  /// document rule for generated decks — Postgres btree uniques are NULLS
+  /// DISTINCT, so any number of decks may leave this empty. Same shape as
+  /// `QuizSet.documentId` below.
+  documentId String?     @unique
+  document   Document?   @relation(fields: [documentId], references: [id], onDelete: Cascade)
   // See the note on Summary.userId.
   userId     String
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -392,11 +399,11 @@ model Flashcard {
 
   // Spaced-repetition state (SM-2). A card is due immediately on creation,
   // so a freshly generated deck shows up for its first review right away.
-  dueAt          DateTime  @default(now())
-  intervalDays   Int       @default(0)
-  easeFactor     Float     @default(2.5)
-  repetitions    Int       @default(0)
-  lastReviewedAt DateTime?
+  dueAt           DateTime  @default(now())
+  intervalDays    Int       @default(0)
+  easeFactor      Float     @default(2.5)
+  repetitions     Int       @default(0)
+  lastReviewedAt  DateTime?
   // When this card was seen for the very first time, which is what makes the
   // `newCardsPerDay` allowance a daily one. `lastReviewedAt` cannot answer it:
   // it moves on every review, so a card studied for months is indistinguishable
@@ -845,11 +852,8 @@ model ResearchProject {
   /// Owner. Cascade for the reason Document.user had to be changed to it:
   /// a user relation that does not cascade blocks prisma.user.delete()
   /// outright, which is what the Data & privacy account delete runs.
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  /// The library's default order.
-  @@index([userId, updatedAt])
+  userId  String
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// The same, split by archived state, so the list page can exclude archived
   /// projects without falling back to a scan.
   // Each relation arrives with the migration that creates the other side;
@@ -864,6 +868,8 @@ model ResearchProject {
   /// project: deleting the project takes the plan with it.
   sections ResearchSection[]
 
+  /// The library's default order.
+  @@index([userId, updatedAt])
   @@index([userId, archivedAt, updatedAt])
 }
 
@@ -912,16 +918,16 @@ model ResearchSource {
 
   // --- Bibliographic metadata ----------------------------------------------
   /// Ordered author list, each { family, given }.
-  authors     Json?
-  year        Int?
-  title       String
-  publication String?
-  doi         String?
-  url         String?
-  publisher   String?
-  volume      String?
-  issue       String?
-  pages       String?
+  authors          Json?
+  year             Int?
+  title            String
+  publication      String?
+  doi              String?
+  url              String?
+  publisher        String?
+  volume           String?
+  issue            String?
+  pages            String?
   /// True once the student has confirmed the metadata, or once it arrived
   /// from a DOI registry (R7). Until then the reference list renders it as
   /// unconfirmed. Auto-extracted metadata is never silently trusted.
@@ -1013,12 +1019,12 @@ model ResearchSource {
 }
 
 model ResearchNote {
-  id      String           @id @default(cuid())
-  kind    ResearchNoteKind @default(IDEA)
-  content String
+  id       String           @id @default(cuid())
+  kind     ResearchNoteKind @default(IDEA)
+  content  String
   /// "p. 12", "§3.2". Free text — page numbering is not reliably parseable
   /// and a wrong structured page is worse than an honest string.
-  pageRef String?
+  pageRef  String?
   /// Free-text theme label the student or the theme map assigned.
   themeTag String?
 
