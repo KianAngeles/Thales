@@ -95,11 +95,16 @@ export class UsageLimitError extends Error {
  * checked first because it refuses regardless of how many credits are left,
  * and an exhausted allowance is checked before an oversized request so that
  * "nothing left" is never reported as "too big".
+ *
+ * **This mirrors the predicate in `reserveCreditsWithEntry`, and is only
+ * exhaustive while it does.** The final branch names the one term the earlier
+ * checks did not account for, so a third condition added to that statement
+ * without a branch here would be reported as a concurrent hold. The two are
+ * edited together.
  */
 export function resolveLimitReason(
   snapshot: UsageSnapshot,
   requiredCredits: number,
-  reservedCredits = 0,
 ): UsageLimitReason {
   if (snapshot.geminiRequests >= snapshot.geminiRequestAllowance) {
     return "geminiRequests";
@@ -113,9 +118,20 @@ export function resolveLimitReason(
     return "requestTooLarge";
   }
 
-  // Credits remain and the request fits inside them, so the only thing that
-  // can have refused it is budget held by a turn still in flight.
-  return reservedCredits > 0 ? "reserved" : "allowance";
+  // By elimination, and it is exhaustive rather than a guess.
+  //
+  // `remainingCredits` is `allowanceCredits - spentCredits`, so reaching here
+  // means the request fits in the unspent allowance and the request cap is
+  // clear — yet the gate still refused. The only term left in its predicate is
+  // `reservedCredits`, so budget held by a turn still in flight is the only
+  // thing that can have done it.
+  //
+  // Deriving it rather than reading it is what makes this correct under a
+  // race. An earlier version passed the `reservedCredits` that `openPeriod`
+  // read *before* the attempt; a turn taking the last of the budget in between
+  // left that read saying zero and sent the student away to wait for a reset
+  // that a retry seconds later would not have needed (#113 review).
+  return "reserved";
 }
 
 export function isUsageLimitError(error: unknown): error is UsageLimitError {
@@ -282,13 +298,10 @@ export async function beginMeteredTurn(input: {
 
     throw new UsageLimitError(
       snapshot,
-      resolveLimitReason(
-        snapshot,
-        input.estimate.credits,
-        // `openPeriod` read this before the failed attempt, which is close
-        // enough to tell a concurrent hold from an exhausted allowance.
-        period.reservedCredits,
-      ),
+      // The snapshot is read after the failure and is the only input: nothing
+      // here carries a balance from before the attempt, which is what kept a
+      // concurrent hold from being mistaken for a spent allowance.
+      resolveLimitReason(snapshot, input.estimate.credits),
       input.estimate.credits,
     );
   }

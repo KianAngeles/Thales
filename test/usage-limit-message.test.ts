@@ -52,13 +52,8 @@ function snapshotWith(over: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-async function refusal(
-  estimateCredits: number,
-  snapshot: unknown,
-  reservedCredits = 0,
-) {
+async function refusal(estimateCredits: number, snapshot: unknown) {
   mocks.snapshot.mockResolvedValue(snapshot);
-  mocks.openPeriod.mockResolvedValue({ id: "period-1", reservedCredits });
 
   try {
     await beginMeteredTurn({
@@ -121,11 +116,22 @@ describe("a refusal says which limit it hit", () => {
   });
 
   it("tells the student to retry when another turn is holding the budget", async () => {
-    // Credits remain and the request fits; only an in-flight hold explains it.
-    const error = await refusal(12, snapshotWith(), 285);
+    // #113 review, P2. Credits remain and the request fits, so an in-flight
+    // hold is the only thing left that can have refused this — and the
+    // snapshot proves it without consulting any balance read before the
+    // attempt. An earlier version passed the `reservedCredits` that
+    // `openPeriod` saw first; a turn taking the last of the budget in between
+    // left that read saying zero, and the student was sent away to wait nine
+    // hours for a hold that clears in seconds. Which is this PR's own bug, one
+    // branch over.
+    //
+    // `openPeriod` is mocked here with no balance at all, so a fix that went
+    // back to reading one would fail this.
+    const error = await refusal(12, snapshotWith());
 
     expect(error.reason).toBe("reserved");
     expect(error.message).toMatch(/moment|finish/i);
+    expect(error.message).not.toContain("used your daily AI allowance");
   });
 
   it("still carries the snapshot, and defaults to the allowance wording", () => {
@@ -135,3 +141,4 @@ describe("a refusal says which limit it hit", () => {
     expect(plain.message).toContain("used your daily AI allowance");
   });
 });
+
