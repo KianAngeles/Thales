@@ -15,10 +15,10 @@ import {
 // Two buttons are the whole feature, reachable by every input device, and the
 // list is ordered by the student's judgement rather than by pixel precision.
 //
-// The action takes the full order rather than a swap, because `position` is a
-// unique column per project: sending "these are the ids, in this order" lets
-// the server renumber contiguously from zero in one batched transaction, where
-// two individual updates could collide on the unique constraint mid-swap.
+// The action takes the full order so the server can renumber from zero. Since
+// the unique position index is checked after each statement, a swap would still
+// collide inside a transaction. The server first parks every source below zero,
+// then writes its final position, with both passes in one atomic batch.
 
 function ArrowIcon({ direction }: { direction: "up" | "down" }) {
   return (

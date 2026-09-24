@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { assignmentRefusal } from "@/src/features/research/domain/outline";
+import { renumberStatements } from "@/src/features/research/server/renumber";
 
 // Reading and writing outline sections.
 //
@@ -216,44 +217,15 @@ export async function deleteSection(
     prisma.researchSection.deleteMany({
       where: { id: sectionId, userId },
     }),
-    ...renumberStatements(userId, section.projectId, orderedIds),
+    ...renumberStatements(orderedIds, (id, order) =>
+      prisma.researchSection.updateMany({
+        where: { id, projectId: section.projectId, userId },
+        data: { order },
+      }),
+    ),
   ]);
 
   return true;
-}
-
-/**
- * The statements that renumber a list of sections to `0..n-1`, collision-safely.
- *
- * Shared by `reorderSections` and `deleteSection` rather than written twice. Both
- * need the same two-phase shape for the same reason, and a second copy is how one
- * of them would later be "simplified" into the bug the other is protected from.
- *
- * Returns statements rather than executing them, so a caller can put them in the
- * same batch as its own write — which is what makes a delete-and-renumber atomic.
- */
-function renumberStatements(
-  userId: string,
-  projectId: string,
-  orderedIds: string[],
-) {
-  return [
-    ...orderedIds.map((id, index) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId, userId },
-        // -1 downward rather than 0 downward: 0 is a legitimate current order,
-        // and parking a row on one that another row still holds is the very
-        // collision this pass exists to avoid.
-        data: { order: -(index + 1) },
-      }),
-    ),
-    ...orderedIds.map((id, index) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId, userId },
-        data: { order: index },
-      }),
-    ),
-  ];
 }
 
 /**
@@ -291,7 +263,12 @@ export async function reorderSections(
   }
 
   await prisma.$transaction(
-    renumberStatements(userId, projectId, orderedIds),
+    renumberStatements(orderedIds, (id, order) =>
+      prisma.researchSection.updateMany({
+        where: { id, projectId, userId },
+        data: { order },
+      }),
+    ),
   );
 
   return true;

@@ -1,6 +1,23 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { beforeAll, afterAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  updateMany: vi.fn(),
+  transaction: vi.fn(),
+}));
+
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    researchSource: { updateMany: mocks.updateMany },
+    $transaction: mocks.transaction,
+  },
+}));
+vi.mock("@/src/features/documents/server/uploads", () => ({
+  createPdfDocumentFromUpload: vi.fn(),
+}));
+
+import { reorderSources } from "@/src/features/research/server/sources";
 
 // The hand-written SQL in the R2 migration, executed rather than read.
 //
@@ -34,6 +51,11 @@ function migrationSql() {
 
 let db: PGlite;
 
+type PositionUpdate = {
+  where: { id: string; projectId: string; userId: string };
+  data: { position: number };
+};
+
 beforeAll(async () => {
   db = new PGlite();
 
@@ -54,6 +76,22 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // Keep Prisma's statements lazy, then execute the server's entire batch in
+  // Postgres. This exercises reorderSources against the migration's actual
+  // unique index instead of testing a separately written reorder algorithm.
+  mocks.updateMany.mockImplementation((statement: PositionUpdate) => statement);
+  mocks.transaction.mockImplementation((statements: PositionUpdate[]) =>
+    db.transaction(async (tx) => {
+      for (const { where, data } of statements) {
+        await tx.query(
+          `UPDATE "ResearchSource" SET "position" = $1
+           WHERE "id" = $2 AND "projectId" = $3 AND "userId" = $4`,
+          [data.position, where.id, where.projectId, where.userId],
+        );
+      }
+    }),
+  );
+
   await db.exec(`
     DELETE FROM "ResearchNote";
     DELETE FROM "ResearchSource";
@@ -136,6 +174,79 @@ describe("the migration applies at all", () => {
       "ResearchSource_access_downgrade",
       "ResearchSource_origin_check",
     ]);
+  });
+});
+
+describe("source reordering against the unique position index", () => {
+  async function positions() {
+    const result = await db.query<{ id: string; position: number }>(
+      `SELECT "id", "position" FROM "ResearchSource"
+       WHERE "projectId" = 'p1' ORDER BY "position"`,
+    );
+
+    return result.rows;
+  }
+
+  beforeEach(async () => {
+    await db.exec(insertSource({ id: "s1", position: 0 }));
+    await db.exec(insertSource({ id: "s2", position: 1 }));
+  });
+
+  it("rejects a direct swap even inside a transaction", async () => {
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.exec(`UPDATE "ResearchSource" SET "position" = 0 WHERE "id" = 's2'`);
+        await tx.exec(`UPDATE "ResearchSource" SET "position" = 1 WHERE "id" = 's1'`);
+      }),
+    ).rejects.toThrow('unique constraint "ResearchSource_projectId_position_key"');
+  });
+
+  it("persists a source moving up and back down through the server", async () => {
+    await expect(reorderSources("u1", "p1", ["s2", "s1"])).resolves.toBe(true);
+    expect(await positions()).toEqual([
+      { id: "s2", position: 0 },
+      { id: "s1", position: 1 },
+    ]);
+
+    await reorderSources("u1", "p1", ["s1", "s2"]);
+    expect(await positions()).toEqual([
+      { id: "s1", position: 0 },
+      { id: "s2", position: 1 },
+    ]);
+  });
+
+  it("renumbers a permutation with existing gaps contiguously", async () => {
+    await db.exec(insertSource({ id: "s3", position: 4 }));
+
+    await reorderSources("u1", "p1", ["s3", "s2", "s1"]);
+
+    expect(await positions()).toEqual([
+      { id: "s3", position: 0 },
+      { id: "s2", position: 1 },
+      { id: "s1", position: 2 },
+    ]);
+  });
+
+  it("rolls back all positions if a stale order collides with an omitted source", async () => {
+    const original = await positions();
+
+    // s1 still holds zero: the final pass must fail after s2 was parked.
+    await expect(reorderSources("u1", "p1", ["s2"])).rejects.toThrow(
+      'unique constraint "ResearchSource_projectId_position_key"',
+    );
+
+    expect(await positions()).toEqual(original);
+  });
+
+  it.each([
+    ["another-user", "p1"],
+    ["u1", "another-project"],
+  ])("does not change sources outside owner %s and project %s", async (userId, projectId) => {
+    const original = await positions();
+
+    await reorderSources(userId, projectId, ["s2", "s1"]);
+
+    expect(await positions()).toEqual(original);
   });
 });
 
