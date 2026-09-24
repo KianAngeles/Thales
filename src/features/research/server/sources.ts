@@ -19,6 +19,7 @@ import type {
   TriageInput,
 } from "@/src/features/research/domain/schemas";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
+import { renumberStatements } from "@/src/features/research/server/renumber";
 
 // The source library.
 //
@@ -434,7 +435,9 @@ export async function refreshAccessTier(
 }
 
 /**
- * Renumber the list.
+ * Renumber the list, parking all sources below zero before assigning their
+ * final positions. The unique index checks each statement, so writing final
+ * positions directly would collide on a swap even inside a transaction.
  *
  * The array form of `$transaction`, per data-model.md §7: the transaction
  * pooler makes the interactive callback form unsafe, and this is a batched
@@ -452,7 +455,7 @@ export async function reorderSources(
   }
 
   await prisma.$transaction(
-    orderedIds.map((id, position) =>
+    renumberStatements(orderedIds, (id, position) =>
       prisma.researchSource.updateMany({
         where: { id, projectId, userId },
         data: { position },

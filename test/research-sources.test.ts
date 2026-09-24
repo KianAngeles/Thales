@@ -350,14 +350,14 @@ describe("re-deriving the tier", () => {
 });
 
 describe("reordering", () => {
-  it("writes every position in one batched transaction", async () => {
+  it("writes both position passes in one batched transaction", async () => {
     // §7: the transaction pooler makes the interactive callback form unsafe,
     // so this is the array form — a batched statement set, not a session.
     await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
 
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(Array.isArray(mocks.transaction.mock.calls[0][0])).toBe(true);
-    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(3);
+    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(6);
   });
 
   it("scopes each write to the caller and the project", async () => {
@@ -370,11 +370,14 @@ describe("reordering", () => {
     }
   });
 
-  it("numbers positions contiguously from zero", async () => {
+  it("parks all sources below zero before assigning contiguous final positions", async () => {
     await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
 
     const positions = mocks.updateMany.mock.calls.map((call) => call[0].data.position);
-    expect(positions).toEqual([0, 1, 2]);
+    expect(positions).toEqual([-1, -2, -3, 0, 1, 2]);
+    expect(mocks.updateMany.mock.calls.map((call) => call[0].where.id)).toEqual([
+      "s3", "s1", "s2", "s3", "s1", "s2",
+    ]);
   });
 
   it("does nothing when handed an empty order", async () => {
