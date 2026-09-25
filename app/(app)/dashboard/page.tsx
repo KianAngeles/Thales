@@ -146,13 +146,19 @@ export default async function DashboardPage() {
       }
     : latestFlashcardSet
       ? {
-          title: latestFlashcardSet.document.title,
+          // The deck's own title, not its document's: a hand-written deck has
+          // no document, and the deck is what the student is being sent to.
+          title: latestFlashcardSet.title,
           description:
             "The latest saved deck is ready for another active-recall pass.",
           primaryHref: `/flashcards?set=${latestFlashcardSet.id}`,
           primaryLabel: "Review flashcards",
-          secondaryHref: `/documents/${latestFlashcardSet.document.id}`,
-          secondaryLabel: "Open source",
+          ...(latestFlashcardSet.document
+            ? {
+                secondaryHref: `/documents/${latestFlashcardSet.document.id}`,
+                secondaryLabel: "Open source",
+              }
+            : {}),
         }
       : latestSummary
         ? {
@@ -247,7 +253,7 @@ export default async function DashboardPage() {
     spotlightCards.push({
       href: `/flashcards?set=${latestFlashcardSet.id}`,
       label: "Flashcards",
-      title: latestFlashcardSet.document.title,
+      title: latestFlashcardSet.title,
       meta: `${latestFlashcardSet.cards.length} cards`,
     });
   }
@@ -294,9 +300,13 @@ export default async function DashboardPage() {
               <Link href={hero.primaryHref} className={primaryLinkClass}>
                 {hero.primaryLabel}
               </Link>
-              <Link href={hero.secondaryHref} className={secondaryLinkClass}>
-                {hero.secondaryLabel}
-              </Link>
+              {/* A hand-written deck has no source to open, so the hero shows
+                  one action rather than a second that goes nowhere. */}
+              {hero.secondaryHref ? (
+                <Link href={hero.secondaryHref} className={secondaryLinkClass}>
+                  {hero.secondaryLabel}
+                </Link>
+              ) : null}
             </div>
           </div>
         </div>

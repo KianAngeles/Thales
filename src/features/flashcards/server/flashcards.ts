@@ -243,6 +243,9 @@ const dueFlashcardSelect = {
   repetitions: true,
   flashcardSet: {
     select: {
+      // The deck's own title, because a hand-written deck has no document to
+      // name and the review screen still has to say where the card came from.
+      title: true,
       document: {
         select: {
           id: true,

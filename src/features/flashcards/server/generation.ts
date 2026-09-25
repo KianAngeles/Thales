@@ -162,7 +162,15 @@ export async function generateAndSaveDocumentFlashcards(input: {
   };
 }
 
-export function revalidateFlashcardRoutes(documentId: string) {
-  revalidateDocumentRoutes(documentId);
+/**
+ * Refresh what a change to a deck's cards affects.
+ *
+ * `documentId` is nullable because a hand-written deck has none. Passed
+ * straight through: `revalidateDocumentRoutes` already takes an optional id and
+ * refreshes the library and dashboard either way, so only the per-document page
+ * is skipped — which is right, since there is no such page to refresh.
+ */
+export function revalidateFlashcardRoutes(documentId: string | null) {
+  revalidateDocumentRoutes(documentId ?? undefined);
   revalidatePath("/flashcards");
 }

@@ -181,12 +181,20 @@ export function FlashcardReviewSession({
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <span className="text-muted">
             From{" "}
-            <Link
-              href={`/documents/${activeCard.flashcardSet.document.id}`}
-              className="font-semibold text-primary hover:underline"
-            >
-              {activeCard.flashcardSet.document.title}
-            </Link>
+            {activeCard.flashcardSet.document ? (
+              <Link
+                href={`/documents/${activeCard.flashcardSet.document.id}`}
+                className="font-semibold text-primary hover:underline"
+              >
+                {activeCard.flashcardSet.document.title}
+              </Link>
+            ) : (
+              // A hand-written deck has nowhere to link to, so its own name is
+              // what places the card.
+              <span className="font-semibold text-foreground">
+                {activeCard.flashcardSet.title}
+              </span>
+            )}
           </span>
           <span className="flex flex-wrap items-center gap-3 text-muted">
             <span>{reviewedCount} reviewed</span>

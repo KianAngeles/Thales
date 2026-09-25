@@ -12,6 +12,8 @@ import { StatStrip } from "@/src/ui/stat-strip";
 import { AlertTriangleIcon } from "@/src/ui/icons";
 import { formatDisplayDate } from "@/src/ui/format/dates";
 import { summarizeDeck } from "@/src/features/flashcards/domain/maturity";
+import { getFlashcardDeckSource } from "@/src/features/flashcards/domain/source";
+import { DeckSettings } from "@/src/features/flashcards/ui/deck-settings";
 import type { FlashcardSetSnapshot } from "@/src/features/flashcards/domain/types";
 
 type FlashcardsWorkspaceProps = {
@@ -69,11 +71,17 @@ export function FlashcardsWorkspace({
     );
   }
 
-  const meta = [
-    `${activeSet.cards.length} cards`,
-    `Runs ${activeSet.generationCount}`,
-    `Model ${activeSet.model}`,
-  ];
+  const source = getFlashcardDeckSource(activeSet);
+
+  // Runs and model only for a deck something generated. On a hand-written one
+  // they would read "Runs 0" and "Model null", which is noise dressed as data.
+  const meta = activeSet.model
+    ? [
+        `${activeSet.cards.length} cards`,
+        `Runs ${activeSet.generationCount}`,
+        `Model ${activeSet.model}`,
+      ]
+    : [`${activeSet.cards.length} cards`];
 
   if (editing) {
     const summary = summarizeDeck(activeSet.cards);
@@ -133,6 +141,13 @@ export function FlashcardsWorkspace({
               />
             </div>
 
+            <DeckSettings
+              deckId={activeSet.id}
+              title={activeSet.title}
+              cardCount={summary.total}
+              hasSource={source !== null}
+            />
+
             <div className="rounded-[28px] border border-error/30 bg-error/8 px-5 py-5">
               <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-error">
                 <AlertTriangleIcon className="size-4" />
@@ -150,18 +165,29 @@ export function FlashcardsWorkspace({
                 Source
               </p>
               <p className="mt-2.5 text-sm leading-7">
-                <Link
-                  href={`/documents/${activeSet.documentId}`}
-                  className="font-semibold text-primary hover:underline"
-                >
-                  {activeSet.document.title}
-                </Link>
+                {source ? (
+                  <Link
+                    href={source.href}
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    {source.title}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-foreground">
+                    You made this deck
+                  </span>
+                )}
                 <br />
                 <span className="text-muted">
-                  Updated {formatDisplayDate(activeSet.updatedAt)} ·{" "}
-                  {activeSet.generationCount}{" "}
-                  {activeSet.generationCount === 1 ? "run" : "runs"} ·{" "}
-                  {activeSet.model}
+                  Updated {formatDisplayDate(activeSet.updatedAt)}
+                  {activeSet.model ? (
+                    <>
+                      {" · "}
+                      {activeSet.generationCount}{" "}
+                      {activeSet.generationCount === 1 ? "run" : "runs"} ·{" "}
+                      {activeSet.model}
+                    </>
+                  ) : null}
                 </span>
               </p>
             </div>

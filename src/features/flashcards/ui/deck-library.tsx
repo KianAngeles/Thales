@@ -9,6 +9,8 @@ import { buttonVariants } from "@/src/ui/button";
 import { RefreshIcon, SearchIcon } from "@/src/ui/icons";
 import { DeckCard } from "@/src/features/flashcards/ui/deck-card";
 import { summarizeDeck, summarizeDecks } from "@/src/features/flashcards/domain/maturity";
+import { isDeckMastered } from "@/src/features/flashcards/domain/source";
+import { CreateDeckButton } from "@/src/features/flashcards/ui/create-deck-button";
 import type { FlashcardSetSnapshot } from "@/src/features/flashcards/domain/types";
 
 type DeckFilter = "all" | "due" | "in-progress" | "mastered";
@@ -55,8 +57,9 @@ export function DeckLibrary({
       }
 
       // "Mastered" is a whole deck that has stuck, which is stricter than a
-      // deck that merely has some mastered cards in it.
-      if (filter === "mastered" && summary.mastered < summary.total) {
+      // deck that merely has some mastered cards in it — and stricter than an
+      // empty one, which `mastered < total` let through as 0 < 0.
+      if (filter === "mastered" && !isDeckMastered(summary)) {
         return false;
       }
 
@@ -70,7 +73,9 @@ export function DeckLibrary({
       return (
         query === "" ||
         deck.title.toLowerCase().includes(query) ||
-        deck.document.title.toLowerCase().includes(query)
+        // A hand-written deck has no source title to match on; its own title
+        // is the whole of its identity.
+        (deck.document?.title.toLowerCase().includes(query) ?? false)
       );
     });
   }, [decks, search, filter]);
@@ -80,21 +85,21 @@ export function DeckLibrary({
       <PageIntro
         eyebrow="Flashcards"
         title="Recall, one card at a time."
-        description="Each deck stays attached to the document that generated it, and every card is scheduled on its own."
+        description="Write a deck yourself or generate one from a document. Either way, every card is scheduled on its own."
         actions={
-          dueCount > 0 ? (
-            <Link href="/flashcards/review" className={buttonVariants()}>
-              <RefreshIcon className="size-4" />
-              Review {dueCount} due {dueCount === 1 ? "card" : "cards"}
-            </Link>
-          ) : (
-            <Link
-              href="/documents"
-              className={buttonVariants({ variant: "secondary" })}
-            >
-              Generate a deck
-            </Link>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {dueCount > 0 ? (
+              <Link href="/flashcards/review" className={buttonVariants()}>
+                <RefreshIcon className="size-4" />
+                Review {dueCount} due {dueCount === 1 ? "card" : "cards"}
+              </Link>
+            ) : null}
+            {/* Always offered, not just from the empty state: the reason to
+                make a deck by hand rarely arrives when you have none. */}
+            <CreateDeckButton
+              variant={dueCount > 0 ? "secondary" : "primary"}
+            />
+          </div>
         }
       />
 
