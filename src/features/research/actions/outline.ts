@@ -11,7 +11,7 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { prisma } from "@/src/lib/db/client";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { MAX_SECTIONS_PER_PROJECT } from "@/src/features/research/domain/limits";
 import {
@@ -42,6 +42,7 @@ import { listArtifacts } from "@/src/features/research/server/artifacts";
 import { assembleSourcePack } from "@/src/features/research/server/source-pack";
 import {
   createSkeleton,
+  outlineRequestSize,
   runOutlineBriefs,
   runSingleBrief,
   type BriefTarget,
@@ -283,7 +284,8 @@ export async function generateBriefsAction(
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
-        estimate: estimateGeneration({ documents: [], structured: true }),
+        // Sized from the prompt this run will send, pack included (#101).
+        estimate: estimatePromptGeneration(outlineRequestSize(prepared.input)),
       },
       // Inside the callback rather than beside it: called next to runMetered the
       // allowance would be checked while the request was already away.
@@ -388,7 +390,8 @@ export async function regenerateBriefAction(
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
-        estimate: estimateGeneration({ documents: [], structured: true }),
+        // Sized from the prompt this run will send, pack included (#101).
+        estimate: estimatePromptGeneration(outlineRequestSize(prepared.input)),
       },
       async () =>
         runSingleBrief(

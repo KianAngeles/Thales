@@ -140,6 +140,29 @@ export function estimateChatTurn(input: {
 }
 
 /**
+ * A call that builds its own prompt — a research synthesis or an outline — and
+ * so can say exactly how long it is.
+ *
+ * `estimateGeneration` prices documents, and a research call has none: its
+ * grounding is a source pack of cards. Passed `documents: []`, it reserved a
+ * flat 1,200-character prompt and a 4,096-token answer against a request that
+ * sends ~31,000 characters with an 8,192-token ceiling — a hold roughly a
+ * quarter of the charge, measured at 49 reserved against 189 spent (#101).
+ * The hold is what refuses a run a student cannot afford, so one that low lets
+ * the run start and leaves them charged past what they were told they had.
+ */
+export function estimatePromptGeneration(input: {
+  promptChars: number;
+  maxOutputTokens: number;
+}): UsageEstimate {
+  return estimateUsage({
+    provider: primaryProvider(),
+    promptChars: input.promptChars,
+    maxOutputTokens: input.maxOutputTokens,
+  });
+}
+
+/**
  * Saved study material — a summary, a deck, or a quiz. Structured output is
  * given the larger ceiling its call sites already use.
  */

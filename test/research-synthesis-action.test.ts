@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   saveSynthesisArtifacts: vi.fn(),
   updateArtifactContent: vi.fn(),
   runMetered: vi.fn(),
-  estimateGeneration: vi.fn(),
+  estimatePromptGeneration: vi.fn(),
+  synthesisRequestSize: vi.fn(),
   readPreferences: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
   recordProgressEvent: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("@/src/features/research/server/source-pack", () => ({
 }));
 vi.mock("@/src/features/research/server/synthesis", () => ({
   runSynthesis: mocks.runSynthesis,
+  synthesisRequestSize: mocks.synthesisRequestSize,
 }));
 vi.mock("@/src/features/research/server/artifacts", () => ({
   saveSynthesisArtifacts: mocks.saveSynthesisArtifacts,
@@ -53,7 +55,7 @@ vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: mocks.readPreferences,
 }));
 vi.mock("@/src/features/usage/domain/estimates", () => ({
-  estimateGeneration: mocks.estimateGeneration,
+  estimatePromptGeneration: mocks.estimatePromptGeneration,
 }));
 vi.mock("@/src/features/usage/server/meter", async () => {
   const actual = await vi.importActual<
@@ -123,7 +125,11 @@ beforeEach(() => {
   mocks.assembleSourcePack.mockResolvedValue(packOf(5));
   mocks.isAnyChatProviderConfigured.mockReturnValue(true);
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
-  mocks.estimateGeneration.mockReturnValue({ credits: 1 });
+  mocks.estimatePromptGeneration.mockReturnValue({ credits: 1 });
+  mocks.synthesisRequestSize.mockReturnValue({
+    promptChars: 30_000,
+    maxOutputTokens: 8_192,
+  });
   mocks.runSynthesis.mockResolvedValue(run);
   mocks.saveSynthesisArtifacts.mockResolvedValue(undefined);
   mocks.recordProgressEvent.mockResolvedValue(undefined);
@@ -219,6 +225,23 @@ describe("metering", () => {
         feature: UsageFeature.RESEARCH_SYNTHESIS,
       }),
     );
+  });
+
+  it("holds for the prompt the run sends, not a flat overhead — #101", async () => {
+    // `documents: []` used to price a 1,200-character prompt against a request
+    // that carries the whole pack.
+    mocks.estimatePromptGeneration.mockReturnValue({ credits: 180 });
+
+    await generateSynthesisAction({}, form());
+
+    const sent = mocks.runSynthesis.mock.calls[0][0];
+
+    expect(mocks.synthesisRequestSize).toHaveBeenCalledWith(sent);
+    expect(mocks.estimatePromptGeneration).toHaveBeenCalledWith({
+      promptChars: 30_000,
+      maxOutputTokens: 8_192,
+    });
+    expect(mocks.runMetered.mock.calls[0][0].estimate).toEqual({ credits: 180 });
   });
 
   it("gates the meter around the generation rather than beside it", async () => {

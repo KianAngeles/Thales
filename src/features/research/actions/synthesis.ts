@@ -12,7 +12,7 @@ import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -21,7 +21,10 @@ import {
   updateArtifactContent,
 } from "@/src/features/research/server/artifacts";
 import { assembleSourcePack } from "@/src/features/research/server/source-pack";
-import { runSynthesis } from "@/src/features/research/server/synthesis";
+import {
+  runSynthesis,
+  synthesisRequestSize,
+} from "@/src/features/research/server/synthesis";
 import { getErrorMessage, toMessage } from "@/src/lib/errors";
 
 // Synthesising, and correcting what came back.
@@ -85,27 +88,27 @@ export async function generateSynthesisAction(
     },
   });
 
+  const input = {
+    packed: pack.packed,
+    pack: pack.pack,
+    researchQuestion: project.researchQuestion,
+    field: project.field,
+  };
+
   try {
     const metered = await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_SYNTHESIS,
-        estimate: estimateGeneration({
-          documents: [],
-          structured: true,
-        }),
+        // Sized from the prompt this run will send, pack included (#101).
+        estimate: estimatePromptGeneration(synthesisRequestSize(input)),
       },
       // Inside the callback rather than beside it: called next to runMetered
       // the allowance would be checked while the request was already away.
       async () =>
         runSynthesis(
-          {
-            packed: pack.packed,
-            pack: pack.pack,
-            researchQuestion: project.researchQuestion,
-            field: project.field,
-          },
+          input,
           (await readPreferences(appUser.id)).preferredProvider,
           degraded > 0,
         ),

@@ -35,6 +35,7 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
 
 import {
   buildOutlinePrompt,
+  outlineRequestSize,
   runOutlineBriefs,
   runSingleBrief,
   validateBriefs,
@@ -693,5 +694,44 @@ describe("the retry loop", () => {
     const run = await runOutlineBriefs(input, undefined, true);
 
     expect(run.degradedGrounding).toBe(true);
+  });
+});
+
+describe("outlineRequestSize — #101", () => {
+  it("measures the stricter prompt, pack and digest included", () => {
+    // The hold used to price a flat 1,200 characters, with no pack in it at all.
+    const size = outlineRequestSize(input);
+
+    expect(size.promptChars).toBe(
+      buildOutlinePrompt(input, { strict: true }).length,
+    );
+    expect(size.promptChars).toBeGreaterThan(
+      buildOutlinePrompt(input, { strict: false }).length,
+    );
+    // The ceiling the call actually passes, not the 4,096 default.
+    expect(size.maxOutputTokens).toBe(8_192);
+  });
+
+  it("grows with the pack", () => {
+    const longer = [
+      ...packed,
+      { index: 3, id: "s3", title: "Paper three", text: "x".repeat(5_000) },
+    ];
+
+    expect(
+      outlineRequestSize({ ...input, packed: longer, pack: buildSourcePack(longer) })
+        .promptChars,
+    ).toBeGreaterThan(outlineRequestSize(input).promptChars + 5_000);
+  });
+
+  it("does not hold a generic run for a pack it will not send", () => {
+    const generic = { ...input, synthesisDigest: "" };
+
+    expect(outlineRequestSize(generic).promptChars).toBe(
+      buildOutlinePrompt(
+        { ...generic, packed: [], pack: buildSourcePack([]) },
+        { strict: true },
+      ).length,
+    );
   });
 });

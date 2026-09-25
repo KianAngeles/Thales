@@ -10,7 +10,10 @@ vi.mock("@/src/lib/ai/providers/index", () => ({
   getOpenRouterProvider: () => null,
 }));
 
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import {
+  estimateGeneration,
+  estimatePromptGeneration,
+} from "@/src/features/usage/domain/estimates";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 
 // What a hold is allowed to charge for.
@@ -105,5 +108,23 @@ describe("a hold covers what is actually sent", () => {
 
     expect(estimate.inputTokens).toBeGreaterThan(1_000);
     expect(estimate.inputTokens).toBeLessThan(2_000);
+  });
+});
+
+describe("estimatePromptGeneration — #101", () => {
+  it("holds far more for a research-sized prompt than the flat document default did", () => {
+    // The R4 figures: a ~31,000-character outline request with an 8,192-token
+    // ceiling, which `estimateGeneration({ documents: [] })` held at ~49 credits
+    // against a 189-credit charge. A research call has no documents — its
+    // grounding is a pack of cards — so the flat default saw none of it.
+    const flat = estimateGeneration({ documents: [], structured: true });
+    const sized = estimatePromptGeneration({
+      promptChars: 31_000,
+      maxOutputTokens: 8_192,
+    });
+
+    expect(sized.inputTokens).toBeGreaterThan(flat.inputTokens * 20);
+    expect(sized.outputTokens).toBe(flat.outputTokens * 2);
+    expect(sized.credits).toBeGreaterThan(flat.credits * 3);
   });
 });
