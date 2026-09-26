@@ -377,6 +377,42 @@ const OUTLINE_SCHEMA: Record<string, unknown> = {
  */
 const OUTLINE_MAX_OUTPUT_TOKENS = 8_192;
 
+/**
+ * The input a run actually sends.
+ *
+ * When there is no synthesis, the pack is not sent at all. That is what makes
+ * "generic" true rather than merely labelled: with no sources in the prompt
+ * there are no `[Sn]` to cite, the citation rules are omitted, and
+ * `literaturePoints` is explicitly asked for as an empty array. Enforced here
+ * rather than trusted to the caller, so the contradictory combination — a pack
+ * in the prompt and a generic flag on the result — cannot be constructed.
+ */
+function effectiveInput(input: OutlineBriefInput): OutlineBriefInput {
+  return isGenericRun(input)
+    ? { ...input, packed: [], pack: buildSourcePack([]), synthesisDigest: "" }
+    : input;
+}
+
+/**
+ * What one brief request sends and may receive, for the meter's hold (#101).
+ *
+ * Built from `effectiveInput`, so a generic run is not held for a pack it will
+ * not send. The stricter prompt, because it is the longer of the two a run can
+ * send; one request rather than two, because the meter charges the retry when
+ * it happens and a hold at twice the price would refuse students on the
+ * strength of one that usually does not.
+ *
+ * The same size for a single-section regenerate: it sends the whole pack and
+ * digest too, which is ~98% of a full run's prompt.
+ */
+export function outlineRequestSize(input: OutlineBriefInput) {
+  return {
+    promptChars: buildOutlinePrompt(effectiveInput(input), { strict: true })
+      .length,
+    maxOutputTokens: OUTLINE_MAX_OUTPUT_TOKENS,
+  };
+}
+
 type Attempt = {
   provider: AiProvider;
   label: string;
@@ -415,6 +451,7 @@ function buildAttempts(): Attempt[] {
           prompt,
           schema: OUTLINE_SCHEMA,
           temperature: 0.3,
+          maxOutputTokens: OUTLINE_MAX_OUTPUT_TOKENS,
         }),
     });
   }
@@ -685,16 +722,7 @@ export async function runOutlineBriefs(
 
   // Keyed on the synthesis, not on the pack. See `isGenericRun`.
   const generic = isGenericRun(input);
-
-  // When there is no synthesis, the pack is not sent at all. That is what makes
-  // "generic" true rather than merely labelled: with no sources in the prompt
-  // there are no `[Sn]` to cite, the citation rules are omitted, and
-  // `literaturePoints` is explicitly asked for as an empty array. Enforced here
-  // rather than trusted to the caller, so the contradictory combination — a pack
-  // in the prompt and a generic flag on the result — cannot be constructed.
-  const effective: OutlineBriefInput = generic
-    ? { ...input, packed: [], pack: buildSourcePack([]), synthesisDigest: "" }
-    : input;
+  const effective = effectiveInput(input);
 
   let sawBareCitation = false;
   let citationExamples: string[] = [];

@@ -31,7 +31,11 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
   generateGeminiResearchJson: mocks.generateGeminiResearchJson,
 }));
 
-import { runSynthesis } from "@/src/features/research/server/synthesis";
+import {
+  buildSynthesisPrompt,
+  runSynthesis,
+  synthesisRequestSize,
+} from "@/src/features/research/server/synthesis";
 import { buildSourcePack } from "@/src/features/research/server/citation-validation";
 import {
   classifyProviderFailure,
@@ -159,5 +163,29 @@ describe("when every provider refuses", () => {
     expect(error.transient).toBe(true);
     expect(error.retryAfterSeconds).toBe(45);
     expect(error.message).toMatch(/Groq refused it as too large/);
+  });
+});
+
+describe("synthesisRequestSize — #101", () => {
+  it("measures the stricter prompt with every card in it", () => {
+    // The hold used to price a flat 1,200 characters, with no pack in it at all.
+    const size = synthesisRequestSize(input);
+
+    expect(size.promptChars).toBe(
+      buildSynthesisPrompt(input, { strict: true }).length,
+    );
+    expect(size.promptChars).toBeGreaterThan(
+      packed.reduce((total, source) => total + source.text.length, 0),
+    );
+    // The ceiling the call actually passes, not the 4,096 default.
+    expect(size.maxOutputTokens).toBe(8_192);
+  });
+
+  it("holds Gemini to the same output ceiling the hold priced", async () => {
+    // Without it Gemini answers up to its model default and settles past the hold.
+    await runSynthesis(input);
+
+    const [request] = mocks.generateGeminiResearchJson.mock.calls[0];
+    expect(request.maxOutputTokens).toBe(synthesisRequestSize(input).maxOutputTokens);
   });
 });

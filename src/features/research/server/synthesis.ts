@@ -218,6 +218,21 @@ const SYNTHESIS_SCHEMA: Record<string, unknown> = {
  */
 const SYNTHESIS_MAX_OUTPUT_TOKENS = 8_192;
 
+/**
+ * What one synthesis request sends and may receive, for the meter's hold (#101).
+ *
+ * The stricter prompt, because it is the longer of the two a run can send.
+ * The hold sizes one request, not the retry: the meter charges what the run
+ * actually cost either way, and a hold at twice the price would refuse
+ * students on the strength of a retry that usually does not fire.
+ */
+export function synthesisRequestSize(input: SynthesisInput) {
+  return {
+    promptChars: buildSynthesisPrompt(input, { strict: true }).length,
+    maxOutputTokens: SYNTHESIS_MAX_OUTPUT_TOKENS,
+  };
+}
+
 type Attempt = {
   provider: AiProvider;
   label: string;
@@ -257,6 +272,7 @@ function buildAttempts(): Attempt[] {
           prompt,
           schema: SYNTHESIS_SCHEMA,
           temperature: 0.3,
+          maxOutputTokens: SYNTHESIS_MAX_OUTPUT_TOKENS,
         }),
     });
   }

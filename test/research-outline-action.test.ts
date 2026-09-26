@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   createSkeleton: vi.fn(),
   runOutlineBriefs: vi.fn(),
   runSingleBrief: vi.fn(),
+  outlineRequestSize: vi.fn(),
   listSections: vi.fn(),
   saveBriefs: vi.fn(),
   createSection: vi.fn(),
@@ -32,7 +33,7 @@ const mocks = vi.hoisted(() => ({
   setWordTarget: vi.fn(),
   updateBrief: vi.fn(),
   runMetered: vi.fn(),
-  estimateGeneration: vi.fn(),
+  estimatePromptGeneration: vi.fn(),
   readPreferences: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
   count: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("@/src/features/research/server/outline", () => ({
   createSkeleton: mocks.createSkeleton,
   runOutlineBriefs: mocks.runOutlineBriefs,
   runSingleBrief: mocks.runSingleBrief,
+  outlineRequestSize: mocks.outlineRequestSize,
 }));
 vi.mock("@/src/features/research/server/sections", () => ({
   listSections: mocks.listSections,
@@ -78,7 +80,7 @@ vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: mocks.readPreferences,
 }));
 vi.mock("@/src/features/usage/domain/estimates", () => ({
-  estimateGeneration: mocks.estimateGeneration,
+  estimatePromptGeneration: mocks.estimatePromptGeneration,
 }));
 vi.mock("@/src/features/usage/server/meter", async () => {
   const actual = await vi.importActual<
@@ -186,7 +188,11 @@ beforeEach(() => {
   mocks.runSingleBrief.mockResolvedValue(briefRun());
   mocks.saveBriefs.mockResolvedValue(1);
   mocks.readPreferences.mockResolvedValue({ preferredProvider: null });
-  mocks.estimateGeneration.mockReturnValue({ credits: 200 });
+  mocks.estimatePromptGeneration.mockReturnValue({ credits: 200 });
+  mocks.outlineRequestSize.mockReturnValue({
+    promptChars: 31_000,
+    maxOutputTokens: 8_192,
+  });
   mocks.runMetered.mockImplementation(async (_config: unknown, run: () => unknown) => ({
     value: await run(),
   }));
@@ -314,6 +320,31 @@ describe("brief generation is metered", () => {
         feature: UsageFeature.RESEARCH_WRITING,
       }),
       expect.any(Function),
+    );
+  });
+
+  it("holds for the prompt the run sends, not a flat overhead — #101", async () => {
+    // Measured at 49 reserved against 189 spent: `documents: []` priced a
+    // 1,200-character prompt against a ~31,000-character request.
+    mocks.estimatePromptGeneration.mockReturnValue({ credits: 190 });
+
+    await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    const sent = mocks.runOutlineBriefs.mock.calls[0][0];
+
+    expect(mocks.outlineRequestSize).toHaveBeenCalledWith(sent);
+    expect(mocks.estimatePromptGeneration).toHaveBeenCalledWith({
+      promptChars: 31_000,
+      maxOutputTokens: 8_192,
+    });
+    expect(mocks.runMetered.mock.calls[0][0].estimate).toEqual({ credits: 190 });
+  });
+
+  it("sizes a single-section regenerate from its own request", async () => {
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }));
+
+    expect(mocks.outlineRequestSize).toHaveBeenCalledWith(
+      mocks.runSingleBrief.mock.calls[0][0],
     );
   });
 
