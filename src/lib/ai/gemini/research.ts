@@ -34,6 +34,12 @@ export async function generateGeminiResearchJson(input: {
   schema: Record<string, unknown>;
   temperature?: number;
   /**
+   * The answer's token ceiling. A caller whose usage hold priced a ceiling
+   * passes it here, or Gemini answers up to the model default and settles past
+   * the hold. Omitted, the model default applies.
+   */
+  maxOutputTokens?: number;
+  /**
    * Raw PDF bytes, when the caller has explicitly chosen to spend a
    * PDF-capable request. Omitted for every text-only generation.
    */
@@ -69,6 +75,9 @@ export async function generateGeminiResearchJson(input: {
         ],
         generationConfig: {
           temperature: input.temperature ?? 0.4,
+          ...(input.maxOutputTokens
+            ? { maxOutputTokens: input.maxOutputTokens }
+            : {}),
           responseMimeType: "application/json",
           responseJsonSchema: input.schema,
         },

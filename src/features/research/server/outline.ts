@@ -451,6 +451,7 @@ function buildAttempts(): Attempt[] {
           prompt,
           schema: OUTLINE_SCHEMA,
           temperature: 0.3,
+          maxOutputTokens: OUTLINE_MAX_OUTPUT_TOKENS,
         }),
     });
   }

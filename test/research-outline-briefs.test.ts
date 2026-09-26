@@ -712,6 +712,17 @@ describe("outlineRequestSize — #101", () => {
     expect(size.maxOutputTokens).toBe(8_192);
   });
 
+  it("holds Gemini to the same output ceiling the hold priced", async () => {
+    // Without it Gemini answers up to its model default and settles past the hold.
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.generateGeminiResearchJson.mockResolvedValue(answer());
+
+    await runOutlineBriefs(input);
+
+    const [request] = mocks.generateGeminiResearchJson.mock.calls[0];
+    expect(request.maxOutputTokens).toBe(outlineRequestSize(input).maxOutputTokens);
+  });
+
   it("grows with the pack", () => {
     const longer = [
       ...packed,

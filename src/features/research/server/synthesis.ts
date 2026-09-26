@@ -272,6 +272,7 @@ function buildAttempts(): Attempt[] {
           prompt,
           schema: SYNTHESIS_SCHEMA,
           temperature: 0.3,
+          maxOutputTokens: SYNTHESIS_MAX_OUTPUT_TOKENS,
         }),
     });
   }

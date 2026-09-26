@@ -180,4 +180,12 @@ describe("synthesisRequestSize — #101", () => {
     // The ceiling the call actually passes, not the 4,096 default.
     expect(size.maxOutputTokens).toBe(8_192);
   });
+
+  it("holds Gemini to the same output ceiling the hold priced", async () => {
+    // Without it Gemini answers up to its model default and settles past the hold.
+    await runSynthesis(input);
+
+    const [request] = mocks.generateGeminiResearchJson.mock.calls[0];
+    expect(request.maxOutputTokens).toBe(synthesisRequestSize(input).maxOutputTokens);
+  });
 });
