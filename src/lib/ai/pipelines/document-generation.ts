@@ -8,6 +8,11 @@ import {
   type AiDocumentContext,
   type FallbackGrounding,
 } from "@/src/lib/ai/grounding/fallback";
+import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
+import {
+  providerChainError,
+  type ProviderFailure,
+} from "@/src/lib/ai/provider-errors";
 import {
   completeChat,
   completeStructured,
@@ -73,6 +78,8 @@ type Attempt<T> = {
 async function runChain<T>(
   attempts: Array<Attempt<T>>,
   grounding: FallbackGrounding,
+  /** Completes "No available AI model could …" in the failure message. */
+  subject: string,
 ): Promise<GenerationResult<T>> {
   if (attempts.length === 0) {
     throw new Error(
@@ -80,12 +87,19 @@ async function runChain<T>(
     );
   }
 
-  const failures: string[] = [];
+  const failures: ProviderFailure[] = [];
+  const logFailures = () =>
+    console.error(
+      "[generation] provider failures:",
+      failures
+        .map(({ label, error }) => `${label}: ${toMessage(error)}`)
+        .join(" | "),
+    );
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
       if (failures.length > 0) {
-        console.error("[generation] provider failures:", failures.join(" | "));
+        logFailures();
       }
 
       throw new Error(
@@ -101,17 +115,19 @@ async function runChain<T>(
         degradedGrounding: attempt.degradedGrounding,
       };
     } catch (error) {
-      const failure = `${attempt.label}: ${toMessage(error)}`;
-      console.warn(`[generation] ${failure} — trying the next provider.`);
-      failures.push(failure);
+      console.warn(
+        `[generation] ${attempt.label}: ${toMessage(error)} — trying the next provider.`,
+      );
+      failures.push({ label: attempt.label, error });
     }
   }
 
-  console.error("[generation] provider failures:", failures.join(" | "));
+  logFailures();
 
-  throw new Error(
-    "Every available AI model failed to generate this. They may all be rate limited right now — try again in a few minutes.",
-  );
+  // Chosen by cause (#95): "busy, try again" and "too large for every free
+  // model, waiting will not help" are different instructions, and the old
+  // single sentence gave the first for both.
+  throw providerChainError(failures, subject);
 }
 
 function geminiDegraded(document: AiDocumentContext) {
@@ -227,10 +243,16 @@ export async function generateSummaryWithFallback(
       degradedGrounding: fallbackDegraded(grounding),
       requiresFallbackGrounding: true,
       run: () =>
-        completeChat(provider, buildSummaryMessages(document, grounding), {
-          temperature: 0.3,
-          maxTokens: 2048,
-        }),
+        completeChat(
+          provider,
+          buildSummaryMessages(
+            document,
+            groundingFor(provider, document, grounding, (fitted) =>
+              buildSummaryMessages(document, fitted),
+            ),
+          ),
+          { temperature: 0.3, maxTokens: 2048 },
+        ),
     });
   }
 
@@ -239,6 +261,7 @@ export async function generateSummaryWithFallback(
   return runChain(
     orderAttemptsByPreference(attempts, preferredProvider),
     grounding,
+    "summarise this document",
   );
 }
 
@@ -355,7 +378,16 @@ export async function generateFlashcardsWithFallback(
         parseFlashcards(
           await completeStructured(
             provider,
-            buildFlashcardMessages(document, grounding),
+            buildFlashcardMessages(
+              document,
+              groundingFor(
+                provider,
+                document,
+                grounding,
+                (fitted) => buildFlashcardMessages(document, fitted),
+                flashcardSchema,
+              ),
+            ),
             { schemaName: "flashcards", schema: flashcardSchema },
           ),
         ),
@@ -367,6 +399,7 @@ export async function generateFlashcardsWithFallback(
   return runChain(
     orderAttemptsByPreference(attempts, preferredProvider),
     grounding,
+    "make flashcards from this document",
   );
 }
 
@@ -531,7 +564,17 @@ export async function generateQuizWithFallback(
         parseQuizQuestions(
           await completeStructured(
             provider,
-            buildQuizMessages(document, grounding, preferences),
+            buildQuizMessages(
+              document,
+              groundingFor(
+                provider,
+                document,
+                grounding,
+                (fitted) => buildQuizMessages(document, fitted, preferences),
+                buildQuizSchema(preferences),
+              ),
+              preferences,
+            ),
             {
               schemaName: "quiz",
               schema: buildQuizSchema(preferences),
@@ -547,5 +590,6 @@ export async function generateQuizWithFallback(
   return runChain(
     orderAttemptsByPreference(attempts, preferredProvider),
     grounding,
+    "make a quiz from this document",
   );
 }

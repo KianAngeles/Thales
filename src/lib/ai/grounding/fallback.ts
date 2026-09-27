@@ -1,4 +1,5 @@
 import { DocumentExtractionStatus } from "@prisma/client";
+import { fitPaperText } from "@/src/features/research/domain/card-text";
 
 // Gemini reads an uploaded PDF directly; every other provider is text-only
 // and answers from the extraction captured at upload. Deciding what those
@@ -30,7 +31,13 @@ export type AiDocumentContext = {
 
 export type FallbackGrounding =
   | { kind: "none" }
-  | { kind: "text"; text: string; degraded: boolean }
+  | {
+      kind: "text";
+      text: string;
+      degraded: boolean;
+      /** Part of the document was left out to fit what one request can carry. */
+      partial: boolean;
+    }
   | { kind: "unavailable"; documentTitle: string };
 
 export function truncateGrounding(text: string) {
@@ -41,8 +48,62 @@ export function truncateGrounding(text: string) {
   return `${text.slice(0, maxGroundingChars)}\n\n[Document text truncated here because it exceeds the length this model can read.]`;
 }
 
+/**
+ * The least grounding worth sending. A provider that cannot carry this much
+ * beside the rest of its prompt is refused before the request, as too large,
+ * rather than asked to work from a paragraph.
+ */
+export const MIN_FITTED_GROUNDING_CHARS = 2_000;
+
+const EXTRACTION_HEADING =
+  "Text extracted from the document's PDF, with headings and tables preserved:";
+
+/**
+ * The grounding cut to `maxChars`, for a provider with a hard request cap
+ * (#95). Groq's free tier refuses any request over 8,000 tokens and 80 kB of
+ * extraction is about 20,000, so without this the fallback that exists for
+ * when Gemini is down could not succeed on any document past ~25 kB.
+ *
+ * The summary and notes are kept whole where they fit — short, and already
+ * distilled — and the extraction takes what is left, fitted the way a source
+ * card's paper is: reference list first, then the middle, with a marker the
+ * model reads. Only when the summary and notes crowd the extraction out is
+ * everything fitted as one.
+ */
+function fitSections(
+  fixed: string[],
+  extraction: string,
+  maxChars: number,
+): { text: string; partial: boolean } {
+  const head = fixed.join("\n\n");
+  const prefix = extraction ? `${head}\n\n${EXTRACTION_HEADING}\n` : head;
+  const room = maxChars - prefix.length;
+
+  if (extraction && room >= MIN_FITTED_GROUNDING_CHARS) {
+    const fitted = fitPaperText(extraction, room);
+
+    return { text: `${prefix}${fitted.text}`, partial: fitted.partialRead };
+  }
+
+  const whole = `${prefix}${extraction}`;
+
+  if (whole.length <= maxChars) {
+    return { text: whole, partial: false };
+  }
+
+  const fitted = fitPaperText(whole, maxChars);
+
+  return { text: fitted.text, partial: fitted.partialRead };
+}
+
+/**
+ * @param options.maxChars The most grounding one request can carry, for a
+ * provider with a hard cap. Omitted, the grounding is held only to
+ * `maxGroundingChars`, as it always was.
+ */
 export function resolveFallbackGrounding(
   document: AiDocumentContext | undefined,
+  options: { maxChars?: number | null } = {},
 ): FallbackGrounding {
   if (!document) {
     return { kind: "none" };
@@ -73,16 +134,32 @@ export function resolveFallbackGrounding(
     sections.push(`Saved notes on the document:\n${notes}`);
   }
 
-  if (extraction) {
-    sections.push(
-      `Text extracted from the document's PDF, with headings and tables preserved:\n${extraction}`,
+  if (options.maxChars !== undefined && options.maxChars !== null) {
+    const fitted = fitSections(
+      sections,
+      extraction,
+      Math.min(options.maxChars, maxGroundingChars),
     );
+
+    return {
+      kind: "text",
+      text: fitted.text,
+      degraded: document.hasPdfSource,
+      partial: fitted.partial,
+    };
   }
+
+  if (extraction) {
+    sections.push(`${EXTRACTION_HEADING}\n${extraction}`);
+  }
+
+  const joined = sections.join("\n\n");
 
   return {
     kind: "text",
-    text: truncateGrounding(sections.join("\n\n")),
+    text: truncateGrounding(joined),
     degraded: document.hasPdfSource,
+    partial: joined.length > maxGroundingChars,
   };
 }
 
