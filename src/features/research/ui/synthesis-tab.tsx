@@ -59,7 +59,8 @@ export function SynthesisTab({
   const contradictionArtifact = byKind.get(ResearchArtifactKind.CONTRADICTIONS);
   const gapArtifact = byKind.get(ResearchArtifactKind.GAP_ANALYSIS);
 
-  const warnings = buildCoverageWarnings({ rows, subQuestions });
+  const themeMap = themeArtifact ? readThemeMap(themeArtifact.content) : null;
+  const warnings = buildCoverageWarnings({ rows, subQuestions, themeMap });
 
   // Computed on read, from the ids the artifact recorded against the ones that
   // qualify now. No job, no stored flag, nothing to drift.
@@ -97,7 +98,7 @@ export function SynthesisTab({
               >
                 <ThemeMapView
                   projectId={projectId}
-                  themeMap={readThemeMap(themeArtifact.content)}
+                  themeMap={themeMap ?? readThemeMap(themeArtifact.content)}
                   sources={sourceLabels}
                   packSourceIds={themeArtifact.sourceIds}
                 />

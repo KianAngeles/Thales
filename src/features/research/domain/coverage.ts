@@ -1,5 +1,6 @@
 import type { MatrixRow } from "@/src/features/research/domain/matrix";
 import type { SubQuestion } from "@/src/features/research/domain/project-fields";
+import type { ThemeMap } from "@/src/features/research/domain/synthesis";
 
 // Coverage warnings: what is lopsided about this collection of sources.
 //
@@ -26,6 +27,8 @@ export type CoverageInput = {
   subQuestions: SubQuestion[];
   /** Now, injected so the year-skew rule is testable. */
   now?: Date;
+  /** The saved theme map, when a synthesis has run. */
+  themeMap?: ThemeMap | null;
 };
 
 /** Below this a "concentration" is just a small pile, not a skew. */
@@ -195,6 +198,94 @@ function supportingRows(question: string, rows: MatrixRow[]): number {
   }).length;
 }
 
+// --- Near-identical text ----------------------------------------------------
+
+/**
+ * Below this many distinct words a match is two sources saying "sample was
+ * small", which is agreement on nothing. Only a sentence long enough to carry a
+ * claim is suspicious for being repeated.
+ */
+const MIN_WORDS_FOR_REPEAT = 6;
+
+/**
+ * Word-set overlap at or above which two sentences count as the same one.
+ *
+ * Exact matching would miss the common case, where filler differs by a word.
+ * Set high on purpose: two papers that genuinely agree still word their
+ * findings differently, and when unsure this rule says nothing — the same
+ * failure direction as the sub-question rule.
+ */
+const REPEAT_SIMILARITY = 0.8;
+
+function wordSet(text: string): Set<string> {
+  return new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+}
+
+/** Jaccard overlap of two word sets. */
+function similarity(a: Set<string>, b: Set<string>): number {
+  let shared = 0;
+
+  for (const word of a) {
+    if (b.has(word)) {
+      shared += 1;
+    }
+  }
+
+  return shared / (a.size + b.size - shared);
+}
+
+type Passage = { text: string; owner: string };
+
+/**
+ * Groups of near-identical passages that span more than one owner.
+ *
+ * Pairwise, so quadratic — fine for the few dozen findings a project's cards
+ * hold. Groups join through any member: "A ≈ B" and "B ≈ C" put all three
+ * together.
+ */
+function repeatedPassages(passages: Passage[]): Passage[][] {
+  const candidates = passages
+    .map((passage) => ({ passage, words: wordSet(passage.text) }))
+    .filter(({ words }) => words.size >= MIN_WORDS_FOR_REPEAT);
+  const parent = candidates.map((_, index) => index);
+
+  function root(index: number): number {
+    while (parent[index] !== index) {
+      index = parent[index];
+    }
+
+    return index;
+  }
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    for (let j = i + 1; j < candidates.length; j += 1) {
+      if (
+        similarity(candidates[i].words, candidates[j].words) >=
+        REPEAT_SIMILARITY
+      ) {
+        parent[root(j)] = root(i);
+      }
+    }
+  }
+
+  const groups = new Map<number, Passage[]>();
+
+  candidates.forEach(({ passage }, index) => {
+    const key = root(index);
+    groups.set(key, [...(groups.get(key) ?? []), passage]);
+  });
+
+  return [...groups.values()].filter(
+    (members) => new Set(members.map((member) => member.owner)).size > 1,
+  );
+}
+
+function quoted(text: string): string {
+  const trimmed = text.trim();
+
+  return trimmed.length > 140 ? `${trimmed.slice(0, 139).trimEnd()}…` : trimmed;
+}
+
 /**
  * What is worth saying about this collection, or an empty list.
  *
@@ -295,6 +386,56 @@ export function buildCoverageWarnings(input: CoverageInput): CoverageWarning[] {
         severity: "caution",
       });
     }
+  }
+
+  // --- The same sentence under several sources -----------------------------
+  //
+  // "Nine papers found this" and "one sentence appears in nine cards" are
+  // opposite situations, and a theme built on either renders identically
+  // (#100). Worded as a prompt to check, not a verdict: genuine convergence is
+  // a real finding, and the same paper added twice is as likely a cause as a
+  // card padded with boilerplate (#99).
+
+  const titles = new Map(included.map((row) => [row.sourceId, row.title]));
+  const repeatedFindings = repeatedPassages(
+    included.flatMap((row) =>
+      row.findings.map((text) => ({ text, owner: row.sourceId })),
+    ),
+  );
+
+  for (const [index, members] of repeatedFindings.entries()) {
+    const sourceIds = [...new Set(members.map((member) => member.owner))];
+
+    warnings.push({
+      id: `repeated-finding-${index}`,
+      title: `${sourceIds.length} sources carry a near-identical finding`,
+      detail: `“${quoted(members[0].text)}” — in the cards for ${sourceIds
+        .map((id) => titles.get(id) || "an untitled source")
+        .join("; ")}. Check whether these papers genuinely agree or the cards repeat each other; a theme built on them reads as agreement either way.`,
+      severity: "caution",
+    });
+  }
+
+  // Every claim is its own owner, so any two near-identical claims count —
+  // in the same theme or across themes.
+  const repeatedClaims = repeatedPassages(
+    (input.themeMap?.themes ?? [])
+      .flatMap((theme) => theme.claims)
+      .map((claim, index) => ({ text: claim.text, owner: `${index}` })),
+  );
+
+  if (repeatedClaims.length > 0) {
+    const count = repeatedClaims.reduce(
+      (total, members) => total + members.length,
+      0,
+    );
+
+    warnings.push({
+      id: "repeated-claims",
+      title: `${count} claims in the synthesis are near-identical`,
+      detail: `For example “${quoted(repeatedClaims[0][0].text)}”. Check whether the sources behind them genuinely agree or the cards repeat each other.`,
+      severity: "caution",
+    });
   }
 
   // --- Sub-questions with nothing behind them ------------------------------
