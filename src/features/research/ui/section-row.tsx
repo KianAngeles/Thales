@@ -357,11 +357,15 @@ export function SectionRow({
                 : "Write this brief"}
           </Button>
         </form>
-        {/* The cheaper default, said out loud: roadmap §7 makes regenerating one
-            brief the smaller call, and a student cannot choose it over the
-            whole-outline run unless the difference is on screen. */}
+        {/* What it actually costs (#101). One section's call still carries the
+            whole source pack — 98% of a full run's prompt — so it lands near
+            70% of a whole-outline run, and doing several sections one at a time
+            costs more than doing them together. This used to say "cheaper",
+            which was most persuasive exactly when it was most wrong. */}
         <span className="text-xs leading-5 text-muted">
-          One section only — cheaper than regenerating the whole outline.
+          One section only, at most of the cost of a full run — every brief
+          reads the whole source pack. To redo several sections, regenerating
+          the outline is cheaper.
           {briefEdited ? " This replaces your edit." : ""}
         </span>
       </div>

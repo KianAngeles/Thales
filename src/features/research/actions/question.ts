@@ -5,7 +5,7 @@ import { UsageFeature, type AiProvider } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import {
   saveQuestionSchema,
@@ -19,7 +19,10 @@ import {
   saveQuestion,
   saveTopic,
 } from "@/src/features/research/server/projects";
-import { runQuestionCoach } from "@/src/features/research/server/question-coach";
+import {
+  coachRequestSize,
+  runQuestionCoach,
+} from "@/src/features/research/server/question-coach";
 import { getErrorMessage } from "@/src/lib/errors";
 
 // The two entry points of the Question phase: ask the coach, and save what the
@@ -97,28 +100,30 @@ export async function runQuestionCoachAction(
   // about the project's progress moves here.
   await saveTopic(appUser.id, project.id, topic);
 
+  const coachInput = {
+    topic,
+    field: project.field,
+    paperType: project.paperType,
+    level: project.level,
+  };
+
   try {
     const metered = await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
-        // No documents: ADVICE level means nothing but project metadata is in
-        // context, which is exactly the fixed prompt scaffolding the estimator
-        // already models. Structured, because the coach returns JSON.
-        estimate: estimateGeneration({ documents: [], structured: true }),
+        // Priced from the prompt the run sends (#101). ADVICE level means only
+        // project metadata is in context, but the rules around it are already
+        // longer than the flat scaffolding `documents: []` used to assume.
+        estimate: estimatePromptGeneration(coachRequestSize(coachInput)),
       },
       // Inside the callback, not beside it. Called next to runMetered, the
       // allowance would be checked while the request was already away, which
       // is the one thing obligation 6 in §2 exists to prevent.
       async () =>
         runQuestionCoach(
-          {
-            topic,
-            field: project.field,
-            paperType: project.paperType,
-            level: project.level,
-          },
+          coachInput,
           (await readPreferences(appUser.id)).preferredProvider,
         ),
     );

@@ -329,8 +329,9 @@ export async function generateBriefsAction(
 /**
  * Regenerate one section's brief.
  *
- * The cheaper default, per roadmap §7. Still metered, still one call — the point
- * is that the call carries one section rather than all of them.
+ * Still metered, still one call, carrying one section rather than all of them.
+ * Not much cheaper, though (#101): the prompt is the whole source pack either
+ * way, so one section costs roughly 70% of a full run.
  */
 export async function regenerateBriefAction(
   _prevState: OutlineFormState,

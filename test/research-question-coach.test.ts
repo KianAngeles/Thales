@@ -38,6 +38,7 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
 
 import {
   buildCoachPrompt,
+  coachRequestSize,
   FabricatedCitationError,
   runQuestionCoach,
 } from "@/src/features/research/server/question-coach";
@@ -223,5 +224,48 @@ describe("provider failure", () => {
     const result = await runQuestionCoach(input);
 
     expect(result.provider).toBe("OPENROUTER");
+  });
+});
+
+// #101. The hold is only honest if it prices the prompt the run sends and the
+// ceiling every provider answers under — Gemini included, which otherwise
+// answers up to its own model default, far past what was reserved.
+describe("what the hold prices", () => {
+  it("measures the stricter prompt, the longer of the two a run can send", () => {
+    const size = coachRequestSize(input);
+
+    expect(size.promptChars).toBe(
+      buildCoachPrompt(input, { strict: true }).length,
+    );
+    expect(size.promptChars).toBeGreaterThan(
+      buildCoachPrompt(input, { strict: false }).length,
+    );
+    // Well past the flat 1,200 characters the hold used to assume.
+    expect(size.promptChars).toBeGreaterThan(1_200);
+  });
+
+  it("caps Gemini at the ceiling the hold priced", async () => {
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.generateGeminiResearchJson.mockResolvedValue(goodResponse);
+
+    await runQuestionCoach(input);
+
+    expect(mocks.generateGeminiResearchJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxOutputTokens: coachRequestSize(input).maxOutputTokens,
+      }),
+    );
+  });
+
+  it("caps the text providers at the same ceiling", async () => {
+    mocks.completeStructured.mockResolvedValue(goodResponse);
+
+    await runQuestionCoach(input);
+
+    expect(mocks.completeStructured.mock.calls[0][2]).toEqual(
+      expect.objectContaining({
+        maxTokens: coachRequestSize(input).maxOutputTokens,
+      }),
+    );
   });
 });
