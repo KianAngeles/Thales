@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  CARD_RULES_VERSION,
+  cardPredatesEmptyFields,
   EMPTY_SOURCE_CARD,
+  readCardRulesVersion,
   readSourceCard,
 } from "@/src/features/research/domain/source-card";
 import { MAX_CARD_FINDINGS } from "@/src/features/research/domain/limits";
@@ -169,5 +172,38 @@ describe("the empty card", () => {
     expect(EMPTY_SOURCE_CARD.limitations).toEqual([]);
     expect(EMPTY_SOURCE_CARD.method.design).toBe("");
     expect(EMPTY_SOURCE_CARD.objective).toBe("");
+  });
+});
+
+// #99. Cards from the first prompt filled silent fields with filler. They are
+// not regenerated behind the student's back, so each has to be able to say
+// which rules built it.
+describe("the rules a card was built under", () => {
+  it("reads a card with no stamp as the original rules", () => {
+    expect(readCardRulesVersion({ objective: "O" })).toBe(1);
+  });
+
+  it("reads the stamp a generation writes", () => {
+    expect(
+      readCardRulesVersion({ objective: "O", rulesVersion: CARD_RULES_VERSION }),
+    ).toBe(CARD_RULES_VERSION);
+  });
+
+  it("never throws on a damaged stamp, and reads it as the original rules", () => {
+    for (const rulesVersion of ["2", -1, 1.5, null, {}]) {
+      expect(readCardRulesVersion({ objective: "O", rulesVersion })).toBe(1);
+    }
+    expect(readCardRulesVersion(null)).toBe(1);
+  });
+
+  it("flags an old card, and stops once the student has corrected it", () => {
+    expect(cardPredatesEmptyFields({ objective: "O" }, null)).toBe(true);
+    expect(cardPredatesEmptyFields({ objective: "O" }, new Date())).toBe(false);
+    expect(
+      cardPredatesEmptyFields(
+        { objective: "O", rulesVersion: CARD_RULES_VERSION },
+        null,
+      ),
+    ).toBe(false);
   });
 });

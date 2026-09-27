@@ -4,7 +4,10 @@ import { DocumentExtractionStatus } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { readCredibility } from "@/src/features/research/domain/credibility";
-import { readSourceCard } from "@/src/features/research/domain/source-card";
+import {
+  cardPredatesEmptyFields,
+  readSourceCard,
+} from "@/src/features/research/domain/source-card";
 import {
   formatAuthorList,
   readAuthors,
@@ -197,6 +200,10 @@ export default async function ResearchSourcePage(props: {
                   partialRead={source.cardPartialRead}
                   generatedAt={source.cardGeneratedAt}
                   editedAt={source.cardEditedAt}
+                  predatesEmptyFields={cardPredatesEmptyFields(
+                    source.sourceCard,
+                    source.cardEditedAt,
+                  )}
                 />
               ) : (
                 <p className="text-sm leading-7 text-muted">

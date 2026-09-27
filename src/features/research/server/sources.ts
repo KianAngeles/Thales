@@ -14,6 +14,7 @@ import { createPdfDocumentFromUpload } from "@/src/features/documents/server/upl
 import { documentGroundingSelect } from "@/src/features/documents/server/grounding";
 import { buildScannedPdfMessage } from "@/src/lib/ai/grounding/fallback";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
+import { CARD_RULES_VERSION } from "@/src/features/research/domain/source-card";
 import type {
   ManualSourceInput,
   TriageInput,
@@ -526,7 +527,12 @@ export async function saveSourceCard(
   const result = await prisma.researchSource.updateMany({
     where: { id: sourceId, userId },
     data: {
-      sourceCard: card.value as Prisma.InputJsonValue,
+      // Stamped with the rules it was built under (#99), so a card from an
+      // older prompt can say it may carry filler.
+      sourceCard: {
+        ...(card.value as Record<string, unknown>),
+        rulesVersion: CARD_RULES_VERSION,
+      } as Prisma.InputJsonValue,
       cardProvider: card.provider,
       cardModel: card.model,
       cardDegradedGrounding: card.degradedGrounding,

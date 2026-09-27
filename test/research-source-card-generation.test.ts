@@ -108,6 +108,21 @@ describe("the prompt", () => {
     expect(prompt).toMatch(/invent|make up|only if|leave (it )?(empty|blank)/i);
   });
 
+  it("names filler and refuses it, rather than only asking for empty fields (#99)", () => {
+    // "Leave any field empty" alone did not stop a sentence true of the whole
+    // topic landing in nine cards. The prompt names that failure.
+    const prompt = buildCardPrompt(input, { strict: false });
+
+    expect(prompt).toMatch(/just as true of any paper on the topic/);
+    expect(prompt).toMatch(/filler/);
+  });
+
+  it("says an empty findings list is a valid answer (#99)", () => {
+    expect(buildCardPrompt(input, { strict: false })).toMatch(
+      /"findings" may be an empty list/,
+    );
+  });
+
   it("asks for relevance to the project's own question", () => {
     expect(buildCardPrompt(input, { strict: false })).toContain(
       "How does workload relate to burnout?",

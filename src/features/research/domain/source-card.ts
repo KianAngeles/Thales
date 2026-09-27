@@ -57,6 +57,46 @@ export type SourceCard = {
   relevanceToQuestion: string;
 };
 
+/**
+ * The card prompt's rules, versioned, so a card built under older ones can say
+ * so (#99).
+ *
+ * 1. The original prompt. Its cards fill fields the paper says nothing about
+ *    with sentences true of any paper on the topic — which made the
+ *    sub-question coverage check blind and themed one sentence of filler across
+ *    nine cards as nine-paper agreement.
+ * 2. Filler named and refused, and an empty findings list stated as a valid
+ *    answer.
+ *
+ * Stored in the card's own Json rather than a column: it describes the
+ * reading, and a card written before this existed simply has none, which is
+ * version 1.
+ */
+export const CARD_RULES_VERSION = 2;
+
+/** The rules version a stored card was built under. Never throws. */
+export function readCardRulesVersion(value: unknown): number {
+  const record = asRecord(value);
+  const version = record?.rulesVersion;
+
+  return typeof version === "number" && Number.isInteger(version) && version > 0
+    ? version
+    : 1;
+}
+
+/**
+ * Whether a card should say it may carry filler: built under older rules, and
+ * not since corrected by the student. An edit retires it on the same contract
+ * as the extracted-text warning — the warning says nobody has checked, and
+ * somebody now has.
+ */
+export function cardPredatesEmptyFields(
+  value: unknown,
+  editedAt: Date | null,
+): boolean {
+  return editedAt === null && readCardRulesVersion(value) < CARD_RULES_VERSION;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || Array.isArray(value) || typeof value !== "object") {
     return null;

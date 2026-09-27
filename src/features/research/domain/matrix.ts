@@ -1,5 +1,8 @@
 import { ResearchSourceAccess, ResearchSourceState } from "@prisma/client";
-import { readSourceCard } from "@/src/features/research/domain/source-card";
+import {
+  cardPredatesEmptyFields,
+  readSourceCard,
+} from "@/src/features/research/domain/source-card";
 import {
   formatAuthorList,
   readAuthors,
@@ -35,6 +38,11 @@ export type MatrixRow = {
   qualifies: boolean;
   /** Why it is not, when it is not. Empty when it qualifies. */
   excludedReason: string;
+  /**
+   * Its card was built under rules that filled silent fields with filler and
+   * has not been corrected since (#99).
+   */
+  oldCardRules?: boolean;
 };
 
 export type MatrixSource = {
@@ -45,6 +53,8 @@ export type MatrixSource = {
   access: ResearchSourceAccess;
   state: ResearchSourceState;
   sourceCard: unknown;
+  /** When the student last corrected the card by hand. */
+  cardEditedAt?: Date | null;
 };
 
 /**
@@ -106,6 +116,9 @@ export function buildMatrixRow(source: MatrixSource): MatrixRow {
     relevance: card?.relevanceToQuestion ?? "",
     qualifies: reason === "",
     excludedReason: reason,
+    oldCardRules:
+      card !== null &&
+      cardPredatesEmptyFields(source.sourceCard, source.cardEditedAt ?? null),
   };
 }
 

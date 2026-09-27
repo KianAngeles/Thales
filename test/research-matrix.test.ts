@@ -8,6 +8,7 @@ import {
   qualifiesForSynthesis,
   type MatrixSource,
 } from "@/src/features/research/domain/matrix";
+import { CARD_RULES_VERSION } from "@/src/features/research/domain/source-card";
 
 // The literature matrix — pure, and most of the Synthesis tab's value.
 //
@@ -238,5 +239,32 @@ describe("the CSV export", () => {
 
   it("uses CRLF, which is what RFC 4180 and Excel expect", () => {
     expect(matrixToCsv(buildMatrix([source()]))).toContain("\r\n");
+  });
+});
+
+// #99. The row carries whether its card came from the old card rules, so the
+// coverage note can count them without a second query.
+describe("cards built under the old card rules", () => {
+  it("marks a card with no rules stamp", () => {
+    expect(buildMatrixRow(source()).oldCardRules).toBe(true);
+  });
+
+  it("does not mark a card built under the current rules", () => {
+    expect(
+      buildMatrixRow(
+        source({ sourceCard: { ...card, rulesVersion: CARD_RULES_VERSION } }),
+      ).oldCardRules,
+    ).toBe(false);
+  });
+
+  it("does not mark an old card the student has since corrected", () => {
+    expect(
+      buildMatrixRow(source({ cardEditedAt: new Date("2026-09-20") }))
+        .oldCardRules,
+    ).toBe(false);
+  });
+
+  it("does not mark a source with no card at all", () => {
+    expect(buildMatrixRow(source({ sourceCard: null })).oldCardRules).toBe(false);
   });
 });
