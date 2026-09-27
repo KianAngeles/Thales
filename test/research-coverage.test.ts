@@ -422,6 +422,24 @@ describe("the same sentence under several sources", () => {
     expect(warning?.title).toBe("3 claims in the synthesis are near-identical");
   });
 
+  it("still checks a saved synthesis after every source stops qualifying", () => {
+    // The theme map stays on screen when its sources are later excluded, and
+    // the warning must not vanish from beside it.
+    const claim = { text: filler, sourceIds: ["a"], kind: "finding" as const };
+
+    expect(
+      buildCoverageWarnings({
+        rows: [row({ qualifies: false, excludedReason: "You excluded it." })],
+        subQuestions: [],
+        now,
+        themeMap: {
+          themes: [{ name: "Attention", claims: [claim, claim] }],
+          unthemedSourceIds: [],
+        },
+      }).map((w) => w.id),
+    ).toEqual(["excluded", "repeated-claims"]);
+  });
+
   it("says nothing about claims when there is no synthesis", () => {
     expect(ids([row()])).not.toContain("repeated-claims");
   });

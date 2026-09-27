@@ -312,6 +312,31 @@ export function buildCoverageWarnings(input: CoverageInput): CoverageWarning[] {
     });
   }
 
+  // The saved synthesis is checked before the early return below: it stays
+  // on screen after every source behind it has been excluded, and its
+  // repeated claims are no less repeated for that. Every claim is its own
+  // owner, so any two near-identical claims count — in the same theme or
+  // across themes.
+  const repeatedClaims = repeatedPassages(
+    (input.themeMap?.themes ?? [])
+      .flatMap((theme) => theme.claims)
+      .map((claim, index) => ({ text: claim.text, owner: `${index}` })),
+  );
+
+  if (repeatedClaims.length > 0) {
+    const count = repeatedClaims.reduce(
+      (total, members) => total + members.length,
+      0,
+    );
+
+    warnings.push({
+      id: "repeated-claims",
+      title: `${count} claims in the synthesis are near-identical`,
+      detail: `For example “${quoted(repeatedClaims[0][0].text)}”. Check whether the sources behind them genuinely agree or the cards repeat each other.`,
+      severity: "caution",
+    });
+  }
+
   if (included.length === 0) {
     return warnings;
   }
@@ -412,28 +437,6 @@ export function buildCoverageWarnings(input: CoverageInput): CoverageWarning[] {
       detail: `“${quoted(members[0].text)}” — in the cards for ${sourceIds
         .map((id) => titles.get(id) || "an untitled source")
         .join("; ")}. Check whether these papers genuinely agree or the cards repeat each other; a theme built on them reads as agreement either way.`,
-      severity: "caution",
-    });
-  }
-
-  // Every claim is its own owner, so any two near-identical claims count —
-  // in the same theme or across themes.
-  const repeatedClaims = repeatedPassages(
-    (input.themeMap?.themes ?? [])
-      .flatMap((theme) => theme.claims)
-      .map((claim, index) => ({ text: claim.text, owner: `${index}` })),
-  );
-
-  if (repeatedClaims.length > 0) {
-    const count = repeatedClaims.reduce(
-      (total, members) => total + members.length,
-      0,
-    );
-
-    warnings.push({
-      id: "repeated-claims",
-      title: `${count} claims in the synthesis are near-identical`,
-      detail: `For example “${quoted(repeatedClaims[0][0].text)}”. Check whether the sources behind them genuinely agree or the cards repeat each other.`,
       severity: "caution",
     });
   }
