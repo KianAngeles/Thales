@@ -153,6 +153,16 @@ export function SourceAssignment({
           citation — nothing here says the source has been cited, only that you
           intend it to support this part of the paper.
         </p>
+        {/* #108. Assignment reads as scoping the brief, and it does not: brief
+            generation is one PROJECT-grounded call over the whole pack, so an
+            Introduction with three sources assigned gets a brief that can cite
+            all eleven. Said here, where the control is, until R5 decides
+            whether section drafts ground on their assignment. */}
+        <p className="mt-3 text-sm leading-7 text-muted">
+          It drives the coverage flags on this tab. It does not narrow what the
+          brief draws on — every brief is written from all your qualifying
+          sources.
+        </p>
 
         {sources.length === 0 ? (
           <p className="mt-4 text-sm leading-7 text-muted">

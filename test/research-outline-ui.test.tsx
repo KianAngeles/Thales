@@ -8,6 +8,7 @@ import { SectionBriefCard } from "@/src/features/research/ui/section-brief-card"
 import { UnassignedWarnings } from "@/src/features/research/ui/unassigned-warnings";
 import { BriefEditor } from "@/src/features/research/ui/brief-editor";
 import { NoteAssignment } from "@/src/features/research/ui/note-assignment";
+import { SourceAssignment } from "@/src/features/research/ui/source-assignment";
 
 // The editor reaches a Server Action, which jsdom cannot run. Stubbed so the
 // form renders and its fields can be inspected — what these tests assert is which
@@ -16,6 +17,7 @@ import { NoteAssignment } from "@/src/features/research/ui/note-assignment";
 vi.mock("@/src/features/research/actions/outline", () => ({
   editBriefAction: vi.fn(),
   assignNoteAction: vi.fn(),
+  assignSourceAction: vi.fn(),
 }));
 
 // The rendered brief.
@@ -653,5 +655,29 @@ describe("filing notes under a section", () => {
       screen.getByRole<HTMLButtonElement>("button", { name: "File notes" })
         .disabled,
     ).toBe(true);
+  });
+});
+
+// #108. Assigning three sources to a section changed its badge and nothing
+// about its brief, which cited all eleven — correct against PROJECT-level
+// grounding, and a control that looks like it scopes something it does not.
+describe("assigning sources to a section", () => {
+  it("says the assignment does not narrow what the brief draws on", () => {
+    render(
+      <SourceAssignment
+        projectId={projectId}
+        sectionId="sec-1"
+        sectionTitle="Introduction"
+        sources={[{ id: "src-a", label: "Hartwell 2011", qualifies: true }]}
+        assignedIds={["src-a"]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "1 source" }));
+
+    expect(document.body.textContent).toContain("It drives the coverage flags");
+    expect(document.body.textContent).toContain(
+      "every brief is written from all your qualifying sources",
+    );
   });
 });
