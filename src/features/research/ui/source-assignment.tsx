@@ -158,10 +158,14 @@ export function SourceAssignment({
             Introduction with three sources assigned gets a brief that can cite
             all eleven. Said here, where the control is, until R5 decides
             whether section drafts ground on their assignment. */}
+        {/* Says only what assignment does not do. What a brief *does* draw on
+            varies — no sources at all before a synthesis exists, and a capped
+            pack above MAX_SYNTHESIS_SOURCES — and the brief states its own
+            grounding, so this claims neither. */}
         <p className="mt-3 text-sm leading-7 text-muted">
-          It drives the coverage flags on this tab. It does not narrow what the
-          brief draws on — every brief is written from all your qualifying
-          sources.
+          It drives the coverage flags on this tab. It does not choose which
+          sources this section&apos;s brief draws on: briefs are written for the
+          whole outline at once, not from each section&apos;s assigned sources.
         </p>
 
         {sources.length === 0 ? (

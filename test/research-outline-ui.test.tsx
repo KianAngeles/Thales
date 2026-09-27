@@ -677,7 +677,10 @@ describe("assigning sources to a section", () => {
 
     expect(document.body.textContent).toContain("It drives the coverage flags");
     expect(document.body.textContent).toContain(
-      "every brief is written from all your qualifying sources",
+      "not from each section's assigned sources",
     );
+    // No claim about which sources a brief *does* use: before a synthesis it
+    // uses none, and above the pack cap only some.
+    expect(document.body.textContent).not.toMatch(/all your qualifying sources/);
   });
 });
