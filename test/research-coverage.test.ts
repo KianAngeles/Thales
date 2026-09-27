@@ -302,29 +302,6 @@ describe("sub-questions with nothing behind them", () => {
   });
 });
 
-describe("cards built under the old card rules (#99)", () => {
-  it("counts them once for the collection, as a note", () => {
-    const warning = buildCoverageWarnings({
-      rows: [
-        row({ sourceId: "a", oldCardRules: true }),
-        row({ sourceId: "b", oldCardRules: true }),
-        row({ sourceId: "c" }),
-      ],
-      subQuestions: [],
-      now,
-    }).find((w) => w.id === "old-card-rules");
-
-    expect(warning?.title).toBe(
-      "2 cards were built before cards could leave a field empty",
-    );
-    expect(warning?.severity).toBe("note");
-  });
-
-  it("says nothing once every card is current", () => {
-    expect(ids([row(), row({ sourceId: "b" })])).not.toContain("old-card-rules");
-  });
-});
-
 describe("observations, not a grade", () => {
   it("says nothing at all about a balanced collection", () => {
     // Silence is the honest output. "No problems found" would be a judgement
@@ -350,5 +327,28 @@ describe("observations, not a grade", () => {
       expect(warning).not.toHaveProperty("score");
       expect(["note", "caution"]).toContain(warning.severity);
     }
+  });
+});
+
+describe("cards built under the old card rules (#99)", () => {
+  it("counts them once for the collection, as a note", () => {
+    const warning = buildCoverageWarnings({
+      rows: [
+        row({ sourceId: "a", oldCardRules: true }),
+        row({ sourceId: "b", oldCardRules: true }),
+        row({ sourceId: "c" }),
+      ],
+      subQuestions: [],
+      now,
+    }).find((w) => w.id === "old-card-rules");
+
+    expect(warning?.title).toBe(
+      "2 cards were built before cards could leave a field empty",
+    );
+    expect(warning?.severity).toBe("note");
+  });
+
+  it("says nothing once every card is current", () => {
+    expect(ids([row(), row({ sourceId: "b" })])).not.toContain("old-card-rules");
   });
 });
