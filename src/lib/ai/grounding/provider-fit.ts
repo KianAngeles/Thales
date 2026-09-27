@@ -26,7 +26,8 @@ function messagesChars(messages: ChatCompletionMessage[]) {
  * Measured rather than guessed: the prompt is built once with no grounding,
  * and a structured request's schema is counted too, since it travels in the
  * same request. A provider without a cap gets the grounding unchanged. One
- * that cannot carry even `MIN_FITTED_GROUNDING_CHARS` is refused here as too
+ * whose whole grounding does not fit and that cannot carry even
+ * `MIN_FITTED_GROUNDING_CHARS` of it is refused here as too
  * large — before a request that could only fail, and without spending.
  */
 export function groundingFor(
@@ -45,6 +46,13 @@ export function groundingFor(
       build({ kind: "text", text: "", degraded: false, partial: false }),
     ) + (schema ? JSON.stringify(schema).length : 0);
   const room = promptCharBudget(provider.maxRequestTokens) - overhead;
+
+  // Whole and within the room: send it as it is, however little room that
+  // is. The minimum below is about how much of a document is worth sending
+  // once it has to be cut, not about short documents.
+  if (grounding.text.length <= room) {
+    return grounding;
+  }
 
   if (room < MIN_FITTED_GROUNDING_CHARS) {
     throw new ProviderRequestError(

@@ -1,5 +1,9 @@
 import { DocumentExtractionStatus } from "@prisma/client";
 import { fitPaperText } from "@/src/features/research/domain/card-text";
+import {
+  fitCollectionNotes,
+  type CollectionGroundingSource,
+} from "@/src/lib/ai/grounding/collection-notes";
 
 // Gemini reads an uploaded PDF directly; every other provider is text-only
 // and answers from the extraction captured at upload. Deciding what those
@@ -27,6 +31,12 @@ export type AiDocumentContext = {
   file?: { mimeType: string; dataBase64: string } | undefined;
   extractionStatus: DocumentExtractionStatus;
   extractedText: string;
+  /**
+   * The documents a collection's `notes` were composed from. Present only for
+   * a collection, so fitting to a provider can re-share the budget across
+   * every document instead of cutting the composite as one text.
+   */
+  collection?: CollectionGroundingSource;
 };
 
 export type FallbackGrounding =
@@ -97,6 +107,28 @@ function fitSections(
 }
 
 /**
+ * A collection's grounding cut to `maxChars`, with every document keeping a
+ * share. `fitSections` would treat the composite as one paper: its reference
+ * stripping cuts at the last "References" heading, which in a collection can
+ * be the end of the second document of five.
+ */
+function fitCollection(
+  title: string,
+  collection: CollectionGroundingSource,
+  maxChars: number,
+): { text: string; partial: boolean } {
+  const prefix = `Document title: ${title}\n\nSaved notes on the document:\n`;
+  const fitted = fitCollectionNotes(collection, maxChars - prefix.length);
+
+  if (!fitted) {
+    // Not even the headers fit. The caller refuses anything this small.
+    return { text: prefix.slice(0, maxChars), partial: true };
+  }
+
+  return { text: `${prefix}${fitted.notes}`, partial: fitted.truncated };
+}
+
+/**
  * @param options.maxChars The most grounding one request can carry, for a
  * provider with a hard cap. Omitted, the grounding is held only to
  * `maxGroundingChars`, as it always was.
@@ -135,11 +167,10 @@ export function resolveFallbackGrounding(
   }
 
   if (options.maxChars !== undefined && options.maxChars !== null) {
-    const fitted = fitSections(
-      sections,
-      extraction,
-      Math.min(options.maxChars, maxGroundingChars),
-    );
+    const maxChars = Math.min(options.maxChars, maxGroundingChars);
+    const fitted = document.collection
+      ? fitCollection(document.title, document.collection, maxChars)
+      : fitSections(sections, extraction, maxChars);
 
     return {
       kind: "text",

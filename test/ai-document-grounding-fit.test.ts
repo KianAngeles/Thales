@@ -35,6 +35,7 @@ import {
   resolveFallbackGrounding,
   type AiDocumentContext,
 } from "@/src/lib/ai/grounding/fallback";
+import { composeCollectionNotes } from "@/src/lib/ai/grounding/collection-notes";
 import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
   generateFlashcardsWithFallback,
@@ -171,6 +172,70 @@ describe("fitting the grounding to a character budget", () => {
 
     expect(thrown).toBeInstanceOf(ProviderRequestError);
     expect((thrown as ProviderRequestError).details.kind).toBe("too_large");
+  });
+});
+
+describe("review follow-ups", () => {
+  it("sends a short document whole even when the room is under the minimum", () => {
+    // A long chat leaves Groq 1,500 characters; a 400-character document
+    // fits in that as it is, and refusing it as too large would be false.
+    const short = document({
+      summary: null,
+      extractedText: "Chlorophyll absorbs red and blue light.",
+    });
+    const grounding = resolveFallbackGrounding(short);
+    const promptOutsideGrounding = [
+      { role: "user" as const, content: "x".repeat(25_200 - 1_500) },
+    ];
+
+    const fitted = groundingFor(groq, short, grounding, () => promptOutsideGrounding);
+
+    expect(fitted).toBe(grounding);
+  });
+
+  it("keeps every document of a collection when fitting it", () => {
+    // Document 2 ends in a reference list that falls in the second half of
+    // the composite. Fitting the composite as one paper cut there, and
+    // documents 3 to 5 vanished from a quiz meant to span all five.
+    const documents = [1, 2, 3, 4, 5].map((n) => ({
+      title: `Chapter ${n}`,
+      text:
+        n === 2
+          ? `${"Cells divide by mitosis. ".repeat(900)}\nReferences\nAuthor, A. (2020). Title.`
+          : `Chapter ${n} body. ${"Energy flows through ecosystems. ".repeat(300)}`,
+    }));
+    const collection = { name: "Biology", documents };
+    const source = document({
+      title: "Biology",
+      summary: null,
+      notes: composeCollectionNotes(collection, 72_000).notes,
+      extractedText: "",
+      extractionStatus: DocumentExtractionStatus.PENDING,
+      collection,
+    });
+
+    const grounding = resolveFallbackGrounding(source, { maxChars: 20_000 });
+
+    expect(grounding.kind).toBe("text");
+    if (grounding.kind !== "text") return;
+    expect(grounding.text.length).toBeLessThanOrEqual(20_000);
+    expect(grounding.partial).toBe(true);
+    for (const n of [1, 2, 3, 4, 5]) {
+      expect(grounding.text).toContain(`=== Document ${n} of 5: "Chapter ${n}" ===`);
+      expect(grounding.text).toContain(n === 2 ? "Cells divide" : `Chapter ${n} body.`);
+    }
+  });
+
+  it("composes a collection the way it always has at the collection's own ceiling", () => {
+    const { notes, truncated } = composeCollectionNotes(
+      { name: "Set", documents: [{ title: "A", text: "Alpha." }, { title: "B", text: "Beta." }] },
+      72_000,
+    );
+
+    expect(truncated).toBe(false);
+    expect(notes).toContain('This is a study collection named "Set", containing 2 documents.');
+    expect(notes).toContain('=== Document 1 of 2: "A" ===\nAlpha.');
+    expect(notes).toContain('=== Document 2 of 2: "B" ===\nBeta.');
   });
 });
 

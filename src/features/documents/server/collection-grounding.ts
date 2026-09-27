@@ -4,10 +4,8 @@ import { DocumentExtractionStatus } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { resolveDocumentExtraction } from "@/src/features/documents/server/grounding";
-import {
-  allocateBudget,
-  mapWithConcurrency,
-} from "@/src/lib/ai/grounding/budget";
+import { mapWithConcurrency } from "@/src/lib/ai/grounding/budget";
+import { composeCollectionNotes } from "@/src/lib/ai/grounding/collection-notes";
 
 // Generating across a whole collection reuses the single-document chain
 // unchanged, by folding every document into one synthetic AiDocumentContext —
@@ -114,37 +112,22 @@ export async function buildCollectionGroundingContext(
     )
     .map((document) => ({ id: document.id, title: document.title }));
 
-  const allocations = allocateBudget(
-    candidates.map((candidate) => candidate.text.length),
-    COLLECTION_TEXT_BUDGET,
-  );
-
-  const body = candidates
-    .map((candidate, index) => {
-      const allowance = allocations[index];
-      const truncated =
-        candidate.text.length > allowance
-          ? `${candidate.text.slice(0, allowance)}\n[This document's text was truncated to fit the collection.]`
-          : candidate.text;
-
-      return [
-        `=== Document ${index + 1} of ${candidates.length}: "${candidate.document.title}" ===`,
-        truncated,
-      ].join("\n");
-    })
-    .join("\n\n");
-
-  const header = [
-    `This is a study collection named "${collection.name}", containing ${candidates.length} documents.`,
-    "Each document is delimited below by its own header line.",
-    "Write questions that draw on the collection as a whole, and make at least some of them connect ideas across different documents.",
-    "Never attribute a claim to a document that does not contain it.",
-  ].join("\n");
+  const collectionSource = {
+    name: collection.name,
+    documents: candidates.map((candidate) => ({
+      title: candidate.document.title,
+      text: candidate.text,
+    })),
+  };
 
   return {
     source: {
       title: collection.name,
-      notes: `${header}\n\n${body}`,
+      notes: composeCollectionNotes(collectionSource, COLLECTION_TEXT_BUDGET)
+        .notes,
+      // Kept whole beside the notes, so a provider with a smaller cap can
+      // re-share its own budget across every document (#95).
+      collection: collectionSource,
       // Everything is folded into notes above, so the single-document slots
       // stay empty. PENDING makes resolveFallbackGrounding ignore
       // extractedText, leaving notes as the sole grounding.
