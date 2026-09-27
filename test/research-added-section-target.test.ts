@@ -21,6 +21,7 @@ import {
   defaultWordTarget,
 } from "@/src/features/research/domain/templates";
 import { MAX_SECTION_WORD_TARGET } from "@/src/features/research/domain/limits";
+import { wordTargetSummary } from "@/src/features/research/domain/outline";
 import { ResearchLevel, ResearchPaperType } from "@prisma/client";
 
 const total = defaultWordTarget(
@@ -75,5 +76,30 @@ describe("addedSectionWordTarget", () => {
 
   it("never returns a target below the floor", () => {
     expect(addedSectionWordTarget([10], total) ?? 0).toBeGreaterThanOrEqual(50);
+  });
+});
+
+// The rest of #109: a student can still clear a target, and the board's
+// "N across M sections" line used to sum over that section as if it were
+// accounted for.
+describe("wordTargetSummary", () => {
+  it("sums the targets and counts the sections without one", () => {
+    expect(
+      wordTargetSummary([
+        { wordTarget: 1_000 },
+        { wordTarget: null },
+        { wordTarget: 2_500 },
+      ]),
+    ).toEqual({ total: 3_500, untargeted: 1 });
+  });
+
+  it("reports nothing untargeted when every section has a target", () => {
+    expect(
+      wordTargetSummary([{ wordTarget: 500 }, { wordTarget: 750 }]),
+    ).toEqual({ total: 1_250, untargeted: 0 });
+  });
+
+  it("is zero across the board on an empty outline", () => {
+    expect(wordTargetSummary([])).toEqual({ total: 0, untargeted: 0 });
   });
 });

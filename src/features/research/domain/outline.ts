@@ -425,6 +425,27 @@ export function unassignedSourceIds(
 }
 
 /**
+ * The board's word-target line: the sum of the targets, and how many sections
+ * have none.
+ *
+ * A student can clear a target, and a cleared section adds to the section count
+ * and nothing to the words. Summing over it without saying so reads as "every
+ * section is accounted for" when one is not, so the count of untargeted
+ * sections travels with the total.
+ */
+export function wordTargetSummary(
+  sections: Array<{ wordTarget: number | null }>,
+): { total: number; untargeted: number } {
+  return sections.reduce(
+    (summary, section) =>
+      section.wordTarget === null
+        ? { ...summary, untargeted: summary.untargeted + 1 }
+        : { ...summary, total: summary.total + section.wordTarget },
+    { total: 0, untargeted: 0 },
+  );
+}
+
+/**
  * Whether the order of a list of sections is contiguous from zero.
  *
  * `data-model.md` §6 puts this in the action layer rather than in a CHECK,
