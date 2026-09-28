@@ -40,6 +40,7 @@ export function SourceCardView({
   partialRead = false,
   generatedAt,
   editedAt,
+  predatesEmptyFields = false,
 }: {
   card: SourceCard;
   provider: string | null;
@@ -49,6 +50,8 @@ export function SourceCardView({
   partialRead?: boolean;
   generatedAt: Date | null;
   editedAt: Date | null;
+  /** Built under card rules that filled empty fields with filler (#99). */
+  predatesEmptyFields?: boolean;
 }) {
   const method = Object.entries({
     Design: card.method.design,
@@ -110,6 +113,21 @@ export function SourceCardView({
           results usually are, was not read. Check the findings against the
           results section of the PDF, or regenerate once a model that takes
           the whole paper is available.
+        </p>
+      ) : null}
+
+      {/* #99. Cards from the first prompt filled fields the paper is silent
+          on with sentences true of the whole topic. Existing cards are not
+          regenerated behind the student's back — that spends their
+          allowance — so the card says what it may be carrying, and the
+          regenerate control beside it is the deliberate way out. */}
+      {predatesEmptyFields ? (
+        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          This card was built before cards could leave a field empty. Where
+          the paper says nothing, it may hold a sentence that is true of the
+          whole topic rather than of this paper — and a synthesis will read
+          that as the paper agreeing. Check it against the PDF, correct it, or
+          regenerate it, which spends one generation.
         </p>
       ) : null}
 

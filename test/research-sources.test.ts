@@ -65,6 +65,7 @@ import {
   updateSourceCard,
 } from "@/src/features/research/server/sources";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
+import { CARD_RULES_VERSION } from "@/src/features/research/domain/source-card";
 
 const manual = {
   title: "Teacher workload and burnout",
@@ -450,6 +451,24 @@ describe("ownership on the entry points added since", () => {
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+    );
+  });
+
+  it("stamps a generated card with the rules it was built under (#99)", async () => {
+    await saveSourceCard("user-1", "s1", {
+      value: { objective: "O" },
+      provider: "GROQ" as never,
+      model: "groq-test",
+      degradedGrounding: true,
+      partialRead: false,
+    });
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sourceCard: { objective: "O", rulesVersion: CARD_RULES_VERSION },
+        }),
+      }),
     );
   });
 

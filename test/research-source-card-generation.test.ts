@@ -108,6 +108,33 @@ describe("the prompt", () => {
     expect(prompt).toMatch(/invent|make up|only if|leave (it )?(empty|blank)/i);
   });
 
+  it("names filler and refuses it, rather than only asking for empty fields (#99)", () => {
+    // "Leave any field empty" alone did not stop a sentence true of the whole
+    // topic landing in nine cards. The prompt names that failure.
+    const prompt = buildCardPrompt(input, { strict: false });
+
+    expect(prompt).toMatch(/just as true of any paper on the topic/);
+    expect(prompt).toMatch(/filler/);
+  });
+
+  it("says an empty findings list is a valid answer (#99)", () => {
+    expect(buildCardPrompt(input, { strict: false })).toMatch(
+      /"findings" may be an empty list/,
+    );
+  });
+
+  it("keeps a review's own conclusions as findings, not filler (#123 review)", () => {
+    // A meta-analysis's pooled result is its primary finding. Telling the
+    // model reviews have no results would empty exactly the cards a synthesis
+    // leans on hardest.
+    const prompt = buildCardPrompt(input, { strict: false });
+
+    expect(prompt).toMatch(/systematic review or meta-analysis/);
+    expect(prompt).toMatch(/IS its finding/);
+    expect(prompt).not.toMatch(/across the studies reviewed"/);
+    expect(prompt).not.toMatch(/no result[s]?[^.]*— a review/);
+  });
+
   it("asks for relevance to the project's own question", () => {
     expect(buildCardPrompt(input, { strict: false })).toContain(
       "How does workload relate to burnout?",

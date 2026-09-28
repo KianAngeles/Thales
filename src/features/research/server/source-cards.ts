@@ -120,6 +120,16 @@ const SOURCE_RULES = [
   "- Never state anything this paper does not say. If it does not report a sample size, leave the field empty rather than estimating one.",
   "- Give a page anchor ONLY where the text you were given actually shows one. Never invent a page number, and never guess at one from position — a wrong anchor sends a student to the wrong paragraph and is worse than no anchor.",
   "- Leave any field empty rather than filling it with something plausible. An empty field is fixed in one keystroke; a plausible wrong one is copied into a literature review.",
+  // #99. The rule above was not enough on its own: when a paper said nothing
+  // about a field, the model wrote a sentence true of the whole topic, and
+  // nine cards carried the same one. Naming the failure is what the model can
+  // act on; "leave it empty" alone reads as optional.
+  "- Every field describes THIS paper or is empty. A sentence that would be just as true of any paper on the topic is filler, not a reading — for example \"X is generally associated with Y\", \"this study contributes to the understanding of X\", \"further research is needed\". Never write one; return an empty string or an empty list instead.",
+  // #123 review: a systematic review or meta-analysis has results of its own —
+  // what it pooled or concluded across its studies. Those are findings; only a
+  // paper that reports no result at all should come back with none.
+  "- A finding is a result this paper reports: a direction, a size, a comparison, a count. For a systematic review or meta-analysis, what it concludes across the studies it reviewed IS its finding — report it with the specifics the paper gives (how many studies, the pooled estimate, the direction, how consistent), which is what separates it from filler.",
+  "- \"findings\" may be an empty list, and should be when the paper reports no result at all — a protocol, a theoretical or position paper, a narrative overview that draws no conclusion of its own.",
 ];
 
 const STRICTER_PREFIX = [

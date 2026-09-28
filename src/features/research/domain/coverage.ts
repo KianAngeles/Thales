@@ -271,6 +271,25 @@ export function buildCoverageWarnings(input: CoverageInput): CoverageWarning[] {
     });
   }
 
+  // --- Cards built under the old card rules -------------------------------
+  //
+  // #99. Those cards fill fields the paper says nothing about with sentences
+  // true of the whole topic, which the rules below then count as substance.
+  // Said once for the collection, because the per-card note is only seen by a
+  // student who opens each source.
+
+  const oldCards = included.filter((row) => row.oldCardRules).length;
+
+  if (oldCards > 0) {
+    warnings.push({
+      id: "old-card-rules",
+      title: `${oldCards} card${oldCards === 1 ? " was" : "s were"} built before cards could leave a field empty`,
+      detail:
+        "Where a paper is silent they may hold a sentence true of the whole topic, which reads here as the paper agreeing. Each card says so on its source page, where you can correct or regenerate it.",
+      severity: "note",
+    });
+  }
+
   // --- Method and setting concentration ------------------------------------
 
   if (included.length >= MIN_ROWS_FOR_CONCENTRATION) {
