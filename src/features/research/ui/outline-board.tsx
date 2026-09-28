@@ -1,6 +1,7 @@
 import {
   readSectionBrief,
   unassignedSourceIds,
+  wordTargetSummary,
 } from "@/src/features/research/domain/outline";
 import type { OutlineSection } from "@/src/features/research/server/sections";
 import { BriefEditor } from "@/src/features/research/ui/brief-editor";
@@ -76,10 +77,7 @@ export function OutlineBoard({
   // Summed from the sections rather than stored: the total a student is held to
   // is the one their own targets add up to, and a stored figure would drift from
   // it the first time they changed one.
-  const assignedTotal = sections.reduce(
-    (total, section) => total + (section.wordTarget ?? 0),
-    0,
-  );
+  const targets = wordTargetSummary(sections);
 
   return (
     <div className="space-y-8">
@@ -119,8 +117,18 @@ export function OutlineBoard({
                 Word targets
               </span>
               <span>
-                {`${assignedTotal.toLocaleString()} across ${sections.length} section${sections.length === 1 ? "" : "s"}`}
+                {`${targets.total.toLocaleString()} across ${sections.length} section${sections.length === 1 ? "" : "s"}`}
               </span>
+              {targets.untargeted > 0 ? (
+                <>
+                  <span aria-hidden className="text-muted/50">
+                    ·
+                  </span>
+                  <span>
+                    {`${targets.untargeted} without a target, not counted`}
+                  </span>
+                </>
+              ) : null}
               <span aria-hidden className="text-muted/50">
                 ·
               </span>
