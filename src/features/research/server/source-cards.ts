@@ -124,8 +124,12 @@ const SOURCE_RULES = [
   // about a field, the model wrote a sentence true of the whole topic, and
   // nine cards carried the same one. Naming the failure is what the model can
   // act on; "leave it empty" alone reads as optional.
-  "- Every field describes THIS paper or is empty. A sentence that would be just as true of any paper on the topic is filler, not a reading — for example \"X is associated with Y across the studies reviewed\", \"this study contributes to the understanding of X\", \"further research is needed\". Never write one; return an empty string or an empty list instead.",
-  "- \"findings\" may be an empty list, and should be when the paper reports no results of its own — a review, a protocol, a theoretical or position paper. A finding is a result this paper reports: a direction, a size, a comparison, a count.",
+  "- Every field describes THIS paper or is empty. A sentence that would be just as true of any paper on the topic is filler, not a reading — for example \"X is generally associated with Y\", \"this study contributes to the understanding of X\", \"further research is needed\". Never write one; return an empty string or an empty list instead.",
+  // #123 review: a systematic review or meta-analysis has results of its own —
+  // what it pooled or concluded across its studies. Those are findings; only a
+  // paper that reports no result at all should come back with none.
+  "- A finding is a result this paper reports: a direction, a size, a comparison, a count. For a systematic review or meta-analysis, what it concludes across the studies it reviewed IS its finding — report it with the specifics the paper gives (how many studies, the pooled estimate, the direction, how consistent), which is what separates it from filler.",
+  "- \"findings\" may be an empty list, and should be when the paper reports no result at all — a protocol, a theoretical or position paper, a narrative overview that draws no conclusion of its own.",
 ];
 
 const STRICTER_PREFIX = [

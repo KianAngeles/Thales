@@ -123,6 +123,18 @@ describe("the prompt", () => {
     );
   });
 
+  it("keeps a review's own conclusions as findings, not filler (#123 review)", () => {
+    // A meta-analysis's pooled result is its primary finding. Telling the
+    // model reviews have no results would empty exactly the cards a synthesis
+    // leans on hardest.
+    const prompt = buildCardPrompt(input, { strict: false });
+
+    expect(prompt).toMatch(/systematic review or meta-analysis/);
+    expect(prompt).toMatch(/IS its finding/);
+    expect(prompt).not.toMatch(/across the studies reviewed"/);
+    expect(prompt).not.toMatch(/no result[s]?[^.]*— a review/);
+  });
+
   it("asks for relevance to the project's own question", () => {
     expect(buildCardPrompt(input, { strict: false })).toContain(
       "How does workload relate to burnout?",
