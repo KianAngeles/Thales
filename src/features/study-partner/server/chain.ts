@@ -8,6 +8,7 @@ import {
   type AiDocumentContext,
   type FallbackGrounding,
 } from "@/src/lib/ai/grounding/fallback";
+import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
   geminiChatModel,
   generateGeminiText,
@@ -23,6 +24,10 @@ import {
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
+import {
+  providerChainError,
+  type ProviderFailure,
+} from "@/src/lib/ai/provider-errors";
 import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
 import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
 import type {
@@ -234,9 +239,17 @@ async function* runFallbackAttempt(
   // Draft first, then a second pass on the same model that rewrites the
   // draft into house style. The draft is not streamed to the user because
   // the reformat pass is what they should actually see.
+  // Fitted to this provider's request cap (#95). The history and the message
+  // count against it too, so a long conversation leaves less room for the
+  // document — which is why this is measured per call rather than once.
+  const fitted = input.document
+    ? groundingFor(provider, input.document, grounding, (candidate) =>
+        buildFallbackDraftMessages(input, candidate),
+      )
+    : grounding;
   const draft = await completeChat(
     provider,
-    buildFallbackDraftMessages(input, grounding),
+    buildFallbackDraftMessages(input, fitted),
     { temperature: 0.5, maxTokens: 2048 },
   );
 
@@ -325,6 +338,9 @@ export async function* streamStudyPartnerReply(
   }
 
   const failures: string[] = [];
+  // Kept whole beside the log lines, so the final message can say whether
+  // waiting will help (#95).
+  const refusals: ProviderFailure[] = [];
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
@@ -398,15 +414,14 @@ export async function* streamStudyPartnerReply(
       // quietly drops out is why a reply carries a backup-model badge.
       console.warn(`[study-partner] ${failure} — trying the next provider.`);
       failures.push(failure);
+      refusals.push({ label: attempt.label, error });
       await iterator.return?.(undefined);
     }
   }
 
   console.error("[study-partner] provider failures:", failures.join(" | "));
 
-  throw new Error(
-    "Every available AI model failed to answer. They may all be rate limited right now — try again in a few minutes.",
-  );
+  throw providerChainError(refusals, "answer this");
 }
 
 const maxTitleChars = 48;
