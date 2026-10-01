@@ -760,6 +760,22 @@ describe("what a single-section brief will draw on, said before spending — #10
     expect(text).toContain("shape only");
   });
 
+  it("caps the count at what one pack can hold, and says so", () => {
+    // `assembleSectionPack` applies the same MAX_SYNTHESIS_SOURCES cap as the
+    // project pack, earliest sources first. The disclosure before spending
+    // must not promise the ones past it (#124 review).
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      id: `src-${index}`,
+      label: `Paper ${index}`,
+      qualifies: true,
+    }));
+
+    const text = row({ sources: many, sourceIds: many.map((source) => source.id) });
+
+    expect(text).toContain("the first 25 of the 30 sources assigned here");
+    expect(text).not.toContain("Drawn only from the 30");
+  });
+
   it("no longer calls one section the cheaper default", () => {
     expect(row({ sourceIds: ["src-a"] })).not.toContain("cheaper");
   });

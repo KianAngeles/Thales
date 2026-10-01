@@ -9,7 +9,10 @@ import {
   setWordTargetAction,
   type OutlineFormState,
 } from "@/src/features/research/actions/outline";
-import { MAX_SECTION_WORD_TARGET } from "@/src/features/research/domain/limits";
+import {
+  MAX_SECTION_WORD_TARGET,
+  MAX_SYNTHESIS_SOURCES,
+} from "@/src/features/research/domain/limits";
 import {
   NoteAssignment,
   type AssignableNoteRow,
@@ -236,6 +239,15 @@ function singleBriefGrounding({
     return {
       structural: true,
       text: "None of the sources assigned here is read in full yet, so this brief will describe the section's shape only.",
+    };
+  }
+
+  // The section pack applies the project pack's cap, earliest sources first,
+  // so a count past it would promise sources the run will not send.
+  if (usable > MAX_SYNTHESIS_SOURCES) {
+    return {
+      structural: false,
+      text: `Drawn only from the first ${MAX_SYNTHESIS_SOURCES} of the ${usable} sources assigned here, in your source order: one brief reads at most ${MAX_SYNTHESIS_SOURCES}. Reorder your sources to change which.`,
     };
   }
 
