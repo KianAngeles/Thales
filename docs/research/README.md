@@ -108,6 +108,7 @@ the Outline tab were left un-run — and it found one thing R5 inherits:
 (issue #107). Inside an `ADVICE` field the boundary between advising a student
 and deciding for them is carried by prompt wording alone, and nothing in the
 type or the validator can see the difference. R5 generates considerably more
-ADVICE-level prose than R4 does. Issue #108 is the other one to settle inside
-R5 rather than after it: whether a section-scoped draft grounds on that
-section's assigned sources or on the whole project pack.
+ADVICE-level prose than R4 does. Issue #108 is settled as D11 (`roadmap.md`
+§11): a section-scoped brief or draft grounds only on that section's assigned
+sources, through `assembleSectionPack`; the whole-outline run keeps the project
+pack.

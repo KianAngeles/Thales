@@ -16,6 +16,7 @@ vi.mock("@/src/lib/db/client", () => ({
 }));
 
 import {
+  assembleSectionPack,
   assembleSourcePack,
   renderPack,
 } from "@/src/features/research/server/source-pack";
@@ -206,5 +207,63 @@ describe("the matrix comes back with it", () => {
     // One owner-scoped query serves both the pack and the grid beside it.
     expect(result.rows).toHaveLength(2);
     expect(result.rows.map((row) => row.qualifies)).toEqual([true, false]);
+  });
+});
+
+// #108: "Write/Regenerate this brief" grounds only on the section's assigned
+// sources, and R5-4's section drafts reuse this builder rather than a second one.
+describe("assembleSectionPack — #108", () => {
+  it("loads only the sources assigned to that section, owner-scoped on both rows", async () => {
+    await assembleSectionPack("user-1", "p1", "sec-1");
+
+    const { where } = mocks.findMany.mock.calls[0][0];
+
+    expect(where).toEqual({
+      projectId: "p1",
+      userId: "user-1",
+      sections: { some: { id: "sec-1", projectId: "p1", userId: "user-1" } },
+    });
+  });
+
+  it("takes a section, never a list of source ids", () => {
+    // The same property `assembleSourcePack` has: nothing a client sends can
+    // name a source into the pack. The section's assignment is read here.
+    expect(assembleSectionPack.length).toBe(3);
+  });
+
+  it("numbers the section's sources from [S1]", async () => {
+    mocks.findMany.mockResolvedValue([
+      source({ id: "s4", position: 3 }),
+      source({ id: "s9", position: 8 }),
+    ]);
+
+    const result = await assembleSectionPack("user-1", "p1", "sec-1");
+
+    expect(result.packed.map((entry) => [entry.index, entry.id])).toEqual([
+      [1, "s4"],
+      [2, "s9"],
+    ]);
+    expect(result.pack.byIndex.get(1)).toBe("s4");
+    expect(result.sourceIds).toEqual(["s4", "s9"]);
+  });
+
+  it("names an assigned source that cannot enter the pack", async () => {
+    mocks.findMany.mockResolvedValue([
+      source({ id: "s1" }),
+      source({ id: "s2", title: "Unread", state: ResearchSourceState.TO_READ }),
+    ]);
+
+    const result = await assembleSectionPack("user-1", "p1", "sec-1");
+
+    expect(result.packed.map((entry) => entry.id)).toEqual(["s1"]);
+    expect(result.excluded.map((entry) => entry.id)).toEqual(["s2"]);
+    expect(result.assignedCount).toBe(2);
+  });
+
+  it("is empty, not an error, for a section with nothing assigned", async () => {
+    const result = await assembleSectionPack("user-1", "p1", "sec-1");
+
+    expect(result.packed).toEqual([]);
+    expect(result.assignedCount).toBe(0);
   });
 });

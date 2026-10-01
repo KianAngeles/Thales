@@ -167,6 +167,8 @@ describe("hasBriefContent", () => {
         literaturePoints: [],
         methodology: null,
         generic: true,
+        genericReason: "no-synthesis",
+        scope: "project",
         packSourceIds: [],
       }),
     ).toBe(false);
@@ -191,6 +193,8 @@ describe("hasBriefContent", () => {
           ethics: null,
         },
         generic: true,
+        genericReason: "no-synthesis",
+        scope: "project",
         packSourceIds: [],
       }),
     ).toBe(true);
@@ -446,5 +450,86 @@ describe("buildSynthesisDigest", () => {
     );
 
     expect(digest).toContain("Both. [S1] [S2]");
+  });
+});
+
+// #108: a section-scoped brief grounds only on the sources assigned to that
+// section. The digest is the other way the rest of the project could get in.
+describe("buildSynthesisDigest for a section-scoped pack — #108", () => {
+  const sectionPack = new Map([["s1", 1]]);
+
+  const themeMap = {
+    themes: [
+      {
+        name: "Measurement",
+        claims: [
+          { text: "Instruments differ.", sourceIds: ["s1", "s2"], kind: "finding" as const },
+          { text: "One scale dominates.", sourceIds: ["s1"], kind: "finding" as const },
+        ],
+      },
+    ],
+    unthemedSourceIds: [],
+  };
+
+  const gapAnalysis = {
+    gaps: [],
+    justification: "",
+    matchesResearchQuestion: true,
+    mismatchExplanation: "",
+  };
+
+  it("drops a claim that also rests on a source outside the section", () => {
+    // Trimmed to [S1] it would hand the model a cross-paper claim attributed
+    // to one paper, which the citation validator cannot catch: [S1] resolves.
+    const digest = buildSynthesisDigest(themeMap, gapAnalysis, sectionPack, {
+      requireEverySource: true,
+    });
+
+    expect(digest).not.toContain("Instruments differ.");
+    expect(digest).toContain("One scale dominates. [S1]");
+  });
+
+  it("keeps the whole-project behaviour unchanged by default", () => {
+    const digest = buildSynthesisDigest(themeMap, gapAnalysis, sectionPack);
+
+    expect(digest).toContain("Instruments differ. [S1]");
+  });
+});
+
+describe("readSectionBrief — grounding scope, #108", () => {
+  it("reads a brief stored before #108 as project-scoped", () => {
+    // Every brief written before this change drew on the whole pack, so the
+    // only honest default for a row without the field is "project".
+    expect(readSectionBrief({ argument: "x" })?.scope).toBe("project");
+  });
+
+  it("keeps a section scope that was stored", () => {
+    expect(readSectionBrief({ argument: "x", scope: "section" })?.scope).toBe(
+      "section",
+    );
+  });
+
+  it("reads an old generic brief as generic for want of a synthesis", () => {
+    expect(readSectionBrief({ argument: "x" })?.genericReason).toBe(
+      "no-synthesis",
+    );
+  });
+
+  it("keeps the reason a section brief went structural", () => {
+    const brief = readSectionBrief({
+      argument: "x",
+      scope: "section",
+      generic: true,
+      genericReason: "no-section-sources",
+    });
+
+    expect(brief?.genericReason).toBe("no-section-sources");
+  });
+
+  it("has no generic reason on a grounded brief", () => {
+    expect(
+      readSectionBrief({ argument: "x", generic: false, genericReason: "no-synthesis" })
+        ?.genericReason,
+    ).toBeNull();
   });
 });

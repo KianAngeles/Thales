@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
   readOwnedProject: vi.fn(),
   assembleSourcePack: vi.fn(),
+  assembleSectionPack: vi.fn(),
   listArtifacts: vi.fn(),
   createSkeleton: vi.fn(),
   runOutlineBriefs: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock("@/src/features/research/server/projects", () => ({
 }));
 vi.mock("@/src/features/research/server/source-pack", () => ({
   assembleSourcePack: mocks.assembleSourcePack,
+  assembleSectionPack: mocks.assembleSectionPack,
 }));
 vi.mock("@/src/features/research/server/artifacts", () => ({
   listArtifacts: mocks.listArtifacts,
@@ -180,6 +182,14 @@ beforeEach(() => {
     pack: { byIndex: new Map([[1, "s1"]]), allowed: new Set(["s1"]) },
     rows: [],
     sourceIds: ["s1"],
+  });
+  mocks.assembleSectionPack.mockResolvedValue({
+    packed: [{ index: 1, id: "s1", title: "Paper", text: "text" }],
+    excluded: [],
+    pack: { byIndex: new Map([[1, "s1"]]), allowed: new Set(["s1"]) },
+    rows: [],
+    sourceIds: ["s1"],
+    assignedCount: 1,
   });
   mocks.listArtifacts.mockResolvedValue([]);
   mocks.count.mockResolvedValue(0);
@@ -741,6 +751,38 @@ describe("editing a brief by hand", () => {
     ]);
   });
 
+  it("keeps the brief's grounding scope and generic reason — #108", async () => {
+    // An edit does not change what the brief was generated from, so the
+    // banner and the provenance line must survive it.
+    mocks.listSections.mockResolvedValue([
+      {
+        ...edited,
+        brief: {
+          ...edited.brief,
+          generic: true,
+          genericReason: "no-section-sources",
+          scope: "section",
+          packSourceIds: [],
+        },
+      },
+    ]);
+
+    await editBriefAction(
+      {},
+      form({
+        projectId: "p1",
+        sectionId: "sec1",
+        argument: "Mine now.",
+        literaturePoints: "[]",
+      }),
+    );
+
+    const written = mocks.updateBrief.mock.calls[0][2];
+
+    expect(written.scope).toBe("section");
+    expect(written.genericReason).toBe("no-section-sources");
+  });
+
   it("sets kind from the sourceIds rather than trusting the client", async () => {
     // §4 puts this in code. A client that could send kind: "finding" could dress
     // an unanchored sentence as a cited one.
@@ -793,5 +835,63 @@ describe("editing a brief by hand", () => {
 
     expect(state.message).toBe("That section could not be found.");
     expect(mocks.updateBrief).not.toHaveBeenCalled();
+  });
+});
+
+// #108: "Regenerate/Write this brief" grounds only on the section's assigned
+// sources; "Write/Regenerate all briefs" keeps the project pack.
+describe("which pack each button grounds on — #108", () => {
+  const themeMap = {
+    kind: "THEME_MAP",
+    content: {
+      themes: [
+        {
+          name: "Measurement",
+          claims: [
+            { text: "Across both papers.", sourceIds: ["s1", "s2"], kind: "finding" },
+            { text: "In the first alone.", sourceIds: ["s1"], kind: "finding" },
+          ],
+        },
+      ],
+      unthemedSourceIds: [],
+    },
+  };
+
+  it("regenerates one brief from that section's pack, never the project's", async () => {
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }));
+
+    expect(mocks.assembleSectionPack).toHaveBeenCalledWith("u1", "p1", "sec1");
+    expect(mocks.assembleSourcePack).not.toHaveBeenCalled();
+    expect(mocks.runSingleBrief.mock.calls[0][0].sectionScope).toEqual({
+      hasSynthesis: false,
+    });
+  });
+
+  it("writes every brief from the whole project pack", async () => {
+    await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.assembleSourcePack).toHaveBeenCalledWith("u1", "p1");
+    expect(mocks.assembleSectionPack).not.toHaveBeenCalled();
+    expect(mocks.runOutlineBriefs.mock.calls[0][0].sectionScope).toBeUndefined();
+  });
+
+  it("gives a section only the synthesis claims its own sources wholly support", async () => {
+    mocks.listArtifacts.mockResolvedValue([themeMap]);
+
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }));
+
+    const input = mocks.runSingleBrief.mock.calls[0][0];
+
+    expect(input.sectionScope).toEqual({ hasSynthesis: true });
+    expect(input.synthesisDigest).toContain("In the first alone. [S1]");
+    expect(input.synthesisDigest).not.toContain("Across both papers.");
+  });
+
+  it("holds for the section's prompt", async () => {
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }));
+
+    expect(mocks.outlineRequestSize.mock.calls[0][0].packed).toEqual(
+      (await mocks.assembleSectionPack.mock.results[0].value).packed,
+    );
   });
 });

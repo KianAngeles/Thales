@@ -88,6 +88,12 @@ export const METHODOLOGY_FIELD_KEYS = [
 
 export type MethodologyField = (typeof METHODOLOGY_FIELD_KEYS)[number];
 
+/** What a brief was allowed to draw on. See `SectionBrief.scope`. */
+export type BriefScope = "project" | "section";
+
+/** Why a brief is structural only. See `SectionBrief.genericReason`. */
+export type GenericReason = "no-synthesis" | "no-section-sources";
+
 export type SectionBrief = {
   /**
    * What this section must accomplish. `ADVICE`, copied from the template —
@@ -124,6 +130,25 @@ export type SectionBrief = {
    * generic and did not admit it would be the more misleading of the two.
    */
   generic: boolean;
+  /**
+   * Why a generic brief is generic, or null when it is grounded.
+   *
+   * Two causes with two different remedies, so the banner has to know which:
+   * no synthesis yet (synthesise, then regenerate), or a section-scoped brief
+   * with no qualifying source assigned to the section (assign one, then
+   * regenerate). A row stored before #108 can only have been the first.
+   */
+  genericReason: GenericReason | null;
+  /**
+   * What this brief was allowed to draw on (#108).
+   *
+   * `"section"`: "Write/Regenerate this brief", only the sources assigned to
+   * this section. `"project"`: "Write/Regenerate all briefs", the whole
+   * project pack, because keeping sections from overlapping needs the whole
+   * paper in view. Recorded because a student reading a brief needs to know
+   * which of the two produced it, and the two buttons look alike.
+   */
+  scope: BriefScope;
   /**
    * The pack this brief was generated against, in the order it was numbered.
    *
@@ -296,13 +321,24 @@ export function readSectionBrief(value: unknown): SectionBrief | null {
     return null;
   }
 
+  const generic = record.generic === false ? false : true;
+
   const brief: SectionBrief = {
     purpose: readText(record.purpose),
     avoid: readText(record.avoid),
     argument: readText(record.argument),
     literaturePoints: readClaims(record.literaturePoints),
     methodology: readMethodologyGuidance(record.methodology),
-    generic: record.generic === false ? false : true,
+    generic,
+    // A generic row with no reason predates #108, when the only way to be
+    // generic was to have no synthesis.
+    genericReason: !generic
+      ? null
+      : record.genericReason === "no-section-sources"
+        ? "no-section-sources"
+        : "no-synthesis",
+    // Every brief stored before #108 drew on the whole pack.
+    scope: record.scope === "section" ? "section" : "project",
     packSourceIds: Array.isArray(record.packSourceIds)
       ? record.packSourceIds.filter(
           (entry): entry is string => typeof entry === "string",
@@ -480,8 +516,28 @@ export function buildSynthesisDigest(
   gapAnalysis: GapAnalysis,
   /** Source id → this pack's 1-based index. Ids absent from it are out of scope. */
   packIndexById: Map<string, number>,
+  options: {
+    /**
+     * Drop a claim that cites any source outside the pack, rather than
+     * trimming its markers to the ones inside.
+     *
+     * For a section-scoped pack (#108). Trimming "the two studies disagree
+     * [S1] [S7]" to "[S1]" hands the model a cross-paper claim attributed to
+     * one paper, and nothing downstream can see it: [S1] resolves, so the
+     * citation validator passes it. The whole-project pack keeps trimming,
+     * because there only an over-cap or excluded source is ever missing.
+     */
+    requireEverySource?: boolean;
+  } = {},
 ): string {
   function markers(claim: SynthesisClaim): string | null {
+    if (
+      options.requireEverySource &&
+      claim.sourceIds.some((id) => !packIndexById.has(id))
+    ) {
+      return null;
+    }
+
     const indices = claim.sourceIds
       .map((id) => packIndexById.get(id))
       .filter((index): index is number => index !== undefined)

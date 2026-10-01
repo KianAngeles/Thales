@@ -9,6 +9,7 @@ import { UnassignedWarnings } from "@/src/features/research/ui/unassigned-warnin
 import { BriefEditor } from "@/src/features/research/ui/brief-editor";
 import { NoteAssignment } from "@/src/features/research/ui/note-assignment";
 import { SourceAssignment } from "@/src/features/research/ui/source-assignment";
+import { SectionRow } from "@/src/features/research/ui/section-row";
 
 // The editor reaches a Server Action, which jsdom cannot run. Stubbed so the
 // form renders and its fields can be inspected — what these tests assert is which
@@ -18,6 +19,11 @@ vi.mock("@/src/features/research/actions/outline", () => ({
   editBriefAction: vi.fn(),
   assignNoteAction: vi.fn(),
   assignSourceAction: vi.fn(),
+  regenerateBriefAction: vi.fn(),
+  deleteSectionAction: vi.fn(),
+  renameSectionAction: vi.fn(),
+  reorderSectionsAction: vi.fn(),
+  setWordTargetAction: vi.fn(),
 }));
 
 // The rendered brief.
@@ -47,6 +53,8 @@ function brief(overrides: Partial<SectionBrief> = {}): SectionBrief {
     literaturePoints: [],
     methodology: null,
     generic: false,
+    genericReason: null,
+    scope: "project",
     packSourceIds: ["src-a", "src-b"],
     ...overrides,
   };
@@ -266,7 +274,7 @@ describe("the grounding separation is visible", () => {
       <SectionBriefCard
         projectId={projectId}
         sources={sources}
-        brief={brief({ generic: true })}
+        brief={brief({ generic: true, genericReason: "no-synthesis" })}
       />,
     );
 
@@ -658,11 +666,11 @@ describe("filing notes under a section", () => {
   });
 });
 
-// #108. Assigning three sources to a section changed its badge and nothing
-// about its brief, which cited all eleven — correct against PROJECT-level
-// grounding, and a control that looks like it scopes something it does not.
-describe("assigning sources to a section", () => {
-  it("says the assignment does not narrow what the brief draws on", () => {
+// #108, approved: "Write/Regenerate this brief" grounds only on the section's
+// assigned sources; "Regenerate all briefs" keeps the project pack. The copy
+// #122 added said the opposite and is replaced here.
+describe("assigning sources to a section — #108", () => {
+  it("says the assignment is what this section's own brief draws on", () => {
     render(
       <SourceAssignment
         projectId={projectId}
@@ -675,12 +683,144 @@ describe("assigning sources to a section", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "1 source" }));
 
-    expect(document.body.textContent).toContain("It drives the coverage flags");
-    expect(document.body.textContent).toContain(
-      "not from each section's assigned sources",
+    const text = document.body.textContent ?? "";
+
+    expect(text).toContain("only the sources assigned here");
+    expect(text).toContain("Regenerate all briefs");
+    expect(text).toContain("whole project");
+    expect(text).not.toContain("not from each section's assigned sources");
+    // Still no claim that the whole-outline run uses every source: before a
+    // synthesis it uses none, and above the pack cap only some (#122 review).
+    expect(text).not.toMatch(/every qualifying source|all your qualifying sources/);
+  });
+});
+
+describe("what a single-section brief will draw on, said before spending — #108", () => {
+  function row(
+    overrides: {
+      sourceIds?: string[];
+      sources?: Array<{ id: string; label: string; qualifies: boolean }>;
+      hasSynthesis?: boolean;
+    } = {},
+  ) {
+    render(
+      <SectionRow
+        projectId={projectId}
+        section={{
+          id: "sec-1",
+          title: "Introduction",
+          order: 0,
+          wordTarget: 1200,
+          sourceIds: overrides.sourceIds ?? [],
+        }}
+        orderedIds={["sec-1"]}
+        sources={
+          overrides.sources ?? [
+            { id: "src-a", label: "Hartwell 2011", qualifies: true },
+            { id: "src-b", label: "Bennett 2012", qualifies: false },
+          ]
+        }
+        notes={[]}
+        hasBrief={false}
+        briefEdited={false}
+        hasSynthesis={overrides.hasSynthesis ?? true}
+      >
+        {null}
+      </SectionRow>,
     );
-    // No claim about which sources a brief *does* use: before a synthesis it
-    // uses none, and above the pack cap only some.
-    expect(document.body.textContent).not.toMatch(/all your qualifying sources/);
+
+    return document.body.textContent ?? "";
+  }
+
+  it("warns that a section with no sources gets structural guidance only", () => {
+    const text = row();
+
+    expect(text).toContain("No sources are assigned to this section");
+    expect(text).toContain("shape only");
+  });
+
+  it("warns when the assigned sources cannot ground a brief", () => {
+    const text = row({ sourceIds: ["src-b"] });
+
+    expect(text).toContain("None of the sources assigned here");
+    expect(text).toContain("shape only");
+  });
+
+  it("names how many assigned sources it will draw on", () => {
+    const text = row({ sourceIds: ["src-a", "src-b"] });
+
+    expect(text).toContain("Drawn only from the 1 source assigned here");
+    expect(text).not.toContain("shape only");
+  });
+
+  it("says a synthesis is missing before it says anything about assignment", () => {
+    const text = row({ sourceIds: ["src-a"], hasSynthesis: false });
+
+    expect(text).toContain("not synthesised");
+    expect(text).toContain("shape only");
+  });
+
+  it("caps the count at what one pack can hold, and says so", () => {
+    // `assembleSectionPack` applies the same MAX_SYNTHESIS_SOURCES cap as the
+    // project pack, earliest sources first. The disclosure before spending
+    // must not promise the ones past it (#124 review).
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      id: `src-${index}`,
+      label: `Paper ${index}`,
+      qualifies: true,
+    }));
+
+    const text = row({ sources: many, sourceIds: many.map((source) => source.id) });
+
+    expect(text).toContain("the first 25 of the 30 sources assigned here");
+    expect(text).not.toContain("Drawn only from the 30");
+  });
+
+  it("no longer calls one section the cheaper default", () => {
+    expect(row({ sourceIds: ["src-a"] })).not.toContain("cheaper");
+  });
+});
+
+describe("a brief says what it was grounded on — #108", () => {
+  it("names a missing assignment as the reason a section brief is structural", () => {
+    render(
+      <SectionBriefCard
+        projectId={projectId}
+        sources={sources}
+        brief={brief({
+          generic: true,
+          genericReason: "no-section-sources",
+          scope: "section",
+          packSourceIds: [],
+        })}
+      />,
+    );
+
+    const text = document.body.textContent ?? "";
+
+    expect(text).toContain("no source assigned to this section");
+    expect(text).not.toContain("before you synthesised");
+  });
+
+  it("says a section brief drew only on that section's sources", () => {
+    render(
+      <SectionBriefCard
+        projectId={projectId}
+        sources={sources}
+        brief={brief({ scope: "section", packSourceIds: ["src-a"] })}
+      />,
+    );
+
+    expect(document.body.textContent).toContain(
+      "Drawn only from the 1 source assigned to this section",
+    );
+  });
+
+  it("says a whole-outline brief drew on the whole project", () => {
+    render(
+      <SectionBriefCard projectId={projectId} sources={sources} brief={brief()} />,
+    );
+
+    expect(document.body.textContent).toContain("whole project");
   });
 });

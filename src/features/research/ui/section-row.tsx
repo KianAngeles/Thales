@@ -9,7 +9,10 @@ import {
   setWordTargetAction,
   type OutlineFormState,
 } from "@/src/features/research/actions/outline";
-import { MAX_SECTION_WORD_TARGET } from "@/src/features/research/domain/limits";
+import {
+  MAX_SECTION_WORD_TARGET,
+  MAX_SYNTHESIS_SOURCES,
+} from "@/src/features/research/domain/limits";
 import {
   NoteAssignment,
   type AssignableNoteRow,
@@ -198,6 +201,62 @@ function WordTargetForm({
   );
 }
 
+/**
+ * What "Write/Regenerate this brief" will ground on, in the order the run
+ * decides it (`genericReason` in `server/outline.ts`): no synthesis first,
+ * then no qualifying assigned source. `qualifies` is the same tier rule the
+ * section pack applies, so the count here is the count the run will send.
+ */
+function singleBriefGrounding({
+  assignedIds,
+  sources,
+  hasSynthesis,
+}: {
+  assignedIds: string[];
+  sources: AssignableSourceRow[];
+  hasSynthesis: boolean;
+}): { structural: boolean; text: string } {
+  if (!hasSynthesis) {
+    return {
+      structural: true,
+      text: "You have not synthesised your sources yet, so this brief will describe the section's shape only.",
+    };
+  }
+
+  if (assignedIds.length === 0) {
+    return {
+      structural: true,
+      text: "No sources are assigned to this section, so this brief will describe its shape only, with nothing from your literature. Assign sources first to have them drawn in.",
+    };
+  }
+
+  const assigned = new Set(assignedIds);
+  const usable = sources.filter(
+    (source) => assigned.has(source.id) && source.qualifies,
+  ).length;
+
+  if (usable === 0) {
+    return {
+      structural: true,
+      text: "None of the sources assigned here is read in full yet, so this brief will describe the section's shape only.",
+    };
+  }
+
+  // The section pack applies the project pack's cap, earliest sources first,
+  // so a count past it would promise sources the run will not send.
+  if (usable > MAX_SYNTHESIS_SOURCES) {
+    return {
+      structural: false,
+      text: `Drawn only from the first ${MAX_SYNTHESIS_SOURCES} of the ${usable} sources assigned here, in your source order: one brief reads at most ${MAX_SYNTHESIS_SOURCES}. Reorder your sources to change which.`,
+    };
+  }
+
+  return {
+    structural: false,
+    text: `Drawn only from the ${usable} source${usable === 1 ? "" : "s"} assigned here.`,
+  };
+}
+
 export function SectionRow({
   projectId,
   section,
@@ -206,6 +265,7 @@ export function SectionRow({
   notes,
   hasBrief,
   briefEdited,
+  hasSynthesis,
   children,
 }: {
   projectId: string;
@@ -222,6 +282,8 @@ export function SectionRow({
   notes: AssignableNoteRow[];
   hasBrief: boolean;
   briefEdited: boolean;
+  /** Whether the project has a synthesis, without which every brief is structural. */
+  hasSynthesis: boolean;
   /** The brief, rendered on the server. */
   children: ReactNode;
 }) {
@@ -238,6 +300,11 @@ export function SectionRow({
   >(regenerateBriefAction, {});
 
   const unsupported = section.sourceIds.length === 0;
+  const grounding = singleBriefGrounding({
+    assignedIds: section.sourceIds,
+    sources,
+    hasSynthesis,
+  });
 
   return (
     <Card tone="quiet" className="space-y-4">
@@ -357,15 +424,13 @@ export function SectionRow({
                 : "Write this brief"}
           </Button>
         </form>
-        {/* What it actually costs (#101). One section's call still carries the
-            whole source pack — 98% of a full run's prompt — so it lands near
-            70% of a whole-outline run, and doing several sections one at a time
-            costs more than doing them together. This used to say "cheaper",
-            which was most persuasive exactly when it was most wrong. */}
-        <span className="text-xs leading-5 text-muted">
-          One section only, at most of the cost of a full run — every brief
-          reads the whole source pack. To redo several sections, regenerating
-          the outline is cheaper.
+        {/* #108: this button grounds only on the sources assigned here, so
+            what it will draw on is said before it spends anything, including
+            when that is nothing at all. */}
+        <span
+          className={`text-xs leading-5 ${grounding.structural ? "text-warning" : "text-muted"}`}
+        >
+          {grounding.text}
           {briefEdited ? " This replaces your edit." : ""}
         </span>
       </div>

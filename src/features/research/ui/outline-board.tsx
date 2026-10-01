@@ -161,6 +161,7 @@ export function OutlineBoard({
                     notes={notes}
                     hasBrief={brief !== null}
                     briefEdited={section.briefEditedAt !== null}
+                    hasSynthesis={hasSynthesis}
                   >
                     {brief ? (
                       <BriefEditor

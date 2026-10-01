@@ -78,7 +78,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R1 | Done | `server/question-coach.ts` at ADVICE level behind `runMetered`; §8 bare author-year backstop; candidates with trade-offs; save-and-edit question form; coach run cached on `coachOutput`/`coachGeneratedAt` |
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
-| R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration as the cheaper default; cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed and unfixed — #107, #108, #109, #110. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
+| R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed and unfixed — #107, #108, #109, #110. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
 | R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 approved 20 Sept 2026 and R4's pass is done, so nothing blocks R5** |
 
 ### What R3-19 verified, and what it did not
@@ -293,7 +293,7 @@ sources across 4 IMRaD sections fit. The overflow it guards was predicted at
 | # | What |
 | --- | --- |
 | [#107](https://github.com/KianAngeles/Thales/issues/107) | Methodology guidance decides for the student, nondeterministically. The one above. Read it before R5 |
-| [#108](https://github.com/KianAngeles/Thales/issues/108) | Section source assignment has no effect on brief content — 3 assigned, 11 cited. Correct against `PROJECT`-level grounding as specced, so not an R4 defect; a product question for R5, where generation becomes section-scoped |
+| [#108](https://github.com/KianAngeles/Thales/issues/108) | Section source assignment had no effect on brief content — 3 assigned, 11 cited. **Decided as D11** (`roadmap.md` §11, decided 21 Sept, recorded 1 Oct 2026): a single section's brief grounds only on its assigned sources via `assembleSectionPack`; the whole-outline run keeps the project pack |
 | [#109](https://github.com/KianAngeles/Thales/issues/109) | A custom section gets no word target — the add-section dialog never sends the field the action reads, so the number input renders empty |
 | [#110](https://github.com/KianAngeles/Thales/issues/110) | Three unconfirmed observations: near-invisible reorder arrows, settings tabs needing two clicks, and two copies of each section's controls in the accessibility tree. Reading the code does not explain the third |
 
@@ -390,10 +390,9 @@ Three things from R4 belong inside R5 rather than after it:
   does, and the module is a module for that reason — import it rather than
   writing a second one, and any new ADVICE-level field should carry
   `GuidancePoint` or go through `decidingPhrases` before it is stored.
-- **#108 — what a section-scoped draft grounds on.** R5 is where section
-  assignment either starts meaning what students already read it as meaning, or
-  is permanently a planning-only control the UI has to stop overselling.
-  Decide, do not inherit.
+- **#108 — decided as D11.** A section-scoped brief or draft grounds only on
+  that section's assigned sources. R5-4 reuses `assembleSectionPack` from
+  `server/source-pack.ts`; do not build a second section pack.
 - **#99 — boilerplate card fields.** R4's briefs are generated from source
   cards and R5's prose is generated downstream of both, so boilerplate feeds
   straight through. If #99 lands first, briefs should be regenerated against
@@ -404,8 +403,8 @@ and #110 (three unconfirmed UI observations). Also still un-run from R4's pass
 itself — the full eleven-source distribution across the outline, note filing,
 the generic no-synthesis path, and a methodical dark-mode walk of the Outline
 tab (`testing.md` §6a). The distribution one is worth doing before R5 rather
-than alongside it: R5 makes generation section-scoped, and #108 turns on what
-assignment is supposed to mean, so knowing the assignment surface holds up at
+than alongside it: R5 makes generation section-scoped, and since D11 assignment
+decides what a section's brief draws on, so knowing the assignment surface holds up at
 full scale is input to that decision rather than cleanup after it.
 
 ---
