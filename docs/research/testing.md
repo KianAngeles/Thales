@@ -320,7 +320,30 @@ it is the reservation calculation rather than anything about the synthesis call.
 | [#107](https://github.com/KianAngeles/Thales/issues/107) | **Methodology guidance crosses from advising into deciding, nondeterministically.** Same project, same inputs: one run wrote "The study design will be correlational…", the next wrote "Choose a research design (e.g., cross-sectional, correlational)…". The second is right; the first contradicts the panel's own label, "not a decision made for you". See §6b — this is the finding the pass exists for |
 | [#108](https://github.com/KianAngeles/Thales/issues/108) | Section source assignment has no effect on brief content — Introduction had 3 sources assigned and its brief cited 11. Correct against `PROJECT`-level grounding as specced, and a product question for R5, where generation becomes section-scoped. Not a defect in R4 |
 | [#109](https://github.com/KianAngeles/Thales/issues/109) | A custom section gets no word target; the number input renders empty. The add-section dialog never sends the field the action reads |
-| [#110](https://github.com/KianAngeles/Thales/issues/110) | Three **unconfirmed** observations: the reorder arrows looked nearly invisible in screenshots, the settings tabs sometimes needed two clicks, and the accessibility tree reported two copies of each section's controls. Reading the code does not explain the third, which is why it is filed as a check rather than a fix |
+| [#110](https://github.com/KianAngeles/Thales/issues/110) | Three **unconfirmed** observations: the reorder arrows looked nearly invisible in screenshots, the settings tabs sometimes needed two clicks, and the accessibility tree reported two copies of each section's controls. **Checked on 27 September 2026 — none is an app defect.** The arrows measure 15.6:1 (light) and 16.0:1 (dark) against the quiet card, and 3.7:1 / 5.6:1 even disabled. The other two are the automation tool, not the page — see *Known trap* below |
+
+### Known trap — an automated browser tab can be a background tab
+
+Claude in Chrome drives tabs that Chrome may treat as hidden
+(`document.visibilityState === "hidden"`). A hidden tab runs no
+`requestAnimationFrame`, and React 19.2 reveals a completed streaming boundary on
+an animation frame. So on any streamed page — the research workspace and
+settings both — the server-rendered copy stays parked in a
+`<div hidden id="S:n">` next to the live, hydrated one, until something paints a
+frame.
+
+That one mechanism produced two of #110's observations:
+
+- **"Two copies of every control."** The snapshot tool reads `hidden`
+  subtrees. On the outline project there were two `Research phases` tablists and
+  64 `Move …` buttons; after one screenshot painted a frame, one tablist and 32.
+- **"Tabs need two clicks."** Real clicks sent to the hidden tab were not
+  delivered at all. Once a screenshot had brought the tab forward, one click
+  switched the settings section every time.
+
+Before filing a duplicated-DOM or lost-input finding from an automated pass,
+check `document.visibilityState` and whether a `div[hidden][id^="S:"]` is still
+present. Take a screenshot first, then measure.
 
 ### Not covered — do not read this as a full pass
 
