@@ -78,6 +78,12 @@ export async function generateGeminiResearchJson(input: {
           ...(input.maxOutputTokens
             ? { maxOutputTokens: input.maxOutputTokens }
             : {}),
+          // Off, as on every other Gemini call here (`client.ts` counts
+          // thoughts on that assumption). Thinking tokens come out of
+          // `maxOutputTokens`: left on, a capped research answer could spend
+          // its ceiling thinking, arrive truncated, fail to parse, and still
+          // be charged — twice, with the stricter retry.
+          thinkingConfig: { thinkingBudget: 0 },
           responseMimeType: "application/json",
           responseJsonSchema: input.schema,
         },

@@ -19,7 +19,8 @@ const mocks = vi.hoisted(() => ({
   runMetered: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
   readPreferences: vi.fn(),
-  estimateGeneration: vi.fn(),
+  estimatePromptGeneration: vi.fn(),
+  coachRequestSize: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -40,6 +41,7 @@ vi.mock("@/src/features/research/server/projects", () => ({
 // so the class it needs comes from the domain module instead.
 vi.mock("@/src/features/research/server/question-coach", () => ({
   runQuestionCoach: mocks.runQuestionCoach,
+  coachRequestSize: mocks.coachRequestSize,
 }));
 vi.mock("@/src/features/study-partner/server/chain", () => ({
   isAnyChatProviderConfigured: mocks.isAnyChatProviderConfigured,
@@ -48,7 +50,7 @@ vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: mocks.readPreferences,
 }));
 vi.mock("@/src/features/usage/domain/estimates", () => ({
-  estimateGeneration: mocks.estimateGeneration,
+  estimatePromptGeneration: mocks.estimatePromptGeneration,
 }));
 vi.mock("@/src/features/usage/server/meter", async () => {
   const actual = await vi.importActual<
@@ -106,7 +108,8 @@ beforeEach(() => {
   mocks.readOwnedProject.mockResolvedValue(project);
   mocks.isAnyChatProviderConfigured.mockReturnValue(true);
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GEMINI" });
-  mocks.estimateGeneration.mockReturnValue({ credits: 1 });
+  mocks.coachRequestSize.mockReturnValue({ promptChars: 3_000, maxOutputTokens: 4_096 });
+  mocks.estimatePromptGeneration.mockReturnValue({ credits: 1 });
   mocks.saveTopic.mockResolvedValue(true);
   mocks.saveCoachRun.mockResolvedValue(true);
   mocks.clearCoachRun.mockResolvedValue(true);
@@ -133,6 +136,21 @@ describe("running the coach", () => {
         feature: UsageFeature.RESEARCH_WRITING,
       }),
     );
+  });
+
+  it("holds for the prompt the coach sends, not a flat guess (#101)", async () => {
+    // The hold used to be `estimateGeneration({ documents: [] })`, a flat
+    // 1,200-character prompt, and RESEARCH_WRITING settled above its hold on
+    // every run measured. It is sized from the exact input the run is given.
+    await runQuestionCoachAction({}, coachForm());
+
+    const [coachInput] = mocks.runQuestionCoach.mock.calls[0];
+    expect(mocks.coachRequestSize).toHaveBeenCalledWith(coachInput);
+    expect(mocks.estimatePromptGeneration).toHaveBeenCalledWith({
+      promptChars: 3_000,
+      maxOutputTokens: 4_096,
+    });
+    expect(mocks.runMetered.mock.calls[0][0].estimate).toEqual({ credits: 1 });
   });
 
   it("gates the meter around the generation rather than beside it", async () => {

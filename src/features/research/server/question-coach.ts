@@ -112,6 +112,22 @@ export function buildCoachPrompt(
   ].join("\n");
 }
 
+/** The answer ceiling every coach request runs under, on every provider. */
+const COACH_MAX_OUTPUT_TOKENS = 4_096;
+
+/**
+ * What the coach's hold should price (#101): the stricter prompt, which is the
+ * longer of the two a run can send, and the answer ceiling. The prompt is
+ * project metadata and rules only, but those rules alone run past the flat
+ * 1,200 characters the hold used to assume.
+ */
+export function coachRequestSize(input: QuestionCoachInput) {
+  return {
+    promptChars: buildCoachPrompt(input, { strict: true }).length,
+    maxOutputTokens: COACH_MAX_OUTPUT_TOKENS,
+  };
+}
+
 /** The structured-output contract, in the one dialect both provider families take. */
 const COACH_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -159,7 +175,14 @@ function buildAttempts(): Attempt[] {
       label: "Gemini",
       model: geminiResearchModel,
       run: (prompt) =>
-        generateGeminiResearchJson({ prompt, schema: COACH_SCHEMA, temperature: 0.5 }),
+        generateGeminiResearchJson({
+          prompt,
+          schema: COACH_SCHEMA,
+          temperature: 0.5,
+          // The ceiling the hold priced (#101). Without it Gemini answers up
+          // to its model default, well past what was reserved.
+          maxOutputTokens: COACH_MAX_OUTPUT_TOKENS,
+        }),
     });
   }
 
@@ -175,6 +198,7 @@ function buildAttempts(): Attempt[] {
           schemaName: "research_question_coach",
           schema: COACH_SCHEMA,
           temperature: 0.5,
+          maxTokens: COACH_MAX_OUTPUT_TOKENS,
         }),
     });
   }

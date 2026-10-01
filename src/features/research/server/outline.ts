@@ -700,8 +700,9 @@ export function validateBriefs(
  * would multiply the cost by the section count for no gain — the model needs the
  * same pack and the same question in context for all of them, and a brief for
  * the discussion is only coherent while the introduction's is in view.
- * Regenerating a *single* brief is a separate, smaller, cheaper call
- * (`runSingleBrief`) and is the default action a student is offered.
+ * Regenerating a *single* brief (`runSingleBrief`) is a separate call with a
+ * smaller answer but the same pack, so it costs roughly 70% of this one
+ * (#101) — cheaper per click, dearer per outcome if repeated section by section.
  *
  * The retry loop is the synthesis one, for the same reason: a response that
  * cited by name or came back unreadable is a prompt problem rather than a
@@ -864,10 +865,11 @@ export async function runOutlineBriefs(
 /**
  * Regenerate one section's brief.
  *
- * The cheaper default, per roadmap §7. It is the same call with one section in
- * `sections`, which is why there is no second prompt builder and no second
- * schema: a divergence between the two would show up as one brief that reads
- * differently from its neighbours, which is the kind of bug nobody files.
+ * The same call with one section in `sections`, which is why there is no second
+ * prompt builder and no second schema: a divergence between the two would show
+ * up as one brief that reads differently from its neighbours, which is the kind
+ * of bug nobody files. It is also why it costs ~70% of a full run rather than a
+ * quarter of one (#101) — the pack is the same either way.
  */
 export async function runSingleBrief(
   input: OutlineBriefInput,
