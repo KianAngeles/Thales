@@ -273,8 +273,10 @@ persistence, and the coverage derivation reacting correctly to it — but it is
 not the distribution step, and an outline was never taken to full support. The
 eleven-source figure recorded further down is the **brief-generation pack**,
 which is a different thing; [#108](https://github.com/KianAngeles/Thales/issues/108)
-is the proof that it is a different thing, since assignment demonstrably does
-not reach brief content. The two numbers sit close together and must not be
+is the proof that it is a different thing, since assignment demonstrably did
+not reach brief content at the time of this pass. (Since D11, recorded
+1 October 2026, a single-section brief grounds only on its assigned sources;
+the whole-outline run still uses the project pack.) The two numbers sit close together and must not be
 read as one result.
 
 ### Verified live

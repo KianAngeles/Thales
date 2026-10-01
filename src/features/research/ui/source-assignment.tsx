@@ -153,19 +153,20 @@ export function SourceAssignment({
           citation — nothing here says the source has been cited, only that you
           intend it to support this part of the paper.
         </p>
-        {/* #108. Assignment reads as scoping the brief, and it does not: brief
-            generation is one PROJECT-grounded call over the whole pack, so an
-            Introduction with three sources assigned gets a brief that can cite
-            all eleven. Said here, where the control is, until R5 decides
-            whether section drafts ground on their assignment. */}
-        {/* Says only what assignment does not do. What a brief *does* draw on
-            varies — no sources at all before a synthesis exists, and a capped
-            pack above MAX_SYNTHESIS_SOURCES — and the brief states its own
-            grounding, so this claims neither. */}
+        {/* #108, approved 21 September 2026: a single-section brief grounds
+            only on the sources assigned here, and the whole-outline run keeps
+            the project pack so sections do not overlap. This replaces #122's
+            copy, which said the opposite while the decision was open.
+            Still says nothing about *which* project sources the whole-outline
+            run uses: before a synthesis it uses none, and above
+            MAX_SYNTHESIS_SOURCES only some, and the brief states its own
+            grounding. */}
         <p className="mt-3 text-sm leading-7 text-muted">
-          It drives the coverage flags on this tab. It does not choose which
-          sources this section&apos;s brief draws on: briefs are written for the
-          whole outline at once, not from each section&apos;s assigned sources.
+          It decides what this section&apos;s own brief draws on: writing or
+          regenerating this brief uses only the sources assigned here.
+          &ldquo;Regenerate all briefs&rdquo; still works from the whole
+          project, so the sections do not overlap. It also drives the coverage
+          flags on this tab.
         </p>
 
         {sources.length === 0 ? (

@@ -746,3 +746,135 @@ describe("outlineRequestSize — #101", () => {
     );
   });
 });
+
+// #108: "Write/Regenerate this brief" grounds only on the section's assigned
+// sources. The action builds that pack; these tests hold what the run does
+// with it.
+describe("a section-scoped run — #108", () => {
+  const one = [targets[0]];
+  const sectionPacked = [packed[0]];
+  const sectionInput = {
+    ...input,
+    sections: one,
+    packed: sectionPacked,
+    pack: buildSourcePack(sectionPacked),
+    synthesisDigest: "Theme: Measurement\n  - One scale dominates. [S1]",
+    sectionScope: { hasSynthesis: true },
+  };
+
+  it("marks the brief section-scoped", async () => {
+    const run = await runSingleBrief(sectionInput);
+
+    expect(run.briefs.get("sec1")?.scope).toBe("section");
+    expect(run.briefs.get("sec1")?.packSourceIds).toEqual(["s1"]);
+  });
+
+  it("tells the model the sources are the section's own", async () => {
+    await runSingleBrief(sectionInput);
+
+    const prompt = mocks.completeStructured.mock.calls[0][1][0].content;
+
+    expect(prompt).toContain("assigned to this section");
+    expect(prompt).toContain("=== [S1] ===");
+    expect(prompt).not.toContain("=== [S2] ===");
+  });
+
+  it("holds citation closure to the narrower pack", async () => {
+    // [S2] is a real project source, but not one this section was given, so
+    // it cannot resolve: the existing validator, pointed at the section pack.
+    mocks.completeStructured.mockResolvedValue({
+      sections: [
+        {
+          slot: "rrl",
+          argument: "Building on [S2].",
+          literaturePoints: [{ text: "A claim.", sourceIds: ["S2"] }],
+        },
+      ],
+    });
+
+    const run = await runSingleBrief(sectionInput);
+    const brief = run.briefs.get("sec1")!;
+
+    expect(brief.argument).not.toContain("[S2]");
+    expect(brief.literaturePoints[0].kind).toBe("interpretation");
+  });
+
+  it("falls back to structural guidance when nothing is assigned, and says why", async () => {
+    const run = await runSingleBrief({
+      ...sectionInput,
+      packed: [],
+      pack: buildSourcePack([]),
+      synthesisDigest: "",
+    });
+    const brief = run.briefs.get("sec1")!;
+    const prompt = mocks.completeStructured.mock.calls[0][1][0].content;
+
+    expect(run.generic).toBe(true);
+    expect(brief.generic).toBe(true);
+    expect(brief.genericReason).toBe("no-section-sources");
+    expect(prompt).toContain("No sources are assigned to this section");
+    expect(prompt).not.toContain("have not synthesised");
+    expect(prompt).toContain('"literaturePoints": an empty array');
+  });
+
+  it("is generic for want of a synthesis when there is none, sources or not", async () => {
+    const run = await runSingleBrief({
+      ...sectionInput,
+      synthesisDigest: "",
+      sectionScope: { hasSynthesis: false },
+    });
+
+    expect(run.briefs.get("sec1")?.genericReason).toBe("no-synthesis");
+    expect(mocks.completeStructured.mock.calls[0][1][0].content).not.toContain(
+      "=== [S1] ===",
+    );
+  });
+
+  it("stays grounded on the section's cards when no synthesis claim is wholly theirs", async () => {
+    // A synthesis exists, but every claim also rests on a source outside the
+    // section, so the digest is empty. The section still has its sources.
+    const run = await runSingleBrief({ ...sectionInput, synthesisDigest: "" });
+
+    expect(run.generic).toBe(false);
+    expect(run.briefs.get("sec1")?.genericReason).toBeNull();
+    expect(mocks.completeStructured.mock.calls[0][1][0].content).toContain(
+      "=== [S1] ===",
+    );
+  });
+
+  it("is held for the section's prompt, not the project's", () => {
+    // Cards at a realistic size (~1.5 kB, architecture.md §3): the fixture's
+    // one-line cards are shorter than the section-scope instruction itself.
+    const sized = packed.map((entry) => ({ ...entry, text: "x".repeat(1_500) }));
+    const sectionSize = outlineRequestSize({
+      ...sectionInput,
+      packed: [sized[0]],
+      pack: buildSourcePack([sized[0]]),
+    }).promptChars;
+    const projectSize = outlineRequestSize({
+      ...input,
+      sections: one,
+      packed: sized,
+      pack: buildSourcePack(sized),
+    }).promptChars;
+
+    expect(sectionSize).toBeLessThan(projectSize);
+  });
+});
+
+describe("a whole-outline run keeps the project pack — #108", () => {
+  it("marks every brief project-scoped", async () => {
+    const run = await runOutlineBriefs(input);
+
+    expect([...run.briefs.values()].every((brief) => brief.scope === "project")).toBe(
+      true,
+    );
+    expect(run.briefs.get("sec1")?.packSourceIds).toEqual(["s1", "s2"]);
+  });
+
+  it("records no synthesis as the reason it went generic", async () => {
+    const run = await runOutlineBriefs({ ...input, synthesisDigest: "" });
+
+    expect(run.briefs.get("sec1")?.genericReason).toBe("no-synthesis");
+  });
+});

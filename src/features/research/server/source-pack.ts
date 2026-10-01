@@ -160,6 +160,61 @@ export async function assembleSourcePack(
     select: packSourceSelect,
   });
 
+  return packFromSources(sources);
+}
+
+export type SectionPackResult = SourcePackResult & {
+  /**
+   * Sources assigned to the section, qualifying or not. Zero and "assigned but
+   * none qualify" are different things to tell a student, and `packed` alone
+   * cannot say which.
+   */
+  assignedCount: number;
+};
+
+/**
+ * Assemble the pack for one section: only the sources assigned to it (#108).
+ *
+ * The builder behind "Write/Regenerate this brief", and the one R5-4's
+ * section-scoped drafts reuse. Same tier filter, cap, budget and exclusion
+ * naming as the project pack, because it is the same code past the query.
+ * Numbered from [S1] within the section, so a section brief's markers resolve
+ * against its own `packSourceIds` and not the project's numbering.
+ *
+ * Takes a section id rather than source ids, for `assembleSourcePack`'s reason:
+ * nothing a client sends can name a source into the pack. Both the source and
+ * the section are filtered on `userId` directly, and on the project, so a
+ * section id from another project or another student matches nothing.
+ *
+ * An unassigned project source is not in `excluded`. It was not left out of
+ * this pack; it was never part of what the section asked for.
+ */
+export async function assembleSectionPack(
+  userId: string,
+  projectId: string,
+  sectionId: string,
+): Promise<SectionPackResult> {
+  const sources = await prisma.researchSource.findMany({
+    where: {
+      projectId,
+      userId,
+      sections: { some: { id: sectionId, projectId, userId } },
+    },
+    orderBy: { position: "asc" },
+    select: packSourceSelect,
+  });
+
+  return { ...packFromSources(sources), assignedCount: sources.length };
+}
+
+/** Everything past the query, shared by the project and section packs. */
+function packFromSources(
+  sources: Awaited<
+    ReturnType<
+      typeof prisma.researchSource.findMany<{ select: typeof packSourceSelect }>
+    >
+  >,
+): SourcePackResult {
   const rows = buildMatrix(sources as MatrixSource[]);
 
   const qualifying = sources.filter(

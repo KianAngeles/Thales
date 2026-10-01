@@ -70,13 +70,28 @@ export function SectionBriefCard({
 
   return (
     <div className="space-y-5">
-      {brief.generic ? (
+      {/* Two causes, two remedies (#108): the banner names the one that
+          applied when the brief was written. */}
+      {brief.generic && brief.genericReason === "no-section-sources" ? (
+        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          This brief was written with no source assigned to this section that
+          could ground it, so it describes the shape of the section and not your
+          literature. Assign sources read in full, then regenerate it.
+        </p>
+      ) : brief.generic ? (
         <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
           This brief was written before you synthesised any sources, so it
           describes the shape of the section and not your literature. Synthesise,
           then regenerate it to have your sources brought in.
         </p>
-      ) : null}
+      ) : (
+        // Which button produced it. The two look alike and ground differently.
+        <p className="text-xs leading-5 text-muted">
+          {brief.scope === "section"
+            ? `Drawn only from the ${brief.packSourceIds.length} source${brief.packSourceIds.length === 1 ? "" : "s"} assigned to this section when it was written.`
+            : "Drawn from your whole project's sources, not only the ones assigned to this section."}
+        </p>
+      )}
 
       {brief.purpose ? (
         <BriefSection label="What this section does">

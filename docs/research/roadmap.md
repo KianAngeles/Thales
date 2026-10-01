@@ -131,9 +131,11 @@ one that holds in some features and not others. #109 was the add-section dialog
 never sending the word target its action read; a hand-added section now derives
 one from the outline's existing average.
 
-The other two — assignment not reaching brief content (#108, a product question
-for R5 rather than a defect) and three unconfirmed UI observations (#110) —
-remain filed and unfixed.
+**#108 is decided (D11, §11):** a single section's brief grounds only on that
+section's assigned sources, and the whole-outline run keeps the project pack.
+The decision was made on 21 September and recorded on 1 October 2026; the
+code and the copy #122 had shipped against it were corrected together.
+Three unconfirmed UI observations (#110) remain filed.
 
 **Next: R5 — draft** (§8). **D4 was approved on 2026-09-20 as recommended, so
 R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
@@ -142,11 +144,9 @@ every mode, and no bulk drafting action. §11 records the terms; R5 implements
 them rather than revisiting them.
 
 R4's manual pass is done, so nothing procedural stands before R5 either. Two
-things belong in it rather than after it. **#108** — whether a section-scoped
-draft grounds on that section's assigned sources or on the whole project pack.
-R5 is the phase where that stops being hypothetical, and a student who assigns
-three papers and reads a brief citing eleven has already been shown a control
-that does not do what it looks like it does. And **#107**, because R5 generates
+things belong in it rather than after it. **#108**, now decided as D11: R5-4's
+section drafts ground on the section's assigned sources, through the same
+`assembleSectionPack` the single-brief run already uses. And **#107**, because R5 generates
 considerably more `ADVICE`-level prose than R4 does, so an unenforced
 advising/deciding boundary gets proportionally more expensive to leave open.
 Neither blocks the phase starting.
@@ -874,7 +874,8 @@ to a generic brief and say so when synthesis is absent).
 ### AI calls
 **One per outline generation** covering all sections' briefs in a single
 structured response. Not one per section. Regenerating a single section's brief
-is a second, smaller call and is the cheaper default action.
+is a second call, grounded only on that section's assigned sources (D11, #108),
+so its size follows how many are assigned.
 
 ### Grounding rules
 Mixed and explicitly separated. Structural guidance is `ADVICE`. Any brief
@@ -916,8 +917,10 @@ were all driven and met. "Assigns their eleven sources across it" was not:
 three sources onto one section were, which exercises the write, its persistence
 and the coverage derivation without ever taking the outline to full support
 ([`testing.md`](./testing.md) §6a). The eleven-source number recorded elsewhere
-in that section is the brief-generation pack, which #108 establishes is
-independent of assignment — the two must not be read as one result. **Finishing
+in that section is the brief-generation pack, which #108 established was
+independent of assignment at the time — the two must not be read as one
+result. (Since D11, a single-section brief does follow assignment; the
+whole-outline run still does not.) **Finishing
 this clause is the cheapest outstanding verification R4 has**, and it needs no
 new project.
 
@@ -1075,7 +1078,7 @@ a "draft my whole paper" action must not exist.
 | R5-1 | R5 migration |
 | R5-2 | `domain/assist-mode.ts` + exhaustive tests |
 | R5-3 | `UserPreference.researchDraftMode` + settings row |
-| R5-4 | `server/drafting.ts` — section-scoped pack, mode-specific prompts |
+| R5-4 | `server/drafting.ts` — section-scoped pack via the existing `assembleSectionPack` (D11; do not build a second one), mode-specific prompts |
 | R5-5 | Extend `citation-validation.ts` to prose markers + tests |
 | R5-6 | `server/critique.ts` — read-only by construction |
 | R5-7 | `actions/draft.ts` with the server-side mode gate |
@@ -1298,6 +1301,37 @@ appendix in R6 can only be honest about work that happened that way.
 | **D8** | Can a project reuse an existing `Collection`? | **No coupling in v1.** A project owns its sources. Linking the two creates a many-to-many between two organisational systems with different lifecycles, for a convenience a student gets anyway by uploading the PDF (content hashing dedupes the storage). | Recommended — proceed |
 | **D9** | Are source cards generated automatically on upload? | **No — explicit per source, plus a cost-stated batch action.** Automatic generation would spend the daily allowance on sources the student has not decided to keep. | Recommended — proceed |
 | **D10** | Does the project chat share the study-partner sidebar? | **No.** `RESEARCH` sessions are listed inside their project, not in the global chat list, for the same reason widget sessions are excluded — a project's threads belong to the project. | Recommended — proceed |
+| **D11** | What does a single section's brief ground on? (#108) | **Per-section scoping.** "Write/Regenerate this brief" grounds **only** on that section's assigned sources; "Write/Regenerate all briefs" keeps the whole project pack, because it needs the whole paper in view to keep sections from overlapping. A section with no qualifying assigned source falls back to structural-only guidance and says so before any credit is spent. Citation closure applies unchanged to the narrower pack, through the existing validator. The scoped pack is built once, in `assembleSectionPack` (`server/source-pack.ts`), and R5-4 reuses it rather than building its own. | **Approved** (decided 2026-09-21, recorded 2026-10-01) |
+
+### D11 — per-section scoping (#108)
+
+Decided on **21 September 2026**, right after the R4 manual pass, and not
+written down until **1 October 2026**. In the ten days between, #122 shipped
+dialog copy telling students that assignment does *not* scope a brief, which
+was true of the code and the opposite of the decision. That gap is why this
+row exists: an approved decision that lives only in someone's head gets built
+against.
+
+What it settles, beyond the table row:
+
+- **The two buttons ground differently, on purpose.** The whole-outline run
+  is the one place the model has to see every section at once, so it keeps
+  the project pack. The single-section run is the one a student uses after
+  assigning sources, so it honours the assignment. A brief records which
+  produced it (`SectionBrief.scope`) and says so on the card.
+- **A synthesis claim enters a section's digest only if every source it
+  cites is assigned to the section.** Trimming a two-paper claim to the one
+  paper in scope would attribute it to that paper, and the citation validator
+  cannot see that, because the remaining marker resolves.
+- **No assigned source is not "no synthesis".** The two make a brief
+  structural for different reasons with different remedies, so the brief
+  records which (`SectionBrief.genericReason`). And a section whose sources
+  appear in no wholly-supported claim still grounds on its own cards: a
+  synthesis exists, and treating an empty section digest as "generic" would
+  make assigning sources the way to lose them.
+- **The hold follows the scope.** A single-section run is sized from its own
+  prompt, so it is now genuinely smaller than a full run in proportion to
+  how few sources are assigned, rather than ~98% of one (#101).
 
 ### Amendment to D7 — `RESEARCH_SOURCE_METADATA` (R2)
 

@@ -19,6 +19,8 @@ import type { PreferredProvider } from "@/src/features/settings/domain/defaults"
 import {
   METHODOLOGY_FIELD_KEYS,
   readGuidancePoint,
+  type BriefScope,
+  type GenericReason,
   type SectionBrief,
 } from "@/src/features/research/domain/outline";
 import {
@@ -169,6 +171,15 @@ export type OutlineBriefInput = {
   paperType: string;
   /** Themes and gaps, rendered compactly. Empty when synthesis is absent. */
   synthesisDigest: string;
+  /**
+   * Present when `packed` is one section's assigned sources rather than the
+   * project pack (#108). Absent for a whole-outline run.
+   *
+   * Carries `hasSynthesis` because a section digest can be empty while a
+   * synthesis exists (every claim also rests on a source outside the
+   * section), and that must not read as "no synthesis". See `genericReason`.
+   */
+  sectionScope?: { hasSynthesis: boolean };
 };
 
 export type OutlineBriefRun = {
@@ -177,7 +188,7 @@ export type OutlineBriefRun = {
   provider: AiProvider;
   model: string;
   degradedGrounding: boolean;
-  /** No synthesis was available, so the briefs are structural only. */
+  /** Nothing grounded was available, so the briefs are structural only. */
   generic: boolean;
 };
 
@@ -213,9 +224,32 @@ export type OutlineBriefRun = {
  * A digest that comes back empty although artifacts exist — every claim dropped
  * because its sources are not in this pack — also counts as generic, which is
  * correct: there is genuinely nothing grounded to build on.
+ *
+ * **A section-scoped run (#108) keys on two things instead.** No synthesis is
+ * still generic, for every reason above. No assigned qualifying source is
+ * generic too, and says so separately, because its remedy is assigning a
+ * source rather than synthesising. But an empty *digest* is not: the section
+ * digest drops any claim that also rests on a source outside the section, so
+ * it can be empty while a synthesis exists and the section has its sources.
+ * Treating that as generic would turn assigning sources into the way to lose
+ * them. Those cards are cards the student has reviewed through the synthesis,
+ * so the rejection above, which is about having no synthesis at all, does not
+ * apply.
  */
+function genericReason(input: OutlineBriefInput): GenericReason | null {
+  if (input.sectionScope) {
+    if (!input.sectionScope.hasSynthesis) {
+      return "no-synthesis";
+    }
+
+    return input.packed.length === 0 ? "no-section-sources" : null;
+  }
+
+  return input.synthesisDigest.trim().length === 0 ? "no-synthesis" : null;
+}
+
 function isGenericRun(input: OutlineBriefInput): boolean {
-  return input.synthesisDigest.trim().length === 0;
+  return genericReason(input) !== null;
 }
 
 const CITATION_RULES = [
@@ -253,13 +287,22 @@ export function buildOutlinePrompt(
   options: { strict: boolean },
 ): string {
   const hasSources = input.packed.length > 0;
+  // A section run with a synthesis but nothing in its pack has no sources
+  // because none are assigned, not because nothing was synthesised (#108).
+  const unassignedSection =
+    !hasSources && input.sectionScope?.hasSynthesis === true;
 
   return [
     ...(options.strict ? STRICTER_PREFIX : []),
     "You are helping a student turn their research into a writing plan. For each section of their paper, write a brief.",
     hasSources
       ? "You have their structured notes on the papers they have read — not the papers themselves. Work only from what is below."
-      : "They have not synthesised any sources yet, so write the briefs structurally and make no claim about what the literature says.",
+      : unassignedSection
+        ? "No sources are assigned to this section, so write the brief structurally and make no claim about what the literature says."
+        : "They have not synthesised any sources yet, so write the briefs structurally and make no claim about what the literature says.",
+    hasSources && input.sectionScope
+      ? "The sources below are the ones the student assigned to this section. Draw only on them, even where the synthesis suggests other work exists."
+      : null,
     "",
     "Rules:",
     ...(hasSources ? CITATION_RULES : []),
@@ -280,7 +323,9 @@ export function buildOutlinePrompt(
     '- "argument": one or two sentences on what this section must establish for the paper to hold together. Structural, not empirical.',
     hasSources
       ? '- "literaturePoints": 2-5 entries, each { "text", "sourceIds" }, saying what the collected sources contribute to THIS section. Omit or leave empty for a section the literature does not bear on, such as the methodology.'
-      : '- "literaturePoints": an empty array. There is no synthesis to draw on.',
+      : unassignedSection
+        ? '- "literaturePoints": an empty array. This section has no sources to draw on.'
+        : '- "literaturePoints": an empty array. There is no synthesis to draw on.',
     '- "methodology": ONLY on the section whose slot is "methodology". An object with "design", "sampling", "instrument", "analysis" and "ethics". Each is an object with "decision" (a question the student answers, ending in "?"), "considerations" (2-4 short entries on what to weigh) and "justifyAgainst" (what their answer has to stand up to). Omit it entirely for every other section.',
     // From `domain/advice-mood.ts`, which also holds the check that enforces
     // them. One definition: a prompt asking for one thing while a check
@@ -402,8 +447,9 @@ function effectiveInput(input: OutlineBriefInput): OutlineBriefInput {
  * it happens and a hold at twice the price would refuse students on the
  * strength of one that usually does not.
  *
- * The same size for a single-section regenerate: it sends the whole pack and
- * digest too, which is ~98% of a full run's prompt.
+ * A single-section run is sized from its own input, which since #108 carries
+ * only that section's assigned sources and the claims they wholly support.
+ * Before #108 it sent the whole pack, ~98% of a full run's prompt.
  */
 export function outlineRequestSize(input: OutlineBriefInput) {
   return {
@@ -540,6 +586,10 @@ export function validateBriefs(
   pack: SourcePack,
   options: {
     generic: boolean;
+    /** Defaults to "no-synthesis" for a generic run, the pre-#108 meaning. */
+    genericReason?: GenericReason | null;
+    /** Defaults to "project", the pre-#108 meaning. */
+    scope?: BriefScope;
     packSourceIds: string[];
     /** Second attempt: drop rejected guidance instead of asking for a retry. */
     dropRejectedGuidance: boolean;
@@ -684,6 +734,10 @@ export function validateBriefs(
       literaturePoints: literaturePoints.value,
       methodology,
       generic: options.generic,
+      genericReason: options.generic
+        ? (options.genericReason ?? "no-synthesis")
+        : null,
+      scope: options.scope ?? "project",
       // What a marker in `argument` resolves against when this is rendered,
       // long after the run. See the field's own note in domain/outline.ts.
       packSourceIds: options.packSourceIds,
@@ -700,9 +754,8 @@ export function validateBriefs(
  * would multiply the cost by the section count for no gain — the model needs the
  * same pack and the same question in context for all of them, and a brief for
  * the discussion is only coherent while the introduction's is in view.
- * Regenerating a *single* brief (`runSingleBrief`) is a separate call with a
- * smaller answer but the same pack, so it costs roughly 70% of this one
- * (#101) — cheaper per click, dearer per outcome if repeated section by section.
+ * Regenerating a *single* brief is a separate call (`runSingleBrief`) on that
+ * section's assigned sources only (#108), so its size follows the assignment.
  *
  * The retry loop is the synthesis one, for the same reason: a response that
  * cited by name or came back unreadable is a prompt problem rather than a
@@ -721,8 +774,11 @@ export async function runOutlineBriefs(
     );
   }
 
-  // Keyed on the synthesis, not on the pack. See `isGenericRun`.
-  const generic = isGenericRun(input);
+  // Keyed on the synthesis, not on the pack; and for a section, on its
+  // assignment too. See `genericReason`.
+  const reason = genericReason(input);
+  const generic = reason !== null;
+  const scope: BriefScope = input.sectionScope ? "section" : "project";
   const effective = effectiveInput(input);
 
   let sawBareCitation = false;
@@ -788,6 +844,8 @@ export async function runOutlineBriefs(
         // dropped rather than resolved against sources it never saw.
         validated = validateBriefs(raw, effective.sections, effective.pack, {
           generic,
+          genericReason: reason,
+          scope,
           // The pack in the order it was numbered, so `[S3]` in a stored brief
           // still means the third source that was sent.
           packSourceIds: effective.packed.map((entry) => entry.id),
@@ -865,11 +923,11 @@ export async function runOutlineBriefs(
 /**
  * Regenerate one section's brief.
  *
- * The same call with one section in `sections`, which is why there is no second
- * prompt builder and no second schema: a divergence between the two would show
- * up as one brief that reads differently from its neighbours, which is the kind
- * of bug nobody files. It is also why it costs ~70% of a full run rather than a
- * quarter of one (#101) — the pack is the same either way.
+ * Grounded on that section's assigned sources (#108): the caller passes a
+ * section pack and `sectionScope`. It is the same call with one section in
+ * `sections`, which is why there is no second prompt builder and no second
+ * schema: a divergence between the two would show up as one brief that reads
+ * differently from its neighbours, which is the kind of bug nobody files.
  */
 export async function runSingleBrief(
   input: OutlineBriefInput,

@@ -39,7 +39,10 @@ import {
 } from "@/src/features/research/domain/templates";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
-import { assembleSourcePack } from "@/src/features/research/server/source-pack";
+import {
+  assembleSectionPack,
+  assembleSourcePack,
+} from "@/src/features/research/server/source-pack";
 import {
   createSkeleton,
   outlineRequestSize,
@@ -124,15 +127,24 @@ export async function createOutlineAction(
   };
 }
 
-/** The pack, the digest, and the targets one brief generation needs. */
+/**
+ * The pack, the digest, and the targets one brief generation needs.
+ *
+ * `sectionId` decides the grounding (#108, approved 21 September 2026):
+ * with it, only the sources assigned to that section, and only the synthesis
+ * claims those sources wholly support; without it, the whole project pack.
+ */
 async function buildBriefInput(
   userId: string,
   projectId: string,
   targets: BriefTarget[],
+  sectionId?: string,
 ) {
   const [project, pack, artifacts] = await Promise.all([
     readOwnedProject(userId, projectId),
-    assembleSourcePack(userId, projectId),
+    sectionId
+      ? assembleSectionPack(userId, projectId, sectionId)
+      : assembleSourcePack(userId, projectId),
     listArtifacts(userId, projectId),
   ]);
 
@@ -161,6 +173,7 @@ async function buildBriefInput(
           readThemeMap(themeMap?.content),
           readGapAnalysis(gapAnalysis?.content),
           packIndexById,
+          { requireEverySource: sectionId !== undefined },
         )
       : "";
 
@@ -184,6 +197,9 @@ async function buildBriefInput(
       level: project.level,
       paperType: project.paperType,
       synthesisDigest: digest,
+      ...(sectionId
+        ? { sectionScope: { hasSynthesis: Boolean(themeMap || gapAnalysis) } }
+        : {}),
     },
   };
 }
@@ -327,11 +343,12 @@ export async function generateBriefsAction(
 }
 
 /**
- * Regenerate one section's brief.
+ * Write or regenerate one section's brief, from that section's assigned
+ * sources only (#108).
  *
- * Still metered, still one call, carrying one section rather than all of them.
- * Not much cheaper, though (#101): the prompt is the whole source pack either
- * way, so one section costs roughly 70% of a full run.
+ * Still metered, still one call. Its prompt carries one section and that
+ * section's sources, so it is held and charged for that rather than for the
+ * whole pack.
  */
 export async function regenerateBriefAction(
   _prevState: OutlineFormState,
@@ -375,10 +392,14 @@ export async function regenerateBriefAction(
     return { message: "That section could not be found." };
   }
 
+  // Only this section's assigned sources (#108). A section with none still
+  // gets a brief, structural only and marked so; the row says that before
+  // the button is pressed.
   const prepared = await buildBriefInput(
     appUser.id,
     projectId,
     toTargets([section], project.template),
+    section.id,
   );
 
   if (!prepared) {
@@ -711,6 +732,10 @@ export async function editBriefAction(
     })),
     methodology: existing?.methodology ?? null,
     generic: existing?.generic ?? true,
+    genericReason: existing ? existing.genericReason : "no-synthesis",
+    // Preserved for `packSourceIds`' reason: an edit does not change what the
+    // brief was generated from (#108).
+    scope: existing?.scope ?? "project",
     // Preserved, not recomputed: it records the pack this brief was *generated*
     // against, and a hand edit does not change which sources those were. Losing
     // it here would leave every marker in the edited text unresolvable.
