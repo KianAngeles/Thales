@@ -302,6 +302,149 @@ describe("sub-questions with nothing behind them", () => {
   });
 });
 
+describe("the same sentence under several sources", () => {
+  // Issue #100. The R3-19 verification project's Theme 2 read as nine papers
+  // converging; it was one sentence of card filler repeated nine times.
+  const filler =
+    "Screen time is associated with attention outcomes in adolescents across the studies reviewed.";
+
+  it("flags a finding repeated near-verbatim across sources, naming them", () => {
+    const warnings = buildCoverageWarnings({
+      rows: [
+        row({ sourceId: "a", title: "Paper A", findings: [filler] }),
+        row({ sourceId: "b", title: "Paper B", findings: [filler] }),
+        row({
+          sourceId: "c",
+          title: "Paper C",
+          // Differs by a word — exact matching would miss the common case.
+          findings: [filler.replace("adolescents", "teenagers")],
+        }),
+        row({
+          sourceId: "d",
+          title: "Paper D",
+          findings: ["Parental mediation moderated the effect in rural households."],
+        }),
+      ],
+      subQuestions: [],
+      now,
+    });
+
+    const repeated = warnings.filter((w) => w.id.startsWith("repeated-finding"));
+
+    expect(repeated).toHaveLength(1);
+    expect(repeated[0].title).toBe("3 sources carry a near-identical finding");
+    expect(repeated[0].detail).toContain("Paper A; Paper B; Paper C");
+    expect(repeated[0].detail).not.toContain("Paper D");
+  });
+
+  it("phrases it as a prompt to check, not a verdict", () => {
+    const detail = buildCoverageWarnings({
+      rows: [
+        row({ sourceId: "a", findings: [filler] }),
+        row({ sourceId: "b", findings: [filler] }),
+      ],
+      subQuestions: [],
+      now,
+    }).find((w) => w.id.startsWith("repeated-finding"))?.detail;
+
+    expect(detail).toContain("Check whether these papers genuinely agree");
+  });
+
+  it("ignores a short phrase two sources happen to share", () => {
+    // "Sample size was small." is agreement on nothing.
+    expect(
+      ids([
+        row({ sourceId: "a", findings: ["Sample size was small."] }),
+        row({ sourceId: "b", findings: ["Sample size was small."] }),
+      ]).some((id) => id.startsWith("repeated-finding")),
+    ).toBe(false);
+  });
+
+  it("does not flag findings that agree in different words", () => {
+    expect(
+      ids([
+        row({
+          sourceId: "a",
+          findings: ["Longer daily screen exposure predicted weaker sustained attention on the CPT."],
+        }),
+        row({
+          sourceId: "b",
+          findings: ["Adolescents with more recreational screen hours scored lower on attention tasks."],
+        }),
+      ]).some((id) => id.startsWith("repeated-finding")),
+    ).toBe(false);
+  });
+
+  it("does not flag one card repeating itself", () => {
+    // One source, one owner: a repetition inside a card is not a claim of
+    // agreement between papers.
+    expect(
+      ids([row({ sourceId: "a", findings: [filler, filler] })]).some((id) =>
+        id.startsWith("repeated-finding"),
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores excluded sources", () => {
+    expect(
+      ids([
+        row({ sourceId: "a", findings: [filler] }),
+        row({
+          sourceId: "b",
+          findings: [filler],
+          qualifies: false,
+          excludedReason: "You excluded it.",
+        }),
+      ]).some((id) => id.startsWith("repeated-finding")),
+    ).toBe(false);
+  });
+
+  it("counts near-identical claims in the saved synthesis", () => {
+    const claim = (text: string) => ({
+      text,
+      sourceIds: ["a"],
+      kind: "finding" as const,
+    });
+
+    const warning = buildCoverageWarnings({
+      rows: [row()],
+      subQuestions: [],
+      now,
+      themeMap: {
+        themes: [
+          { name: "Attention", claims: [claim(filler), claim(filler)] },
+          { name: "Sleep", claims: [claim(filler), claim("Sleep mediated part of the effect.")] },
+        ],
+        unthemedSourceIds: [],
+      },
+    }).find((w) => w.id === "repeated-claims");
+
+    expect(warning?.title).toBe("3 claims in the synthesis are near-identical");
+  });
+
+  it("still checks a saved synthesis after every source stops qualifying", () => {
+    // The theme map stays on screen when its sources are later excluded, and
+    // the warning must not vanish from beside it.
+    const claim = { text: filler, sourceIds: ["a"], kind: "finding" as const };
+
+    expect(
+      buildCoverageWarnings({
+        rows: [row({ qualifies: false, excludedReason: "You excluded it." })],
+        subQuestions: [],
+        now,
+        themeMap: {
+          themes: [{ name: "Attention", claims: [claim, claim] }],
+          unthemedSourceIds: [],
+        },
+      }).map((w) => w.id),
+    ).toEqual(["excluded", "repeated-claims"]);
+  });
+
+  it("says nothing about claims when there is no synthesis", () => {
+    expect(ids([row()])).not.toContain("repeated-claims");
+  });
+});
+
 describe("observations, not a grade", () => {
   it("says nothing at all about a balanced collection", () => {
     // Silence is the honest output. "No problems found" would be a judgement
