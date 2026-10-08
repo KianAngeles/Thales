@@ -256,7 +256,8 @@ milestone (R3 and R6), on a real account with real providers:
 ## 6a. The R4 manual pass — Outline (21 September 2026)
 
 Driven in the browser over two days against a real account, project
-`cmu14e6tn0000jkv8d99tlkqv`, on the free Groq tier. §6 above is the M1
+`cmu14e6tn0000jkv8d99tlkqv`, on the free tier — the brief runs themselves were
+answered by `gemini-2.5-flash`, not Groq. §6 above is the M1
 checklist; this is the R4 equivalent, recorded here rather than in the roadmap
 because what a pass *did not* cover is a testing fact and belongs next to the
 harness that will have to cover it later.
@@ -306,14 +307,21 @@ does nothing.
 
 | Run | Reserved | Actual |
 | --- | --- | --- |
-| First full brief generation (11 sources, 4 sections) | ~49 credits | **189 credits** — about 3.9x |
-| Regenerate, 3 of 4 sections rewritten | — | 170 credits |
+| First full brief generation (11 sources, 4 sections) | 81 credits | **189 credits** — about 2.3x |
+| Regenerate, 3 of 4 sections rewritten | 81 credits | 170 credits — about 2.1x |
 
-3.9x sits inside the 3-6x predicted on
-[#101](https://github.com/KianAngeles/Thales/issues/101), and is logged there as
-evidence. The point worth carrying: the under-estimate reproduced on a second
-feature, `RESEARCH_WRITING`, with a different prompt and a different schema — so
-it is the reservation calculation rather than anything about the synthesis call.
+*Corrected 8 October 2026.* This table said ~49 reserved and 3.9x. The stored
+hold (`UsageEntry.estimatedCredits`) was 81 on both runs. 49 is the old flat
+default at Groq's provider weight; the runs were answered by `gemini-2.5-flash`,
+which gives 81.
+
+2.3x is below the 3-6x predicted on
+[#101](https://github.com/KianAngeles/Thales/issues/101) but in the same
+direction, and is logged there as evidence. The point worth carrying: the
+under-estimate reproduced on a second feature, `RESEARCH_WRITING`, with a
+different prompt and a different schema — so it was the reservation calculation
+rather than anything about the synthesis call. #116 fixed it, and #101 closed
+on 8 October 2026; the hold now runs 1.9–2.4x *over* the charge (#126).
 
 ### Found — filed, not fixed
 

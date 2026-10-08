@@ -146,8 +146,8 @@ export function estimateChatTurn(input: {
  * `estimateGeneration` prices documents, and a research call has none: its
  * grounding is a source pack of cards. Passed `documents: []`, it reserved a
  * flat 1,200-character prompt and a 4,096-token answer against a request that
- * sends ~31,000 characters with an 8,192-token ceiling — a hold roughly a
- * quarter of the charge, measured at 49 reserved against 189 spent (#101).
+ * sends ~31,000 characters with an 8,192-token ceiling — a hold well under
+ * half the charge, measured at 81 reserved against 189 spent (#101).
  * The hold is what refuses a run a student cannot afford, so one that low lets
  * the run start and leaves them charged past what they were told they had.
  */

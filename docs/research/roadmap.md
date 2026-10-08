@@ -61,7 +61,8 @@ raw `[Sn]` markers rendering in every prose field but the claim bullets, and
 a sub-question coverage check that could never fire. All three are fixed;
 the two that are traps rather than typos are written up in
 [`grounding-and-citations.md`](./grounding-and-citations.md) §8a and
-[`testing.md`](./testing.md) §3a. Cost, measured on the free Groq tier:
+[`testing.md`](./testing.md) §3a. Cost, measured on the free tier (cards on
+Groq; the synthesis run itself was answered by `gemini-2.5-flash`):
 ~56 credits per source card, 317 for the synthesis run against a 150-250
 estimate (issue #101), with an 11-card pack at 6,657 tokens against Groq's
 8,000 cap — so **D5's 25-source scope is not reachable on a free provider**.
@@ -101,10 +102,14 @@ notes, the generic no-synthesis path was never exercised, and dark mode over
 the Outline tab was never walked methodically. §6a lists all four; do not read
 the phase as fully covered.
 
-The run cost 189 credits against a ~49-credit reservation — about 3.9x, inside
-the range predicted on issue #101 and logged there as evidence, which makes that
-under-estimate a property of the reservation calculation rather than of the
-synthesis call.
+The run cost 189 credits against an 81-credit hold — about 2.3x, below the
+3-6x predicted on issue #101 but in the same direction, and logged there as
+evidence, which makes that under-estimate a property of the reservation
+calculation rather than of the synthesis call. (Corrected 8 October 2026: this
+said ~49 and 3.9x. 49 is the old flat default at Groq's provider weight; the
+run was answered by Gemini, which gives 81.) #116 fixed the under-estimate and
+#101 closed on 8 October 2026; the hold now runs 1.9–2.4x *over* the charge,
+which is #126.
 
 The pass found one thing that matters more than the other three together.
 **Methodology guidance crosses from advising into deciding, nondeterministically**
@@ -135,7 +140,8 @@ one from the outline's existing average.
 section's assigned sources, and the whole-outline run keeps the project pack.
 The decision was made on 21 September and recorded on 1 October 2026; the
 code and the copy #122 had shipped against it were corrected together.
-Three unconfirmed UI observations (#110) remain filed.
+The three unconfirmed UI observations (#110) were checked and closed on
+1 October 2026 — none is an app defect.
 
 **Next: R5 — draft** (§8). **D4 was approved on 2026-09-20 as recommended, so
 R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
@@ -149,7 +155,10 @@ section drafts ground on the section's assigned sources, through the same
 `assembleSectionPack` the single-brief run already uses. And **#107**, because R5 generates
 considerably more `ADVICE`-level prose than R4 does, so an unenforced
 advising/deciding boundary gets proportionally more expensive to leave open.
-Neither blocks the phase starting.
+A third belongs in it too: **#126**, holds over-reserving 1.9–2.4x. R5-4 and
+R5-6 put drafting and critique through the same estimator with different
+output shapes, so how a hold sizes output is decided once, with those calls
+in view. None of the three blocks the phase starting.
 
 §12 risk 13 is still open. R2, R3 and R4 all shipped hand-written migrations
 that no diff can regenerate, and each is verified by executing it against an

@@ -1,4 +1,4 @@
-# Handoff — 7 August 2026, last updated 21 September 2026
+# Handoff — 7 August 2026, last updated 8 October 2026
 
 Written at a device switch. Start here. §1 is the newest state; the sections
 below it are older entries kept for the history they carry.
@@ -58,14 +58,16 @@ that look like code bugs and are not.
 
 ---
 
-## 1. In flight — Research Workspace, verified 21 September 2026
+## 1. In flight — Research Workspace, verified 8 October 2026
 
 **Phase 13 (Research Workspace) is at R0-R4 complete. M1 has shipped — the
 release gate in `roadmap.md` §6 was driven manually on a real account on
 18 September 2026 and met. R4 is built and, as of 21 September 2026, manually
 verified too, partially: `testing.md` §6a records what the pass covered and the
 four things it did not — one of them a clause of R4's own Definition of Done.
-R5 has not started.** The plan lives in
+R5 has not started.** Every issue the two manual passes filed — #99, #100,
+#101, #107, #108, #109, #110 — is closed as of 8 October 2026, as is #95. The one
+cost question left open, #126 (holds now over-reserve), waits for R5 on purpose. The plan lives in
 `docs/research/` — `roadmap.md` is the phase spec, `architecture.md` §3 is the
 budget argument everything downstream obeys, `data-model.md` §6 lists the SQL
 Prisma cannot express, `testing.md` §7 says how that SQL is verified.
@@ -78,7 +80,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R1 | Done | `server/question-coach.ts` at ADVICE level behind `runMetered`; §8 bare author-year backstop; candidates with trade-offs; save-and-edit question form; coach run cached on `coachOutput`/`coachGeneratedAt` |
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
-| R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed and unfixed — #107, #108, #109, #110. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
+| R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
 | R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 approved 20 Sept 2026 and R4's pass is done, so nothing blocks R5** |
 
 ### What R3-19 verified, and what it did not
@@ -133,13 +135,13 @@ and `testing.md` §3a.
 3. **A sub-question coverage check that could never fire**, because a single
    word shared by the whole collection counted as full support.
 
-### Seven research migrations, all applied
+### Eight research migrations, all applied
 
 `add_research_project`, `add_research_writing_usage_feature`,
 `add_research_coach_output`, `add_research_source_and_note`,
 `add_research_source_metadata_usage`, `add_research_artifact_and_chat`,
-`add_research_card_partial_read`. 28 migrations in the tree overall.
-`prisma migrate status` is clean.
+`add_research_card_partial_read`, `add_research_section`. 30 migrations in the
+tree overall. `prisma migrate status` is clean (checked 8 October 2026).
 
 **All of them are hand-written**, because no `shadowDatabaseUrl` is
 configured — `prisma migrate dev` cannot generate one and `migrate diff
@@ -149,16 +151,25 @@ against `DIRECT_URL` afterwards.
 
 ### Budget before you test anything
 
-Measured during R3-19 on the free Groq tier. Anyone driving this feature
-manually should plan against these, not against the in-app estimates:
+Measured on a real account. Source cards run on Groq and OpenRouter;
+synthesis and outline briefs were answered by `gemini-2.5-flash` on every run
+on record (`UsageEntry.provider`). Anyone driving this feature manually should
+plan against these:
 
 | Thing | Measured cost |
 | --- | --- |
-| One source card | ~56 credits |
-| One Synthesize run (11 cards in the pack) | **317 credits** |
+| One source card (R3-19) | ~56 credits |
+| One Synthesize run, 11 cards in the pack — 18 Sept 2026, before #121 turned Gemini thinking off | 317 credits |
+| One Synthesize run, 12 cards in the pack — 8 Oct 2026 | **145 credits**, against a 275-credit hold |
+| Regenerate all briefs, 3 of 4 sections rewritten — 8 Oct 2026 | **121 credits**, against a 294-credit hold |
 
-- **The Synthesize button's own estimate said 150-250. The run cost 317.** The
-  estimate is systematically low — issue #101. Do not budget from it.
+- **The hold now runs high, not low.** #101 (holds too small) closed on
+  8 October 2026: #116 sizes a research hold from the prompt the run sends, and
+  neither 8 October run was under-held. The gap has inverted — the hold is
+  1.9–2.4x the charge, and the gate compares the *hold* with what is left, so a
+  student with 200 credits remaining is refused a 121-credit run. That is
+  **#126**, deliberately unfixed until R5. Budget your test account against the
+  actual costs above, but expect a refusal at roughly twice them.
 - **Partial reads are the norm on free providers, not the exception.** 7 of 12
   normal-length papers required a partial read on Groq. If you are testing
   grounding quality and the cards look thin, that is why, and it is expected
@@ -166,26 +177,27 @@ manually should plan against these, not against the in-app estimates:
 - **An 11-card pack measured 6,657 tokens against Groq's 8,000 cap** — about
   17% headroom. **13 or more sources gets refused.** The 25-source synthesis
   scope in D5 is not reachable on a free provider; it assumes a paid tier.
-- Related and already open: **issue #95**, the 80k-vs-8K request-limit mismatch
-  on flashcards, quizzes and summaries. Same root constraint, different
-  surface. Do not let it get lost — it is the general form of the problem the
+- Related, and closed 1 October 2026 by #120: **issue #95**, the 80k-vs-8K
+  request-limit mismatch on flashcards, quizzes and summaries. Same root
+  constraint, different surface — the general form of the problem the
   research pack works around locally.
-- R4 measured the same under-estimate on a different feature — 189 credits
-  against a ~49-credit reservation. See *R4 cost, measured* below.
+- R4 measured the old under-estimate on a different feature — 189 credits
+  against an 81-credit hold. See *R4 cost, measured* below.
 
-### Open follow-ups from the R3-19 pass (logged, not implemented)
+### Follow-ups from the R3-19 pass — all closed
 
-| # | What |
-| --- | --- |
-| [#99](https://github.com/KianAngeles/Thales/issues/99) | Card generation fills required schema fields with boilerplate when the paper says nothing. This is what made the sub-question check blind, and what makes Theme 2 look like nine papers agreeing when it is one sentence copied nine times. The fix — fields carry only what the paper states, empty is a supported state — means regenerating every existing card, so it is deliberately not in the findings PR |
-| [#100](https://github.com/KianAngeles/Thales/issues/100) | Duplicate-claim detection surfaced as a coverage warning |
-| [#101](https://github.com/KianAngeles/Thales/issues/101) | The synthesis cost estimate being systematically low |
-| [#95](https://github.com/KianAngeles/Thales/issues/95) | The 80k-vs-8K mismatch on flashcards, quizzes and summaries (pre-existing) |
+| # | What | Closed |
+| --- | --- | --- |
+| [#99](https://github.com/KianAngeles/Thales/issues/99) | Card generation fills required schema fields with boilerplate when the paper says nothing. This is what made the sub-question check blind, and what makes Theme 2 look like nine papers agreeing when it is one sentence copied nine times. The fix — fields carry only what the paper states, empty is a supported state — means regenerating every existing card, so it was deliberately not in the findings PR | 28 Sept 2026, #123 — cards built before it are flagged, not rewritten |
+| [#100](https://github.com/KianAngeles/Thales/issues/100) | Duplicate-claim detection surfaced as a coverage warning | 1 Oct 2026, #119 |
+| [#101](https://github.com/KianAngeles/Thales/issues/101) | The synthesis cost estimate being systematically low | 8 Oct 2026, by #116 and #121 and a live re-measurement; the inverse problem is #126 |
+| [#95](https://github.com/KianAngeles/Thales/issues/95) | The 80k-vs-8K mismatch on flashcards, quizzes and summaries (pre-existing) | 1 Oct 2026, #120 |
 
 ### What the R4 pass verified, and what it did not
 
 The Outline pass ran in the browser over two days, ending 21 September 2026,
-on project `cmu14e6tn0000jkv8d99tlkqv`, free Groq tier. Full record in
+on project `cmu14e6tn0000jkv8d99tlkqv` — free tier, though the brief runs were
+answered by `gemini-2.5-flash`, not Groq. Full record in
 `testing.md` §6a. Same discipline as R3-19 above: both halves, because a
 checklist that looks complete is worse than one that admits a gap.
 
@@ -273,13 +285,19 @@ does.
 
 | Run | Reserved | Actual |
 | --- | --- | --- |
-| First full brief generation (11 sources, 4 sections) | ~49 credits | **189 credits**, about 3.9x |
-| Regenerate, 3 of 4 sections rewritten | — | 170 credits |
+| First full brief generation (11 sources, 4 sections) | 81 credits | **189 credits**, about 2.3x |
+| Regenerate, 3 of 4 sections rewritten | 81 credits | 170 credits, about 2.1x |
 
-Two things to carry from this. The 3.9x is inside the 3-6x predicted on #101,
-and it reproduced on `RESEARCH_WRITING` — a different feature, prompt and
-schema from the synthesis call — so the under-estimate is in the reservation
-calculation, not in anything specific to synthesis. And regenerating 3 of 4
+*Corrected 8 October 2026.* This table said ~49 reserved and 3.9x. The stored
+hold (`UsageEntry.estimatedCredits`) was 81 on both runs. 49 is the old flat
+default at Groq's provider weight; Gemini, which answered, gives 81.
+
+Two things to carry from this. The 2.3x is below the 3-6x predicted on #101
+but in the same direction, and it reproduced on `RESEARCH_WRITING` — a
+different feature, prompt and schema from the synthesis call — so the
+under-estimate was in the reservation calculation, not in anything specific to
+synthesis (#116 fixed it; the 8 October re-measurement is under *Budget before
+you test anything* above). And regenerating 3 of 4
 sections cost ~90% of a full run for 75% of the work: single-section
 regeneration is genuinely cheaper, a multi-section one is not.
 
@@ -288,14 +306,14 @@ sources across 4 IMRaD sections fit. The overflow it guards was predicted at
 **five** sections, so the five-chapter template is what exercises it. Testing
 #105 by hand on IMRaD will look like it does nothing.
 
-### Open follow-ups from the R4 pass (logged, not implemented)
+### Follow-ups from the R4 pass — all closed
 
-| # | What |
-| --- | --- |
-| [#107](https://github.com/KianAngeles/Thales/issues/107) | Methodology guidance decides for the student, nondeterministically. The one above. Read it before R5 |
-| [#108](https://github.com/KianAngeles/Thales/issues/108) | Section source assignment had no effect on brief content — 3 assigned, 11 cited. **Decided as D11** (`roadmap.md` §11, decided 21 Sept, recorded 1 Oct 2026): a single section's brief grounds only on its assigned sources via `assembleSectionPack`; the whole-outline run keeps the project pack |
-| [#109](https://github.com/KianAngeles/Thales/issues/109) | A custom section gets no word target — the add-section dialog never sends the field the action reads, so the number input renders empty |
-| [#110](https://github.com/KianAngeles/Thales/issues/110) | Three unconfirmed observations: near-invisible reorder arrows, settings tabs needing two clicks, and two copies of each section's controls in the accessibility tree. Reading the code does not explain the third |
+| # | What | Closed |
+| --- | --- | --- |
+| [#107](https://github.com/KianAngeles/Thales/issues/107) | Methodology guidance decides for the student, nondeterministically. The one above. Read it before R5 | 23 Sept 2026, #112 |
+| [#108](https://github.com/KianAngeles/Thales/issues/108) | Section source assignment had no effect on brief content — 3 assigned, 11 cited. **Decided as D11** (`roadmap.md` §11, decided 21 Sept, recorded 1 Oct 2026): a single section's brief grounds only on its assigned sources via `assembleSectionPack`; the whole-outline run keeps the project pack | 1 Oct 2026, #124 |
+| [#109](https://github.com/KianAngeles/Thales/issues/109) | A custom section gets no word target — the add-section dialog never sends the field the action reads, so the number input renders empty | 28 Sept 2026, #117 (the target itself landed in #112) |
+| [#110](https://github.com/KianAngeles/Thales/issues/110) | Three unconfirmed observations: near-invisible reorder arrows, settings tabs needing two clicks, and two copies of each section's controls in the accessibility tree. Reading the code does not explain the third | 1 Oct 2026, #118 — none of the three is an app defect |
 
 ### The three things in R2 that are easy to break
 
@@ -382,7 +400,7 @@ manual pass ran on 21 September 2026, so nothing procedural stands before R5.
 D4 was approved 20 September 2026 as recommended; see *Product decisions* above
 for the five terms R5 implements rather than re-decides.
 
-Three things from R4 belong inside R5 rather than after it:
+Four things from R4 belong inside R5 rather than after it:
 
 - **#107 — the advising/deciding boundary. Fixed, and built to be reused.**
   The check, the guidance shape and the prompt wording live together in
@@ -393,14 +411,20 @@ Three things from R4 belong inside R5 rather than after it:
 - **#108 — decided as D11.** A section-scoped brief or draft grounds only on
   that section's assigned sources. R5-4 reuses `assembleSectionPack` from
   `server/source-pack.ts`; do not build a second section pack.
-- **#99 — boilerplate card fields.** R4's briefs are generated from source
-  cards and R5's prose is generated downstream of both, so boilerplate feeds
-  straight through. If #99 lands first, briefs should be regenerated against
-  honest empty fields.
+- **#99 — boilerplate card fields. Landed 28 September 2026 (#123).** R4's
+  briefs are generated from source cards and R5's prose is generated downstream
+  of both, so boilerplate feeds straight through. Cards built before #123 are
+  flagged rather than rewritten, so briefs grounded on flagged cards should be
+  regenerated once their cards are.
+- **#126 — holds over-reserve 1.9–2.4x.** R5 adds drafting and critique
+  through the same `estimatePromptGeneration` → `estimateUsage` path, with
+  output shapes unlike synthesis or briefs (a draft scales with its word
+  target; a critique is short). Decide how a hold sizes output once, with
+  those call shapes in view, rather than tuning `OUTPUT_FILL` now and again
+  in R5.
 
-Left over from R4 and not blocking: #109 (a custom section gets no word target)
-and #110 (three unconfirmed UI observations). Also still un-run from R4's pass
-itself — the full eleven-source distribution across the outline, note filing,
+#109 and #110 are closed (28 September and 1 October 2026). Still un-run from
+R4's pass itself — the full eleven-source distribution across the outline, note filing,
 the generic no-synthesis path, and a methodical dark-mode walk of the Outline
 tab (`testing.md` §6a). The distribution one is worth doing before R5 rather
 than alongside it: R5 makes generation section-scoped, and since D11 assignment
