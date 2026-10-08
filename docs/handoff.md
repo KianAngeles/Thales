@@ -65,9 +65,13 @@ release gate in `roadmap.md` §6 was driven manually on a real account on
 18 September 2026 and met. R4 is built and, as of 21 September 2026, manually
 verified too, partially: `testing.md` §6a records what the pass covered and the
 four things it did not — one of them a clause of R4's own Definition of Done.
-R5 has not started.** Every issue the two manual passes filed — #99, #100,
-#101, #107, #108, #109, #110 — is closed as of 8 October 2026, as is #95. The one
-cost question left open, #126 (holds now over-reserve), waits for R5 on purpose. The plan lives in
+R5 has not started. R5 (draft) is next, and nothing blocks it** — no open
+decision, no open PR, no pending migration. Every issue the two manual passes
+filed — #99, #100, #101, #107, #108, #109, #110 — is closed as of 8 October
+2026, as is #95. Two issues are open and neither blocks R5: #126 (holds now
+over-reserve 1.9–2.4x), which waits for R5 on purpose so drafting and critique
+are sized with it, and #127 (two requests opening the day's usage period race,
+and the loser throws). The plan lives in
 `docs/research/` — `roadmap.md` is the phase spec, `architecture.md` §3 is the
 budget argument everything downstream obeys, `data-model.md` §6 lists the SQL
 Prisma cannot express, `testing.md` §7 says how that SQL is verified.
@@ -395,10 +399,23 @@ AI-use appendix can only be honest about work that happened that way.
 
 ### Next task
 
-**R5 — draft** (roadmap.md §8). R4 is built, its suite is green, and its
-manual pass ran on 21 September 2026, so nothing procedural stands before R5.
-D4 was approved 20 September 2026 as recommended; see *Product decisions* above
-for the five terms R5 implements rather than re-decides.
+**R5 — draft** (roadmap.md §8), and nothing blocks it. R4 is built, its suite is
+green, and its manual pass ran on 21 September 2026, so nothing procedural
+stands before R5. D4 was approved 20 September 2026 as recommended; see
+*Product decisions* above for the five terms R5 implements rather than
+re-decides.
+
+**Start with R5-1, the migration.** Every later task reads a type it creates:
+`assist-mode.ts` (R5-2) is written over `DraftAssistMode`, the settings row
+(R5-3) over `UserPreference.researchDraftMode`, and drafting and the editor over
+the `ResearchSection` draft columns. Its contents are fixed in `data-model.md`
+§2–§5: the `DraftAssistMode` enum; `studentContent`, `aiContent`, `assistMode`
+(default `COACH`) and `aiFirstUsedAt` on `ResearchSection`;
+`researchDraftMode` (default `"assisted"`) on `UserPreference`; and
+`ProgressEventType.RESEARCH_SECTION_DRAFTED`. It is hand-written like the
+eight before it — see *Eight research migrations* above — and verified by
+executing it (`testing.md` §7). `add_research_writing_usage_feature` is the
+precedent for adding a value to an existing enum.
 
 Four things from R4 belong inside R5 rather than after it:
 
