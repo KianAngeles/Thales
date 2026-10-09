@@ -6,7 +6,8 @@ here.
 
 **Status: R0-R4 complete. M1 shipped, release gate met and verified 18
 September 2026; R4 built and manually verified 21 September 2026, with the
-three gaps [`testing.md`](./testing.md) §6a names.** R0
+three gaps [`testing.md`](./testing.md) §6a names. R5 under way: R5-1, the
+migration, landed and was applied 9 October 2026.** R0
 landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
@@ -143,8 +144,10 @@ code and the copy #122 had shipped against it were corrected together.
 The three unconfirmed UI observations (#110) were checked and closed on
 1 October 2026 — none is an app defect.
 
-**Next: R5 — draft** (§8). **D4 was approved on 2026-09-20 as recommended, so
-R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
+**Now: R5 — draft** (§8). R5-1 is done: the migration is applied, and
+`test/research-draft-sql.test.ts` runs it over rows that predate it. R5-2,
+`domain/assist-mode.ts`, is next. **D4 was approved on 2026-09-20 as
+recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
 section, `researchDraftMode` defaulting to `"assisted"`, provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements
 them rather than revisiting them.
