@@ -114,7 +114,7 @@ describe("a hold covers what is actually sent", () => {
 describe("estimatePromptGeneration — #101", () => {
   it("holds far more for a research-sized prompt than the flat document default did", () => {
     // The R4 figures: a ~31,000-character outline request with an 8,192-token
-    // ceiling, which `estimateGeneration({ documents: [] })` held at ~49 credits
+    // ceiling, which `estimateGeneration({ documents: [] })` held at 81 credits
     // against a 189-credit charge. A research call has no documents — its
     // grounding is a pack of cards — so the flat default saw none of it.
     const flat = estimateGeneration({ documents: [], structured: true });

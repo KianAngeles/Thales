@@ -334,7 +334,7 @@ describe("brief generation is metered", () => {
   });
 
   it("holds for the prompt the run sends, not a flat overhead — #101", async () => {
-    // Measured at 49 reserved against 189 spent: `documents: []` priced a
+    // Measured at 81 reserved against 189 spent: `documents: []` priced a
     // 1,200-character prompt against a ~31,000-character request.
     mocks.estimatePromptGeneration.mockReturnValue({ credits: 190 });
 
