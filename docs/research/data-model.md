@@ -514,11 +514,13 @@ model User {
 
 model UserPreference {
   // ... existing fields
-  /// "coach" | "assisted" | "off". Governs which DraftAssistMode values the
-  /// section editor offers at all. Default "assisted": Coach and Structure
-  /// always available, Draft available but opt-in per section.
-  /// See Decision D4 in roadmap.md §11.
-  researchDraftMode String @default("assisted")
+  /// "coach_only" | "up_to_structure" | "up_to_draft": the most the AI may
+  /// write, i.e. which DraftAssistMode values the section editor offers at all.
+  /// Default "up_to_draft": Coach and Structure always available, Draft
+  /// available but opt-in per section. Renamed from "coach" | "off" |
+  /// "assisted" on 9 October 2026 — see Decision D4 and its amendment in
+  /// roadmap.md §11.
+  researchDraftMode String @default("up_to_draft")
   /// Default citation style for new projects. The project's own column is
   /// what renders; this only seeds it.
   researchCitationStyle String @default("APA7")
@@ -551,7 +553,7 @@ column.
 | R2 | `ResearchSource`, `ResearchNote`, their enums, `Document.researchSources`, `DocumentOrigin.RESEARCH_SOURCE`, `UsageFeature.RESEARCH_SOURCE_CARD`, `ProgressEventType.RESEARCH_SOURCE_READ`, the §6 constraint |
 | R3 | `ResearchArtifact`, `ResearchArtifactKind`, `UsageFeature.RESEARCH_SYNTHESIS`, `ProgressEventType.RESEARCH_SYNTHESIS_SAVED`, `ChatSession.researchProjectId` with its index, `ChatSessionMode.RESEARCH`, and the `ResearchProject.artifacts` and `.chatSessions` relation fields |
 | R4 | `ResearchSection`, the `SectionSources` join, `ResearchNote.sectionId` |
-| R5 | `DraftAssistMode`, `ResearchSection` draft columns, `UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`. **Not** `UsageFeature.RESEARCH_WRITING` — R1 adds it |
+| R5 | `DraftAssistMode`, `ResearchSection` draft columns, `UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`. **Not** `UsageFeature.RESEARCH_WRITING` — R1 adds it. A second R5 migration renames the `researchDraftMode` values (the D4 amendment): a column default and one data `UPDATE` |
 | R6 | No schema change — `READINESS_REPORT` and `DEFENSE_QUESTIONS` are `ResearchArtifactKind` values added in R3 |
 | R7 | `ResearchSourceOrigin.DISCOVERED` usage only; `external*` columns and `ResearchSourceAccess` ship in **R2** so R7 needs no migration against live data |
 

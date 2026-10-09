@@ -86,7 +86,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5 | **In progress** — R5-1 done | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. No drafting, critique or editor yet; R5-2 onward |
+| R5 | **In progress** — R5-1 and R5-2 done | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. No drafting, critique or editor yet; R5-3 onward |
 | R6–R7 | Not started | No readiness check, no export, no scholar search |
 
 ### What R3-19 verified, and what it did not
@@ -141,15 +141,15 @@ and `testing.md` §3a.
 3. **A sub-question coverage check that could never fire**, because a single
    word shared by the whole collection counted as full support.
 
-### Nine research migrations, all applied
+### Ten research migrations, all applied
 
 `add_research_project`, `add_research_writing_usage_feature`,
 `add_research_coach_output`, `add_research_source_and_note`,
 `add_research_source_metadata_usage`, `add_research_artifact_and_chat`,
 `add_research_card_partial_read`, `add_research_section`,
-`add_research_section_draft`. 31 migrations in the tree overall.
-`prisma migrate status` is clean (checked 9 October 2026, after applying
-`add_research_section_draft`).
+`add_research_section_draft`, `rename_research_draft_mode_values`. 32
+migrations in the tree overall. `prisma migrate status` is clean (checked
+9 October 2026, after applying `rename_research_draft_mode_values`).
 
 **All of them are hand-written**, because no `shadowDatabaseUrl` is
 configured — `prisma migrate dev` cannot generate one and `migrate diff
@@ -385,7 +385,9 @@ product decision now blocks any phase.** D1, D5 and D6 were approved
 
 What D4 settles, because R5 has to build all of it and none is negotiable:
 
-1. `UserPreference.researchDraftMode` defaults to `"assisted"`.
+1. `UserPreference.researchDraftMode` defaults to `"assisted"` — spelled
+   `"up_to_draft"` since the 9 October 2026 amendment (roadmap.md §11); same
+   default, new name.
 2. Coach is the default mode for **every section** — not per project, and not
    inherited from the last section drafted.
 3. Draft is **opt-in per section**; choosing it once does not enable it again.
@@ -414,9 +416,55 @@ predate it, mutation-checked seven ways (`testing.md` §7). The one thing in it
 easy to break later: `RESEARCH_SECTION_DRAFTED` is *added* there and must not
 be *used* in the same migration (`data-model.md` §5) — R5-13 records it.
 
-**Next: R5-2, `domain/assist-mode.ts`** — which `DraftAssistMode` values a
-`researchDraftMode` preference permits, pure and exhaustively tested. R5-3's
-settings row and R5-7's server-side mode gate both read it.
+**R5-2, `domain/assist-mode.ts`, is done.** It decides which `DraftAssistMode`
+values a `researchDraftMode` preference permits: `coach_only` permits Coach,
+`up_to_structure` Coach and Structure, and `up_to_draft` all three. The picker
+(R5-9) and the server-side mode gate (R5-7) both read it, so what is offered
+and what is accepted cannot disagree.
+
+**The values were renamed in R5-2, on 9 October 2026** (the D4 amendment,
+roadmap.md §11). They were `coach` / `off` / `assisted`, and `off` was misread
+as the strictest rung when it is the middle one. Each stored value is now its
+settings label spelled as an identifier. Migration
+`rename_research_draft_mode_values` set the default to `up_to_draft` and mapped
+every row. If you meet the old names anywhere other than history, that's a bug.
+
+**Next: R5-3, `researchDraftMode` in settings.** The option labels already
+exist (`RESEARCH_DRAFT_MODE_OPTIONS`: Coach only / Up to Structure / Up to
+Draft, strictest first, values `coach_only` / `up_to_structure` /
+`up_to_draft`). Use them as they are. Use this row copy:
+
+- **Label:** AI writing help
+- **Description:** The most the AI may write for your paper. Coach asks
+  questions and points out gaps, and writes nothing into your paper.
+  Structure adds topic sentences and paragraph plans. Draft adds full
+  paragraphs, marked as AI-written and switched on one section at a time.
+  Critique is available at every level.
+
+One trap is waiting there, in two directions. Two cases must never resolve to
+the same value:
+- **No preference row** → `up_to_draft`. The student never chose, so they get
+  D4's default: `PREFERENCE_DEFAULTS.researchDraftMode`.
+- **A row holding a value the code does not know** → `coach_only`. Something
+  is wrong, so it falls to the safest rung: `normalizeResearchDraftMode`.
+
+Both already exist, and `test/research-draft-mode-preference.test.ts` keeps them
+apart. R5-3 wires them into `settings/server/read.ts`, and has two ways to
+collapse them:
+- **Copying the citation-style normalizer.** `normalizeResearchCitationStyle`
+  falls back to `PREFERENCE_DEFAULTS`. For this preference that means
+  `up_to_draft`, which hands Draft to a value nobody chose. Use
+  `normalizeResearchDraftMode`, not a copy of the precedent.
+- **Normalizing an optional value.** `normalizeResearchDraftMode` is
+  deliberately strict: `undefined` is `coach_only` too, because a forgotten
+  `select` must not grant Draft. So `normalizeResearchDraftMode(pref?.researchDraftMode)`
+  quietly turns every student with no row into `coach_only`. Branch on the
+  missing row first, as `readPreferences` does with `if (!stored) return
+  resolvedDefaults`. R5-7's mode gate should read through `readPreferences`,
+  not query the column itself.
+
+R5-3 should add a `readPreferences` test for each case: no row gives
+`up_to_draft`, and a row holding `"assisted"` gives `coach_only`.
 
 Four things from R4 belong inside R5 rather than after it:
 

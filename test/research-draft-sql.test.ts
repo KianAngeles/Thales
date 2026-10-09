@@ -17,6 +17,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 //   would make the R6 AI-use appendix report AI involvement that never
 //   happened (grounding-and-citations.md §7).
 // - `researchDraftMode` defaults to "assisted" — D4's terms (roadmap.md §11).
+//   The next migration renames it up_to_draft (the D4 amendment);
+//   test/research-draft-mode-rename-sql.test.ts covers that file.
 //   Any other default changes what every existing student is offered.
 // - `RESEARCH_SECTION_DRAFTED` is added to an enum an earlier migration
 //   created, so the file must not also use it: Postgres refuses a new enum

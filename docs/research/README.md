@@ -91,7 +91,8 @@ under `"review"` (D6).
 
 **None is still open.** D4 — how hard Draft mode is gated — was approved on
 2026-09-20 as recommended: Coach is the default mode for every section, Draft is
-opt-in per section, `UserPreference.researchDraftMode` defaults to `"assisted"`,
+opt-in per section, `UserPreference.researchDraftMode` defaults to `"up_to_draft"`
+(spelled `"assisted"` until the 9 October 2026 amendment, roadmap.md §11),
 provenance is recorded in every mode, and there is never a "draft my whole
 paper" action.
 

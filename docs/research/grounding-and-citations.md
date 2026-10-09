@@ -216,8 +216,13 @@ Rules:
   first draft, and an export that claimed otherwise would be the exact dishonesty
   this feature exists to avoid.
 - `UserPreference.researchDraftMode` gates which modes the editor offers at all
-  (`coach` / `assisted` / `off`), so a student — or, later, an institution — can
-  turn full drafting off entirely.
+  (`coach_only` / `up_to_structure` / `up_to_draft`, each naming what it
+  permits), so a student — or, later, an institution — can turn full drafting
+  off entirely. A section with no assigned source loses Structure and Draft.
+  A student with no preference row gets `up_to_draft`, the default; a row
+  holding an unrecognised value is read as `coach_only`, the safest rung
+  (roadmap.md §11, settled and renamed 9 October 2026 — the values were
+  `coach` / `off` / `assisted`; `domain/assist-mode.ts`).
 - The **critique pass** reads `studentContent` and returns comments. It never
   writes to either column. Critique is available in every mode including
   `COACH`, and is the feature most worth making excellent.

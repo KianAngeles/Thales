@@ -255,12 +255,14 @@ model UserPreference {
   /// already in progress.
   researchCitationStyle String @default("APA7")
 
-  /// "coach" | "assisted" | "off": which `DraftAssistMode` values the section
-  /// editor offers at all. A String for the same reason as
-  /// `researchCitationStyle`. Default "assisted" — Coach and Structure always
-  /// available, Draft available but opted into per section — is decision D4
-  /// (docs/research/roadmap.md §11).
-  researchDraftMode String @default("assisted")
+  /// "coach_only" | "up_to_structure" | "up_to_draft": the most the AI may
+  /// write, i.e. which `DraftAssistMode` values the section editor offers at
+  /// all. Each value names what it permits and matches its settings label. A
+  /// String for the same reason as `researchCitationStyle`. Default
+  /// "up_to_draft" — Draft available but opted into per section — is D4; the
+  /// values were renamed from coach / off / assisted on 9 October 2026
+  /// (docs/research/roadmap.md §11, the D4 amendment).
+  researchDraftMode String @default("up_to_draft")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
