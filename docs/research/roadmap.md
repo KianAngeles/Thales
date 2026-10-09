@@ -148,7 +148,10 @@ The three unconfirmed UI observations (#110) were checked and closed on
 `test/research-draft-sql.test.ts` runs it over rows that predate it. R5-2 is
 done: `domain/assist-mode.ts` encodes the preference matrix settled under D4
 in §11. R5-3 is done: `researchDraftMode` is read, saved, and set from a
-Research section in Settings. R5-4, `server/drafting.ts`, is next. **D4 was approved on 2026-09-20 as
+Research section in Settings. R5-4 is built: `server/drafting.ts`
+generates for one section from its own sources, and with it come R5-7's
+gated actions and R5-12's database-owned `aiFirstUsedAt`. Its migration is
+written and tested but not yet applied. R5-5 is next. **D4 was approved on 2026-09-20 as
 recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
 section, `researchDraftMode` defaulting to `"up_to_draft"` (spelled `"assisted"` before the §11 amendment), provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements
@@ -1093,15 +1096,15 @@ a "draft my whole paper" action must not exist.
 | R5-1 | R5 migration |
 | R5-2 | `domain/assist-mode.ts` + exhaustive tests |
 | R5-3 | `UserPreference.researchDraftMode` + settings row |
-| R5-4 | `server/drafting.ts` — section-scoped pack via the existing `assembleSectionPack` (D11; do not build a second one), mode-specific prompts |
+| R5-4 | `server/drafting.ts` — section-scoped pack via the existing `assembleSectionPack` (D11; do not build a second one), mode-specific prompts. **Built 10 October 2026**, with `server/section-draft.ts` as the one writer of the draft columns |
 | R5-5 | Extend `citation-validation.ts` to prose markers + tests |
 | R5-6 | `server/critique.ts` — read-only by construction |
-| R5-7 | `actions/draft.ts` with the server-side mode gate |
+| R5-7 | `actions/draft.ts` with the server-side mode gate. **Built with R5-4**: generate and mode-switch actions, both gated |
 | R5-8 | `section-editor.tsx` with two-column storage |
 | R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx` |
 | R5-10 | `critique-panel.tsx` |
 | R5-11 | `citation-picker.tsx` — project sources only |
-| R5-12 | `aiFirstUsedAt` provenance + tests |
+| R5-12 | `aiFirstUsedAt` provenance + tests. **Built with R5-4**, owned by a database trigger (`data-model.md` §6) |
 | R5-13 | `RESEARCH_SECTION_DRAFTED` progress event |
 | R5-14 | Tests |
 
