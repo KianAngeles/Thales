@@ -80,6 +80,8 @@ enum ProgressEventType {
   /// A synthesis was generated and saved. Same D6 narrowing: research is
   /// study, and it is not review.
   RESEARCH_SYNTHESIS_SAVED
+  /// A section was drafted (R5). Same D6 narrowing as the two above.
+  RESEARCH_SECTION_DRAFTED
 }
 
 model User {
@@ -252,6 +254,13 @@ model UserPreference {
   /// this only seeds it at creation, so changing it never rewrites a paper
   /// already in progress.
   researchCitationStyle String @default("APA7")
+
+  /// "coach" | "assisted" | "off": which `DraftAssistMode` values the section
+  /// editor offers at all. A String for the same reason as
+  /// `researchCitationStyle`. Default "assisted" — Coach and Structure always
+  /// available, Draft available but opted into per section — is decision D4
+  /// (docs/research/roadmap.md §11).
+  researchDraftMode String @default("assisted")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1065,13 +1074,21 @@ enum ResearchArtifactKind {
   READINESS_REPORT
 }
 
-/// One section of the paper's plan.
+/// How much the model was allowed to write for a section. Stored on the
+/// section because the export has to be able to say so honestly.
+enum DraftAssistMode {
+  /// Questions and prompts only. The model writes no prose.
+  COACH
+  /// Topic sentences and a paragraph plan.
+  STRUCTURE
+  /// Prose, visibly marked as AI-written. Opt-in per section (D4).
+  DRAFT
+}
+
+/// One section of the paper's plan, and from R5 its draft.
 ///
 /// R4 creates these from the project's template and generates a brief for
-/// each. The draft columns the data model also specifies for this table —
-/// studentContent, aiContent, assistMode, aiFirstUsedAt — belong to **R5** and
-/// are deliberately absent here (docs/research/data-model.md §5). R4 plans the
-/// paper; it writes no prose.
+/// each. R5 adds the draft: the student's text and the model's, kept apart.
 model ResearchSection {
   id String @id @default(cuid())
 
@@ -1098,6 +1115,19 @@ model ResearchSection {
   /// brief rather than overwriting the student's correction.
   generationCount Int       @default(0)
   briefEditedAt   DateTime?
+
+  /// The two halves are stored separately and never merged in the database.
+  /// This is what makes the provenance claim in the export true rather than
+  /// asserted (docs/research/grounding-and-citations.md §5).
+  studentContent String          @default("")
+  aiContent      String          @default("")
+  /// Coach for every section until the student chooses otherwise — never
+  /// inherited from the project or from the last section drafted (D4).
+  assistMode     DraftAssistMode @default(COACH)
+  /// Set the first time AI prose was accepted into aiContent. Never cleared by
+  /// editing — the fact that a model wrote a first draft is not undone by
+  /// revising it.
+  aiFirstUsedAt  DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

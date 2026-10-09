@@ -1,4 +1,4 @@
-# Handoff — 7 August 2026, last updated 8 October 2026
+# Handoff — 7 August 2026, last updated 9 October 2026
 
 Written at a device switch. Start here. §1 is the newest state; the sections
 below it are older entries kept for the history they carry.
@@ -58,15 +58,16 @@ that look like code bugs and are not.
 
 ---
 
-## 1. In flight — Research Workspace, verified 8 October 2026
+## 1. In flight — Research Workspace, verified 9 October 2026
 
 **Phase 13 (Research Workspace) is at R0-R4 complete. M1 has shipped — the
 release gate in `roadmap.md` §6 was driven manually on a real account on
 18 September 2026 and met. R4 is built and, as of 21 September 2026, manually
 verified too, partially: `testing.md` §6a records what the pass covered and the
 four things it did not — one of them a clause of R4's own Definition of Done.
-R5 has not started. R5 (draft) is next, and nothing blocks it** — no open
-decision, no open PR, no pending migration. Every issue the two manual passes
+R5 (draft) is under way: R5-1, the migration, landed and was applied on
+9 October 2026, and nothing blocks the rest** — no open decision, no pending
+migration. Every issue the two manual passes
 filed — #99, #100, #101, #107, #108, #109, #110 — is closed as of 8 October
 2026, as is #95. Two issues are open and neither blocks R5: #126 (holds now
 over-reserve 1.9–2.4x), which waits for R5 on purpose so drafting and critique
@@ -85,7 +86,8 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5–R7 | Not started | No drafting, no critique, no scholar search. **D4 approved 20 Sept 2026 and R4's pass is done, so nothing blocks R5** |
+| R5 | **In progress** — R5-1 done | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. No drafting, critique or editor yet; R5-2 onward |
+| R6–R7 | Not started | No readiness check, no export, no scholar search |
 
 ### What R3-19 verified, and what it did not
 
@@ -139,13 +141,15 @@ and `testing.md` §3a.
 3. **A sub-question coverage check that could never fire**, because a single
    word shared by the whole collection counted as full support.
 
-### Eight research migrations, all applied
+### Nine research migrations, all applied
 
 `add_research_project`, `add_research_writing_usage_feature`,
 `add_research_coach_output`, `add_research_source_and_note`,
 `add_research_source_metadata_usage`, `add_research_artifact_and_chat`,
-`add_research_card_partial_read`, `add_research_section`. 30 migrations in the
-tree overall. `prisma migrate status` is clean (checked 8 October 2026).
+`add_research_card_partial_read`, `add_research_section`,
+`add_research_section_draft`. 31 migrations in the tree overall.
+`prisma migrate status` is clean (checked 9 October 2026, after applying
+`add_research_section_draft`).
 
 **All of them are hand-written**, because no `shadowDatabaseUrl` is
 configured — `prisma migrate dev` cannot generate one and `migrate diff
@@ -399,23 +403,20 @@ AI-use appendix can only be honest about work that happened that way.
 
 ### Next task
 
-**R5 — draft** (roadmap.md §8), and nothing blocks it. R4 is built, its suite is
-green, and its manual pass ran on 21 September 2026, so nothing procedural
-stands before R5. D4 was approved 20 September 2026 as recommended; see
-*Product decisions* above for the five terms R5 implements rather than
-re-decides.
+**R5 — draft** (roadmap.md §8), under way, and nothing blocks it. D4 was
+approved 20 September 2026 as recommended; see *Product decisions* above for
+the five terms R5 implements rather than re-decides.
 
-**Start with R5-1, the migration.** Every later task reads a type it creates:
-`assist-mode.ts` (R5-2) is written over `DraftAssistMode`, the settings row
-(R5-3) over `UserPreference.researchDraftMode`, and drafting and the editor over
-the `ResearchSection` draft columns. Its contents are fixed in `data-model.md`
-§2–§5: the `DraftAssistMode` enum; `studentContent`, `aiContent`, `assistMode`
-(default `COACH`) and `aiFirstUsedAt` on `ResearchSection`;
-`researchDraftMode` (default `"assisted"`) on `UserPreference`; and
-`ProgressEventType.RESEARCH_SECTION_DRAFTED`. It is hand-written like the
-eight before it — see *Eight research migrations* above — and verified by
-executing it (`testing.md` §7). `add_research_writing_usage_feature` is the
-precedent for adding a value to an existing enum.
+**R5-1, the migration, is done and applied (9 October 2026).** Every later task
+reads a type it created. It is hand-written like the eight before it, and
+`test/research-draft-sql.test.ts` runs it in one transaction over rows that
+predate it, mutation-checked seven ways (`testing.md` §7). The one thing in it
+easy to break later: `RESEARCH_SECTION_DRAFTED` is *added* there and must not
+be *used* in the same migration (`data-model.md` §5) — R5-13 records it.
+
+**Next: R5-2, `domain/assist-mode.ts`** — which `DraftAssistMode` values a
+`researchDraftMode` preference permits, pure and exhaustively tested. R5-3's
+settings row and R5-7's server-side mode gate both read it.
 
 Four things from R4 belong inside R5 rather than after it:
 
