@@ -1,0 +1,107 @@
+import { DraftAssistMode } from "@prisma/client";
+
+import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults";
+
+// Which assist modes a section may use — decision D4 (roadmap.md §11) as one
+// pure rule. The picker (R5-9) and the server-side mode gate (R5-7) both read
+// it, so the mode a student is offered and the mode the server accepts cannot
+// disagree.
+//
+// Two things narrow the three modes:
+//
+// - The preference. `coach` permits Coach alone; `off` turns full drafting off
+//   and leaves Coach and Structure; `assisted` permits all three, with Draft
+//   still opted into section by section. A mode the preference excludes is not
+//   offered at all.
+// - The section's sources. Structure and Draft write into `aiContent` from the
+//   sources assigned to the section (D11), so with none assigned they are shown
+//   but disabled, with the reason (roadmap.md §8, error states).
+//
+// Coach survives both: it writes no prose and needs no source, so a section
+// always has a mode it can be in — the one `assistMode` defaults to.
+//
+// Critique is not a mode. It is available in every one, and nothing here
+// governs it.
+
+export type AssistModeContext = {
+  preference: ResearchDraftMode;
+  hasAssignedSources: boolean;
+};
+
+export type ModeAvailability =
+  | { available: true }
+  | { available: false; reason: "preference" | "no-sources" };
+
+/** A mode the picker shows. One the preference excludes is never in the list. */
+export type OfferedMode =
+  | { mode: DraftAssistMode; available: true }
+  | { mode: DraftAssistMode; available: false; reason: "no-sources" };
+
+/** Picker order: from least the model writes to most. */
+const MODE_ORDER = [
+  DraftAssistMode.COACH,
+  DraftAssistMode.STRUCTURE,
+  DraftAssistMode.DRAFT,
+] as const satisfies readonly DraftAssistMode[];
+
+const PERMITTED: Record<ResearchDraftMode, readonly DraftAssistMode[]> = {
+  coach: [DraftAssistMode.COACH],
+  off: [DraftAssistMode.COACH, DraftAssistMode.STRUCTURE],
+  assisted: [
+    DraftAssistMode.COACH,
+    DraftAssistMode.STRUCTURE,
+    DraftAssistMode.DRAFT,
+  ],
+};
+
+/** The modes that write into `aiContent` from the section's sources. */
+const NEEDS_SOURCES: readonly DraftAssistMode[] = [
+  DraftAssistMode.STRUCTURE,
+  DraftAssistMode.DRAFT,
+];
+
+function permittedModes(preference: ResearchDraftMode) {
+  // The strictest preference, not the column's default. Falling back to
+  // "assisted" would hand Draft to any value this code cannot read: a
+  // hand-edited row, or one a later release adds that an older deploy still
+  // serves. `hasOwn` rather than a plain lookup, so a key such as
+  // "constructor" cannot resolve to something on Object's prototype.
+  return Object.hasOwn(PERMITTED, preference)
+    ? PERMITTED[preference]
+    : PERMITTED.coach;
+}
+
+/**
+ * Whether a section may use `mode`, and if not, why. The preference is
+ * checked first: a mode it excludes is not offered at all, so whether the
+ * section has sources does not matter to it.
+ */
+export function modeAvailability(
+  mode: DraftAssistMode,
+  context: AssistModeContext,
+): ModeAvailability {
+  if (!permittedModes(context.preference).includes(mode)) {
+    return { available: false, reason: "preference" };
+  }
+
+  if (!context.hasAssignedSources && NEEDS_SOURCES.includes(mode)) {
+    return { available: false, reason: "no-sources" };
+  }
+
+  return { available: true };
+}
+
+/** The modes the picker shows, in order, with the reason any is disabled. */
+export function offeredModes(context: AssistModeContext): OfferedMode[] {
+  return MODE_ORDER.flatMap((mode): OfferedMode[] => {
+    const availability = modeAvailability(mode, context);
+
+    if (availability.available) {
+      return [{ mode, available: true }];
+    }
+
+    return availability.reason === "no-sources"
+      ? [{ mode, available: false, reason: "no-sources" }]
+      : [];
+  });
+}

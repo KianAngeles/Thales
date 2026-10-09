@@ -59,6 +59,13 @@ export type GroundingLevel = "strict" | "balanced" | "open";
 export type ResearchCitationStyle = "APA7" | "MLA9" | "IEEE" | "CHICAGO";
 
 /**
+ * Which `DraftAssistMode` values the section editor offers at all (D4,
+ * docs/research/roadmap.md §11). What each one permits is
+ * src/features/research/domain/assist-mode.ts.
+ */
+export type ResearchDraftMode = "coach" | "off" | "assisted";
+
+/**
  * What a card cap stores when the user has asked for no cap at all.
  *
  * Zero rather than null: a limit and its own absence live in one non-null Int
