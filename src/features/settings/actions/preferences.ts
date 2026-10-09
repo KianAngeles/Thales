@@ -17,6 +17,7 @@ import {
   normalizeQuizLength,
   normalizeQuizMode,
   normalizeReminderHour,
+  normalizeResearchDraftMode,
   normalizeStartPage,
   normalizeStreakCountsAs,
   normalizeTheme,
@@ -106,7 +107,8 @@ export type PreferenceField =
   | "preferredProvider"
   | "floatingAskWidget"
   | "askAboutSelection"
-  | "grounding";
+  | "grounding"
+  | "researchDraftMode";
 
 /** The two that decide how big tomorrow's review queue is. */
 const reviewQueueFields = new Set<PreferenceField>([
@@ -135,6 +137,9 @@ const studyPartnerFields = new Set<PreferenceField>([
   "askAboutSelection",
   "grounding",
 ]);
+
+/** The research workspace offers draft assist modes from this one (R5). */
+const researchFields = new Set<PreferenceField>(["researchDraftMode"]);
 
 /** The three that also have to reach the cookie the root layout renders from. */
 const appearanceFields = new Set<PreferenceField>([
@@ -251,6 +256,12 @@ function resolvePreferenceWrite(field: PreferenceField, value: string) {
     return { grounding: normalizeGroundingLevel(value) };
   }
 
+  // Its own normalizer, not the default: an unrecognised value is stored as
+  // coach_only, the safest rung, never as up_to_draft (the D4 amendment).
+  if (field === "researchDraftMode") {
+    return { researchDraftMode: normalizeResearchDraftMode(value) };
+  }
+
   // Time zone is the odd one: the zone itself lives on `User`, and what lands
   // in `UserPreference` is only the question of whether the browser is still
   // allowed to change it.
@@ -360,6 +371,12 @@ export async function updatePreferenceAction(
   // page read the other three when they render.
   if (studyPartnerFields.has(field)) {
     revalidatePath("/", "layout");
+  }
+
+  // The section editor and its mode picker render from this on the research
+  // pages, so a saved change only reaches them through a fresh render.
+  if (researchFields.has(field)) {
+    revalidatePath("/research", "layout");
   }
 
   // Appearance is stamped on <html> in the root layout, so every route is

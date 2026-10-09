@@ -16,6 +16,7 @@ import {
   normalizeGroundingLevel,
   normalizePreferredProvider,
   normalizeResearchCitationStyle,
+  normalizeResearchDraftMode,
   normalizeStartPage,
   normalizeStreakCountsAs,
   normalizeTheme,
@@ -26,6 +27,7 @@ import {
   type Language,
   type PreferredProvider,
   type ResearchCitationStyle,
+  type ResearchDraftMode,
   type QuizLength,
   type QuizMode,
   type StreakCountsAs,
@@ -60,6 +62,7 @@ export type UserPreferences = {
   askAboutSelection: boolean;
   grounding: GroundingLevel;
   researchCitationStyle: ResearchCitationStyle;
+  researchDraftMode: ResearchDraftMode;
 };
 
 /** What a user with no row reads. Resolved once here so no caller branches on null. */
@@ -89,6 +92,10 @@ const resolvedDefaults: UserPreferences = {
   askAboutSelection: PREFERENCE_DEFAULTS.askAboutSelection,
   grounding: PREFERENCE_DEFAULTS.grounding,
   researchCitationStyle: PREFERENCE_DEFAULTS.researchCitationStyle,
+  // up_to_draft: the default for a student who never chose (D4). The
+  // missing-row branch below returns this object without normalizing anything,
+  // which is what keeps "never chose" apart from "holds something unreadable".
+  researchDraftMode: PREFERENCE_DEFAULTS.researchDraftMode,
 };
 
 async function loadPreferences(userId: string): Promise<UserPreferences> {
@@ -120,6 +127,7 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
       askAboutSelection: true,
       grounding: true,
       researchCitationStyle: true,
+      researchDraftMode: true,
     },
   });
 
@@ -169,6 +177,10 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     researchCitationStyle: normalizeResearchCitationStyle(
       stored.researchCitationStyle,
     ),
+    // Not normalized like the others: an unrecognised value falls to
+    // coach_only, the safest rung, rather than to the default, which is the
+    // most permissive one. See normalizeResearchDraftMode.
+    researchDraftMode: normalizeResearchDraftMode(stored.researchDraftMode),
   };
 }
 
