@@ -9,10 +9,9 @@ import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults"
 //
 // Two things narrow the three modes:
 //
-// - The preference. `coach` permits Coach alone; `off` turns full drafting off
-//   and leaves Coach and Structure; `assisted` permits all three, with Draft
-//   still opted into section by section. A mode the preference excludes is not
-//   offered at all.
+// - The preference, whose values name what they permit: `coach_only`,
+//   `up_to_structure`, and `up_to_draft`, with Draft still opted into section
+//   by section. A mode the preference excludes is not offered at all.
 // - The section's sources. Structure and Draft write into `aiContent` from the
 //   sources assigned to the section (D11), so with none assigned they are shown
 //   but disabled, with the reason (roadmap.md §8, error states).
@@ -45,9 +44,9 @@ const MODE_ORDER = [
 ] as const satisfies readonly DraftAssistMode[];
 
 const PERMITTED: Record<ResearchDraftMode, readonly DraftAssistMode[]> = {
-  coach: [DraftAssistMode.COACH],
-  off: [DraftAssistMode.COACH, DraftAssistMode.STRUCTURE],
-  assisted: [
+  coach_only: [DraftAssistMode.COACH],
+  up_to_structure: [DraftAssistMode.COACH, DraftAssistMode.STRUCTURE],
+  up_to_draft: [
     DraftAssistMode.COACH,
     DraftAssistMode.STRUCTURE,
     DraftAssistMode.DRAFT,
@@ -62,13 +61,14 @@ const NEEDS_SOURCES: readonly DraftAssistMode[] = [
 
 function permittedModes(preference: ResearchDraftMode) {
   // The strictest preference, not the column's default. Falling back to
-  // "assisted" would hand Draft to any value this code cannot read: a
-  // hand-edited row, or one a later release adds that an older deploy still
-  // serves. `hasOwn` rather than a plain lookup, so a key such as
-  // "constructor" cannot resolve to something on Object's prototype.
+  // "up_to_draft" would hand Draft to any value this code cannot read: a
+  // hand-edited row, a pre-rename spelling, or one a later release adds that
+  // an older deploy still serves. `hasOwn` rather than a plain lookup, so a
+  // key such as "constructor" cannot resolve to something on Object's
+  // prototype.
   return Object.hasOwn(PERMITTED, preference)
     ? PERMITTED[preference]
-    : PERMITTED.coach;
+    : PERMITTED.coach_only;
 }
 
 /**

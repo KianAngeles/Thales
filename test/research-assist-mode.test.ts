@@ -13,9 +13,9 @@ import {
 // The permission matrix behind D4, written out by hand rather than derived:
 // every preference × whether the section has an assigned source × every mode.
 //
-//   coach    → Coach only
-//   off      → Coach and Structure; full drafting is what "off" turns off
-//   assisted → all three, Draft opted into per section
+//   coach_only      → Coach
+//   up_to_structure → Coach and Structure
+//   up_to_draft     → all three, Draft opted into per section
 //
 // and in every case a section with no assigned source loses Structure and
 // Draft (roadmap.md §8, error states). Where both rules exclude a mode, the
@@ -29,26 +29,26 @@ const PREFERENCE = { available: false, reason: "preference" } as const;
 const NO_SOURCES = { available: false, reason: "no-sources" } as const;
 
 const MATRIX = [
-  ["coach", true, COACH, OK],
-  ["coach", true, STRUCTURE, PREFERENCE],
-  ["coach", true, DRAFT, PREFERENCE],
-  ["coach", false, COACH, OK],
-  ["coach", false, STRUCTURE, PREFERENCE],
-  ["coach", false, DRAFT, PREFERENCE],
+  ["coach_only", true, COACH, OK],
+  ["coach_only", true, STRUCTURE, PREFERENCE],
+  ["coach_only", true, DRAFT, PREFERENCE],
+  ["coach_only", false, COACH, OK],
+  ["coach_only", false, STRUCTURE, PREFERENCE],
+  ["coach_only", false, DRAFT, PREFERENCE],
 
-  ["off", true, COACH, OK],
-  ["off", true, STRUCTURE, OK],
-  ["off", true, DRAFT, PREFERENCE],
-  ["off", false, COACH, OK],
-  ["off", false, STRUCTURE, NO_SOURCES],
-  ["off", false, DRAFT, PREFERENCE],
+  ["up_to_structure", true, COACH, OK],
+  ["up_to_structure", true, STRUCTURE, OK],
+  ["up_to_structure", true, DRAFT, PREFERENCE],
+  ["up_to_structure", false, COACH, OK],
+  ["up_to_structure", false, STRUCTURE, NO_SOURCES],
+  ["up_to_structure", false, DRAFT, PREFERENCE],
 
-  ["assisted", true, COACH, OK],
-  ["assisted", true, STRUCTURE, OK],
-  ["assisted", true, DRAFT, OK],
-  ["assisted", false, COACH, OK],
-  ["assisted", false, STRUCTURE, NO_SOURCES],
-  ["assisted", false, DRAFT, NO_SOURCES],
+  ["up_to_draft", true, COACH, OK],
+  ["up_to_draft", true, STRUCTURE, OK],
+  ["up_to_draft", true, DRAFT, OK],
+  ["up_to_draft", false, COACH, OK],
+  ["up_to_draft", false, STRUCTURE, NO_SOURCES],
+  ["up_to_draft", false, DRAFT, NO_SOURCES],
 ] as const;
 
 describe("the permission matrix", () => {
@@ -65,13 +65,13 @@ describe("the permission matrix", () => {
 describe("what the picker offers", () => {
   it("offers Coach alone under coach", () => {
     expect(
-      offeredModes({ preference: "coach", hasAssignedSources: true }),
+      offeredModes({ preference: "coach_only", hasAssignedSources: true }),
     ).toEqual([{ mode: COACH, available: true }]);
   });
 
   it("leaves Draft out under off, rather than showing it disabled", () => {
     expect(
-      offeredModes({ preference: "off", hasAssignedSources: true }),
+      offeredModes({ preference: "up_to_structure", hasAssignedSources: true }),
     ).toEqual([
       { mode: COACH, available: true },
       { mode: STRUCTURE, available: true },
@@ -80,7 +80,7 @@ describe("what the picker offers", () => {
 
   it("shows Structure and Draft disabled, with the reason, when a section has no source", () => {
     expect(
-      offeredModes({ preference: "assisted", hasAssignedSources: false }),
+      offeredModes({ preference: "up_to_draft", hasAssignedSources: false }),
     ).toEqual([
       { mode: COACH, available: true },
       { mode: STRUCTURE, available: false, reason: "no-sources" },
@@ -90,12 +90,14 @@ describe("what the picker offers", () => {
 });
 
 describe("a preference it does not recognise", () => {
-  // The column defaults to "assisted", so falling back to the default would
+  // The column defaults to "up_to_draft", so falling back to the default would
   // hand Draft to any value this code cannot read — a hand-edited row, or a
   // value a later release adds that an older deploy still serves. It is read
   // as the strictest preference instead. "constructor" is the key a plain
-  // object lookup would resolve on Object's prototype.
-  it.each(["institution", "constructor"])("%s is read as coach", (value) => {
+  // object lookup would resolve on Object's prototype; "assisted" is the
+  // pre-rename spelling of up_to_draft, which a row the rename missed would
+  // still hold — something is wrong, so it falls to the safest mode.
+  it.each(["institution", "constructor", "assisted"])("%s is read as coach_only", (value) => {
     const preference = value as ResearchDraftMode;
 
     expect(offeredModes({ preference, hasAssignedSources: true })).toEqual([
@@ -108,16 +110,15 @@ describe("a preference it does not recognise", () => {
 });
 
 describe("the settings options", () => {
-  // The stored values do not read in order — `off` sits between `coach` and
-  // `assisted`, because what it turns off is full drafting, not the AI. The
-  // settings copy explains the setting as a ladder where each option includes
-  // the one before it, so that is what is checked here: against the matrix,
-  // not against the wording.
+  // The settings copy explains the setting as a ladder where each option
+  // includes the one before it, and each stored value is its label spelled
+  // as an identifier. The ladder is what is checked here, against the
+  // matrix rather than the wording.
   it("lists every preference once, strictest first", () => {
     expect(RESEARCH_DRAFT_MODE_OPTIONS.map((option) => option.value)).toEqual([
-      "coach",
-      "off",
-      "assisted",
+      "coach_only",
+      "up_to_structure",
+      "up_to_draft",
     ]);
   });
 

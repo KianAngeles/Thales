@@ -59,11 +59,12 @@ export type GroundingLevel = "strict" | "balanced" | "open";
 export type ResearchCitationStyle = "APA7" | "MLA9" | "IEEE" | "CHICAGO";
 
 /**
- * Which `DraftAssistMode` values the section editor offers at all (D4,
- * docs/research/roadmap.md §11). What each one permits is
- * src/features/research/domain/assist-mode.ts.
+ * The most the AI may write for a student's paper: which `DraftAssistMode`
+ * values the section editor offers at all (D4 and its 9 October 2026
+ * amendment, docs/research/roadmap.md §11). Each value says what it permits;
+ * src/features/research/domain/assist-mode.ts is what enforces it.
  */
-export type ResearchDraftMode = "coach" | "off" | "assisted";
+export type ResearchDraftMode = "coach_only" | "up_to_structure" | "up_to_draft";
 
 /**
  * What a card cap stores when the user has asked for no cap at all.
@@ -113,6 +114,9 @@ export const PREFERENCE_DEFAULTS = {
   askAboutSelection: true,
   grounding: "balanced",
   researchCitationStyle: "APA7",
+  // The most permissive rung, for a student who never chose (D4). Not what
+  // an unrecognised stored value falls to — see normalizeResearchDraftMode.
+  researchDraftMode: "up_to_draft",
 } as const satisfies {
   language: Language;
   startPage: StartPage;
@@ -139,6 +143,7 @@ export const PREFERENCE_DEFAULTS = {
   askAboutSelection: boolean;
   grounding: GroundingLevel;
   researchCitationStyle: ResearchCitationStyle;
+  researchDraftMode: ResearchDraftMode;
 };
 
 export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
@@ -303,20 +308,17 @@ export const CITATION_STYLE_OPTIONS: ReadonlyArray<
 
 /**
  * The most the AI may write for a student's paper, strictest first. Each
- * option includes everything the one before it allows.
- *
- * The stored values do not read that way, which is why no label repeats them.
- * `off` is the middle rung: it turns off *full drafting* (D4), not the AI —
- * Coach and Structure remain. A label of "Off" reads as "no AI at all", and
- * that is the stricter `coach`. So the labels name the highest editor mode
- * each one reaches, in the editor's own words.
+ * option includes everything the one before it allows, and each stored value
+ * is its label spelled as an identifier, so the database reads the same way
+ * the settings page does. The labels name the highest editor mode each one
+ * reaches, in the editor's own words.
  */
 export const RESEARCH_DRAFT_MODE_OPTIONS: ReadonlyArray<
   PreferenceOption<ResearchDraftMode>
 > = [
-  { value: "coach", label: "Coach only" },
-  { value: "off", label: "Up to Structure" },
-  { value: "assisted", label: "Up to Draft" },
+  { value: "coach_only", label: "Coach only" },
+  { value: "up_to_structure", label: "Up to Structure" },
+  { value: "up_to_draft", label: "Up to Draft" },
 ];
 
 export const GROUNDING_OPTIONS: ReadonlyArray<
@@ -463,6 +465,23 @@ export function normalizePreferredProvider(value: unknown): PreferredProvider {
   return isOptionValue(AI_PROVIDER_OPTIONS, value)
     ? value
     : PREFERENCE_DEFAULTS.preferredProvider;
+}
+
+/**
+ * A stored draft mode, for a row that exists.
+ *
+ * Unlike every other normalizer here, an unrecognised value does **not** fall
+ * back to PREFERENCE_DEFAULTS. That default is the most permissive rung, meant
+ * for a student with no row who never chose; a row holding something this code
+ * cannot read means something is wrong — a hand edit, a pre-rename spelling,
+ * a value from a later release — so it falls to the safest rung instead. The
+ * two cases are different branches and must stay that way: a missing row never
+ * reaches this function (settings/server/read.ts returns the defaults first).
+ */
+export function normalizeResearchDraftMode(value: unknown): ResearchDraftMode {
+  return isOptionValue(RESEARCH_DRAFT_MODE_OPTIONS, value)
+    ? value
+    : "coach_only";
 }
 
 export function normalizeResearchCitationStyle(
