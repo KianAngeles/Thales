@@ -46,4 +46,12 @@ describe("normalizeResearchDraftMode, for a row that exists", () => {
       expect(normalizeResearchDraftMode(value)).toBe("coach_only");
     },
   );
+
+  it("reads undefined as coach_only, not as a missing row", () => {
+    // A row's column is NOT NULL, so undefined here means a caller that
+    // forgot to select the field, or passed `pref?.researchDraftMode` for a
+    // missing row. The first must not grant Draft; the second must branch on
+    // the missing row before it gets here, as readPreferences does.
+    expect(normalizeResearchDraftMode(undefined)).toBe("coach_only");
+  });
 });
