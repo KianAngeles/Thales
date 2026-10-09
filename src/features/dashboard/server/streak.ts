@@ -40,6 +40,8 @@ export const STREAK_EVENT_TYPES: Record<StreakCountsAs, ProgressEventType[]> = {
     ProgressEventType.RESEARCH_SOURCE_READ,
     // Same D6 narrowing. Generating a synthesis is study; it is not review.
     ProgressEventType.RESEARCH_SYNTHESIS_SAVED,
+    // Same again for drafting a section (R5).
+    ProgressEventType.RESEARCH_SECTION_DRAFTED,
   ],
   review: [
     ProgressEventType.QUIZ_COMPLETED,
