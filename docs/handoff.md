@@ -56,6 +56,23 @@ A plain restart is **not** enough. Turbopack serves a stale compiled Prisma
 client and you get errors like `Unknown field 'provider' for select statement`
 that look like code bugs and are not.
 
+### `npm audit` is not in CI's PR gate — it is a daily alert
+
+Since 9 October 2026, `.github/workflows/dependency-audit.yml` runs
+`npm audit --omit=dev --audit-level=high` in two places:
+- **On a PR or push that changes `package.json` or `package-lock.json`.** A
+  failure there makes that PR red.
+- **Daily against `main`.** A failure there opens an issue labelled
+  `dependency-audit`, assigned to the owner. It is commented on every day the
+  audit stays red, and closed by the first clean run.
+
+It used to run on every PR, so an advisory published overnight turned
+unrelated PRs red (#125, #129). Dependabot security alerts and fixes are on
+too.
+
+To check that the alert still reaches you, run the workflow by hand with
+**test_alert** ticked. That opens the issue. A normal run then closes it.
+
 ---
 
 ## 1. In flight — Research Workspace, verified 9 October 2026

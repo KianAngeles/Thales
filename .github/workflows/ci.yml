@@ -54,5 +54,6 @@ jobs:
       - name: Build production application
         run: npm run build
 
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      # `npm audit` is not here: its answer changes without this repository
+      # changing. It runs in dependency-audit.yml — on a PR or push that
+      # touches the dependency files, and daily against main.
