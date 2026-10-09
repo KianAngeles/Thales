@@ -86,7 +86,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5 | **In progress** — R5-1 done | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. No drafting, critique or editor yet; R5-2 onward |
+| R5 | **In progress** — R5-1 and R5-2 done | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach` → Coach; `off` → Coach and Structure; `assisted` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach`; 23 tests, mutation-checked. No drafting, critique or editor yet; R5-3 onward |
 | R6–R7 | Not started | No readiness check, no export, no scholar search |
 
 ### What R3-19 verified, and what it did not
@@ -414,9 +414,21 @@ predate it, mutation-checked seven ways (`testing.md` §7). The one thing in it
 easy to break later: `RESEARCH_SECTION_DRAFTED` is *added* there and must not
 be *used* in the same migration (`data-model.md` §5) — R5-13 records it.
 
-**Next: R5-2, `domain/assist-mode.ts`** — which `DraftAssistMode` values a
-`researchDraftMode` preference permits, pure and exhaustively tested. R5-3's
-settings row and R5-7's server-side mode gate both read it.
+**R5-2, `domain/assist-mode.ts`, is done.** It decides which `DraftAssistMode`
+values a `researchDraftMode` preference permits. The matrix was settled on
+9 October 2026 (roadmap.md §11, under D4): `coach` permits Coach alone, `off`
+Coach and Structure, and `assisted` all three. The picker (R5-9) and the
+server-side mode gate (R5-7) both read it, so what is offered and what is
+accepted cannot disagree.
+
+**Next: R5-3, `researchDraftMode` in settings.** One trap is waiting there.
+The precedent, `normalizeResearchCitationStyle` in `settings/domain/defaults.ts`,
+maps an unrecognised value to `PREFERENCE_DEFAULTS`. For this preference that
+default is `"assisted"`, which would hand Draft to a value nobody chose, before
+`assist-mode.ts` ever sees it and can read it as `coach`. Keep the two cases
+apart:
+- **No preference row** → `"assisted"`. That is D4's default and is correct.
+- **A row holding a value the code does not know** → `"coach"`.
 
 Four things from R4 belong inside R5 rather than after it:
 

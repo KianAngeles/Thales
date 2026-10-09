@@ -217,7 +217,11 @@ Rules:
   this feature exists to avoid.
 - `UserPreference.researchDraftMode` gates which modes the editor offers at all
   (`coach` / `assisted` / `off`), so a student — or, later, an institution — can
-  turn full drafting off entirely.
+  turn full drafting off entirely. `coach` permits Coach alone, `off` permits
+  Coach and Structure, and `assisted` permits all three. A section with no
+  assigned source loses Structure and Draft, and an unrecognised value is read
+  as `coach` (roadmap.md §11, settled 9 October 2026;
+  `domain/assist-mode.ts`).
 - The **critique pass** reads `studentContent` and returns comments. It never
   writes to either column. Critique is available in every mode including
   `COACH`, and is the feature most worth making excellent.

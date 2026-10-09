@@ -145,8 +145,9 @@ The three unconfirmed UI observations (#110) were checked and closed on
 1 October 2026 — none is an app defect.
 
 **Now: R5 — draft** (§8). R5-1 is done: the migration is applied, and
-`test/research-draft-sql.test.ts` runs it over rows that predate it. R5-2,
-`domain/assist-mode.ts`, is next. **D4 was approved on 2026-09-20 as
+`test/research-draft-sql.test.ts` runs it over rows that predate it. R5-2 is
+done: `domain/assist-mode.ts` encodes the preference matrix settled under D4
+in §11. R5-3, the `researchDraftMode` settings row, is next. **D4 was approved on 2026-09-20 as
 recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
 section, `researchDraftMode` defaulting to `"assisted"`, provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements
@@ -1300,6 +1301,23 @@ Term 5 is the one to hold onto under pressure, because it is the only one a
 later convenience request would read as arbitrary. It is not: a paper drafted
 section by section is a paper a student opened section by section, and the
 appendix in R6 can only be honest about work that happened that way.
+
+**What each preference permits — settled 9 October 2026.** D4 named the three
+values but never said what `coach` allows, which is exactly what R5-2 encodes.
+Settled then as the most literal reading of "`off` → Draft absent":
+
+| `researchDraftMode` | Coach | Structure | Draft |
+| --- | --- | --- | --- |
+| `coach` | ✓ | — | — |
+| `off` | ✓ | ✓ | — |
+| `assisted` (default) | ✓ | ✓ | ✓, opted into per section |
+
+`off` turns *full drafting* off, which leaves it between the other two. In every
+case a section with no assigned source loses Structure and Draft, which are then
+shown disabled with the reason. A mode the preference excludes is not shown at all.
+A stored value the code does not recognise is read as `coach`, never as the
+column's `"assisted"` default. Critique is not a mode and is available in all
+of them. Encoded, and tested exhaustively, in `domain/assist-mode.ts`.
 
 | # | Decision | Recommendation | Status |
 | --- | --- | --- | --- |
