@@ -5,7 +5,10 @@ import {
   modeAvailability,
   offeredModes,
 } from "@/src/features/research/domain/assist-mode";
-import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults";
+import {
+  RESEARCH_DRAFT_MODE_OPTIONS,
+  type ResearchDraftMode,
+} from "@/src/features/settings/domain/defaults";
 
 // The permission matrix behind D4, written out by hand rather than derived:
 // every preference × whether the section has an assigned source × every mode.
@@ -101,5 +104,33 @@ describe("a preference it does not recognise", () => {
     expect(
       modeAvailability(DRAFT, { preference, hasAssignedSources: true }),
     ).toEqual(PREFERENCE);
+  });
+});
+
+describe("the settings options", () => {
+  // The stored values do not read in order — `off` sits between `coach` and
+  // `assisted`, because what it turns off is full drafting, not the AI. The
+  // settings copy explains the setting as a ladder where each option includes
+  // the one before it, so that is what is checked here: against the matrix,
+  // not against the wording.
+  it("lists every preference once, strictest first", () => {
+    expect(RESEARCH_DRAFT_MODE_OPTIONS.map((option) => option.value)).toEqual([
+      "coach",
+      "off",
+      "assisted",
+    ]);
+  });
+
+  it("lets each option do everything the one before it does, and more", () => {
+    const offered = RESEARCH_DRAFT_MODE_OPTIONS.map(({ value }) =>
+      offeredModes({ preference: value, hasAssignedSources: true }).map(
+        ({ mode }) => mode,
+      ),
+    );
+
+    for (let i = 1; i < offered.length; i += 1) {
+      expect(offered[i]).toEqual(expect.arrayContaining(offered[i - 1]));
+      expect(offered[i].length).toBeGreaterThan(offered[i - 1].length);
+    }
   });
 });

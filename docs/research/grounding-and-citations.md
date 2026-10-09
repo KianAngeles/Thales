@@ -218,7 +218,8 @@ Rules:
 - `UserPreference.researchDraftMode` gates which modes the editor offers at all
   (`coach` / `assisted` / `off`), so a student — or, later, an institution — can
   turn full drafting off entirely. `coach` permits Coach alone, `off` permits
-  Coach and Structure, and `assisted` permits all three. A section with no
+  Coach and Structure (it turns off full drafting, not the AI — `coach` is the
+  strictest), and `assisted` permits all three. A section with no
   assigned source loses Structure and Draft, and an unrecognised value is read
   as `coach` (roadmap.md §11, settled 9 October 2026;
   `domain/assist-mode.ts`).

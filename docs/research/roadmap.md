@@ -1306,13 +1306,19 @@ appendix in R6 can only be honest about work that happened that way.
 values but never said what `coach` allows, which is exactly what R5-2 encodes.
 Settled then as the most literal reading of "`off` → Draft absent":
 
-| `researchDraftMode` | Coach | Structure | Draft |
-| --- | --- | --- | --- |
-| `coach` | ✓ | — | — |
-| `off` | ✓ | ✓ | — |
-| `assisted` (default) | ✓ | ✓ | ✓, opted into per section |
+| Stored value | Settings label | Coach | Structure | Draft | What it means to a student |
+| --- | --- | --- | --- | --- | --- |
+| `coach` | Coach only | ✓ | — | — | The AI asks questions and points out gaps. It writes nothing into the paper |
+| `off` | Up to Structure | ✓ | ✓ | — | Also topic sentences and paragraph plans to write from. Never full paragraphs |
+| `assisted` (default) | Up to Draft | ✓ | ✓ | ✓, opted into per section | Also full paragraphs, marked as AI-written, switched on one section at a time |
 
-`off` turns *full drafting* off, which leaves it between the other two. In every
+**Read the stored values with care: `off` is the middle rung, not the
+strictest.** The preference is the *draft* mode, and `off` turns full drafting
+off (roadmap §8: "`off` → the Draft mode is absent"), not the AI. The strictest
+setting is `coach`. No settings label repeats the stored value, because "Off"
+reads as "no AI at all". The labels in `RESEARCH_DRAFT_MODE_OPTIONS`
+(`settings/domain/defaults.ts`) name the highest editor mode each one reaches,
+and a test holds them in strictest-first order against this matrix. In every
 case a section with no assigned source loses Structure and Draft, which are then
 shown disabled with the reason. A mode the preference excludes is not shown at all.
 A stored value the code does not recognise is read as `coach`, never as the

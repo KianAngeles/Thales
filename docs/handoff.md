@@ -421,7 +421,20 @@ Coach and Structure, and `assisted` all three. The picker (R5-9) and the
 server-side mode gate (R5-7) both read it, so what is offered and what is
 accepted cannot disagree.
 
-**Next: R5-3, `researchDraftMode` in settings.** One trap is waiting there.
+**Next: R5-3, `researchDraftMode` in settings.** The option labels already
+exist (`RESEARCH_DRAFT_MODE_OPTIONS`: Coach only / Up to Structure / Up to
+Draft, strictest first). Use them as they are. The stored value `off` is the
+*middle* rung, since it turns off full drafting and not the AI, and it was
+misread as the strictest from the bare value table. Use this row copy:
+
+- **Label:** AI writing help
+- **Description:** The most the AI may write for your paper. Coach asks
+  questions and points out gaps, and writes nothing into your paper.
+  Structure adds topic sentences and paragraph plans. Draft adds full
+  paragraphs, marked as AI-written and switched on one section at a time.
+  Critique is available at every level.
+
+One trap is waiting there.
 The precedent, `normalizeResearchCitationStyle` in `settings/domain/defaults.ts`,
 maps an unrecognised value to `PREFERENCE_DEFAULTS`. For this preference that
 default is `"assisted"`, which would hand Draft to a value nobody chose, before

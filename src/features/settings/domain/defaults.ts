@@ -301,6 +301,24 @@ export const CITATION_STYLE_OPTIONS: ReadonlyArray<
   { value: "CHICAGO", label: "Chicago" },
 ];
 
+/**
+ * The most the AI may write for a student's paper, strictest first. Each
+ * option includes everything the one before it allows.
+ *
+ * The stored values do not read that way, which is why no label repeats them.
+ * `off` is the middle rung: it turns off *full drafting* (D4), not the AI —
+ * Coach and Structure remain. A label of "Off" reads as "no AI at all", and
+ * that is the stricter `coach`. So the labels name the highest editor mode
+ * each one reaches, in the editor's own words.
+ */
+export const RESEARCH_DRAFT_MODE_OPTIONS: ReadonlyArray<
+  PreferenceOption<ResearchDraftMode>
+> = [
+  { value: "coach", label: "Coach only" },
+  { value: "off", label: "Up to Structure" },
+  { value: "assisted", label: "Up to Draft" },
+];
+
 export const GROUNDING_OPTIONS: ReadonlyArray<
   PreferenceOption<GroundingLevel>
 > = [
