@@ -4,6 +4,7 @@ import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-pri
 import { GeneralSection } from "@/src/features/settings/ui/sections/general";
 import { NotificationsSection } from "@/src/features/settings/ui/sections/notifications";
 import { PlanSection } from "@/src/features/settings/ui/sections/plan";
+import { ResearchSection } from "@/src/features/settings/ui/sections/research";
 import { StreaksSection } from "@/src/features/settings/ui/sections/streaks";
 import { StudyPartnerSection } from "@/src/features/settings/ui/sections/study-partner";
 import { StudyReviewSection } from "@/src/features/settings/ui/sections/study-review";
@@ -131,6 +132,9 @@ export async function SettingsContent({
             askAboutSelection={preferences.askAboutSelection}
             grounding={preferences.grounding}
           />
+        ),
+        research: (
+          <ResearchSection researchDraftMode={preferences.researchDraftMode} />
         ),
         account: (
           <AccountSection

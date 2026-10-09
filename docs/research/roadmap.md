@@ -147,7 +147,8 @@ The three unconfirmed UI observations (#110) were checked and closed on
 **Now: R5 — draft** (§8). R5-1 is done: the migration is applied, and
 `test/research-draft-sql.test.ts` runs it over rows that predate it. R5-2 is
 done: `domain/assist-mode.ts` encodes the preference matrix settled under D4
-in §11. R5-3, the `researchDraftMode` settings row, is next. **D4 was approved on 2026-09-20 as
+in §11. R5-3 is done: `researchDraftMode` is read, saved, and set from a
+Research section in Settings. R5-4, `server/drafting.ts`, is next. **D4 was approved on 2026-09-20 as
 recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
 section, `researchDraftMode` defaulting to `"up_to_draft"` (spelled `"assisted"` before the §11 amendment), provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements

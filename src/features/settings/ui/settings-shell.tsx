@@ -13,6 +13,7 @@ export type SettingsSectionId =
   | "study-review"
   | "streaks"
   | "study-partner"
+  | "research"
   | "account"
   | "usage"
   | "plan"
@@ -40,6 +41,7 @@ const groups: ReadonlyArray<SettingsGroup> = [
       { id: "study-review", label: "Study & review" },
       { id: "streaks", label: "Streaks & goals" },
       { id: "study-partner", label: "Study Partner" },
+      { id: "research", label: "Research" },
     ],
   },
   {
