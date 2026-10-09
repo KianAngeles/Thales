@@ -149,7 +149,7 @@ The three unconfirmed UI observations (#110) were checked and closed on
 done: `domain/assist-mode.ts` encodes the preference matrix settled under D4
 in §11. R5-3, the `researchDraftMode` settings row, is next. **D4 was approved on 2026-09-20 as
 recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
-section, `researchDraftMode` defaulting to `"assisted"`, provenance recorded in
+section, `researchDraftMode` defaulting to `"up_to_draft"` (spelled `"assisted"` before the §11 amendment), provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements
 them rather than revisiting them.
 
@@ -1000,8 +1000,9 @@ and an offer to add it.
 ### Exact features
 - Section editor with `studentContent` / `aiContent` separation.
 - Three assist modes, per section, recorded on the row.
-- Mode gating from `UserPreference.researchDraftMode` (`coach` / `assisted` /
-  `off`).
+- Mode gating from `UserPreference.researchDraftMode` (`coach_only` /
+  `up_to_structure` / `up_to_draft` — renamed from `coach` / `off` / `assisted`,
+  §11).
 - Critique pass, available in every mode, that never writes to content.
 - Citation insertion from the project's sources only.
 - `aiFirstUsedAt`, set once, never cleared.
@@ -1047,7 +1048,7 @@ particularly that `COACH` output is chat and never becomes section content, and
 that critique never writes.
 
 ### Error and empty states
-- `researchDraftMode = "off"` → the Draft mode is absent from the picker, with a
+- `researchDraftMode = "up_to_structure"` (or `"coach_only"`) → the Draft mode is absent from the picker, with a
   line explaining where to change it.
 - Section with no assigned sources → Structure and Draft are disabled with the
   reason; Coach and critique still work.
@@ -1060,7 +1061,7 @@ that critique never writes.
 ### Security and ownership
 Section resolved owner-scoped; assigned sources re-resolved from the database
 rather than from the request. The mode gate is re-checked **server-side** — a
-client that posts `mode: "DRAFT"` while the preference says `off` is refused. A
+client that posts `mode: "DRAFT"` while the preference says `up_to_structure` is refused. A
 Server Action is a public endpoint.
 
 ### Usage and rate limits
@@ -1282,7 +1283,9 @@ reasoning, not a re-reading of this table.
 **D4's approval is what R5 was waiting on, and the terms it settles are now
 requirements rather than proposals:**
 
-1. `UserPreference.researchDraftMode` defaults to **`"assisted"`**.
+1. `UserPreference.researchDraftMode` defaults to **`"assisted"`**. *(Spelled
+   `"up_to_draft"` since the 9 October 2026 amendment below. Same default, new
+   name.)*
 2. **Coach is the default mode for every section** — not per project, not
    remembered from the last section drafted.
 3. **Draft is opt-in per section.** Choosing it once does not enable it for the
@@ -1302,35 +1305,59 @@ later convenience request would read as arbitrary. It is not: a paper drafted
 section by section is a paper a student opened section by section, and the
 appendix in R6 can only be honest about work that happened that way.
 
-**What each preference permits — settled 9 October 2026.** D4 named the three
-values but never said what `coach` allows, which is exactly what R5-2 encodes.
-Settled then as the most literal reading of "`off` → Draft absent":
+**What each preference permits — settled 9 October 2026.** D4 named three
+values but never said what `coach` allowed, which is exactly what R5-2
+encodes. It was settled as the most literal reading of "`off` → Draft absent".
+The values were then renamed the same day (the amendment below):
 
-| Stored value | Settings label | Coach | Structure | Draft | What it means to a student |
-| --- | --- | --- | --- | --- | --- |
-| `coach` | Coach only | ✓ | — | — | The AI asks questions and points out gaps. It writes nothing into the paper |
-| `off` | Up to Structure | ✓ | ✓ | — | Also topic sentences and paragraph plans to write from. Never full paragraphs |
-| `assisted` (default) | Up to Draft | ✓ | ✓ | ✓, opted into per section | Also full paragraphs, marked as AI-written, switched on one section at a time |
+| Stored value | Was | Settings label | Coach | Structure | Draft | What it means to a student |
+| --- | --- | --- | --- | --- | --- | --- |
+| `coach_only` | `coach` | Coach only | ✓ | — | — | The AI asks questions and points out gaps. It writes nothing into the paper |
+| `up_to_structure` | `off` | Up to Structure | ✓ | ✓ | — | Also topic sentences and paragraph plans to write from. Never full paragraphs |
+| `up_to_draft` (default) | `assisted` | Up to Draft | ✓ | ✓ | ✓, opted into per section | Also full paragraphs, marked as AI-written, switched on one section at a time |
 
-**Read the stored values with care: `off` is the middle rung, not the
-strictest.** The preference is the *draft* mode, and `off` turns full drafting
-off (roadmap §8: "`off` → the Draft mode is absent"), not the AI. The strictest
-setting is `coach`. No settings label repeats the stored value, because "Off"
-reads as "no AI at all". The labels in `RESEARCH_DRAFT_MODE_OPTIONS`
-(`settings/domain/defaults.ts`) name the highest editor mode each one reaches,
-and a test holds them in strictest-first order against this matrix. In every
-case a section with no assigned source loses Structure and Draft, which are then
-shown disabled with the reason. A mode the preference excludes is not shown at all.
-A stored value the code does not recognise is read as `coach`, never as the
-column's `"assisted"` default. Critique is not a mode and is available in all
-of them. Encoded, and tested exhaustively, in `domain/assist-mode.ts`.
+In every case, a section with no assigned source loses Structure and Draft.
+They are shown disabled, with the reason. A mode the preference excludes is not
+shown at all. Critique is not a mode and is available under all three. Encoded,
+and tested exhaustively, in `domain/assist-mode.ts`. The settings labels live
+in `RESEARCH_DRAFT_MODE_OPTIONS` (`settings/domain/defaults.ts`), strictest
+first, and a test holds them to this matrix.
+
+**Two cases that must never resolve to the same value:**
+
+- **No preference row.** The student never chose, so they get the default,
+  `up_to_draft` (`PREFERENCE_DEFAULTS`).
+- **A row holding a value the code does not recognise.** Something is wrong:
+  a hand edit, a pre-rename spelling such as `assisted`, or a value from a
+  later release. It falls to `coach_only`, the safest rung
+  (`normalizeResearchDraftMode`, and again in `assist-mode.ts`).
+
+Every other preference normalizer falls back to its default. This one
+deliberately does not.
+
+**Amendment to D4 — the value names, 9 October 2026.** D4 was approved with
+the vocabulary `coach` / `assisted` / `off`, default `assisted`. The code uses
+`coach_only` / `up_to_structure` / `up_to_draft`, default `up_to_draft`. **This
+is a rename, not drift.** The old names did not read in order: `off` turned off
+*full drafting*, not the AI, so it was the middle rung, and it was misread as
+the strictest during R5-2's review. Each value now names what it permits and
+matches its settings label word for word, so a student reading the settings page
+and a developer reading the database see the same thing.
+
+Nothing of substance changed. The permissions above, the default being the most
+permissive rung, Draft being opt-in per section, provenance in every mode, and
+there never being a whole-paper action are all D4 as approved. Migration
+`20261009120000_rename_research_draft_mode_values` changed the column default
+and mapped each old value to its new name. Every row then held `assisted`, and
+nothing had yet written the column, so it was free. It was applied on
+9 October 2026.
 
 | # | Decision | Recommendation | Status |
 | --- | --- | --- | --- |
 | **D1** | Do research sources appear in the main `/documents` library? | **No by default.** They get `DocumentOrigin.RESEARCH_SOURCE` and are hidden from `/documents` behind a "Show research sources" filter, with the owning project named on each. Forty papers would otherwise bury a student's actual study material. They remain fully usable — a source can still be summarised and quizzed from its own detail page. | **Approved** (R2) |
 | **D2** | Default citation style | **APA7**, as a per-project column seeded from `UserPreference.researchCitationStyle`. Per-project, not global: a student may have different requirements per class. | Recommended — proceed |
 | **D3** | Which section templates ship | **All three**, as data: IMRaD, five-chapter, and proposal (Chapters 1–3). Default **IMRaD**, chosen at project creation and changeable while the outline is empty. | Recommended — proceed |
-| **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | **Approved** (2026-09-20), as recommended and unamended. R5 is unblocked |
+| **D4** | How hard is Draft mode gated? | **Coach is the default for every section. Draft is opt-in per section**, and `UserPreference.researchDraftMode` (`coach` / `assisted` / `off`, default `assisted`) decides whether it is offered at all. Provenance is recorded regardless, and there is never a "draft my whole paper" action. This is a values call, not a technical one, and it is the decision that most determines whether Thales is a study tool or a cheating tool. | **Approved** (2026-09-20), as recommended. **Amended 2026-10-09:** the values are now `coach_only` / `up_to_structure` / `up_to_draft`, default `up_to_draft`. A rename only — see the amendment above this table. R5 is unblocked |
 | **D5** | Per-project source cap | **25 for synthesis participation, 50 stored.** 25 is a consequence, not a product limit: a cached source card is ~1.5–2 kB, so 25 of them is ~50 kB, inside the 80 kB ceiling `truncateGrounding` enforces — and 50 cards is not ([`architecture.md`](./architecture.md) §3). Synthesis quality degrades past it anyway. Above 25 the student chooses which sources are in scope. Changing the ceiling, the card size, or what a card holds changes this number; nothing else should. | **Approved** (R2) |
 | **D6** | Does research activity light the study streak? | **Yes**, via three new `ProgressEventType` values, counting under `streakCountsAs = "any"` but **not** under `"review"` — research is study, but it is not review, and silently changing what `"review"` means would rewrite streaks students already earned. | **Approved** (R2) |
 | **D7** | One `UsageFeature.RESEARCH` or several? | **Four**, amended from three during R2: `RESEARCH_SOURCE_CARD`, `RESEARCH_SOURCE_METADATA`, `RESEARCH_SYNTHESIS`, `RESEARCH_WRITING`. Matches the existing split of `QUIZ` / `COLLECTION_QUIZ` / `REMEDIATION_FLASHCARDS`, and the `/settings` breakdown is only useful if it names what was expensive. See the amendment note below. | Recommended — proceed |
