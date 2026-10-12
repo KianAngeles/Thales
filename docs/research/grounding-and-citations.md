@@ -239,6 +239,13 @@ Generated from stored columns, with no model call:
 This turns the integrity constraint into something a student actively wants,
 and it is only truthful because of the two-column storage above.
 
+**The appendix reads `aiStrongestMode`, never `aiContentMode`** (D12,
+roadmap.md §11). `aiContentMode` is what produced the *current* AI text, and a
+section drafted and then regenerated as Structure was still drafted — reading
+the current mode would report scaffolding where a model wrote prose.
+`aiStrongestMode` is the high-water mark the database keeps for exactly this:
+never lowered, never cleared, never written by application code.
+
 ---
 
 ## 8. What the citation validator does, precisely

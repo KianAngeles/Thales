@@ -103,7 +103,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5 | **In progress** — R5-1 to R5-4 done, with R5-7 and R5-12 (R5-4 migration not yet applied) | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the `aiFirstUsedAt` trigger. No critique or editor yet; R5-5 onward |
+| R5 | **In progress** — R5-1 to R5-3 on main; R5-4 with R5-7 and R5-12 in #135, its migration applied 12 Oct 2026 | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. No critique or editor yet; R5-5 onward |
 | R6–R7 | Not started | No readiness check, no export, no scholar search |
 
 ### What R3-19 verified, and what it did not
@@ -158,19 +158,18 @@ and `testing.md` §3a.
 3. **A sub-question coverage check that could never fire**, because a single
    word shared by the whole collection counted as full support.
 
-### Eleven research migrations — ten applied, R5-4's waiting
+### Eleven research migrations, all applied
 
 `add_research_project`, `add_research_writing_usage_feature`,
 `add_research_coach_output`, `add_research_source_and_note`,
 `add_research_source_metadata_usage`, `add_research_artifact_and_chat`,
 `add_research_card_partial_read`, `add_research_section`,
 `add_research_section_draft`, `rename_research_draft_mode_values`, and
-`add_research_draft_provenance` (R5-4: `aiContentMode`, `aiPackSourceIds`,
-and the `aiFirstUsedAt` trigger). 33 migrations in the tree overall. The
-first ten are applied and `prisma migrate status` was clean on 9 October 2026.
-**`add_research_draft_provenance` is written and tested but not yet applied**:
-apply it before R5-4's PR merges, because the export reads whole section rows
-and would ask for columns the database does not have yet.
+`add_research_draft_provenance`. The last is R5-4's: `aiContentMode`,
+`aiPackSourceIds`, `aiStrongestMode`, and the `ResearchSection_ai_provenance`
+trigger that owns `aiFirstUsedAt` and `aiStrongestMode`. 33 migrations in the
+tree overall. `prisma migrate status` is clean (checked 12 October 2026, after
+applying `add_research_draft_provenance`; the trigger is live and enabled).
 
 **All of them are hand-written**, because no `shadowDatabaseUrl` is
 configured — `prisma migrate dev` cannot generate one and `migrate diff
@@ -486,7 +485,8 @@ construction:
   refused at runtime.
 - **Two columns.** Prose prompts have no field for the student's text, and the
   writer never touches `studentContent`.
-- **`aiFirstUsedAt`** is owned by a database trigger (`data-model.md` §6).
+- **`aiFirstUsedAt`, and `aiStrongestMode` (the high-water mark, D12),** are
+  owned by a database trigger (`data-model.md` §6).
 - **The gate**, in `actions/draft.ts`, runs before `runMetered`. A section
   generates only in the mode it opted into, the preference is read through
   `readPreferences`, and `assist-mode.ts` decides.
@@ -499,12 +499,15 @@ them with `ProseWithChips` (grounding-and-citations.md §8a, trap 2). R5-5
 decides how a citation the *student* inserts is stored; it has no pack order
 to resolve against.
 
-**Open for R6, worth deciding before real drafts exist:** `aiContentMode`
-records only what produced the *current* AI text. If a student drafts, then
-regenerates as Structure, the record says "scaffold" while draft prose
-existed, and the student may have copied it into their own column. A
-truthful appendix may need a never-lowered "most the AI ever wrote here"
-mark. History like this cannot be reconstructed later.
+**Settled for R6: the appendix reads `aiStrongestMode`, never
+`aiContentMode`** (D12, approved 10 October and recorded 12 October 2026).
+`aiContentMode` is what produced the *current* AI text. A section drafted and
+then regenerated as Structure was still drafted, and the student may have
+copied that prose into their own column. `aiStrongestMode` is the
+database-owned high-water mark: raised by a stronger generation, never lowered,
+never cleared. It shipped with R5-4, before any real draft existed, because
+history like this cannot be reconstructed later. Don't simplify the appendix
+to read the current mode.
 
 **#126, measured for drafting**, on a realistic 3-source section with a
 3,000-word target:
