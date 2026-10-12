@@ -18,10 +18,19 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 //   emptying the AI text, not by a regeneration, not by a mode change, and not
 //   by an update that names the column outright.
 //
-// The two new columns are additive and defaulted: `aiPackSourceIds`, the pack
-// order `[Sn]` in aiContent resolves against (the brief's `packSourceIds`, as
-// a column), and `aiContentMode`, whether the current aiContent is a Structure
-// scaffold or a Draft (§7's "marked as").
+// `aiStrongestMode` is the same trigger's second fact, and the one the
+// appendix reads: the strongest assistance that ever produced this section's
+// AI text. A high-water mark — raised by a stronger generation, never lowered
+// by a weaker one, never cleared by an edit or a mode change, and never written
+// by application code. It is kept apart from `aiContentMode`, which is what
+// produced the *current* text: a student who drafts and then regenerates as
+// Structure has a scaffold in front of them and "draft" on the record, and both
+// are true (D12, roadmap.md §11).
+//
+// The other two new columns are additive and defaulted: `aiPackSourceIds`, the
+// pack order `[Sn]` in aiContent resolves against (the brief's
+// `packSourceIds`, as a column), and `aiContentMode`, whether the current
+// aiContent is a Structure scaffold or a Draft (§7's "marked as").
 
 const MIGRATIONS = [
   "prisma/migrations/20260919090000_add_research_section/migration.sql",
@@ -37,13 +46,14 @@ type Provenance = {
   aiContent: string;
   aiFirstUsedAt: Date | null;
   aiContentMode: string | null;
+  aiStrongestMode: string | null;
   aiPackSourceIds: string[];
 };
 
 async function provenance(): Promise<Provenance> {
   const { rows } = await db.query<Provenance>(
     `SELECT "aiContent", "aiFirstUsedAt", "aiContentMode"::text AS "aiContentMode",
-            "aiPackSourceIds"
+            "aiStrongestMode"::text AS "aiStrongestMode", "aiPackSourceIds"
      FROM "ResearchSection" WHERE "id" = 'sec'`,
   );
 
@@ -95,6 +105,7 @@ describe("the new columns", () => {
 
     expect(row.aiPackSourceIds).toEqual([]);
     expect(row.aiContentMode).toBeNull();
+    expect(row.aiStrongestMode).toBeNull();
     expect(row.aiFirstUsedAt).toBeNull();
   });
 });
@@ -132,8 +143,18 @@ describe("once set, aiFirstUsedAt is never cleared or moved", () => {
 
   beforeEach(async () => {
     await write(`UPDATE "ResearchSection" SET "aiContent" = 'First draft.' WHERE "id" = 'sec'`);
+    expect((await provenance()).aiFirstUsedAt).toBeInstanceOf(Date);
+
+    // Pin the first stamp to a known past instant, bypassing the trigger for
+    // this one setup write. TIMESTAMP(3) has millisecond precision, and two
+    // fast writes can share a millisecond — so without this a broken trigger
+    // that re-stamps on every write could still "keep" an identical value.
+    await db.exec(`
+      ALTER TABLE "ResearchSection" DISABLE TRIGGER "ResearchSection_ai_provenance";
+      UPDATE "ResearchSection" SET "aiFirstUsedAt" = '2020-01-01 00:00:00' WHERE "id" = 'sec';
+      ALTER TABLE "ResearchSection" ENABLE TRIGGER "ResearchSection_ai_provenance";
+    `);
     first = (await provenance()).aiFirstUsedAt as Date;
-    expect(first).toBeInstanceOf(Date);
   });
 
   it("by a regeneration", async () => {
@@ -187,5 +208,108 @@ describe("a section created with AI text already in it", () => {
     );
 
     expect(rows[0].aiFirstUsedAt).toBeInstanceOf(Date);
+  });
+});
+
+/** A generation, as server/section-draft.ts writes one: text and its mode. */
+async function generate(mode: "STRUCTURE" | "DRAFT", text = `${mode} text.`) {
+  await write(`
+    UPDATE "ResearchSection"
+    SET "aiContent" = '${text}', "aiContentMode" = '${mode}'
+    WHERE "id" = 'sec'
+  `);
+}
+
+describe("aiStrongestMode, the high-water mark", () => {
+  it("is set by the first generation", async () => {
+    await generate("STRUCTURE");
+
+    expect((await provenance()).aiStrongestMode).toBe("STRUCTURE");
+  });
+
+  it("is raised by a stronger generation", async () => {
+    await generate("STRUCTURE");
+    await generate("DRAFT");
+
+    expect((await provenance()).aiStrongestMode).toBe("DRAFT");
+  });
+
+  it("is not lowered by a weaker regeneration, while the current mode is", async () => {
+    await generate("DRAFT");
+    await generate("STRUCTURE");
+
+    const row = await provenance();
+
+    // Two separate facts, both kept: a scaffold in front of the student, and
+    // a draft on the record.
+    expect(row.aiContentMode).toBe("STRUCTURE");
+    expect(row.aiStrongestMode).toBe("DRAFT");
+  });
+
+  it("is not lowered or cleared by a student editing or emptying the AI text", async () => {
+    await generate("DRAFT");
+
+    await write(`UPDATE "ResearchSection" SET "aiContent" = 'Rewritten by me.' WHERE "id" = 'sec'`);
+    expect((await provenance()).aiStrongestMode).toBe("DRAFT");
+
+    await write(`UPDATE "ResearchSection" SET "aiContent" = '' WHERE "id" = 'sec'`);
+    expect((await provenance()).aiStrongestMode).toBe("DRAFT");
+  });
+
+  it("is not changed by a mode change", async () => {
+    await generate("DRAFT");
+
+    await write(`UPDATE "ResearchSection" SET "assistMode" = 'COACH' WHERE "id" = 'sec'`);
+
+    expect((await provenance()).aiStrongestMode).toBe("DRAFT");
+  });
+
+  it("is not lowered or cleared by an update that names it", async () => {
+    await generate("DRAFT");
+
+    await write(`UPDATE "ResearchSection" SET "aiStrongestMode" = NULL WHERE "id" = 'sec'`);
+    expect((await provenance()).aiStrongestMode).toBe("DRAFT");
+
+    await write(`UPDATE "ResearchSection" SET "aiStrongestMode" = 'COACH' WHERE "id" = 'sec'`);
+    expect((await provenance()).aiStrongestMode).toBe("DRAFT");
+  });
+
+  it("is not lowered when the current mode is cleared", async () => {
+    await generate("DRAFT");
+
+    await write(`UPDATE "ResearchSection" SET "aiContentMode" = NULL WHERE "id" = 'sec'`);
+
+    expect((await provenance()).aiStrongestMode).toBe("DRAFT");
+  });
+
+  it("is not raised by an update that names it, without a generation", async () => {
+    await generate("STRUCTURE");
+
+    await write(`UPDATE "ResearchSection" SET "aiStrongestMode" = 'DRAFT' WHERE "id" = 'sec'`);
+
+    expect((await provenance()).aiStrongestMode).toBe("STRUCTURE");
+  });
+
+  it("is not raised by a mode with no AI text behind it", async () => {
+    await write(`UPDATE "ResearchSection" SET "aiContentMode" = 'DRAFT' WHERE "id" = 'sec'`);
+
+    expect((await provenance()).aiStrongestMode).toBeNull();
+  });
+
+  it("is set on insert from the text and mode the row starts with", async () => {
+    await write(`
+      INSERT INTO "ResearchSection"
+        ("id", "slot", "title", "order", "projectId", "userId", "updatedAt",
+         "aiContent", "aiContentMode", "aiStrongestMode")
+      VALUES ('sec-3', 'results', 'Results', 2, 'p1', 'u1', CURRENT_TIMESTAMP,
+              'Imported scaffold.', 'STRUCTURE', 'DRAFT')
+    `);
+
+    const { rows } = await db.query<{ aiStrongestMode: string | null }>(
+      `SELECT "aiStrongestMode"::text AS "aiStrongestMode" FROM "ResearchSection" WHERE "id" = 'sec-3'`,
+    );
+
+    // The text says STRUCTURE; the DRAFT the insert named is not believed.
+    expect(rows[0].aiStrongestMode).toBe("STRUCTURE");
   });
 });

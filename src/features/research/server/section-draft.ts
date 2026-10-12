@@ -23,9 +23,11 @@ import {
 // - **studentContent and aiContent stay two columns.** A generation writes the
 //   AI side and nothing of the student's; a mode change writes the mode alone.
 //   Nothing here takes one text and splits it, or joins the two.
-// - **aiFirstUsedAt is not written from here.** The database owns it: the
-//   `ResearchSection_ai_first_used` trigger stamps it when aiContent first
-//   becomes non-empty and keeps it from then on, whatever a write sends.
+// - **aiFirstUsedAt and aiStrongestMode are not written from here.** The
+//   database owns both: the `ResearchSection_ai_provenance` trigger stamps
+//   aiFirstUsedAt when aiContent first becomes non-empty, and raises the
+//   aiStrongestMode high-water mark from the aiContentMode written here — never
+//   lowering either, whatever a write sends (D12, roadmap.md §11).
 //
 // Every query filters `userId` directly and the project too, for
 // server/sections.ts's reason (roadmap.md §12 risk 9).
