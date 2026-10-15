@@ -36,6 +36,26 @@ export type OfferedMode =
   | { mode: DraftAssistMode; available: true }
   | { mode: DraftAssistMode; available: false; reason: "no-sources" };
 
+export const ASSIST_MODE_LABELS: Record<DraftAssistMode, string> = {
+  COACH: "Coach",
+  STRUCTURE: "Structure",
+  DRAFT: "Draft",
+};
+
+/**
+ * Why a mode is unavailable, in the words the student sees. One wording, read
+ * by the picker before a click and by the server gate after one, so the reason
+ * a mode is shown disabled is the reason a request for it is refused.
+ */
+export function unavailableReason(
+  mode: DraftAssistMode,
+  reason: "preference" | "no-sources",
+): string {
+  return reason === "preference"
+    ? `${ASSIST_MODE_LABELS[mode]} is turned off by your AI writing help setting. You can change it in Settings › Research.`
+    : `${ASSIST_MODE_LABELS[mode]} writes from this section's own sources, and none of them can be used yet. Assign a read source to the section first.`;
+}
+
 /** Picker order: from least the model writes to most. */
 const MODE_ORDER = [
   DraftAssistMode.COACH,

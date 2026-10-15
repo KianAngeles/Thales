@@ -5,21 +5,25 @@ import { DraftAssistMode, UsageFeature } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import type { GuidancePoint } from "@/src/features/research/domain/advice-mood";
-import { modeAvailability } from "@/src/features/research/domain/assist-mode";
+import {
+  ASSIST_MODE_LABELS,
+  modeAvailability,
+  unavailableReason,
+} from "@/src/features/research/domain/assist-mode";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { assembleSectionPack } from "@/src/features/research/server/source-pack";
 import { BareCitationError } from "@/src/features/research/server/citation-validation";
 import {
-  coachRequestSize,
-  proseRequestSize,
   runSectionCoach,
   runSectionProse,
   type CoachInput,
-  type ProseDraftInput,
 } from "@/src/features/research/server/drafting";
+import {
+  draftInputFor,
+  generationEstimate,
+} from "@/src/features/research/server/draft-assist";
 import {
   readDraftSection,
   setSectionAssistMode,
@@ -55,12 +59,6 @@ export type DraftFormState = {
   saved?: boolean;
   /** Coach's answer: shown to the student, never written to the section. */
   coach?: { points: GuidancePoint[] };
-};
-
-const MODE_LABELS: Record<DraftAssistMode, string> = {
-  COACH: "Coach",
-  STRUCTURE: "Structure",
-  DRAFT: "Draft",
 };
 
 function readMode(value: FormDataEntryValue | null): DraftAssistMode | null {
@@ -105,12 +103,8 @@ async function gateMode(
   });
 
   if (!availability.available) {
-    return {
-      refusal:
-        availability.reason === "preference"
-          ? `${MODE_LABELS[mode]} is turned off by your AI writing help setting. You can change it in Settings › Research.`
-          : `${MODE_LABELS[mode]} writes from this section's own sources, and none of them can be used yet. Assign a read source to the section first.`,
-    } as const;
+    // The picker shows the same sentence before the click (domain/assist-mode).
+    return { refusal: unavailableReason(mode, availability.reason) } as const;
   }
 
   return { section, sectionPack, preferences } as const;
@@ -188,25 +182,15 @@ export async function generateSectionDraftAction(
 
   if (section.assistMode !== mode) {
     return {
-      message: `This section is in ${MODE_LABELS[section.assistMode]} mode. Switch it to ${MODE_LABELS[mode]} first — each section opts in on its own.`,
+      message: `This section is in ${ASSIST_MODE_LABELS[section.assistMode]} mode. Switch it to ${ASSIST_MODE_LABELS[mode]} first — each section opts in on its own.`,
     };
   }
 
   // Built without the student's text: Structure and Draft write from the
-  // sources, never from a rewrite of what the student wrote.
-  const input: ProseDraftInput = {
-    section: {
-      title: section.title,
-      slot: section.slot,
-      wordTarget: section.wordTarget,
-      brief: section.brief,
-    },
-    sectionPack,
-    researchQuestion: project.researchQuestion,
-    field: project.field,
-    level: project.level,
-    paperType: project.paperType,
-  };
+  // sources, never from a rewrite of what the student wrote. The picker's
+  // cost line prices this same input with the same function, so the hold
+  // taken here is the number the student was shown (server/draft-assist.ts).
+  const input = draftInputFor(project, section, sectionPack);
 
   try {
     if (mode === DraftAssistMode.COACH) {
@@ -216,7 +200,7 @@ export async function generateSectionDraftAction(
           userId: appUser.id,
           timeZone: appUser.timeZone,
           feature: UsageFeature.RESEARCH_WRITING,
-          estimate: estimatePromptGeneration(coachRequestSize(coachInput)),
+          estimate: generationEstimate(input, mode, section.studentContent),
         },
         () => runSectionCoach(coachInput, preferences.preferredProvider),
       );
@@ -230,7 +214,7 @@ export async function generateSectionDraftAction(
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
-        estimate: estimatePromptGeneration(proseRequestSize(input, mode)),
+        estimate: generationEstimate(input, mode, ""),
       },
       () => runSectionProse(input, mode, preferences.preferredProvider),
     );
