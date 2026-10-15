@@ -235,6 +235,13 @@ Rules:
   - A finding's quote must be the student's own words.
   - It writes no text into the paper, so it cannot raise the D12 high-water
     mark, for Coach's reason.
+- The **section editor** (R5-8) is where the two columns become visible. The
+  student's text is editable under "Your writing"; the AI's is read-only under
+  "Written by AI", in its own panel, and is never counted toward the word
+  target. A citation renders as a chip only when it names one of the project's
+  sources; anything else is shown as unresolved, as written. The student's text
+  is saved exactly as typed: nothing trims it, normalizes it or repairs a
+  citation in it.
 
 ### The AI-use appendix (R6)
 

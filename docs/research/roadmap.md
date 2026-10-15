@@ -155,8 +155,11 @@ high-water mark `aiStrongestMode` (§11). Its migration was applied on
 12 October 2026. R5-5 is done: a section stores citations as stable
 `[@sourceId]` markers, never `[Sn]` (grounding-and-citations.md §8b). R5-6 is
 done: critique reads the student's text and reports, writes nothing by
-construction, and is available in every mode. R5-8, the section editor, is the
-next unstarted task (R5-7 shipped with R5-4). **D4 was approved on 2026-09-20 as
+construction, and is available in every mode. R5-8 is done: the Draft tab's
+section editor shows the student's text and the AI's apart, renders citations
+as chips (an unresolved one as unresolved), and saves the student's text as
+typed. R5-9, the assist-mode picker and AI content block, is the next unstarted
+task (R5-7 shipped with R5-4). **D4 was approved on 2026-09-20 as
 recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
 section, `researchDraftMode` defaulting to `"up_to_draft"` (spelled `"assisted"` before the §11 amendment), provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements
@@ -1105,7 +1108,7 @@ a "draft my whole paper" action must not exist.
 | R5-5 | Extend `citation-validation.ts` to prose markers + tests. **Built 15 October 2026**: `validateSectionProse` (model prose to stable `[@sourceId]`, forged markers removed) and `classifySectionCitations` (the student's text classified, never changed). See grounding-and-citations.md §8b |
 | R5-6 | `server/critique.ts` — read-only by construction. **Built 15 October 2026**, with `actions/critique.ts`. No database access, no writer imported, and a frozen report with no content-shaped field that the section writer refuses. It reports unsupported claims, citation mismatches, missing topic sentences, hedging and tense drift, and its citation half is R5-5's `classifySectionCitations` and `findBareCitations`. Available in every mode, refused on empty text before metering |
 | R5-7 | `actions/draft.ts` with the server-side mode gate. **Built with R5-4**: generate and mode-switch actions, both gated |
-| R5-8 | `section-editor.tsx` with two-column storage |
+| R5-8 | `section-editor.tsx` with two-column storage. **Built 15 October 2026**, with `draft-tab.tsx`, `actions/section-text.ts` and `domain/section-text.ts`. The student's text is editable under "Your writing"; the AI's is read-only under "Written by AI", in its own panel, with its mode and first-use date. Citations render by what they resolve to, through `segmentSectionText` (lossless) and `classifySectionCitations` (moved here from the server validator, so the editor and critique share one rule). The student's text is saved exactly as typed, only over the text the editor started from. The word count is the student's words only |
 | R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx` |
 | R5-10 | `critique-panel.tsx` |
 | R5-11 | `citation-picker.tsx` — project sources only |

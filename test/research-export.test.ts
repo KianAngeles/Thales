@@ -335,3 +335,51 @@ describe("the outline is in the export", () => {
     expect((await runExport()).researchSections).toEqual([]);
   });
 });
+
+describe("the writing is in the export", () => {
+  // R5-8 puts a student's prose in the editor. Both columns, and the record of
+  // where the AI's came from, are study data the export must carry — apart, as
+  // they are stored, so the file says which words were whose.
+  const written = {
+    id: "sec1",
+    slot: "introduction",
+    title: "Introduction",
+    order: 0,
+    projectId: "p1",
+    wordTarget: 1200,
+    brief: null,
+    studentContent: "My own words [@s1], kept as typed [@gone].  ",
+    aiContent: "The AI's words [@s2].",
+    assistMode: "DRAFT",
+    aiContentMode: "DRAFT",
+    aiStrongestMode: "DRAFT",
+    aiFirstUsedAt: "2026-10-12T09:00:00.000Z",
+    aiPackSourceIds: ["s2"],
+    sources: [{ id: "s1" }, { id: "s2" }],
+  };
+
+  it("carries both columns and their provenance, each in its own field", async () => {
+    mocks.sectionFindMany.mockResolvedValue([written]);
+
+    const exported = (await runExport()).researchSections[0];
+
+    expect(exported.studentContent).toBe(written.studentContent);
+    expect(exported.aiContent).toBe(written.aiContent);
+    expect(exported).toMatchObject({
+      aiContentMode: "DRAFT",
+      aiStrongestMode: "DRAFT",
+      aiFirstUsedAt: "2026-10-12T09:00:00.000Z",
+    });
+  });
+
+  it("reads every column of a section, so no draft column can be left behind", async () => {
+    // `include` keeps every scalar; a `select` would drop any column it did not
+    // name, and the export would read as complete when it was not.
+    await runExport();
+
+    const query = mocks.sectionFindMany.mock.calls[0][0];
+
+    expect(query.select).toBeUndefined();
+    expect(query.include).toEqual({ sources: { select: { id: true } } });
+  });
+});

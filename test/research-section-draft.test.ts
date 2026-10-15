@@ -8,7 +8,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 //   chat, and an object shaped like prose is not prose; both are refused
 //   before anything is written.
 // - studentContent and aiContent stay two columns. A generation writes the
-//   AI side and nothing of the student's; a mode change writes the mode alone.
+//   AI side and nothing of the student's; a save writes the student's side and
+//   nothing of the AI's; a mode change writes the mode alone.
+// - The student's text is written exactly as given, and never over a newer
+//   save: the write is conditional on the text the editor started from.
 // - aiFirstUsedAt is never written from here at all. The database owns it
 //   (test/research-draft-provenance-sql.test.ts).
 // - Every read and write is scoped to the owner and the project.
@@ -19,13 +22,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   findFirst: vi.fn(),
+  findMany: vi.fn(),
   isGeminiConfigured: vi.fn(),
   generateGeminiResearchJson: vi.fn(),
 }));
 
 vi.mock("@/src/lib/db/client", () => ({
   prisma: {
-    researchSection: { updateMany: mocks.updateMany, findFirst: mocks.findFirst },
+    researchSection: {
+      updateMany: mocks.updateMany,
+      findFirst: mocks.findFirst,
+      findMany: mocks.findMany,
+    },
   },
 }));
 vi.mock("@/src/lib/ai/providers/index", () => ({
@@ -43,9 +51,11 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
 
 import { DraftAssistMode } from "@prisma/client";
 import {
+  listDraftSections,
   readDraftSection,
   setSectionAssistMode,
   writeGeneratedProse,
+  writeStudentText,
 } from "@/src/features/research/server/section-draft";
 import {
   runSectionCoach,
@@ -160,5 +170,71 @@ describe("reading a section to draft", () => {
     expect(mocks.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "sec1", projectId: "p1", userId: "u1" } }),
     );
+  });
+});
+
+describe("saving the student's own text", () => {
+  const typed = "  A holds [@gone] [S2].  As Smith (2019) argued,\r\n\r\nit varies. ";
+
+  it("writes their side only, exactly as given, if it is still what they started from", async () => {
+    expect(await writeStudentText("u1", "p1", "sec1", typed, "Before.")).toEqual({
+      status: "saved",
+    });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: "sec1", projectId: "p1", userId: "u1", studentContent: "Before." },
+      data: { studentContent: typed },
+    });
+    expect(mocks.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("does not write over a newer save, and says what is stored now", async () => {
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 });
+    mocks.findFirst.mockResolvedValueOnce({ studentContent: "Saved from another tab." });
+
+    expect(await writeStudentText("u1", "p1", "sec1", typed, "Before.")).toEqual({
+      status: "changed",
+      current: "Saved from another tab.",
+    });
+    expect(mocks.findFirst).toHaveBeenCalledWith({
+      where: { id: "sec1", projectId: "p1", userId: "u1" },
+      select: { studentContent: true },
+    });
+  });
+
+  it("reports a section that is not the caller's, or not in this project", async () => {
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 });
+    mocks.findFirst.mockResolvedValueOnce(null);
+
+    expect(await writeStudentText("u1", "p1", "someone-elses", typed, "")).toEqual({
+      status: "missing",
+    });
+  });
+});
+
+describe("reading the Draft tab's sections", () => {
+  it("filters on the owner and the project directly, in outline order", async () => {
+    mocks.findMany.mockResolvedValueOnce([]);
+
+    await listDraftSections("u1", "p1");
+
+    expect(mocks.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { projectId: "p1", userId: "u1" },
+        orderBy: { order: "asc" },
+      }),
+    );
+  });
+
+  it("reads both columns, each in its own field, and the provenance the UI shows", async () => {
+    mocks.findMany.mockResolvedValueOnce([]);
+
+    await listDraftSections("u1", "p1");
+
+    expect(mocks.findMany.mock.calls[0][0].select).toMatchObject({
+      studentContent: true,
+      aiContent: true,
+      aiContentMode: true,
+      aiFirstUsedAt: true,
+    });
   });
 });

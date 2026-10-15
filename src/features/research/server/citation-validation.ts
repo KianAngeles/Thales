@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { SynthesisClaim } from "@/src/features/research/domain/synthesis";
+import { SOURCE_MARKER_PATTERN } from "@/src/features/research/domain/section-text";
 
 // The citation validator named in docs/research/grounding-and-citations.md §8.
 //
@@ -254,10 +255,9 @@ export function validateProse(
 // - The model may only select (§1). A stable marker in model output was not
 //   selected, so it is removed like an unresolvable `[Sn]`.
 // - The student's own text is never rewritten. Its citations are classified so
-//   the editor and critique can flag one that does not resolve.
-
-/** A citation as a section stores it: the source's own id, stable across packs. */
-const SOURCE_MARKER_PATTERN = /\[@([A-Za-z0-9_-]+)\]/g;
+//   the editor and critique can flag one that does not resolve — by
+//   `classifySectionCitations` in domain/section-text.ts, which is client-safe
+//   so the editor reads them by the same rule critique does.
 
 /**
  * Model prose bound for a section's text: validated against the pack it was
@@ -294,53 +294,6 @@ export function validateSectionProse(
     demotedClaims: 0,
     outOfScopeIds: prose.outOfScopeIds,
   };
-}
-
-export type SectionCitations = {
-  /** Ids of this project's sources the text cites, in order of first use. */
-  resolved: string[];
-  /**
-   * Citations that do not resolve, as written: `@id` for a stable marker whose
-   * source this project does not have (hand-typed, deleted, or another
-   * project's), `Sn` for a pack-relative marker, which means nothing in a
-   * section.
-   */
-  unresolved: string[];
-};
-
-/**
- * The citations in a student's own text, classified — never changed.
- *
- * Classification only, by design: the student's words are theirs, so an
- * unresolved citation is flagged for the editor and critique rather than
- * stripped or refused. A bare author-year in their own writing is not an
- * error here; §8 rule 5 governs model output, and critique reports the rest.
- */
-export function classifySectionCitations(
-  text: string,
-  projectSourceIds: ReadonlySet<string>,
-): SectionCitations {
-  const resolved: string[] = [];
-  const unresolved: string[] = [];
-  const note = (list: string[], value: string) => {
-    if (!list.includes(value)) {
-      list.push(value);
-    }
-  };
-
-  for (const [, id] of text.matchAll(SOURCE_MARKER_PATTERN)) {
-    if (projectSourceIds.has(id)) {
-      note(resolved, id);
-    } else {
-      note(unresolved, `@${id}`);
-    }
-  }
-
-  for (const [, digits] of text.matchAll(MARKER_PATTERN)) {
-    note(unresolved, `S${digits}`);
-  }
-
-  return { resolved, unresolved };
 }
 
 /**
