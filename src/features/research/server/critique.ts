@@ -11,6 +11,10 @@ import {
 } from "@/src/features/research/domain/critique";
 import {
   classifySectionCitations,
+  PACK_MARKER_PATTERN,
+  SOURCE_MARKER_PATTERN,
+} from "@/src/features/research/domain/section-text";
+import {
   findBareCitations,
   logValidation,
   validateSectionProse,
@@ -61,8 +65,6 @@ export type CritiqueInput = {
 /** A few findings with a short note each: well inside 2,048 tokens. */
 const CRITIQUE_MAX_OUTPUT_TOKENS = 2_048;
 
-const SOURCE_MARKER = /\[@([A-Za-z0-9_-]+)\]/g;
-const PACK_MARKER = /\[\s*S\d+\s*\]/gi;
 /** Any bracketed token: a citation marker, or a placeholder the prompt added. */
 const BRACKETED = /\[[^\]\n]*\]/g;
 
@@ -168,8 +170,8 @@ function studentTextForPrompt(input: CritiqueInput): string {
       // step then writes for the student's own citations must not be caught
       // by that same pattern.
       const shown = paragraph
-        .replace(PACK_MARKER, "[an unresolved citation]")
-        .replace(SOURCE_MARKER, (_marker, id: string) => {
+        .replace(PACK_MARKER_PATTERN, "[an unresolved citation]")
+        .replace(SOURCE_MARKER_PATTERN, (_marker, id: string) => {
           const position = indexById.get(id);
 
           return position ? `[S${position}]` : "[a source not assigned to this section]";

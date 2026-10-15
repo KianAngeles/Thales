@@ -22,9 +22,9 @@ import { describe, expect, it } from "vitest";
 import {
   BareCitationError,
   buildSourcePack,
-  classifySectionCitations,
   validateSectionProse,
 } from "@/src/features/research/server/citation-validation";
+import { classifySectionCitations } from "@/src/features/research/domain/section-text";
 
 // The section's pack: two sources, numbered for this generation.
 const pack = buildSourcePack([{ id: "src-alpha" }, { id: "src-beta" }]);
