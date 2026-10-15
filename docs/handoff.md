@@ -103,7 +103,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5 | **In progress** — R5-1 to R5-4 (with R5-7 and R5-12) merged; R5-5 built | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. No critique or editor yet; R5-5 onward |
+| R5 | **In progress** — R5-1 to R5-5 (with R5-7 and R5-12) merged; R5-6 built | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. No critique or editor yet; R5-5 onward |
 | R6–R7 | Not started | No readiness check, no export, no scholar search |
 
 ### What R3-19 verified, and what it did not
@@ -505,9 +505,29 @@ its sources (grounding-and-citations.md §8b).
 Two obligations it hands on:
 - **R5-8 and R5-9 render `[@id]` as chips**, with an unresolved one shown as
   unresolved: §8a trap 2 applies to these markers too.
-- **R5-6, critique, is next.** It reports unresolved citations
-  (`classifySectionCitations`) and bare author-year in the student's text
-  (`findBareCitations`), and it never writes.
+- **R5-6, critique, is done** (15 October 2026). Its citation half is exactly
+  those two checks.
+
+**R5-6, critique, is done.** `server/critique.ts` and `actions/critique.ts`
+read the student's text and report. They never write, and that's structural:
+- **No path to a write.** The server module has no database access, the action
+  imports no writer, and the report is frozen, has no content-shaped field, and
+  is refused by the section writer.
+- **What it reports:** unsupported claims, citation mismatches, missing topic
+  sentences, hedging and tense drift from the model. Every quote must be the
+  student's own words, and every note passes rule 5 and closure. Unresolved,
+  unchecked or named-source citations come from R5-5's checks, with no model.
+- **Who gets it:** every mode, including `coach_only`, with no mode gate. An
+  empty section is refused before metering.
+- **Holds (#126):** about 79 for 1,000 words of student text (likely ~49) and
+  about 107 for 3,000 words (likely ~70). That's a ratio of ~0.62–0.65, like
+  Coach.
+- **Shared module:** the provider chain and retry loop drafting used are now
+  `server/generation-chain.ts`, shared by drafting and critique.
+
+**Next unstarted: R5-8**, the section editor with two-column storage. It
+renders `[@id]` as chips (§8a trap 2) and calls critique. R5-7 shipped with
+R5-4. R5-13, recording `RESEARCH_SECTION_DRAFTED`, is also still open.
 
 **Settled for R6: the appendix reads `aiStrongestMode`, never
 `aiContentMode`** (D12, approved 10 October and recorded 12 October 2026).

@@ -226,7 +226,15 @@ Rules:
   `coach` / `off` / `assisted`; `domain/assist-mode.ts`).
 - The **critique pass** reads `studentContent` and returns comments. It never
   writes to either column. Critique is available in every mode including
-  `COACH`, and is the feature most worth making excellent.
+  `COACH`, and is the feature most worth making excellent. Since R5-6, "never
+  writes" is structural rather than a convention:
+  - `server/critique.ts` has no database access.
+  - `actions/critique.ts` imports no writer.
+  - The `CritiqueReport` it returns is frozen, has no field shaped like section
+    content, and is refused by the one writer of section text.
+  - A finding's quote must be the student's own words.
+  - It writes no text into the paper, so it cannot raise the D12 high-water
+    mark, for Coach's reason.
 
 ### The AI-use appendix (R6)
 
