@@ -421,10 +421,21 @@ model ResearchSection {
   studentContent String @default("")
   aiContent      String @default("")
   assistMode     DraftAssistMode @default(COACH)
-  /// Set the first time AI prose was accepted into aiContent. Never cleared
-  /// by editing — the fact that a model wrote a first draft is not undone by
-  /// revising it.
+  /// Set the first time aiContent is non-empty, and never cleared or moved —
+  /// the fact that a model wrote a first draft is not undone by revising it.
+  /// Owned by the database since R5-4: the `ResearchSection_ai_provenance`
+  /// trigger (§6) stamps it and ignores whatever a write sends for it.
   aiFirstUsedAt  DateTime?
+  /// What produced the *current* aiContent — STRUCTURE (a scaffold) or DRAFT
+  /// (prose); grounding-and-citations.md §7's "marked as". Added in R5-4.
+  aiContentMode   DraftAssistMode?
+  /// The strongest mode that has ever produced this section's AI text — a
+  /// high-water mark, owned by the same trigger (§6). What the R6 appendix
+  /// reads (D12). Added in R5-4.
+  aiStrongestMode DraftAssistMode?
+  /// The pack order the [Sn] markers in aiContent resolve against — a
+  /// brief's packSourceIds, as a column. Added in R5-4.
+  aiPackSourceIds String[] @default([])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -553,7 +564,7 @@ column.
 | R2 | `ResearchSource`, `ResearchNote`, their enums, `Document.researchSources`, `DocumentOrigin.RESEARCH_SOURCE`, `UsageFeature.RESEARCH_SOURCE_CARD`, `ProgressEventType.RESEARCH_SOURCE_READ`, the §6 constraint |
 | R3 | `ResearchArtifact`, `ResearchArtifactKind`, `UsageFeature.RESEARCH_SYNTHESIS`, `ProgressEventType.RESEARCH_SYNTHESIS_SAVED`, `ChatSession.researchProjectId` with its index, `ChatSessionMode.RESEARCH`, and the `ResearchProject.artifacts` and `.chatSessions` relation fields |
 | R4 | `ResearchSection`, the `SectionSources` join, `ResearchNote.sectionId` |
-| R5 | `DraftAssistMode`, `ResearchSection` draft columns, `UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`. **Not** `UsageFeature.RESEARCH_WRITING` — R1 adds it. A second R5 migration renames the `researchDraftMode` values (the D4 amendment): a column default and one data `UPDATE` |
+| R5 | `DraftAssistMode`, `ResearchSection` draft columns, `UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`. **Not** `UsageFeature.RESEARCH_WRITING` — R1 adds it. A second R5 migration renames the `researchDraftMode` values (the D4 amendment): a column default and one data `UPDATE`. A third, R5-4's, adds `aiContentMode`, `aiPackSourceIds` and `aiStrongestMode`, and the provenance trigger that owns `aiFirstUsedAt` and `aiStrongestMode` (§6) |
 | R6 | No schema change — `READINESS_REPORT` and `DEFENSE_QUESTIONS` are `ResearchArtifactKind` values added in R3 |
 | R7 | `ResearchSourceOrigin.DISCOVERED` usage only; `external*` columns and `ResearchSourceAccess` ship in **R2** so R7 needs no migration against live data |
 
@@ -654,6 +665,35 @@ The synthesis scope filter carries a redundant `documentId IS NOT NULL` anyway
 lost trigger fails: without it a stale `FULL_TEXT` row reaches the prompt with
 nothing behind it and the synthesis reports findings from a paper it never
 read; with it, the source is merely left out.
+
+### The provenance trigger (R5-4)
+
+`ResearchSection_ai_provenance`, `BEFORE INSERT OR UPDATE`, owns two columns
+outright: `aiFirstUsedAt` and `aiStrongestMode`. `aiFirstUsedAt` first. It is the fact the R6 AI-use appendix is built from,
+so grounding-and-citations.md §7's two promises about it — set the first time
+`aiContent` is non-empty, never cleared — are kept by the database rather than
+by whichever code path remembered:
+
+| The row | What the trigger does |
+| --- | --- |
+| Already stamped | Keeps the stamp, whatever the write sent — a regeneration, a student editing or emptying the AI text, a mode change, an update that names the column |
+| Not stamped, `aiContent` non-empty | Stamps it with the database's clock — a caller cannot backdate it |
+| Not stamped, `aiContent` empty | Leaves it NULL — a caller cannot forge one |
+
+`aiStrongestMode` (D12, roadmap.md §11) is the high-water mark the R6 appendix
+reads — the strongest mode that has ever produced the section's AI text, on the
+enum's order COACH < STRUCTURE < DRAFT:
+
+| The write | What the trigger does |
+| --- | --- |
+| Leaves AI text in the row | Records `GREATEST(what was recorded, aiContentMode)` — raised by a stronger generation, never lowered by a weaker one |
+| Leaves no AI text | Keeps what was recorded — an emptied text, an edit, a mode change and a cleared `aiContentMode` change nothing |
+| Names `aiStrongestMode` | Ignored either way — it is never computed from what the write sent |
+
+So no application code writes either column; `server/section-draft.ts` sends
+neither. Verified by executing it in `test/research-draft-provenance-sql.test.ts`,
+each branch mutation-checked. **If the migration history is ever collapsed, the
+trigger must be re-appended by hand**, like the two above.
 
 ---
 

@@ -234,10 +234,24 @@ Generated from stored columns, with no model call:
 > Sections 2.1 and 3.4 were drafted with AI assistance and subsequently
 > revised. Sections 1.1–1.4 were written unassisted. Structural scaffolding was
 > used in section 4.2. Literature synthesis across 11 sources was
-> AI-assisted; all cited sources were supplied by the author.
+> AI-assisted; all cited sources were supplied by the author. This appendix covers only text the AI wrote into the paper; coaching — questions and prompts that produced no text — is not recorded.
+
+**The last sentence is part of every appendix, verbatim** (D12, roadmap.md
+§11), including one that reports no AI assistance at all, because that is when
+it matters most. Coach leaves no record (it writes nothing into the paper, and
+capturing it would mean application code writing provenance), so without the
+sentence a reader would take "written unassisted" to mean the AI was never
+consulted.
 
 This turns the integrity constraint into something a student actively wants,
 and it is only truthful because of the two-column storage above.
+
+**The appendix reads `aiStrongestMode`, never `aiContentMode`** (D12,
+roadmap.md §11). `aiContentMode` is what produced the *current* AI text, and a
+section drafted and then regenerated as Structure was still drafted — reading
+the current mode would report scaffolding where a model wrote prose.
+`aiStrongestMode` is the high-water mark the database keeps for exactly this:
+never lowered, never cleared, never written by application code.
 
 ---
 

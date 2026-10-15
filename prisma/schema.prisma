@@ -1121,15 +1121,32 @@ model ResearchSection {
   /// The two halves are stored separately and never merged in the database.
   /// This is what makes the provenance claim in the export true rather than
   /// asserted (docs/research/grounding-and-citations.md §5).
-  studentContent String          @default("")
-  aiContent      String          @default("")
+  studentContent  String           @default("")
+  aiContent       String           @default("")
   /// Coach for every section until the student chooses otherwise — never
   /// inherited from the project or from the last section drafted (D4).
-  assistMode     DraftAssistMode @default(COACH)
-  /// Set the first time AI prose was accepted into aiContent. Never cleared by
-  /// editing — the fact that a model wrote a first draft is not undone by
-  /// revising it.
-  aiFirstUsedAt  DateTime?
+  assistMode      DraftAssistMode  @default(COACH)
+  /// Set the first time aiContent is non-empty, and never cleared or moved —
+  /// the fact that a model wrote a first draft is not undone by revising it.
+  /// **Owned by the database**: the `ResearchSection_ai_provenance` trigger
+  /// (R5-4 migration) stamps it and ignores whatever a write sends for it, so
+  /// no code path writes this column. Prisma cannot see the trigger.
+  aiFirstUsedAt   DateTime?
+  /// Which mode produced the *current* aiContent: STRUCTURE (a scaffold) or
+  /// DRAFT (prose) — grounding-and-citations.md §7's "marked as". Null until
+  /// something has been generated. Written only by server/section-draft.ts.
+  /// **Not** what the R6 appendix reads: see aiStrongestMode.
+  aiContentMode   DraftAssistMode?
+  /// The strongest assistance that has ever produced this section's AI text —
+  /// a high-water mark (D12). Raised when a generation exceeds it, never
+  /// lowered, never cleared. **Owned by the database**, by the same trigger as
+  /// aiFirstUsedAt; no code path writes it. The R6 AI-use appendix reads this,
+  /// not aiContentMode, because the current mode can be weaker than what was
+  /// used: a draft regenerated as Structure was still drafted.
+  aiStrongestMode DraftAssistMode?
+  /// The pack, in the order it was numbered, that the `[Sn]` markers in
+  /// aiContent resolve against — a brief's `packSourceIds`, as a column.
+  aiPackSourceIds String[]         @default([])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
