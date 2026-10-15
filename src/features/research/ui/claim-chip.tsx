@@ -26,7 +26,12 @@ export type ClaimSourceLabel = {
  */
 export type PackSourceIds = string[];
 
-function SourceChip({
+/**
+ * A citation that resolved, linked to the source it names. Exported for the
+ * section editor, whose `[@id]` citations are the same promise in a different
+ * syntax: one chip, so a resolved citation looks the same everywhere.
+ */
+export function SourceChip({
   projectId,
   source,
 }: {

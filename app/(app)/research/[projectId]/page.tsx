@@ -20,6 +20,7 @@ import {
 import { listNotes } from "@/src/features/research/server/notes";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
 import { listSections } from "@/src/features/research/server/sections";
+import { listDraftSections } from "@/src/features/research/server/section-draft";
 import { defaultWordTarget } from "@/src/features/research/domain/templates";
 import { OutlineBoard } from "@/src/features/research/ui/outline-board";
 import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/domain/matrix";
@@ -27,6 +28,7 @@ import { readQuestionFields } from "@/src/features/research/domain/project-field
 import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { SynthesisTab } from "@/src/features/research/ui/synthesis-tab";
+import { DraftTab } from "@/src/features/research/ui/draft-tab";
 import { SourceList } from "@/src/features/research/ui/source-list";
 import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
 import { QuestionCoach } from "@/src/features/research/ui/question-coach";
@@ -67,7 +69,8 @@ export default async function ResearchProjectPage(props: {
   params: Promise<{ projectId: string }>;
   // Repeated as `?tab=a&tab=b`, Next delivers an array. parsePhaseParam
   // takes it as it comes rather than the page pretending it cannot happen.
-  searchParams: Promise<{ tab?: string | string[] }>;
+  // `section` is the Draft tab's open section, for the same reason.
+  searchParams: Promise<{ tab?: string | string[]; section?: string | string[] }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
     props.params,
@@ -96,13 +99,16 @@ export default async function ResearchProjectPage(props: {
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const [sources, needingCards, notes, artifacts, sections, usage] =
+  const [sources, needingCards, notes, artifacts, sections, draftSections, usage] =
     await Promise.all([
       listSources(appUser.id, project.id),
       listSourcesNeedingCards(appUser.id, project.id),
       listNotes(appUser.id, project.id),
       listArtifacts(appUser.id, project.id),
       listSections(appUser.id, project.id),
+      // The outline's rows carry no text. The Draft tab's carry both columns,
+      // kept apart, and only the open section's reaches the browser.
+      listDraftSections(appUser.id, project.id),
       getUsageSnapshotForUser(appUser.id, appUser.timeZone),
     ]);
 
@@ -207,6 +213,17 @@ export default async function ResearchProjectPage(props: {
           wordTarget={defaultWordTarget(project.level, project.paperType)}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
+        />
+      ) : descriptor.phase === ResearchPhase.DRAFT ? (
+        <DraftTab
+          key={descriptor.phase}
+          projectId={project.id}
+          sections={draftSections}
+          selectedSectionId={
+            [searchParams.section].flat().find((entry) => entry !== undefined) ?? null
+          }
+          sourceLabels={sourceLabels}
+          timeZone={appUser.timeZone}
         />
       ) : descriptor.phase === ResearchPhase.SOURCES ? (
         <SourceList
