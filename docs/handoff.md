@@ -103,7 +103,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5 | **In progress** — R5-1 to R5-5 (with R5-7 and R5-12) merged; R5-6 built | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. No critique or editor yet; R5-5 onward |
+| R5 | **In progress** — R5-1 to R5-6 (with R5-7 and R5-12) merged; R5-8 built | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. R5-5: stable `[@sourceId]` citations. R5-6: critique, read-only by construction. R5-8: the Draft tab's section editor. No mode picker, AI content block or critique panel in the UI yet; R5-9 onward |
 | R6–R7 | Not started | No readiness check, no export, no scholar search |
 
 ### What R3-19 verified, and what it did not
@@ -504,7 +504,8 @@ its sources (grounding-and-citations.md §8b).
 
 Two obligations it hands on:
 - **R5-8 and R5-9 render `[@id]` as chips**, with an unresolved one shown as
-  unresolved: §8a trap 2 applies to these markers too.
+  unresolved: §8a trap 2 applies to these markers too. R5-8 does, through
+  `domain/section-text.ts`.
 - **R5-6, critique, is done** (15 October 2026). Its citation half is exactly
   those two checks.
 
@@ -525,9 +526,31 @@ read the student's text and report. They never write, and that's structural:
 - **Shared module:** the provider chain and retry loop drafting used are now
   `server/generation-chain.ts`, shared by drafting and critique.
 
-**Next unstarted: R5-8**, the section editor with two-column storage. It
-renders `[@id]` as chips (§8a trap 2) and calls critique. R5-7 shipped with
-R5-4. R5-13, recording `RESEARCH_SECTION_DRAFTED`, is also still open.
+**R5-8, the section editor, is done** (15 October 2026). The Draft tab opens
+one section at a time (`?section=`), and only that section's text reaches the
+browser:
+- **Two columns, never mixed.** The student's text is editable under "Your
+  writing". The AI's is read-only under "Written by AI", in a tinted, dashed
+  panel, with its mode (Draft or Scaffold) and the first-use date.
+- **Citations by what they resolve to.** A `[@id]` naming a project source is
+  a chip; anything else, including a stray `[S2]`, shows its marker and
+  "unresolved". `classifySectionCitations` moved to `domain/section-text.ts`
+  so the browser can use it, and critique now imports it from there.
+- **Saved as typed.** `actions/section-text.ts` takes plain values, not a form
+  post, because a form post rewrites a textarea's line breaks. It writes only
+  `studentContent`, only if the stored text is still what the editor started
+  from, so a second tab can't overwrite newer work. No `maxLength`: an
+  over-limit save is refused and the text stays in the editor.
+- **Unsaved work is guarded.** Leaving the page or following a link asks
+  first. The browser's back button is not covered.
+- **Word count:** the student's words against the target. The AI's are
+  counted beside the AI's text and never toward the target.
+- **Not in R5-8:** the editor doesn't call critique (R5-10's panel), offer a
+  mode picker or generation (R5-9), or insert citations (R5-11).
+
+**Next unstarted: R5-9**, `assist-mode-picker.tsx` and
+`ai-content-block.tsx`. R5-13, recording `RESEARCH_SECTION_DRAFTED`, is also
+still open.
 
 **Settled for R6: the appendix reads `aiStrongestMode`, never
 `aiContentMode`** (D12, approved 10 October and recorded 12 October 2026).
