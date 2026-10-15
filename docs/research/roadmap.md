@@ -153,8 +153,10 @@ generates for one section from its own sources, and with it come R5-7's
 gated actions and R5-12's database-owned `aiFirstUsedAt`, plus the D12
 high-water mark `aiStrongestMode` (§11). Its migration was applied on
 12 October 2026. R5-5 is done: a section stores citations as stable
-`[@sourceId]` markers, never `[Sn]` (grounding-and-citations.md §8b). R5-6,
-critique, is next. **D4 was approved on 2026-09-20 as
+`[@sourceId]` markers, never `[Sn]` (grounding-and-citations.md §8b). R5-6 is
+done: critique reads the student's text and reports, writes nothing by
+construction, and is available in every mode. R5-8, the section editor, is the
+next unstarted task (R5-7 shipped with R5-4). **D4 was approved on 2026-09-20 as
 recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
 section, `researchDraftMode` defaulting to `"up_to_draft"` (spelled `"assisted"` before the §11 amendment), provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements
@@ -1101,7 +1103,7 @@ a "draft my whole paper" action must not exist.
 | R5-3 | `UserPreference.researchDraftMode` + settings row |
 | R5-4 | `server/drafting.ts` — section-scoped pack via the existing `assembleSectionPack` (D11; do not build a second one), mode-specific prompts. **Built 10 October 2026**, with `server/section-draft.ts` as the one writer of the draft columns |
 | R5-5 | Extend `citation-validation.ts` to prose markers + tests. **Built 15 October 2026**: `validateSectionProse` (model prose to stable `[@sourceId]`, forged markers removed) and `classifySectionCitations` (the student's text classified, never changed). See grounding-and-citations.md §8b |
-| R5-6 | `server/critique.ts` — read-only by construction |
+| R5-6 | `server/critique.ts` — read-only by construction. **Built 15 October 2026**, with `actions/critique.ts`. No database access, no writer imported, and a frozen report with no content-shaped field that the section writer refuses. It reports unsupported claims, citation mismatches, missing topic sentences, hedging and tense drift, and its citation half is R5-5's `classifySectionCitations` and `findBareCitations`. Available in every mode, refused on empty text before metering |
 | R5-7 | `actions/draft.ts` with the server-side mode gate. **Built with R5-4**: generate and mode-switch actions, both gated |
 | R5-8 | `section-editor.tsx` with two-column storage |
 | R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx` |
