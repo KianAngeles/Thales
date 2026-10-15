@@ -151,8 +151,9 @@ type SynthesisClaim = {
   is the subtlest failure mode and the one that most looks correct.
 
 Prose-shaped output (the drafted RRL paragraph in R5) carries `[Sn]` markers
-inline, validated by the same module and rewritten to the project's citation
-style only after validation passes.
+inline, validated by the same module and then rewritten to the stable
+`[@sourceId]` form a section stores (§8b). It is rendered in the project's
+citation style only at export (R6), from those stable markers.
 
 ---
 
@@ -352,6 +353,40 @@ consumer. **If a field can contain `[Sn]`, it renders through `ProseWithChips`
 — there is no plain-text path for generated text.** `test/research-synthesis-
 markers.test.tsx` asserts on the whole rendered subtree rather than per field,
 so a field added later is covered before anyone remembers it exists.
+
+**The same obligation holds for a section's text and its `[@sourceId]`
+markers (§8b).** The section editor and the AI-content block (R5-8, R5-9)
+render them as chips, and show an unresolved one as unresolved. There is no
+plain-text path for those either.
+
+## 8b. Citations in a section's text (R5-5)
+
+Settled 15 October 2026. A section's text lives on, is edited, and moves
+between columns: a student may copy AI prose into their own text. So a
+citation stored there names its source outright, as `[@sourceId]`, and never
+by position in one generation's pack. `[S2]` means "the second source sent this
+time". Copied out of that context, it resolves to nothing, or after a
+regeneration to a different paper.
+
+- **`[Sn]` is the model's selection syntax only.** Model prose bound for a
+  section goes through `validateSectionProse`: §8 rule 5, closure over the
+  pack, then each surviving `[Sn]` is rewritten to the `[@id]` it resolved to.
+  No `[Sn]` is ever stored in a section. `aiPackSourceIds` stays, as the
+  record of what the generation was given.
+- **The model may only select (§1).** A `[@…]` in model output was not
+  selected, so it is removed like an unresolvable `[Sn]`.
+- **The student's own text is never changed.** `classifySectionCitations`
+  sorts its citations into those that resolve to one of this project's sources
+  and those that do not (hand-typed, deleted since, another project's, or a
+  stray `[Sn]`). The editor and critique flag an unresolved one. Nothing strips
+  it or refuses the save.
+- **Rule 5 governs model output only.** A bare "Smith (2019)" in the student's
+  own writing is theirs. Critique reports it (`findBareCitations`), and nothing
+  rejects it.
+
+Briefs and synthesis artifacts keep `[Sn]` with their stored pack order, as
+before: they are regenerated rather than edited and copied, and
+`ProseWithChips` renders them that way.
 
 ---
 
