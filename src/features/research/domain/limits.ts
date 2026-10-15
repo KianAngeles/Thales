@@ -222,3 +222,14 @@ export const MAX_BRIEF_LITERATURE_POINTS = 6;
  * meaningless.
  */
 export const MAX_SECTION_WORD_TARGET = 50_000;
+
+/**
+ * The most characters a student's text in one section may hold.
+ *
+ * Set from the word target's own ceiling — about six characters a word — so a
+ * section can always reach the largest target it can be given. The editor
+ * never enforces this by cutting text short (a `maxLength` would silently
+ * truncate a paste, which is editing the student's words); a save over the
+ * limit is refused, and the text stays in the editor as typed.
+ */
+export const MAX_SECTION_TEXT_LENGTH = 300_000;

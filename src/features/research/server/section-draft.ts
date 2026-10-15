@@ -21,8 +21,12 @@ import {
 //   before a write is attempted. There is no function here that writes Coach
 //   output anywhere.
 // - **studentContent and aiContent stay two columns.** A generation writes the
-//   AI side and nothing of the student's; a mode change writes the mode alone.
-//   Nothing here takes one text and splits it, or joins the two.
+//   AI side and nothing of the student's; a save writes the student's side and
+//   nothing of the AI's; a mode change writes the mode alone. Nothing here
+//   takes one text and splits it, or joins the two.
+// - **The student's text is stored as they wrote it.** A save writes the
+//   string it is given — citations, spacing and all — and nothing here trims,
+//   normalizes or repairs it (R5-8).
 // - **aiFirstUsedAt and aiStrongestMode are not written from here.** The
 //   database owns both: the `ResearchSection_ai_provenance` trigger stamps
 //   aiFirstUsedAt when aiContent first becomes non-empty, and raises the
@@ -60,6 +64,78 @@ export async function readDraftSection(
   });
 
   return row ? { ...row, brief: readSectionBrief(row.brief) } : null;
+}
+
+/** One section as the Draft tab shows it: both columns, kept apart. */
+export type DraftTabSection = {
+  id: string;
+  title: string;
+  order: number;
+  wordTarget: number | null;
+  studentContent: string;
+  aiContent: string;
+  /** Which mode wrote the current aiContent: a scaffold or a draft. */
+  aiContentMode: DraftAssistMode | null;
+  aiFirstUsedAt: Date | null;
+};
+
+/** Every section of a project, in outline order, owner-scoped. */
+export async function listDraftSections(
+  userId: string,
+  projectId: string,
+): Promise<DraftTabSection[]> {
+  return prisma.researchSection.findMany({
+    where: { projectId, userId },
+    orderBy: { order: "asc" },
+    select: {
+      id: true,
+      title: true,
+      order: true,
+      wordTarget: true,
+      studentContent: true,
+      aiContent: true,
+      aiContentMode: true,
+      aiFirstUsedAt: true,
+    },
+  });
+}
+
+type StudentTextWrite =
+  | { status: "saved" }
+  | { status: "missing" }
+  /** Saved elsewhere since this editor loaded it; `current` is what is stored. */
+  | { status: "changed"; current: string };
+
+/**
+ * Writes the student's own text, exactly as given, to their side of a section.
+ *
+ * `basis` is the text the editor started from. The write lands only if that is
+ * still what is stored — one statement, so the transaction pooler can make it
+ * safe — so a second tab cannot silently overwrite a save made in the first.
+ * On a miss, the row is read to say which it was: gone, or changed.
+ */
+export async function writeStudentText(
+  userId: string,
+  projectId: string,
+  sectionId: string,
+  text: string,
+  basis: string,
+): Promise<StudentTextWrite> {
+  const { count } = await prisma.researchSection.updateMany({
+    where: { id: sectionId, projectId, userId, studentContent: basis },
+    data: { studentContent: text },
+  });
+
+  if (count === 1) {
+    return { status: "saved" };
+  }
+
+  const row = await prisma.researchSection.findFirst({
+    where: { id: sectionId, projectId, userId },
+    select: { studentContent: true },
+  });
+
+  return row ? { status: "changed", current: row.studentContent } : { status: "missing" };
 }
 
 /**
