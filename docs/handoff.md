@@ -507,7 +507,10 @@ copied that prose into their own column. `aiStrongestMode` is the
 database-owned high-water mark: raised by a stronger generation, never lowered,
 never cleared. It shipped with R5-4, before any real draft existed, because
 history like this cannot be reconstructed later. Don't simplify the appendix
-to read the current mode.
+to read the current mode. Coach never raises the mark (confirmed 15 October),
+so **every appendix must end with the scope sentence D12 gives verbatim**:
+coaching that produced no text is not recorded. That includes an appendix
+reporting no AI use at all.
 
 **#126, measured for drafting**, on a realistic 3-source section with a
 3,000-word target:

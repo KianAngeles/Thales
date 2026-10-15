@@ -1135,6 +1135,7 @@ Markdown or DOCX.
 - AI-use appendix, generated from columns with **no AI call**. It reads
   `aiStrongestMode`, never `aiContentMode` (D12): the current mode can be weaker
   than what was used, and a draft regenerated as Structure was still drafted.
+  It states its own scope in its output: coaching is not recorded (D12).
 - Project export: Markdown always; DOCX via the existing docx tooling if present,
   otherwise Markdown only.
 
@@ -1215,7 +1216,7 @@ No citation-style customisation beyond the four. No external sources.
 | R6-1 | `domain/citation-format.ts` + the full test matrix |
 | R6-2 | `domain/bibtex.ts` + escaping tests |
 | R6-3 | `domain/readiness.ts` — deterministic checks + tests |
-| R6-4 | `domain/ai-use-appendix.ts` + truthfulness tests. Reads `aiStrongestMode` and `aiFirstUsedAt`, never `aiContentMode` (D12) — include the case of a draft regenerated as Structure |
+| R6-4 | `domain/ai-use-appendix.ts` + truthfulness tests. Reads `aiStrongestMode` and `aiFirstUsedAt`, never `aiContentMode` (D12) — include the case of a draft regenerated as Structure. **The output must end with, verbatim: "This appendix covers only text the AI wrote into the paper; coaching — questions and prompts that produced no text — is not recorded."** Test that it appears in every appendix, including one where no section used AI assistance (D12) |
 | R6-5 | `server/readiness.ts` — one combined AI call |
 | R6-6 | `server/references.ts` |
 | R6-7 | `server/export.ts` — Markdown, DOCX where available |
@@ -1372,7 +1373,7 @@ nothing had yet written the column, so it was free. It was applied on
 | **D9** | Are source cards generated automatically on upload? | **No — explicit per source, plus a cost-stated batch action.** Automatic generation would spend the daily allowance on sources the student has not decided to keep. | Recommended — proceed |
 | **D10** | Does the project chat share the study-partner sidebar? | **No.** `RESEARCH` sessions are listed inside their project, not in the global chat list, for the same reason widget sessions are excluded — a project's threads belong to the project. | Recommended — proceed |
 | **D11** | What does a single section's brief ground on? (#108) | **Per-section scoping.** "Write/Regenerate this brief" grounds **only** on that section's assigned sources; "Write/Regenerate all briefs" keeps the whole project pack, because it needs the whole paper in view to keep sections from overlapping. A section with no qualifying assigned source falls back to structural-only guidance and says so before any credit is spent. Citation closure applies unchanged to the narrower pack, through the existing validator. The scoped pack is built once, in `assembleSectionPack` (`server/source-pack.ts`), and R5-4 reuses it rather than building its own. | **Approved** (decided 2026-09-21, recorded 2026-10-01) |
-| **D12** | What does the R6 AI-use appendix record for a section? | **The strongest assistance ever used, as a high-water mark** — `ResearchSection.aiStrongestMode`, kept by the database beside `aiContentMode` (what produced the *current* text). Raised by a stronger generation, never lowered, never cleared. The appendix reads the high-water mark, never the current mode. | **Approved** 2026-10-10; recorded 2026-10-12. Built in R5-4 (#135) |
+| **D12** | What does the R6 AI-use appendix record for a section? | **The strongest assistance ever used, as a high-water mark** — `ResearchSection.aiStrongestMode`, kept by the database beside `aiContentMode` (what produced the *current* text). Raised by a stronger generation, never lowered, never cleared. The appendix reads the high-water mark, never the current mode, and states in its output that coaching is not recorded. | **Approved** 2026-10-10; recorded 2026-10-12. Built in R5-4 (#135) |
 
 ### D11 — per-section scoping (#108)
 
@@ -1431,9 +1432,19 @@ So the two facts are kept apart, and both are kept:
   code — whatever a write sends for it is ignored.
 
 Coach writes no AI text, so it never raises the mark — the same absence D4
-term 4 records for `aiFirstUsedAt`, not an exemption. History like this cannot
-be reconstructed after the fact, which is why it shipped with R5-4, before any
-real draft existed, rather than with R6.
+term 4 records for `aiFirstUsedAt`, not an exemption. Confirmed on 15 October
+2026: capturing Coach would mean application code writing provenance, and the
+fact that no application code does is what makes the trigger trustworthy.
+History like this cannot be reconstructed after the fact, which is why it
+shipped with R5-4, before any real draft existed, rather than with R6.
+
+**So the appendix states its own scope, in its output, every time** (15 October
+2026). Because Coach is invisible to the record, a reader would otherwise take
+"written unassisted" to mean the AI was never consulted. Every appendix ends
+with this sentence, verbatim, including one that reports no AI assistance at
+all:
+
+> This appendix covers only text the AI wrote into the paper; coaching — questions and prompts that produced no text — is not recorded.
 
 ### Amendment to D7 — `RESEARCH_SOURCE_METADATA` (R2)
 
