@@ -1144,8 +1144,9 @@ model ResearchSection {
   /// not aiContentMode, because the current mode can be weaker than what was
   /// used: a draft regenerated as Structure was still drafted.
   aiStrongestMode DraftAssistMode?
-  /// The pack, in the order it was numbered, that the `[Sn]` markers in
-  /// aiContent resolve against — a brief's `packSourceIds`, as a column.
+  /// The sources the generation behind aiContent was given, in the order they
+  /// were numbered: the record of what the model saw. The text itself cites by
+  /// stable `[@sourceId]` (R5-5), so it does not need this to be read.
   aiPackSourceIds String[]         @default([])
 
   createdAt DateTime @default(now())
