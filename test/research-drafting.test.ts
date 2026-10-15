@@ -94,7 +94,7 @@ describe("validating a draft", () => {
       sectionPack,
     );
 
-    expect(prose?.text).toBe("A relates to B [S1], and E relates to F.");
+    expect(prose?.text).toBe("A relates to B [@s1], and E relates to F.");
   });
 
   it("records the section pack's order, which its markers resolve against", () => {
@@ -155,8 +155,8 @@ describe("validating a structure", () => {
       sectionPack,
     );
 
-    expect(prose?.text).toContain("Bring in the second measure [S2] and the third.");
-    expect(prose?.text).toContain("Attention is contested [S1].");
+    expect(prose?.text).toContain("Bring in the second measure [@s2] and the third.");
+    expect(prose?.text).toContain("Attention is contested [@s1].");
   });
 });
 
@@ -250,7 +250,7 @@ describe("validating Coach guidance", () => {
       { dropRejected: false },
     );
 
-    expect(result?.points[0].considerations).toEqual(["Weigh [S1] against."]);
+    expect(result?.points[0].considerations).toEqual(["Weigh [@s1] against."]);
   });
 });
 
@@ -289,7 +289,7 @@ describe("running a generation", () => {
 
     const prose = await runSectionProse(proseInput, "DRAFT");
 
-    expect(prose.text).toBe("A relates to B [S1].");
+    expect(prose.text).toBe("A relates to B [@s1].");
     expect(mocks.generateGeminiResearchJson).toHaveBeenCalledTimes(2);
     expect(mocks.generateGeminiResearchJson.mock.calls[1][0].prompt).toMatch(
       /^IMPORTANT/,

@@ -240,6 +240,109 @@ export function validateProse(
   };
 }
 
+// --- Citations in a section's text (R5-5) ----------------------------------
+//
+// A section's text lives on, is edited, and moves between columns: a student
+// may copy AI prose into their own text. So a citation stored there names its
+// source outright — `[@sourceId]` — rather than by position in one
+// generation's pack. `[S2]` means "the second source sent this time"; copied
+// out of that context it resolves to nothing, or after a regeneration to a
+// different paper. Settled 15 October 2026:
+//
+// - `[Sn]` is the model's selection syntax and nothing else. It is never stored
+//   in a section.
+// - The model may only select (§1). A stable marker in model output was not
+//   selected, so it is removed like an unresolvable `[Sn]`.
+// - The student's own text is never rewritten. Its citations are classified so
+//   the editor and critique can flag one that does not resolve.
+
+/** A citation as a section stores it: the source's own id, stable across packs. */
+const SOURCE_MARKER_PATTERN = /\[@([A-Za-z0-9_-]+)\]/g;
+
+/**
+ * Model prose bound for a section's text: validated against the pack it was
+ * generated from, then rewritten so every citation names its source.
+ *
+ * In order: any stable marker the model wrote itself is removed (it may only
+ * select); `validateProse` applies rule 5 (throwing `BareCitationError`) and
+ * closes the `[Sn]` markers over the pack; each surviving `[Sn]` becomes the
+ * `[@id]` it resolved to. The result holds no `[Sn]` at all.
+ */
+export function validateSectionProse(
+  text: string,
+  pack: SourcePack,
+): ValidationResult<string> {
+  const forged: string[] = [];
+  const selectedOnly = text.replace(SOURCE_MARKER_PATTERN, (_marker, id: string) => {
+    forged.push(`@${id}`);
+    return "";
+  });
+
+  const prose = validateProse(selectedOnly, pack);
+
+  // Every `[Sn]` left after `validateProse` resolves and is in scope; the
+  // lookup is defensive rather than load-bearing.
+  const value = prose.value.replace(MARKER_PATTERN, (_marker, digits: string) => {
+    const id = pack.byIndex.get(Number(digits));
+
+    return id ? `[@${id}]` : "";
+  });
+
+  return {
+    value: tidy(value),
+    droppedMarkers: [...forged, ...prose.droppedMarkers],
+    demotedClaims: 0,
+    outOfScopeIds: prose.outOfScopeIds,
+  };
+}
+
+export type SectionCitations = {
+  /** Ids of this project's sources the text cites, in order of first use. */
+  resolved: string[];
+  /**
+   * Citations that do not resolve, as written: `@id` for a stable marker whose
+   * source this project does not have (hand-typed, deleted, or another
+   * project's), `Sn` for a pack-relative marker, which means nothing in a
+   * section.
+   */
+  unresolved: string[];
+};
+
+/**
+ * The citations in a student's own text, classified — never changed.
+ *
+ * Classification only, by design: the student's words are theirs, so an
+ * unresolved citation is flagged for the editor and critique rather than
+ * stripped or refused. A bare author-year in their own writing is not an
+ * error here; §8 rule 5 governs model output, and critique reports the rest.
+ */
+export function classifySectionCitations(
+  text: string,
+  projectSourceIds: ReadonlySet<string>,
+): SectionCitations {
+  const resolved: string[] = [];
+  const unresolved: string[] = [];
+  const note = (list: string[], value: string) => {
+    if (!list.includes(value)) {
+      list.push(value);
+    }
+  };
+
+  for (const [, id] of text.matchAll(SOURCE_MARKER_PATTERN)) {
+    if (projectSourceIds.has(id)) {
+      note(resolved, id);
+    } else {
+      note(unresolved, `@${id}`);
+    }
+  }
+
+  for (const [, digits] of text.matchAll(MARKER_PATTERN)) {
+    note(unresolved, `S${digits}`);
+  }
+
+  return { resolved, unresolved };
+}
+
 /**
  * One claim, resolved and classified.
  *

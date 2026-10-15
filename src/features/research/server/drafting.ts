@@ -27,7 +27,7 @@ import {
 import {
   BareCitationError,
   logValidation,
-  validateProse,
+  validateSectionProse,
   type SourcePack,
 } from "@/src/features/research/server/citation-validation";
 import {
@@ -52,7 +52,7 @@ import { PublicError, toMessage } from "@/src/lib/errors";
 //   project pack does not satisfy — and exactly one section. There is no input
 //   shape for a whole paper, so there is no whole-paper generation to gate.
 // - **Citations close over that pack.** Every generated string passes through
-//   `validateProse` against the section pack (grounding-and-citations.md §8,
+//   `validateSectionProse` against the section pack (grounding-and-citations.md §8,
 //   and §8a trap 1: every string, not the ones that look like prose).
 // - **Coach output is chat.** `runSectionCoach` returns a `CoachTurn`; only
 //   `runSectionProse` issues `GeneratedProse`, and `isGeneratedProse` accepts
@@ -101,9 +101,9 @@ export type CoachInput = ProseDraftInput & {
 export type GeneratedProse = {
   readonly kind: "prose";
   readonly mode: ProseMode;
-  /** Validated text, `[Sn]` markers kept for the UI to render as chips. */
+  /** Validated text. Citations are stable `[@sourceId]` markers, never `[Sn]`. */
   readonly text: string;
-  /** The pack order those markers resolve against. */
+  /** The sources this generation was given, in the order they were numbered. */
   readonly packSourceIds: readonly string[];
   readonly provider: AiProvider;
   readonly model: string;
@@ -297,9 +297,14 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/** One generated string through the validator: closure, then rule 5. */
+/**
+ * One generated string through the validator: rule 5, closure over the section
+ * pack, and every selection rewritten to the stable `[@sourceId]` a section
+ * stores (R5-5). A `[@…]` the model wrote itself is removed — it may only
+ * select.
+ */
 function clean(value: unknown, pack: SourcePack, label: string): string {
-  const result = validateProse(typeof value === "string" ? value : "", pack);
+  const result = validateSectionProse(typeof value === "string" ? value : "", pack);
 
   logValidation(`draft ${label}`, result);
 
@@ -359,8 +364,9 @@ export function validateProseResponse(
   return {
     mode,
     text: paragraphs.join("\n\n"),
-    // The order the pack was numbered in, so `[S2]` in stored aiContent still
-    // means the second source that was sent.
+    // What this generation was given, in the order it was numbered. The text
+    // itself cites by stable id (R5-5), so this is the record of what the model
+    // saw, not a key the text needs to be read.
     packSourceIds: sectionPack.packed.map((entry) => entry.id),
   };
 }

@@ -91,7 +91,7 @@ describe("writing generated prose", () => {
     expect(mocks.updateMany).toHaveBeenCalledWith({
       where: { id: "sec1", projectId: "p1", userId: "u1" },
       data: {
-        aiContent: "A relates to B [S1].",
+        aiContent: "A relates to B [@s1].",
         aiContentMode: DraftAssistMode.DRAFT,
         aiPackSourceIds: ["s1"],
       },

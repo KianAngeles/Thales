@@ -433,8 +433,11 @@ model ResearchSection {
   /// high-water mark, owned by the same trigger (§6). What the R6 appendix
   /// reads (D12). Added in R5-4.
   aiStrongestMode DraftAssistMode?
-  /// The pack order the [Sn] markers in aiContent resolve against — a
-  /// brief's packSourceIds, as a column. Added in R5-4.
+  /// The sources the generation behind aiContent was given, in pack order:
+  /// the record of what the model saw. The text cites by stable [@sourceId]
+  /// since R5-5 (grounding-and-citations.md §8b), so it is not needed to read
+  /// the text. (R5-4's applied migration comment still describes it as the
+  /// [Sn] decode table. Applied migrations are not edited.) Added in R5-4.
   aiPackSourceIds String[] @default([])
 
   createdAt DateTime @default(now())
