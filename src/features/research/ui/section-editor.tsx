@@ -1,14 +1,12 @@
 "use client";
 
 import {
-  Fragment,
   useDeferredValue,
   useEffect,
   useId,
   useMemo,
   useState,
   useTransition,
-  type SVGProps,
 } from "react";
 import type { DraftAssistMode } from "@prisma/client";
 import {
@@ -19,14 +17,16 @@ import { MAX_SECTION_TEXT_LENGTH } from "@/src/features/research/domain/limits";
 import {
   classifySectionCitations,
   countSectionWords,
-  segmentSectionText,
 } from "@/src/features/research/domain/section-text";
+import type { SectionAssist } from "@/src/features/research/server/draft-assist";
+import { AiContentBlock } from "@/src/features/research/ui/ai-content-block";
+import { AssistModePicker } from "@/src/features/research/ui/assist-mode-picker";
 import { SourceChip, type ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
-import { Badge } from "@/src/ui/badge";
+import { SectionProse, UnresolvedChip } from "@/src/features/research/ui/section-prose";
 import { Button } from "@/src/ui/button";
-import { AlertTriangleIcon } from "@/src/ui/icons";
 import { Segmented } from "@/src/ui/segmented";
 import { Textarea } from "@/src/ui/textarea";
+import { ProgressBar } from "@/src/ui/usage-meter";
 
 // One section's two texts, side by side and never mixed (R5-8).
 //
@@ -36,9 +36,10 @@ import { Textarea } from "@/src/ui/textarea";
 // which words are theirs.
 //
 // - **Two columns, two treatments.** Their writing is an editable text on the
-//   plain surface. The AI's is read-only, in its own tinted, dashed panel under
-//   a "Written by AI" heading, with the mode that wrote it. Nothing here moves
-//   text from one column to the other.
+//   plain surface. The AI's is read-only, in `ai-content-block.tsx`'s tinted,
+//   dashed panel under a "Written by AI" heading, with the mode that wrote it.
+//   Above it, `assist-mode-picker.tsx` chooses how much help this one section
+//   gets (R5-9). Nothing here moves text from one column to the other.
 // - **Citations render by what they resolve to.** A `[@id]` naming one of this
 //   project's sources is a chip linking to it; one that names nothing — a
 //   deleted source, a typo, a stray `[S2]` — is a warning chip that says
@@ -71,86 +72,6 @@ const VIEW_OPTIONS: { value: View; label: string }[] = [
 
 /** Fixed rather than the browser's locale, so server and client render alike. */
 const numberFormat = new Intl.NumberFormat("en-US");
-
-/** What the current aiContent is, in the words §7 uses for it. */
-const AI_MODE_LABELS: Partial<Record<DraftAssistMode, string>> = {
-  STRUCTURE: "Scaffold",
-  DRAFT: "Draft",
-};
-
-function SparkIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M12 3.5c.5 4.3 2.2 6 6.5 6.5-4.3.5-6 2.2-6.5 6.5-.5-4.3-2.2-6-6.5-6.5 4.3-.5 6-2.2 6.5-6.5ZM18.5 15.5c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/** A citation that names no source in this project, shown as exactly that. */
-function UnresolvedChip({ marker, raw }: { marker: string; raw: string }) {
-  const reason = marker.startsWith("@")
-    ? "No source in this project has this id. It may have been deleted, or mistyped."
-    : "This is a numbered marker from a generation, and doesn't name a source.";
-
-  return (
-    <span
-      title={`Unresolved citation. ${reason}`}
-      className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 bg-warning/10 px-2 py-0.5 align-middle text-[11px] font-semibold leading-5 text-warning"
-    >
-      <AlertTriangleIcon className="size-3.5 shrink-0" />
-      <span className="font-mono font-medium text-foreground">{raw}</span>
-      <span>unresolved</span>
-    </span>
-  );
-}
-
-/**
- * A section's text as written, with each citation rendered by what it
- * resolves to. Every character of the text is shown; nothing is tidied away.
- */
-function SectionText({
-  projectId,
-  text,
-  sources,
-  projectSourceIds,
-}: {
-  projectId: string;
-  text: string;
-  sources: Map<string, ClaimSourceLabel>;
-  projectSourceIds: ReadonlySet<string>;
-}) {
-  return (
-    <div className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground">
-      {segmentSectionText(text, projectSourceIds).map((segment, index) => {
-        if (segment.kind === "text") {
-          return <Fragment key={index}>{segment.text}</Fragment>;
-        }
-
-        const source =
-          segment.kind === "citation" ? sources.get(segment.sourceId) : undefined;
-
-        return source ? (
-          // A tighter line inside the chip, so a citation does not open up the
-          // spacing of the line it sits on.
-          <span key={index} className="inline-block align-middle leading-5">
-            <SourceChip projectId={projectId} source={source} />
-          </span>
-        ) : (
-          <UnresolvedChip
-            key={index}
-            raw={segment.raw}
-            marker={segment.kind === "unresolved" ? segment.marker : `@${segment.sourceId}`}
-          />
-        );
-      })}
-    </div>
-  );
-}
 
 /** The citations in the student's text, at a glance while they write. */
 function CitationSummary({
@@ -218,7 +139,7 @@ function WordCount({ words, target }: { words: number; target: number | null }) 
   }
 
   const reached = words >= target;
-  const share = target > 0 ? Math.min(1, words / target) : 1;
+  const percent = target > 0 ? (words / target) * 100 : 100;
 
   return (
     <div className="w-full max-w-[16rem] space-y-1.5 sm:w-56">
@@ -228,15 +149,12 @@ function WordCount({ words, target }: { words: number; target: number | null }) 
         </span>
         <span className="tabular-nums">{` / ${numberFormat.format(target)} words`}</span>
       </p>
-      <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-surface-strong">
-        <div
-          className={[
-            "h-full rounded-full transition-[width] duration-200 ease-out",
-            reached ? "bg-success" : "bg-primary",
-          ].join(" ")}
-          style={{ width: `${share * 100}%` }}
-        />
-      </div>
+      <ProgressBar
+        percent={percent}
+        label="Your words against this section's target"
+        valueText={`${numberFormat.format(words)} of ${numberFormat.format(target)} words`}
+        fillClassName={reached ? "bg-success" : "bg-primary"}
+      />
       <p className="text-xs text-muted">
         {reached
           ? "Target reached · your words only"
@@ -250,11 +168,18 @@ export function SectionEditor({
   projectId,
   section,
   sources,
+  assist,
+  remainingCredits,
+  allowanceCredits,
 }: {
   projectId: string;
   section: SectionEditorSection;
   /** Every source in this project: what a citation may resolve to. */
   sources: Map<string, ClaimSourceLabel>;
+  /** The picker's view of this section, read on the server. */
+  assist: SectionAssist | null;
+  remainingCredits: number;
+  allowanceCredits: number;
 }) {
   const ids = useId();
   const projectSourceIds = useMemo(() => new Set(sources.keys()), [sources]);
@@ -274,13 +199,9 @@ export function SectionEditor({
   // long section.
   const shownText = useDeferredValue(text);
   const words = countSectionWords(shownText);
-  const aiWords = countSectionWords(section.aiContent);
 
   const dirty = text !== basis;
   const tooLong = text.length > MAX_SECTION_TEXT_LENGTH;
-  const aiModeLabel = section.aiContentMode
-    ? AI_MODE_LABELS[section.aiContentMode]
-    : undefined;
 
   // Unsaved work is not lost to a stray click: leaving the page, or following
   // any link in the app, asks first.
@@ -441,12 +362,9 @@ export function SectionEditor({
             ) : (
               <div className="min-h-[220px] rounded-[24px] border border-border bg-surface px-4 py-3">
                 {text.length > 0 ? (
-                  <SectionText
-                    projectId={projectId}
-                    text={shownText}
-                    sources={sources}
-                    projectSourceIds={projectSourceIds}
-                  />
+                  <div className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground">
+                    <SectionProse projectId={projectId} text={shownText} sources={sources} />
+                  </div>
                 ) : (
                   <p className="text-sm leading-7 text-muted">
                     Nothing written yet. Switch to Write to start.
@@ -522,54 +440,30 @@ export function SectionEditor({
             </div>
           </section>
 
-          {/* The AI's column: read-only, and marked as the AI's at every turn. */}
-          <section aria-labelledby={`${ids}-ai`} className="min-w-0 space-y-3">
-            <div className="flex min-h-10 flex-wrap items-center gap-2">
-              <SparkIcon className="size-4 shrink-0 text-accent" />
-              <h3 id={`${ids}-ai`} className="font-sans text-sm font-semibold tracking-normal text-foreground">
-                Written by AI
-              </h3>
-              {aiModeLabel ? (
-                <Badge size="sm" tone="neutral">
-                  {aiModeLabel}
-                </Badge>
-              ) : null}
-            </div>
-
-            <div className="rounded-[24px] border border-dashed border-accent/50 bg-accent/[0.07] px-4 py-3">
-              {section.aiContent.length > 0 ? (
-                <SectionText
-                  projectId={projectId}
-                  text={section.aiContent}
-                  sources={sources}
-                  projectSourceIds={projectSourceIds}
-                />
-              ) : (
-                <p className="text-sm leading-7 text-muted">
-                  {section.aiFirstUsed
-                    ? "No AI text is in this section now."
-                    : "No AI text has been generated for this section."}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1 text-xs leading-5 text-muted">
-              {section.aiContent.length > 0 ? (
-                <p>
-                  <span className="tabular-nums">
-                    {`${numberFormat.format(aiWords)} ${aiWords === 1 ? "word" : "words"}`}
-                  </span>
-                  , not counted toward your target. It stays here, apart from your
-                  writing.
-                </p>
-              ) : null}
-              {section.aiFirstUsed ? (
-                <p>
-                  {`AI first wrote in this section on ${section.aiFirstUsed}. That date stays on the section's record.`}
-                </p>
-              ) : null}
-            </div>
-          </section>
+          {/* The AI's column: how much help this section gets, and what the AI
+              wrote — read-only, and marked as the AI's at every turn. */}
+          <div className="min-w-0 space-y-6">
+            {assist ? (
+              <AssistModePicker
+                projectId={projectId}
+                sectionId={section.id}
+                sectionTitle={section.title}
+                assist={assist}
+                hasAiText={section.aiContent.length > 0}
+                unsavedText={dirty}
+                remainingCredits={remainingCredits}
+                allowanceCredits={allowanceCredits}
+                sources={sources}
+              />
+            ) : null}
+            <AiContentBlock
+              projectId={projectId}
+              aiContent={section.aiContent}
+              aiContentMode={section.aiContentMode}
+              aiFirstUsed={section.aiFirstUsed}
+              sources={sources}
+            />
+          </div>
         </div>
       </div>
     </article>

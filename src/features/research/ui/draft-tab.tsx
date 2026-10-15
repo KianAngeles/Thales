@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ResearchPhase } from "@prisma/client";
 import { toPhaseParam } from "@/src/features/research/domain/phases";
 import { countSectionWords } from "@/src/features/research/domain/section-text";
+import type { SectionAssist } from "@/src/features/research/server/draft-assist";
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionEditor } from "@/src/features/research/ui/section-editor";
@@ -32,6 +33,9 @@ export function DraftTab({
   selectedSectionId,
   sourceLabels,
   timeZone,
+  assist,
+  remainingCredits,
+  allowanceCredits,
 }: {
   projectId: string;
   sections: DraftTabSection[];
@@ -39,6 +43,10 @@ export function DraftTab({
   selectedSectionId: string | null;
   sourceLabels: Map<string, ClaimSourceLabel>;
   timeZone: string | null;
+  /** The assist-mode picker's view of the open section, read on the server. */
+  assist: SectionAssist | null;
+  remainingCredits: number;
+  allowanceCredits: number;
 }) {
   const draftParam = toPhaseParam(ResearchPhase.DRAFT);
 
@@ -123,6 +131,9 @@ export function DraftTab({
             : null,
         }}
         sources={sourceLabels}
+        assist={assist}
+        remainingCredits={remainingCredits}
+        allowanceCredits={allowanceCredits}
       />
     </div>
   );
