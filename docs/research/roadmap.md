@@ -158,8 +158,11 @@ done: critique reads the student's text and reports, writes nothing by
 construction, and is available in every mode. R5-8 is done: the Draft tab's
 section editor shows the student's text and the AI's apart, renders citations
 as chips (an unresolved one as unresolved), and saves the student's text as
-typed. R5-9, the assist-mode picker and AI content block, is the next unstarted
-task (R5-7 shipped with R5-4). **D4 was approved on 2026-09-20 as
+typed. R5-9 is done: the assist-mode picker shows only the modes the
+preference permits, disables the ones a section's sources rule out with the
+reason, makes Draft a confirmed per-section choice, and shows each generation's
+hold against the day's allowance before it runs. R5-10, the critique panel, is
+the next unstarted task (R5-7 shipped with R5-4). R5-13 is still unbuilt. **D4 was approved on 2026-09-20 as
 recommended, so R5 is not blocked on a decision** — Coach default per section, Draft opt-in per
 section, `researchDraftMode` defaulting to `"up_to_draft"` (spelled `"assisted"` before the §11 amendment), provenance recorded in
 every mode, and no bulk drafting action. §11 records the terms; R5 implements
@@ -1109,7 +1112,7 @@ a "draft my whole paper" action must not exist.
 | R5-6 | `server/critique.ts` — read-only by construction. **Built 15 October 2026**, with `actions/critique.ts`. No database access, no writer imported, and a frozen report with no content-shaped field that the section writer refuses. It reports unsupported claims, citation mismatches, missing topic sentences, hedging and tense drift, and its citation half is R5-5's `classifySectionCitations` and `findBareCitations`. Available in every mode, refused on empty text before metering |
 | R5-7 | `actions/draft.ts` with the server-side mode gate. **Built with R5-4**: generate and mode-switch actions, both gated |
 | R5-8 | `section-editor.tsx` with two-column storage. **Built 15 October 2026**, with `draft-tab.tsx`, `actions/section-text.ts` and `domain/section-text.ts`. The student's text is editable under "Your writing"; the AI's is read-only under "Written by AI", in its own panel, with its mode and first-use date. Citations render by what they resolve to, through `segmentSectionText` (lossless) and `classifySectionCitations` (moved here from the server validator, so the editor and critique share one rule). The student's text is saved exactly as typed, only over the text the editor started from. The word count is the student's words only |
-| R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx` |
+| R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx`. **Built 15 October 2026**, with `server/draft-assist.ts`. The picker draws R5-2's `offeredModes` as computed on the server for the open section: a mode the preference excludes is absent (a line names the setting and links to Settings), a mode the section's sources rule out is shown disabled with `unavailableReason`, the same sentence the server gate now refuses with. The selection is the section's stored mode; Draft switches on only through a confirmation. The cost line is `generationEstimate`, the function the action meters with, over the same `draftInputFor` input. `ai-content-block.tsx` is R5-8's AI column, extracted unchanged |
 | R5-10 | `critique-panel.tsx` |
 | R5-11 | `citation-picker.tsx` — project sources only |
 | R5-12 | `aiFirstUsedAt` provenance + tests. **Built with R5-4**, owned by a database trigger (`data-model.md` §6) |

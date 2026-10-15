@@ -251,6 +251,23 @@ milestone (R3 and R6), on a real account with real providers:
   `Document.user` once caused.
 - Light and dark mode on every new surface.
 
+### Owed by R5's manual pass — recorded before it runs
+
+R5 has had no manual pass yet. These are already known to be covered by
+nothing else, so the pass must not close without them, or must say it didn't,
+as §6a does for R4:
+
+- **Dark mode on the real Draft tab.** R5-8 and R5-9 were checked in light and
+  dark only from isolated component screenshots: the real components, fixture
+  data and the built stylesheet, rendered by headless Chrome outside the app.
+  Not the running app — the app shell, the workspace tabs, a real section with
+  a real pack, the theme switched in Settings. This is the gap R4-15 left for
+  the Outline tab (§6a, *Not covered*), and R5 repeats it unless the pass
+  walks the Draft tab in dark as methodically as in light.
+- **The cost line against a live charge.** The hold the picker shows is tested
+  to equal the hold the action takes. Nothing has compared either with what a
+  live run is actually charged (#126).
+
 ---
 
 ## 6a. The R4 manual pass — Outline (21 September 2026)
