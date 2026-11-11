@@ -19,7 +19,7 @@ import {
   ASSIST_MODE_LABELS,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
-import type { SectionAssist } from "@/src/features/research/server/draft-assist";
+import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { RESEARCH_DRAFT_MODE_OPTIONS } from "@/src/features/settings/domain/defaults";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";

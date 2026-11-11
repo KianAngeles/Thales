@@ -103,7 +103,7 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5 | **In progress** — R5-1 to R5-8 (with R5-7 and R5-12) merged; R5-9 built; **R5-13 unbuilt** | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. R5-5: stable `[@sourceId]` citations. R5-6: critique, read-only by construction. R5-8: the Draft tab's section editor. R5-9: the assist-mode picker and AI content block. No critique panel or citation picker in the UI yet (R5-10, R5-11), and R5-13's progress event is not recorded |
+| R5 | **In progress** — R5-1 to R5-8 (with R5-7 and R5-12) merged; R5-9 through R5-13 built; **R5-14 automated checks passed; manual verification remains** | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. R5-5: stable `[@sourceId]` citations. R5-6: critique, read-only by construction. R5-8: the Draft tab's section editor. R5-9: the assist-mode picker and AI content block. R5-10 (12 November 2026): the critique panel is reachable below the Draft editor, reads saved student writing, renders source-linked feedback, provider/coverage labels and named source exclusions, and marks comments outdated after edits; another-tab text changes are refused before spending. Component/action tests cover pending, errors, empty and unsaved text, citations, and unchanged writing columns. Browser visual verification was not run because the browser access host was unavailable. R5-11 (12 November 2026): the citation picker searches project sources by author/year/title, inserts stable markers at the cursor without deleting selected words, and offers a Sources link when a source is missing. Insertion is local until Save; no AI text changes. Component tests cover these paths. R5-13 now records a draft event after each successfully persisted Structure/Draft generation and revalidates the dashboard, with best-effort bookkeeping. Coach and failed/refused runs are excluded. R5-14 automated verification passed; the manual checklist remains open in research/testing.md section 6 |
 | R6–R7 | Not started | No readiness check, no export, no scholar search |
 
 ### What R3-19 verified, and what it did not
@@ -573,15 +573,23 @@ visible on the Draft tab:
   pack on every load, whichever tab is showing, because the shell prerenders
   every panel.
 
-**Outstanding — R5-13 is not built, and it must land before R5 ships.**
-`ProgressEventType.RESEARCH_SECTION_DRAFTED` exists in the schema and is in
-the streak's "any activity" list (`dashboard/server/streak.ts`), but nothing
-records it: no drafting path creates the event. So today a drafted section
-earns no streak day, and the value is a phantom — counted by the streak,
-written by nothing. Don't read its presence in the streak list as the feature
-being done.
+**R5-13 built 12 November 2026.** Successful Structure and Draft generations
+record `RESEARCH_SECTION_DRAFTED` after the owner-scoped prose write succeeds,
+including regeneration. The shared progress writer and existing "any activity"
+streak classification are reused; "review" is unchanged. Coach, critique, mode
+switches, refused generations and failed writes record no draft event. A failed
+progress insert is logged without failing saved prose. The dashboard is revalidated.
+Action tests verify the success ordering, regeneration, exclusions and failure isolation.
 
-**Next unstarted: R5-10**, `critique-panel.tsx`. R5-13 is also open (above).
+**R5-10, R5-11 and R5-13 built 12 November 2026. R5-14 automated verification passed; manual R5 verification remains open.** See research/testing.md section 6 for evidence and the live checklist.
+The critique panel reads saved student writing, links cited and excluded sources,
+and marks comments outdated after edits. Tests cover the interaction and the
+server's saved-version check; visual browser verification remains outstanding.
+The citation picker searches this project's sources by author, year or title in
+Write view, inserts stable citations at the cursor or after selected words, and
+returns focus to writing. It does not save automatically or change the AI column.
+Empty/missing-source states link to Sources; component tests cover insertion,
+search, cancellation and the saved marker's rendered source link.
 
 **Settled for R6: the appendix reads `aiStrongestMode`, never
 `aiContentMode`** (D12, approved 10 October and recorded 12 October 2026).

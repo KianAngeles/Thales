@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DraftAssistMode } from "@prisma/client";
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
-import type { SectionAssist } from "@/src/features/research/server/draft-assist";
+import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 
 // The assist-mode picker (R5-9): D4's gating, made visible.
@@ -32,6 +32,9 @@ vi.mock("@/src/features/research/actions/draft", () => ({
 }));
 vi.mock("@/src/features/research/actions/section-text", () => ({
   saveSectionTextAction: vi.fn(),
+}));
+vi.mock("@/src/features/research/actions/critique", () => ({
+  critiqueSectionAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),

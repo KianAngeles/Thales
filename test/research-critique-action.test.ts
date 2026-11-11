@@ -186,6 +186,38 @@ describe("an empty section", () => {
 });
 
 describe("a critique run", () => {
+  it("returns the exact reviewed snapshot, provider, and source coverage for the UI", async () => {
+    mocks.readDraftSection.mockResolvedValueOnce(section(`  ${STUDENT_TEXT}\n`));
+    const result = await critiqueSectionAction({}, form());
+    expect(result.reviewedText).toBe(`  ${STUDENT_TEXT}\n`);
+    expect(result.provider).toBe("GEMINI");
+    expect(result.model).toBe("gemini-test");
+    expect(result.sourceCount).toBe(0);
+  });
+
+  it("refuses an unseen save from another tab before reserving credits", async () => {
+    const data = form();
+    data.set("expectedText", "An older version.");
+    const result = await critiqueSectionAction({}, data);
+    expect(result.message).toMatch(/saved elsewhere/);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.assembleSectionPack).not.toHaveBeenCalled();
+  });
+
+  it("accepts the editor's exact saved version without normalizing it", async () => {
+    const data = form();
+    data.set("expectedText", STUDENT_TEXT);
+    expect((await critiqueSectionAction({}, data)).findings).toEqual(report.findings);
+  });
+
+  it("names assigned sources skipped from the pack, with their reasons", async () => {
+    const excluded = [{ id: "s2", title: "Unread paper", reason: "No source card yet" }];
+    mocks.assembleSectionPack.mockResolvedValueOnce({ ...emptyPack, packed: [{ id: "s1" }], excluded });
+    const result = await critiqueSectionAction({}, form());
+    expect(result.sourceCount).toBe(1);
+    expect(result.excludedSources).toEqual(excluded);
+  });
+
   it("is metered as RESEARCH_WRITING, sized from its prompt", async () => {
     await critiqueSectionAction({}, form());
 

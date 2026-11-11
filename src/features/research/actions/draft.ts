@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { DraftAssistMode, UsageFeature } from "@prisma/client";
+import { DraftAssistMode, ProgressEventType, UsageFeature } from "@prisma/client";
+import { prisma } from "@/src/lib/db/client";
+import { recordProgressEvent } from "@/src/server/progress";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
@@ -223,7 +225,21 @@ export async function generateSectionDraftAction(
       return { message: "That section could not be found." };
     }
 
+    // Only persisted prose is a drafted section. Coach and critique write no
+    // section text. As with synthesis, bookkeeping cannot fail saved work.
+    try {
+      await recordProgressEvent(prisma, {
+        type: ProgressEventType.RESEARCH_SECTION_DRAFTED,
+        userId: appUser.id,
+      });
+    } catch (error) {
+      console.warn(
+        `[research.progress] could not record a drafted section: ${getErrorMessage(error, "Unknown error")}`,
+      );
+    }
+
     revalidatePath(`/research/${projectId}`);
+    revalidatePath("/dashboard");
 
     return { saved: true };
   } catch (error) {

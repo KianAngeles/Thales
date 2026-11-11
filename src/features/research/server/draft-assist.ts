@@ -3,9 +3,8 @@ import "server-only";
 import { DraftAssistMode } from "@prisma/client";
 import {
   offeredModes,
-  type OfferedMode,
+  type SectionAssist,
 } from "@/src/features/research/domain/assist-mode";
-import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults";
 import { readPreferences } from "@/src/features/settings/server/read";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
@@ -76,16 +75,7 @@ export function generationEstimate(
     : estimatePromptGeneration(proseRequestSize(input, mode));
 }
 
-export type SectionAssist = {
-  /** The section's own mode: Coach until the student chooses otherwise (D4). */
-  assistMode: DraftAssistMode;
-  /** The modes the picker shows. One the preference excludes is not here. */
-  offered: OfferedMode[];
-  preference: ResearchDraftMode;
-  /** Each offered mode's hold, in credits, for this section as it stands. */
-  holds: Partial<Record<DraftAssistMode, number>>;
-  hasResearchQuestion: boolean;
-};
+
 
 /** The picker's view of one section, owner- and project-scoped, or null. */
 export async function readSectionAssist(

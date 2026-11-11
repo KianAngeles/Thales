@@ -23,6 +23,12 @@ const mocks = vi.hoisted(() => ({ save: vi.fn() }));
 vi.mock("@/src/features/research/actions/section-text", () => ({
   saveSectionTextAction: mocks.save,
 }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+vi.mock("@/src/features/research/actions/critique", () => ({
+  critiqueSectionAction: vi.fn(),
+}));
 // The assist-mode picker (R5-9) has its own tests; these keep to R5-8's.
 vi.mock("@/src/features/research/actions/draft", () => ({
   generateSectionDraftAction: vi.fn(),

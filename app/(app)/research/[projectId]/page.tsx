@@ -131,7 +131,7 @@ export default async function ResearchProjectPage(props: {
           .filter((entry): entry is string => Boolean(entry))
           .join(" ") || source.title;
 
-      return [source.id, { id: source.id, label }];
+      return [source.id, { id: source.id, label, title: source.title }];
     }),
   );
 

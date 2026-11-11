@@ -270,6 +270,48 @@ as §6a does for R4:
 
 ---
 
+### R5-14 verification — 12 November 2026
+
+**Automated verification complete; the real-account manual pass is still open.**
+The full suite, typecheck, lint, production build and Prisma schema validation
+pass. Tests run with mocked providers/ownership boundaries and ephemeral PGlite
+for the SQL triggers; these results do not prove live provider behavior.
+
+| R5 requirement | Automated evidence |
+| --- | --- |
+| Mode permission matrix and server gate | `research-assist-mode`, `research-draft-action`, `research-draft-mode-preference`, `research-draft-mode-setting` tests |
+| Section ownership and scoped sources | `research-section-draft`, `research-section-text-action`, `research-draft-assist`, `research-source-pack` tests |
+| Separate writing columns, preserved student text, citation insertion | `research-section-editor`, `research-section-text`, `research-citation-picker`, `research-section-citations` tests |
+| Provenance stamps and assistance high-water mark | `research-draft-provenance-sql` executes the migration trigger in PGlite; `research-section-draft` checks permitted write fields |
+| Citation closure and read-only critique | `research-drafting`, `research-section-citations`, `research-critique`, `research-critique-action`, `research-critique-panel` tests |
+| Activity, refusals and failed bookkeeping | `research-draft-action`, `research-progress-event` tests |
+| Client/server boundary | `research-client-boundary` rejects server imports, including type-only imports, in Research client components |
+
+The audit found two client components importing `SectionAssist` as a type from
+`server/draft-assist`. That was not a runtime leak, but contradicted the layering
+rule. The DTO now lives in `domain/assist-mode`; all its consumers read it there.
+The app-wide boundary audit found no runtime server imports in client modules.
+The relative-import check still finds `app/layout.tsx` importing `./globals.css`,
+the existing stylesheet import, rather than an application-module dependency.
+
+**Manual checks not run:** the browser tool returned "The browser access host is
+unavailable." No live account, provider generation, deployment database or usage
+charge was exercised in this pass. Before declaring R5 complete:
+
+- [ ] On a real project, Coach returns questions without writing either column.
+- [ ] Opt into Draft for one section; generate against only its assigned sources,
+  verify the AI label, separate storage and provenance survive reload.
+- [ ] Insert and save a citation; follow its chip to the correct project source.
+- [ ] Critique a real paragraph with a deliberately unsupported claim; verify
+  useful feedback and unchanged student/AI text and provenance.
+- [ ] Walk the real Draft tab, picker and critique at desktop/mobile widths in
+  both light and dark themes, including keyboard interaction and long content.
+- [ ] Compare each mode's displayed hold to a live charge (issue #126).
+- [ ] Verify saved draft activity lights "any activity" and does not count under
+  "review only" on a real account.
+- [ ] Exercise account export and the existing per-phase ownership/deletion
+  obligations on disposable test data; no real-account deletion was attempted.
+
 ## 6a. The R4 manual pass — Outline (21 September 2026)
 
 Driven in the browser over two days against a real account, project

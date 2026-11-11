@@ -125,3 +125,15 @@ export function offeredModes(context: AssistModeContext): OfferedMode[] {
       : [];
   });
 }
+
+/** Client-safe view of one section?s assistance controls. */
+export type SectionAssist = {
+  /** The section's own mode: Coach until the student chooses otherwise (D4). */
+  assistMode: DraftAssistMode;
+  /** The modes the picker shows. One the preference excludes is not here. */
+  offered: OfferedMode[];
+  preference: ResearchDraftMode;
+  /** Each offered mode's hold, in credits, for this section as it stands. */
+  holds: Partial<Record<DraftAssistMode, number>>;
+  hasResearchQuestion: boolean;
+};

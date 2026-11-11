@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   useTransition,
 } from "react";
@@ -18,9 +19,11 @@ import {
   classifySectionCitations,
   countSectionWords,
 } from "@/src/features/research/domain/section-text";
-import type { SectionAssist } from "@/src/features/research/server/draft-assist";
+import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { AiContentBlock } from "@/src/features/research/ui/ai-content-block";
 import { AssistModePicker } from "@/src/features/research/ui/assist-mode-picker";
+import { CritiquePanel } from "@/src/features/research/ui/critique-panel";
+import { CitationPicker } from "@/src/features/research/ui/citation-picker";
 import { SourceChip, type ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse, UnresolvedChip } from "@/src/features/research/ui/section-prose";
 import { Button } from "@/src/ui/button";
@@ -182,6 +185,9 @@ export function SectionEditor({
   allowanceCredits: number;
 }) {
   const ids = useId();
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const insertionPoint = useRef<number | null>(null);
+  const [insertedCitation, setInsertedCitation] = useState("");
   const projectSourceIds = useMemo(() => new Set(sources.keys()), [sources]);
 
   // `basis` is the stored text this editor last saw. Unsaved means the text
@@ -202,6 +208,27 @@ export function SectionEditor({
 
   const dirty = text !== basis;
   const tooLong = text.length > MAX_SECTION_TEXT_LENGTH;
+
+  function restoreWritingFocus(position = insertionPoint.current ?? text.length) {
+    textarea.current?.focus();
+    textarea.current?.setSelectionRange(position, position);
+  }
+
+  function insertCitation(sourceId: string) {
+    const source = sources.get(sourceId);
+    if (!source) return;
+
+    // Insert after a selection: choosing a citation never deletes their words.
+    const position = Math.min(insertionPoint.current ?? text.length, text.length);
+    const before = text.slice(0, position);
+    const after = text.slice(position);
+    const marker = `${before && !/\s$/.test(before) ? " " : ""}[@${sourceId}]${after && !/^[\s,.;:!?)]/.test(after) ? " " : ""}`;
+    const nextPosition = position + marker.length;
+    setText(before + marker + after);
+    insertionPoint.current = nextPosition;
+    setInsertedCitation(`Inserted citation to ${source.label}. Save to keep it.`);
+    requestAnimationFrame(() => restoreWritingFocus(nextPosition));
+  }
 
   // Unsaved work is not lost to a stray click: leaving the page, or following
   // any link in the app, asks first.
@@ -283,6 +310,7 @@ export function SectionEditor({
 
       if (result.status === "saved") {
         setBasis(sent);
+        setInsertedCitation("");
       }
     });
   }
@@ -291,6 +319,7 @@ export function SectionEditor({
     if (window.confirm("Discard your unsaved changes to this section?")) {
       setText(basis);
       setOutcome(null);
+      setInsertedCitation("");
     }
   }
 
@@ -303,6 +332,7 @@ export function SectionEditor({
       setText(current);
       setBasis(current);
       setOutcome(null);
+      setInsertedCitation("");
     }
   }
 
@@ -346,10 +376,17 @@ export function SectionEditor({
 
             {view === "write" ? (
               <Textarea
+                ref={textarea}
                 id={`${ids}-text`}
                 aria-labelledby={`${ids}-yours`}
                 value={text}
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => {
+                  setText(event.target.value);
+                  insertionPoint.current = event.target.selectionEnd;
+                  setInsertedCitation("");
+                }}
+                onSelect={(event) => { insertionPoint.current = event.currentTarget.selectionEnd; }}
+                onBlur={(event) => { insertionPoint.current = event.currentTarget.selectionEnd; }}
                 onKeyDown={(event) => {
                   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
                     event.preventDefault();
@@ -372,6 +409,17 @@ export function SectionEditor({
                 )}
               </div>
             )}
+
+            {view === "write" ? (
+              <CitationPicker
+                projectId={projectId}
+                sources={sources}
+                onInsert={insertCitation}
+                onClose={() => restoreWritingFocus()}
+              />
+            ) : null}
+
+            {insertedCitation ? <p role="status" className="text-xs leading-5 text-muted">{insertedCitation}</p> : null}
 
             {view === "write" ? (
               <CitationSummary
@@ -466,6 +514,14 @@ export function SectionEditor({
           </div>
         </div>
       </div>
+      <CritiquePanel
+        projectId={projectId}
+        sectionId={section.id}
+        text={text}
+        savedText={basis}
+        saving={pending}
+        sources={sources}
+      />
     </article>
   );
 }
