@@ -294,14 +294,16 @@ The app-wide boundary audit found no runtime server imports in client modules.
 The relative-import check still finds `app/layout.tsx` importing `./globals.css`,
 the existing stylesheet import, rather than an application-module dependency.
 
-**Manual checks not run:** the browser tool returned "The browser access host is
+**Initial manual checks not run:** the browser tool returned "The browser access host is
 unavailable." No live account, provider generation, deployment database or usage
 charge was exercised in this pass. Before declaring R5 complete:
 
-- [ ] On a real project, Coach returns questions without writing either column.
+- [x] On a real project, Coach returns questions without writing either column
+  (native Chrome follow-up, 12 November 2026; on-screen evidence described below).
 - [ ] Opt into Draft for one section; generate against only its assigned sources,
   verify the AI label, separate storage and provenance survive reload.
-- [ ] Insert and save a citation; follow its chip to the correct project source.
+- [x] Insert and save a citation; verify its chip and source destination
+  (native Chrome follow-up, 12 November 2026; destination opened via its observed URL).
 - [ ] Critique a real paragraph with a deliberately unsupported claim; verify
   useful feedback and unchanged student/AI text and provenance.
 - [ ] Walk the real Draft tab, picker and critique at desktop/mobile widths in
@@ -311,6 +313,80 @@ charge was exercised in this pass. Before declaring R5 complete:
   "review only" on a real account.
 - [ ] Exercise account export and the existing per-phase ownership/deletion
   obligations on disposable test data; no real-account deletion was attempted.
+
+**Partial live follow-up (12 November 2026).** After restarting the local dev
+server outside the network-restricted sandbox (Supabase requests had failed with
+`EACCES`), native Chrome accessibility observations confirmed authenticated Study
+Partner, the Research library and the real Draft tab of the existing screen-time
+verification project. On its empty Methods section, Save and Critique were
+disabled, Structure/Draft were disabled with the missing-source explanation,
+Coach was available with a 49-credit estimate, and student/AI areas were separate.
+No text was edited, no generation was requested and no allowance was spent.
+
+This is not the R5 Definition of Done pass. A screenshot showed a dark Draft
+surface but the window was partly offscreen, so it does not establish responsive
+or theme correctness. The native maximize action unexpectedly minimized the
+window; rebinding could not recover it (`window is minimized`). The live
+generation, citation, critique, provenance and charge checks above remain open.
+
+**Live Coach follow-up (12 November 2026).** The user approved live AI tests
+within 1,000 app credits and manually clicked Ask the coach after native input
+proved unreliable. The Methods section returned four structured questions with
+considerations and justification prompts, rather than paper prose. The student's
+word count remained zero, Save remained disabled, and the AI column still read
+"No AI text has been generated for this section." This confirms the visible
+Coach/no-writing contract; no direct database provenance check was made.
+
+The displayed hold was 49 credits; remaining credits changed from 1,000 to 964,
+so the displayed credit delta was 36 (hold approximately 1.36 times that delta).
+The account meter showed 6%, which must not be treated as 60 credits: it also
+tracks the Gemini request cap. This is one Coach observation, not calibration
+evidence for Structure, Draft or Critique, and does not close issue #126.
+
+**Live Critique follow-up (12 November 2026).** The user saved the deliberately
+unsupported sentence "Daily social media use always causes lower attention in
+every teenager" in Methods and manually ran Critique. Native Chrome showed one
+`Unsupported claim` finding for paragraph 1, quoting the exact sentence and
+asking for a citation, particularly given "always" and "every". The provider was
+labelled Gemini (`gemini-2.5-flash`). The panel disclosed that this section had no
+source cards and that feedback did not verify factual accuracy.
+
+The text area still contained the same sentence, the state read Saved, Save was
+disabled and the AI column remained empty. Remaining credits changed from 964
+to 957, a displayed delta of 7. This verifies useful live feedback and the
+visible non-rewriting behavior; database provenance was not inspected, so that
+part of the checklist remains open. The deliberately unsupported test text is
+still saved in the verification project's Methods section.
+
+**Live Citation follow-up (12 November 2026).** The user inserted Ramirez and
+Patel 2016 and saved it in Methods. A full browser reload cleared the transient
+Coach/critique reports; Read view retained the sentence and citation chip with
+"All changes saved" and Save disabled. The chip pointed to this project's
+`sources/cmu14ke7j0003jkv86fxcnw03`; opening that observed destination showed the
+Ramirez/Patel 2016 synthetic test document. The source itself explicitly identifies
+its contents as a software-testing fixture, not a real publication. No AI call
+was made for insertion, save or navigation; remaining credits stayed at 957.
+The earlier critique was also correctly marked outdated after citation insertion,
+including after Save, before the full reload cleared it.
+
+**Live Draft follow-up (12 November 2026).** After the user assigned Ramirez and
+Patel 2016 to Methods, opted the section into Draft and generated, an owner-scoped
+read of that exact section confirmed 10,971 characters in `aiContent`,
+`assistMode` and `aiContentMode` both DRAFT, and the original student sentence
+plus its stable citation preserved separately in `studentContent`. The source
+pack held only `cmu14ke7j0003jkv86fxcnw03`; every stable citation in the generated
+text named that source, with no out-of-pack citation. This verifies citation
+closure, not that each claim is actually supported by the paper.
+
+`aiFirstUsedAt` was stamped `2026-11-12T09:16:16.328Z`, and `aiStrongestMode`
+was DRAFT. A `RESEARCH_SECTION_DRAFTED` progress event existed for the user.
+Usage was SETTLED with measured tokens, Gemini `gemini-2.5-flash`, a 186-credit
+hold and 95 actual credits (approximately 1.96 times). The prior Coach and
+Critique entries confirmed 49/36 and 43/7 estimated/actual credits respectively.
+The three live runs consumed 138 credits in total, within the approved limit.
+These measurements do not close #126. Switching to weaker assistance and
+checking the provenance high-water mark, visible labels after reload, actual
+streak behavior, and the rest of the visual/account checklist remain open.
 
 ## 6a. The R4 manual pass — Outline (21 September 2026)
 
