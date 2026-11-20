@@ -129,6 +129,7 @@ beforeEach(() => {
   mocks.synthesisRequestSize.mockReturnValue({
     promptChars: 30_000,
     maxOutputTokens: 8_192,
+    estimatedOutputTokens: 3_000,
   });
   mocks.runSynthesis.mockResolvedValue(run);
   mocks.saveSynthesisArtifacts.mockResolvedValue(undefined);
@@ -240,6 +241,7 @@ describe("metering", () => {
     expect(mocks.estimatePromptGeneration).toHaveBeenCalledWith({
       promptChars: 30_000,
       maxOutputTokens: 8_192,
+      estimatedOutputTokens: 3_000,
     });
     expect(mocks.runMetered.mock.calls[0][0].estimate).toEqual({ credits: 180 });
   });
