@@ -143,29 +143,28 @@ export async function openPeriod(input: {
   const timeZone = resolveTimeZone(input.timeZone);
   const dayKey = getZonedDayKey(now, timeZone);
 
-  const period = await prisma.usagePeriod.upsert({
-    where: {
-      userId_dayKey: { userId: input.userId, dayKey },
-    },
-    // An existing period is never rewritten: its allowance may have been
-    // raised by hand, and its periodEnd is the reset time the user was
-    // already shown.
-    update: {},
-    create: {
+  // PostgreSQL skips a concurrent insert for the same key in one statement.
+  // The winner keeps its allowance, counters, and reset time.
+  await prisma.usagePeriod.createMany({
+    data: {
       userId: input.userId,
       dayKey,
       periodEnd: getPeriodEnd(now, timeZone),
       allowanceCredits: DEFAULT_ALLOWANCE_CREDITS,
       geminiRequestAllowance: DEFAULT_GEMINI_REQUEST_ALLOWANCE,
     },
-    select: periodSelect,
+    skipDuplicates: true,
   });
 
-  // Two requests can reach the upsert together when a day rolls over. Each is
-  // safe on its own — the unique key settles it — but a zone change landing
-  // between them can leave two keys. Re-reading collapses that to the same one
-  // answer every caller gets.
-  return (await findLivePeriod(input.userId, now)) ?? period;
+  // A separate read can see the winning insert. Prefer the live period in
+  // case a concurrent timezone change inserted a different key.
+  return (
+    (await findLivePeriod(input.userId, now)) ??
+    prisma.usagePeriod.findUniqueOrThrow({
+      where: { userId_dayKey: { userId: input.userId, dayKey } },
+      select: periodSelect,
+    })
+  );
 }
 
 /**
@@ -457,7 +456,7 @@ export async function readUsageSnapshot(input: {
  * The app shell reads the allowance on every render, and so does anything
  * rendered inside it that shows the meter — /settings and its overlay both
  * do. Without this they each run the read again, and `openPeriod` is a
- * write, so a single page was issuing the day's upsert more than once.
+ * write, so a single page could try to open the day's period more than once.
  *
  * Arguments are positional primitives on purpose: `cache` compares them with
  * `Object.is`, so the object literal `readUsageSnapshot` takes would be a
