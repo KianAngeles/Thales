@@ -17,6 +17,7 @@ const appPathPrefixes = [
   "/settings",
   // Was missing, so `next=/study-partner` used to be dropped silently.
   "/study-partner",
+  "/research",
 ] as const;
 
 /** Paths an anonymous request is bounced away from. The narrower list. */

@@ -154,11 +154,11 @@ export function estimateChatTurn(input: {
 export function estimatePromptGeneration(input: {
   promptChars: number;
   maxOutputTokens: number;
+  estimatedOutputTokens?: number | undefined;
 }): UsageEstimate {
   return estimateUsage({
+    ...input,
     provider: primaryProvider(),
-    promptChars: input.promptChars,
-    maxOutputTokens: input.maxOutputTokens,
   });
 }
 
