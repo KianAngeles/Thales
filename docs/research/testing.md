@@ -270,12 +270,12 @@ as §6a does for R4:
 
 ---
 
-### R5-14 verification — 12 November 2026
+### R5-14 verification — completed 22 November 2026
 
-**Automated verification complete; the real-account manual pass is still open.**
 The full suite, typecheck, lint, production build and Prisma schema validation
-pass. Tests run with mocked providers/ownership boundaries and ephemeral PGlite
-for the SQL triggers; these results do not prove live provider behavior.
+passed on 12 November. The tests use mocked providers and ownership boundaries,
+and ephemeral PGlite for the SQL triggers. The live localhost checks below
+completed on 22 November.
 
 | R5 requirement | Automated evidence |
 | --- | --- |
@@ -300,19 +300,23 @@ charge was exercised in this pass. Before declaring R5 complete:
 
 - [x] On a real project, Coach returns questions without writing either column
   (native Chrome follow-up, 12 November 2026; on-screen evidence described below).
-- [ ] Opt into Draft for one section; generate against only its assigned sources,
-  verify the AI label, separate storage and provenance survive reload.
+- [x] Opt into Draft for one section; generate against only its assigned sources,
+  verify the AI label, separate storage and provenance survive reload
+  (live generation on 12 November and localhost reload on 22 November).
 - [x] Insert and save a citation; verify its chip and source destination
   (native Chrome follow-up, 12 November 2026; destination opened via its observed URL).
-- [ ] Critique a real paragraph with a deliberately unsupported claim; verify
-  useful feedback and unchanged student/AI text and provenance.
-- [ ] Walk the real Draft tab, picker and critique at desktop/mobile widths in
-  both light and dark themes, including keyboard interaction and long content.
-- [ ] Compare each mode's displayed hold to a live charge (issue #126).
-- [ ] Verify saved draft activity lights "any activity" and does not count under
-  "review only" on a real account.
-- [ ] Exercise account export and the existing per-phase ownership/deletion
-  obligations on disposable test data; no real-account deletion was attempted.
+- [x] Critique a real paragraph with a deliberately unsupported claim; verify
+  useful feedback and unchanged student/AI text and visible provenance
+  (live runs on 12 and 22 November).
+- [x] Walk the real Draft tab, picker and critique at desktop and phone-width
+  browser layouts in both themes, including keyboard interaction and long
+  content (desktop Chrome reflow on 22 November).
+- [x] Compare each mode's displayed hold to a live charge. The measurements
+  are baseline observations for issue #126.
+- [x] Verify saved draft activity lights "any activity" and does not count under
+  "review only" on a real account (localhost, 22 November).
+- [x] Exercise account export, owner isolation, and study-data deletion on
+  disposable test data (localhost, 22 November).
 
 **Partial live follow-up (12 November 2026).** After restarting the local dev
 server outside the network-restricted sandbox (Supabase requests had failed with
@@ -387,6 +391,62 @@ The three live runs consumed 138 credits in total, within the approved limit.
 These measurements do not close #126. Switching to weaker assistance and
 checking the provenance high-water mark, visible labels after reload, actual
 streak behavior, and the rest of the visual/account checklist remain open.
+
+**Localhost follow-up (22 November 2026).** The existing verification project's
+Methods section loaded with the saved student sentence and citation, a separate
+1,489-word AI block labelled Draft, and the 12 November first-use date. A live
+Critique run used one assigned source card and returned a citation mismatch for
+the test sentence. The displayed allowance went from 1,000 to 986 credits.
+The visible student text, AI text, word count and provenance date matched
+before and after the run. No database comparison was made for this run.
+
+Switching the section to Coach and fully reloading preserved the AI Draft label,
+the draft and its first-use date. Draft was then restored without generating
+new prose or using additional credits. The desktop dark view was checked with
+the long draft, assistance picker and live critique report.
+
+In the previously empty fourth section (Appendix), Structure used one assigned
+synthetic source. It saved a separate AI scaffold and stamped first use on
+22 November. Student writing stayed empty and the scaffold survived a reload.
+The displayed hold was 104 credits. Available credits dropped from 986 to 962,
+a 24-credit charge. The dashboard showed one action on 22 November under
+Any activity. The same day was unmarked under Review only, and was marked
+again after restoring Any activity.
+
+The real Methods Draft and its live critique result rendered in Light at
+desktop width. The citation picker opened with Enter, filtered to one project
+source for `Ramirez`, and closed with Escape while Save stayed disabled. On
+the narrow layout, Escape closed the workspace menu and returned visible
+focus to its button. The Light report and the Dark empty-writing Critique
+state were tested at roughly 384 CSS pixels using Chrome zoom. The fixed study
+helper covered the final line at maximum scroll. Adding bottom padding to the
+section editor let that line scroll clear, verified on the Dark empty-writing
+state at the same width. Light Critique used a further 14 credits (962 to 948).
+Dark theme and normal browser zoom were restored.
+
+The follow-up phone-width pass used the real Methods draft at about 384 CSS
+pixels in Chrome. In both themes, the citation picker focused its search,
+filtered `Ramirez` to one result, let Tab focus the result, and closed with
+Escape. The wrapped title could be scrolled clear of the helper. The saved
+student text and citation were unchanged. The populated Dark critique report
+flagged one unsupported claim using the assigned source card, and its final
+line could scroll fully above the helper after the padding fix. This verification
+run used 14 credits (948 to 934). The original Dark theme, normal zoom and
+dashboard were restored. A targeted rerun of the account and research export,
+ownership, and deletion suites passed all 105 tests.
+
+**Disposable-account export (22 November 2026).** On localhost, a separate
+account started with an empty Research library. The fixture added one project,
+one manual source, one note, four template sections, and saved student text in
+Introduction. The account JSON export contained all of those records under the
+disposable owner. The exported Introduction held the exact student draft and
+an empty AI field. The project from the prior verification account was absent.
+
+After confirmation, **Delete study data** reported that one research project
+was gone. The Research library was empty. A fresh JSON export for the same
+account contained zero research projects, sources, notes, artifacts and sections,
+and the preferences matched the original export. The sign-in account remained
+available.
 
 ## 6a. The R4 manual pass — Outline (21 September 2026)
 

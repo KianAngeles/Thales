@@ -347,7 +347,8 @@ export function SectionEditor({
           : "Nothing written yet";
 
   return (
-    <article aria-labelledby={`${ids}-title`} className="space-y-6">
+    // Leave enough scroll room to read the last critique line above the fixed study helper.
+    <article aria-labelledby={`${ids}-title`} className="space-y-6 pb-20">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <h2
           id={`${ids}-title`}
