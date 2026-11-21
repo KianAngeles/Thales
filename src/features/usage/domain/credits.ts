@@ -151,14 +151,14 @@ export type UsageEstimate = {
 /**
  * Sizes the hold for a turn that has not run yet.
  *
- * `maxOutputTokens` is the ceiling the call site already passes to the
- * provider, so the output half of this is a fraction of a known bound
- * rather than an invention.
+ * Use a request-specific output estimate when available. Otherwise use
+ * a fraction of the ceiling passed to the provider.
  */
 export function estimateUsage(input: {
   provider: AiProvider;
   promptChars: number;
   maxOutputTokens: number;
+  estimatedOutputTokens?: number | undefined;
   pdfPages?: number | undefined;
   signals?: Omit<ComplexitySignals, "estimatedInputTokens"> | undefined;
 }): UsageEstimate {
@@ -166,7 +166,13 @@ export function estimateUsage(input: {
     estimateTokensFromChars(input.promptChars) +
     (input.pdfPages ?? 0) * TOKENS_PER_PDF_PAGE;
 
-  const outputTokens = Math.ceil(input.maxOutputTokens * OUTPUT_FILL);
+  const outputTokens = Math.ceil(
+    clamp(
+      input.estimatedOutputTokens ?? input.maxOutputTokens * OUTPUT_FILL,
+      0,
+      input.maxOutputTokens,
+    ),
+  );
 
   const complexityScore = scoreComplexity({
     ...input.signals,
