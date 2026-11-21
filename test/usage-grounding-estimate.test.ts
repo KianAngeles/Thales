@@ -112,6 +112,21 @@ describe("a hold covers what is actually sent", () => {
 });
 
 describe("estimatePromptGeneration — #101", () => {
+  it("fits the representative synthesis run in 200 credits and covers both measured charges", () => {
+    // A prompt of this size reproduces the old 275-credit hold from #126.
+    const request = { promptChars: 27_000, maxOutputTokens: 8_192 };
+    const previous = estimatePromptGeneration(request);
+    const synthesis = estimatePromptGeneration({
+      ...request,
+      estimatedOutputTokens: 3_000,
+    });
+
+    expect(previous.credits).toBe(275);
+    expect(synthesis.inputTokens).toBe(previous.inputTokens);
+    expect(synthesis.credits).toBeGreaterThan(145);
+    expect(synthesis.credits).toBeLessThanOrEqual(200);
+  });
+
   it("holds far more for a research-sized prompt than the flat document default did", () => {
     // The R4 figures: a ~31,000-character outline request with an 8,192-token
     // ceiling, which `estimateGeneration({ documents: [] })` held at 81 credits

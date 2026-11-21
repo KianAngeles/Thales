@@ -42,7 +42,6 @@ export default async function LoginPage(props: {
       googleAuth={{
         enabled: googleAuthState.enabled,
         disabledReason: googleAuthState.disabledReason,
-        popupHref: buildGoogleAuthPath(next, { popup: true }),
         redirectHref: buildGoogleAuthPath(next),
       }}
     />

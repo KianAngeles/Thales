@@ -181,11 +181,26 @@ describe("synthesisRequestSize — #101", () => {
     expect(size.maxOutputTokens).toBe(8_192);
   });
 
-  it("holds Gemini to the same output ceiling the hold priced", async () => {
-    // Without it Gemini answers up to its model default and settles past the hold.
+  it("keeps Gemini's output ceiling separate from the reservation estimate", async () => {
     await runSynthesis(input);
 
     const [request] = mocks.generateGeminiResearchJson.mock.calls[0];
-    expect(request.maxOutputTokens).toBe(synthesisRequestSize(input).maxOutputTokens);
+    expect(request.maxOutputTokens).toBe(8_192);
+    expect(synthesisRequestSize(input).estimatedOutputTokens).toBe(3_000);
+  });
+
+  it("reserves more output for larger packs, up to the prior estimate", () => {
+    const sizeFor = (count: number) =>
+      synthesisRequestSize({
+        ...input,
+        packed: Array.from({ length: count }, (_, index) => ({
+          ...packed[0],
+          index: index + 1,
+        })),
+      }).estimatedOutputTokens;
+
+    expect(sizeFor(12)).toBe(3_000);
+    expect(sizeFor(16)).toBeGreaterThan(sizeFor(12));
+    expect(sizeFor(25)).toBe(4_916);
   });
 });

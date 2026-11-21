@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DraftAssistMode, UsageFeature } from "@prisma/client";
+import { DraftAssistMode, ProgressEventType, UsageFeature } from "@prisma/client";
 
 // actions/draft.ts — the public edge of drafting. A Server Action is a public
 // endpoint, so nothing the client sends is trusted:
@@ -32,10 +32,12 @@ const mocks = vi.hoisted(() => ({
   coachRequestSize: vi.fn(),
   estimatePromptGeneration: vi.fn(),
   runMetered: vi.fn(),
+  recordProgressEvent: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/server/progress", () => ({ recordProgressEvent: mocks.recordProgressEvent }));
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: mocks.requireOnboardedAppUser,
 }));
@@ -157,6 +159,8 @@ beforeEach(() => {
   mocks.runSectionCoach.mockResolvedValue(coachTurn);
   mocks.writeGeneratedProse.mockResolvedValue(true);
   mocks.setSectionAssistMode.mockResolvedValue(true);
+  mocks.recordProgressEvent.mockReset();
+  mocks.recordProgressEvent.mockResolvedValue({ id: "event1" });
 });
 
 function expectNothingSpentOrWritten() {
@@ -164,7 +168,55 @@ function expectNothingSpentOrWritten() {
   expect(mocks.runSectionProse).not.toHaveBeenCalled();
   expect(mocks.runSectionCoach).not.toHaveBeenCalled();
   expect(mocks.writeGeneratedProse).not.toHaveBeenCalled();
+  expect(mocks.recordProgressEvent).not.toHaveBeenCalled();
 }
+
+describe("R5-13 draft activity", () => {
+  beforeEach(() => { preference("up_to_draft"); });
+
+  it.each([DraftAssistMode.STRUCTURE, DraftAssistMode.DRAFT])("records %s only after its owned write succeeds", async (mode) => {
+    mocks.readDraftSection.mockResolvedValue(section(mode));
+    expect((await generateSectionDraftAction({}, form(mode))).saved).toBe(true);
+    expect(mocks.recordProgressEvent).toHaveBeenCalledExactlyOnceWith({}, {
+      userId: "u1", type: ProgressEventType.RESEARCH_SECTION_DRAFTED,
+    });
+    expect(mocks.writeGeneratedProse.mock.invocationCallOrder[0]).toBeLessThan(mocks.recordProgressEvent.mock.invocationCallOrder[0]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("records another successful regeneration as another activity", async () => {
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.DRAFT));
+    await generateSectionDraftAction({}, form("DRAFT"));
+    await generateSectionDraftAction({}, form("DRAFT"));
+    expect(mocks.recordProgressEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["missing", "write failed", "generation failed", "allowance refused"])("records no event when %s", async (failure) => {
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.DRAFT));
+    if (failure === "missing") mocks.writeGeneratedProse.mockResolvedValueOnce(false);
+    if (failure === "write failed") mocks.writeGeneratedProse.mockRejectedValueOnce(new Error("write failed"));
+    if (failure === "generation failed") mocks.runSectionProse.mockRejectedValueOnce(new Error("generation failed"));
+    if (failure === "allowance refused") mocks.runMetered.mockRejectedValueOnce(new Error("allowance refused"));
+    expect((await generateSectionDraftAction({}, form("DRAFT"))).saved).not.toBe(true);
+    expect(mocks.recordProgressEvent).not.toHaveBeenCalled();
+  });
+
+  it("does not record Coach or a mode switch", async () => {
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
+    await generateSectionDraftAction({}, form("COACH"));
+    await setSectionAssistModeAction({}, form("DRAFT"));
+    expect(mocks.recordProgressEvent).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved draft successful if activity recording fails", async () => {
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.DRAFT));
+    mocks.recordProgressEvent.mockRejectedValueOnce(new Error("progress unavailable"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await generateSectionDraftAction({}, form("DRAFT"))).saved).toBe(true);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("could not record a drafted section"));
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/dashboard");
+  });
+});
 
 describe("the mode gate on generation", () => {
   it("refuses Draft when the preference is coach_only, before anything is metered", async () => {

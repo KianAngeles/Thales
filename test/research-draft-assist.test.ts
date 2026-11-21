@@ -1,0 +1,228 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DraftAssistMode } from "@prisma/client";
+
+// server/draft-assist.ts — what the assist-mode picker shows for one section
+// (R5-9).
+//
+// - It reads the section, the preference and the section's own pack the way
+//   the server gate does, owner- and project-scoped, and lets R5-2's
+//   `offeredModes` decide what is offered. Nothing here re-derives the rule.
+// - The cost a student is shown before a generation is the hold the meter
+//   takes for it. Not a nearby number: the action and the picker price the
+//   same input with the same function, and this checks it end to end with the
+//   real prompt builders and the real estimator.
+
+const mocks = vi.hoisted(() => ({
+  revalidatePath: vi.fn(),
+  requireOnboardedAppUser: vi.fn(),
+  isAnyChatProviderConfigured: vi.fn(),
+  readOwnedProject: vi.fn(),
+  readPreferences: vi.fn(),
+  assembleSectionPack: vi.fn(),
+  readDraftSection: vi.fn(),
+  writeGeneratedProse: vi.fn(),
+  setSectionAssistMode: vi.fn(),
+  runMetered: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/server/auth/session", () => ({
+  requireOnboardedAppUser: mocks.requireOnboardedAppUser,
+}));
+vi.mock("@/src/features/study-partner/server/chain", () => ({
+  isAnyChatProviderConfigured: mocks.isAnyChatProviderConfigured,
+}));
+vi.mock("@/src/features/research/server/projects", () => ({
+  readOwnedProject: mocks.readOwnedProject,
+}));
+vi.mock("@/src/features/settings/server/read", () => ({
+  readPreferences: mocks.readPreferences,
+}));
+vi.mock("@/src/features/research/server/source-pack", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/src/features/research/server/source-pack")
+  >("@/src/features/research/server/source-pack");
+
+  return { ...actual, assembleSectionPack: mocks.assembleSectionPack };
+});
+vi.mock("@/src/features/research/server/section-draft", () => ({
+  readDraftSection: mocks.readDraftSection,
+  writeGeneratedProse: mocks.writeGeneratedProse,
+  setSectionAssistMode: mocks.setSectionAssistMode,
+}));
+vi.mock("@/src/lib/ai/providers/index", () => ({
+  completeStructured: vi.fn(),
+  getGroqProvider: () => null,
+  getOpenRouterProvider: () => null,
+}));
+vi.mock("@/src/lib/ai/gemini/client", () => ({
+  isGeminiConfigured: () => true,
+  geminiResearchModel: "gemini-test",
+}));
+vi.mock("@/src/features/usage/server/meter", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/src/features/usage/server/meter")
+  >("@/src/features/usage/server/meter");
+
+  return { ...actual, runMetered: mocks.runMetered };
+});
+
+import { readSectionAssist } from "@/src/features/research/server/draft-assist";
+import { generateSectionDraftAction } from "@/src/features/research/actions/draft";
+import { buildSourcePack } from "@/src/features/research/server/citation-validation";
+
+const project = {
+  id: "p1",
+  researchQuestion: "How does adolescent screen time relate to attention?",
+  field: "Developmental psychology",
+  level: "UNDERGRADUATE",
+  paperType: "THESIS",
+};
+
+const packed = [1, 2, 3].map((index) => ({
+  index,
+  id: `s${index}`,
+  title: `Paper ${index}`,
+  text: `Findings:\n- ${"Device-logged screen time predicts weaker sustained attention. ".repeat(12)}`,
+}));
+
+const sectionPack = {
+  packed,
+  excluded: [],
+  pack: buildSourcePack(packed),
+  rows: [],
+  sourceIds: ["s1", "s2", "s3"],
+  assignedCount: 3,
+};
+
+const emptyPack = { ...sectionPack, packed: [], pack: buildSourcePack([]), sourceIds: [], assignedCount: 0 };
+
+function section(assistMode: DraftAssistMode) {
+  return {
+    id: "sec1",
+    projectId: "p1",
+    title: "Review of Related Literature",
+    slot: "rrl",
+    wordTarget: 3000,
+    brief: null,
+    assistMode,
+    studentContent: "Most of the argument is about measurement. ".repeat(40),
+  };
+}
+
+function form(mode: DraftAssistMode) {
+  const data = new FormData();
+  data.set("projectId", "p1");
+  data.set("sectionId", "sec1");
+  data.set("mode", mode);
+  return data;
+}
+
+beforeEach(() => {
+  mocks.requireOnboardedAppUser.mockResolvedValue({ id: "u1", timeZone: "UTC" });
+  mocks.isAnyChatProviderConfigured.mockReturnValue(true);
+  mocks.readOwnedProject.mockResolvedValue(project);
+  mocks.readPreferences.mockResolvedValue({
+    researchDraftMode: "up_to_draft",
+    preferredProvider: "GEMINI",
+  });
+  mocks.assembleSectionPack.mockResolvedValue(sectionPack);
+  mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
+  // Captured, never run: the hold is what is being compared.
+  mocks.runMetered.mockRejectedValue(new Error("not run in this test"));
+});
+
+describe("the cost shown before a generation", () => {
+  it.each([DraftAssistMode.COACH, DraftAssistMode.STRUCTURE, DraftAssistMode.DRAFT])(
+    "is the hold the meter takes for %s, for this section",
+    async (mode) => {
+      mocks.readDraftSection.mockResolvedValue(section(mode));
+
+      const assist = await readSectionAssist("u1", project, "sec1");
+      await generateSectionDraftAction({}, form(mode));
+
+      const metered = mocks.runMetered.mock.calls[0][0].estimate.credits;
+
+      expect(metered).toBeGreaterThan(0);
+      expect(assist?.holds[mode]).toBe(metered);
+    },
+  );
+
+  it("prices each mode differently, as their requests differ", async () => {
+    const assist = await readSectionAssist("u1", project, "sec1");
+
+    const { COACH, STRUCTURE, DRAFT } = assist?.holds ?? {};
+
+    expect(new Set([COACH, STRUCTURE, DRAFT]).size).toBe(3);
+    expect(DRAFT).toBeGreaterThan(STRUCTURE ?? Infinity);
+  });
+
+  it("has no price for a mode the preference does not offer", async () => {
+    mocks.readPreferences.mockResolvedValue({
+      researchDraftMode: "up_to_structure",
+      preferredProvider: "GEMINI",
+    });
+
+    const assist = await readSectionAssist("u1", project, "sec1");
+
+    expect(assist?.holds.DRAFT).toBeUndefined();
+    expect(assist?.holds.STRUCTURE).toBeGreaterThan(0);
+  });
+});
+
+describe("what the picker is offered", () => {
+  it("is R5-2's rule: a mode the preference excludes is absent", async () => {
+    mocks.readPreferences.mockResolvedValue({
+      researchDraftMode: "coach_only",
+      preferredProvider: "GEMINI",
+    });
+
+    expect((await readSectionAssist("u1", project, "sec1"))?.offered).toEqual([
+      { mode: DraftAssistMode.COACH, available: true },
+    ]);
+  });
+
+  it("is R5-2's rule: a mode the sources rule out is present, disabled, with why", async () => {
+    mocks.assembleSectionPack.mockResolvedValue(emptyPack);
+
+    expect((await readSectionAssist("u1", project, "sec1"))?.offered).toEqual([
+      { mode: DraftAssistMode.COACH, available: true },
+      { mode: DraftAssistMode.STRUCTURE, available: false, reason: "no-sources" },
+      { mode: DraftAssistMode.DRAFT, available: false, reason: "no-sources" },
+    ]);
+  });
+
+  it("reports the section's own stored mode, never another section's", async () => {
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.STRUCTURE));
+
+    expect((await readSectionAssist("u1", project, "sec1"))?.assistMode).toBe(
+      DraftAssistMode.STRUCTURE,
+    );
+  });
+
+  it("is read for the caller's own section in this project", async () => {
+    await readSectionAssist("u1", project, "sec1");
+
+    expect(mocks.readDraftSection).toHaveBeenCalledWith("u1", "p1", "sec1");
+    expect(mocks.assembleSectionPack).toHaveBeenCalledWith("u1", "p1", "sec1");
+    expect(mocks.readPreferences).toHaveBeenCalledWith("u1");
+  });
+
+  it("is nothing at all for a section that is not theirs", async () => {
+    mocks.readDraftSection.mockResolvedValue(null);
+
+    expect(await readSectionAssist("u1", project, "someone-elses")).toBeNull();
+    expect(mocks.assembleSectionPack).not.toHaveBeenCalled();
+  });
+
+  it("says when there is no research question to write about", async () => {
+    const assist = await readSectionAssist(
+      "u1",
+      { ...project, researchQuestion: null },
+      "sec1",
+    );
+
+    expect(assist?.hasResearchQuestion).toBe(false);
+  });
+});

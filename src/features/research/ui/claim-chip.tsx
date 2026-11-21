@@ -14,6 +14,8 @@ export type ClaimSourceLabel = {
   id: string;
   /** "Reyes 2019", or the title when there is nothing shorter. */
   label: string;
+  /** Full title for choosing between sources with the same author/year label. */
+  title?: string;
 };
 
 /**
