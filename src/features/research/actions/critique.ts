@@ -1,6 +1,6 @@
 "use server";
 
-import { UsageFeature } from "@prisma/client";
+import { UsageFeature, type AiProvider } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
@@ -34,6 +34,11 @@ import { getErrorMessage } from "@/src/lib/errors";
 export type CritiqueFormState = {
   message?: string;
   findings?: readonly CritiqueFinding[];
+  reviewedText?: string;
+  provider?: AiProvider;
+  model?: string;
+  sourceCount?: number;
+  excludedSources?: readonly { id: string; title: string; reason: string }[];
 };
 
 export async function critiqueSectionAction(
@@ -59,6 +64,15 @@ export async function critiqueSectionAction(
 
   if (!section) {
     return { message: "That section could not be found." };
+  }
+
+  // The editor names the version it expects. Another tab may have saved
+  // since it loaded; refuse before spending rather than critique unseen text.
+  const expectedText = formData.get("expectedText");
+  if (expectedText !== null && expectedText !== section.studentContent) {
+    return {
+      message: "This section was saved elsewhere. Reload to see the saved writing before running critique. Nothing was spent.",
+    };
   }
 
   const studentText = section.studentContent.trim();
@@ -108,7 +122,14 @@ export async function critiqueSectionAction(
       () => runSectionCritique(input, preferences.preferredProvider),
     );
 
-    return { findings: metered.value.findings };
+    return {
+      findings: metered.value.findings,
+      reviewedText: section.studentContent,
+      provider: metered.value.provider,
+      model: metered.value.model,
+      sourceCount: sectionPack.packed.length,
+      excludedSources: sectionPack.excluded,
+    };
   } catch (error) {
     if (error instanceof BareCitationError) {
       return {

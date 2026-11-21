@@ -23,6 +23,17 @@ const mocks = vi.hoisted(() => ({ save: vi.fn() }));
 vi.mock("@/src/features/research/actions/section-text", () => ({
   saveSectionTextAction: mocks.save,
 }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+vi.mock("@/src/features/research/actions/critique", () => ({
+  critiqueSectionAction: vi.fn(),
+}));
+// The assist-mode picker (R5-9) has its own tests; these keep to R5-8's.
+vi.mock("@/src/features/research/actions/draft", () => ({
+  generateSectionDraftAction: vi.fn(),
+  setSectionAssistModeAction: vi.fn(),
+}));
 
 import { SectionEditor } from "@/src/features/research/ui/section-editor";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
@@ -56,7 +67,16 @@ function section(overrides: Partial<SectionEditorSection> = {}): SectionEditorSe
 }
 
 function renderEditor(overrides: Partial<SectionEditorSection> = {}) {
-  return render(<SectionEditor projectId={projectId} section={section(overrides)} sources={sources} />);
+  return render(
+    <SectionEditor
+      projectId={projectId}
+      section={section(overrides)}
+      sources={sources}
+      assist={null}
+      remainingCredits={1000}
+      allowanceCredits={1000}
+    />,
+  );
 }
 
 const yours = () => screen.getByRole("region", { name: "Your writing" });
@@ -291,6 +311,9 @@ describe("the Draft tab", () => {
         selectedSectionId={selectedSectionId}
         sourceLabels={sources}
         timeZone="Asia/Manila"
+        assist={null}
+        remainingCredits={1000}
+        allowanceCredits={1000}
       />,
     );
   }

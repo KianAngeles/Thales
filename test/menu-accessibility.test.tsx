@@ -164,6 +164,24 @@ describe("shared menu keyboard behavior", () => {
 });
 
 describe("menu consumers", () => {
+  it("closes the mobile navigation on Escape and returns focus to Menu", () => {
+    render(<AppSidebar chats={[]} userEmail={null} userDisplayName={null} />);
+    const menu = screen.getByRole("button", { name: "Menu" });
+    const navigation = screen.getByRole("navigation", { name: "Workspace" });
+    const controls = document.getElementById(menu.getAttribute("aria-controls")!);
+
+    expect(controls?.contains(navigation)).toBe(true);
+    expect(menu.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(menu);
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
+
+    const research = screen.getByRole("link", { name: "Research" });
+    research.focus();
+    fireEvent.keyDown(research, { key: "Escape" });
+    expect(menu.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(menu);
+  });
+
   it("keeps account actions absent while closed and restores on Escape", () => {
     render(
       <UserProfileCard

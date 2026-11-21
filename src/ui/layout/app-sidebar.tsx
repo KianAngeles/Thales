@@ -5,9 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
 } from "react";
 import type { SVGProps } from "react";
@@ -109,6 +111,14 @@ function XIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
       <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MenuIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }
@@ -313,6 +323,23 @@ type AppSidebarProps = {
   userDisplayName: string | null;
 };
 
+// Tailwind's lg breakpoint is where the app shell switches to a side rail.
+const desktopSidebarQuery = "(min-width: 64rem)";
+
+function subscribeToDesktopSidebar(onChange: () => void) {
+  const media = window.matchMedia?.(desktopSidebarQuery);
+  media?.addEventListener("change", onChange);
+  return () => media?.removeEventListener("change", onChange);
+}
+
+function isDesktopSidebar() {
+  return window.matchMedia?.(desktopSidebarQuery).matches ?? false;
+}
+
+function desktopSidebarOnServer() {
+  return false;
+}
+
 export function AppSidebar({
   chats,
   userEmail,
@@ -320,7 +347,18 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const isDesktop = useSyncExternalStore(
+    subscribeToDesktopSidebar,
+    isDesktopSidebar,
+    desktopSidebarOnServer,
+  );
+  const collapsed = isDesktop && desktopCollapsed;
+  const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null);
+  const mobileMenuOpen = mobileMenuPath === pathname;
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const sidebarContentId = useId();
+
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -332,6 +370,14 @@ export function AppSidebar({
   const [pinnedOverrides, setPinnedOverrides] = useState<Record<string, boolean>>({});
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
   const [, startTransition] = useTransition();
+
+  // The layout stays mounted across navigation, including browser Back.
+  if (mobileMenuPath !== null && mobileMenuPath !== pathname) {
+    setMobileMenuPath(null);
+    setSearchOpen(false);
+    setSearchQuery("");
+    setOpenMenuId(null);
+  }
 
   // Server data just refreshed — drop optimistic overrides in favor of it.
   // (Adjusting state during render, not an effect, per React's guidance for
@@ -383,6 +429,14 @@ export function AppSidebar({
   function closeSearch() {
     setSearchOpen(false);
     setSearchQuery("");
+  }
+
+  function closeMobileMenu() {
+    if (isDesktop || !mobileMenuOpen) return;
+
+    setMobileMenuPath(null);
+    setOpenMenuId(null);
+    closeSearch();
   }
 
   function startRename(chat: StudyPartnerSessionSummary, currentTitle: string) {
@@ -498,20 +552,36 @@ export function AppSidebar({
     });
   }, [effectiveChats, searchQuery]);
 
-  return (
-    <aside
+  const searchButton = (
+    <button
+      type="button"
+      onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+      aria-label="Search chats"
+      aria-pressed={searchOpen}
+      title="Search chats"
       className={[
-        "flex w-full flex-col border-b border-border/80 bg-surface/80 pb-4 pt-6 backdrop-blur-xl transition-all duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:self-start lg:border-r lg:border-b-0",
-        collapsed ? "lg:w-[88px]" : "lg:w-72",
+        "flex size-11 shrink-0 items-center justify-center rounded-full transition-colors lg:size-8",
+        searchOpen
+          ? "bg-primary/12 text-primary"
+          : "text-muted hover:bg-surface-strong hover:text-foreground",
       ].join(" ")}
     >
+      <SearchIcon className="size-4" />
+    </button>
+  );
+
+  const sidebarContent = (
+    <div
+      id={sidebarContentId}
+      className={`max-h-[70dvh] min-h-0 flex-col border-t border-border/70 pb-2 lg:flex lg:max-h-none lg:flex-1 lg:border-t-0 lg:pb-0 ${mobileMenuOpen ? "flex" : "hidden"}`}
+    >
       <div className="study-partner-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={collapsed ? "px-3" : "px-6 lg:px-7"}>
-          <div className="shrink-0">
+        <div className={collapsed ? "px-3" : "px-4 sm:px-6 lg:px-7"}>
+          <div className="hidden shrink-0 lg:block">
             {collapsed ? (
               <button
                 type="button"
-                onClick={() => setCollapsed(false)}
+                onClick={() => setDesktopCollapsed(false)}
                 title="Expand sidebar"
                 aria-label="Expand sidebar"
                 className="mx-auto flex size-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 font-serif text-xl font-semibold text-primary transition hover:bg-primary/15"
@@ -522,24 +592,10 @@ export function AppSidebar({
               <div className="flex items-center justify-between gap-2">
                 <SiteMark />
                 <div className="flex items-center gap-1">
+                  {searchButton}
                   <button
                     type="button"
-                    onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-                    aria-label="Search chats"
-                    aria-pressed={searchOpen}
-                    title="Search chats"
-                    className={[
-                      "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
-                      searchOpen
-                        ? "bg-primary/12 text-primary"
-                        : "text-muted hover:bg-surface-strong hover:text-foreground",
-                    ].join(" ")}
-                  >
-                    <SearchIcon className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCollapsed(true)}
+                    onClick={() => setDesktopCollapsed(true)}
                     aria-label="Collapse sidebar"
                     title="Collapse sidebar"
                     className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-strong hover:text-foreground"
@@ -551,16 +607,17 @@ export function AppSidebar({
             )}
           </div>
 
-          <div className={collapsed ? "mt-4 shrink-0" : "mt-7 shrink-0"}>
-            <nav className="grid gap-1">
+          <div className={collapsed ? "mt-4 shrink-0" : "mt-2 shrink-0 lg:mt-7"}>
+            <nav aria-label="Workspace" className="grid gap-1">
               <Link
                 href="/study-partner"
+                onNavigate={closeMobileMenu}
                 title="New chat"
                 aria-label="New chat"
                 className={[
                   navLinkClassName,
                   "text-muted hover:bg-surface-strong hover:text-foreground",
-                  collapsed ? "mx-auto size-10 justify-center" : "gap-3 px-3 py-2",
+                  collapsed ? "mx-auto size-10 justify-center" : "min-h-11 gap-3 px-3 py-2 lg:min-h-0",
                 ].join(" ")}
               >
                 <PlusIcon className="size-[18px] shrink-0" />
@@ -576,14 +633,16 @@ export function AppSidebar({
                   <Link
                     key={item.href}
                     href={item.href}
+                    onNavigate={closeMobileMenu}
                     title={item.label}
                     aria-label={item.label}
+                    aria-current={active ? "page" : undefined}
                     className={[
                       navLinkClassName,
                       active
                         ? "bg-primary text-white shadow-lg shadow-primary/20"
                         : "text-muted hover:bg-surface-strong hover:text-foreground",
-                      collapsed ? "mx-auto size-10 justify-center" : "gap-3 px-3 py-2",
+                      collapsed ? "mx-auto size-10 justify-center" : "min-h-11 gap-3 px-3 py-2 lg:min-h-0",
                     ].join(" ")}
                   >
                     <Icon className="size-[18px] shrink-0" />
@@ -595,7 +654,7 @@ export function AppSidebar({
           </div>
 
           {!collapsed ? (
-            <div className="mt-7">
+            <div className="mt-4 lg:mt-7">
               {searchOpen ? (
                 <div className="mb-3 flex items-center gap-2 rounded-xl border border-border/70 bg-background/60 px-3 py-2">
                   <SearchIcon className="size-4 shrink-0 text-muted" />
@@ -617,9 +676,12 @@ export function AppSidebar({
                   </button>
                 </div>
               ) : (
-                <p className="px-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                  Your chats
-                </p>
+                  <div className="flex items-center justify-between">
+                    <p className="px-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                      Your chats
+                    </p>
+                    <div className="lg:hidden">{searchButton}</div>
+                  </div>
               )}
 
               <div className="mt-3">
@@ -660,6 +722,7 @@ export function AppSidebar({
                             <>
                               <Link
                                 href={`/study-partner?session=${chat.id}`}
+                                onNavigate={closeMobileMenu}
                                 className="block truncate rounded-xl py-2.5 pl-3 pr-9 text-sm text-foreground/90 hover:bg-surface-strong hover:text-foreground"
                                 title={chat.title}
                               >
@@ -703,7 +766,7 @@ export function AppSidebar({
       <div
         className={[
           "shrink-0 border-t border-border/70 pt-2",
-          collapsed ? "px-3" : "px-6 lg:px-7",
+          collapsed ? "px-3" : "px-4 sm:px-6 lg:px-7",
         ].join(" ")}
       >
         <UserProfileCard
@@ -712,6 +775,47 @@ export function AppSidebar({
           collapsed={collapsed}
         />
       </div>
+    </div>
+  );
+
+  return (
+    <aside
+      className={[
+        "flex w-full flex-col border-b border-border/80 bg-surface lg:sticky lg:top-0 lg:h-screen lg:self-start lg:border-r lg:border-b-0 lg:bg-surface/80 lg:pb-4 lg:pt-6 lg:backdrop-blur-xl lg:transition-[width] motion-reduce:transition-none",
+        collapsed ? "lg:w-[88px]" : "lg:w-72",
+      ].join(" ")}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          !isDesktop &&
+          mobileMenuOpen &&
+          !event.defaultPrevented &&
+          !(event.target instanceof Element && event.target.closest("[data-menu-panel]"))
+        ) {
+          event.preventDefault();
+          closeMobileMenu();
+          mobileMenuButton.current?.focus();
+        }
+      }}
+    >
+      <div className="flex items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:hidden">
+        <SiteMark />
+        <button
+          ref={mobileMenuButton}
+          type="button"
+          aria-expanded={mobileMenuOpen}
+          aria-controls={sidebarContentId}
+          onClick={() => {
+            if (mobileMenuOpen) closeMobileMenu();
+            else setMobileMenuPath(pathname);
+          }}
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          {mobileMenuOpen ? <XIcon className="size-5" /> : <MenuIcon className="size-5" />}
+          Menu
+        </button>
+      </div>
+      {sidebarContent}
     </aside>
   );
 }

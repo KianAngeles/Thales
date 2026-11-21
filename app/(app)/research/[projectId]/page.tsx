@@ -21,6 +21,7 @@ import { listNotes } from "@/src/features/research/server/notes";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
 import { listSections } from "@/src/features/research/server/sections";
 import { listDraftSections } from "@/src/features/research/server/section-draft";
+import { readSectionAssist } from "@/src/features/research/server/draft-assist";
 import { defaultWordTarget } from "@/src/features/research/domain/templates";
 import { OutlineBoard } from "@/src/features/research/ui/outline-board";
 import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/domain/matrix";
@@ -130,7 +131,7 @@ export default async function ResearchProjectPage(props: {
           .filter((entry): entry is string => Boolean(entry))
           .join(" ") || source.title;
 
-      return [source.id, { id: source.id, label }];
+      return [source.id, { id: source.id, label, title: source.title }];
     }),
   );
 
@@ -149,6 +150,19 @@ export default async function ResearchProjectPage(props: {
     ...note,
     sourceTitle: note.sourceId ? (sourceTitles.get(note.sourceId) ?? null) : null,
   }));
+
+  // The Draft tab's open section, and what its assist-mode picker offers. Read
+  // for the one section in view only: the picker prices that section's own
+  // request, and nothing on the tab generates for any other (D4).
+  const requestedSection =
+    [searchParams.section].flat().find((entry) => entry !== undefined) ?? null;
+  const openSection =
+    draftSections.find((section) => section.id === requestedSection) ??
+    draftSections[0] ??
+    null;
+  const assist = openSection
+    ? await readSectionAssist(appUser.id, project, openSection.id)
+    : null;
 
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
@@ -219,11 +233,12 @@ export default async function ResearchProjectPage(props: {
           key={descriptor.phase}
           projectId={project.id}
           sections={draftSections}
-          selectedSectionId={
-            [searchParams.section].flat().find((entry) => entry !== undefined) ?? null
-          }
+          selectedSectionId={openSection?.id ?? null}
           sourceLabels={sourceLabels}
           timeZone={appUser.timeZone}
+          assist={assist}
+          remainingCredits={usage.remainingCredits}
+          allowanceCredits={usage.allowanceCredits}
         />
       ) : descriptor.phase === ResearchPhase.SOURCES ? (
         <SourceList

@@ -15,6 +15,7 @@ import {
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
+import { OUTPUT_FILL } from "@/src/features/usage/domain/limits";
 import type {
   Contradictions,
   GapAnalysis,
@@ -227,9 +228,18 @@ const SYNTHESIS_MAX_OUTPUT_TOKENS = 8_192;
  * students on the strength of a retry that usually does not fire.
  */
 export function synthesisRequestSize(input: SynthesisInput) {
+  // Two measured 12-card runs used 1,970 and 2,210 output tokens (#126).
+  // Hold for 3,000 even on smaller packs: all runs produce the same three
+  // artifacts. Scale up for more cards until we reach the original estimate.
+  const estimatedOutputTokens = Math.min(
+    Math.ceil(SYNTHESIS_MAX_OUTPUT_TOKENS * OUTPUT_FILL),
+    250 * Math.max(12, input.packed.length),
+  );
+
   return {
     promptChars: buildSynthesisPrompt(input, { strict: true }).length,
     maxOutputTokens: SYNTHESIS_MAX_OUTPUT_TOKENS,
+    estimatedOutputTokens,
   };
 }
 
