@@ -245,6 +245,7 @@ export default async function ResearchProjectPage(props: {
           projectId={project.id}
           sources={sources}
           missingCardCount={needingCards.length}
+          archived={archived}
           notes={notesWithSource}
         />
       ) : descriptor.phase === ResearchPhase.QUESTION ? (

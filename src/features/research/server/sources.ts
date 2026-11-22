@@ -21,6 +21,7 @@ import type {
 } from "@/src/features/research/domain/schemas";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { renumberStatements } from "@/src/features/research/server/renumber";
+import { findDiscoveredUploadMatch, type UploadMergeOffer } from "@/src/features/research/server/scholar/upload-match";
 
 // The source library.
 //
@@ -73,6 +74,8 @@ const sourceListSelect = {
 const sourceDetailSelect = {
   ...sourceListSelect,
   abstract: true,
+  externalSource: true,
+  externalFetchedAt: true,
   sourceCard: true,
   cardModel: true,
   cardProvider: true,
@@ -241,6 +244,7 @@ export async function createSourceFromDocument(
 
 export type AddUploadedSourceResult =
   | CreateSourceResult
+  | { ok: false; reason: "merge"; offer: UploadMergeOffer }
   | { ok: false; reason: "upload"; message: string }
   | { ok: false; reason: "invalid"; message: string };
 
@@ -289,7 +293,7 @@ export async function addUploadedSource(
   // a reused document was extracted on some earlier upload.
   const document = await prisma.document.findFirst({
     where: { id: upload.documentId, userId },
-    select: { id: true, title: true, extractionStatus: true },
+    select: { id: true, title: true, extractionStatus: true, extractedText: true },
   });
 
   if (!document) {
@@ -299,6 +303,9 @@ export async function addUploadedSource(
       message: "The upload finished but the document could not be read back.",
     };
   }
+
+  const offer = await findDiscoveredUploadMatch(userId, projectId, document);
+  if (offer) return { ok: false, reason: "merge", offer };
 
   return createSourceFromDocument(userId, {
     projectId,

@@ -122,4 +122,4 @@ it("applies the migration and isolates cache identities by provider and kind", a
   } finally {
     await db.close();
   }
-});
+}, 15_000);

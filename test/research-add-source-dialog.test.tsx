@@ -17,6 +17,7 @@ const actions = vi.hoisted(() => ({
 }));
 
 vi.mock("@/src/features/research/actions/sources", () => actions);
+vi.mock("@/src/features/research/actions/scholar", () => ({ resolveScholarUploadAction: vi.fn() }));
 
 import { AddSourceDialog } from "@/src/features/research/ui/add-source-dialog";
 
@@ -157,15 +158,18 @@ describe("opening and closing", () => {
     expect(screen.queryByLabelText(/the pdf/i)).toBeNull();
   });
 
-  it("shows the search stub greyed out rather than hiding it", () => {
+  it("leaves the dialog open when an uploaded PDF matches a discovered source", async () => {
+    actions.addUploadedSourceAction.mockResolvedValue({
+      mergeOffers: [{ sourceId: "source", documentId: "document", title: "A matching study" }],
+    });
     renderDialog();
     open();
+    pick("matching.pdf");
+    await submit(/^add source$/i);
 
-    expect(
-      screen
-        .getByRole("button", { name: /search — coming soon/i })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Attach to existing source" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep as separate source" })).toBeTruthy();
   });
 });
 

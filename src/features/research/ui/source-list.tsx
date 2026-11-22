@@ -1,5 +1,6 @@
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { AddSourceDialog } from "@/src/features/research/ui/add-source-dialog";
+import { ScholarSearch } from "@/src/features/research/ui/scholar-search";
 import { BatchCardButton } from "@/src/features/research/ui/batch-card-button";
 import {
   SourceRow,
@@ -42,6 +43,7 @@ export function SourceList({
   sources,
   missingCardCount,
   notes,
+  archived = false,
 }: {
   projectId: string;
   sources: SourceRowData[];
@@ -49,6 +51,7 @@ export function SourceList({
   missingCardCount: number;
   /** Every note in the project, source-attached and free-standing alike. */
   notes: ResearchNoteRow[];
+  archived?: boolean;
 }) {
   const atCap = sources.length >= MAX_SOURCES_PER_PROJECT;
   const orderedIds = sources.map((source) => source.id);
@@ -74,11 +77,13 @@ export function SourceList({
         ) : null}
       </div>
 
+      <ScholarSearch projectId={projectId} atCap={atCap} archived={archived} />
+
       {sources.length === 0 ? (
         <EmptyState
           icon={<SourcesIcon />}
           title="No sources yet"
-          description="Add the papers you are working from — upload a PDF, or type in a book, a website or an interview. Searching for papers by title or DOI is coming later. Every source you add is citable; the ones with readable text are the ones a synthesis can reason over."
+          description="Add the papers you are working from — upload a PDF, or type in a book, a website or an interview. You can also search for papers by title or DOI. Sources with readable text can support synthesis."
         />
       ) : (
         <ul className="space-y-3">

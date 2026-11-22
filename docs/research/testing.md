@@ -279,6 +279,25 @@ empty project export, history with no recorded AI writing, invalid review
 citations, and the export route's authentication, ownership, and rate limit.
 No schema change or DOCX converter is required for this phase.
 
+### R7-15 Scholar Search verification
+
+The provider suite uses recorded work metadata and Atom fixtures. It exercises
+filter mapping, OpenAlex cursors, Crossref offsets and DOI lookup, the arXiv
+lease against the actual cache migration, optional Semantic Scholar enrichment,
+and fallback when a provider is unavailable. The route and UI tests cover
+authentication, project ownership, rate limits, the DOI manual-entry fallback,
+and import of server-signed metadata.
+
+The import tests verify exact DOI and provider-ID deduplication, title warnings,
+and attachment to the existing source after an upload match is accepted. PDF
+tests cover public-address checking and pinning, checked redirects, MIME and
+size checks, and preserving the citation when an automatic fetch fails.
+A source gains full-text access only after it has an owned, readable document.
+
+Live provider verification in a deployment requires the cache migration and a
+monitored `SCHOLAR_CONTACT_EMAIL`. OpenAlex cursors beyond page one also require
+`OPENALEX_API_KEY`.
+
 ### Owed by R5's manual pass — recorded before it runs
 
 R5 has had no manual pass yet. These are already known to be covered by

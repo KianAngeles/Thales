@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ScholarSearch } from "@/src/features/research/ui/scholar-search";
+
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(), push: vi.fn(), fetch: vi.fn<typeof fetch>(),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: mocks.push }) }));
+vi.mock("@/src/features/research/actions/sources", () => ({ addManualSourceAction: vi.fn() }));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("fetch", mocks.fetch);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it("shows a search result, distinguishes its abstract tier, and imports it", async () => {
+  const row = {
+    key: "crossref:10.1234/paper", provider: "crossref", title: "Retrieval practice in a classroom",
+    authors: [{ family: "Alvarez", given: "Tara" }], year: 2022, publication: "Journal of Learning",
+    doi: "10.1234/paper", citedByCount: 3, hasAbstract: true, pdfAvailable: false, canFetchPdf: false,
+    landingUrl: "https://example.org/article", duplicateOf: null, match: null, ticket: "signed-ticket",
+  };
+  mocks.fetch.mockResolvedValueOnce(Response.json({ results: [row], pages: [], failed: [] }));
+  mocks.fetch.mockResolvedValueOnce(Response.json({ status: "added", sourceId: "source" }, { status: 201 }));
+  render(<ScholarSearch projectId="paper" archived={false} atCap={false} />);
+  fireEvent.click(screen.getByText("Find scholarly sources"));
+  fireEvent.change(screen.getByLabelText("Title or keywords"), { target: { value: "retrieval practice" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search papers" }));
+  expect(await screen.findByText(row.title)).toBeTruthy();
+  expect(screen.getByText("Abstract only")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add and fetch PDF" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
+  expect(await screen.findByText("In this project")).toBeTruthy();
+  expect(mocks.refresh).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(mocks.fetch.mock.calls[1][1]?.body))).toMatchObject({
+    ticket: "signed-ticket", fetchPdf: false,
+  });
+});
+
+it("prefills the citation form after an identifier lookup has no match", async () => {
+  mocks.fetch.mockResolvedValueOnce(Response.json({ results: [], pages: [], failed: [], missing: "10.1234/unknown" }));
+  render(<ScholarSearch projectId="paper" archived={false} atCap={false} />);
+  fireEvent.click(screen.getByText("Find scholarly sources"));
+  fireEvent.click(screen.getByRole("radio", { name: "Paste DOI or arXiv ID" }));
+  fireEvent.change(screen.getByLabelText("DOI, DOI link, or arXiv ID"), { target: { value: "10.1234/unknown" } });
+  fireEvent.click(screen.getByRole("button", { name: "Look up source" }));
+  const doi = await screen.findByLabelText("DOI", { exact: true });
+  expect((doi as HTMLInputElement).value).toBe("10.1234/unknown");
+});

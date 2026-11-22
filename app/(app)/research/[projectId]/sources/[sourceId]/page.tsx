@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { DocumentExtractionStatus } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
+import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
 import { readCredibility } from "@/src/features/research/domain/credibility";
 import {
   cardPredatesEmptyFields,
@@ -29,6 +30,7 @@ import { DeleteSourceButton } from "@/src/features/research/ui/delete-source-but
 import { NoteList } from "@/src/features/research/ui/note-list";
 import { SourceMetadataForm } from "@/src/features/research/ui/source-metadata-form";
 import { TriageControls } from "@/src/features/research/ui/triage-controls";
+import { AttachScholarPdf } from "@/src/features/research/ui/attach-scholar-pdf";
 import { SourceReader } from "@/src/features/research/ui/source-reader";
 import { Card } from "@/src/ui/card";
 
@@ -55,6 +57,7 @@ function BackIcon() {
 
 export default async function ResearchSourcePage(props: {
   params: Promise<{ projectId: string; sourceId: string }>;
+  searchParams?: Promise<{ upload?: string }>;
 }) {
   const [{ projectId, sourceId }, appUser, preferences] = await Promise.all([
     props.params,
@@ -73,7 +76,7 @@ export default async function ResearchSourcePage(props: {
     notFound();
   }
 
-  const notes = await listNotesForSource(appUser.id, sourceId);
+  const [notes, search] = await Promise.all([listNotesForSource(appUser.id, sourceId), props.searchParams]);
   const card = readSourceCard(source.sourceCard);
   const authors = formatAuthorList(readAuthors(source.authors));
   const blocker = getSourceCardBlocker(source);
@@ -120,12 +123,19 @@ export default async function ResearchSourcePage(props: {
           </p>
 
           {!source.metadataVerified ? <UnverifiedMetadataBadge /> : null}
+          {source.externalSource && source.externalFetchedAt ? (
+            <p className="text-xs text-muted">Imported from {SCHOLAR_PROVIDER_LABELS[source.externalSource] ?? source.externalSource}
+              {" on " + source.externalFetchedAt.toISOString().slice(0, 10)}.</p>
+          ) : null}
 
         </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className="space-y-6">
+          {!project.archivedAt && source.access !== "FULL_TEXT" ? (
+            <Card tone="quiet"><AttachScholarPdf projectId={projectId} sourceId={sourceId} expanded={search?.upload === "1"} /></Card>
+          ) : null}
           {fileUrl ? (
             <Card tone="quiet" className="overflow-hidden p-0">
               <SourceReader
@@ -139,8 +149,7 @@ export default async function ResearchSourcePage(props: {
           ) : (
             <Card tone="quiet">
               <p className="text-sm leading-7 text-muted">
-                This source has no PDF behind it — it was entered by hand. You
-                can still cite it, triage it, and keep notes against it.
+                You can cite this source and keep notes against it. Attach a readable PDF to use it in synthesis.
               </p>
             </Card>
           )}

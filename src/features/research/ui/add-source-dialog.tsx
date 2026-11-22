@@ -7,6 +7,7 @@ import {
   type SourceFormState,
 } from "@/src/features/research/actions/sources";
 import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
+import { ResolveScholarUpload } from "@/src/features/research/ui/resolve-scholar-upload";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
@@ -101,14 +102,6 @@ export function AddSourceDialog({
               { value: "manual", label: "Enter it by hand" },
             ]}
           />
-          {/* Outside the Segmented rather than a disabled option inside it:
-              that control is a radiogroup with roving focus, and a member
-              that cannot be chosen would be a stop on the arrow-key path to
-              nowhere. §5 asks for it visible and greyed out, which is what a
-              disabled button already is. */}
-          <Button type="button" variant="secondary" size="sm" disabled>
-            Search — coming soon
-          </Button>
         </div>
 
         <div className="mt-5">
@@ -132,10 +125,13 @@ export function AddSourceDialog({
             />
           )}
 
-          <p className="mt-5 text-xs leading-5 text-muted">
-            Searching Crossref and OpenAlex by title or DOI is coming later.
-            Until then, upload the PDF or enter the citation by hand.
-          </p>
+          {route === "upload" && uploadState.mergeOffers?.length ? (
+            <div className="mt-5 space-y-3">
+              {uploadState.mergeOffers.map((offer) => (
+                <ResolveScholarUpload key={offer.documentId} projectId={projectId} offer={offer} />
+              ))}
+            </div>
+          ) : null}
         </div>
       </Dialog>
     </>

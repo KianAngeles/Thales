@@ -28,6 +28,7 @@ const searchInput = z.object({
   openAccessOnly: z.boolean().optional(),
   type: z.enum(["article", "review", "preprint", "chapter"]).optional(),
   cursor: cursor.nullish(),
+  limit: z.number().int().min(1).max(PAGE_SIZE).optional(),
 }).refine(({ fromYear, toYear }) => fromYear === undefined || toYear === undefined || fromYear <= toYear, {
   path: ["toYear"],
   message: "The end year must be on or after the start year.",
@@ -121,7 +122,7 @@ export async function searchOpenAlex(input: z.input<typeof searchInput>): Promis
 
   const url = new URL("/works", OPENALEX_ORIGIN);
   url.searchParams.set("search.title_abstract_keywords", search.query);
-  url.searchParams.set("per_page", String(PAGE_SIZE));
+  url.searchParams.set("per_page", String(search.limit ?? PAGE_SIZE));
   url.searchParams.set("cursor", pageCursor);
   url.searchParams.set("select", WORK_FIELDS);
 

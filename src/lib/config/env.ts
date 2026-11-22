@@ -47,6 +47,7 @@ const schema = z.object({
   openrouterStructuredModel: optionalString,
 
   openAlexApiKey: optionalString,
+  semanticScholarApiKey: optionalString,
   scholarContactEmail: z.string().trim().pipe(z.email()).optional(),
 
   googleClientId: optionalString,
@@ -77,6 +78,7 @@ const parsed = schema.safeParse({
   openrouterStructuredModel: process.env.OPENROUTER_STRUCTURED_MODEL,
 
   openAlexApiKey: process.env.OPENALEX_API_KEY,
+  semanticScholarApiKey: process.env.SEMANTIC_SCHOLAR_API_KEY,
   scholarContactEmail: process.env.SCHOLAR_CONTACT_EMAIL,
 
   googleClientId: process.env.GOOGLE_CLIENT_ID,

@@ -31,6 +31,7 @@ export function ManualSourceForm({
   state,
   formAction,
   pending,
+  initialIdentifier,
 }: {
   projectId: string;
   /**
@@ -44,6 +45,7 @@ export function ManualSourceForm({
   state: SourceFormState;
   formAction: (payload: FormData) => void;
   pending: boolean;
+  initialIdentifier?: string;
 }) {
   const [authors, setAuthors] = useState<SourceAuthor[]>([
     { family: "", given: "" },
@@ -145,11 +147,11 @@ export function ManualSourceForm({
         </label>
         <label className="block space-y-2">
           <FieldLabel>DOI</FieldLabel>
-          <Input name="doi" maxLength={SOURCE_FIELD_MAX_LENGTH} placeholder="10.1234/…" />
+          <Input name="doi" defaultValue={initialIdentifier?.startsWith("10.") ? initialIdentifier : undefined} maxLength={SOURCE_FIELD_MAX_LENGTH} placeholder="10.1234/…" />
         </label>
         <label className="block space-y-2">
           <FieldLabel>URL</FieldLabel>
-          <Input name="url" maxLength={SOURCE_FIELD_MAX_LENGTH} />
+          <Input name="url" defaultValue={initialIdentifier && !initialIdentifier.startsWith("10.") ? "https://arxiv.org/abs/" + initialIdentifier : undefined} maxLength={SOURCE_FIELD_MAX_LENGTH} />
         </label>
       </div>
 

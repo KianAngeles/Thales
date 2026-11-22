@@ -119,6 +119,7 @@ function result(
 const location = z.object({
   landing_page_url: textField,
   pdf_url: textField,
+  license: textField,
   is_oa: z.boolean().nullish(),
   source: z.object({ display_name: textField }).nullish(),
 });
@@ -148,8 +149,8 @@ function normalizeOpenAlex(payload: unknown) {
   const doi = normalizeDoi(work.doi);
   const best = work.best_oa_location;
   const primary = work.primary_location;
-  const pdfUrl = (best?.is_oa !== false ? httpUrl(best?.pdf_url, true) : null) ??
-    (primary?.is_oa === true ? httpUrl(primary.pdf_url, true) : null);
+  const bestPdf = best?.is_oa !== false ? httpUrl(best?.pdf_url, true) : null;
+  const pdfUrl = bestPdf ?? (primary?.is_oa === true ? httpUrl(primary.pdf_url, true) : null);
   return result("openalex", externalId, {
     doi,
     title: work.title,
@@ -163,6 +164,7 @@ function normalizeOpenAlex(payload: unknown) {
     isOpenAccess: work.open_access?.is_oa === true || primary?.is_oa === true ||
       Boolean(best && best.is_oa !== false),
     pdfUrl,
+    pdfReuseLicense: pdfUrl ? text(bestPdf ? best?.license : primary?.license) : null,
     landingUrl: httpUrl(primary?.landing_page_url) ?? doiLandingUrl(doi) ??
       httpUrl(best?.landing_page_url) ?? "https://openalex.org/" + externalId,
   });
@@ -179,6 +181,10 @@ const crossrefWork = z.object({
   "container-title": z.array(z.string()).nullish(),
   type: textField,
   subtype: textField,
+  publisher: textField,
+  volume: textField,
+  issue: textField,
+  page: textField,
   abstract: textField,
   "is-referenced-by-count": countField,
   URL: textField,
@@ -220,6 +226,10 @@ function normalizeCrossref(payload: unknown) {
     authors: authors(work.author, normalizeScholarAuthor),
     year: readCrossrefYear(work.published, work.issued, work["published-print"], work["published-online"]),
     publication: firstText(work["container-title"]),
+    publisher: text(work.publisher),
+    volume: text(work.volume),
+    issue: text(work.issue),
+    pages: text(work.page),
     type: work.type === "posted-content" && work.subtype === "preprint" ? "preprint" : normalizeScholarType(work.type),
     abstract: normalizeCrossrefAbstract(work.abstract),
     citedByCount: work["is-referenced-by-count"] ?? null,
@@ -242,7 +252,7 @@ const semanticWork = z.object({
   abstract: textField,
   citationCount: countField,
   isOpenAccess: z.boolean().nullish(),
-  openAccessPdf: z.object({ url: textField }).nullish(),
+  openAccessPdf: z.object({ url: textField, license: textField }).nullish(),
   url: textField,
 });
 
@@ -264,6 +274,7 @@ function normalizeSemanticScholar(payload: unknown) {
     citedByCount: work.citationCount ?? null,
     isOpenAccess: work.isOpenAccess === true || Boolean(pdfUrl),
     pdfUrl,
+    pdfReuseLicense: pdfUrl ? text(work.openAccessPdf?.license) : null,
     landingUrl: doiLandingUrl(doi) ?? httpUrl(work.url),
   });
 }
