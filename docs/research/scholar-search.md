@@ -81,15 +81,22 @@ through `app/api/research/search/route.ts` and the adapters in
 
 | Provider | Strengths | Abstracts | OA PDF links | Notes |
 | --- | --- | --- | --- | --- |
-| **OpenAlex** | Broadest coverage, good filters, cursor pagination, generous limits | Yes, as an **inverted index** that must be reconstructed | Yes (`best_oa_location`) | Primary. Polite pool via a `mailto` parameter |
+| **OpenAlex** | Broadest coverage, good filters, cursor pagination, generous limits | Yes, as an **inverted index** that must be reconstructed | Yes (`best_oa_location`) | Primary. Cursor pagination after page one needs an API key |
 | **Crossref** | Authoritative DOI registry; the metadata source of record | Rarely, and as JATS XML when present | No | Primary for **DOI lookup** and metadata verification |
 | **Semantic Scholar** | Best abstracts, citation counts, `openAccessPdf` | Yes, plain text | Yes | Tightest rate limits of the four; treat as a bonus, never a dependency |
 | **arXiv** | Preprints in CS/physics/maths | Always | **Always** — the only provider where `FULL_TEXT` is routinely achievable | Atom XML, not JSON. Asks for a delay between requests |
 
 **Every rate limit, quota, and terms-of-use detail above must be re-verified
 against each provider's current documentation at implementation time**, and the
-polite-pool contact address must be a real, monitored one. Adapters must handle
+contact address must be a real, monitored one. Adapters must handle
 `429` and `503` by backing off and falling through, never by retrying tightly.
+
+For OpenAlex, configure `SCHOLAR_CONTACT_EMAIL` with a monitored Thales address
+for the User-Agent. `OPENALEX_API_KEY` is optional for first-page search and DOI
+lookup and required to follow cursors beyond page one. OpenAlex replaced its
+`mailto` polite pool with [API keys](https://help.openalex.org/api/authentication/).
+The adapter searches titles, abstracts and keywords using the
+[scoped search parameter](https://help.openalex.org/api/searching/).
 
 ### Fallback behaviour
 

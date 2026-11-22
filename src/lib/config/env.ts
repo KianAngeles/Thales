@@ -46,6 +46,9 @@ const schema = z.object({
   openrouterChatModel: optionalString,
   openrouterStructuredModel: optionalString,
 
+  openAlexApiKey: optionalString,
+  scholarContactEmail: z.string().trim().pipe(z.email()).optional(),
+
   googleClientId: optionalString,
   googleClientSecret: optionalString,
 });
@@ -72,6 +75,9 @@ const parsed = schema.safeParse({
   openrouterApiKey: process.env.OPENROUTER_API_KEY,
   openrouterChatModel: process.env.OPENROUTER_CHAT_MODEL,
   openrouterStructuredModel: process.env.OPENROUTER_STRUCTURED_MODEL,
+
+  openAlexApiKey: process.env.OPENALEX_API_KEY,
+  scholarContactEmail: process.env.SCHOLAR_CONTACT_EMAIL,
 
   googleClientId: process.env.GOOGLE_CLIENT_ID,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
