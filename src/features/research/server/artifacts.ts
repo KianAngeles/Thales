@@ -58,11 +58,11 @@ export type ArtifactWrite = {
 };
 
 /**
- * Write the three artifacts of one synthesis run.
+ * Write all artifacts from one generation run atomically.
  *
  * The array form of `$transaction`, per data-model.md §7: the pooler makes the
  * interactive callback form unsafe, and this is a batched statement set rather
- * than a session. Three upserts, so a regeneration overwrites in place —
+ * than a session. A regeneration overwrites in place —
  * `@@unique([projectId, kind])` gives one live artifact of each kind, the same
  * one-per-parent rule Summary and QuizSet already follow.
  *
@@ -70,15 +70,21 @@ export type ArtifactWrite = {
  * `Summary`'s contract: a regeneration is not a hand edit, and the marker
  * saying a human corrected the text must not survive the text it described.
  */
-export async function saveSynthesisArtifacts(
+export async function saveResearchArtifacts(
   userId: string,
   projectId: string,
   writes: ArtifactWrite[],
+  notNewerThan?: Date,
 ): Promise<void> {
   await prisma.$transaction(
     writes.map((write) =>
       prisma.researchArtifact.upsert({
-        where: { projectId_kind: { projectId, kind: write.kind } },
+        where: {
+          projectId_kind: { projectId, kind: write.kind },
+          userId,
+          // A slower generation must not replace results saved by a newer run.
+          ...(notNewerThan ? { updatedAt: { lte: notNewerThan } } : {}),
+        },
         create: {
           projectId,
           userId,
@@ -102,6 +108,8 @@ export async function saveSynthesisArtifacts(
     ),
   );
 }
+
+export const saveSynthesisArtifacts = saveResearchArtifacts;
 
 /**
  * A hand-corrected artifact.

@@ -6,7 +6,6 @@ import {
   getNextStep,
   getPhase,
   getPhases,
-  parsePhaseParam,
 } from "@/src/features/research/domain/phases";
 import {
   readCoachRun,
@@ -31,7 +30,10 @@ import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { SynthesisTab } from "@/src/features/research/ui/synthesis-tab";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
 import { SourceList } from "@/src/features/research/ui/source-list";
-import { PhaseEmptyState } from "@/src/features/research/ui/phase-empty-state";
+import { buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
+import { prepareProjectReview } from "@/src/features/research/server/readiness";
+import { buildProjectReferences } from "@/src/features/research/server/references";
+import { ReviewTab } from "@/src/features/research/ui/review-tab";
 import { QuestionCoach } from "@/src/features/research/ui/question-coach";
 import { QuestionSummaryCard } from "@/src/features/research/ui/question-summary-card";
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
@@ -41,11 +43,7 @@ import type { ReactNode } from "react";
 
 // The workspace for one project.
 //
-// The active tab is a search param rather than component state alone, so a
-// reload and a shared link both land where the student left off. It is read
-// here, on the server, which is what makes the first paint the right tab —
-// the shell then keeps the URL in step as tabs are clicked, without a round
-// trip.
+// The URL selects the active tab and the open Draft section.
 
 function BackIcon() {
   return (
@@ -68,10 +66,8 @@ function BackIcon() {
 
 export default async function ResearchProjectPage(props: {
   params: Promise<{ projectId: string }>;
-  // Repeated as `?tab=a&tab=b`, Next delivers an array. parsePhaseParam
-  // takes it as it comes rather than the page pretending it cannot happen.
-  // `section` is the Draft tab's open section, for the same reason.
-  searchParams: Promise<{ tab?: string | string[]; section?: string | string[] }>;
+  // Repeated section parameters arrive as an array.
+  searchParams: Promise<{ section?: string | string[] }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
     props.params,
@@ -163,6 +159,9 @@ export default async function ResearchProjectPage(props: {
   const assist = openSection
     ? await readSectionAssist(appUser.id, project, openSection.id)
     : null;
+
+  const review = prepareProjectReview(project, sections, draftSections, sources, artifacts);
+  const references = buildProjectReferences(project.citationStyle, sources, draftSections);
 
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
@@ -261,7 +260,17 @@ export default async function ResearchProjectPage(props: {
           summary={saved ? <QuestionSummaryCard saved={saved} /> : null}
         />
       ) : (
-        <PhaseEmptyState key={descriptor.phase} phase={descriptor.phase} />
+        <ReviewTab
+          key={descriptor.phase}
+          projectId={project.id}
+          style={project.citationStyle}
+          review={review}
+          references={references.entries}
+          appendix={buildAiUseAppendix(draftSections, appUser.timeZone)}
+          sources={sourceLabels}
+          remaining={usage.remainingCredits}
+          archived={archived}
+        />
       ),
     ]),
   ) as Record<ResearchPhase, ReactNode>;
@@ -317,10 +326,7 @@ export default async function ResearchProjectPage(props: {
         </div>
       </div>
 
-      <ProjectWorkspace
-        initialPhase={parsePhaseParam(searchParams.tab)}
-        panels={panels}
-      />
+      <ProjectWorkspace panels={panels} />
     </div>
   );
 }

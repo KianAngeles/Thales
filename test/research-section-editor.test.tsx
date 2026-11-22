@@ -290,6 +290,7 @@ describe("the Draft tab", () => {
       aiContent: "",
       aiContentMode: null,
       aiFirstUsedAt: null,
+      aiStrongestMode: null,
     },
     {
       id: "sec2",
@@ -299,6 +300,7 @@ describe("the Draft tab", () => {
       studentContent: "Second section's own words.",
       aiContent: "Second section's AI words.",
       aiContentMode: "STRUCTURE",
+      aiStrongestMode: "STRUCTURE",
       aiFirstUsedAt: new Date("2026-10-12T23:30:00Z"),
     },
   ];

@@ -77,6 +77,7 @@ export type DraftTabSection = {
   /** Which mode wrote the current aiContent: a scaffold or a draft. */
   aiContentMode: DraftAssistMode | null;
   aiFirstUsedAt: Date | null;
+  aiStrongestMode: DraftAssistMode | null;
 };
 
 /** Every section of a project, in outline order, owner-scoped. */
@@ -96,6 +97,7 @@ export async function listDraftSections(
       aiContent: true,
       aiContentMode: true,
       aiFirstUsedAt: true,
+      aiStrongestMode: true,
     },
   });
 }

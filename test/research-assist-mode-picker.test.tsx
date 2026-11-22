@@ -336,6 +336,7 @@ describe("the Draft tab", () => {
     aiContent: "",
     aiContentMode: null,
     aiFirstUsedAt: null,
+      aiStrongestMode: null,
   }));
 
   it("has exactly one control that generates, and it is for the section in view", async () => {
