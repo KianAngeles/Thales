@@ -1,0 +1,108 @@
+{
+  "openalex": {
+    "source": "https://api.openalex.org/works/W2741809807",
+    "record": {
+      "id": "https://openalex.org/W2741809807",
+      "doi": "https://doi.org/10.7717/peerj.4375",
+      "title": "The state of OA: a large-scale analysis of the prevalence and impact of Open Access articles",
+      "publication_year": 2018,
+      "primary_location": {
+        "is_oa": true,
+        "landing_page_url": "https://doi.org/10.7717/peerj.4375",
+        "pdf_url": null,
+        "source": {
+          "display_name": "PeerJ"
+        }
+      },
+      "type": "article",
+      "open_access": {
+        "is_oa": true,
+        "oa_url": "https://doi.org/10.7717/peerj.4375"
+      },
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Heather Piwowar"
+          },
+          "raw_author_name": "Heather Piwowar"
+        },
+        {
+          "author": {
+            "display_name": "Jason R Priem"
+          },
+          "raw_author_name": "Jason Priem"
+        }
+      ]
+    }
+  },
+  "crossref": {
+    "source": "https://api.crossref.org/works/10.7717/peerj.4375",
+    "record": {
+      "DOI": "10.7717/peerj.4375",
+      "title": [
+        "The state of OA: a large-scale analysis of the prevalence and impact of Open Access articles"
+      ],
+      "author": [
+        {
+          "given": "Heather",
+          "family": "Piwowar"
+        },
+        {
+          "given": "Jason",
+          "family": "Priem"
+        }
+      ],
+      "published": {
+        "date-parts": [
+          [
+            2018,
+            2,
+            13
+          ]
+        ]
+      },
+      "container-title": [
+        "PeerJ"
+      ],
+      "type": "journal-article",
+      "is-referenced-by-count": 894,
+      "URL": "https://doi.org/10.7717/peerj.4375"
+    }
+  },
+  "semanticscholar": {
+    "source": "https://webflow.semanticscholar.org/product/api/tutorial",
+    "record": {
+      "paperId": "649def34f8be52c8b66281af98ae884c09aef38b",
+      "title": "Construction of the Literature Graph in Semantic Scholar",
+      "abstract": "We describe a deployed scalable system for organizing published ...",
+      "year": 2018,
+      "citationCount": 365
+    }
+  },
+  "arxiv": {
+    "source": "https://info.arxiv.org/help/api/user-manual.html",
+    "record": {
+      "id": "http://arxiv.org/abs/hep-ex/0307015",
+      "title": "Multi-Electron Production at High Transverse Momenta in ep Collisions at HERA",
+      "published": "2007-02-27T16:02:02-05:00",
+      "authors": [
+        {
+          "name": "H1 Collaboration"
+        }
+      ],
+      "links": [
+        {
+          "href": "http://arxiv.org/abs/hep-ex/0307015v1",
+          "rel": "alternate",
+          "type": "text/html"
+        },
+        {
+          "title": "pdf",
+          "href": "http://arxiv.org/pdf/hep-ex/0307015v1",
+          "rel": "related",
+          "type": "application/pdf"
+        }
+      ]
+    }
+  }
+}

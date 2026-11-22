@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+import type { ScholarProvider } from "@/src/features/research/domain/scholar";
 import { prisma } from "@/src/lib/db/client";
 import { createLogger } from "@/src/lib/logger";
 
@@ -16,7 +17,7 @@ let sweepInFlight: Promise<void> | undefined;
 
 type ScholarLookup = {
   kind: keyof typeof TTL_MS;
-  provider: string;
+  provider: ScholarProvider;
   /** Canonical query and filters (including pagination), or the normalized work ID. */
   normalizedInput: string;
 };
