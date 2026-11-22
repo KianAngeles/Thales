@@ -1,16 +1,15 @@
-import type { CitationStyle, ResearchSource } from "@prisma/client";
-import { readAuthors, type SourceAuthor } from "./source-fields";
+import type { CitationStyle } from "@prisma/client";
+import {
+  cleanReferenceText,
+  readReferenceDoi,
+  readReferenceMetadata,
+  type ReferenceKind,
+  type ReferenceMetadata,
+  type ReferenceSource,
+} from "./reference-fields";
+import type { SourceAuthor } from "./source-fields";
 
-type ReferenceFields = Pick<
-  ResearchSource,
-  "title" | "authors" | "year" | "publication" | "publisher" | "volume" |
-  "issue" | "pages" | "doi" | "url" | "metadataVerified"
->;
-
-export type ReferenceSource = Pick<ReferenceFields, "title"> &
-  Partial<Omit<ReferenceFields, "title">>;
-
-export type ReferenceKind = "article" | "book" | "preprint" | "webpage";
+export type { ReferenceKind, ReferenceSource } from "./reference-fields";
 
 export type ReferencePart =
   | { kind: "text" | "italic"; text: string }
@@ -55,10 +54,6 @@ function quoted(title: string, punctuation: "." | ","): ReferencePart {
   return plain("“" + title + end + "”");
 }
 
-function clean(value: string | null | undefined): string {
-  return value?.trim().replace(/\s+/g, " ") ?? "";
-}
-
 function initials(given: string): string {
   return given.split(/[\s.]+/u).map((word) =>
     word.split(/[-‐‑]/u).map((part) => {
@@ -69,11 +64,11 @@ function initials(given: string): string {
 }
 
 function inverted({ family, given }: SourceAuthor): string {
-  return [family, clean(given)].filter(Boolean).join(", ");
+  return [family, cleanReferenceText(given)].filter(Boolean).join(", ");
 }
 
 function givenFirst({ family, given }: SourceAuthor): string {
-  return [clean(given), family].filter(Boolean).join(" ");
+  return [cleanReferenceText(given), family].filter(Boolean).join(" ");
 }
 
 function withLastConjunction(names: string[], conjunction: string): string {
@@ -113,33 +108,10 @@ function chicagoAuthors([first, ...others]: SourceAuthor[]): string {
   return withLastConjunction(names, "and");
 }
 
-function httpUrl(value: string | null | undefined): string {
-  const candidate = value?.trim() ?? "";
-  if (!/^https?:\/\/[^\s\\]+$/i.test(candidate)) return "";
-  try {
-    const url = new URL(candidate);
-    return url.username || url.password ? "" : candidate;
-  } catch {
-    return "";
-  }
-}
-
-function readDoi(value: string | null | undefined): string {
-  const doi = (value?.trim() ?? "")
-    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
-    .replace(/^doi:\s*/i, "");
-  return /^10\.\d{4,9}\/\S+$/i.test(doi) ? doi : "";
-}
-
 function doiUrl(doi: string): string {
   // A DOI suffix can contain characters that would otherwise start URL query
   // or fragment components. Leave existing percent escapes intact.
   return "https://doi.org/" + doi.replace(/[?#\\]/g, encodeURIComponent);
-}
-
-function readPages(value: string | null | undefined): string {
-  return clean(value).replace(/^pp?\.\s*/i, "")
-    .replace(/(?<=\d)\s*[-–]\s*(?=[A-Za-z]?\d)/g, "–");
 }
 
 function locator(label: string, value: string): string {
@@ -150,59 +122,12 @@ function labeledPages(pages: string): string {
   return locator(/[,–]/u.test(pages) ? "pp." : "p.", pages);
 }
 
-function prepare(source: ReferenceSource, kind?: ReferenceKind) {
-  const publication = clean(source.publication);
-  const publisher = clean(source.publisher);
-  const url = httpUrl(source.url);
-  const doi = readDoi(source.doi) || readDoi(url);
-  const volume = clean(source.volume);
-  const issue = clean(source.issue);
-  const pages = readPages(source.pages);
-  const title = clean(source.title);
-  const year = typeof source.year === "number" && Number.isInteger(source.year) &&
-    source.year > 0 && source.year < 10_000 ? String(source.year) : "";
-  const arxivDoiId = doi.match(/^10\.48550\/arxiv\.(.+)$/i)?.[1];
-  const arxivUrlId = url.match(/^https?:\/\/(?:www\.)?arxiv\.org\/abs\/([^?#]+)(?:[?#]|$)/i)?.[1];
-  const knownRepository = /^(arxiv|biorxiv|medrxiv|chemrxiv|psyarxiv)$/i.test(
-    publication || publisher,
-  );
-  const arxivId = arxivDoiId ?? arxivUrlId;
-  const referenceKind = kind ?? (
-    knownRepository || arxivDoiId || (arxivUrlId && !(publication || publisher || volume || issue))
-      ? "preprint"
-      : publication || volume || issue
-        ? "article"
-        : publisher
-          ? "book"
-          : url
-            ? "webpage"
-            : "standalone"
-  );
-
-  return {
-    authors: readAuthors(source.authors),
-    title,
-    year,
-    publication,
-    publisher,
-    volume,
-    issue,
-    pages,
-    doi,
-    url,
-    arxivId,
-    kind: referenceKind,
-  };
-}
-
-type PreparedReference = ReturnType<typeof prepare>;
-
-function location({ doi, url }: PreparedReference): ReferencePart[] {
+function location({ doi, url }: ReferenceMetadata): ReferencePart[] {
   if (doi) return [link(doiUrl(doi))];
   return url ? [link(url)] : [];
 }
 
-function apa(reference: PreparedReference): ReferencePart[] {
+function apa(reference: ReferenceMetadata): ReferencePart[] {
   const { authors, title, year, publication, publisher, volume, issue, pages, kind } = reference;
   const author = apaAuthors(authors);
   const titlePart = kind === "article" ? plain(title || "[no title]") : italic(title || "[no title]");
@@ -228,7 +153,7 @@ function apa(reference: PreparedReference): ReferencePart[] {
   return target.length ? [...entry, plain(" "), ...target] : entry;
 }
 
-function mla(reference: PreparedReference): ReferencePart[] {
+function mla(reference: ReferenceMetadata): ReferencePart[] {
   const { authors, title, year, publication, publisher, volume, issue, pages, kind } = reference;
   const heading = kind === "book" || kind === "standalone"
     ? italic(title || "[no title]") : quoted(title || "[no title]", ".");
@@ -245,14 +170,14 @@ function mla(reference: PreparedReference): ReferencePart[] {
   ], ", "));
 }
 
-function ieee(reference: PreparedReference, number?: number): ReferencePart[] {
+function ieee(reference: ReferenceMetadata, number?: number): ReferencePart[] {
   const {
     authors, title, year, publication, publisher, volume, issue, pages, doi, url, arxivId, kind,
   } = reference;
   const author = plain(ieeeAuthors(authors));
   const sourceTitle = title || "[no title]";
   const doiPart = doi ? [plain("doi: "), link(doi, doiUrl(doi))] : [];
-  const online = url && (!doi || readDoi(url).toLowerCase() !== doi.toLowerCase())
+  const online = url && (!doi || readReferenceDoi(url).toLowerCase() !== doi.toLowerCase())
     ? [plain("[Online]. Available: "), link(url)] : [];
   const journal = join([
     italic(publication),
@@ -288,7 +213,7 @@ function ieee(reference: PreparedReference, number?: number): ReferencePart[] {
   return [...numbering, ...entry, ...(online.length ? [plain(" "), ...online] : [])];
 }
 
-function chicago(reference: PreparedReference): ReferencePart[] {
+function chicago(reference: ReferenceMetadata): ReferencePart[] {
   const { authors, title, year, publication, publisher, volume, issue, pages, kind } = reference;
   const author = chicagoAuthors(authors);
   const sourceTitle = title || "[no title]";
@@ -322,7 +247,7 @@ export function formatReference(
   source: ReferenceSource,
   options: { kind?: ReferenceKind; number?: number } = {},
 ): FormattedReference {
-  const reference = prepare(source, options.kind);
+  const reference = readReferenceMetadata(source, options.kind);
   const parts = style === "APA7" ? apa(reference)
     : style === "MLA9" ? mla(reference)
       : style === "IEEE" ? ieee(reference, options.number)
