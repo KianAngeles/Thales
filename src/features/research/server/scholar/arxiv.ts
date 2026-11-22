@@ -89,11 +89,11 @@ async function requestFeed(url: URL) {
   // serverless instances. A short database lease serializes outbound calls.
   const nonce = randomUUID();
   const lease = await prisma.$queryRaw<Array<{ id: string }>>`
-    INSERT INTO "ScholarCacheEntry" ("id","kind","provider","cacheKey","payload","expiresAt")
-    VALUES (${nonce}, 'lease', 'arxiv', 'api', jsonb_build_object('holder', ${nonce}::text), now() + interval '15 seconds')
+    INSERT INTO "ScholarCacheEntry" ("id","kind","provider","cacheKey","payload","expiresAt","createdAt")
+    VALUES (${nonce}, 'lease', 'arxiv', 'api', jsonb_build_object('holder', ${nonce}::text), timezone('UTC', now()) + interval '15 seconds', timezone('UTC', now()))
     ON CONFLICT ("kind","provider","cacheKey") DO UPDATE SET
-      "payload" = EXCLUDED."payload", "expiresAt" = EXCLUDED."expiresAt", "createdAt" = now()
-    WHERE "ScholarCacheEntry"."expiresAt" <= now()
+      "payload" = EXCLUDED."payload", "expiresAt" = EXCLUDED."expiresAt", "createdAt" = EXCLUDED."createdAt"
+    WHERE "ScholarCacheEntry"."expiresAt" <= timezone('UTC', now())
     RETURNING "id"
   `;
   if (!lease.length) throw new ScholarProviderError("busy");
@@ -109,7 +109,7 @@ async function requestFeed(url: URL) {
     throw error;
   } finally {
     await prisma.$executeRaw`
-      UPDATE "ScholarCacheEntry" SET "expiresAt" = GREATEST("createdAt" + interval '3 seconds', now() + ${extraDelay} * interval '1 millisecond')
+      UPDATE "ScholarCacheEntry" SET "expiresAt" = GREATEST("createdAt" + interval '3 seconds', timezone('UTC', now()) + ${extraDelay} * interval '1 millisecond')
       WHERE "kind" = 'lease' AND "provider" = 'arxiv' AND "cacheKey" = 'api'
         AND "payload"->>'holder' = ${nonce}
     `.catch(() => undefined);

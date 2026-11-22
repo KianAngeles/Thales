@@ -82,6 +82,7 @@ it("executes arXiv's cross-instance lease against the actual cache migration", a
   }
   try {
     await db.exec(readFileSync("prisma/migrations/20261122090000_add_scholar_cache/migration.sql", "utf8"));
+    await db.exec("SET TIME ZONE 'America/Los_Angeles'");
     mocks.claim.mockImplementation(async (strings: TemplateStringsArray, ...params: unknown[]) =>
       (await db.query(statement(strings), params)).rows);
     mocks.release.mockImplementation(async (strings: TemplateStringsArray, ...params: unknown[]) =>
@@ -89,8 +90,11 @@ it("executes arXiv's cross-instance lease against the actual cache migration", a
     mocks.fetch.mockResolvedValueOnce(new Response(atom));
     const { searchArxiv } = await import("@/src/features/research/server/scholar/arxiv");
     expect((await searchArxiv({ query: "fixture", offset: 0 })).results).toHaveLength(1);
-    const lease = await db.query<{ seconds: number }>('SELECT EXTRACT(EPOCH FROM ("expiresAt" - "createdAt"))::float AS seconds FROM "ScholarCacheEntry"');
-    expect(lease.rows[0]?.seconds).toBe(3);
+    const lease = await db.query<{ seconds: number; expiresAfterNow: boolean }>(
+      'SELECT EXTRACT(EPOCH FROM ("expiresAt" - "createdAt"))::float AS seconds, ' +
+      '"expiresAt" > timezone(\'UTC\', now()) AS "expiresAfterNow" FROM "ScholarCacheEntry"',
+    );
+    expect(lease.rows[0]).toEqual({ seconds: 3, expiresAfterNow: true });
     await expect(searchArxiv({ query: "another fixture", offset: 0 })).rejects.toMatchObject({ reason: "busy" });
     expect(mocks.fetch).toHaveBeenCalledOnce();
   } finally {
