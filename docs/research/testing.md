@@ -251,6 +251,34 @@ milestone (R3 and R6), on a real account with real providers:
   `Document.user` once caused.
 - Light and dark mode on every new surface.
 
+### R6-12 verification — completed 22 November 2026
+
+The M2 release gate passed on localhost using a signed-in disposable account.
+The fixture used a synthetic paper with an APA 7 journal entry, a second
+unconfirmed reference, an empty Results section, an unaddressed sub-question,
+and a Methods draft that measures perceived preparedness without a baseline
+or comparison group. The existing database trigger processed a Draft write
+followed by a Structure write for Methods.
+
+- Review identified the empty section and the sub-question coverage gap.
+  Its Methods link opened the saved Methods draft, whose current AI text
+  was marked as Structure.
+- One Gemini request produced seven findings and 11 grouped, section-linked
+  defense questions. The findings identified the missing baseline and
+  comparison group. Both artifacts saved with the same revision and only
+  the one qualifying source card. The usage ledger settled one
+  `RESEARCH_WRITING` entry for 57 credits.
+- The signed-in Markdown download contained the APA 7 reference and matching
+  author–date citations. It flagged the second reference's missing metadata.
+  The optional appendix reported historical Draft assistance, the first-use
+  date, and the required coaching scope sentence. The BibTeX download
+  contained the stored article fields. Both files were inspected on disk.
+
+The automated suite covers all four citation styles, the no-appendix export,
+empty project export, history with no recorded AI writing, invalid review
+citations, and the export route's authentication, ownership, and rate limit.
+No schema change or DOCX converter is required for this phase.
+
 ### Owed by R5's manual pass — recorded before it runs
 
 R5 has had no manual pass yet. These are already known to be covered by

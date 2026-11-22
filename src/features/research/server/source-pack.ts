@@ -208,7 +208,7 @@ export async function assembleSectionPack(
 }
 
 /** Everything past the query, shared by the project and section packs. */
-function packFromSources(
+export function packFromSources(
   sources: Awaited<
     ReturnType<
       typeof prisma.researchSource.findMany<{ select: typeof packSourceSelect }>

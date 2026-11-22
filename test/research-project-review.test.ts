@@ -1,0 +1,199 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { AI_USE_SCOPE, buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
+import { buildProjectReferences } from "@/src/features/research/server/references";
+import { prepareProjectReview, buildReviewPrompt, runProjectReview, validateReviewResponse } from "@/src/features/research/server/readiness";
+import { GET } from "@/app/api/research/[projectId]/export/route";
+
+const mocks = vi.hoisted(() => ({
+  requireApiUser: vi.fn(),
+  limit: vi.fn(),
+  project: vi.fn(),
+  sources: vi.fn(),
+  drafts: vi.fn(),
+  generateJson: vi.fn(),
+}));
+vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/lib/ai/providers/index", () => ({
+  completeStructured: vi.fn(), getGroqProvider: () => null, getOpenRouterProvider: () => null,
+}));
+vi.mock("@/src/lib/ai/gemini/client", () => ({
+  isGeminiConfigured: () => true, geminiResearchModel: "gemini-test",
+}));
+vi.mock("@/src/lib/ai/gemini/research", () => ({ generateGeminiResearchJson: mocks.generateJson }));
+vi.mock("@/src/features/study-partner/server/chain", () => ({ isAnyChatProviderConfigured: () => true }));
+vi.mock("@/src/server/guards/require-api-user", () => ({ requireApiUser: mocks.requireApiUser }));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: mocks.limit,
+  rateLimits: { export: "exports" },
+  retryAfterSeconds: () => 60,
+}));
+vi.mock("@/src/features/research/server/projects", () => ({ readOwnedProject: mocks.project }));
+vi.mock("@/src/features/research/server/section-draft", () => ({ listDraftSections: mocks.drafts }));
+vi.mock("@/src/features/research/server/sources", () => ({ listSources: mocks.sources }));
+
+const project = {
+  id: "paper",
+  title: "Study habits",
+  citationStyle: "IEEE" as const,
+  researchQuestion: "Do reminders improve recall?",
+  field: null,
+  subQuestions: [],
+};
+const sourceA = {
+  id: "alpha",
+  title: "Retrieval Practice",
+  authors: [{ given: "Tara", family: "Alvarez" }],
+  year: 2022,
+  publication: "Journal of Learning",
+  volume: "8",
+  issue: "2",
+  pages: "31–42",
+  metadataVerified: true,
+  state: "READ" as const,
+};
+const sourceB = {
+  id: "beta",
+  title: "Reminder Schedules",
+  authors: [{ given: "Tara", family: "Zhou" }],
+  url: "https://example.org/reminder-schedules",
+  metadataVerified: false,
+  state: "READ" as const,
+};
+const draft = {
+  id: "section-123",
+  title: "Methods",
+  order: 0,
+  wordTarget: 150,
+  studentContent: "We sent reminders to volunteers [@beta].",
+  aiContent: "Private AI buffer",
+  aiContentMode: "STRUCTURE" as const,
+  aiStrongestMode: "DRAFT" as const,
+  aiFirstUsedAt: new Date("2026-11-21T20:00:00Z"),
+};
+const questions = Array.from({ length: 10 }, (_, index) => ({
+  group: "methods", sectionNumber: 1, question: "How did you control factor " + (index + 1) + "?",
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.requireApiUser.mockResolvedValue({
+    ok: true, appUser: { id: "owner", timeZone: "Asia/Manila" },
+    finalizeResponse: (response: Response) => response,
+  });
+  mocks.limit.mockResolvedValue({ ok: true });
+  mocks.project.mockResolvedValue(project);
+  mocks.sources.mockResolvedValue([]);
+  mocks.drafts.mockResolvedValue([]);
+});
+
+function download(query = "") {
+  return GET(new NextRequest("http://localhost/api/research/paper/export" + query), {
+    params: Promise.resolve({ projectId: "paper" }),
+  });
+}
+
+describe("project review", () => {
+  it("reports the strongest historical mode, uses the local date, and omits coaching", () => {
+    const coach = { ...draft, id: "coaching", title: "Discussion", aiStrongestMode: null, aiFirstUsedAt: null };
+    const appendix = buildAiUseAppendix([draft, coach], "Asia/Manila");
+    expect(appendix.entries).toEqual([{
+      sectionId: draft.id, title: "Methods", description: "AI drafted prose", firstUsedOn: "2026-11-22",
+    }]);
+    expect(AI_USE_SCOPE).toBe("This appendix covers only text the AI wrote into the paper; coaching — questions and prompts that produced no text — is not recorded.");
+    expect(appendix.text.endsWith(AI_USE_SCOPE)).toBe(true);
+    expect(buildAiUseAppendix([coach]).text.endsWith(AI_USE_SCOPE)).toBe(true);
+  });
+
+  it("orders IEEE entries by first citation and keeps missing metadata visible", () => {
+    const references = buildProjectReferences("IEEE", [sourceA, sourceB], [draft]);
+    expect(references.entries.map(({ id, citation }) => [id, citation])).toEqual([["beta", "[1]"], ["alpha", "[2]"]]);
+    expect(references.entries[0].issues).toEqual(["Unconfirmed metadata", "No year"]);
+    expect(references.entries[1].issues).toEqual([]);
+    expect(buildProjectReferences("APA7", [sourceB, sourceA], [draft]).entries.map(({ id }) => id)).toEqual(["alpha", "beta"]);
+  });
+
+  it("gets the findings and defense questions from the same provider call", async () => {
+    const { input, estimate } = prepareProjectReview(project, [], [draft], [], []);
+    mocks.generateJson.mockResolvedValueOnce({
+      findings: [{ kind: "methodology", sectionNumber: 1, note: "The draft does not specify a control group." }],
+      questions,
+    });
+    const result = await runProjectReview(input);
+    expect(estimate?.credits).toBeGreaterThan(0);
+    expect(result.value.findings[0].sectionId).toBe(draft.id);
+    expect(result.value.questions).toHaveLength(10);
+    expect(mocks.generateJson).toHaveBeenCalledTimes(1);
+  });
+
+  it("reviews saved student prose, targets real sections and rejects invalid citations", () => {
+    const { report, input } = prepareProjectReview(project, [], [draft], [], []);
+    expect(report.sections[0]).toMatchObject({ hasBrief: false, unresolvedCitations: ["@beta"] });
+    const prompt = buildReviewPrompt(input);
+    expect(prompt).toContain("We sent reminders to volunteers");
+    expect(prompt).not.toContain(draft.id);
+    expect(prompt).not.toContain(draft.aiContent);
+    expect(validateReviewResponse({ findings: [], questions }, input)?.questions[0].sectionId).toBe(draft.id);
+    expect(validateReviewResponse({ findings: [], questions: questions.slice(1) }, input)).toBeNull();
+    expect(validateReviewResponse({ findings: [], questions: [...questions.slice(1), questions[1]] }, input)).toBeNull();
+    expect(validateReviewResponse({ findings: [{ kind: "evidence", sectionNumber: 1, note: "Check [S1]." }], questions }, input)).toBeNull();
+    expect(validateReviewResponse({ findings: [{ kind: "methodology", sectionNumber: 2, note: "Check sampling." }], questions }, input)).toBeNull();
+  });
+});
+
+describe("project export route", () => {
+  it("returns the auth response for a signed-out request", async () => {
+    mocks.requireApiUser.mockResolvedValueOnce({ ok: false, response: new Response(null, { status: 307 }) });
+    const response = await download();
+    expect(response.status).toBe(307);
+    expect(mocks.requireApiUser).toHaveBeenCalledWith(expect.any(NextRequest), {
+      mode: "redirect", next: "/research/paper?tab=review",
+    });
+    expect(mocks.project).not.toHaveBeenCalled();
+  });
+
+  it("does not load a foreign project's data", async () => {
+    mocks.project.mockResolvedValueOnce(null);
+    const response = await download();
+    expect(response.status).toBe(404);
+    expect(mocks.project).toHaveBeenCalledWith("owner", "paper");
+    expect(mocks.sources).not.toHaveBeenCalled();
+    expect(mocks.drafts).not.toHaveBeenCalled();
+  });
+
+  it("uses the shared download rate limit before loading the project", async () => {
+    mocks.limit.mockResolvedValueOnce({ ok: false });
+    const response = await download();
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("60");
+    expect(mocks.limit).toHaveBeenCalledWith("exports", "owner");
+    expect(mocks.project).not.toHaveBeenCalled();
+  });
+
+  it("exports an empty project", async () => {
+    const response = await download();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store, private");
+    expect(response.headers.get("content-disposition")).toMatch(/\.md"$/);
+    expect(await response.text()).toContain("# Study habits");
+  });
+
+  it("exports a styled draft with an explicitly selected appendix", async () => {
+    mocks.sources.mockResolvedValue([sourceA, sourceB]);
+    mocks.drafts.mockResolvedValue([draft]);
+    const response = await download("?appendix=1");
+    const body = await response.text();
+    expect(body).toContain("We sent reminders to volunteers \\[1\\].");
+    expect(body).toContain("## References (IEEE)");
+    expect(body).toContain("T. Alvarez");
+    expect(body).toContain("Unconfirmed metadata; No year");
+    expect(body).toContain("Methods — AI drafted prose");
+    expect(body.trimEnd().endsWith(AI_USE_SCOPE)).toBe(true);
+    expect(body).not.toContain(draft.aiContent);
+    expect(await (await download()).text()).not.toContain("AI-use appendix");
+
+    const bibtex = await download("?format=bibtex");
+    expect(bibtex.headers.get("content-disposition")).toMatch(/\.bib"$/);
+    expect(await bibtex.text()).toContain("Reminder Schedules");
+  });
+});

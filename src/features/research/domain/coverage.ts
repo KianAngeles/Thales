@@ -1,6 +1,7 @@
 import type { MatrixRow } from "@/src/features/research/domain/matrix";
 import type { SubQuestion } from "@/src/features/research/domain/project-fields";
 import type { ThemeMap } from "@/src/features/research/domain/synthesis";
+import { MIN_TOPIC_TERM_LENGTH, TOPIC_STOP_WORDS } from "./topic-terms";
 
 // Coverage warnings: what is lopsided about this collection of sources.
 //
@@ -62,67 +63,6 @@ function dominant(values: string[]): { value: string; count: number } | null {
   return best;
 }
 
-/**
- * Words long enough to survive the length filter but carrying no subject
- * matter. A sub-question is not "covered" because a card said "these".
- *
- * The verbs are here for the same reason as the pronouns. Almost every
- * sub-question is scaffolded "does X relate to Y", "does X differ by Z" — the
- * verb is the question's grammar, not its topic, and leaving it in let a
- * sub-question hang its entire coverage check on the word "relate".
- */
-const STOP_WORDS = new Set([
-  "affect",
-  "affects",
-  "change",
-  "changes",
-  "compare",
-  "differ",
-  "differs",
-  "relate",
-  "relates",
-  "about",
-  "across",
-  "after",
-  "among",
-  "based",
-  "before",
-  "being",
-  "between",
-  "could",
-  "does",
-  "during",
-  "either",
-  "from",
-  "have",
-  "having",
-  "into",
-  "might",
-  "other",
-  "should",
-  "such",
-  "than",
-  "that",
-  "their",
-  "them",
-  "there",
-  "these",
-  "they",
-  "this",
-  "those",
-  "under",
-  "what",
-  "when",
-  "where",
-  "which",
-  "while",
-  "with",
-  "within",
-  "without",
-  "would",
-  "your",
-]);
-
 /** The text of one row a sub-question could be answered from. */
 function rowText(row: MatrixRow): string {
   return [
@@ -155,7 +95,7 @@ function distinctiveTerms(question: string, rows: MatrixRow[]): string[] {
   const terms = question
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((word) => word.length > 4 && !STOP_WORDS.has(word));
+    .filter((word) => word.length >= MIN_TOPIC_TERM_LENGTH && !TOPIC_STOP_WORDS.has(word));
 
   if (rows.length < MIN_ROWS_FOR_CONCENTRATION) {
     return terms;

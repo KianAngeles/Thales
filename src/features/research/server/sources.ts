@@ -38,6 +38,10 @@ const sourceListSelect = {
   authors: true,
   year: true,
   publication: true,
+  publisher: true,
+  volume: true,
+  issue: true,
+  pages: true,
   doi: true,
   url: true,
   metadataVerified: true,
@@ -68,10 +72,6 @@ const sourceListSelect = {
 
 const sourceDetailSelect = {
   ...sourceListSelect,
-  publisher: true,
-  volume: true,
-  issue: true,
-  pages: true,
   abstract: true,
   sourceCard: true,
   cardModel: true,

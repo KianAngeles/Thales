@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import type { ReactNode } from "react";
 import type { ResearchPhase } from "@prisma/client";
 import {
   RESEARCH_PHASE_ORDER,
   getPhases,
+  parsePhaseParam,
   toPhaseParam,
 } from "@/src/features/research/domain/phases";
 import {
@@ -16,34 +18,24 @@ import { tabPanelId } from "@/src/ui/tabs";
 // The tabbed shell. Every panel arrives already rendered from the server, so
 // this component only decides which one is visible.
 //
-// All six are mounted at once, unlike the document workspace next door, which
-// defers each panel until first opened because its PDF viewer has to measure a
-// laid-out container. Nothing here is expensive to render — in R0 five of the
-// six are a paragraph — and mounting them together keeps the panels plain
-// server-rendered markup that is present for search and for a screen reader
-// walking the page rather than the tab strip.
+// All six panels stay mounted so switching tabs keeps editor state.
 
 /** The phase a bare `/research/[id]` opens on, and so the one `?tab=` omits. */
 const DEFAULT_PHASE = RESEARCH_PHASE_ORDER[0];
 
 export function ProjectWorkspace({
-  initialPhase,
   panels,
 }: {
-  /** Resolved on the server from `?tab=`, so the first paint is the real tab. */
-  initialPhase: ResearchPhase;
   panels: Record<ResearchPhase, ReactNode>;
 }) {
-  const [phase, setPhase] = useState<ResearchPhase>(initialPhase);
+  const tabs = useSearchParams().getAll("tab");
+  const phase = parsePhaseParam(tabs.length === 1 ? tabs[0] : tabs);
 
   function selectPhase(next: ResearchPhase) {
-    setPhase(next);
-
     // replaceState rather than router.replace: the URL only needs to stay
     // shareable and survive a reload, and going through the router would re-run
     // the server render to produce panels this page is already holding. The
-    // server still reads `?tab=` — that is what a fresh load or a shared link
-    // arrives through, and this keeps the two in step without a round trip.
+    // search params also drive links between panels and direct navigation.
     const url = new URL(window.location.href);
 
     if (next === DEFAULT_PHASE) {

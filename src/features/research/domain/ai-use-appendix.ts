@@ -1,0 +1,43 @@
+import type { DraftAssistMode } from "@prisma/client";
+import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+
+export const AI_USE_SCOPE =
+  "This appendix covers only text the AI wrote into the paper; coaching — questions and prompts that produced no text — is not recorded.";
+
+type SectionProvenance = {
+  id: string;
+  title: string;
+  aiStrongestMode: DraftAssistMode | null;
+  aiFirstUsedAt: Date | null;
+};
+
+export function buildAiUseAppendix(sections: readonly SectionProvenance[], timeZone?: string | null) {
+  const zone = resolveTimeZone(timeZone);
+  const entries = sections.flatMap((section) => {
+    const usedAt = section.aiFirstUsedAt;
+    const description = section.aiStrongestMode === "DRAFT"
+      ? "AI drafted prose"
+      : section.aiStrongestMode === "STRUCTURE"
+        ? "AI produced a structural scaffold"
+        : usedAt ? "AI wrote text; the assistance mode is unavailable" : null;
+    if (!description) return [];
+    return [{
+      sectionId: section.id,
+      title: section.title,
+      description,
+      firstUsedOn: usedAt ? getZonedDayKey(usedAt, zone) : null,
+    }];
+  });
+  const empty = "No AI-written text was recorded for these sections.";
+  return {
+    entries,
+    empty,
+    scope: AI_USE_SCOPE,
+    text: [
+      ...(entries.length ? entries.map((entry) => entry.title + " — " + entry.description +
+        (entry.firstUsedOn ? " (first recorded " + entry.firstUsedOn + ")." : ".")) : [empty]),
+      "",
+      AI_USE_SCOPE,
+    ].join("\n"),
+  };
+}
