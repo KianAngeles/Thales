@@ -1,0 +1,251 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useActionState, useState, type FormEvent } from "react";
+import { addManualSourceAction } from "@/src/features/research/actions/sources";
+import { SCHOLAR_PROVIDER_LABELS as labels, type ScholarAuthor, type ScholarProvider } from "@/src/features/research/domain/scholar";
+import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
+import { Badge } from "@/src/ui/badge";
+import { Button } from "@/src/ui/button";
+import { Input } from "@/src/ui/input";
+import { Segmented } from "@/src/ui/segmented";
+
+type Row = {
+  key: string; title: string; authors: ScholarAuthor[]; doi: string | null; year: number | null;
+  publication: string | null; type: string | null; citedByCount: number | null; provider: ScholarProvider;
+  hasAbstract: boolean; pdfAvailable: boolean; canFetchPdf: boolean; landingUrl: string | null;
+  duplicateOf: string | null; ticket: string | null;
+  match: { kind: "doi" | "external" | "similar"; id: string; title: string } | null;
+};
+type SearchResponse = { results: Row[]; pages: unknown[]; failed: string[]; missing?: string };
+type ImportResponse = { status?: string; message?: string; warning?: string | null; sourceId?: string; sourceTitle?: string };
+type Mode = "search" | "identifier";
+const linkStyle = "text-sm font-medium text-primary underline underline-offset-4 hover:text-foreground";
+const selectStyle = "h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+async function post<T>(path: string, data: object): Promise<{ ok: boolean; data: T }> {
+  const response = await fetch(path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data),
+  });
+  return { ok: response.ok, data: await response.json() as T };
+}
+
+function ManualFallback({ projectId, identifier }: { projectId: string; identifier: string }) {
+  const [state, action, pending] = useActionState(addManualSourceAction, {});
+  return state.saved ? <p role="status" className="text-sm">Source added.</p>
+    : <ManualSourceForm projectId={projectId} state={state} formAction={action}
+        pending={pending} initialIdentifier={identifier} />;
+}
+
+export function ScholarSearch({ projectId, atCap, archived }: { projectId: string; atCap: boolean; archived: boolean }) {
+  const router = useRouter();
+  const [mode, setMode] = useState<Mode>("search");
+  const [search, setSearch] = useState<{ request: object; response: SearchResponse } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Record<string, string>>({});
+  const [similar, setSimilar] = useState<Record<string, { id: string; title: string }>>({});
+  const disabled = archived || atCap;
+
+  async function run(request: object, more = false) {
+    setPending(true);
+    setMessage(null);
+    setNotice(null);
+    try {
+      const response = await post<SearchResponse & { message?: string }>("/api/research/search", request);
+      if (!response.ok) {
+        setMessage(response.data.message ?? "The search could not be completed.");
+        if (!more) setSearch(null);
+        return;
+      }
+      const next = response.data;
+      setSearch((previous) => {
+        if (!more || !previous) return { request, response: next };
+        const current = previous.response;
+        const keys = new Set(current.results.map((row) => row.key));
+        const byDoi = new Map(current.results.flatMap((row) => row.doi ? [[row.doi, row.key] as const] : []));
+        return {
+          request: previous.request,
+          response: {
+            ...next,
+            results: [...current.results, ...next.results.filter((row) => !keys.has(row.key)).map((row) => ({
+              ...row, duplicateOf: row.duplicateOf ?? (row.doi ? byDoi.get(row.doi) ?? null : null),
+            }))],
+          },
+        };
+      });
+    } catch {
+      setMessage("The search could not be completed. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    if (mode === "identifier") {
+      void run({ projectId, intent: "identifier", identifier: String(data.get("identifier") ?? "") });
+      return;
+    }
+    const fromYear = data.get("fromYear");
+    const toYear = data.get("toYear");
+    void run({
+      projectId, query: String(data.get("query") ?? ""), provider: data.get("provider"),
+      type: data.get("type") || undefined,
+      fromYear: fromYear ? Number(fromYear) : undefined, toYear: toYear ? Number(toYear) : undefined,
+      openAccessOnly: data.has("openAccessOnly"),
+    });
+  }
+
+  const sourceUrl = (id: string) => "/research/" + projectId + "/sources/" + id;
+
+  async function add(row: Row, choice: "add" | "fetch" | "upload", acceptSimilar = false) {
+    if (!row.ticket) return;
+    setBusy(row.key);
+    setMessage(null);
+    setNotice(null);
+    try {
+      const { ok, data } = await post<ImportResponse>("/api/research/import", {
+        projectId, ticket: row.ticket, fetchPdf: choice === "fetch", acceptSimilar,
+      });
+      if (data.sourceId && (ok || data.status === "duplicate")) {
+        const id = data.sourceId;
+        setSaved((previous) => ({ ...previous, [row.key]: id }));
+        setNotice(data.warning ?? (ok ? "Source added to this project." : "This source is already in your project."));
+        router.refresh();
+        if (choice === "upload") router.push(sourceUrl(id) + "?upload=1");
+      } else if (data.status === "similar" && data.sourceId) {
+        const id = data.sourceId;
+        setSimilar((previous) => ({ ...previous, [row.key]: { id, title: data.sourceTitle ?? "Similar source" } }));
+      } else {
+        setMessage(data.message ?? "The source could not be added.");
+      }
+    } catch {
+      setMessage("The source could not be added. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const response = search?.response;
+  return (
+    <details className="rounded-2xl border border-border bg-surface/60 px-4 py-3 sm:px-5">
+      <summary className="cursor-pointer py-1 text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">Find scholarly sources</summary>
+      <div className="space-y-4 pt-4">
+        {disabled ? <p className="text-sm text-warning">{archived ? "Restore the project to add sources." : "This project has reached its source limit."}</p> : null}
+        <Segmented label="Search method" value={mode} onChange={(next) => {
+          if (pending || busy) return;
+          setMode(next); setMessage(null); setNotice(null); setSearch(null);
+        }} options={[{ value: "search", label: "Search papers" }, { value: "identifier", label: "Paste DOI or arXiv ID" }]} />
+        <form onSubmit={submit} className="space-y-3">
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span>{mode === "search" ? "Title or keywords" : "DOI, DOI link, or arXiv ID"}</span>
+            {mode === "search"
+              ? <Input key="search" name="query" type="search" placeholder="e.g. retrieval practice" minLength={3} maxLength={300} required className="h-10" />
+              : <Input key="doi" name="identifier" placeholder="e.g. 10.7717/peerj.4375" maxLength={500} required className="h-10" />}
+          </label>
+          {mode === "search" ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {["fromYear", "toYear"].map((name) => (
+                <label key={name} className="space-y-1.5 text-sm font-medium">
+                  <span>{name === "fromYear" ? "From year" : "To year"}</span>
+                  <Input name={name} type="number" min={1} max={9999} className="h-10" />
+                </label>
+              ))}
+              <label className="space-y-1.5 text-sm font-medium">
+                <span>Work type</span>
+                <select name="type" className={selectStyle}>
+                  <option value="">Any type</option><option value="article">Journal article</option>
+                  <option value="review">Review</option><option value="preprint">Preprint</option><option value="chapter">Book chapter</option>
+                </select>
+              </label>
+              <label className="space-y-1.5 text-sm font-medium">
+                <span>Provider</span>
+                <select name="provider" className={selectStyle}>
+                  <option value="auto">Automatic</option><option value="openalex">OpenAlex</option>
+                  <option value="crossref">Crossref</option><option value="arxiv">arXiv</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input name="openAccessOnly" type="checkbox" className="size-4 accent-primary" /> Open access only
+              </label>
+            </div>
+          ) : null}
+          <Button type="submit" size="sm" disabled={disabled || pending || busy !== null}>
+            {pending ? "Searching…" : mode === "search" ? "Search papers" : "Look up source"}
+          </Button>
+        </form>
+        {message ? <p role="alert" className="text-sm text-error">{message}</p> : null}
+        {notice ? <p role="status" className="text-sm">{notice}</p> : null}
+        {response?.failed.length
+          ? <p className="text-xs text-muted">{response.failed.map((provider) => labels[provider] ?? provider).join(", ")} could not be reached.</p>
+          : null}
+        {response?.missing ? (
+          <div className="space-y-3 border-t border-border pt-4">
+            <p className="text-sm text-muted">No provider record matched. You can enter the source by hand.</p>
+            <ManualFallback key={response.missing} projectId={projectId} identifier={response.missing} />
+          </div>
+        ) : response && !response.results.length && !pending ? (
+          <p className="text-sm text-muted">No papers matched. Try fewer filters or add a source by hand.</p>
+        ) : null}
+        {response?.results.length ? (
+          <ul className="divide-y divide-border border-y border-border">
+            {response.results.map((row) => {
+              const existing = saved[row.key] ?? (row.match?.kind !== "similar" ? row.match?.id : undefined);
+              const near = similar[row.key] ?? (row.match?.kind === "similar" ? row.match : undefined);
+              const off = disabled || pending || busy !== null || !row.ticket;
+              const meta = [
+                row.authors.slice(0, 3).map((author) => [author.given, author.family].filter(Boolean).join(" ")).join(", "),
+                row.year, row.publication, row.citedByCount !== null ? row.citedByCount + " citations" : null, labels[row.provider],
+              ].filter(Boolean).join(" · ");
+              return (
+                <li key={row.key} className="space-y-2 py-4">
+                  <h3 className="break-words font-sans text-base font-semibold">{row.title}</h3>
+                  <p className="text-sm text-muted">{meta}</p>
+                  {!row.ticket ? <p className="text-xs text-muted">This record is too large for automatic import. Add it by hand.</p> : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge size="sm" tone={row.pdfAvailable ? "primary" : "neutral"}>
+                      {row.pdfAvailable ? "Full text available" : row.hasAbstract ? "Abstract only" : "Metadata only"}
+                    </Badge>
+                    <span className="text-xs text-muted">{row.pdfAvailable ? "Synthesis requires a readable PDF in the project."
+                      : row.hasAbstract ? "Use for screening or citation." : "Available for citation."}</span>
+                  </div>
+                  {near && !existing ? <p className="text-sm text-warning">Similar source in this project. <Link href={sourceUrl(near.id)} className={linkStyle}>{near.title}</Link></p> : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {existing ? (
+                      <>
+                        <Badge size="sm" tone="success">In this project</Badge>
+                        <Link href={sourceUrl(existing)} className={linkStyle}>Open source</Link>
+                      </>
+                    ) : row.duplicateOf ? <Badge size="sm" tone="neutral">Duplicate result</Badge> : (
+                      <>
+                        <Button type="button" size="sm" variant="secondary" disabled={off} onClick={() => void add(row, "add", Boolean(near))}>
+                          {busy === row.key ? "Adding…" : near ? "Add as separate source" : "Add to project"}
+                        </Button>
+                        {row.canFetchPdf && !near ? <Button type="button" size="sm" variant="secondary" disabled={off}
+                          onClick={() => void add(row, "fetch")}>Add and fetch PDF</Button> : null}
+                        {!near ? <Button type="button" size="sm" variant="ghost" disabled={off}
+                          onClick={() => void add(row, "upload")}>Add and upload PDF</Button> : null}
+                      </>
+                    )}
+                    {row.landingUrl ? <a href={row.landingUrl} target="_blank" rel="noreferrer" className={linkStyle}>Open at publisher</a> : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {search && response?.pages.length ? (
+          <Button type="button" size="sm" variant="secondary" disabled={pending || disabled || busy !== null}
+            onClick={() => void run({ ...search.request, pages: response.pages }, true)}>
+            {pending ? "Loading…" : "Load more"}
+          </Button>
+        ) : null}
+      </div>
+    </details>
+  );
+}

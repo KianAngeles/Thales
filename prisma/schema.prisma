@@ -744,6 +744,20 @@ model UsageEntry {
   @@index([status, expiresAt])
 }
 
+/// Shared scholarly provider responses. The lookup input is stored as a hash.
+model ScholarCacheEntry {
+  id        String   @id @default(cuid())
+  kind      String
+  provider  String
+  cacheKey  String
+  payload   Json
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([kind, provider, cacheKey])
+  @@index([expiresAt])
+}
+
 // ---------------------------------------------------------------------------
 // Research Workspace — see docs/research/data-model.md
 // ---------------------------------------------------------------------------

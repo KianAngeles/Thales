@@ -1,8 +1,6 @@
 # R7 — Scholar Search and Source Discovery
 
-**Not built yet.** This document exists so that R0–R6 do not create
-architectural problems for it. Everything R7 needs from earlier phases is
-listed in §11; all of it is cheap now and expensive later.
+The Sources tab implements this design. §11 records the dependencies from R0–R6.
 
 The governing rule of this entire document:
 
@@ -55,10 +53,9 @@ URL from the provider, a successful fetch, successful storage, and
 `Document.extractionStatus === READY`. Any failure leaves the source at the tier
 it already had, with a specific reason shown.
 
-The student can always promote a source manually by uploading the PDF they
-obtained themselves through their library — which is the expected path for
-paywalled papers and must be a first-class, one-click action on every
-`METADATA_ONLY` card, not a fallback buried in a menu.
+A metadata or abstract result can be added and opened directly at its PDF
+upload form. A DOI found on an uploaded PDF can also suggest attaching it to an
+existing discovered source, pending the student’s choice.
 
 ### Why the distinction is not negotiable
 
@@ -81,15 +78,26 @@ through `app/api/research/search/route.ts` and the adapters in
 
 | Provider | Strengths | Abstracts | OA PDF links | Notes |
 | --- | --- | --- | --- | --- |
-| **OpenAlex** | Broadest coverage, good filters, cursor pagination, generous limits | Yes, as an **inverted index** that must be reconstructed | Yes (`best_oa_location`) | Primary. Polite pool via a `mailto` parameter |
+| **OpenAlex** | Broadest coverage, good filters, cursor pagination, generous limits | Yes, as an **inverted index** that must be reconstructed | Yes (`best_oa_location`) | Primary. Cursor pagination after page one needs an API key |
 | **Crossref** | Authoritative DOI registry; the metadata source of record | Rarely, and as JATS XML when present | No | Primary for **DOI lookup** and metadata verification |
 | **Semantic Scholar** | Best abstracts, citation counts, `openAccessPdf` | Yes, plain text | Yes | Tightest rate limits of the four; treat as a bonus, never a dependency |
-| **arXiv** | Preprints in CS/physics/maths | Always | **Always** — the only provider where `FULL_TEXT` is routinely achievable | Atom XML, not JSON. Asks for a delay between requests |
+| **arXiv** | Preprints in CS/physics/maths | Usually | Published PDFs can be opened on arXiv. Automatic storage requires documented reuse rights. | Atom XML. One connection at a time and at least three seconds between starts. |
 
 **Every rate limit, quota, and terms-of-use detail above must be re-verified
 against each provider's current documentation at implementation time**, and the
-polite-pool contact address must be a real, monitored one. Adapters must handle
+contact address must be a real, monitored one. Adapters must handle
 `429` and `503` by backing off and falling through, never by retrying tightly.
+
+For OpenAlex, configure `SCHOLAR_CONTACT_EMAIL` with a monitored Thales address
+for the User-Agent. `OPENALEX_API_KEY` is optional for first-page search and DOI
+lookup and required to follow cursors beyond page one. OpenAlex replaced its
+`mailto` polite pool with [API keys](https://help.openalex.org/api/authentication/).
+The adapter searches titles, abstracts and keywords using the
+[scoped search parameter](https://help.openalex.org/api/searching/).
+Crossref uses `SCHOLAR_CONTACT_EMAIL` for its polite pool. An optional
+`SEMANTIC_SCHOLAR_API_KEY` enables higher-confidence access to Semantic Scholar
+enrichment. Apply the ScholarCacheEntry migration before enabling discovery.
+The arXiv adapter uses that table to coordinate a deployment-wide request lease.
 
 ### Fallback behaviour
 
@@ -285,8 +293,11 @@ Keyed on user id. Fails open, like the existing rules. On top of that:
 
 ## 10. Fetching PDFs
 
-Only for results where a provider published an open-access PDF URL. Never
-otherwise.
+Fetch is available only for provider-published open-access PDF URLs. For
+arXiv-hosted links, Thales additionally requires a documented CC0, CC BY, or
+CC BY-SA license before automatic storage. Students can open the paper on arXiv
+and upload a copy they have permission to use. See the
+[arXiv API terms](https://info.arxiv.org/help/api/tou.html).
 
 1. Validate the URL: `https` only, host not private/loopback, and a redirect
    chain that is followed at most 3 times with the same checks each hop —

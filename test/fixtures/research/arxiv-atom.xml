@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:os="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <os:totalResults>1</os:totalResults>
+  <entry>
+    <id>http://arxiv.org/abs/hep-ex/0307015v1</id>
+    <title>Multi-Electron Production at High Transverse Momenta in ep Collisions at HERA</title>
+    <published>2007-02-27T16:02:02-05:00</published>
+    <summary>Example summary with math &amp; punctuation.</summary>
+    <author><name>H1 Collaboration</name><arxiv:affiliation>HERA</arxiv:affiliation></author>
+    <link href="http://arxiv.org/abs/hep-ex/0307015v1" rel="alternate" type="text/html" />
+    <link href="http://arxiv.org/pdf/hep-ex/0307015v1" rel="related" title="pdf" type="application/pdf" />
+  </entry>
+</feed>

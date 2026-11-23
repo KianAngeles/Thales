@@ -31,6 +31,7 @@ import {
   reorderSources,
   setTriage,
 } from "@/src/features/research/server/sources";
+import type { UploadMergeOffer } from "@/src/features/research/server/scholar/upload-match";
 import { extractSourceMetadata } from "@/src/features/research/server/metadata-extraction";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
@@ -55,6 +56,7 @@ export type SourceFormState = {
   /** Set on a completed add, so the dialog can close and the row can focus. */
   sourceId?: string;
   saved?: boolean;
+  mergeOffers?: UploadMergeOffer[];
 };
 
 function toFieldErrors(
@@ -267,6 +269,7 @@ export async function addUploadedSourceAction(
     return { message: "That project could not be found." };
   }
 
+  const mergeOffers: UploadMergeOffer[] = [];
   const addedIds: string[] = [];
   const duplicateNames: string[] = [];
   const problems: { name: string; message: string }[] = [];
@@ -284,6 +287,11 @@ export async function addUploadedSourceAction(
     if (result.ok) {
       addedIds.push(result.id);
       await fillInMetadata(appUser.id, appUser.timeZone, result.id);
+      continue;
+    }
+
+    if (result.reason === "merge") {
+      if (!mergeOffers.some((offer) => offer.documentId === result.offer.documentId)) mergeOffers.push(result.offer);
       continue;
     }
 
@@ -328,6 +336,7 @@ export async function addUploadedSourceAction(
       capped,
     }),
     sourceId: addedIds[0] ?? firstDuplicateId,
+    ...(mergeOffers.length ? { mergeOffers } : {}),
   };
 }
 

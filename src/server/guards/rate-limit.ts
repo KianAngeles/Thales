@@ -65,6 +65,9 @@ export const rateLimits = {
     windowMs: 10 * 60_000,
   },
   export: { scope: "export", limit: 5, windowMs: 60 * 60_000 },
+  researchSearch: { scope: "research-search", limit: 30, windowMs: 5 * 60_000 },
+  researchImport: { scope: "research-import", limit: 60, windowMs: 60 * 60_000 },
+  researchPdfFetch: { scope: "research-pdf", limit: 20, windowMs: 60 * 60_000 },
   chat: { scope: "chat", limit: 30, windowMs: 60_000 },
   upload: { scope: "upload", limit: 20, windowMs: 10 * 60_000 },
 } as const satisfies Record<string, RateLimitRule>;
