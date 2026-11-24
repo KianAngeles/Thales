@@ -1,17 +1,35 @@
 import "server-only";
 
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { getAppUserByAuthId } from "@/src/server/auth/users";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
-export const getOptionalUser = cache(async () => {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+const fetchSession: typeof fetch = (input, init) =>
+  fetch(input, {
+    ...init,
+    cache: "no-store",
+    // A fresh signal also opts out of Next's per-render fetch memoization,
+    // so a retry reaches Supabase instead of replaying the first response.
+    signal: AbortSignal.timeout(5_000),
+  });
 
-  return user;
+export const getOptionalUser = cache(async () => {
+  const supabase = await createServerSupabaseClient(fetchSession);
+  const firstAttempt = await supabase.auth.getUser();
+  if (!isAuthRetryableFetchError(firstAttempt.error)) {
+    return firstAttempt.data.user;
+  }
+
+  const retry = await supabase.auth.getUser();
+  if (isAuthRetryableFetchError(retry.error)) {
+    throw new Error("Unable to verify your sign-in. Try again in a moment.", {
+      cause: retry.error,
+    });
+  }
+
+  return retry.data.user;
 });
 
 export const getCurrentUserState = cache(async () => {
