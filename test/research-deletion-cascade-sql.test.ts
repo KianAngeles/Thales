@@ -114,7 +114,7 @@ beforeEach(async () => {
       ('a3','THEME_MAP','{}'::jsonb,'groq-test',ARRAY[]::TEXT[],NOW(),'p2','u2');
 
     INSERT INTO "ChatSession"("id","userId","researchProjectId")
-    VALUES ('c1','u1','p1');
+    VALUES ('c1','u1','p1'), ('c2','u1','p1'), ('c3','u2','p2');
 
     INSERT INTO "ResearchSection"
       ("id","slot","title","order","updatedAt","projectId","userId")
@@ -277,7 +277,8 @@ describe("R3 artifacts and project chats", () => {
     await db.exec(`DELETE FROM "ResearchProject" WHERE "userId" = 'u1';`);
 
     expect(await count("ResearchArtifact", `"userId" = 'u1'`)).toBe(0);
-    expect(await count("ChatSession", `"researchProjectId" IS NOT NULL`)).toBe(0);
+    expect(await count("ChatSession", `"researchProjectId" = 'p1'`)).toBe(0);
+    expect(await count("ChatSession", `"researchProjectId" = 'p2'`)).toBe(1);
   });
 
   it("leave another student's artifacts alone", async () => {

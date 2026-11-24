@@ -11,7 +11,8 @@ import {
   readCoachRun,
   readSavedQuestion,
 } from "@/src/features/research/domain/question";
-import { readLandingChat } from "@/src/features/research/server/landing";
+import { researchChatHref } from "@/src/features/research/domain/chats";
+import { listProjectResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { ResearchLaunchNote } from "@/src/features/research/ui/research-launch-note";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
@@ -41,6 +42,7 @@ import { QuestionSummaryCard } from "@/src/features/research/ui/question-summary
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { Badge } from "@/src/ui/badge";
+import { buttonVariants } from "@/src/ui/button";
 import type { ReactNode } from "react";
 
 // The workspace for one project.
@@ -71,7 +73,7 @@ export default async function ResearchProjectPage(props: {
   // Repeated section parameters arrive as an array.
   searchParams: Promise<{
     section?: string | string[]; scholarIntent?: string; lookup?: string;
-    tab?: string; askPreview?: string; ask?: string; chat?: string; view?: string;
+    tab?: string; askPreview?: string; ask?: string; chat?: string | string[]; view?: string;
   }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
@@ -101,8 +103,14 @@ export default async function ResearchProjectPage(props: {
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const chatId = typeof searchParams.chat === "string" ? searchParams.chat.slice(0, 80) : "";
-  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, initialChat] =
+  const chatId = searchParams.chat;
+  if (chatId !== undefined && (typeof chatId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(chatId))) {
+    notFound();
+  }
+  const initialChat = chatId ? await readProjectResearchChat(appUser.id, project.id, chatId) : null;
+  if (chatId && !initialChat) notFound();
+
+  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats] =
     await Promise.all([
       listSources(appUser.id, project.id),
       listSourcesNeedingCards(appUser.id, project.id),
@@ -113,7 +121,7 @@ export default async function ResearchProjectPage(props: {
       // kept apart, and only the open section's reaches the browser.
       listDraftSections(appUser.id, project.id),
       getUsageSnapshotForUser(appUser.id, appUser.timeZone),
-      chatId ? readLandingChat(appUser.id, project.id, chatId) : null,
+      listProjectResearchChats(appUser.id, project.id),
     ]);
 
   // The matrix and the coverage warnings are derived here, on the server,
@@ -185,6 +193,7 @@ export default async function ResearchProjectPage(props: {
           qualifyingSourceIds={qualifyingSourceIds}
           launchToken={typeof searchParams.ask === "string" ? searchParams.ask : undefined}
           initialChat={initialChat}
+          chats={chats}
           view={typeof searchParams.view === "string" ? searchParams.view : undefined}
           hasResearchQuestion={Boolean(project.researchQuestion)}
           remainingCredits={usage.remainingCredits}
@@ -292,13 +301,18 @@ export default async function ResearchProjectPage(props: {
   return (
     <div className="space-y-8">
       <div className="space-y-5">
-        <Link
-          href="/research"
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <BackIcon />
-          Research
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link
+            href="/research"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <BackIcon />
+            Research
+          </Link>
+          <Link href={researchChatHref(project.id, initialChat?.id)} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+            Chats
+          </Link>
+        </div>
 
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">

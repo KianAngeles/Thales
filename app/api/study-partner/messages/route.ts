@@ -99,18 +99,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!isAnyChatProviderConfigured()) {
-    return finalizeResponse(
-      NextResponse.json(
-        {
-          message:
-            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
-        },
-        { status: 503 },
-      ),
-    );
-  }
-
   const surface =
     body?.surface === "WIDGET"
       ? ChatSessionSurface.WIDGET
@@ -126,6 +114,7 @@ export async function POST(request: NextRequest) {
         where: {
           id: sessionId,
           userId: appUser.id,
+          mode: { not: ChatSessionMode.RESEARCH },
         },
         select: {
           id: true,
@@ -146,6 +135,18 @@ export async function POST(request: NextRequest) {
   if (sessionId && !existingSession) {
     return finalizeResponse(
       NextResponse.json({ message: "Conversation not found." }, { status: 404 }),
+    );
+  }
+
+  if (!isAnyChatProviderConfigured()) {
+    return finalizeResponse(
+      NextResponse.json(
+        {
+          message:
+            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
+        },
+        { status: 503 },
+      ),
     );
   }
 

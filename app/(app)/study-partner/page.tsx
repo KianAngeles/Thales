@@ -1,4 +1,6 @@
+import { ChatSessionMode } from "@prisma/client";
 import { Suspense } from "react";
+import { researchChatHref } from "@/src/features/research/domain/chats";
 import { notFound, redirect } from "next/navigation";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
@@ -34,6 +36,12 @@ export default async function StudyPartnerPage(props: {
     }
 
     notFound();
+  }
+
+  const selected = sessions.find((session) => session.id === requestedSessionId);
+  if (selected?.mode === ChatSessionMode.RESEARCH) {
+    if (!selected.researchProjectId) notFound();
+    redirect(researchChatHref(selected.researchProjectId, selected.id));
   }
 
   return (

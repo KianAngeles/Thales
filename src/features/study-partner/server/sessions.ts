@@ -108,6 +108,7 @@ const chatSessionListSelect = {
   title: true,
   mode: true,
   pinned: true,
+  researchProject: { select: { id: true, title: true } },
   createdAt: true,
   updatedAt: true,
   documentId: true,
@@ -185,6 +186,7 @@ const chatSessionDetailSelect = {
   id: true,
   title: true,
   mode: true,
+  researchProjectId: true,
   createdAt: true,
   updatedAt: true,
   documentId: true,
@@ -233,6 +235,7 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
       // Widget threads are throwaway questions with a one-day life; they
       // would only clutter the saved conversation list.
       surface: ChatSessionSurface.WORKSPACE,
+      OR: [{ mode: { not: ChatSessionMode.RESEARCH } }, { researchProject: { userId: appUser.id } }],
     },
     orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
     take: 50,

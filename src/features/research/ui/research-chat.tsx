@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
+import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
@@ -23,30 +26,35 @@ const PROVIDER_LABELS: Record<string, string> = {
   OPENROUTER: "OpenRouter",
 };
 
-type Turn = {
-  role: "user" | "assistant";
-  text: string;
-  provider?: string;
-  model?: string;
-};
-
 export function ResearchChat({
   projectId,
   sourceCount,
   launchToken,
-  initialChat,
+  sessionId,
+  title,
+  initialTurns = [],
 }: {
   projectId: string;
   /** Sources in the pack, so the label can say what "grounded" means here. */
   sourceCount: number;
   launchToken?: string;
-  initialChat?: { id: string; turns: Turn[] } | null;
+  sessionId?: string;
+  title?: string;
+  initialTurns?: ResearchChatTurn[];
 }) {
-  const [turns, setTurns] = useState<Turn[]>(initialChat?.turns ?? []);
+  const router = useRouter();
+  const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const sessionRef = useRef<string | null>(initialChat?.id ?? null);
+  const sessionRef = useRef<string | null>(sessionId ?? null);
+  const mounted = useRef(false);
+  const projectPath = "/research/" + encodeURIComponent(projectId);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function send(text = draft) {
     const message = text.trim();
@@ -64,6 +72,7 @@ export function ResearchChat({
       { role: "assistant", text: "" },
     ]);
 
+    let accepted = false;
     try {
       const response = await fetch("/api/research/messages", {
         method: "POST",
@@ -119,8 +128,18 @@ export function ResearchChat({
             continue;
           }
 
-          if (event.type === "session") {
-            sessionRef.current = String(event.sessionId);
+          if (event.type === "session" && typeof event.sessionId === "string") {
+            const isNew = !sessionRef.current;
+            sessionRef.current = event.sessionId;
+            accepted = true;
+            if (isNew && mounted.current) {
+              const url = new URL(window.location.href);
+              if (url.pathname === projectPath && !url.searchParams.has("chat")) {
+                url.searchParams.set("chat", event.sessionId);
+                url.searchParams.delete("ask");
+                window.history.replaceState(window.history.state, "", url);
+              }
+            }
             continue;
           }
 
@@ -159,7 +178,10 @@ export function ResearchChat({
     } catch {
       setError("The connection dropped. Your message was saved — ask again.");
     } finally {
-      setSending(false);
+      if (mounted.current) {
+        setSending(false);
+        if (accepted && window.location.pathname === projectPath) router.refresh();
+      }
     }
   }
 
@@ -174,10 +196,10 @@ export function ResearchChat({
   }, [launchToken, sourceCount]);
 
   return (
-    <div id="research-chat" className="scroll-mt-6 space-y-4">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-          Ask about your sources
+        <h3 className="wrap-anywhere font-sans text-base font-semibold text-foreground">
+          {title ?? "Ask about your sources"}
         </h3>
         <Badge size="sm" tone="primary">
           {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
@@ -225,13 +247,20 @@ export function ResearchChat({
         </p>
       ) : null}
 
+      {sourceCount === 0 ? (
+        <p className="text-sm text-muted">
+          <Link href={projectPath + "?tab=sources"} className="font-medium text-primary underline underline-offset-4">
+            Generate a source card
+          </Link>{" "}before asking about this project.
+        </p>
+      ) : null}
       <div className="space-y-2">
         <Textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           rows={3}
           maxLength={maxResearchChatMessageCharacters}
-          disabled={sourceCount === 0}
+          disabled={sourceCount === 0 || sending}
           className="min-h-[96px]"
           aria-label="Ask about your sources"
           placeholder="Which of my sources disagree about tenure?"

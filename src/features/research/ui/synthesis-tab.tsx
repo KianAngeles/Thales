@@ -18,7 +18,8 @@ import { GapAnalysisView } from "@/src/features/research/ui/gap-analysis";
 import { LiteratureMatrix } from "@/src/features/research/ui/literature-matrix";
 import { StalenessBanner } from "@/src/features/research/ui/staleness-banner";
 import { SynthesisPanel } from "@/src/features/research/ui/synthesis-panel";
-import type { readLandingChat } from "@/src/features/research/server/landing";
+import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
+import { ResearchChatList } from "@/src/features/research/ui/research-chat-list";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { ThemeMapView } from "@/src/features/research/ui/theme-map";
 import { Card } from "@/src/ui/card";
@@ -45,6 +46,7 @@ export function SynthesisTab({
   allowanceCredits,
   launchToken,
   initialChat,
+  chats,
   view,
 }: {
   projectId: string;
@@ -59,7 +61,8 @@ export function SynthesisTab({
   remainingCredits: number;
   allowanceCredits: number;
   launchToken?: string;
-  initialChat?: Awaited<ReturnType<typeof readLandingChat>>;
+  initialChat: ResearchChatThread | null;
+  chats: ProjectResearchChat[];
   view?: string;
 }) {
   const byKind = new Map(artifacts.map((artifact) => [artifact.kind, artifact]));
@@ -170,17 +173,20 @@ export function SynthesisTab({
         ) : null}
       </SynthesisPanel>
 
-      {qualifyingSourceIds.length > 0 || initialChat ? (
-        <Card tone="quiet">
+      <div id="research-chat" className="grid scroll-mt-6 gap-5 xl:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
+        <ResearchChatList projectId={projectId} chats={chats} activeSessionId={initialChat?.id} />
+        <Card tone="quiet" className="min-w-0">
           <ResearchChat
-            key={initialChat?.id ?? "new"}
+            key={initialChat?.id ?? launchToken ?? "new"}
             projectId={projectId}
             sourceCount={qualifyingSourceIds.length}
-            launchToken={launchToken}
-            initialChat={initialChat}
+            launchToken={initialChat ? undefined : launchToken}
+            sessionId={initialChat?.id}
+            title={initialChat?.title}
+            initialTurns={initialChat?.turns}
           />
         </Card>
-      ) : null}
+      </div>
     </div>
   );
 }

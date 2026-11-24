@@ -5,7 +5,9 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import Link from "next/link";
 import { getNextStep, getPhase, toPhaseParam } from "@/src/features/research/domain/phases";
-import { listRecentResearchChats, readLandingProjects } from "@/src/features/research/server/landing";
+import { researchChatHref } from "@/src/features/research/domain/chats";
+import { listRecentResearchChats } from "@/src/features/research/server/chats";
+import { readLandingProjects } from "@/src/features/research/server/landing";
 import { ResearchLandingComposer } from "@/src/features/research/ui/research-landing-composer";
 import { ScholarSearch } from "@/src/features/research/ui/scholar-search";
 
@@ -73,15 +75,18 @@ export default async function ResearchPage(props: {
             <h2 id="research-continue" className="font-sans text-xs font-semibold uppercase tracking-[0.12em] text-muted">Continue</h2>
             {chats.length ? (
               <ul className="divide-y divide-border border-b border-border">
-                {chats.map((chat) => (
+                {chats.flatMap((chat) => chat.researchProject ? [(
                   <li key={chat.id}>
-                    <Link href={"/research/" + chat.researchProjectId + "?tab=synthesis&chat=" + chat.id + "#research-chat"}
+                    <Link href={researchChatHref(chat.researchProject.id, chat.id)}
                       className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm hover:text-primary">
-                      <span className="line-clamp-2 wrap-anywhere">{chat.messages[0]?.content || chat.title}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate">{chat.title}</span>
+                        <span className="block truncate text-xs text-muted">{chat.researchProject.title}</span>
+                      </span>
                       <time dateTime={chat.updatedAt.toISOString()} className="shrink-0 text-xs text-muted">{date.format(chat.updatedAt)}</time>
                     </Link>
                   </li>
-                ))}
+                )] : [])}
               </ul>
             ) : <p className="mt-3 text-sm text-muted">Recent project chats will appear here.</p>}
           </section>

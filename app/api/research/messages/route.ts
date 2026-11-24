@@ -5,6 +5,7 @@ import {
   ChatMessageRole,
   ChatSessionMode,
   ChatSessionSurface,
+  Prisma,
   UsageFeature,
 } from "@prisma/client";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
@@ -19,6 +20,8 @@ import {
 } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
+import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { projectChatScope } from "@/src/features/research/server/chats";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
@@ -73,18 +76,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!isAnyChatProviderConfigured()) {
-    return finalizeResponse(
-      NextResponse.json(
-        {
-          message:
-            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat.",
-        },
-        { status: 503 },
-      ),
-    );
-  }
-
   let body: { projectId?: unknown; message?: unknown; sessionId?: unknown };
 
   try {
@@ -130,6 +121,40 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const scope = projectChatScope(appUser.id, projectId);
+  const existingSession = sessionId
+    ? await prisma.chatSession.findFirst({
+        where: { ...scope, id: sessionId },
+        select: {
+          id: true,
+          messages: {
+            orderBy: { createdAt: "desc" },
+            take: HISTORY_WINDOW,
+            select: { role: true, content: true },
+          },
+        },
+      })
+    : null;
+
+  if (sessionId && !existingSession) {
+    return finalizeResponse(NextResponse.json(
+      { message: "Conversation not found." },
+      { status: 404 },
+    ));
+  }
+
+  if (!isAnyChatProviderConfigured()) {
+    return finalizeResponse(
+      NextResponse.json(
+        {
+          message:
+            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat.",
+        },
+        { status: 503 },
+      ),
+    );
+  }
+
   const context = await buildResearchChatContext(
     appUser.id,
     projectId,
@@ -147,22 +172,6 @@ export async function POST(request: NextRequest) {
       ),
     );
   }
-
-  // Owner-scoped on both the session and the project: a session id from the
-  // client names a row, and naming one is not owning it.
-  const existingSession = sessionId
-    ? await prisma.chatSession.findFirst({
-        where: { id: sessionId, userId: appUser.id, researchProjectId: projectId },
-        select: {
-          id: true,
-          messages: {
-            orderBy: { createdAt: "desc" },
-            take: HISTORY_WINDOW,
-            select: { role: true, content: true },
-          },
-        },
-      })
-    : null;
 
   const history = existingSession
     ? [...existingSession.messages].reverse().map((entry) => ({
@@ -207,26 +216,35 @@ export async function POST(request: NextRequest) {
     throw error;
   }
 
-  const session =
-    existingSession ??
-    (await prisma.chatSession.create({
-      data: {
-        userId: appUser.id,
-        researchProjectId: projectId,
-        mode: ChatSessionMode.RESEARCH,
-        surface: ChatSessionSurface.WORKSPACE,
-        title: project.title,
-      },
-      select: { id: true },
-    }));
-
-  await prisma.chatMessage.create({
-    data: {
-      sessionId: session.id,
-      role: ChatMessageRole.USER,
-      content: message,
-    },
-  });
+  const firstMessage = { role: ChatMessageRole.USER, content: message };
+  let session: { id: string };
+  try {
+    session = existingSession
+      ? await prisma.chatSession.update({
+          where: { ...scope, id: existingSession.id },
+          data: { updatedAt: new Date(), messages: { create: firstMessage } },
+          select: { id: true },
+        })
+      : await prisma.chatSession.create({
+          data: {
+            userId: appUser.id,
+            researchProjectId: projectId,
+            mode: ChatSessionMode.RESEARCH,
+            surface: ChatSessionSurface.WORKSPACE,
+            title: buildSessionTitle(message) || project.title,
+            messages: { create: firstMessage },
+          },
+          select: { id: true },
+        });
+  } catch (error) {
+    await turn.settle().catch((settleError: unknown) => {
+      console.error("[research.chat] could not release usage after a write failure:", settleError);
+    });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2003")) {
+      return finalizeResponse(NextResponse.json({ message: "Conversation not found." }, { status: 404 }));
+    }
+    throw error;
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -299,6 +317,7 @@ export async function POST(request: NextRequest) {
             console.error("[research.chat] could not report usage:", error);
           }
 
+          revalidatePath("/research");
           revalidatePath(`/research/${projectId}`);
           controller.close();
         }
