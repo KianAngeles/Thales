@@ -1,0 +1,180 @@
+import { ChatSessionMode, ChatSessionSurface } from "@prisma/client";
+import { NextRequest } from "next/server";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  findFirst: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  createMessage: vi.fn(),
+  buildContext: vi.fn(),
+  beginTurn: vi.fn(),
+  readProject: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    chatSession: { findMany: mocks.findMany, findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
+    chatMessage: { create: mocks.createMessage },
+  },
+}));
+vi.mock("@/src/server/guards/require-api-user", () => ({
+  requireApiUser: async () => ({
+    ok: true,
+    appUser: { id: "owner", timeZone: "UTC" },
+    finalizeResponse: (response: Response) => response,
+  }),
+}));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: async () => ({ ok: true }),
+  rateLimits: { chat: {} },
+  retryAfterSeconds: vi.fn(),
+}));
+vi.mock("@/src/features/research/server/projects", () => ({
+  readOwnedProject: mocks.readProject,
+}));
+vi.mock("@/src/features/research/server/research-chat", () => ({
+  buildResearchChatContext: mocks.buildContext,
+}));
+vi.mock("@/src/features/study-partner/server/chain", () => ({
+  isAnyChatProviderConfigured: () => true,
+  streamStudyPartnerReply: async function* () { yield { type: "chunk", text: "Saved reply" }; },
+}));
+vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: async () => ({}) }));
+vi.mock("@/src/features/usage/domain/estimates", () => ({ estimateChatTurn: vi.fn() }));
+vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.beginTurn, isUsageLimitError: vi.fn() }));
+
+import { POST } from "@/app/api/research/messages/route";
+import { listProjectResearchChats, listRecentResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
+
+const project = "project-one";
+const ownScope = {
+  userId: "owner",
+  researchProjectId: project,
+  researchProject: { userId: "owner" },
+  mode: ChatSessionMode.RESEARCH,
+  surface: ChatSessionSurface.WORKSPACE,
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
+  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1 });
+  mocks.beginTurn.mockResolvedValue({
+    run: (work: () => Promise<void>) => work(),
+    settle: async () => ({}),
+  });
+});
+
+function post(sessionId: string | null, message = "Can I compare these methods?") {
+  return POST(new NextRequest("http://localhost/api/research/messages", {
+    method: "POST",
+    body: JSON.stringify({ projectId: project, sessionId, message }),
+  }));
+}
+
+it("lists only owned project chats newest first and selects the message count", async () => {
+  const rows = [{ id: "newest", title: "Methods", updatedAt: new Date(), _count: { messages: 4 } }];
+  mocks.findMany.mockResolvedValue(rows);
+
+  await expect(listProjectResearchChats("owner", project)).resolves.toEqual([
+    { id: "newest", title: "Methods", updatedAt: rows[0].updatedAt, messageCount: 4 },
+  ]);
+  expect(mocks.findMany).toHaveBeenCalledExactlyOnceWith({
+    where: ownScope,
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    select: { id: true, title: true, updatedAt: true, _count: { select: { messages: true } } },
+  });
+});
+
+it("uses current titles for the landing page's recent owned Research chats", async () => {
+  mocks.findMany.mockResolvedValue([]);
+  await listRecentResearchChats("owner");
+  expect(mocks.findMany).toHaveBeenCalledExactlyOnceWith({
+    where: {
+      userId: "owner",
+      mode: ChatSessionMode.RESEARCH,
+      surface: ChatSessionSurface.WORKSPACE,
+      researchProject: { userId: "owner", archivedAt: null },
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: 3,
+    select: { id: true, title: true, updatedAt: true, researchProject: { select: { id: true, title: true } } },
+  });
+});
+
+it.each([
+  ["another user's thread", { userId: "someone-else", researchProjectId: project }],
+  ["another project's thread", { userId: "owner", researchProjectId: "project-two" }],
+])("rejects %s on both the read and post paths", async (_name, thread) => {
+  mocks.findFirst.mockImplementation(async ({ where }) =>
+    where.userId === thread.userId && where.researchProjectId === thread.researchProjectId
+      ? { id: "other-chat", messages: [] }
+      : null,
+  );
+
+  await expect(readProjectResearchChat("owner", project, "other-chat")).resolves.toBeNull();
+  const response = await post("other-chat");
+  expect(response.status).toBe(404);
+  await expect(response.json()).resolves.toEqual({ message: "Conversation not found." });
+  for (const [query] of mocks.findFirst.mock.calls) {
+    expect(query.where).toEqual({ ...ownScope, id: "other-chat" });
+  }
+  expect(mocks.buildContext).not.toHaveBeenCalled();
+  expect(mocks.beginTurn).not.toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("loads saved messages and continues the same session ID", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "resume-here",
+    title: "Methods",
+    messages: [{ role: "USER", content: "First question", provider: null, model: null }],
+  });
+  mocks.update.mockResolvedValue({ id: "resume-here" });
+
+  await expect(readProjectResearchChat("owner", project, "resume-here")).resolves.toMatchObject({
+    id: "resume-here", title: "Methods", turns: [{ role: "user", text: "First question" }],
+  });
+  expect(mocks.findFirst.mock.calls[0][0].select.messages).toMatchObject({
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const response = await post("resume-here");
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain('"sessionId":"resume-here"');
+  expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+    where: { ...ownScope, id: "resume-here" },
+    data: {
+      updatedAt: expect.any(Date),
+      messages: { create: { role: "USER", content: "Can I compare these methods?" } },
+    },
+    select: { id: true },
+  });
+  expect(mocks.createMessage).toHaveBeenCalledWith({
+    data: expect.objectContaining({ sessionId: "resume-here", role: "ASSISTANT" }),
+  });
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("creates a fresh workspace thread titled from its first message", async () => {
+  mocks.create.mockResolvedValue({ id: "new-chat" });
+
+  const response = await post(null, "  Compare    methods  ");
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain('"sessionId":"new-chat"');
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
+    data: {
+      userId: "owner",
+      researchProjectId: project,
+      mode: "RESEARCH",
+      surface: "WORKSPACE",
+      title: "Compare methods",
+      messages: { create: { role: "USER", content: "Compare    methods" } },
+    },
+    select: { id: true },
+  });
+  expect(mocks.update).not.toHaveBeenCalled();
+});

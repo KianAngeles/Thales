@@ -13,6 +13,7 @@ import {
   useTransition,
 } from "react";
 import type { SVGProps } from "react";
+import { researchChatHref } from "@/src/features/research/domain/chats";
 import { SiteMark } from "@/src/ui/layout/site-mark";
 import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 import {
@@ -500,9 +501,9 @@ export function AppSidebar({
       return;
     }
 
-    const wasActive =
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("session") === chat.id;
+    const researchProject = chat.mode === "RESEARCH" ? chat.researchProject : null;
+    const selectedChat = new URLSearchParams(window.location.search).get(researchProject ? "chat" : "session");
+    const wasActive = selectedChat === chat.id;
 
     setDeletedIds((prev) => new Set(prev).add(chat.id));
 
@@ -518,7 +519,7 @@ export function AppSidebar({
       }
 
       if (wasActive) {
-        router.replace("/study-partner");
+        router.replace(researchProject ? researchChatHref(researchProject.id) : "/study-partner");
       } else {
         router.refresh();
       }
@@ -544,9 +545,10 @@ export function AppSidebar({
     }
 
     return effectiveChats.filter((chat) => {
-      const latestMessage = chat.messages[0]?.content ?? "";
+      const latestMessage = chat.messages?.[0]?.content ?? "";
       return (
         chat.title.toLowerCase().includes(query) ||
+        (chat.researchProject?.title.toLowerCase().includes(query) ?? false) ||
         latestMessage.toLowerCase().includes(query)
       );
     });
@@ -696,6 +698,7 @@ export function AppSidebar({
                     {filteredChats.map((chat) => {
                       const isRenaming = renamingId === chat.id;
                       const isMenuOpen = openMenuId === chat.id;
+                      const researchProject = chat.mode === "RESEARCH" ? chat.researchProject : null;
 
                       return (
                         <div key={chat.id} className="group/chat relative">
@@ -721,10 +724,11 @@ export function AppSidebar({
                           ) : (
                             <>
                               <Link
-                                href={`/study-partner?session=${chat.id}`}
+                                href={researchProject ? researchChatHref(researchProject.id, chat.id) : `/study-partner?session=${chat.id}`}
                                 onNavigate={closeMobileMenu}
                                 className="block truncate rounded-xl py-2.5 pl-3 pr-9 text-sm text-foreground/90 hover:bg-surface-strong hover:text-foreground"
                                 title={chat.title}
+                                aria-label={researchProject ? chat.title + " · " + researchProject.title : undefined}
                               >
                                 {chat.pinned ? (
                                   <PinIcon className="mr-1.5 inline size-3 shrink-0 -translate-y-px text-primary" />
@@ -737,6 +741,9 @@ export function AppSidebar({
                                 ) : (
                                   truncateChatTitle(chat.title)
                                 )}
+                                {researchProject ? (
+                                  <span className="block truncate text-xs text-muted">{researchProject.title}</span>
+                                ) : null}
                               </Link>
 
                               <ChatActionsMenu

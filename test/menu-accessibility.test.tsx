@@ -50,6 +50,21 @@ import { AppSidebar } from "@/src/ui/layout/app-sidebar";
 
 afterEach(cleanup);
 
+it("labels Research threads with their project and links to their Research view", () => {
+  render(<AppSidebar
+    chats={[
+      { id: "research-1", title: "Compare papers", mode: "RESEARCH", pinned: true, researchProject: { id: "project-1", title: "Literature review" } } as never,
+      { id: "general-1", title: "General question", mode: "GENERAL", pinned: false } as never,
+    ]}
+    userEmail={null}
+    userDisplayName={null}
+  />);
+  expect(screen.getByRole("link", { name: "Compare papers · Literature review" }).getAttribute("href"))
+    .toBe("/research/project-1?tab=synthesis&chat=research-1#research-chat");
+  expect(screen.getByRole("link", { name: "General question" }).getAttribute("href"))
+    .toBe("/study-partner?session=general-1");
+});
+
 describe("shared menu keyboard behavior", () => {
   it("unmounts closed items and navigates only enabled items", () => {
     render(

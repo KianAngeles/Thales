@@ -19,6 +19,7 @@ import {
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
+import { projectChatScope } from "@/src/features/research/server/chats";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 
@@ -82,6 +83,7 @@ export async function sendStudyPartnerMessageAction(
         where: {
           id: sessionId,
           userId: appUser.id,
+          mode: { not: ChatSessionMode.RESEARCH },
         },
         select: {
           id: true,
@@ -274,9 +276,16 @@ export async function sendStudyPartnerMessageAction(
   redirect(redirectTarget);
 }
 
+function revalidateResearchChatRoutes(projectId: string | null) {
+  if (!projectId) return;
+  revalidatePath("/research");
+  revalidatePath("/research/" + projectId);
+}
+
 export async function renameStudyPartnerSessionAction(
   sessionId: string,
   title: string,
+  projectId?: string,
 ): Promise<ChatSessionActionResult> {
   const appUser = await requireOnboardedAppUser();
   const trimmedTitle = title.trim().slice(0, 120);
@@ -285,30 +294,15 @@ export async function renameStudyPartnerSessionAction(
     return { success: false, message: "Enter a title." };
   }
 
-  const session = await prisma.chatSession.findFirst({
-    where: {
-      id: sessionId,
-      userId: appUser.id,
-    },
-    select: {
-      id: true,
-    },
-  });
+  const where = { id: sessionId, userId: appUser.id, ...(projectId ? projectChatScope(appUser.id, projectId) : {}) };
+  const session = await prisma.chatSession.findFirst({ where, select: { researchProjectId: true } });
+  if (!session) return { success: false, message: "Conversation not found." };
 
-  if (!session) {
-    return { success: false, message: "Conversation not found." };
-  }
-
-  await prisma.chatSession.update({
-    where: {
-      id: session.id,
-    },
-    data: {
-      title: trimmedTitle,
-    },
-  });
+  const { count } = await prisma.chatSession.updateMany({ where, data: { title: trimmedTitle } });
+  if (!count) return { success: false, message: "Conversation not found." };
 
   revalidatePath("/study-partner");
+  revalidateResearchChatRoutes(session.researchProjectId);
 
   return { success: true };
 }
@@ -349,31 +343,22 @@ export async function toggleStudyPartnerSessionPinAction(
 
 export async function deleteStudyPartnerSessionAction(
   sessionId: string,
+  projectId?: string,
 ): Promise<ChatSessionActionResult> {
   const appUser = await requireOnboardedAppUser();
 
+  const where = { id: sessionId, userId: appUser.id, ...(projectId ? projectChatScope(appUser.id, projectId) : {}) };
   const session = await prisma.chatSession.findFirst({
-    where: {
-      id: sessionId,
-      userId: appUser.id,
-    },
-    select: {
-      id: true,
-      documentId: true,
-    },
+    where,
+    select: { documentId: true, researchProjectId: true },
   });
+  if (!session) return { success: false, message: "Conversation not found." };
 
-  if (!session) {
-    return { success: false, message: "Conversation not found." };
-  }
-
-  await prisma.chatSession.delete({
-    where: {
-      id: session.id,
-    },
-  });
+  const { count } = await prisma.chatSession.deleteMany({ where });
+  if (!count) return { success: false, message: "Conversation not found." };
 
   revalidateChatRoutes([session.documentId]);
+  revalidateResearchChatRoutes(session.researchProjectId);
 
   return { success: true };
 }

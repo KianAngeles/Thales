@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatSessionMode } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { maxStudyPartnerMessageCharacters } from "@/src/features/study-partner/domain/message";
 
@@ -11,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   generateStudyPartnerReply: vi.fn(),
   streamStudyPartnerReply: vi.fn(),
   finalizeResponse: vi.fn(),
+  findSession: vi.fn(),
+  createSession: vi.fn(),
+  updateSession: vi.fn(),
+  createMessage: vi.fn(),
+  beginMeteredTurn: vi.fn(),
 }));
 
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -30,7 +36,12 @@ vi.mock("@/src/features/study-partner/server/chain", () => ({
   isAnyChatProviderConfigured: mocks.isAnyChatProviderConfigured,
   streamStudyPartnerReply: mocks.streamStudyPartnerReply,
 }));
-vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    chatSession: { findFirst: mocks.findSession, create: mocks.createSession, update: mocks.updateSession },
+    chatMessage: { create: mocks.createMessage },
+  },
+}));
 vi.mock("@/src/lib/ai/gemini/client", () => ({ geminiChatModel: {} }));
 vi.mock("@/src/lib/supabase/server", () => ({
   createServerSupabaseClient: vi.fn(),
@@ -39,7 +50,7 @@ vi.mock("@/src/features/usage/domain/estimates", () => ({
   estimateChatTurn: vi.fn(),
 }));
 vi.mock("@/src/features/usage/server/meter", () => ({
-  beginMeteredTurn: vi.fn(),
+  beginMeteredTurn: mocks.beginMeteredTurn,
   isUsageLimitError: vi.fn(),
   runMetered: vi.fn(),
 }));
@@ -101,6 +112,38 @@ describe("Study Partner message entry points", () => {
     expect(mocks.checkRateLimit).not.toHaveBeenCalled();
     expect(mocks.isAnyChatProviderConfigured).not.toHaveBeenCalled();
     expect(mocks.streamStudyPartnerReply).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("rejects a Research session ID before generation or writes (provider configured: %s)", async (configured) => {
+    const researchSession = { id: "research-1", userId: "user-1", mode: ChatSessionMode.RESEARCH };
+    mocks.checkRateLimit.mockResolvedValue({ ok: true });
+    mocks.isAnyChatProviderConfigured.mockReturnValue(configured);
+    mocks.findSession.mockImplementation(async ({ where }) =>
+      where.id === researchSession.id &&
+      where.userId === researchSession.userId &&
+      where.mode?.not !== researchSession.mode
+        ? researchSession
+        : null,
+    );
+
+    const { POST } = await import("@/app/api/study-partner/messages/route");
+    const response = await POST(new NextRequest("https://thales.test/api/study-partner/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Follow-up question", sessionId: researchSession.id }),
+    }));
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({ message: "Conversation not found." });
+    expect(mocks.findSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { id: researchSession.id, userId: researchSession.userId, mode: { not: ChatSessionMode.RESEARCH } },
+    }));
+    expect(mocks.isAnyChatProviderConfigured).not.toHaveBeenCalled();
+    expect(mocks.beginMeteredTurn).not.toHaveBeenCalled();
+    expect(mocks.streamStudyPartnerReply).not.toHaveBeenCalled();
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    expect(mocks.updateSession).not.toHaveBeenCalled();
+    expect(mocks.createMessage).not.toHaveBeenCalled();
   });
 
   it("returns validation feedback before provider work in the Server Action", async () => {

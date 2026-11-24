@@ -11,11 +11,10 @@ export default function ResearchProjectNotFound() {
         Research project
       </p>
       <CardTitle className="mt-3 text-3xl">
-        This project is not available in your workspace.
+        This project or chat is unavailable.
       </CardTitle>
       <CardDescription className="mt-3 text-base">
-        It may have been deleted, or it may belong to another account. The
-        workspace only opens projects owned by the signed-in user.
+        Open Research to find the projects and chats in your workspace.
       </CardDescription>
       <div className="mt-6">
         <Link
