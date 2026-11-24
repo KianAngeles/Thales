@@ -1,3 +1,8 @@
+export const scholarSearchLengths = {
+  query: { min: 3, max: 300 },
+  identifier: { min: 1, max: 500 },
+} as const;
+
 export type ScholarProvider = "openalex" | "crossref" | "semanticscholar" | "arxiv";
 
 export const SCHOLAR_PROVIDER_LABELS: Record<string, string> = {

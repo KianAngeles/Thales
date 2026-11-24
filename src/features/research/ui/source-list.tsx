@@ -44,6 +44,7 @@ export function SourceList({
   missingCardCount,
   notes,
   archived = false,
+  scholarIntent,
 }: {
   projectId: string;
   sources: SourceRowData[];
@@ -52,6 +53,7 @@ export function SourceList({
   /** Every note in the project, source-attached and free-standing alike. */
   notes: ResearchNoteRow[];
   archived?: boolean;
+  scholarIntent?: { token: string; identifier: boolean };
 }) {
   const atCap = sources.length >= MAX_SOURCES_PER_PROJECT;
   const orderedIds = sources.map((source) => source.id);
@@ -77,7 +79,8 @@ export function SourceList({
         ) : null}
       </div>
 
-      <ScholarSearch projectId={projectId} atCap={atCap} archived={archived} />
+      <ScholarSearch key={scholarIntent?.token ?? "default"} projectId={projectId} atCap={atCap}
+        archived={archived} intent={scholarIntent} />
 
       {sources.length === 0 ? (
         <EmptyState

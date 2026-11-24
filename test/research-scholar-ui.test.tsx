@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { saveComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ScholarSearch } from "@/src/features/research/ui/scholar-search";
 
 const mocks = vi.hoisted(() => ({
@@ -13,7 +14,18 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("fetch", mocks.fetch);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); window.sessionStorage.clear(); vi.unstubAllGlobals(); });
+
+it("prefills from a private handoff and waits for the scholar form to be submitted", async () => {
+  const identifier = "10.7717/peerj.4375";
+  const token = saveComposerHandoff("/research/paper#scholar-search", identifier);
+  render(<ScholarSearch projectId="paper" intent={{ token, identifier: true }} />);
+
+  const input = await screen.findByDisplayValue(identifier);
+  expect(input.closest("details")?.open).toBe(true);
+  expect(window.sessionStorage.length).toBe(0);
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
 
 it("shows a search result, distinguishes its abstract tier, and imports it", async () => {
   const row = {

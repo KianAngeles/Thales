@@ -1,4 +1,5 @@
 import { ResearchArtifactKind } from "@prisma/client";
+import { researchAnalysisActions } from "@/src/features/research/domain/landing-actions";
 import { buildCoverageWarnings } from "@/src/features/research/domain/coverage";
 import type { MatrixRow } from "@/src/features/research/domain/matrix";
 import type { SubQuestion } from "@/src/features/research/domain/project-fields";
@@ -17,6 +18,7 @@ import { GapAnalysisView } from "@/src/features/research/ui/gap-analysis";
 import { LiteratureMatrix } from "@/src/features/research/ui/literature-matrix";
 import { StalenessBanner } from "@/src/features/research/ui/staleness-banner";
 import { SynthesisPanel } from "@/src/features/research/ui/synthesis-panel";
+import type { readLandingChat } from "@/src/features/research/server/landing";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { ThemeMapView } from "@/src/features/research/ui/theme-map";
 import { Card } from "@/src/ui/card";
@@ -41,6 +43,9 @@ export function SynthesisTab({
   hasResearchQuestion,
   remainingCredits,
   allowanceCredits,
+  launchToken,
+  initialChat,
+  view,
 }: {
   projectId: string;
   projectTitle: string;
@@ -53,11 +58,21 @@ export function SynthesisTab({
   hasResearchQuestion: boolean;
   remainingCredits: number;
   allowanceCredits: number;
+  launchToken?: string;
+  initialChat?: Awaited<ReturnType<typeof readLandingChat>>;
+  view?: string;
 }) {
   const byKind = new Map(artifacts.map((artifact) => [artifact.kind, artifact]));
   const themeArtifact = byKind.get(ResearchArtifactKind.THEME_MAP);
   const contradictionArtifact = byKind.get(ResearchArtifactKind.CONTRADICTIONS);
   const gapArtifact = byKind.get(ResearchArtifactKind.GAP_ANALYSIS);
+  const available = {
+    "synthesis-gaps": Boolean(themeArtifact && gapArtifact),
+    "synthesis-contradictions": Boolean(themeArtifact && contradictionArtifact),
+    "synthesis-themes": Boolean(themeArtifact),
+    "synthesis-matrix": true,
+  };
+  const missingResult = researchAnalysisActions.find(({ id }) => id === view && !available[id]);
 
   const themeMap = themeArtifact ? readThemeMap(themeArtifact.content) : null;
   const warnings = buildCoverageWarnings({ rows, subQuestions, themeMap });
@@ -70,7 +85,7 @@ export function SynthesisTab({
 
   return (
     <div className="space-y-8">
-      <Card tone="quiet">
+      <Card id="synthesis-matrix" tone="quiet" className="scroll-mt-6">
         <LiteratureMatrix rows={rows} projectTitle={projectTitle} />
       </Card>
 
@@ -80,6 +95,14 @@ export function SynthesisTab({
 
       {staleness ? <StalenessBanner staleness={staleness} /> : null}
 
+      {missingResult ? (
+        <Card id={missingResult.id} tone="quiet" className="scroll-mt-6 space-y-1">
+          <h3 className="font-sans text-sm font-semibold">
+            {missingResult.id === "synthesis-gaps" ? "Gap analysis" : missingResult.label}
+          </h3>
+          <p className="text-sm text-muted">Run synthesis below to generate this result.</p>
+        </Card>
+      ) : null}
       <SynthesisPanel
         projectId={projectId}
         qualifyingCount={qualifyingSourceIds.length}
@@ -89,7 +112,7 @@ export function SynthesisTab({
       >
         {themeArtifact ? (
           <div className="space-y-8">
-            <Card tone="quiet">
+            <Card id="synthesis-themes" tone="quiet" className="scroll-mt-6">
               <ArtifactEditor
                 projectId={projectId}
                 artifactId={themeArtifact.id}
@@ -106,7 +129,7 @@ export function SynthesisTab({
             </Card>
 
             {contradictionArtifact ? (
-              <Card tone="quiet">
+              <Card id="synthesis-contradictions" tone="quiet" className="scroll-mt-6">
                 <ArtifactEditor
                   projectId={projectId}
                   artifactId={contradictionArtifact.id}
@@ -126,7 +149,7 @@ export function SynthesisTab({
             ) : null}
 
             {gapArtifact ? (
-              <Card tone="quiet">
+              <Card id="synthesis-gaps" tone="quiet" className="scroll-mt-6">
                 <ArtifactEditor
                   projectId={projectId}
                   artifactId={gapArtifact.id}
@@ -147,11 +170,14 @@ export function SynthesisTab({
         ) : null}
       </SynthesisPanel>
 
-      {qualifyingSourceIds.length > 0 ? (
+      {qualifyingSourceIds.length > 0 || initialChat ? (
         <Card tone="quiet">
           <ResearchChat
+            key={initialChat?.id ?? "new"}
             projectId={projectId}
             sourceCount={qualifyingSourceIds.length}
+            launchToken={launchToken}
+            initialChat={initialChat}
           />
         </Card>
       ) : null}

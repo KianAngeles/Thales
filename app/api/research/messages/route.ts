@@ -19,6 +19,7 @@ import {
 } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
+import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
@@ -41,7 +42,6 @@ import {
 // elsewhere would misreport the /settings breakdown that D7 split the features
 // to make honest.
 
-const MAX_MESSAGE_LENGTH = 4_000;
 const HISTORY_WINDOW = 12;
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (message.length > MAX_MESSAGE_LENGTH) {
+  if (message.length > maxResearchChatMessageCharacters) {
     return finalizeResponse(
       NextResponse.json(
         { message: "That message is too long. Break it into a few questions." },

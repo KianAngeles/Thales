@@ -114,27 +114,29 @@ export function DraftTab({
         </ol>
       </nav>
 
-      <SectionEditor
-        // Keyed by section, so opening another one starts from its own saved
-        // text rather than carrying this one's unsaved state across.
-        key={selected.id}
-        projectId={projectId}
-        section={{
-          id: selected.id,
-          title: selected.title,
-          wordTarget: selected.wordTarget,
-          studentContent: selected.studentContent,
-          aiContent: selected.aiContent,
-          aiContentMode: selected.aiContentMode,
-          aiFirstUsed: selected.aiFirstUsedAt
-            ? formatDay(selected.aiFirstUsedAt, timeZone)
-            : null,
-        }}
-        sources={sourceLabels}
-        assist={assist}
-        remainingCredits={remainingCredits}
-        allowanceCredits={allowanceCredits}
-      />
+      <div id="research-draft-section" className="scroll-mt-6">
+        <SectionEditor
+          // Keyed by section, so opening another one starts from its own saved
+          // text rather than carrying this one's unsaved state across.
+          key={selected.id}
+          projectId={projectId}
+          section={{
+            id: selected.id,
+            title: selected.title,
+            wordTarget: selected.wordTarget,
+            studentContent: selected.studentContent,
+            aiContent: selected.aiContent,
+            aiContentMode: selected.aiContentMode,
+            aiFirstUsed: selected.aiFirstUsedAt
+              ? formatDay(selected.aiFirstUsedAt, timeZone)
+              : null,
+          }}
+          sources={sourceLabels}
+          assist={assist}
+          remainingCredits={remainingCredits}
+          allowanceCredits={allowanceCredits}
+        />
+      </div>
     </div>
   );
 }

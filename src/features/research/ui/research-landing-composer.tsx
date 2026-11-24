@@ -1,0 +1,346 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition, type FormEvent } from "react";
+import { addUploadedSourceAction, type SourceFormState } from "@/src/features/research/actions/sources";
+import { MAX_SOURCES_PER_PROJECT, maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
+import { researchAnalysisActions, researchReviewActions } from "@/src/features/research/domain/landing-actions";
+import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
+import { saveComposerHandoff } from "@/src/features/research/ui/composer-handoff";
+import { ResolveScholarUpload } from "@/src/features/research/ui/resolve-scholar-upload";
+import { maxStudyPartnerMessageCharacters, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
+import { Button } from "@/src/ui/button";
+import { Menu, MenuItem } from "@/src/ui/menu";
+import { Spinner } from "@/src/ui/spinner";
+
+const modes = {
+  ask: {
+    label: "Ask", destination: "Project chat",
+    placeholder: "Ask your sources anything…",
+    suggestions: ["Which of my sources disagree?", "What does the strongest study find?", "Summarise what my sources say"],
+  },
+  search: {
+    label: "Search", destination: "Find scholarly sources",
+    placeholder: "Topic, keywords, DOI or arXiv ID…",
+    suggestions: ["Papers on school start times", "Recent reviews on adolescent sleep", "Look up a DOI"],
+  },
+  analyze: { label: "Analyze", destination: "Synthesis", picker: "Synthesis action" },
+  write: { label: "Write", destination: "Draft", picker: "Section" },
+  review: { label: "Review", destination: "Review", picker: "Review action" },
+} as const;
+
+type Mode = keyof typeof modes;
+const projectTabs = { analyze: "synthesis", write: "draft", review: "review" } as const;
+const control = "inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-full border border-border px-3 text-sm font-medium text-foreground hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring";
+const menuPanel = "max-h-[min(24rem,50dvh)] w-[min(17rem,calc(100vw-2rem))] overflow-y-auto";
+
+export type ComposerProject = {
+  id: string;
+  title: string;
+  phaseLabel: string;
+  sourceCount: number;
+  groundedCount: number;
+  sections: { id: string; title: string }[];
+};
+
+function ComposerIcon({ type, className = "size-4" }: {
+  type: "add" | "up" | "down" | "external" | "file" | "close";
+  className?: string;
+}) {
+  const paths = {
+    add: "M12 5v14M5 12h14",
+    up: "M12 19V5m-7 7 7-7 7 7",
+    down: "m6 9 6 6 6-6",
+    external: "M7 17 17 7M9 7h8v8",
+    file: "M6 3h8l4 4v14H6zM14 3v4h4",
+    close: "m6 6 12 12M6 18 18 6",
+  };
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d={paths[type]} />
+    </svg>
+  );
+}
+
+function searchInput(draft: string, identifierMode: boolean) {
+  const identifier = identifierMode || /^(?:doi\s*:|10\.\d{4,9}\/|https?:\/\/(?:dx\.)?doi\.org\/|arxiv\s*:|https?:\/\/(?:www\.)?arxiv\.org\/|\d{4}\.\d{4,5}(?:v\d+)?$|[a-z-]+(?:\.[a-z-]+)?\/\d{7}(?:v\d+)?$)/i.test(draft);
+  const value = (identifier ? draft.replace(/^doi\s*:\s*/i, "") : draft).trim();
+  return { identifier, value };
+}
+
+export function ResearchLandingComposer({ projects }: { projects: ComposerProject[] }) {
+  const router = useRouter();
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
+  const [mode, setMode] = useState<Mode>("ask");
+  const [draft, setDraft] = useState("");
+  const [actionId, setActionId] = useState("");
+  const [identifierMode, setIdentifierMode] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [merge, setMerge] = useState<{ projectId: string; offer: NonNullable<SourceFormState["mergeOffers"]>[number] } | null>(null);
+  const [menu, setMenu] = useState<"add" | "mode" | "project" | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  const project = projects.find((entry) => entry.id === projectId);
+  const currentMode = modes[mode];
+  const textMode = mode === "ask" || mode === "search";
+  const attachment = textMode ? file : null;
+  const actions = mode === "write" ? project?.sections.map(({ id, title }) => ({ id, label: title })) ?? []
+    : mode === "analyze" ? researchAnalysisActions
+    : mode === "review" ? researchReviewActions : [];
+  const action = actions.find(({ id }) => id === actionId);
+  const needsProject = !project && (Boolean(attachment) || !textMode);
+  const atSourceCap = Boolean(attachment && project && project.sourceCount >= MAX_SOURCES_PER_PROJECT);
+  const hasNoCards = mode === "ask" && Boolean(project && !project.groundedCount);
+  const text = draft.trim();
+  const askLimit = project ? maxResearchChatMessageCharacters : maxStudyPartnerMessageCharacters;
+  const askLength = project ? text.length : Array.from(text).length;
+  const studyPartnerValidation = mode === "ask" && !project ? validateStudyPartnerMessage(text) : null;
+  const askLimitError = mode === "ask" && project && askLength > askLimit
+    ? "Keep project messages to " + askLimit.toLocaleString() + " characters or less."
+    : studyPartnerValidation?.ok === false && studyPartnerValidation.reason === "too-large"
+      ? studyPartnerValidation.message
+      : null;
+  const overAskLimit = Boolean(askLimitError);
+  const showAskCounter = mode === "ask" && (askLength >= askLimit - 200 || overAskLimit);
+  const search = searchInput(text, identifierMode);
+  const searchLimits = search.identifier ? scholarSearchLengths.identifier : scholarSearchLengths.query;
+  const searchTooShort = mode === "search" && search.value.length < searchLimits.min;
+  const searchTooLong = mode === "search" && search.value.length > searchLimits.max;
+  const limitError = askLimitError ?? (searchTooLong
+    ? (search.identifier ? "Keep identifiers to " : "Keep search queries to ") + searchLimits.max + " characters or less."
+    : null);
+  const disabled = pending || needsProject || atSourceCap ||
+    (textMode ? !text || Boolean(limitError) || searchTooShort || Boolean(merge) : !action);
+  const groundedLabel = project?.groundedCount === 1 ? "1 source card" : (project?.groundedCount ?? 0) + " source cards";
+  const hint = needsProject ? (attachment ? "Choose a project to save this PDF." : currentMode.label + " needs a project. Choose one to continue.")
+    : atSourceCap ? "This project has reached its source limit. Choose another project or remove the attachment."
+    : mode === "ask" ? project
+      ? (hasNoCards ? "Generate a source card before asking about this project." : "Grounded on " + groundedLabel + " · Cites saved sources only")
+      : "Opens a general Study Partner chat without project sources."
+    : mode === "search" ? "Opens Find scholarly sources · Save a result before citing it."
+    : mode === "analyze" ? "Synthesis uses " + groundedLabel + " · Cost is shown before generation."
+    : mode === "write" ? actions.length ? "Choose one section to open in Draft." : "Add a section in Outline before opening Draft."
+    : "Checks readiness and coverage · AI review is optional.";
+
+  function focusInput() {
+    requestAnimationFrame(() => textarea.current?.focus());
+  }
+
+  function prefill(text: string, identifier = false) {
+    setDraft(text);
+    setIdentifierMode(identifier);
+    setNotice("");
+    setError("");
+    focusInput();
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled) return;
+
+    setError("");
+    setMenu(null);
+    setNotice(attachment ? "Adding your PDF…" : "Opening " + currentMode.destination + "…");
+    startTransition(async () => {
+      try {
+        if (attachment && project) {
+          const data = new FormData();
+          data.set("projectId", project.id);
+          data.set("file", attachment);
+          const result = await addUploadedSourceAction({}, data);
+          if (result.mergeOffers?.[0]) {
+            setMerge({ projectId: project.id, offer: result.mergeOffers[0] });
+            setFile(null);
+            setNotice("");
+            return;
+          }
+          if (!result.saved && !result.sourceId) {
+            setError(result.message ?? "The PDF could not be added.");
+            setNotice("");
+            return;
+          }
+          setFile(null);
+        }
+
+        const root = project ? "/research/" + project.id : "/research";
+        const params = new URLSearchParams();
+        let anchor = "";
+        if (mode === "search") {
+          // Prefill the scholar form; it searches only when the user submits it.
+          if (project) params.set("tab", "sources");
+          params.set("scholarIntent", saveComposerHandoff(root + "#scholar-search", search.value));
+          if (search.identifier) params.set("lookup", "1");
+          anchor = "#scholar-search";
+        } else if (mode === "ask") {
+          if (!project) {
+            params.set("launch", saveComposerHandoff("/study-partner", text));
+            setNotice("Opening Study Partner…");
+            router.push("/study-partner?" + params);
+            return;
+          }
+          if (hasNoCards) {
+            params.set("tab", "sources");
+            params.set("askPreview", saveComposerHandoff(root, text));
+          } else {
+            params.set("tab", "synthesis");
+            params.set("ask", saveComposerHandoff(root, text));
+            anchor = "#research-chat";
+          }
+        } else if (action) {
+          params.set("tab", projectTabs[mode]);
+          if (mode === "write") {
+            params.set("section", action.id);
+            anchor = "#research-draft-section";
+          } else {
+            if (mode === "analyze") params.set("view", action.id);
+            anchor = "#" + action.id;
+          }
+        }
+        router.push(root + "?" + params + anchor);
+      } catch {
+        setError("Couldn’t open that research view. Try again.");
+        setNotice("");
+      }
+    });
+  }
+
+  return (
+    <section aria-labelledby="research-landing-title" className="space-y-4">
+      <h1 id="research-landing-title" className="text-wrap-balance text-center text-3xl sm:text-4xl">
+        What are you researching?
+      </h1>
+      <form onSubmit={submit} className="rounded-[26px] border border-border bg-surface px-4 py-3 shadow-[var(--shadow-soft)] transition-[border-color,box-shadow] focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-ring motion-reduce:transition-none sm:px-5">
+        <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden
+          onChange={(event) => {
+            const selected = event.target.files?.[0];
+            event.target.value = "";
+            if (!selected) return;
+            if ((!/\.pdf$/i.test(selected.name) && selected.type !== "application/pdf") || !selected.size) {
+              setError("Choose a readable PDF file.");
+              return;
+            }
+            setError("");
+            setNotice("");
+            setFile(selected);
+            focusInput();
+          }}
+        />
+        {attachment ? (
+          <div className="mb-2 inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-surface-strong px-2.5 py-1 text-sm">
+            <ComposerIcon type="file" className="size-4 shrink-0 text-primary" />
+            <span className="truncate" title={attachment.name}>{attachment.name}</span>
+            <Button type="button" variant="ghost" size="sm" className="size-8 shrink-0 px-0"
+              aria-label="Remove attached PDF" disabled={pending} onClick={() => setFile(null)}>
+              <ComposerIcon type="close" />
+            </Button>
+          </div>
+        ) : null}
+        {"placeholder" in currentMode ? <textarea
+          ref={textarea}
+          aria-label="Research prompt"
+          aria-describedby={showAskCounter ? "research-composer-hint research-composer-count" : "research-composer-hint"}
+          aria-invalid={Boolean(limitError) || undefined}
+          rows={2}
+          placeholder={mode === "ask" && !project ? "Ask Study Partner a question…" : currentMode.placeholder}
+          value={draft}
+          disabled={pending}
+          onChange={(event) => { setDraft(event.target.value); setNotice(""); setError(""); }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
+          className="block field-sizing-content min-h-12 max-h-48 w-full resize-none overflow-y-auto bg-transparent py-0.5 text-base leading-6 text-foreground caret-primary outline-none placeholder:text-muted"
+        /> : (
+          <label className="block space-y-1.5 py-1 text-sm font-medium">
+            <span>{currentMode.picker}</span>
+            <select value={actionId} disabled={pending || needsProject || actions.length === 0}
+              aria-describedby="research-composer-hint"
+              onChange={(event) => { setActionId(event.target.value); setNotice(""); setError(""); }}
+              className="block min-h-10 w-full rounded-xl border border-border bg-surface px-3 text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:text-muted">
+              <option value="">{mode === "write" ? "Choose a section" : "Choose an action"}</option>
+              {actions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {textMode ? <Menu trigger={<ComposerIcon type="add" />} triggerLabel="Add to research prompt"
+            triggerClassName={control + " size-9 justify-center px-0"} panelClassName={menuPanel}
+            align="start" portal open={menu === "add"} onOpenChange={(open) => setMenu(open ? "add" : null)}>
+            <MenuItem onSelect={() => { setMenu(null); fileInput.current?.click(); }} disabled={pending || Boolean(merge)}>
+              <ComposerIcon type="file" /> Upload a PDF
+            </MenuItem>
+            <MenuItem onSelect={() => { setMenu(null); setMode("search"); prefill("doi:", true); }} disabled={pending}>
+              Look up a DOI or arXiv ID
+            </MenuItem>
+          </Menu> : null}
+          <Menu trigger={<>{currentMode.label}<ComposerIcon type="down" /></>} triggerLabel={"Research mode: " + currentMode.label}
+            triggerClassName={control} panelClassName={menuPanel} align="start" portal
+            open={menu === "mode"} onOpenChange={(open) => setMenu(open ? "mode" : null)}>
+            {(Object.keys(modes) as Mode[]).map((choice) => (
+              <MenuItem key={choice} className={mode === choice ? "bg-primary/10" : undefined} disabled={pending}
+                onSelect={() => { setMenu(null); setMode(choice); setActionId(""); setIdentifierMode(false); setNotice(""); setError(""); focusInput(); }}>
+                <span className="grid gap-0.5">
+                  <span>{modes[choice].label}{mode === choice ? <span className="sr-only"> (selected)</span> : null}</span>
+                  <span className="text-xs font-normal text-muted">{modes[choice].destination}</span>
+                </span>
+              </MenuItem>
+            ))}
+          </Menu>
+          <Menu trigger={<><span className="size-2 shrink-0 rounded-full bg-accent" /><span className="truncate">{project?.title ?? "No project"}</span><ComposerIcon type="down" className="size-4 shrink-0" /></>}
+            triggerLabel={"Project: " + (project?.title ?? "No project")} triggerClassName={control + " max-w-[min(46vw,15rem)]"}
+            wrapperClassName="min-w-0" panelClassName={menuPanel} align="start" portal
+            open={menu === "project"} onOpenChange={(open) => setMenu(open ? "project" : null)}>
+            {projects.map((entry) => (
+              <MenuItem key={entry.id} className={entry.id === project?.id ? "bg-primary/10" : undefined} disabled={pending}
+                onSelect={() => { setMenu(null); setProjectId(entry.id); setActionId(""); setNotice(""); setError(""); focusInput(); }}>
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="break-words">{entry.title}{entry.id === project?.id ? <span className="sr-only"> (selected)</span> : null}</span>
+                  <span className="text-xs font-normal text-muted">{entry.sourceCount} {entry.sourceCount === 1 ? "source" : "sources"} · {entry.phaseLabel}</span>
+                </span>
+              </MenuItem>
+            ))}
+            <MenuItem disabled={pending} className={!project ? "bg-primary/10" : undefined}
+              onSelect={() => { setMenu(null); setProjectId(""); setActionId(""); setNotice(""); setError(""); focusInput(); }}>
+              No project{!project ? <span className="sr-only"> (selected)</span> : null}
+            </MenuItem>
+          </Menu>
+          <div className="ml-auto flex items-center gap-2">
+            {showAskCounter ? (
+              <span id="research-composer-count" className={"whitespace-nowrap text-xs tabular-nums " + (overAskLimit ? "text-error" : "text-muted")}>
+                {askLength.toLocaleString()} / {askLimit.toLocaleString()}
+              </span>
+            ) : null}
+            <Button type="submit" size="sm" className="size-10 shrink-0 px-0" disabled={disabled} aria-label={(textMode ? "Send" : "Open") + " (" + currentMode.label + ")"}>
+              {pending ? <Spinner className="size-4" /> : <ComposerIcon type="up" className="size-5" />}
+            </Button>
+          </div>
+        </div>
+      </form>
+      <p id="research-composer-hint" role="status" className={"px-2 text-sm " + (limitError ? "text-error" : needsProject || atSourceCap ? "text-warning" : "text-muted")}>
+        {limitError || notice || hint}
+      </p>
+      {error ? <p role="alert" className="px-2 text-sm text-error">{error}</p> : null}
+      {textMode && merge ? (
+        <div className="space-y-2 px-2">
+          <ResolveScholarUpload projectId={merge.projectId} offer={merge.offer} />
+          <Button variant="ghost" size="sm" onClick={() => setMerge(null)}>Return to composer</Button>
+        </div>
+      ) : null}
+      {"suggestions" in currentMode ? <div aria-label="Suggested prompts" className="flex flex-wrap justify-center gap-2">
+        {currentMode.suggestions.map((text) => (
+          <Button key={text} type="button" variant="secondary" size="sm" disabled={pending}
+            className="h-auto min-h-9 gap-1.5 px-3 py-1.5 text-sm"
+            onClick={() => prefill(text === "Look up a DOI" ? "doi:" : text, text === "Look up a DOI")}>
+            <ComposerIcon type="external" className="size-3.5 shrink-0 text-muted" />{text}
+          </Button>
+        ))}
+      </div> : null}
+    </section>
+  );
+}

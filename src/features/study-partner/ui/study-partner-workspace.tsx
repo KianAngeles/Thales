@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
@@ -393,6 +394,19 @@ export function StudyPartnerWorkspace({
     },
     [handleSendMessage, groundedDocumentId, groundedDocumentTitle],
   );
+
+  const launchToken = searchParams.get("launch");
+  useEffect(() => {
+    if (!launchToken || requestedSessionId || requestedDocumentId) return;
+
+    const timeout = window.setTimeout(() => {
+      const message = takeComposerHandoff(launchToken, "/study-partner");
+      if (message) {
+        void handleSendMessage({ message, documentId: "", documentTitle: null });
+      }
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [handleSendMessage, launchToken, requestedDocumentId, requestedSessionId]);
 
   const hasMessages = localMessages.length > 0;
 
