@@ -24,6 +24,10 @@
 .DS_Store
 *.pem
 
+# Downloaded Impeccable engines
+/.agents/skills/impeccable/scripts/bin/
+/.claude/skills/impeccable/scripts/bin/
+
 # debug
 npm-debug.log*
 yarn-debug.log*
