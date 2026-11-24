@@ -46,7 +46,7 @@ export function SynthesisPanel({
   const belowThreshold = qualifyingCount < MIN_SYNTHESIS_SOURCES;
 
   return (
-    <div className="space-y-6">
+    <div id="synthesis-generate" className="scroll-mt-6 space-y-6">
       <Card tone="quiet" className="space-y-4">
         <div className="space-y-1.5">
           <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">

@@ -28,6 +28,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 export function ResearchChat({
   projectId,
+  projectTitle,
   sourceCount,
   launchToken,
   sessionId,
@@ -35,6 +36,7 @@ export function ResearchChat({
   initialTurns = [],
 }: {
   projectId: string;
+  projectTitle: string;
   /** Sources in the pack, so the label can say what "grounded" means here. */
   sourceCount: number;
   launchToken?: string;
@@ -196,91 +198,96 @@ export function ResearchChat({
   }, [launchToken, sourceCount]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="wrap-anywhere font-sans text-base font-semibold text-foreground">
-          {title ?? "Ask about your sources"}
-        </h3>
-        <Badge size="sm" tone="primary">
-          {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
-        </Badge>
-      </div>
+    <article className="min-w-0">
+      <header className="space-y-1 border-b border-border pb-4">
+        <h1 className="wrap-anywhere font-serif text-2xl leading-tight text-foreground">
+          {title ?? "New chat"}
+        </h1>
+        <p className="wrap-anywhere text-sm text-muted">{projectTitle}</p>
+      </header>
 
-      <p className="text-sm leading-6 text-muted">
-        This reads the cards for the sources in your project and nothing else.
-        Ask it about a paper it does not have and it will say so rather than
-        answering from memory.
-      </p>
+      <div className="mx-auto mt-6 min-w-0 max-w-3xl space-y-5">
+        {turns.length === 0 && sourceCount > 0 ? (
+          <p className="text-sm leading-6 text-muted">
+            Ask about the saved sources in this project.
+          </p>
+        ) : null}
 
-      {turns.length > 0 ? (
-        <ul className="space-y-3">
-          {turns.map((turn, index) => (
-            <li
-              key={index}
-              className={[
-                "rounded-2xl border px-4 py-3",
-                turn.role === "user"
-                  ? "border-primary/20 bg-primary/5"
-                  : "border-border bg-surface/70",
-              ].join(" ")}
-            >
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-                {turn.role === "user" ? "You" : "Thales"}
-              </p>
-              <p className="mt-1 whitespace-pre-wrap text-sm leading-7 text-foreground">
-                {turn.text ||
-                  (sending && index === turns.length - 1 ? "Thinking…" : "")}
-              </p>
-              {turn.provider ? (
-                <p className="mt-2 inline-flex items-center rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
-                  {`Answered by ${PROVIDER_LABELS[turn.provider] ?? turn.provider}${turn.model ? ` (${turn.model})` : ""}`}
+        {turns.length > 0 ? (
+          <ul aria-label="Conversation" className="space-y-4">
+            {turns.map((turn, index) => (
+              <li
+                key={index}
+                className={[
+                  "min-w-0",
+                  turn.role === "user"
+                    ? "ml-auto w-fit max-w-[90%] rounded-2xl bg-surface-strong px-4 py-3"
+                    : "pr-2",
+                ].join(" ")}
+              >
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+                  {turn.role === "user" ? "You" : "Thales"}
                 </p>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+                <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-sm leading-7 text-foreground">
+                  {turn.text ||
+                    (sending && index === turns.length - 1 ? "Thinking…" : "")}
+                </p>
+                {turn.provider ? (
+                  <p className="mt-2 inline-flex max-w-full wrap-anywhere rounded-xl border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+                    {`Answered by ${PROVIDER_LABELS[turn.provider] ?? turn.provider}${turn.model ? ` (${turn.model})` : ""}`}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
-      {error ? (
-        <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
-          {error}
-        </p>
-      ) : null}
+        {error ? (
+          <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+            {error}
+          </p>
+        ) : null}
 
-      {sourceCount === 0 ? (
-        <p className="text-sm text-muted">
-          <Link href={projectPath + "?tab=sources"} className="font-medium text-primary underline underline-offset-4">
-            Generate a source card
-          </Link>{" "}before asking about this project.
-        </p>
-      ) : null}
-      <div className="space-y-2">
-        <Textarea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          rows={3}
-          maxLength={maxResearchChatMessageCharacters}
-          disabled={sourceCount === 0 || sending}
-          className="min-h-[96px]"
-          aria-label="Ask about your sources"
-          placeholder="Which of my sources disagree about tenure?"
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              void send();
-            }
-          }}
-        />
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => void send()}
-          disabled={sending || sourceCount === 0 || draft.trim().length === 0}
-        >
-          {sending ? <Spinner className="size-4 animate-spin" /> : null}
-          {sending ? "Asking..." : "Ask"}
-        </Button>
+        {sourceCount === 0 ? (
+          <p className="text-sm text-muted">
+            <Link href={projectPath + "?tab=sources"} className="font-medium text-primary underline underline-offset-4">
+              Generate a source card
+            </Link>{" "}before asking about this project.
+          </p>
+        ) : null}
+        <div className="space-y-3 rounded-[24px] border border-border bg-surface p-3 focus-within:border-primary/60 sm:p-4">
+          <Textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={3}
+            maxLength={maxResearchChatMessageCharacters}
+            disabled={sourceCount === 0 || sending}
+            className="min-h-20! resize-y rounded-xl border-transparent px-2 focus:ring-2"
+            aria-label="Ask about your sources"
+            placeholder="Which of my sources disagree about tenure?"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Badge size="sm" tone="neutral">
+              {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
+            </Badge>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void send()}
+              disabled={sending || sourceCount === 0 || draft.trim().length === 0}
+            >
+              {sending ? <Spinner className="size-4 animate-spin" /> : null}
+              {sending ? "Asking..." : "Ask"}
+            </Button>
+          </div>
+        </div>
       </div>
-    </div>
+    </article>
   );
 }

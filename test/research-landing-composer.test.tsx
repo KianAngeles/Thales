@@ -48,6 +48,21 @@ it("prevents sending 4,001 characters to project chat and uses the Study Partner
   expect(send.disabled).toBe(true);
 });
 
+it("opens project Ask in the chat-first view", async () => {
+  render(<ResearchLandingComposer projects={[project]} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Research prompt" }), { target: { value: "Compare the methods" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+
+  await waitFor(() => expect(push).toHaveBeenCalledOnce());
+  const destination = new URL(push.mock.calls[0][0], "http://localhost");
+  expect(destination.pathname).toBe("/research/project");
+  expect(destination.searchParams.has("tab")).toBe(false);
+  expect(destination.hash).toBe("#research-chat");
+  const token = destination.searchParams.get("ask");
+  expect(token).toBeTruthy();
+  expect(takeComposerHandoff(token!, destination.pathname)).toBe("Compare the methods");
+});
+
 it("uses the scholar query and identifier limits and passes valid text as a prefill", async () => {
   render(<ResearchLandingComposer projects={[project]} />);
   fireEvent.click(screen.getByRole("button", { name: "Research mode: Ask" }));

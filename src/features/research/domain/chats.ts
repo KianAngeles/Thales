@@ -15,7 +15,6 @@ export type ProjectResearchChat = {
 };
 
 export function researchChatHref(projectId: string, sessionId?: string) {
-  const params = new URLSearchParams({ tab: "synthesis" });
-  if (sessionId) params.set("chat", sessionId);
-  return "/research/" + encodeURIComponent(projectId) + "?" + params + "#research-chat";
+  const query = sessionId ? "?" + new URLSearchParams({ chat: sessionId }) : "";
+  return "/research/" + encodeURIComponent(projectId) + query + "#research-chat";
 }

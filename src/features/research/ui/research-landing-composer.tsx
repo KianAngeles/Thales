@@ -186,7 +186,6 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             params.set("tab", "sources");
             params.set("askPreview", saveComposerHandoff(root, text));
           } else {
-            params.set("tab", "synthesis");
             params.set("ask", saveComposerHandoff(root, text));
             anchor = "#research-chat";
           }

@@ -10,6 +10,8 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 type DialogProps = {
+  id?: string;
+  variant?: "modal" | "drawer";
   open: boolean;
   onClose: () => void;
   title: string;
@@ -48,6 +50,8 @@ function focusableElements(panel: HTMLElement) {
 }
 
 export function Dialog({
+  id,
+  variant = "modal",
   open,
   onClose,
   title,
@@ -134,7 +138,9 @@ export function Dialog({
         : {})}
       className={
         open
-          ? "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8"
+          ? variant === "drawer"
+            ? "fixed inset-0 z-50 flex items-stretch"
+            : "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8"
           : "hidden"
       }
     >
@@ -156,18 +162,18 @@ export function Dialog({
       ) : null}
 
       <div
+        id={id}
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className={[
-          "relative z-10 my-auto w-full rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)]",
-          panelWidths[size],
-        ].join(" ")}
+        className={variant === "drawer"
+          ? "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border bg-surface p-4 shadow-[var(--shadow)]"
+          : "relative z-10 my-auto w-full rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)] " + panelWidths[size]}
       >
-        <h2 id={titleId} className="font-serif text-2xl text-foreground">
+        <h2 id={titleId} className={variant === "drawer" ? "sr-only" : "font-serif text-2xl text-foreground"}>
           {title}
         </h2>
         {description ? (
@@ -175,7 +181,7 @@ export function Dialog({
             {description}
           </p>
         ) : null}
-        <div className="mt-5">{children}</div>
+        {variant === "drawer" ? children : <div className="mt-5">{children}</div>}
       </div>
     </div>
   );

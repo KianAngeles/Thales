@@ -39,23 +39,23 @@ function reply(sessionId: string) {
 
 it("opens a landing Ask as a fresh thread and puts its saved ID in the URL", async () => {
   const token = saveComposerHandoff("/research/project-1", "Compare these papers");
-  window.history.replaceState(null, "", "/research/project-1?tab=synthesis&ask=" + token + "#research-chat");
+  window.history.replaceState(null, "", "/research/project-1?ask=" + token + "#research-chat");
   request.mockResolvedValue(reply("saved-chat"));
 
-  render(<ResearchChat projectId="project-1" sourceCount={2} launchToken={token} />);
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} launchToken={token} />);
 
   expect(await screen.findByText("An answer from your sources.")).toBeTruthy();
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({
     sessionId: null, projectId: "project-1", message: "Compare these papers",
   });
-  expect(window.location.search).toBe("?tab=synthesis&chat=saved-chat");
+  expect(window.location.search).toBe("?chat=saved-chat");
   expect(mocks.refresh).toHaveBeenCalledOnce();
 });
 
 it("renders existing turns and sends the next question with the same session ID", async () => {
-  window.history.replaceState(null, "", "/research/project-1?tab=synthesis&chat=saved-chat#research-chat");
+  window.history.replaceState(null, "", "/research/project-1?chat=saved-chat#research-chat");
   request.mockResolvedValue(reply("saved-chat"));
-  render(<ResearchChat projectId="project-1" sourceCount={2} sessionId="saved-chat" title="Compare papers"
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} sessionId="saved-chat" title="Compare papers"
     initialTurns={[{ role: "user", text: "First question" }]} />);
   expect(screen.getByText("First question")).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }),
@@ -77,7 +77,7 @@ it("links to New chat, renames within the project, and asks before deleting", as
     messageCount: 2,
   }]} />);
   expect(screen.getByRole("link", { name: "New chat" }).getAttribute("href"))
-    .toBe("/research/project-1?tab=synthesis#research-chat");
+    .toBe("/research/project-1#research-chat");
   const actions = () => fireEvent.click(screen.getByRole("button", { name: "More actions for Compare papers" }));
   const remove = () => fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
 
@@ -95,5 +95,5 @@ it("links to New chat, renames within the project, and asks before deleting", as
   actions();
   remove();
   await waitFor(() => expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("saved-chat", "project-1"));
-  expect(mocks.replace).toHaveBeenCalledWith("/research/project-1?tab=synthesis#research-chat", { scroll: false });
+  expect(mocks.replace).toHaveBeenCalledWith("/research/project-1#research-chat", { scroll: false });
 });

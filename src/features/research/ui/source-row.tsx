@@ -128,15 +128,15 @@ export function SourceRow({
         .join(" ")}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-[16rem] flex-1 space-y-1.5">
+        <div className="min-w-0 flex-[1_1_16rem] space-y-1.5">
           <Link
             href={`/research/${projectId}/sources/${source.id}`}
-            className="text-wrap-balance block text-base font-semibold leading-7 text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="text-wrap-balance block wrap-anywhere text-base font-semibold leading-7 text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {source.title}
           </Link>
 
-          <p className="text-sm leading-6 text-muted">
+          <p className="wrap-anywhere text-sm leading-6 text-muted">
             {[authors, source.year ? String(source.year) : null, source.publication]
               .filter((entry): entry is string => Boolean(entry))
               .join(" · ") || "No citation details yet"}
