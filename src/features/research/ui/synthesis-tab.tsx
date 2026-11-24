@@ -1,15 +1,16 @@
 import { ResearchArtifactKind } from "@prisma/client";
+import Link from "next/link";
 import { researchAnalysisActions } from "@/src/features/research/domain/landing-actions";
-import { buildCoverageWarnings } from "@/src/features/research/domain/coverage";
+import type { CoverageWarning } from "@/src/features/research/domain/coverage";
 import type { MatrixRow } from "@/src/features/research/domain/matrix";
-import type { SubQuestion } from "@/src/features/research/domain/project-fields";
 import {
   readContradictions,
   readGapAnalysis,
   readThemeMap,
+  type ThemeMap,
 } from "@/src/features/research/domain/synthesis";
 import type { ResearchArtifactRow } from "@/src/features/research/server/artifacts";
-import { compareSources } from "@/src/features/research/server/staleness";
+import type { Staleness } from "@/src/features/research/server/staleness";
 import { ArtifactEditor } from "@/src/features/research/ui/artifact-editor";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { ContradictionsView } from "@/src/features/research/ui/contradictions";
@@ -18,11 +19,9 @@ import { GapAnalysisView } from "@/src/features/research/ui/gap-analysis";
 import { LiteratureMatrix } from "@/src/features/research/ui/literature-matrix";
 import { StalenessBanner } from "@/src/features/research/ui/staleness-banner";
 import { SynthesisPanel } from "@/src/features/research/ui/synthesis-panel";
-import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
-import { ResearchChatList } from "@/src/features/research/ui/research-chat-list";
-import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { ThemeMapView } from "@/src/features/research/ui/theme-map";
 import { Card } from "@/src/ui/card";
+import { buttonVariants } from "@/src/ui/button";
 
 // The Synthesis tab, assembled on the server.
 //
@@ -37,22 +36,24 @@ export function SynthesisTab({
   projectId,
   projectTitle,
   rows,
-  subQuestions,
+  themeMap,
+  warnings,
+  staleness,
   artifacts,
   sourceLabels,
   qualifyingSourceIds,
   hasResearchQuestion,
   remainingCredits,
   allowanceCredits,
-  launchToken,
-  initialChat,
-  chats,
+  chatHref,
   view,
 }: {
   projectId: string;
   projectTitle: string;
   rows: MatrixRow[];
-  subQuestions: SubQuestion[];
+  themeMap: ThemeMap | null;
+  warnings: CoverageWarning[];
+  staleness: Staleness | null;
   artifacts: ResearchArtifactRow[];
   sourceLabels: Map<string, ClaimSourceLabel>;
   /** Sources that would enter a run now — the staleness comparison's right side. */
@@ -60,9 +61,7 @@ export function SynthesisTab({
   hasResearchQuestion: boolean;
   remainingCredits: number;
   allowanceCredits: number;
-  launchToken?: string;
-  initialChat: ResearchChatThread | null;
-  chats: ProjectResearchChat[];
+  chatHref: string;
   view?: string;
 }) {
   const byKind = new Map(artifacts.map((artifact) => [artifact.kind, artifact]));
@@ -76,15 +75,6 @@ export function SynthesisTab({
     "synthesis-matrix": true,
   };
   const missingResult = researchAnalysisActions.find(({ id }) => id === view && !available[id]);
-
-  const themeMap = themeArtifact ? readThemeMap(themeArtifact.content) : null;
-  const warnings = buildCoverageWarnings({ rows, subQuestions, themeMap });
-
-  // Computed on read, from the ids the artifact recorded against the ones that
-  // qualify now. No job, no stored flag, nothing to drift.
-  const staleness = themeArtifact
-    ? compareSources(themeArtifact.sourceIds, qualifyingSourceIds)
-    : null;
 
   return (
     <div className="space-y-8">
@@ -173,20 +163,9 @@ export function SynthesisTab({
         ) : null}
       </SynthesisPanel>
 
-      <div id="research-chat" className="grid scroll-mt-6 gap-5 xl:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
-        <ResearchChatList projectId={projectId} chats={chats} activeSessionId={initialChat?.id} />
-        <Card tone="quiet" className="min-w-0">
-          <ResearchChat
-            key={initialChat?.id ?? launchToken ?? "new"}
-            projectId={projectId}
-            sourceCount={qualifyingSourceIds.length}
-            launchToken={initialChat ? undefined : launchToken}
-            sessionId={initialChat?.id}
-            title={initialChat?.title}
-            initialTurns={initialChat?.turns}
-          />
-        </Card>
-      </div>
+      <Link href={chatHref} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+        Ask about these sources
+      </Link>
     </div>
   );
 }

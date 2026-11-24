@@ -60,7 +60,7 @@ it("labels Research threads with their project and links to their Research view"
     userDisplayName={null}
   />);
   expect(screen.getByRole("link", { name: "Compare papers · Literature review" }).getAttribute("href"))
-    .toBe("/research/project-1?tab=synthesis&chat=research-1#research-chat");
+    .toBe("/research/project-1?chat=research-1#research-chat");
   expect(screen.getByRole("link", { name: "General question" }).getAttribute("href"))
     .toBe("/study-partner?session=general-1");
 });

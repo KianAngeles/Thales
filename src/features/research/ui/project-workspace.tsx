@@ -1,71 +1,185 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { ResearchPhase } from "@prisma/client";
-import {
-  RESEARCH_PHASE_ORDER,
-  getPhases,
-  parsePhaseParam,
-  toPhaseParam,
-} from "@/src/features/research/domain/phases";
-import {
-  PHASE_TAB_ID_PREFIX,
-  PhaseTabs,
-} from "@/src/features/research/ui/phase-tabs";
-import { tabPanelId } from "@/src/ui/tabs";
+import { researchChatHref, type ProjectResearchChat } from "@/src/features/research/domain/chats";
+import { getPhases, parsePhaseParam, toPhaseParam } from "@/src/features/research/domain/phases";
+import { ResearchChatList } from "@/src/features/research/ui/research-chat-list";
+import { Badge } from "@/src/ui/badge";
+import { Button } from "@/src/ui/button";
+import { Dialog } from "@/src/ui/dialog";
 
-// The tabbed shell. Every panel arrives already rendered from the server, so
-// this component only decides which one is visible.
-//
-// All six panels stay mounted so switching tabs keeps editor state.
+type ProjectNavigation = {
+  id: string;
+  title: string;
+  meta: string;
+  details: string[];
+  phase: ResearchPhase;
+  archived: boolean;
+};
 
-/** The phase a bare `/research/[id]` opens on, and so the one `?tab=` omits. */
-const DEFAULT_PHASE = RESEARCH_PHASE_ORDER[0];
-
-export function ProjectWorkspace({
-  panels,
-}: {
-  panels: Record<ResearchPhase, ReactNode>;
+function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, nextStep, onNavigate }: {
+  project: ProjectNavigation;
+  phase: ResearchPhase | null;
+  phaseHref: (phase: ResearchPhase) => string;
+  chats: ProjectResearchChat[];
+  activeSessionId?: string;
+  nextStep?: { message: string; href: string; label: string } | null;
+  onNavigate?: () => void;
 }) {
-  const tabs = useSearchParams().getAll("tab");
-  const phase = parsePhaseParam(tabs.length === 1 ? tabs[0] : tabs);
-
-  function selectPhase(next: ResearchPhase) {
-    // replaceState rather than router.replace: the URL only needs to stay
-    // shareable and survive a reload, and going through the router would re-run
-    // the server render to produce panels this page is already holding. The
-    // search params also drive links between panels and direct navigation.
-    const url = new URL(window.location.href);
-
-    if (next === DEFAULT_PHASE) {
-      url.searchParams.delete("tab");
-    } else {
-      url.searchParams.set("tab", toPhaseParam(next));
-    }
-
-    window.history.replaceState(window.history.state, "", url);
-  }
+  const guidanceId = useId();
+  const [showGuidance, setShowGuidance] = useState(false);
 
   return (
-    <div>
-      <PhaseTabs value={phase} onChange={selectPhase} />
+    <div className="min-w-0 space-y-5">
+      <header className="space-y-2">
+        <Link href="/research" onNavigate={onNavigate} className="inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="mr-1 size-4">
+            <path d="m14 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Research
+        </Link>
+        <h2 className="wrap-anywhere font-serif text-xl leading-tight text-foreground">{project.title}</h2>
+        <p className="truncate text-xs text-muted" title={project.meta}>{project.meta}</p>
+        {phase ? (
+          <Link href={researchChatHref(project.id, activeSessionId)} onNavigate={onNavigate}
+            className="block text-sm font-medium text-primary underline-offset-4 hover:underline">
+            Back to chat
+          </Link>
+        ) : null}
+        {project.archived ? <Badge size="sm" tone="warning">Archived</Badge> : null}
+        {project.details.length ? (
+          <details className="text-xs text-muted">
+            <summary className="cursor-pointer underline-offset-4 hover:underline">Project details</summary>
+            <p className="mt-1.5 wrap-anywhere">{project.details.join(" · ")}</p>
+          </details>
+        ) : null}
+      </header>
 
-      <div className="mt-8">
-        {getPhases().map((descriptor) => (
-          <div
-            key={descriptor.phase}
-            id={tabPanelId(PHASE_TAB_ID_PREFIX, descriptor.phase)}
-            role="tabpanel"
-            aria-labelledby={`${PHASE_TAB_ID_PREFIX}-tab-${descriptor.phase}`}
-            tabIndex={0}
-            hidden={descriptor.phase !== phase}
-            className="focus-visible:outline-none"
-          >
-            {panels[descriptor.phase]}
+      <nav aria-label="Project phases" className="space-y-1">
+        <h3 className="px-2 text-xs font-semibold text-muted">Workspace</h3>
+        {getPhases().map((item) => (
+          <div key={item.phase}>
+            <div className="flex items-center gap-1">
+              <Link href={phaseHref(item.phase)} onNavigate={onNavigate}
+                aria-current={phase === item.phase ? "page" : undefined}
+                className="flex min-h-9 min-w-0 flex-1 items-center rounded-xl px-2 py-1.5 text-sm hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold">
+                {item.label}
+              </Link>
+              {project.phase === item.phase ? (
+                <button type="button" aria-label={"Current project phase: " + item.label}
+                  aria-expanded={showGuidance} aria-controls={guidanceId} aria-describedby={guidanceId}
+                  onFocus={(event) => {
+                    if (event.currentTarget.matches(":focus-visible")) setShowGuidance(true);
+                  }}
+                  onClick={() => setShowGuidance((shown) => !shown)}
+                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-2 text-xs font-medium text-primary hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring">
+                  Current
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+                    className={showGuidance ? "size-3 rotate-180" : "size-3"}>
+                    <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              ) : null}
+            </div>
+            {project.phase === item.phase ? (
+              <p id={guidanceId} hidden={!showGuidance} className="px-2 pb-2 pt-1 text-xs leading-5 text-muted">{item.nextStep}</p>
+            ) : null}
           </div>
         ))}
+      </nav>
+
+      <ResearchChatList projectId={project.id} chats={chats} activeSessionId={activeSessionId} onNavigate={onNavigate} />
+
+      {nextStep ? (
+        <section aria-label="Next step" className="space-y-1.5 rounded-2xl border border-border bg-surface px-3 py-2.5 text-sm">
+          <h3 className="text-xs font-semibold text-muted">Next step</h3>
+          <p className="wrap-anywhere leading-5">{nextStep.message}</p>
+          <Link href={nextStep.href} onNavigate={onNavigate} className="inline-block font-medium text-primary underline-offset-4 hover:underline">
+            {nextStep.label}
+          </Link>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+export function ProjectWorkspace({ project, panels, chat, chats, nextStep }: {
+  project: ProjectNavigation;
+  panels: Record<ResearchPhase, ReactNode>;
+  chat: ReactNode;
+  chats: ProjectResearchChat[];
+  nextStep?: { message: string; href: string; label: string } | null;
+}) {
+  const params = useSearchParams();
+  const path = usePathname();
+  const drawerId = useId();
+  const location = path + "?" + params.toString();
+  const [drawerLocation, setDrawerLocation] = useState<string | null>(null);
+  const drawerOpen = drawerLocation === location;
+  if (drawerLocation && !drawerOpen) setDrawerLocation(null);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const wide = window.matchMedia?.("(min-width: 64rem)");
+    const closeOnDesktop = () => {
+      if (wide?.matches) setDrawerLocation(null);
+    };
+    wide?.addEventListener("change", closeOnDesktop);
+    return () => wide?.removeEventListener("change", closeOnDesktop);
+  }, [drawerOpen]);
+
+  const tabs = params.getAll("tab");
+  const phase = tabs.length ? parsePhaseParam(tabs.length === 1 ? tabs[0] : tabs) : null;
+  const activeSessionId = params.get("chat") ?? undefined;
+  const columnProps = {
+    project, phase, chats, nextStep, activeSessionId,
+    phaseHref: (next: ResearchPhase) => {
+      const query = new URLSearchParams(params.toString());
+      query.set("tab", toPhaseParam(next));
+      query.delete("ask");
+      return path + "?" + query;
+    },
+  };
+  const closeDrawer = () => setDrawerLocation(null);
+
+  return (
+    <div className="min-w-0 lg:-mx-8 lg:grid lg:grid-cols-[minmax(12rem,15rem)_minmax(0,1fr)]">
+      <aside aria-label="Project" className="hidden self-start border-r border-border px-4 pb-6 lg:sticky lg:top-0 lg:block lg:max-h-dvh lg:overflow-y-auto lg:pt-2">
+        <ProjectColumn {...columnProps} />
+      </aside>
+
+      <div className="min-w-0 lg:px-8">
+        <div className="mb-4 flex min-w-0 items-center justify-between gap-3 lg:hidden">
+          <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-expanded={drawerOpen}
+            aria-controls={drawerOpen ? drawerId : undefined} onClick={() => setDrawerLocation(location)}>
+            Project menu
+          </Button>
+          {phase ? (
+            <Link href={researchChatHref(project.id, activeSessionId)} className="shrink-0 text-sm font-medium text-primary">
+              Back to chat
+            </Link>
+          ) : null}
+        </div>
+
+        <div id="research-chat" hidden={phase !== null} className="min-w-0 scroll-mt-4">{chat}</div>
+        {/* Keep editors mounted when switching views so local drafts survive. */}
+        {getPhases().map((item) => (
+          <section key={item.phase} aria-label={item.label} hidden={item.phase !== phase} className="min-w-0">
+            <h1 className="sr-only">{item.label} · {project.title}</h1>
+            {panels[item.phase]}
+          </section>
+        ))}
       </div>
+
+      <Dialog id={drawerId} variant="drawer" open={drawerOpen} title="Project workspace" onClose={closeDrawer}>
+        <div className="mb-3 flex justify-end">
+          <Button size="sm" variant="ghost" onClick={closeDrawer}>Close project menu</Button>
+        </div>
+        <ProjectColumn {...columnProps} onNavigate={closeDrawer} />
+      </Dialog>
     </div>
   );
 }

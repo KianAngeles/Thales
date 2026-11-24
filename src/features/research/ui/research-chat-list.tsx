@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useId, useState, useTransition, type FormEvent } from "react";
 import { researchChatHref, type ProjectResearchChat } from "@/src/features/research/domain/chats";
 import {
   deleteStudyPartnerSessionAction,
@@ -14,11 +14,13 @@ import { Menu, MenuItem } from "@/src/ui/menu";
 
 const updatedDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 
-export function ResearchChatList({ projectId, chats, activeSessionId }: {
+export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate }: {
   projectId: string;
   chats: ProjectResearchChat[];
   activeSessionId?: string;
+  onNavigate?: () => void;
 }) {
+  const headingId = useId();
   const router = useRouter();
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [error, setError] = useState("");
@@ -54,8 +56,12 @@ export function ResearchChatList({ projectId, chats, activeSessionId }: {
           setError(result.message);
           return;
         }
-        if (chat.id === activeSessionId) router.replace(researchChatHref(projectId), { scroll: false });
-        else router.refresh();
+        if (chat.id === activeSessionId) {
+          onNavigate?.();
+          router.replace(researchChatHref(projectId), { scroll: false });
+        } else {
+          router.refresh();
+        }
       } catch {
         setError("Could not delete this chat. Try again.");
       }
@@ -63,10 +69,10 @@ export function ResearchChatList({ projectId, chats, activeSessionId }: {
   }
 
   return (
-    <section aria-labelledby="project-chats-heading" className="min-w-0 space-y-2">
+    <section aria-labelledby={headingId} className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-        <h3 id="project-chats-heading" className="font-sans text-base font-semibold">Chats</h3>
-        <Link href={researchChatHref(projectId)} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+        <h3 id={headingId} className="font-sans text-base font-semibold">Chats</h3>
+        <Link href={researchChatHref(projectId)} onNavigate={onNavigate} className={buttonVariants({ variant: "secondary", size: "sm" })}>
           New chat
         </Link>
       </div>
@@ -88,7 +94,7 @@ export function ResearchChatList({ projectId, chats, activeSessionId }: {
                 </form>
               ) : (
                 <div className="flex min-w-0 items-center gap-1">
-                  <Link href={researchChatHref(projectId, chat.id)} aria-current={chat.id === activeSessionId ? "page" : undefined}
+                  <Link href={researchChatHref(projectId, chat.id)} onNavigate={onNavigate} aria-current={chat.id === activeSessionId ? "page" : undefined}
                     className="min-w-0 flex-1 rounded-xl px-2 py-2 text-sm hover:bg-surface-strong aria-[current=page]:bg-primary/10">
                     <span className="block truncate font-medium" title={chat.title}>{chat.title}</span>
                     <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
@@ -97,7 +103,7 @@ export function ResearchChatList({ projectId, chats, activeSessionId }: {
                       <time dateTime={chat.updatedAt.toISOString()}>{updatedDate.format(chat.updatedAt)}</time>
                     </span>
                   </Link>
-                  <Menu triggerLabel={"More actions for " + chat.title} portal
+                  <Menu triggerLabel={"More actions for " + chat.title} portal={!onNavigate}
                     triggerClassName="flex size-10 items-center justify-center rounded-full text-muted hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring"
                     trigger={<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-4">
                       <circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" />

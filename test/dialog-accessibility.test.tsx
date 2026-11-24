@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/src/ui/dialog";
+import { CreateProjectDialog } from "@/src/features/research/ui/create-project-dialog";
+import { DeleteSourceButton } from "@/src/features/research/ui/delete-source-button";
+import { SettingsDialog } from "@/src/features/settings/ui/settings-dialog";
 import { AddDocumentDialog } from "@/src/features/documents/ui/add-document-dialog";
+
+const mocks = vi.hoisted(() => ({ back: vi.fn(), createProject: vi.fn(), deleteSource: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ back: mocks.back }) }));
+vi.mock("@/src/features/research/actions/projects", () => ({ createResearchProjectAction: mocks.createProject }));
+vi.mock("@/src/features/research/actions/sources", () => ({ deleteSourceAction: mocks.deleteSource }));
 
 vi.mock("@/src/features/auth/ui/sign-in-prompt", () => ({
   useSignInPrompt: () => ({
@@ -42,7 +50,56 @@ function DialogHarness() {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("existing modal callers retain the centered Dialog variant", () => {
+  function centeredDialog(name: string, width: string) {
+    const dialog = screen.getByRole("dialog", { name });
+    expect(dialog.classList.contains(width)).toBe(true);
+    expect(dialog.classList.contains("rounded-[28px]")).toBe(true);
+    expect(dialog.parentElement?.classList.contains("justify-center")).toBe(true);
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    return dialog;
+  }
+
+  it("keeps the Settings overlay centered and goes back on Escape", () => {
+    render(<SettingsDialog><p>Preferences</p></SettingsDialog>);
+    const dialog = centeredDialog("Settings", "max-w-4xl");
+    expect(within(dialog).getByText("Preferences")).toBeTruthy();
+    const close = within(dialog).getByRole("button", { name: "Close settings" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Escape" });
+    expect(mocks.back).toHaveBeenCalledOnce();
+  });
+
+  it("keeps delete confirmation centered and makes cancelling safe", () => {
+    render(<DeleteSourceButton projectId="p1" sourceId="s1" title="A paper" noteCount={1} />);
+    const opener = screen.getByRole("button", { name: "Remove this source" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = centeredDialog("Remove this source?", "max-w-lg");
+    expect(within(dialog).getByRole("button", { name: "Remove source" })).toBeTruthy();
+    expect(mocks.deleteSource).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(mocks.deleteSource).not.toHaveBeenCalled();
+  });
+
+  it("keeps project creation centered and focuses the title input", () => {
+    const close = vi.fn();
+    render(<CreateProjectDialog open onClose={close} defaultCitationStyle="APA7" />);
+    const dialog = centeredDialog("Start a research project", "max-w-2xl");
+    expect(document.activeElement).toBe(within(dialog).getByRole("textbox", { name: "Working title" }));
+    expect(within(dialog).getByRole("button", { name: "Create project" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(mocks.createProject).not.toHaveBeenCalled();
+  });
+});
 
 describe("shared dialog behavior", () => {
   it("moves focus inside, traps Tab in both directions, and restores the opener", () => {

@@ -38,7 +38,7 @@ export function QuestionCandidates({
           className="rounded-2xl border border-border bg-surface/70 p-[18px]"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <p className="text-wrap-balance min-w-[16rem] flex-1 text-base leading-8 text-foreground">
+            <p className="text-wrap-balance min-w-0 flex-[1_1_16rem] wrap-anywhere text-base leading-8 text-foreground">
               {candidate.question}
             </p>
             <Badge size="sm" tone={feasibilityTones[candidate.feasibility]}>

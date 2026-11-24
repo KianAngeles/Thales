@@ -1,12 +1,12 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ResearchArtifactKind, ResearchPhase } from "@prisma/client";
-import { getProjectMeta } from "@/src/features/research/domain/labels";
 import {
-  getNextStep,
-  getPhase,
-  getPhases,
-} from "@/src/features/research/domain/phases";
+  CITATION_STYLE_LABELS,
+  RESEARCH_LEVEL_LABELS,
+  RESEARCH_PAPER_TYPE_LABELS,
+  RESEARCH_TEMPLATE_LABELS,
+} from "@/src/features/research/domain/labels";
+import { getPhases } from "@/src/features/research/domain/phases";
 import {
   readCoachRun,
   readSavedQuestion,
@@ -30,6 +30,8 @@ import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/doma
 import { readQuestionFields } from "@/src/features/research/domain/project-fields";
 import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
+import { readSynthesisStatus } from "@/src/features/research/server/synthesis-status";
+import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { SynthesisTab } from "@/src/features/research/ui/synthesis-tab";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
 import { SourceList } from "@/src/features/research/ui/source-list";
@@ -41,39 +43,19 @@ import { QuestionCoach } from "@/src/features/research/ui/question-coach";
 import { QuestionSummaryCard } from "@/src/features/research/ui/question-summary-card";
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
-import { Badge } from "@/src/ui/badge";
-import { buttonVariants } from "@/src/ui/button";
 import type { ReactNode } from "react";
 
 // The workspace for one project.
 //
-// The URL selects the active tab and the open Draft section.
-
-function BackIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className="size-4 shrink-0"
-    >
-      <path
-        d="M15 5l-7 7 7 7"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+// The URL selects the chat, phase view, and open Draft section.
 
 export default async function ResearchProjectPage(props: {
   params: Promise<{ projectId: string }>;
   // Repeated section parameters arrive as an array.
   searchParams: Promise<{
     section?: string | string[]; scholarIntent?: string; lookup?: string;
-    tab?: string; askPreview?: string; ask?: string; chat?: string | string[]; view?: string;
+    tab?: string; askPreview?: string; ask?: string;
+    chat?: string | string[]; session?: string | string[]; view?: string;
   }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
@@ -92,23 +74,23 @@ export default async function ResearchProjectPage(props: {
   }
 
   const archived = project.archivedAt !== null;
-  const phase = getPhase(project.phase);
-  const meta = getProjectMeta(project);
 
-  // Every panel is built here and handed to the shell already rendered, so the
-  // empty states stay server components and the client bundle carries the tab
-  // strip alone.
+  // The workspace keeps rendered panels mounted while the view changes.
   const saved = readSavedQuestion(project);
   const savedRun = readCoachRun(project);
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const chatId = searchParams.chat;
+  const legacySession = searchParams.session;
+  const chatId = legacySession ?? searchParams.chat;
   if (chatId !== undefined && (typeof chatId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(chatId))) {
     notFound();
   }
   const initialChat = chatId ? await readProjectResearchChat(appUser.id, project.id, chatId) : null;
   if (chatId && !initialChat) notFound();
+  if (legacySession !== undefined && initialChat) {
+    redirect(researchChatHref(project.id, initialChat.id));
+  }
 
   const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats] =
     await Promise.all([
@@ -131,6 +113,14 @@ export default async function ResearchProjectPage(props: {
   const qualifyingSourceIds = sources
     .filter(qualifiesForSynthesis)
     .map((source) => source.id);
+  const synthesisStatus = readSynthesisStatus({
+    projectId: project.id,
+    rows: matrixRows,
+    subQuestions: readQuestionFields(project).subQuestions,
+    themeArtifact: artifacts.find(({ kind }) => kind === ResearchArtifactKind.THEME_MAP),
+    qualifyingSourceIds,
+  });
+  const chatHref = researchChatHref(project.id, initialChat?.id);
 
   // The chip label for a claim: short enough to sit inline, and resolved
   // from the sources already in hand rather than by a second query.
@@ -187,13 +177,13 @@ export default async function ResearchProjectPage(props: {
           projectId={project.id}
           projectTitle={project.title}
           rows={matrixRows}
-          subQuestions={readQuestionFields(project).subQuestions}
+          themeMap={synthesisStatus.themeMap}
+          warnings={synthesisStatus.warnings}
+          staleness={synthesisStatus.staleness}
           artifacts={artifacts}
           sourceLabels={sourceLabels}
           qualifyingSourceIds={qualifyingSourceIds}
-          launchToken={typeof searchParams.ask === "string" ? searchParams.ask : undefined}
-          initialChat={initialChat}
-          chats={chats}
+          chatHref={chatHref}
           view={typeof searchParams.view === "string" ? searchParams.view : undefined}
           hasResearchQuestion={Boolean(project.researchQuestion)}
           remainingCredits={usage.remainingCredits}
@@ -259,17 +249,22 @@ export default async function ResearchProjectPage(props: {
           allowanceCredits={usage.allowanceCredits}
         />
       ) : descriptor.phase === ResearchPhase.SOURCES ? (
-        <SourceList
-          key={descriptor.phase}
-          projectId={project.id}
-          sources={sources}
-          missingCardCount={needingCards.length}
-          scholarIntent={typeof searchParams.scholarIntent === "string" && searchParams.scholarIntent
-            ? { token: searchParams.scholarIntent, identifier: searchParams.lookup === "1" }
-            : undefined}
-          archived={archived}
-          notes={notesWithSource}
-        />
+
+        <div key={descriptor.phase} className="space-y-5">
+          {typeof searchParams.askPreview === "string" && searchParams.tab === "sources" ? (
+            <ResearchLaunchNote key={searchParams.askPreview} token={searchParams.askPreview} projectId={project.id} />
+          ) : null}
+          <SourceList
+            projectId={project.id}
+            sources={sources}
+            missingCardCount={needingCards.length}
+            scholarIntent={typeof searchParams.scholarIntent === "string" && searchParams.scholarIntent
+              ? { token: searchParams.scholarIntent, identifier: searchParams.lookup === "1" }
+              : undefined}
+            archived={archived}
+            notes={notesWithSource}
+          />
+        </div>
       ) : descriptor.phase === ResearchPhase.QUESTION ? (
         <QuestionCoach
           key={descriptor.phase}
@@ -298,66 +293,42 @@ export default async function ResearchProjectPage(props: {
     ]),
   ) as Record<ResearchPhase, ReactNode>;
 
+  const launchToken = !initialChat && searchParams.tab === undefined && typeof searchParams.ask === "string"
+    ? searchParams.ask
+    : undefined;
   return (
-    <div className="space-y-8">
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link
-            href="/research"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <BackIcon />
-            Research
-          </Link>
-          <Link href={researchChatHref(project.id, initialChat?.id)} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-            Chats
-          </Link>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge size="sm" tone={archived ? "neutral" : "primary"}>
-              {phase.label}
-            </Badge>
-            {archived ? (
-              <Badge size="sm" tone="warning">
-                Archived
-              </Badge>
-            ) : null}
-          </div>
-
-          <h1 className="text-wrap-balance text-3xl leading-tight sm:text-4xl">
-            {project.title}
-          </h1>
-
-          {/* The phase's own line, not the selected tab's: this describes where
-              the project stands, and clicking through the tabs to read ahead
-              does not move it. */}
-          <p className="text-base leading-8 text-muted">
-            {getNextStep(project)}
-          </p>
-
-          {meta.length > 0 ? (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-              {meta.map((entry, index) => (
-                <span key={entry} className="flex items-center gap-2">
-                  {index > 0 ? (
-                    <span aria-hidden className="text-muted/50">
-                      ·
-                    </span>
-                  ) : null}
-                  {entry}
-                </span>
-              ))}
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      {typeof searchParams.askPreview === "string" && searchParams.tab === "sources" ? (
-        <ResearchLaunchNote key={searchParams.askPreview} token={searchParams.askPreview} projectId={project.id} />
-      ) : null}
-      <ProjectWorkspace panels={panels} />
-    </div>
+    <ProjectWorkspace
+      project={{
+        id: project.id,
+        title: project.title,
+        phase: project.phase,
+        archived,
+        meta: [
+          sources.length + (sources.length === 1 ? " source" : " sources"),
+          RESEARCH_LEVEL_LABELS[project.level],
+          CITATION_STYLE_LABELS[project.citationStyle],
+        ].join(" · "),
+        details: [
+          RESEARCH_PAPER_TYPE_LABELS[project.paperType],
+          project.field,
+          RESEARCH_TEMPLATE_LABELS[project.template],
+        ].filter((entry): entry is string => Boolean(entry)),
+      }}
+      chats={chats}
+      nextStep={synthesisStatus.nextStep}
+      panels={panels}
+      chat={
+        <ResearchChat
+          key={initialChat?.id ?? launchToken ?? "new"}
+          projectId={project.id}
+          projectTitle={project.title}
+          sourceCount={qualifyingSourceIds.length}
+          launchToken={launchToken}
+          sessionId={initialChat?.id}
+          title={initialChat?.title}
+          initialTurns={initialChat?.turns}
+        />
+      }
+    />
   );
 }
