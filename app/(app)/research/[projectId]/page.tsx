@@ -11,6 +11,8 @@ import {
   readCoachRun,
   readSavedQuestion,
 } from "@/src/features/research/domain/question";
+import { readLandingChat } from "@/src/features/research/server/landing";
+import { ResearchLaunchNote } from "@/src/features/research/ui/research-launch-note";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
   listSources,
@@ -67,7 +69,10 @@ function BackIcon() {
 export default async function ResearchProjectPage(props: {
   params: Promise<{ projectId: string }>;
   // Repeated section parameters arrive as an array.
-  searchParams: Promise<{ section?: string | string[] }>;
+  searchParams: Promise<{
+    section?: string | string[]; scholarIntent?: string; lookup?: string;
+    tab?: string; askPreview?: string; ask?: string; chat?: string; view?: string;
+  }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
     props.params,
@@ -96,7 +101,8 @@ export default async function ResearchProjectPage(props: {
 
   // Both owner-scoped, and both needed by the Sources panel: the rows, and
   // how many of them the batch action would actually run for.
-  const [sources, needingCards, notes, artifacts, sections, draftSections, usage] =
+  const chatId = typeof searchParams.chat === "string" ? searchParams.chat.slice(0, 80) : "";
+  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, initialChat] =
     await Promise.all([
       listSources(appUser.id, project.id),
       listSourcesNeedingCards(appUser.id, project.id),
@@ -107,6 +113,7 @@ export default async function ResearchProjectPage(props: {
       // kept apart, and only the open section's reaches the browser.
       listDraftSections(appUser.id, project.id),
       getUsageSnapshotForUser(appUser.id, appUser.timeZone),
+      chatId ? readLandingChat(appUser.id, project.id, chatId) : null,
     ]);
 
   // The matrix and the coverage warnings are derived here, on the server,
@@ -176,6 +183,9 @@ export default async function ResearchProjectPage(props: {
           artifacts={artifacts}
           sourceLabels={sourceLabels}
           qualifyingSourceIds={qualifyingSourceIds}
+          launchToken={typeof searchParams.ask === "string" ? searchParams.ask : undefined}
+          initialChat={initialChat}
+          view={typeof searchParams.view === "string" ? searchParams.view : undefined}
           hasResearchQuestion={Boolean(project.researchQuestion)}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
@@ -245,6 +255,9 @@ export default async function ResearchProjectPage(props: {
           projectId={project.id}
           sources={sources}
           missingCardCount={needingCards.length}
+          scholarIntent={typeof searchParams.scholarIntent === "string" && searchParams.scholarIntent
+            ? { token: searchParams.scholarIntent, identifier: searchParams.lookup === "1" }
+            : undefined}
           archived={archived}
           notes={notesWithSource}
         />
@@ -327,6 +340,9 @@ export default async function ResearchProjectPage(props: {
         </div>
       </div>
 
+      {typeof searchParams.askPreview === "string" && searchParams.tab === "sources" ? (
+        <ResearchLaunchNote key={searchParams.askPreview} token={searchParams.askPreview} projectId={project.id} />
+      ) : null}
       <ProjectWorkspace panels={panels} />
     </div>
   );

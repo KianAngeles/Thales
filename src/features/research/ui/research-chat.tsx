@@ -1,6 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
+import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
@@ -31,21 +33,25 @@ type Turn = {
 export function ResearchChat({
   projectId,
   sourceCount,
+  launchToken,
+  initialChat,
 }: {
   projectId: string;
   /** Sources in the pack, so the label can say what "grounded" means here. */
   sourceCount: number;
+  launchToken?: string;
+  initialChat?: { id: string; turns: Turn[] } | null;
 }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<Turn[]>(initialChat?.turns ?? []);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const sessionRef = useRef<string | null>(null);
+  const sessionRef = useRef<string | null>(initialChat?.id ?? null);
 
-  async function send() {
-    const message = draft.trim();
+  async function send(text = draft) {
+    const message = text.trim();
 
-    if (!message || sending) {
+    if (!message || sending || sourceCount === 0) {
       return;
     }
 
@@ -79,7 +85,8 @@ export function ResearchChat({
           payload?.message ??
             "The reply could not be started. Try again in a moment.",
         );
-        setTurns((current) => current.slice(0, -1));
+        setTurns((current) => current.slice(0, -2));
+        setDraft(message);
         return;
       }
 
@@ -156,8 +163,18 @@ export function ResearchChat({
     }
   }
 
+  const sendLaunch = useEffectEvent((token: string) => {
+    const message = takeComposerHandoff(token, "/research/" + projectId);
+    if (message) void send(message);
+  });
+  useEffect(() => {
+    if (!launchToken || !sourceCount) return;
+    const timeout = window.setTimeout(() => sendLaunch(launchToken), 0);
+    return () => window.clearTimeout(timeout);
+  }, [launchToken, sourceCount]);
+
   return (
-    <div className="space-y-4">
+    <div id="research-chat" className="scroll-mt-6 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
           Ask about your sources
@@ -213,6 +230,8 @@ export function ResearchChat({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           rows={3}
+          maxLength={maxResearchChatMessageCharacters}
+          disabled={sourceCount === 0}
           className="min-h-[96px]"
           aria-label="Ask about your sources"
           placeholder="Which of my sources disagree about tenure?"
@@ -227,7 +246,7 @@ export function ResearchChat({
           type="button"
           size="sm"
           onClick={() => void send()}
-          disabled={sending || draft.trim().length === 0}
+          disabled={sending || sourceCount === 0 || draft.trim().length === 0}
         >
           {sending ? <Spinner className="size-4 animate-spin" /> : null}
           {sending ? "Asking..." : "Ask"}

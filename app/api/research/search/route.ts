@@ -8,12 +8,12 @@ import { discoverScholarWorks, findScholarIdentifier, searchScholarSchema } from
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
 import { issueScholarTicket } from "@/src/features/research/server/scholar/import-token";
 import { mayStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
-import type { ScholarResult } from "@/src/features/research/domain/scholar";
+import { scholarSearchLengths, type ScholarResult } from "@/src/features/research/domain/scholar";
 
 const doiSchema = z.object({
   intent: z.literal("identifier"),
-  projectId: z.string().min(1).max(80),
-  identifier: z.string().trim().min(1).max(500),
+  projectId: z.string().min(1).max(80).optional(),
+  identifier: z.string().trim().min(scholarSearchLengths.identifier.min).max(scholarSearchLengths.identifier.max),
 });
 
 export async function POST(request: NextRequest) {
@@ -31,12 +31,14 @@ export async function POST(request: NextRequest) {
   const identifier = doiSchema.safeParse(raw);
   const search = searchScholarSchema.safeParse(raw);
   const projectId = identifier.data?.projectId ?? search.data?.projectId;
-  if (!projectId) return json({ message: search.error?.issues[0]?.message || "Enter a search or identifier." }, 400);
+  if (!identifier.success && !search.success) {
+    return json({ message: search.error?.issues[0]?.message || "Enter a search or identifier." }, 400);
+  }
 
   const userId = auth.appUser.id;
-  const project = await readOwnedProject(userId, projectId);
-  if (!project) return json({ message: "Project not found." }, 404);
-  if (project.archivedAt) return json({ message: "Restore this project before searching for sources." }, 409);
+  const project = projectId ? await readOwnedProject(userId, projectId) : null;
+  if (projectId && !project) return json({ message: "Project not found." }, 404);
+  if (project?.archivedAt) return json({ message: "Restore this project before searching for sources." }, 409);
   const limit = await checkRateLimit(rateLimits.researchSearch, userId);
   if (!limit.ok) return json({ message: "Too many searches. Try again shortly." }, 429, { "retry-after": String(retryAfterSeconds(limit)) });
 
@@ -54,7 +56,7 @@ export async function POST(request: NextRequest) {
         case "found": results = [match.result]; break;
       }
     } else if (search.success) {
-      const response = await discoverScholarWorks(search.data, project.field);
+      const response = await discoverScholarWorks(search.data, project?.field ?? null);
       if (response.unavailable) return json({ message: "The selected search services are unavailable. Try again or add a source by hand." }, 503);
       results = response.results;
       pages = response.pages;
@@ -63,7 +65,7 @@ export async function POST(request: NextRequest) {
       return json({ message: "Enter a valid search." }, 400);
     }
 
-    const existing = await listScholarMatches(userId, project.id);
+    const existing = project ? await listScholarMatches(userId, project.id) : [];
     const seen = new Map<string, string>();
     const uniqueResults = [...new Map(results.map((result) => [result.key, result])).values()];
     return json({
@@ -80,7 +82,7 @@ export async function POST(request: NextRequest) {
           canFetchPdf: Boolean(result.pdfUrl && mayStoreScholarPdf(result.pdfUrl, result.pdfReuseLicense)),
           landingUrl: result.landingUrl,
           duplicateOf, match: match ? { kind: match.kind, id: match.source.id, title: match.source.title } : null,
-          ticket: issueScholarTicket(userId, project.id, result),
+          ticket: project ? issueScholarTicket(userId, project.id, result) : null,
         };
       }),
     });

@@ -51,7 +51,7 @@ export function ReviewTab({
       <div className="space-y-5">
         <section className={panel} aria-labelledby="review-readiness">
           <div className="space-y-2">
-            <h2 id="review-readiness" className={heading}>Readiness</h2>
+            <h2 id="review-readiness" className={heading + " scroll-mt-6"}>Readiness</h2>
             <p className="text-sm leading-6 text-muted">
               {report.mode === "structure-only" ? "Structure only. Save your own writing to check draft coverage."
                 : "Coverage checks use your saved writing. Matching terms can help you spot gaps to investigate."}
@@ -94,7 +94,7 @@ export function ReviewTab({
         </section>
         <section className={panel} aria-labelledby="review-ai">
           <div className="space-y-2">
-            <h2 id="review-ai" className={heading}>AI review and defense questions</h2>
+            <h2 id="review-ai" className={heading + " scroll-mt-6"}>AI review and defense questions</h2>
             <p className="text-sm leading-6 text-muted">One run checks alignment, methodology and evidence and prepares questions linked to your sections.</p>
           </div>
           <ReviewRun projectId={projectId} revision={review.revision} estimate={archived ? null : review.estimate?.credits ?? null}

@@ -14,6 +14,9 @@ export const RESEARCH_TITLE_MAX_LENGTH = 300;
 /** Free text, and only used to set a prompt's register. A phrase, not prose. */
 export const RESEARCH_FIELD_MAX_LENGTH = 80;
 
+/** Maximum length of a trimmed project chat message, in UTF-16 code units. */
+export const maxResearchChatMessageCharacters = 4_000;
+
 /**
  * How many un-archived projects one account may hold at once.
  *

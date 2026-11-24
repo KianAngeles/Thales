@@ -1,7 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
-import type { ScholarProvider, ScholarResult } from "@/src/features/research/domain/scholar";
+import { scholarSearchLengths, type ScholarProvider, type ScholarResult } from "@/src/features/research/domain/scholar";
 import { lookupOpenAlexDoi, searchOpenAlex } from "./openalex";
 import { lookupCrossrefDoi, searchCrossref } from "./crossref";
 import { lookupArxiv, normalizeArxivId, searchArxiv } from "./arxiv";
@@ -17,8 +17,8 @@ const pagination = z.discriminatedUnion("provider", [
 
 const year = z.number().int().min(1).max(9999);
 export const searchScholarSchema = z.object({
-  projectId: z.string().trim().min(1).max(80),
-  query: z.string().trim().min(3).max(300).transform((value) => value.replace(/\s+/g, " ")),
+  projectId: z.string().trim().min(1).max(80).optional(),
+  query: z.string().trim().min(scholarSearchLengths.query.min).max(scholarSearchLengths.query.max).transform((value) => value.replace(/\s+/g, " ")),
   provider: z.union([activeProvider, z.literal("auto")]).default("auto"),
   fromYear: year.optional(),
   toYear: year.optional(),

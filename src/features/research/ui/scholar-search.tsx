@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useState, type FormEvent } from "react";
+import { useActionState, useEffect, useState, type FormEvent } from "react";
 import { addManualSourceAction } from "@/src/features/research/actions/sources";
-import { SCHOLAR_PROVIDER_LABELS as labels, type ScholarAuthor, type ScholarProvider } from "@/src/features/research/domain/scholar";
+import { SCHOLAR_PROVIDER_LABELS as labels, scholarSearchLengths, type ScholarAuthor, type ScholarProvider } from "@/src/features/research/domain/scholar";
+import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
@@ -38,9 +39,37 @@ function ManualFallback({ projectId, identifier }: { projectId: string; identifi
         pending={pending} initialIdentifier={identifier} />;
 }
 
-export function ScholarSearch({ projectId, atCap, archived }: { projectId: string; atCap: boolean; archived: boolean }) {
+type ScholarSearchScope = { projectId?: string; atCap?: boolean; archived?: boolean };
+type ScholarPrefill = { value: string; identifier: boolean };
+
+export function ScholarSearch({ intent, ...scope }: ScholarSearchScope & {
+  intent?: { token: string; identifier: boolean };
+}) {
+  const [prefill, setPrefill] = useState<ScholarPrefill>();
+  const token = intent?.token;
+  const identifier = intent?.identifier ?? false;
+  const path = scope.projectId ? "/research/" + scope.projectId : "/research";
+  useEffect(() => {
+    if (!token) return;
+    const timer = window.setTimeout(() => {
+      // Load the private prefill locally. Only submitting the form runs a search.
+      const value = takeComposerHandoff(token, path + "#scholar-search");
+      const lengths = identifier ? scholarSearchLengths.identifier : scholarSearchLengths.query;
+      if (value && value.length >= lengths.min && value.length <= lengths.max) {
+        setPrefill({ value, identifier });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [token, identifier, path]);
+
+  return <ScholarSearchForm key={prefill ? "prefilled" : "blank"} {...scope} prefill={prefill} />;
+}
+
+function ScholarSearchForm({ projectId, atCap = false, archived = false, prefill }: ScholarSearchScope & {
+  prefill?: ScholarPrefill;
+}) {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>("search");
+  const [mode, setMode] = useState<Mode>(prefill?.identifier ? "identifier" : "search");
   const [search, setSearch] = useState<{ request: object; response: SearchResponse } | null>(null);
   const [pending, setPending] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,7 +133,7 @@ export function ScholarSearch({ projectId, atCap, archived }: { projectId: strin
   const sourceUrl = (id: string) => "/research/" + projectId + "/sources/" + id;
 
   async function add(row: Row, choice: "add" | "fetch" | "upload", acceptSimilar = false) {
-    if (!row.ticket) return;
+    if (!projectId || !row.ticket) return;
     setBusy(row.key);
     setMessage(null);
     setNotice(null);
@@ -133,10 +162,11 @@ export function ScholarSearch({ projectId, atCap, archived }: { projectId: strin
 
   const response = search?.response;
   return (
-    <details className="rounded-2xl border border-border bg-surface/60 px-4 py-3 sm:px-5">
+    <details id="scholar-search" open={prefill ? true : undefined} className="scroll-mt-6 rounded-2xl border border-border bg-surface/60 px-4 py-3 sm:px-5">
       <summary className="cursor-pointer py-1 text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">Find scholarly sources</summary>
       <div className="space-y-4 pt-4">
         {disabled ? <p className="text-sm text-warning">{archived ? "Restore the project to add sources." : "This project has reached its source limit."}</p> : null}
+        {!projectId ? <p className="text-sm text-muted">Choose a project in the composer to save search results.</p> : null}
         <Segmented label="Search method" value={mode} onChange={(next) => {
           if (pending || busy) return;
           setMode(next); setMessage(null); setNotice(null); setSearch(null);
@@ -145,8 +175,8 @@ export function ScholarSearch({ projectId, atCap, archived }: { projectId: strin
           <label className="block space-y-1.5 text-sm font-medium">
             <span>{mode === "search" ? "Title or keywords" : "DOI, DOI link, or arXiv ID"}</span>
             {mode === "search"
-              ? <Input key="search" name="query" type="search" placeholder="e.g. retrieval practice" minLength={3} maxLength={300} required className="h-10" />
-              : <Input key="doi" name="identifier" placeholder="e.g. 10.7717/peerj.4375" maxLength={500} required className="h-10" />}
+              ? <Input key="search" name="query" defaultValue={!prefill?.identifier ? prefill?.value : undefined} type="search" placeholder="e.g. retrieval practice" minLength={scholarSearchLengths.query.min} maxLength={scholarSearchLengths.query.max} required className="h-10" />
+              : <Input key="doi" name="identifier" defaultValue={prefill?.identifier ? prefill.value : undefined} placeholder="e.g. 10.7717/peerj.4375" minLength={scholarSearchLengths.identifier.min} maxLength={scholarSearchLengths.identifier.max} required className="h-10" />}
           </label>
           {mode === "search" ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -186,8 +216,8 @@ export function ScholarSearch({ projectId, atCap, archived }: { projectId: strin
           : null}
         {response?.missing ? (
           <div className="space-y-3 border-t border-border pt-4">
-            <p className="text-sm text-muted">No provider record matched. You can enter the source by hand.</p>
-            <ManualFallback key={response.missing} projectId={projectId} identifier={response.missing} />
+            <p className="text-sm text-muted">No provider record matched.{projectId ? " You can enter the source by hand." : ""}</p>
+            {projectId ? <ManualFallback key={response.missing} projectId={projectId} identifier={response.missing} /> : null}
           </div>
         ) : response && !response.results.length && !pending ? (
           <p className="text-sm text-muted">No papers matched. Try fewer filters or add a source by hand.</p>
@@ -206,7 +236,7 @@ export function ScholarSearch({ projectId, atCap, archived }: { projectId: strin
                 <li key={row.key} className="space-y-2 py-4">
                   <h3 className="break-words font-sans text-base font-semibold">{row.title}</h3>
                   <p className="text-sm text-muted">{meta}</p>
-                  {!row.ticket ? <p className="text-xs text-muted">This record is too large for automatic import. Add it by hand.</p> : null}
+                  {projectId && !row.ticket ? <p className="text-xs text-muted">This record is too large for automatic import. Add it by hand.</p> : null}
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge size="sm" tone={row.pdfAvailable ? "primary" : "neutral"}>
                       {row.pdfAvailable ? "Full text available" : row.hasAbstract ? "Abstract only" : "Metadata only"}
@@ -221,7 +251,7 @@ export function ScholarSearch({ projectId, atCap, archived }: { projectId: strin
                         <Badge size="sm" tone="success">In this project</Badge>
                         <Link href={sourceUrl(existing)} className={linkStyle}>Open source</Link>
                       </>
-                    ) : row.duplicateOf ? <Badge size="sm" tone="neutral">Duplicate result</Badge> : (
+                    ) : row.duplicateOf ? <Badge size="sm" tone="neutral">Duplicate result</Badge> : projectId ? (
                       <>
                         <Button type="button" size="sm" variant="secondary" disabled={off} onClick={() => void add(row, "add", Boolean(near))}>
                           {busy === row.key ? "Adding…" : near ? "Add as separate source" : "Add to project"}
@@ -231,7 +261,7 @@ export function ScholarSearch({ projectId, atCap, archived }: { projectId: strin
                         {!near ? <Button type="button" size="sm" variant="ghost" disabled={off}
                           onClick={() => void add(row, "upload")}>Add and upload PDF</Button> : null}
                       </>
-                    )}
+                    ) : null}
                     {row.landingUrl ? <a href={row.landingUrl} target="_blank" rel="noreferrer" className={linkStyle}>Open at publisher</a> : null}
                   </div>
                 </li>
