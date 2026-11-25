@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ResearchArtifactKind } from "@prisma/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { buildReadinessReport } from "@/src/features/research/domain/readiness";
+import { buildMatrix } from "@/src/features/research/domain/matrix";
+import { buildProjectReferences } from "@/src/features/research/server/references";
+import {
+  ContextPanelToggle, ProjectContextPanel, ProjectContextProvider, type ProjectContextData,
+} from "@/src/features/research/ui/project-context-panel";
+import {
+  ContextCitations, ContextOutputs, ContextProject, ContextSourceDetail,
+} from "@/src/features/research/ui/project-context-content";
+import { SynthesisPanel } from "@/src/features/research/ui/synthesis-panel";
+
+const { push, generate } = vi.hoisted(() => ({ push: vi.fn(), generate: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+  usePathname: () => window.location.pathname,
+}));
+vi.mock("next/link", () => ({
+  default: ({ onNavigate, className, href, children }: { href: string; className?: string; children: ReactNode; onNavigate?: () => void }) =>
+    <a href={href} className={className} onClick={(event) => { event.preventDefault(); onNavigate?.(); }}>{children}</a>,
+}));
+vi.mock("@/src/features/research/actions/synthesis", () => ({ generateSynthesisAction: generate }));
+
+const root = "/research/project-1";
+const timestamp = new Date("2025-03-04T12:00:00Z");
+const card = {
+  rulesVersion: 2, objective: "Measure retrieval practice",
+  method: { design: "Trial", sample: "120 learners" },
+  findings: [{ claim: "Practice improved recall.", pageRef: "p. 12" }],
+};
+const paper = {
+  id: "source-1", projectId: "project-1", title: "Retrieval Practice Trial",
+  authors: [{ given: "Mira", family: "Reyes" }], year: 2024, publication: "Learning Journal",
+  publisher: null, doi: null, url: null, origin: "UPLOAD" as const, abstract: null,
+  access: "FULL_TEXT" as const, state: "READ" as const, metadataVerified: true, documentId: "pdf-1",
+  sourceCard: card, cardProvider: "GEMINI" as const, cardModel: "example",
+  cardGeneratedAt: timestamp, cardEditedAt: null, cardPartialRead: true, cardDegradedGrounding: false,
+  exclusionReason: null, document: null,
+};
+const queued = {
+  ...paper, id: "source-2", title: "Classroom Notes", state: "TO_READ" as const, access: "METADATA_ONLY" as const,
+  authors: [], publication: null,
+  metadataVerified: false, documentId: null, sourceCard: null, cardGeneratedAt: null,
+};
+const project = {
+  id: "project-1", phase: "DRAFT", citationStyle: "APA7", field: "Education",
+  level: "UNDERGRADUATE", template: "IMRAD", paperType: "THESIS",
+  researchQuestion: "How does retrieval practice improve recall?",
+  subQuestions: [{ question: "What is the role of sleep duration?", rationale: "" }],
+} as const;
+const draft = {
+  id: "section-1", title: "Methods", order: 0, wordTarget: 500,
+  studentContent: "We measured recall. [@source-1]",
+  aiContent: "Generated structure", aiContentMode: "STRUCTURE" as const, aiFirstUsedAt: null, aiStrongestMode: null,
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.history.replaceState({}, "", root);
+  push.mockClear();
+  generate.mockClear();
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function fixtures(empty = false, withDetail = false): ProjectContextData {
+  const sources = empty ? [] : [paper, queued];
+  const drafts = empty ? [] : [draft];
+  const rows = buildMatrix(sources);
+  const selectedProject = empty ? { ...project, researchQuestion: null, subQuestions: [] } : project;
+  const review = {
+    report: buildReadinessReport({
+      researchQuestion: selectedProject.researchQuestion, subQuestions: selectedProject.subQuestions, sources,
+      sections: drafts.map((entry) => ({ ...entry, brief: null, sourceIds: [paper.id] })),
+    }),
+    saved: empty ? null : { outdated: true },
+  };
+  const artifacts = empty ? [] : [{
+    id: "theme-1", kind: ResearchArtifactKind.THEME_MAP, projectId: project.id,
+    content: {}, sourceIds: ["source-1"], provider: "GEMINI" as const, model: "example",
+    createdAt: timestamp, updatedAt: timestamp, generationCount: 1, editedAt: null, degradedGrounding: false,
+  }];
+
+  return {
+    userId: "owner",
+    projectId: project.id,
+    archived: false,
+    sources: sources.map((source) => ({ ...source, hasCard: Boolean(source.sourceCard) })),
+    sourceDetail: withDetail ? {
+      id: paper.id,
+      content: <ContextSourceDetail source={paper} notes={[{
+        id: "note-1", kind: "IDEA", sourceId: paper.id, content: "Check the delayed recall measure.",
+        pageRef: "p. 13", createdAt: timestamp,
+      }]} />,
+    } : null,
+    content: {
+      outputs: <ContextOutputs root={root} drafts={drafts} rows={rows} artifacts={artifacts}
+        qualifyingIds={empty ? [] : ["source-1", "new-1", "new-2"]} review={review}
+        remaining={7} allowance={10} archived={false} />,
+      citations: <ContextCitations root={root} project={project}
+        references={buildProjectReferences(project.citationStyle, sources, drafts).entries} review={review} />,
+      project: <ContextProject root={root} project={selectedProject} rows={rows} writingMode="coach_only" />,
+    },
+  };
+}
+
+function viewport(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    matches: media === "(min-width: 1440px)" ? width >= 1440 : width >= 1280 && media === "(min-width: 80rem)",
+    media, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+}
+
+function mount({ width = 1440, search = "", data = fixtures() } = {}) {
+  viewport(width);
+  window.history.replaceState({}, "", root + search);
+  return render(<ProjectContextProvider userId={data.userId}>
+    <ContextPanelToggle /><ProjectContextPanel data={data} />
+  </ProjectContextProvider>);
+}
+
+it("uses the existing source row cues, filters sources, and requests detail without leaving the phase", () => {
+  mount({ search: "?tab=outline" });
+  const panel = screen.getByRole("complementary", { name: "Project context" });
+  expect(within(panel).getByText("Reyes · 2024 · Learning Journal")).toBeTruthy();
+  expect(within(panel).getByText("Full text", { exact: true })).toBeTruthy();
+  expect(within(panel).getByText(/Card ready.*partial read/)).toBeTruthy();
+  expect(within(panel).getByRole("link", { name: "Find papers" }).getAttribute("href")).toBe(root + "?tab=sources&find=1#scholar-search");
+  expect(within(panel).getByRole("link", { name: "Upload PDF" }).getAttribute("href")).toBe(root + "?tab=sources&upload=1#source-upload");
+  const filter = within(panel).getByRole("combobox", { name: "Filter sources" });
+  fireEvent.change(filter, { target: { value: "no-card" } });
+  expect(within(panel).queryByText(paper.title)).toBeNull();
+  expect(within(panel).getByText(queued.title)).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "READ" } });
+  fireEvent.click(within(panel).getByRole("button", { name: /Retrieval Practice Trial/ }));
+  expect(push).toHaveBeenCalledWith(root + "?tab=outline&panel=sources&source=source-1", { scroll: false });
+});
+
+it("opens a linked source, places focus on its title and shows saved card anchors and notes", async () => {
+  mount({ search: "?tab=draft&panel=sources&source=source-1", data: fixtures(false, true) });
+  const heading = screen.getByRole("heading", { name: paper.title });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  expect(screen.getByText("p. 12")).toBeTruthy();
+  expect(screen.getByText("Partial read")).toBeTruthy();
+  expect(screen.getByText("Check the delayed recall measure.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "PDF reader" }).getAttribute("href")).toContain("#source-reader");
+  expect(screen.getByRole("link", { name: "Add a note" }).getAttribute("href")).toContain("?note=1#source-notes");
+});
+
+it("shows an empty detail for an unavailable source without rendering another source's data", () => {
+  mount({ search: "?panel=sources&source=foreign", data: fixtures(false, true) });
+  expect(screen.getByText("Source unavailable.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: paper.title })).toBeNull();
+});
+
+it("shows saved output statuses and hands regeneration to the existing confirmation and cost line", () => {
+  mount({ search: "?panel=outputs" });
+  expect(screen.getByText("3 student words · AI writing saved")).toBeTruthy();
+  expect(screen.getByText(/Out of date.*2 sources added/)).toBeTruthy();
+  expect(screen.getByText("One generation. 7 of 10 credits left today.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Regenerate synthesis" }).getAttribute("href"))
+    .toBe(root + "?tab=synthesis#synthesis-generate");
+
+  cleanup();
+  render(<SynthesisPanel projectId={project.id} qualifyingCount={3} hasResult remainingCredits={7} allowanceCredits={10}>
+    {null}
+  </SynthesisPanel>);
+  fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+  const confirmation = screen.getByRole("dialog", { name: /Regenerate the synthesis/ });
+  expect(within(confirmation).getByText(/spends one generation/)).toBeTruthy();
+  expect(generate).not.toHaveBeenCalled();
+});
+
+it("formats citations, distinguishes citation use, and uses the existing export", () => {
+  mount({ search: "?panel=citations" });
+  expect(screen.getByRole("heading", { name: "APA 7 references" })).toBeTruthy();
+  expect(screen.getByText("Cited", { exact: true })).toBeTruthy();
+  expect(screen.getByText("Not cited", { exact: true })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Fix metadata" }).getAttribute("href")).toContain("#source-metadata");
+  expect(screen.getByRole("link", { name: "Download BibTeX" }).getAttribute("href")).toBe("/api/research/project-1/export?format=bibtex");
+});
+
+it("shows project coverage, the six phases, and the research writing preference", () => {
+  mount({ search: "?panel=project" });
+  expect(screen.getByText(project.researchQuestion)).toBeTruthy();
+  expect(screen.getByText("0 matching sources")).toBeTruthy();
+  expect(screen.getByText("Thin coverage")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Draft" }).closest("li")?.getAttribute("aria-current")).toBe("step");
+  expect(screen.getByRole("link", { name: "Research settings" }).getAttribute("href")).toBe("/settings?section=research");
+});
+
+it.each([
+  ["sources", "No sources yet."], ["outputs", "No outline sections yet."],
+  ["citations", "No references yet."], ["project", "No research question saved."],
+])("shows the empty %s state", (tab, message) => {
+  mount({ search: "?panel=" + tab, data: fixtures(true) });
+  expect(screen.getByText(message)).toBeTruthy();
+});
+
+it("persists the tab and closed state per user and supports keyboard tabs", () => {
+  const first = mount();
+  const tab = screen.getByRole("tab", { name: "Sources" });
+  tab.focus();
+  fireEvent.keyDown(tab, { key: "End" });
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Project", selected: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Close context" }));
+  first.unmount();
+
+  const second = mount();
+  expect(screen.queryByRole("tablist")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  expect(screen.getByRole("tab", { name: "Project", selected: true })).toBeTruthy();
+  second.unmount();
+  mount({ data: { ...fixtures(), userId: "different-owner" } });
+  expect(screen.getByRole("tab", { name: "Sources", selected: true })).toBeTruthy();
+});
+
+it("still opens, switches tabs and closes when storage is inaccessible", () => {
+  const storage = vi.spyOn(window, "localStorage", "get").mockImplementation(() => { throw new Error("Blocked"); });
+  viewport(360);
+  render(<ProjectContextProvider userId="owner">
+    <ContextPanelToggle /><ProjectContextPanel data={fixtures()} />
+  </ProjectContextProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Outputs" }));
+  expect(screen.getByRole("heading", { name: "Outline" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close context" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  storage.mockRestore();
+});
+
+it.each([1280, 1439])("starts closed at %ipx and docks when opened", (width) => {
+  mount({ width });
+  expect(screen.queryByRole("complementary")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("complementary").className).toContain("calc(100%_-_36rem)");
+  expect(push).not.toHaveBeenCalled();
+
+  cleanup();
+  mount({ width });
+  expect(screen.getByRole("complementary")).toBeTruthy();
+});
+
+it.each([1024, 360])("opens the responsive drawer at %ipx and traps and restores focus", (width) => {
+  mount({ width });
+  const trigger = screen.getByRole("button", { name: "Show project context" });
+  act(() => trigger.focus());
+  fireEvent.click(trigger);
+  const drawer = screen.getByRole("dialog", { name: "Project context" });
+  expect(drawer.classList.contains("rounded-t-3xl")).toBe(true);
+  expect(drawer.classList.contains("md:rounded-none")).toBe(true);
+  expect(drawer.parentElement?.classList.contains("md:items-stretch")).toBe(true);
+  const first = within(drawer).getByRole("button", { name: "Close context" });
+  const last = within(drawer).getByRole("button", { name: /Classroom Notes/ });
+  expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(last);
+  fireEvent.keyDown(last, { key: "Tab" });
+  expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});

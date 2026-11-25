@@ -52,6 +52,10 @@ afterEach(cleanup);
 function renderWorkspace(search: string, nextStep?: { message: string; href: string; label: string } | null) {
   state.search = search;
   return render(<ProjectWorkspace project={project} panels={panels} chats={chats} nextStep={nextStep}
+    context={{
+      userId: "owner", projectId: project.id, archived: false, sources: [], sourceDetail: null,
+      content: { outputs: null, citations: null, project: null },
+    }}
     chat={<textarea aria-label="Research chat composer" />} />);
 }
 
@@ -66,12 +70,14 @@ it.each(getPhases())("renders the existing $label panel for its old deep link", 
     .toBe(state.pathname + "?tab=" + tab);
   expect(within(workspaceNav).getByRole("button", { name: "Current project phase: Sources" })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: label })).getByText(label + " content")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show project context" })).toBeTruthy();
   expect(screen.queryByRole("textbox", { name: "Research chat composer" })).toBeNull();
 });
 
 it.each(["", "?chat=chat-1"])("shows the chat with no active phase link for %s", (search) => {
   renderWorkspace(search);
   expect(screen.getByRole("textbox", { name: "Research chat composer" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show project context" })).toBeTruthy();
   const phaseLinks = within(screen.getByRole("navigation", { name: "Project phases" })).getAllByRole("link");
   expect(phaseLinks.every((link) => !link.hasAttribute("aria-current"))).toBe(true);
   const thread = screen.getByRole("link", { name: /Compare methods/ });
@@ -106,6 +112,9 @@ it("opens the project drawer, traps focus, and restores the trigger on Escape", 
   trigger.focus();
   fireEvent.click(trigger);
   const dialog = screen.getByRole("dialog", { name: "Project workspace" });
+  expect(dialog.classList.contains("border-r")).toBe(true);
+  expect(dialog.parentElement?.classList.contains("items-stretch")).toBe(true);
+  expect(dialog.parentElement?.classList.contains("justify-end")).toBe(false);
   const first = within(dialog).getByRole("button", { name: "Close project menu" });
   const last = within(dialog).getByRole("button", { name: "More actions for Compare methods" });
   expect(trigger.getAttribute("aria-expanded")).toBe("true");

@@ -12,6 +12,8 @@ const FOCUSABLE =
 type DialogProps = {
   id?: string;
   variant?: "modal" | "drawer";
+  /** End-aligned drawers become bottom sheets below md. */
+  drawerPlacement?: "start" | "end";
   open: boolean;
   onClose: () => void;
   title: string;
@@ -52,6 +54,7 @@ function focusableElements(panel: HTMLElement) {
 export function Dialog({
   id,
   variant = "modal",
+  drawerPlacement = "start",
   open,
   onClose,
   title,
@@ -65,6 +68,7 @@ export function Dialog({
   const onCloseRef = useRef(onClose);
   const titleId = useId();
   const descriptionId = useId();
+  const endDrawer = variant === "drawer" && drawerPlacement === "end";
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -139,7 +143,9 @@ export function Dialog({
       className={
         open
           ? variant === "drawer"
-            ? "fixed inset-0 z-50 flex items-stretch"
+            ? endDrawer
+              ? "fixed inset-0 z-50 flex items-end justify-end md:items-stretch"
+              : "fixed inset-0 z-50 flex items-stretch"
             : "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8"
           : "hidden"
       }
@@ -170,7 +176,9 @@ export function Dialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={variant === "drawer"
-          ? "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border bg-surface p-4 shadow-[var(--shadow)]"
+          ? endDrawer
+            ? "relative z-10 max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow)] md:max-h-dvh md:max-w-sm md:rounded-none md:border-l md:border-t-0"
+            : "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border bg-surface p-4 shadow-[var(--shadow)]"
           : "relative z-10 my-auto w-full rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)] " + panelWidths[size]}
       >
         <h2 id={titleId} className={variant === "drawer" ? "sr-only" : "font-serif text-2xl text-foreground"}>

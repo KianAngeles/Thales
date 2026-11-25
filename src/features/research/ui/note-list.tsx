@@ -67,6 +67,7 @@ export function NoteList({
   notes,
   heading = "Notes",
   emptyMessage,
+  addOnOpen = false,
 }: {
   projectId: string;
   /** Present on a source detail page; absent for the project-level list. */
@@ -74,8 +75,9 @@ export function NoteList({
   notes: ResearchNoteRow[];
   heading?: string;
   emptyMessage: string;
+  addOnOpen?: boolean;
 }) {
-  const [composing, setComposing] = useState(false);
+  const [composing, setComposing] = useState(addOnOpen);
 
   return (
     <div className="space-y-4">

@@ -65,8 +65,10 @@ const panelId = (id: SettingsSectionId) => `settings-panel-${id}`;
 export function SettingsShell({
   panels,
   variant = "page",
+  initialSection,
 }: {
   panels: Record<SettingsSectionId, ReactNode>;
+  initialSection?: string;
   /**
    * In the overlay the panel gets its own scroll container, so a long section
    * moves under a rail that stays put. On the page there is nothing to scroll
@@ -74,7 +76,7 @@ export function SettingsShell({
    */
   variant?: "dialog" | "page";
 }) {
-  const [active, setActive] = useState<SettingsSectionId>("general");
+  const [active, setActive] = useState<SettingsSectionId>(() => orderedIds.find((id) => id === initialSection) ?? "general");
   const tabRefs = useRef(new Map<SettingsSectionId, HTMLButtonElement>());
 
   // Arrow keys move between tabs, which is what a tablist is expected to do

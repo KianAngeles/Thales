@@ -53,8 +53,10 @@ function getProviderLabel(provider: unknown) {
 
 export async function SettingsContent({
   variant = "page",
+  initialSection,
 }: {
   variant?: "dialog" | "page";
+  initialSection?: string;
 }) {
   const appUser = await requireOnboardedAppUser();
   // Only for the auth method: the provider lives on the Supabase user, not on
@@ -81,6 +83,7 @@ export async function SettingsContent({
   return (
     <SettingsShell
       variant={variant}
+      initialSection={initialSection}
       panels={{
         general: (
           <GeneralSection

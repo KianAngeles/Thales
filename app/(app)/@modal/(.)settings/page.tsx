@@ -8,10 +8,11 @@ import { SettingsDialog } from "@/src/features/settings/ui/settings-dialog";
 // `(.)` is right despite the two levels of folders: @modal is a slot and
 // (app) is a route group, so neither is a route segment — settings sits at
 // the same segment level as this file.
-export default function InterceptedSettingsPage() {
+export default async function InterceptedSettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
+  const { section } = await searchParams;
   return (
     <SettingsDialog>
-      <SettingsContent variant="dialog" />
+      <SettingsContent variant="dialog" initialSection={section} />
     </SettingsDialog>
   );
 }

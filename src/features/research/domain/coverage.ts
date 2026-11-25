@@ -118,17 +118,15 @@ function distinctiveTerms(question: string, rows: MatrixRow[]): string[] {
  * false positive costs the student a glance; the alternative — an AI call to
  * decide — costs a generation for a question the matrix can already ask.
  *
- * Returns `rows.length` — "supported", say nothing — when no term can
- * discriminate. That is the direction this rule has to fail in: a student
- * reading a warning drops a sub-question, so an unfounded warning is worse
- * than no warning, which is the same reason the detail line says out loud
- * that this is a keyword check.
+ * Null means no term can discriminate. A coverage warning needs an actual
+ * keyword check rather than treating the absence of a good term as zero hits.
  */
-function supportingRows(question: string, rows: MatrixRow[]): number {
+export function countSourcesMatchingSubQuestion(question: string, rows: MatrixRow[]): number | null {
+  if (rows.length === 0) return 0;
   const terms = distinctiveTerms(question, rows);
 
   if (terms.length === 0) {
-    return rows.length;
+    return null;
   }
 
   return rows.filter((row) => {
@@ -407,7 +405,7 @@ export function buildCoverageWarnings(input: CoverageInput): CoverageWarning[] {
       continue;
     }
 
-    if (supportingRows(subQuestion.question, included) === 0) {
+    if (countSourcesMatchingSubQuestion(subQuestion.question, included) === 0) {
       warnings.push({
         id: `unsupported-sub-question-${index}`,
         title: `Nothing obviously covers sub-question ${index + 1}`,

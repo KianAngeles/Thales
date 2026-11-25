@@ -57,7 +57,7 @@ function BackIcon() {
 
 export default async function ResearchSourcePage(props: {
   params: Promise<{ projectId: string; sourceId: string }>;
-  searchParams?: Promise<{ upload?: string }>;
+  searchParams?: Promise<{ upload?: string; note?: string }>;
 }) {
   const [{ projectId, sourceId }, appUser, preferences] = await Promise.all([
     props.params,
@@ -137,7 +137,7 @@ export default async function ResearchSourcePage(props: {
             <Card tone="quiet"><AttachScholarPdf projectId={projectId} sourceId={sourceId} expanded={search?.upload === "1"} /></Card>
           ) : null}
           {fileUrl ? (
-            <Card tone="quiet" className="overflow-hidden p-0">
+            <Card id="source-reader" tone="quiet" className="scroll-mt-6 overflow-hidden p-0">
               <SourceReader
                 projectId={projectId}
                 sourceId={sourceId}
@@ -159,7 +159,7 @@ export default async function ResearchSourcePage(props: {
           {/* The citation first: it is the thing the badge in the header
               says nobody has checked, and until this form existed there was
               nowhere to go and check it. */}
-          <Card tone="quiet">
+          <Card id="source-metadata" tone="quiet" className="scroll-mt-6">
             <SourceMetadataForm
               sourceId={source.id}
               metadata={{
@@ -184,7 +184,7 @@ export default async function ResearchSourcePage(props: {
             <CredibilityNotes observations={observations} />
           </Card>
 
-          <Card tone="quiet">
+          <Card id="source-triage" tone="quiet" className="scroll-mt-6">
             <TriageControls
               sourceId={source.id}
               state={source.state}
@@ -193,7 +193,7 @@ export default async function ResearchSourcePage(props: {
             />
           </Card>
 
-          <Card tone="quiet">
+          <Card id="source-card" tone="quiet" className="scroll-mt-6">
             <SourceCardPanel
               sourceId={source.id}
               card={card}
@@ -225,8 +225,9 @@ export default async function ResearchSourcePage(props: {
             </SourceCardPanel>
           </Card>
 
-          <Card tone="quiet">
+          <Card id="source-notes" tone="quiet" className="scroll-mt-6">
             <NoteList
+              addOnOpen={search?.note === "1"}
               projectId={projectId}
               sourceId={source.id}
               notes={notes}

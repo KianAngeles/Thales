@@ -1,0 +1,354 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore,
+  type KeyboardEvent, type ReactNode,
+} from "react";
+import { AccessBadge } from "@/src/features/research/ui/access-badge";
+import {
+  cardStatus, sourceByline, SourceStateBadge, SOURCE_STATE_LABEL, type SourceRowData,
+} from "@/src/features/research/ui/source-row-presentation";
+import { Button, buttonVariants } from "@/src/ui/button";
+import { Dialog } from "@/src/ui/dialog";
+
+const tabs = [
+  { id: "sources", label: "Sources" },
+  { id: "outputs", label: "Outputs" },
+  { id: "citations", label: "Citations" },
+  { id: "project", label: "Project" },
+] as const;
+
+type ContextTab = (typeof tabs)[number]["id"];
+type Preference = { open: boolean; tab: ContextTab };
+
+export type ProjectContextData = {
+  userId: string;
+  projectId: string;
+  archived: boolean;
+  sources: (SourceRowData & { hasCard: boolean })[];
+  sourceDetail: { id: string; content: ReactNode } | null;
+  content: Record<Exclude<ContextTab, "sources">, ReactNode>;
+};
+
+function parseTab(value: unknown) {
+  return tabs.find(({ id }) => id === value)?.id ?? null;
+}
+
+function readPreferenceValue(key: string) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function readPreference(raw: string | null): Preference | null {
+  try {
+    const value = JSON.parse(raw ?? "null");
+    const tab = parseTab(value?.tab);
+    return tab && typeof value.open === "boolean" ? { open: value.open, tab } : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePreference(key: string, value: Preference) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+    window.dispatchEvent(new Event("research-context-preference"));
+    return true;
+  } catch {
+    // In-memory controls continue working if storage is blocked.
+    return false;
+  }
+}
+
+const wideScreen = "(min-width: 80rem)";
+const defaultOpenScreen = "(min-width: 1440px)";
+function subscribeViewport(onChange: () => void) {
+  const docked = window.matchMedia?.(wideScreen);
+  const defaultOpen = window.matchMedia?.(defaultOpenScreen);
+  docked?.addEventListener("change", onChange);
+  defaultOpen?.addEventListener("change", onChange);
+  return () => {
+    docked?.removeEventListener("change", onChange);
+    defaultOpen?.removeEventListener("change", onChange);
+  };
+}
+function readViewport() {
+  if (window.matchMedia?.(defaultOpenScreen).matches) return "default-open";
+  return window.matchMedia?.(wideScreen).matches ? "docked" : "drawer";
+}
+const serverViewport = () => "drawer" as const;
+const emptyPreference = () => null;
+
+function subscribePreferences(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener("research-context-preference", onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener("research-context-preference", onChange);
+  };
+}
+
+type ContextControls = {
+  panelId: string;
+  open: boolean;
+  docked: boolean;
+  tab: ContextTab;
+  sourceId: string | null;
+  openSourceInPanel: (id: string) => void;
+  openPanel: () => void;
+  closePanel: () => void;
+  selectTab: (tab: ContextTab) => void;
+  followLink: () => void;
+};
+
+const PanelContext = createContext<ContextControls | null>(null);
+
+/** Citation chips can call this without knowing how the panel is presented. */
+export function useResearchContextPanel() {
+  return useContext(PanelContext);
+}
+
+export function ProjectContextProvider({ userId, children }: { userId: string; children: ReactNode }) {
+  const params = useSearchParams();
+  const path = usePathname();
+  const router = useRouter();
+  const key = "thales:research-context:" + userId;
+  const panelId = useId();
+  const viewport = useSyncExternalStore(subscribeViewport, readViewport, serverViewport);
+  const docked = viewport !== "drawer";
+  const [localPreference, setLocalPreference] = useState<Preference | null>(null);
+  const stored = useSyncExternalStore(subscribePreferences, () => readPreferenceValue(key), emptyPreference);
+  const preference = localPreference ?? readPreference(stored);
+  const urlTab = parseTab(params.get("panel"));
+  const tab = urlTab ?? preference?.tab ?? "sources";
+  const requestedSources = urlTab === "sources" ? params.getAll("source") : [];
+  const sourceId = requestedSources.length === 1 ? requestedSources[0] : null;
+  const open = Boolean(urlTab) || (preference?.open ?? (viewport === "default-open"));
+
+  useEffect(() => {
+    if (urlTab) savePreference(key, { open: true, tab: urlTab });
+  }, [key, urlTab]);
+
+  function remember(value: Preference) {
+    setLocalPreference(savePreference(key, value) ? null : value);
+  }
+
+  function panelLocation(nextTab?: ContextTab, nextSource?: string) {
+    const query = new URLSearchParams(params.toString());
+    query.delete("panel");
+    query.delete("source");
+    if (nextTab) query.set("panel", nextTab);
+    if (nextSource) query.set("source", nextSource);
+    const search = query.toString();
+    return path + (search ? "?" + search : "") + window.location.hash;
+  }
+
+  function closePanel() {
+    if (urlTab) window.history.replaceState(null, "", panelLocation());
+    remember({ open: false, tab });
+  }
+
+  function selectTab(next: ContextTab) {
+    if (urlTab) window.history.replaceState(null, "", panelLocation());
+    remember({ open: true, tab: next });
+  }
+
+  return (
+    <PanelContext.Provider value={{
+      panelId, open, docked, tab, sourceId, closePanel, selectTab,
+      openPanel: () => remember({ open: true, tab }),
+      openSourceInPanel: (id) => {
+        remember({ open: true, tab: "sources" });
+        router.push(panelLocation("sources", id), { scroll: false });
+      },
+      followLink: () => { if (!docked) closePanel(); },
+    }}>
+      {children}
+    </PanelContext.Provider>
+  );
+}
+
+export function ContextPanelToggle() {
+  const panel = useResearchContextPanel();
+  if (!panel) return null;
+
+  return (
+    <Button type="button" size="sm" variant="secondary"
+      aria-expanded={panel.open} aria-controls={panel.open ? panel.panelId : undefined}
+      aria-haspopup={panel.docked ? undefined : "dialog"}
+      aria-label={panel.open ? "Hide project context" : "Show project context"}
+      onClick={panel.open ? panel.closePanel : panel.openPanel}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="size-4">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M15 5v14" />
+      </svg>
+      Context
+    </Button>
+  );
+}
+
+export function ContextLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  const panel = useResearchContextPanel();
+  return <Link href={href} prefetch={false} className={className} onNavigate={panel?.followLink}>{children}</Link>;
+}
+
+export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
+  const panel = useResearchContextPanel();
+  if (!panel?.open) return null;
+
+  const content = <ContextTabs data={data} panel={panel} />;
+
+  return panel.docked ? (
+    <aside id={panel.panelId} aria-label="Project context"
+      className="sticky top-0 max-h-dvh w-[min(22rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-surface/60">
+      {content}
+    </aside>
+  ) : (
+    <Dialog id={panel.panelId} variant="drawer" drawerPlacement="end"
+      open title="Project context" onClose={panel.closePanel}>
+      <aside aria-label="Project context">{content}</aside>
+    </Dialog>
+  );
+}
+
+function ContextTabs({ data, panel }: { data: ProjectContextData; panel: ContextControls }) {
+  const tabList = useRef<HTMLDivElement>(null);
+  const active = tabs.findIndex(({ id }) => id === panel.tab);
+  const byId = (tab: ContextTab) => panel.panelId + "-" + tab;
+  const shownDetail = data.sourceDetail?.id === panel.sourceId ? data.sourceDetail : null;
+  const detailRegion = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (panel.tab !== "sources" || !shownDetail) return;
+    // After the drawer's initial focus runs, put focus on the new detail heading.
+    const frame = window.requestAnimationFrame(() => {
+      detailRegion.current?.querySelector<HTMLElement>("[data-source-heading]")?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [panel.tab, shownDetail]);
+
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
+    const next = event.key === "ArrowRight" ? (active + 1) % tabs.length
+      : event.key === "ArrowLeft" ? (active + tabs.length - 1) % tabs.length
+      : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    tabList.current?.querySelectorAll("button")[next]?.focus();
+    panel.selectTab(tabs[next].id);
+  }
+
+  return (
+    <>
+      <header className="border-b border-border">
+        <div className="flex items-center justify-between gap-2 px-4 py-2">
+          <h2 className="font-serif text-lg text-foreground">Project context</h2>
+          <Button type="button" size="sm" variant="ghost" aria-label="Close context" onClick={panel.closePanel}>Close</Button>
+        </div>
+        <div ref={tabList} role="tablist" aria-label="Context views" onKeyDown={onTabKey}
+          className="grid grid-cols-4 gap-0.5 px-2">
+          {tabs.map(({ id, label }) => (
+            <button key={id} type="button" role="tab" id={byId(id) + "-tab"}
+              tabIndex={panel.tab === id ? 0 : -1} aria-selected={panel.tab === id}
+              aria-controls={byId(id)}
+              onClick={() => { if (panel.tab !== id) panel.selectTab(id); }}
+              className="min-h-11 border-b-2 border-transparent px-1 text-xs font-semibold text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-selected:border-primary aria-selected:text-primary">
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+      {tabs.map(({ id }) => (
+        <div key={id} role="tabpanel" id={byId(id)} aria-labelledby={byId(id) + "-tab"}
+          hidden={id !== panel.tab} tabIndex={0} className="wrap-anywhere px-4 py-4 focus-visible:outline-2 focus-visible:outline-ring">
+          {id === panel.tab && (id === "sources" ? (
+            panel.sourceId !== null ? (
+              <div ref={detailRegion} className="space-y-4">
+                <Button type="button" size="sm" variant="secondary" onClick={() => panel.selectTab("sources")}>
+                  All sources
+                </Button>
+                {shownDetail?.content ?? <p className="text-sm text-muted">Source unavailable.</p>}
+              </div>
+            ) : <ContextSources data={data} openSource={panel.openSourceInPanel} />
+          ) : data.content[id])}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function ContextSources({ data, openSource }: { data: ProjectContextData; openSource: (id: string) => void }) {
+  const [filter, setFilter] = useState("all");
+  const root = "/research/" + data.projectId + "?tab=sources";
+  const visible = data.sources.filter((source) =>
+    filter === "all" || (filter === "no-card" ? !source.hasCard : source.state === filter),
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <ContextLink href={root + "&find=1#scholar-search"} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+          Find papers
+        </ContextLink>
+        {!data.archived && (
+          <ContextLink href={root + "&upload=1#source-upload"} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+            Upload PDF
+          </ContextLink>
+        )}
+      </div>
+      <label className="flex items-center justify-between gap-2 text-xs font-semibold text-muted">
+        Filter sources
+        <select value={filter} onChange={(event) => setFilter(event.target.value)}
+          className="min-h-10 max-w-full rounded-xl border border-border bg-surface px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          <option value="all">All</option>
+          <option value="no-card">No card</option>
+          {Object.entries(SOURCE_STATE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      {visible.length ? (
+        <ul className="divide-y divide-border border-t border-border">
+          {visible.map((source) => {
+            const status = cardStatus(source);
+            return (
+              <li key={source.id}>
+                <button type="button" onClick={() => openSource(source.id)}
+                  className="w-full space-y-1.5 rounded-xl p-2 text-left hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="block text-sm font-semibold leading-5">{source.title}</span>
+                  <span className="block text-xs leading-5 text-muted">{sourceByline(source)}</span>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <AccessBadge tier={source.access} />
+                    <SourceStateBadge state={source.state} />
+                  </span>
+                  <span className={"block text-xs " + (status.tone === "warning" ? "text-warning" : status.tone === "success" ? "text-success" : "text-muted")}>
+                    {status.label}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="text-sm text-muted">{data.sources.length ? "No sources match this filter." : "No sources yet."}</p>}
+    </div>
+  );
+}
+
+export function CopyContextReferences({ text }: { text: string }) {
+  const [message, setMessage] = useState("");
+  return (
+    <div>
+      <Button type="button" size="sm" variant="secondary" disabled={!text} onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setMessage("References copied.");
+        } catch {
+          setMessage("Could not copy references.");
+        }
+      }}>Copy references</Button>
+      <span role="status" className="sr-only">{message}</span>
+    </div>
+  );
+}
