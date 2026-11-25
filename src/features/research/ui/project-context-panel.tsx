@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore,
+  createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore,
   type KeyboardEvent, type ReactNode,
 } from "react";
 import { AccessBadge } from "@/src/features/research/ui/access-badge";
@@ -97,6 +97,7 @@ type ContextControls = {
   panelId: string;
   open: boolean;
   docked: boolean;
+  measureDock: (node: HTMLDivElement | null) => void | (() => void);
   tab: ContextTab;
   sourceId: string | null;
   openSourceInPanel: (id: string) => void;
@@ -120,7 +121,21 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   const key = "thales:research-context:" + userId;
   const panelId = useId();
   const viewport = useSyncExternalStore(subscribeViewport, readViewport, serverViewport);
-  const docked = viewport !== "drawer";
+  const [dockFits, setDockFits] = useState(false);
+  const measureDock = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const update = () => {
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // The row must fit 35rem of content, its two 0.5rem gutters, and a 14rem panel.
+      setDockFits(node.getBoundingClientRect().width >= 50 * rem);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const docked = viewport !== "drawer" && dockFits;
   const [localPreference, setLocalPreference] = useState<Preference | null>(null);
   const stored = useSyncExternalStore(subscribePreferences, () => readPreferenceValue(key), emptyPreference);
   const preference = localPreference ?? readPreference(stored);
@@ -128,7 +143,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   const tab = urlTab ?? preference?.tab ?? "sources";
   const requestedSources = urlTab === "sources" ? params.getAll("source") : [];
   const sourceId = requestedSources.length === 1 ? requestedSources[0] : null;
-  const open = Boolean(urlTab) || (preference?.open ?? (viewport === "default-open"));
+  const open = Boolean(urlTab) || (preference?.open ?? (viewport === "default-open" && docked));
 
   useEffect(() => {
     if (urlTab) savePreference(key, { open: true, tab: urlTab });
@@ -160,7 +175,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
 
   return (
     <PanelContext.Provider value={{
-      panelId, open, docked, tab, sourceId, closePanel, selectTab,
+      panelId, open, docked, measureDock, tab, sourceId, closePanel, selectTab,
       openPanel: () => remember({ open: true, tab }),
       openSourceInPanel: (id) => {
         remember({ open: true, tab: "sources" });
@@ -205,7 +220,7 @@ export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
 
   return panel.docked ? (
     <aside id={panel.panelId} aria-label="Project context"
-      className="sticky top-0 max-h-dvh w-[min(22rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-surface/60">
+      className="sticky top-0 max-h-dvh w-[min(22rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-surface/60 pb-32">
       {content}
     </aside>
   ) : (

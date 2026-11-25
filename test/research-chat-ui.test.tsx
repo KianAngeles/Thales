@@ -60,12 +60,41 @@ it("renders existing turns and sends the next question with the same session ID"
   expect(screen.getByText("First question")).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }),
     { target: { value: "Second question" } });
-  fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
 
   expect(await screen.findByText("An answer from your sources.")).toBeTruthy();
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({
     sessionId: "saved-chat", projectId: "project-1", message: "Second question",
   });
+});
+
+it("keeps Shift+Enter and IME composition in the textarea and sends on Enter", async () => {
+  request.mockResolvedValue(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" });
+  expect(input.getAttribute("placeholder")).toBe("Ask about this project’s sources…");
+  expect(screen.getByText("Grounded on 2 sources")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "Compare\nthese sources" } });
+  expect(fireEvent.keyDown(input, { key: "Enter", shiftKey: true })).toBe(true);
+  expect(fireEvent.keyDown(input, { key: "Enter", isComposing: true })).toBe(true);
+  expect(request).not.toHaveBeenCalled();
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+  expect(await screen.findByText("An answer from your sources.")).toBeTruthy();
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body)).message).toBe("Compare\nthese sources");
+});
+
+it("shows the project limit and blocks all submissions above it", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" });
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Send (Ask)" });
+  fireEvent.change(input, { target: { value: "x".repeat(4000) } });
+  expect(button.disabled).toBe(false);
+  fireEvent.change(input, { target: { value: "x".repeat(4001) } });
+  expect(screen.getByText("4,001 / 4,000")).toBeTruthy();
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("links to New chat, renames within the project, and asks before deleting", async () => {

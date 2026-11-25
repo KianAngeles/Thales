@@ -11,7 +11,7 @@ import { ResolveScholarUpload } from "@/src/features/research/ui/resolve-scholar
 import { maxStudyPartnerMessageCharacters, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { Button } from "@/src/ui/button";
 import { Menu, MenuItem } from "@/src/ui/menu";
-import { Spinner } from "@/src/ui/spinner";
+import { ComposerSendButton, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 
 const modes = {
   ask: {
@@ -44,12 +44,11 @@ export type ComposerProject = {
 };
 
 function ComposerIcon({ type, className = "size-4" }: {
-  type: "add" | "up" | "down" | "external" | "file" | "close";
+  type: "add" | "down" | "external" | "file" | "close";
   className?: string;
 }) {
   const paths = {
     add: "M12 5v14M5 12h14",
-    up: "M12 19V5m-7 7 7-7 7 7",
     down: "m6 9 6 6 6-6",
     external: "M7 17 17 7M9 7h8v8",
     file: "M6 3h8l4 4v14H6zM14 3v4h4",
@@ -212,7 +211,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
       <h1 id="research-landing-title" className="text-wrap-balance text-center text-3xl sm:text-4xl">
         What are you researching?
       </h1>
-      <form onSubmit={submit} className="rounded-[26px] border border-border bg-surface px-4 py-3 shadow-[var(--shadow-soft)] transition-[border-color,box-shadow] focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-ring motion-reduce:transition-none sm:px-5">
+      <form onSubmit={submit} className={composerSurfaceClass}>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden
           onChange={(event) => {
             const selected = event.target.files?.[0];
@@ -248,13 +247,8 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           value={draft}
           disabled={pending}
           onChange={(event) => { setDraft(event.target.value); setNotice(""); setError(""); }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }}
-          className="block field-sizing-content min-h-12 max-h-48 w-full resize-none overflow-y-auto bg-transparent py-0.5 text-base leading-6 text-foreground caret-primary outline-none placeholder:text-muted"
+          onKeyDown={submitComposerOnEnter}
+          className={composerTextareaClass}
         /> : (
           <label className="block space-y-1.5 py-1 text-sm font-medium">
             <span>{currentMode.picker}</span>
@@ -315,9 +309,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
                 {askLength.toLocaleString()} / {askLimit.toLocaleString()}
               </span>
             ) : null}
-            <Button type="submit" size="sm" className="size-10 shrink-0 px-0" disabled={disabled} aria-label={(textMode ? "Send" : "Open") + " (" + currentMode.label + ")"}>
-              {pending ? <Spinner className="size-4" /> : <ComposerIcon type="up" className="size-5" />}
-            </Button>
+            <ComposerSendButton pending={pending} disabled={disabled} label={(textMode ? "Send" : "Open") + " (" + currentMode.label + ")"} />
           </div>
         </div>
       </form>

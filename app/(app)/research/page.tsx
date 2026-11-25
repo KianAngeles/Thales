@@ -4,7 +4,7 @@ import { readPreferences } from "@/src/features/settings/server/read";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import Link from "next/link";
-import { getNextStep, getPhase, toPhaseParam } from "@/src/features/research/domain/phases";
+import { getPhase } from "@/src/features/research/domain/phases";
 import { researchChatHref } from "@/src/features/research/domain/chats";
 import { listRecentResearchChats } from "@/src/features/research/server/chats";
 import { readLandingProjects } from "@/src/features/research/server/landing";
@@ -44,6 +44,9 @@ export default async function ResearchPage(props: {
     title: project.title,
     phaseLabel: getPhase(project.phase).label,
   }));
+  const nextSteps = composerProjects.flatMap((project) => project.nextStep
+    ? [{ ...project.nextStep, id: project.id, title: project.title, phaseLabel: project.phaseLabel }]
+    : []).slice(0, 2);
   const scholarToken = typeof searchParams.scholarIntent === "string" ? searchParams.scholarIntent : "";
   const lookup = searchParams.lookup === "1";
   const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: appUser.timeZone ?? "UTC" });
@@ -90,20 +93,17 @@ export default async function ResearchPage(props: {
               </ul>
             ) : <p className="mt-3 text-sm text-muted">Recent project chats will appear here.</p>}
           </section>
-          <section aria-labelledby="research-next-step">
+          {nextSteps.length > 0 && <section aria-labelledby="research-next-step">
             <h2 id="research-next-step" className="font-sans text-xs font-semibold uppercase tracking-[0.12em] text-muted">Next step</h2>
-            {active.length ? (
-              <ul className="divide-y divide-border border-b border-border">
-                {active.slice(0, 2).map((project) => (
-                  <li key={project.id} className="space-y-1 py-2.5">
-                    <p className="break-words text-xs text-muted">{project.title} · {getPhase(project.phase).label}</p>
-                    <Link href={"/research/" + project.id + "?tab=" + toPhaseParam(project.phase)}
-                      className="text-sm font-medium text-primary underline-offset-4 hover:underline">{getNextStep(project)}</Link>
-                  </li>
-                ))}
-              </ul>
-            ) : <a href="#project-library" className="mt-3 inline-block text-sm text-primary underline-offset-4 hover:underline">Start a research project</a>}
-          </section>
+            <ul className="divide-y divide-border border-b border-border">
+              {nextSteps.map((step) => (
+                <li key={step.id} className="space-y-1 py-2.5">
+                  <p className="break-words text-xs text-muted">{step.title} · {step.phaseLabel}</p>
+                  <Link href={step.href} className="text-sm font-medium text-primary underline-offset-4 hover:underline">{step.message}</Link>
+                </li>
+              ))}
+            </ul>
+          </section>}
         </div>
       </div>
 

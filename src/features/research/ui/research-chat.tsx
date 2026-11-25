@@ -2,21 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
-import { Badge } from "@/src/ui/badge";
-import { Button } from "@/src/ui/button";
-import { Spinner } from "@/src/ui/spinner";
-import { Textarea } from "@/src/ui/textarea";
+import { ComposerSendButton, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 
 // A chat grounded on the project's sources.
 //
 // The mode label is not decoration. Every other chat surface in this app is
 // grounded on one document or on nothing, and a student who cannot tell which
 // they are talking to will read a general-knowledge answer as a claim about
-// their literature. The badge says how many sources are in context, and the
+// their literature. The composer says how many sources are in context, and the
 // provider badge says who answered — the same two facts the study-partner
 // thread shows, for the same reason.
 
@@ -49,6 +46,10 @@ export function ResearchChat({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const composerId = useId();
+  const length = draft.trim().length;
+  const overLimit = length > maxResearchChatMessageCharacters;
+  const showCounter = length >= maxResearchChatMessageCharacters - 200;
   const sessionRef = useRef<string | null>(sessionId ?? null);
   const mounted = useRef(false);
   const projectPath = "/research/" + encodeURIComponent(projectId);
@@ -61,7 +62,7 @@ export function ResearchChat({
   async function send(text = draft) {
     const message = text.trim();
 
-    if (!message || sending || sourceCount === 0) {
+    if (!message || message.length > maxResearchChatMessageCharacters || sending || sourceCount === 0) {
       return;
     }
 
@@ -207,12 +208,6 @@ export function ResearchChat({
       </header>
 
       <div className="mx-auto mt-6 min-w-0 max-w-3xl space-y-5">
-        {turns.length === 0 && sourceCount > 0 ? (
-          <p className="text-sm leading-6 text-muted">
-            Ask about the saved sources in this project.
-          </p>
-        ) : null}
-
         {turns.length > 0 ? (
           <ul aria-label="Conversation" className="space-y-4">
             {turns.map((turn, index) => (
@@ -255,37 +250,28 @@ export function ResearchChat({
             </Link>{" "}before asking about this project.
           </p>
         ) : null}
-        <div className="space-y-3 rounded-[24px] border border-border bg-surface p-3 focus-within:border-primary/60 sm:p-4">
-          <Textarea
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            rows={3}
-            maxLength={maxResearchChatMessageCharacters}
-            disabled={sourceCount === 0 || sending}
-            className="min-h-20! resize-y rounded-xl border-transparent px-2 focus:ring-2"
-            aria-label="Ask about your sources"
-            placeholder="Which of my sources disagree about tenure?"
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Badge size="sm" tone="neutral">
-              {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
-            </Badge>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void send()}
-              disabled={sending || sourceCount === 0 || draft.trim().length === 0}
-            >
-              {sending ? <Spinner className="size-4 animate-spin" /> : null}
-              {sending ? "Asking..." : "Ask"}
-            </Button>
-          </div>
+        <div className="space-y-2">
+          <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(); }}>
+            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}
+              disabled={sourceCount === 0 || sending}
+              className={composerTextareaClass} aria-label="Ask about your sources"
+              aria-describedby={composerId + "-hint" + (showCounter ? " " + composerId + "-count" : "")}
+              aria-invalid={overLimit || undefined}
+              placeholder="Ask about this project’s sources…"
+              onKeyDown={submitComposerOnEnter} />
+            <div className="mt-2 flex items-center justify-end gap-2">
+              {showCounter && (
+                <span id={composerId + "-count"} className={"text-xs tabular-nums " + (overLimit ? "text-error" : "text-muted")}>
+                  {length.toLocaleString()} / {maxResearchChatMessageCharacters.toLocaleString()}
+                </span>
+              )}
+              <ComposerSendButton label="Send (Ask)" pending={sending}
+                disabled={sending || sourceCount === 0 || !length || overLimit} />
+            </div>
+          </form>
+          <p id={composerId + "-hint"} className="px-2 text-sm text-muted">
+            {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
+          </p>
         </div>
       </div>
     </article>

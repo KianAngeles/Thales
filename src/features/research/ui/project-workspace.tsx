@@ -45,7 +45,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
           Research
         </Link>
         <h2 className="wrap-anywhere font-serif text-xl leading-tight text-foreground">{project.title}</h2>
-        <p className="truncate text-xs text-muted" title={project.meta}>{project.meta}</p>
+        <p className="wrap-anywhere text-xs leading-5 text-muted">{project.meta}</p>
         {phase ? (
           <Link href={researchChatHref(project.id, activeSessionId)} onNavigate={onNavigate}
             className="block text-sm font-medium text-primary underline-offset-4 hover:underline">
@@ -163,13 +163,12 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context 
   const closeDrawer = () => setDrawerLocation(null);
 
   return (
-    <div className={"min-w-0 lg:-mx-8 lg:grid lg:grid-cols-[minmax(12rem,15rem)_minmax(0,1fr)]" +
-      (contextDocked ? " xl:grid-cols-[12rem_minmax(0,1fr)]" : "")}>
-      <aside aria-label="Project" className="hidden self-start border-r border-border px-4 pb-6 lg:sticky lg:top-0 lg:block lg:max-h-dvh lg:overflow-y-auto lg:pt-2">
+    <div className="min-w-0 lg:-mx-8 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside aria-label="Project" className="hidden w-60 shrink-0 self-start border-r border-border px-4 pb-6 lg:sticky lg:top-0 lg:block lg:max-h-dvh lg:overflow-y-auto lg:pt-2">
         <ProjectColumn {...columnProps} />
       </aside>
 
-      <div className="flex min-w-0">
+      <div ref={contextPanel?.measureDock} className="flex min-w-0">
         {/* The dock leaves 36rem for this column, including two 0.5rem gutters. */}
         <div className={"min-w-0 flex-1 lg:px-8" + (contextDocked ? " xl:px-2" : " xl:px-5 2xl:px-8")}>
           <header className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-2">

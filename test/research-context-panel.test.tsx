@@ -8,7 +8,7 @@ import { buildReadinessReport } from "@/src/features/research/domain/readiness";
 import { buildMatrix } from "@/src/features/research/domain/matrix";
 import { buildProjectReferences } from "@/src/features/research/server/references";
 import {
-  ContextPanelToggle, ProjectContextPanel, ProjectContextProvider, type ProjectContextData,
+  ContextPanelToggle, ProjectContextPanel, ProjectContextProvider, useResearchContextPanel, type ProjectContextData,
 } from "@/src/features/research/ui/project-context-panel";
 import {
   ContextCitations, ContextOutputs, ContextProject, ContextSourceDetail,
@@ -117,12 +117,25 @@ function viewport(width: number) {
   }));
 }
 
-function mount({ width = 1440, search = "", data = fixtures() } = {}) {
+function MeasuredContextPanel({ data }: { data: ProjectContextData }) {
+  const panel = useResearchContextPanel();
+  return <div ref={panel?.measureDock}><ProjectContextPanel data={data} /></div>;
+}
+
+function mount({ width = 1440, rowWidth = width - 288 - 240, search = "", data = fixtures() }: {
+  width?: number;
+  rowWidth?: number;
+  search?: string;
+  data?: ProjectContextData;
+} = {}) {
   viewport(width);
   window.history.replaceState({}, "", root + search);
-  return render(<ProjectContextProvider userId={data.userId}>
-    <ContextPanelToggle /><ProjectContextPanel data={data} />
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, rowWidth, 700));
+  const view = render(<ProjectContextProvider userId={data.userId}>
+    <ContextPanelToggle /><MeasuredContextPanel data={data} />
   </ProjectContextProvider>);
+  bounds.mockRestore();
+  return view;
 }
 
 it("uses the existing source row cues, filters sources, and requests detail without leaving the phase", () => {
@@ -235,12 +248,13 @@ it("still opens, switches tabs and closes when storage is inaccessible", () => {
   storage.mockRestore();
 });
 
-it.each([1280, 1439])("starts closed at %ipx and docks when opened", (width) => {
+it.each([1328, 1439])("starts closed at %ipx and docks when there is room", (width) => {
   mount({ width });
   expect(screen.queryByRole("complementary")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByRole("complementary").className).toContain("calc(100%_-_36rem)");
+  expect(screen.getByRole("complementary").classList.contains("pb-32")).toBe(true);
   expect(push).not.toHaveBeenCalled();
 
   cleanup();
@@ -248,7 +262,14 @@ it.each([1280, 1439])("starts closed at %ipx and docks when opened", (width) => 
   expect(screen.getByRole("complementary")).toBeTruthy();
 });
 
-it.each([1024, 360])("opens the responsive drawer at %ipx and traps and restores focus", (width) => {
+it("uses the available row width when the global sidebar is collapsed", () => {
+  mount({ width: 1280, rowWidth: 1280 - 88 - 240 });
+  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  expect(screen.getByRole("complementary", { name: "Project context" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each([1280, 1024, 360])("opens the responsive drawer at %ipx and traps and restores focus", (width) => {
   mount({ width });
   const trigger = screen.getByRole("button", { name: "Show project context" });
   act(() => trigger.focus());
