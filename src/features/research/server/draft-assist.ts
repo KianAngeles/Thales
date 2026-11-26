@@ -4,8 +4,10 @@ import { DraftAssistMode } from "@prisma/client";
 import {
   offeredModes,
   type SectionAssist,
+  type SectionAssistOptions,
 } from "@/src/features/research/domain/assist-mode";
 import { readPreferences } from "@/src/features/settings/server/read";
+import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import {
@@ -75,7 +77,21 @@ export function generationEstimate(
     : estimatePromptGeneration(proseRequestSize(input, mode));
 }
 
-
+export function describeSectionAssist(
+  project: DraftProject,
+  section: DraftSection & { studentContent: string },
+  sectionPack: SectionPackResult,
+  preference: ResearchDraftMode,
+): SectionAssistOptions {
+  const offered = offeredModes({ preference, hasAssignedSources: sectionPack.packed.length > 0 });
+  const input = draftInputFor(project, section, sectionPack);
+  return {
+    offered,
+    preference,
+    holds: Object.fromEntries(offered.map(({ mode }) => [mode, generationEstimate(input, mode, section.studentContent).credits])),
+    hasResearchQuestion: Boolean(project.researchQuestion),
+  };
+}
 
 /** The picker's view of one section, owner- and project-scoped, or null. */
 export async function readSectionAssist(
@@ -96,22 +112,8 @@ export async function readSectionAssist(
     assembleSectionPack(userId, project.id, sectionId),
   ]);
 
-  const offered = offeredModes({
-    preference: preferences.researchDraftMode,
-    hasAssignedSources: sectionPack.packed.length > 0,
-  });
-  const input = draftInputFor(project, section, sectionPack);
-
   return {
     assistMode: section.assistMode,
-    offered,
-    preference: preferences.researchDraftMode,
-    holds: Object.fromEntries(
-      offered.map(({ mode }) => [
-        mode,
-        generationEstimate(input, mode, section.studentContent).credits,
-      ]),
-    ),
-    hasResearchQuestion: Boolean(project.researchQuestion),
+    ...describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode),
   };
 }

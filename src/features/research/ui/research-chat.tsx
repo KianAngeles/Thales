@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-handoff";
 import type { ProjectResearchChat, ResearchChatTurn } from "@/src/features/research/domain/chats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
+import { detectDraftRequest, WRITE_HANDOFF_INTENT } from "@/src/features/research/domain/write-handoff";
 import { ComposerSendButton, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
+import { WriteHandoffCard, type WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
 
 // A chat grounded on the project's sources.
 //
@@ -35,11 +37,12 @@ export type ResearchChatProps = {
   title?: string;
   initialTurns?: ResearchChatTurn[];
   sources?: Map<string, ClaimSourceLabel>;
+  writeSections?: readonly WriteHandoffSection[];
   onChatCreated?: (chat: ProjectResearchChat) => void;
 };
 
 export function ResearchChat({
-  projectId, projectTitle, sourceCount, launchToken, sessionId, title, initialTurns = [], sources, onChatCreated,
+  projectId, projectTitle, sourceCount, launchToken, sessionId, title, initialTurns = [], sources, writeSections = [], onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -60,10 +63,11 @@ export function ResearchChat({
     return () => { mounted.current = false; };
   }, []);
 
-  async function send(text = draft) {
+  async function send(text = draft, intent?: typeof WRITE_HANDOFF_INTENT) {
     const message = text.trim();
 
-    if (!message || message.length > maxResearchChatMessageCharacters || sending || sourceCount === 0) {
+    if (!message || message.length > maxResearchChatMessageCharacters || sending ||
+      (sourceCount === 0 && intent !== WRITE_HANDOFF_INTENT)) {
       return;
     }
 
@@ -85,6 +89,7 @@ export function ResearchChat({
           projectId,
           message,
           sessionId: sessionRef.current,
+          intent,
         }),
       });
 
@@ -150,7 +155,8 @@ export function ResearchChat({
                 window.history.replaceState(null, "", url);
                 if (typeof event.title === "string" && typeof event.updatedAt === "string") {
                   onChatCreated?.({
-                    id: event.sessionId, title: event.title, updatedAt: new Date(event.updatedAt), messageCount: 1,
+                    id: event.sessionId, title: event.title, updatedAt: new Date(event.updatedAt),
+                    messageCount: typeof event.messageCount === "number" ? event.messageCount : 1,
                   });
                 }
               }
@@ -201,14 +207,14 @@ export function ResearchChat({
   }
 
   const sendLaunch = useEffectEvent((token: string) => {
-    const message = takeComposerHandoff(token, "/research/" + projectId);
-    if (message) void send(message);
+    const entry = takeComposerHandoffEntry(token, "/research/" + projectId);
+    if (entry) void send(entry.text, entry.intent);
   });
   useEffect(() => {
-    if (!launchToken || !sourceCount) return;
+    if (!launchToken) return;
     const timeout = window.setTimeout(() => sendLaunch(launchToken), 0);
     return () => window.clearTimeout(timeout);
-  }, [launchToken, sourceCount]);
+  }, [launchToken]);
 
   return (
     <article className="min-w-0">
@@ -222,35 +228,52 @@ export function ResearchChat({
       <div className="mx-auto mt-6 min-w-0 max-w-3xl space-y-5">
         {turns.length > 0 ? (
           <ul aria-label="Conversation" className="space-y-4">
-            {turns.map((turn, index) => (
-              <li
-                key={index}
-                className={[
-                  "min-w-0",
-                  turn.role === "user"
-                    ? "ml-auto w-fit max-w-[90%] rounded-2xl bg-surface-strong px-4 py-3"
-                    : "pr-2",
-                ].join(" ")}
-              >
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-                  {turn.role === "user" ? "You" : "Thales"}
-                </p>
-                {turn.role === "user" ? (
-                  <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-sm leading-7 text-foreground">{turn.text}</p>
-                ) : (
-                  <div className="mt-1 wrap-anywhere text-sm leading-7 text-foreground">
-                    {turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
-                      sourceIds={turn.sourceIds} sources={sources} />
-                      : sending && index === turns.length - 1 ? "Thinking…" : null}
-                  </div>
-                )}
-                {turn.provider ? (
-                  <p className="mt-2 inline-flex max-w-full wrap-anywhere rounded-xl border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
-                    {`Answered by ${PROVIDER_LABELS[turn.provider] ?? turn.provider}${turn.model ? ` (${turn.model})` : ""}`}
-                  </p>
-                ) : null}
-              </li>
-            ))}
+            {turns.map((turn, index) => {
+              // Use the saved student turn so the assistant cannot create or
+              // suppress a handoff and reloading the thread derives it again.
+              const previous = turns[index - 1];
+              const draftingTurn = turn.role === "assistant" && previous?.role === "user"
+                ? previous
+                : turn.role === "user" && turns[index + 1]?.role !== "assistant" ? turn : undefined;
+              const request = draftingTurn ? detectDraftRequest(draftingTurn.text, writeSections) : null;
+              const showHandoff = request && request.kind !== "none" &&
+                (turn.role === "user" || turn.text || !sending || index !== turns.length - 1);
+              const handoff = showHandoff
+                ? <WriteHandoffCard projectId={projectId} request={request} sections={writeSections} />
+                : null;
+              return (
+                <Fragment key={index}>
+                  <li
+                    className={[
+                      "min-w-0",
+                      turn.role === "user"
+                        ? "ml-auto w-fit max-w-[90%] rounded-2xl bg-surface-strong px-4 py-3"
+                        : "pr-2",
+                    ].join(" ")}
+                  >
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+                      {turn.role === "user" ? "You" : "Thales"}
+                    </p>
+                    {turn.role === "user" ? (
+                      <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-sm leading-7 text-foreground">{turn.text}</p>
+                    ) : (
+                      <div className="mt-1 wrap-anywhere text-sm leading-7 text-foreground">
+                        {turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
+                          sourceIds={turn.sourceIds} sources={sources} />
+                          : sending && index === turns.length - 1 ? "Thinking…" : null}
+                      </div>
+                    )}
+                    {turn.provider ? (
+                      <p className="mt-2 inline-flex max-w-full wrap-anywhere rounded-xl border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+                        {`Answered by ${PROVIDER_LABELS[turn.provider] ?? turn.provider}${turn.model ? ` (${turn.model})` : ""}`}
+                      </p>
+                    ) : null}
+                    {turn.role === "assistant" ? handoff : null}
+                  </li>
+                  {turn.role === "user" && handoff ? <li>{handoff}</li> : null}
+                </Fragment>
+              );
+            })}
           </ul>
         ) : null}
 

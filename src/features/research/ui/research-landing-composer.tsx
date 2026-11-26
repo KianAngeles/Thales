@@ -7,6 +7,7 @@ import { MAX_SOURCES_PER_PROJECT, maxResearchChatMessageCharacters } from "@/src
 import { researchAnalysisActions, researchReviewActions } from "@/src/features/research/domain/landing-actions";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { saveComposerHandoff } from "@/src/features/research/ui/composer-handoff";
+import { detectDraftRequest, draftHandoffHref, WRITE_HANDOFF_INTENT } from "@/src/features/research/domain/write-handoff";
 import { ResolveScholarUpload } from "@/src/features/research/ui/resolve-scholar-upload";
 import { maxStudyPartnerMessageCharacters, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { Button } from "@/src/ui/button";
@@ -30,7 +31,7 @@ const modes = {
 } as const;
 
 type Mode = keyof typeof modes;
-const projectTabs = { analyze: "synthesis", write: "draft", review: "review" } as const;
+const projectTabs = { analyze: "synthesis", review: "review" } as const;
 const control = "inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-full border border-border px-3 text-sm font-medium text-foreground hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring";
 const menuPanel = "max-h-[min(24rem,50dvh)] w-[min(17rem,calc(100vw-2rem))] overflow-y-auto";
 
@@ -75,6 +76,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [mode, setMode] = useState<Mode>("ask");
   const [draft, setDraft] = useState("");
+  const [writeDraft, setWriteDraft] = useState("");
   const [actionId, setActionId] = useState("");
   const [identifierMode, setIdentifierMode] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -91,6 +93,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
     : mode === "analyze" ? researchAnalysisActions
     : mode === "review" ? researchReviewActions : [];
   const action = actions.find(({ id }) => id === actionId);
+  const writeRequest = mode === "write" ? detectDraftRequest(writeDraft, project?.sections) : { kind: "none" } as const;
+  const matchedSection = writeRequest.kind === "section" ? writeRequest.section : null;
+  const writeSection = matchedSection?.id ?? action?.id;
+  const wholePaper = writeRequest.kind === "whole-paper";
   const needsProject = !project && (Boolean(attachment) || !textMode);
   const atSourceCap = Boolean(attachment && project && project.sourceCount >= MAX_SOURCES_PER_PROJECT);
   const hasNoCards = mode === "ask" && Boolean(project && !project.groundedCount);
@@ -113,7 +119,9 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
     ? (search.identifier ? "Keep identifiers to " : "Keep search queries to ") + searchLimits.max + " characters or less."
     : null);
   const disabled = pending || needsProject || atSourceCap ||
-    (textMode ? !text || Boolean(limitError) || searchTooShort || Boolean(merge) : !action);
+    (textMode ? !text || Boolean(limitError) || searchTooShort || Boolean(merge)
+      : mode === "write" ? writeDraft.trim().length > maxResearchChatMessageCharacters || (!wholePaper && !writeSection)
+      : !action);
   const groundedLabel = project?.groundedCount === 1 ? "1 source card" : (project?.groundedCount ?? 0) + " source cards";
   const hint = needsProject ? (attachment ? "Choose a project to save this PDF." : currentMode.label + " needs a project. Choose one to continue.")
     : atSourceCap ? "This project has reached its source limit. Choose another project or remove the attachment."
@@ -122,7 +130,8 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
       : "Opens a general Study Partner chat without project sources."
     : mode === "search" ? "Opens Find scholarly sources · Save a result before citing it."
     : mode === "analyze" ? "Synthesis uses " + groundedLabel + " · Cost is shown before generation."
-    : mode === "write" ? actions.length ? "Choose one section to open in Draft." : "Add a section in Outline before opening Draft."
+    : mode === "write" ? wholePaper ? "Opens chat to help you choose one section."
+      : actions.length ? "Choose a section or name it in a writing request." : "Add a section in Outline before opening Draft."
     : "Checks readiness and coverage · AI review is optional.";
 
   function focusInput() {
@@ -143,7 +152,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
 
     setError("");
     setMenu(null);
-    setNotice(attachment ? "Adding your PDF…" : "Opening " + currentMode.destination + "…");
+    setNotice(attachment ? "Adding your PDF…" : wholePaper ? "Opening project chat…" : "Opening " + currentMode.destination + "…");
     startTransition(async () => {
       try {
         if (attachment && project) {
@@ -188,15 +197,18 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             params.set("ask", saveComposerHandoff(root, text));
             anchor = "#research-chat";
           }
-        } else if (action) {
-          params.set("tab", projectTabs[mode]);
-          if (mode === "write") {
-            params.set("section", action.id);
-            anchor = "#research-draft-section";
-          } else {
-            if (mode === "analyze") params.set("view", action.id);
-            anchor = "#" + action.id;
+        } else if (mode === "write" && project) {
+          if (wholePaper) {
+            params.set("ask", saveComposerHandoff(root, writeDraft.trim(), WRITE_HANDOFF_INTENT));
+            anchor = "#research-chat";
+          } else if (writeSection) {
+            router.push(draftHandoffHref(project.id, writeSection));
+            return;
           }
+        } else if ((mode === "analyze" || mode === "review") && action) {
+          params.set("tab", projectTabs[mode]);
+          if (mode === "analyze") params.set("view", action.id);
+          anchor = "#" + action.id;
         }
         router.push(root + "?" + params + anchor);
       } catch {
@@ -237,6 +249,13 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             </Button>
           </div>
         ) : null}
+        {mode === "write" && (
+          <textarea ref={textarea} aria-label="Writing request (optional)" aria-describedby="research-composer-hint"
+            rows={2} maxLength={maxResearchChatMessageCharacters} value={writeDraft}
+            placeholder="What would you like to write?" className={composerTextareaClass}
+            disabled={pending || needsProject} onKeyDown={submitComposerOnEnter}
+            onChange={(event) => { setWriteDraft(event.target.value); setNotice(""); setError(""); }} />
+        )}
         {"placeholder" in currentMode ? <textarea
           ref={textarea}
           aria-label="Research prompt"
@@ -249,7 +268,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           onChange={(event) => { setDraft(event.target.value); setNotice(""); setError(""); }}
           onKeyDown={submitComposerOnEnter}
           className={composerTextareaClass}
-        /> : (
+        /> : !(mode === "write" && (wholePaper || matchedSection)) && (
           <label className="block space-y-1.5 py-1 text-sm font-medium">
             <span>{currentMode.picker}</span>
             <select value={actionId} disabled={pending || needsProject || actions.length === 0}

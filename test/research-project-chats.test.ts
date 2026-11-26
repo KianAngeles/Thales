@@ -49,6 +49,7 @@ vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.be
 
 import { POST } from "@/app/api/research/messages/route";
 import { listProjectResearchChats, listRecentResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
+import { WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
 
 const project = "project-one";
 const ownScope = {
@@ -69,12 +70,53 @@ beforeEach(() => {
   });
 });
 
-function post(sessionId: string | null, message = "Can I compare these methods?") {
+function post(sessionId: string | null, message = "Can I compare these methods?", intent?: string) {
   return POST(new NextRequest("http://localhost/api/research/messages", {
     method: "POST",
-    body: JSON.stringify({ projectId: project, sessionId, message }),
+    body: JSON.stringify({ projectId: project, sessionId, message, intent }),
   }));
 }
+
+it("persists a whole-paper landing handoff without building AI context or metering", async () => {
+  const updatedAt = new Date("2026-01-02");
+  const message = "Draft the whole paper";
+  mocks.create.mockResolvedValue({ id: "write-chat", title: message, updatedAt });
+  const response = await post(null, message, WRITE_HANDOFF_INTENT);
+  expect(response.status).toBe(200);
+  expect((await response.text()).trim().split("\n").map((line) => JSON.parse(line))).toEqual([
+    { type: "session", sessionId: "write-chat", title: message, updatedAt: updatedAt.toISOString(), messageCount: 2 },
+    { type: "chunk", text: WRITE_HANDOFF_REPLY },
+  ]);
+  const data = mocks.create.mock.calls[0][0].data;
+  expect(data).toMatchObject({
+    userId: "owner", researchProjectId: project, mode: "RESEARCH", surface: "WORKSPACE",
+    messages: { create: [{ role: "USER", content: message }, { role: "ASSISTANT", content: WRITE_HANDOFF_REPLY }] },
+  });
+  const [asked, answered] = data.messages.create;
+  expect(asked.createdAt.getTime()).toBeLessThan(answered.createdAt.getTime());
+  expect(mocks.readProject).toHaveBeenCalledExactlyOnceWith("owner", project);
+  expect(mocks.buildContext).not.toHaveBeenCalled();
+  expect(mocks.beginTurn).not.toHaveBeenCalled();
+});
+
+it("refuses explicit landing handoffs for advice questions and existing chats", async () => {
+  expect((await post(null, "How do I write my paper?", WRITE_HANDOFF_INTENT)).status).toBe(400);
+  expect((await post("other-chat", "Write my paper", WRITE_HANDOFF_INTENT)).status).toBe(400);
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.beginTurn).not.toHaveBeenCalled();
+});
+
+it("still meters and streams an ordinary chat request to draft a paper", async () => {
+  mocks.create.mockResolvedValue({ id: "new-chat", title: "Finish my essay", updatedAt: new Date() });
+  const response = await post(null, "Finish my essay");
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("Saved reply");
+  expect(mocks.buildContext).toHaveBeenCalledOnce();
+  expect(mocks.beginTurn).toHaveBeenCalledOnce();
+  expect(mocks.createMessage).toHaveBeenCalledWith({
+    data: expect.objectContaining({ sessionId: "new-chat", role: "ASSISTANT", content: "Saved reply" }),
+  });
+});
 
 it("lists only owned project chats newest first and selects the message count", async () => {
   const rows = [{ id: "newest", title: "Methods", updatedAt: new Date(), _count: { messages: 4 } }];

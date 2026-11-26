@@ -23,6 +23,7 @@ import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
+import { detectDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { projectId?: unknown; message?: unknown; sessionId?: unknown };
+  let body: { projectId?: unknown; message?: unknown; sessionId?: unknown; intent?: unknown };
 
   try {
     body = await request.json();
@@ -119,6 +120,44 @@ export async function POST(request: NextRequest) {
         { status: 404 },
       ),
     );
+  }
+
+  const firstMessage = { role: ChatMessageRole.USER, content: message };
+  const newSessionData = {
+    userId: appUser.id,
+    researchProjectId: projectId,
+    mode: ChatSessionMode.RESEARCH,
+    surface: ChatSessionSurface.WORKSPACE,
+    title: buildSessionTitle(message) || project.title,
+  };
+  const selectSession = { id: true, title: true, updatedAt: true } as const;
+
+  // Landing Write creates a navigation-only conversation. The assistant text
+  // is app-authored and the nested write saves both turns together.
+  if (body.intent === WRITE_HANDOFF_INTENT) {
+    if (sessionId || detectDraftRequest(message).kind !== "whole-paper") {
+      return finalizeResponse(NextResponse.json({ message: "Choose a section to write." }, { status: 400 }));
+    }
+    const repliedAt = new Date();
+    const session = await prisma.chatSession.create({
+      data: {
+        ...newSessionData,
+        messages: { create: [
+          { ...firstMessage, createdAt: new Date(repliedAt.getTime() - 1) },
+          { role: ChatMessageRole.ASSISTANT, content: WRITE_HANDOFF_REPLY, createdAt: repliedAt },
+        ] },
+      },
+      select: selectSession,
+    });
+    revalidatePath("/research");
+    revalidatePath(`/research/${projectId}`);
+    const events = [
+      { type: "session", sessionId: session.id, title: session.title, updatedAt: session.updatedAt, messageCount: 2 },
+      { type: "chunk", text: WRITE_HANDOFF_REPLY },
+    ];
+    return finalizeResponse(new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
+      headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform" },
+    }));
   }
 
   const scope = projectChatScope(appUser.id, projectId);
@@ -216,25 +255,20 @@ export async function POST(request: NextRequest) {
     throw error;
   }
 
-  const firstMessage = { role: ChatMessageRole.USER, content: message };
   let session: { id: string; title: string; updatedAt: Date };
   try {
     session = existingSession
       ? await prisma.chatSession.update({
           where: { ...scope, id: existingSession.id },
           data: { updatedAt: new Date(), messages: { create: firstMessage } },
-          select: { id: true, title: true, updatedAt: true },
+          select: selectSession,
         })
       : await prisma.chatSession.create({
           data: {
-            userId: appUser.id,
-            researchProjectId: projectId,
-            mode: ChatSessionMode.RESEARCH,
-            surface: ChatSessionSurface.WORKSPACE,
-            title: buildSessionTitle(message) || project.title,
+            ...newSessionData,
             messages: { create: firstMessage },
           },
-          select: { id: true, title: true, updatedAt: true },
+          select: selectSession,
         });
   } catch (error) {
     await turn.settle().catch((settleError: unknown) => {
