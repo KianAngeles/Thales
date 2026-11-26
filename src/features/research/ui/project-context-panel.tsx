@@ -22,6 +22,7 @@ const tabs = [
 
 type ContextTab = (typeof tabs)[number]["id"];
 type Preference = { open: boolean; tab: ContextTab };
+type CitationSelection = { count: number; trigger: HTMLButtonElement };
 
 export type ProjectContextData = {
   userId: string;
@@ -100,7 +101,8 @@ type ContextControls = {
   measureDock: (node: HTMLDivElement | null) => void | (() => void);
   tab: ContextTab;
   sourceId: string | null;
-  openSourceInPanel: (id: string) => void;
+  citation: Omit<CitationSelection, "trigger"> | null;
+  openSourceInPanel: (id: string, citation?: CitationSelection) => void;
   openPanel: () => void;
   closePanel: () => void;
   selectTab: (tab: ContextTab) => void;
@@ -137,6 +139,8 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   }, []);
   const docked = viewport !== "drawer" && dockFits;
   const [localPreference, setLocalPreference] = useState<Preference | null>(null);
+  const [citationSelection, setCitationSelection] = useState<(CitationSelection & { sourceId: string; path: string }) | null>(null);
+  const opener = useRef<{ trigger: HTMLButtonElement; path: string } | null>(null);
   const stored = useSyncExternalStore(subscribePreferences, () => readPreferenceValue(key), emptyPreference);
   const preference = localPreference ?? readPreference(stored);
   const urlTab = parseTab(params.get("panel"));
@@ -144,6 +148,8 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   const requestedSources = urlTab === "sources" ? params.getAll("source") : [];
   const sourceId = requestedSources.length === 1 ? requestedSources[0] : null;
   const open = Boolean(urlTab) || (preference?.open ?? (viewport === "default-open" && docked));
+  const citation = open && citationSelection?.path === path && citationSelection.sourceId === sourceId
+    ? citationSelection : null;
 
   useEffect(() => {
     if (urlTab) savePreference(key, { open: true, tab: urlTab });
@@ -166,20 +172,34 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   function closePanel() {
     if (urlTab) window.history.replaceState(null, "", panelLocation());
     remember({ open: false, tab });
+    setCitationSelection(null);
+    const target = opener.current;
+    opener.current = null;
+    if (target?.path === path) {
+      // Run after the shared Dialog has restored its own opening focus.
+      window.requestAnimationFrame(() => {
+        const button = target.trigger.isConnected ? target.trigger : document.getElementById(target.trigger.id);
+        button?.focus({ preventScroll: true });
+      });
+    }
   }
 
   function selectTab(next: ContextTab) {
     if (urlTab) window.history.replaceState(null, "", panelLocation());
     remember({ open: true, tab: next });
+    setCitationSelection(null);
   }
 
   return (
     <PanelContext.Provider value={{
-      panelId, open, docked, measureDock, tab, sourceId, closePanel, selectTab,
+      panelId, open, docked, measureDock, tab, sourceId, citation, closePanel, selectTab,
       openPanel: () => remember({ open: true, tab }),
-      openSourceInPanel: (id) => {
-        remember({ open: true, tab: "sources" });
-        router.push(panelLocation("sources", id), { scroll: false });
+      openSourceInPanel: (id, fromCitation) => {
+        setCitationSelection(fromCitation ? { ...fromCitation, sourceId: id, path } : null);
+        if (fromCitation) opener.current = { trigger: fromCitation.trigger, path };
+        if (tab !== "sources" || id !== sourceId) {
+          router.push(panelLocation("sources", id), { scroll: false });
+        }
       },
       followLink: () => { if (!docked) closePanel(); },
     }}>
@@ -220,6 +240,12 @@ export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
 
   return panel.docked ? (
     <aside id={panel.panelId} aria-label="Project context"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          panel.closePanel();
+        }
+      }}
       className="sticky top-0 max-h-dvh w-[min(22rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-surface/60 pb-32">
       {content}
     </aside>
@@ -236,16 +262,20 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
   const active = tabs.findIndex(({ id }) => id === panel.tab);
   const byId = (tab: ContextTab) => panel.panelId + "-" + tab;
   const shownDetail = data.sourceDetail?.id === panel.sourceId ? data.sourceDetail : null;
-  const detailRegion = useRef<HTMLDivElement>(null);
+  const selectedRow = useRef<HTMLLIElement>(null);
 
   useEffect(() => {
     if (panel.tab !== "sources" || !shownDetail) return;
     // After the drawer's initial focus runs, put focus on the new detail heading.
     const frame = window.requestAnimationFrame(() => {
-      detailRegion.current?.querySelector<HTMLElement>("[data-source-heading]")?.focus();
+      const row = selectedRow.current;
+      const scrollArea = document.getElementById(panel.panelId);
+      if (!row || !scrollArea) return;
+      scrollArea.scrollTop += row.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - 8;
+      row.querySelector<HTMLElement>("[data-source-heading]")?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [panel.tab, shownDetail]);
+  }, [panel.tab, panel.panelId, panel.citation, shownDetail]);
 
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     const next = event.key === "ArrowRight" ? (active + 1) % tabs.length
@@ -281,14 +311,7 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
         <div key={id} role="tabpanel" id={byId(id)} aria-labelledby={byId(id) + "-tab"}
           hidden={id !== panel.tab} tabIndex={0} className="wrap-anywhere px-4 py-4 focus-visible:outline-2 focus-visible:outline-ring">
           {id === panel.tab && (id === "sources" ? (
-            panel.sourceId !== null ? (
-              <div ref={detailRegion} className="space-y-4">
-                <Button type="button" size="sm" variant="secondary" onClick={() => panel.selectTab("sources")}>
-                  All sources
-                </Button>
-                {shownDetail?.content ?? <p className="text-sm text-muted">Source unavailable.</p>}
-              </div>
-            ) : <ContextSources data={data} openSource={panel.openSourceInPanel} />
+            <ContextSources data={data} panel={panel} selectedRow={selectedRow} detail={shownDetail?.content} />
           ) : data.content[id])}
         </div>
       ))}
@@ -296,15 +319,27 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
   );
 }
 
-function ContextSources({ data, openSource }: { data: ProjectContextData; openSource: (id: string) => void }) {
+function ContextSources({ data, panel, selectedRow, detail }: {
+  data: ProjectContextData;
+  panel: ContextControls;
+  selectedRow: React.Ref<HTMLLIElement>;
+  detail?: ReactNode;
+}) {
   const [filter, setFilter] = useState("all");
   const root = "/research/" + data.projectId + "?tab=sources";
   const visible = data.sources.filter((source) =>
-    filter === "all" || (filter === "no-card" ? !source.hasCard : source.state === filter),
+    source.id === panel.sourceId || filter === "all" || (filter === "no-card" ? !source.hasCard : source.state === filter),
   );
+  const selected = visible.some(({ id }) => id === panel.sourceId);
 
   return (
     <div className="space-y-3">
+      {panel.sourceId !== null && (
+        <div className="space-y-2">
+          <Button type="button" size="sm" variant="secondary" onClick={() => panel.selectTab("sources")}>All sources</Button>
+          {!selected && <p className="text-sm text-muted">Source unavailable.</p>}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <ContextLink href={root + "&find=1#scholar-search"} className={buttonVariants({ variant: "secondary", size: "sm" })}>
           Find papers
@@ -328,9 +363,13 @@ function ContextSources({ data, openSource }: { data: ProjectContextData; openSo
         <ul className="divide-y divide-border border-t border-border">
           {visible.map((source) => {
             const status = cardStatus(source);
+            const expanded = source.id === panel.sourceId;
             return (
-              <li key={source.id}>
-                <button type="button" onClick={() => openSource(source.id)}
+              <li key={source.id} ref={expanded ? selectedRow : undefined}
+                className={expanded ? "border-l-2 border-l-primary bg-primary/5" : undefined}>
+                <button type="button" aria-expanded={expanded}
+                  aria-controls={expanded ? panel.panelId + "-source-detail" : undefined}
+                  onClick={() => expanded ? panel.selectTab("sources") : panel.openSourceInPanel(source.id)}
                   className="w-full space-y-1.5 rounded-xl p-2 text-left hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring">
                   <span className="block text-sm font-semibold leading-5">{source.title}</span>
                   <span className="block text-xs leading-5 text-muted">{sourceByline(source)}</span>
@@ -342,6 +381,16 @@ function ContextSources({ data, openSource }: { data: ProjectContextData; openSo
                     {status.label}
                   </span>
                 </button>
+                {expanded && (
+                  <div id={panel.panelId + "-source-detail"} className="space-y-3 px-2 pb-4 pt-2">
+                    {panel.citation && (
+                      <p className="text-xs font-medium text-primary">
+                        Cited {panel.citation.count} {panel.citation.count === 1 ? "time" : "times"} in this answer
+                      </p>
+                    )}
+                    {detail ?? <p className="text-sm text-muted">Source unavailable.</p>}
+                  </div>
+                )}
               </li>
             );
           })}

@@ -19,6 +19,7 @@ vi.mock("@/src/features/study-partner/actions/study-partner", () => ({
 import { saveComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
+import { ProjectContextProvider } from "@/src/features/research/ui/project-context-panel";
 
 const request = vi.fn<typeof fetch>();
 
@@ -105,13 +106,13 @@ it("shows the project limit and blocks all submissions above it", () => {
 
 it("renders bold assistant markdown with a source chip while keeping student text plain", () => {
   const source = { id: "source-1", label: "Reyes 2024" };
-  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={1} sources={new Map([[source.id, source]])}
+  render(<ProjectContextProvider userId="owner"><ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={1} sources={new Map([[source.id, source]])}
     initialTurns={[
       { role: "user", text: "**My question** [@source-1]" },
       { role: "assistant", text: "**Review of the evidence** [S1]. [S2] [@source-1] (Baker, 2022) [Forged link](/research/project-1/sources/source-1)", sourceIds: [source.id] },
-    ]} />);
+    ]} /></ProjectContextProvider>);
   expect(screen.getByText("Review of the evidence").tagName).toBe("STRONG");
-  expect(screen.getByRole("link", { name: source.label }).getAttribute("href")).toBe("/research/project-1/sources/source-1");
+  expect(screen.getByRole("button", { name: "Open source 1: " + source.label })).toBeTruthy();
   expect(screen.getAllByText("No source")).toHaveLength(3);
   expect(screen.queryByRole("link", { name: "Forged link" })).toBeNull();
   expect(screen.getByText("**My question** [@source-1]")).toBeTruthy();

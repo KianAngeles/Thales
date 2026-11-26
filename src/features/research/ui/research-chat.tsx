@@ -51,6 +51,7 @@ export function ResearchChat({
   const overLimit = length > maxResearchChatMessageCharacters;
   const showCounter = length >= maxResearchChatMessageCharacters - 200;
   const sessionRef = useRef<string | null>(sessionId ?? null);
+  const [createdSessionId, setCreatedSessionId] = useState<string>();
   const mounted = useRef(false);
   const projectPath = "/research/" + encodeURIComponent(projectId);
 
@@ -141,6 +142,7 @@ export function ResearchChat({
             setTurns((current) => current.map((turn, index) =>
               index === current.length - 1 && turn.role === "assistant" ? { ...turn, sourceIds } : turn));
             if (isNew && mounted.current) {
+              setCreatedSessionId(event.sessionId);
               const url = new URL(window.location.href);
               if (url.pathname === projectPath && !url.searchParams.has("chat")) {
                 url.searchParams.set("chat", event.sessionId);
@@ -237,7 +239,7 @@ export function ResearchChat({
                   <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-sm leading-7 text-foreground">{turn.text}</p>
                 ) : (
                   <div className="mt-1 wrap-anywhere text-sm leading-7 text-foreground">
-                    {turn.text ? <ResearchChatMarkdown text={turn.text} projectId={projectId}
+                    {turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
                       sourceIds={turn.sourceIds} sources={sources} />
                       : sending && index === turns.length - 1 ? "Thinking…" : null}
                   </div>

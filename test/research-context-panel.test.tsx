@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ResearchArtifactKind } from "@prisma/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
+import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { buildReadinessReport } from "@/src/features/research/domain/readiness";
 import { buildMatrix } from "@/src/features/research/domain/matrix";
 import { buildProjectReferences } from "@/src/features/research/server/references";
@@ -63,7 +64,7 @@ const draft = {
 beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState({}, "", root);
-  push.mockClear();
+  push.mockReset();
   generate.mockClear();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -170,6 +171,108 @@ it("shows an empty detail for an unavailable source without rendering another so
   mount({ search: "?panel=sources&source=foreign", data: fixtures(false, true) });
   expect(screen.getByText("Source unavailable.")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: paper.title })).toBeNull();
+});
+
+const chatSourceLabels = new Map([
+  [paper.id, { id: paper.id, label: "Reyes 2024", title: paper.title }],
+  [queued.id, { id: queued.id, label: queued.title }],
+]);
+
+function mountCitations(width: number) {
+  viewport(width);
+  const data = fixtures();
+  const element = (source?: typeof paper | typeof queued) => (
+    <StrictMode><ProjectContextProvider userId={data.userId}>
+      <ResearchChatMarkdown text="**Recall** [S1]. Again [S1]. Next [S2]. [S3] [S9]."
+        answerId="answer-1" sourceIds={[paper.id, queued.id, "deleted"]} sources={chatSourceLabels} />
+      <ResearchChatMarkdown text="Another answer [S1]."
+        answerId="answer-2" sourceIds={[paper.id]} sources={chatSourceLabels} />
+      <MeasuredContextPanel data={{ ...data, sourceDetail: source ? {
+        id: source.id, content: <ContextSourceDetail source={source} notes={[]} />,
+      } : null }} />
+    </ProjectContextProvider></StrictMode>
+  );
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, width - 528, 700));
+  const view = render(element());
+  bounds.mockRestore();
+  push.mockImplementation((href: string) => {
+    window.history.pushState(null, "", href);
+    const id = new URL(href, window.location.origin).searchParams.get("source");
+    view.rerender(element([paper, queued].find((source) => source.id === id)));
+  });
+}
+
+it("opens the cited row, highlights matching chips, and switches source in place", async () => {
+  mountCitations(1360);
+  const [first, repeat, otherAnswer] = screen.getAllByRole("button", { name: "Open source 1: " + paper.title });
+  expect(screen.queryByRole("complementary")).toBeNull();
+  fireEvent.click(first);
+  expect(push).toHaveBeenCalledWith(root + "?panel=sources&source=source-1", { scroll: false });
+  const panel = screen.getByRole("complementary", { name: "Project context" });
+  const firstRow = within(panel).getByRole("button", { name: /Retrieval Practice Trial/, expanded: true });
+  expect(firstRow.closest("li")?.classList.contains("border-l-primary")).toBe(true);
+  expect(firstRow.closest("li")?.classList.contains("bg-primary/5")).toBe(true);
+  expect(within(panel).getByText("Cited 2 times in this answer")).toBeTruthy();
+  expect(first.getAttribute("aria-pressed")).toBe("true");
+  expect(repeat.getAttribute("aria-pressed")).toBe("true");
+  expect(otherAnswer.getAttribute("aria-pressed")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: paper.title })));
+
+  fireEvent.click(otherAnswer);
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(within(panel).getByText("Cited 1 time in this answer")).toBeTruthy();
+
+  const next = screen.getByRole("button", { name: "Open source 2: " + queued.title });
+  fireEvent.click(next);
+  expect(screen.getByRole("complementary")).toBe(panel);
+  expect(firstRow.getAttribute("aria-expanded")).toBe("false");
+  expect(firstRow.closest("li")?.classList.contains("border-l-primary")).toBe(false);
+  expect(first.getAttribute("aria-pressed")).toBe("false");
+  expect(repeat.getAttribute("aria-pressed")).toBe("false");
+  expect(otherAnswer.getAttribute("aria-pressed")).toBe("false");
+  expect(next.getAttribute("aria-pressed")).toBe("true");
+  expect(within(panel).getByText("Cited 1 time in this answer")).toBeTruthy();
+  const heading = within(panel).getByRole("heading", { name: queued.title });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  fireEvent.keyDown(heading, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(next.getAttribute("aria-pressed")).toBe("false");
+});
+
+it.each(["Enter", " "])("keeps native %s activation and restores chip focus after the 390px sheet closes", async (key) => {
+  mountCitations(390);
+  const [chip] = screen.getAllByRole("button", { name: "Open source 1: " + paper.title });
+  expect(chip.tagName).toBe("BUTTON");
+  expect(chip.classList.contains("min-h-11")).toBe(true);
+  chip.focus();
+  expect(document.activeElement).toBe(chip);
+  expect(fireEvent.keyDown(chip, { key })).toBe(true);
+  // JSDOM does not synthesize the click that a browser dispatches for a native button.
+  fireEvent.click(chip, { detail: 0 });
+  const sheet = screen.getByRole("dialog", { name: "Project context" });
+  expect(sheet.classList.contains("rounded-t-3xl")).toBe(true);
+  const heading = within(sheet).getByRole("heading", { name: paper.title });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  fireEvent.keyDown(heading, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(chip));
+  expect(chip.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("keeps No source and removed-source badges inert", () => {
+  mountCitations(390);
+  const unsupported = screen.getByText("No source");
+  const removed = screen.getByText("Source removed");
+  expect(unsupported.className).toContain("text-warning");
+  expect(removed.className).toContain("text-muted");
+  for (const badge of [unsupported, removed]) {
+    expect(badge.closest("button, a")).toBeNull();
+    fireEvent.click(badge);
+  }
+  expect(push).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("shows saved output statuses and hands regeneration to the existing confirmation and cost line", () => {
