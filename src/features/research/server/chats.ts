@@ -40,7 +40,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
       title: true,
       messages: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { role: true, content: true, provider: true, model: true },
+        select: { role: true, content: true, provider: true, model: true, researchSourceIds: true },
       },
     },
   });
@@ -53,6 +53,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
       text: message.content,
       provider: message.provider ?? undefined,
       model: message.model ?? undefined,
+      sourceIds: message.researchSourceIds?.length ? message.researchSourceIds : undefined,
     })),
   };
 }

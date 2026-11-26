@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
-import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
+import type { ProjectResearchChat, ResearchChatTurn } from "@/src/features/research/domain/chats";
+import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
+import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { ComposerSendButton, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 
@@ -23,15 +25,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   OPENROUTER: "OpenRouter",
 };
 
-export function ResearchChat({
-  projectId,
-  projectTitle,
-  sourceCount,
-  launchToken,
-  sessionId,
-  title,
-  initialTurns = [],
-}: {
+export type ResearchChatProps = {
   projectId: string;
   projectTitle: string;
   /** Sources in the pack, so the label can say what "grounded" means here. */
@@ -40,7 +34,13 @@ export function ResearchChat({
   sessionId?: string;
   title?: string;
   initialTurns?: ResearchChatTurn[];
-}) {
+  sources?: Map<string, ClaimSourceLabel>;
+  onChatCreated?: (chat: ProjectResearchChat) => void;
+};
+
+export function ResearchChat({
+  projectId, projectTitle, sourceCount, launchToken, sessionId, title, initialTurns = [], sources, onChatCreated,
+}: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
   const [draft, setDraft] = useState("");
@@ -135,12 +135,22 @@ export function ResearchChat({
             const isNew = !sessionRef.current;
             sessionRef.current = event.sessionId;
             accepted = true;
+            const sourceIds = Array.isArray(event.sourceIds)
+              ? event.sourceIds.filter((id): id is string => typeof id === "string")
+              : undefined;
+            setTurns((current) => current.map((turn, index) =>
+              index === current.length - 1 && turn.role === "assistant" ? { ...turn, sourceIds } : turn));
             if (isNew && mounted.current) {
               const url = new URL(window.location.href);
               if (url.pathname === projectPath && !url.searchParams.has("chat")) {
                 url.searchParams.set("chat", event.sessionId);
                 url.searchParams.delete("ask");
-                window.history.replaceState(window.history.state, "", url);
+                window.history.replaceState(null, "", url);
+                if (typeof event.title === "string" && typeof event.updatedAt === "string") {
+                  onChatCreated?.({
+                    id: event.sessionId, title: event.title, updatedAt: new Date(event.updatedAt), messageCount: 1,
+                  });
+                }
               }
             }
             continue;
@@ -223,10 +233,15 @@ export function ResearchChat({
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
                   {turn.role === "user" ? "You" : "Thales"}
                 </p>
-                <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-sm leading-7 text-foreground">
-                  {turn.text ||
-                    (sending && index === turns.length - 1 ? "Thinking…" : "")}
-                </p>
+                {turn.role === "user" ? (
+                  <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-sm leading-7 text-foreground">{turn.text}</p>
+                ) : (
+                  <div className="mt-1 wrap-anywhere text-sm leading-7 text-foreground">
+                    {turn.text ? <ResearchChatMarkdown text={turn.text} projectId={projectId}
+                      sourceIds={turn.sourceIds} sources={sources} />
+                      : sending && index === turns.length - 1 ? "Thinking…" : null}
+                  </div>
+                )}
                 {turn.provider ? (
                   <p className="mt-2 inline-flex max-w-full wrap-anywhere rounded-xl border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
                     {`Answered by ${PROVIDER_LABELS[turn.provider] ?? turn.provider}${turn.model ? ` (${turn.model})` : ""}`}

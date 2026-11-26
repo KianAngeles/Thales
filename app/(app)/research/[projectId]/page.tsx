@@ -31,7 +31,6 @@ import { readQuestionFields } from "@/src/features/research/domain/project-field
 import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { readSynthesisStatus } from "@/src/features/research/server/synthesis-status";
-import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { SynthesisTab } from "@/src/features/research/ui/synthesis-tab";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
 import { SourceList } from "@/src/features/research/ui/source-list";
@@ -350,18 +349,13 @@ export default async function ResearchProjectPage(props: {
           project: <ContextProject root={root} project={project} rows={matrixRows} writingMode={preferences.researchDraftMode} />,
         },
       }}
-      chat={
-        <ResearchChat
-          key={initialChat?.id ?? launchToken ?? "new"}
-          projectId={project.id}
-          projectTitle={project.title}
-          sourceCount={qualifyingSourceIds.length}
-          launchToken={launchToken}
-          sessionId={initialChat?.id}
-          title={initialChat?.title}
-          initialTurns={initialChat?.turns}
-        />
-      }
+      chat={{
+        sourceCount: qualifyingSourceIds.length,
+        launchToken,
+        sessionId: initialChat?.id,
+        initialTurns: initialChat?.turns,
+        sources: sourceLabels,
+      }}
     />
   );
 }

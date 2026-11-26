@@ -550,6 +550,8 @@ model ChatMessage {
   // read its extracted text, never the file itself. Drives the stronger
   // "reduced grounding" badge in the thread.
   degradedGrounding     Boolean         @default(false)
+  /// Research assistant reply: ordered source IDs for this turn's [Sn] markers.
+  researchSourceIds     String[]        @default([])
   attachedDocumentId    String?
   attachedDocumentTitle String?
   // Set when this reply actually created a quiz, which is what lets the

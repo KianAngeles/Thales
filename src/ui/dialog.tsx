@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const openDialogs: HTMLElement[] = [];
 
 type DialogProps = {
   id?: string;
@@ -82,13 +83,16 @@ export function Dialog({
     restoreFocusRef.current = document.activeElement as HTMLElement | null;
 
     const panel = panelRef.current;
-    const first = panel ? focusableElements(panel)[0] : null;
+    if (!panel) return;
+    openDialogs.push(panel);
+    const first = focusableElements(panel)[0];
 
     // Focus the panel itself when it holds nothing focusable, so the reader
     // lands inside the dialog either way.
     (first ?? panel)?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
+      if (openDialogs.at(-1) !== panel) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
@@ -127,6 +131,7 @@ export function Dialog({
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      openDialogs.splice(openDialogs.lastIndexOf(panel), 1);
       restoreFocusRef.current?.focus();
     };
   }, [open]);

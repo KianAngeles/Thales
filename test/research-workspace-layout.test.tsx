@@ -56,7 +56,7 @@ function renderWorkspace(search: string, nextStep?: { message: string; href: str
       userId: "owner", projectId: project.id, archived: false, sources: [], sourceDetail: null,
       content: { outputs: null, citations: null, project: null },
     }}
-    chat={<textarea aria-label="Research chat composer" />} />);
+    chat={{ sourceCount: 3 }} />);
 }
 
 it.each(getPhases())("renders the existing $label panel for its old deep link", ({ phase, label }) => {

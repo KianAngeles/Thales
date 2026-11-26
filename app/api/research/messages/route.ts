@@ -217,13 +217,13 @@ export async function POST(request: NextRequest) {
   }
 
   const firstMessage = { role: ChatMessageRole.USER, content: message };
-  let session: { id: string };
+  let session: { id: string; title: string; updatedAt: Date };
   try {
     session = existingSession
       ? await prisma.chatSession.update({
           where: { ...scope, id: existingSession.id },
           data: { updatedAt: new Date(), messages: { create: firstMessage } },
-          select: { id: true },
+          select: { id: true, title: true, updatedAt: true },
         })
       : await prisma.chatSession.create({
           data: {
@@ -234,7 +234,7 @@ export async function POST(request: NextRequest) {
             title: buildSessionTitle(message) || project.title,
             messages: { create: firstMessage },
           },
-          select: { id: true },
+          select: { id: true, title: true, updatedAt: true },
         });
   } catch (error) {
     await turn.settle().catch((settleError: unknown) => {
@@ -256,7 +256,11 @@ export async function POST(request: NextRequest) {
         let replyProvider: AiProvider | null = null;
         let replyModel: string | null = null;
 
-        controller.enqueue(encodeLine({ type: "session", sessionId: session.id }));
+        controller.enqueue(encodeLine({
+          type: "session", sessionId: session.id,
+          ...(existingSession ? {} : { title: session.title, updatedAt: session.updatedAt }),
+          sourceIds: context.sourceIds,
+        }));
 
         try {
           for await (const event of streamStudyPartnerReply({
@@ -294,6 +298,7 @@ export async function POST(request: NextRequest) {
                 sessionId: session.id,
                 role: ChatMessageRole.ASSISTANT,
                 content: fullText,
+                researchSourceIds: context.sourceIds,
                 provider: replyProvider,
                 model: replyModel,
               },

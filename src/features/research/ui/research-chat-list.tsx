@@ -9,20 +9,24 @@ import {
   renameStudyPartnerSessionAction,
 } from "@/src/features/study-partner/actions/study-partner";
 import { Button, buttonVariants } from "@/src/ui/button";
+import { Dialog } from "@/src/ui/dialog";
 import { Input } from "@/src/ui/input";
 import { Menu, MenuItem } from "@/src/ui/menu";
 
 const updatedDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 
-export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate }: {
+export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate, onRename, onDelete }: {
   projectId: string;
   chats: ProjectResearchChat[];
   activeSessionId?: string;
   onNavigate?: () => void;
+  onRename?: (id: string, title: string) => void;
+  onDelete?: (id: string) => void;
 }) {
   const headingId = useId();
   const router = useRouter();
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [deleting, setDeleting] = useState<ProjectResearchChat | null>(null);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -38,6 +42,7 @@ export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate
           setError(result.message);
           return;
         }
+        onRename?.(id, result.title);
         setRenaming(null);
         router.refresh();
       } catch {
@@ -46,8 +51,9 @@ export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate
     });
   }
 
-  function remove(chat: ProjectResearchChat) {
-    if (pending || !window.confirm('Delete "' + chat.title + '"? This cannot be undone.')) return;
+  function remove() {
+    if (pending || !deleting) return;
+    const chat = deleting;
     setError("");
     startTransition(async () => {
       try {
@@ -56,6 +62,8 @@ export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate
           setError(result.message);
           return;
         }
+        setDeleting(null);
+        onDelete?.(chat.id);
         if (chat.id === activeSessionId) {
           onNavigate?.();
           router.replace(researchChatHref(projectId), { scroll: false });
@@ -68,6 +76,12 @@ export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate
     });
   }
 
+  function closeDelete() {
+    if (pending) return;
+    setDeleting(null);
+    setError("");
+  }
+
   return (
     <section aria-labelledby={headingId} className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
@@ -76,7 +90,7 @@ export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate
           New chat
         </Link>
       </div>
-      {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
+      {error && !deleting ? <p role="alert" className="text-sm text-error">{error}</p> : null}
       {chats.length ? (
         <ul className="divide-y divide-border">
           {chats.map((chat) => (
@@ -109,7 +123,7 @@ export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate
                       <circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" />
                     </svg>}>
                     <MenuItem disabled={pending} onSelect={() => { setError(""); setRenaming({ id: chat.id, title: chat.title }); }}>Rename</MenuItem>
-                    <MenuItem disabled={pending} tone="danger" onSelect={() => remove(chat)}>Delete</MenuItem>
+                    <MenuItem disabled={pending} tone="danger" onSelect={() => { setError(""); setDeleting(chat); }}>Delete</MenuItem>
                   </Menu>
                 </div>
               )}
@@ -117,6 +131,14 @@ export function ResearchChatList({ projectId, chats, activeSessionId, onNavigate
           ))}
         </ul>
       ) : <p className="py-2 text-sm text-muted">Project chats will appear here after you send a message.</p>}
+      <Dialog open={deleting !== null} onClose={closeDelete} title="Delete this chat?"
+        description="The messages will be permanently deleted. This cannot be undone.">
+        {error ? <p role="alert" className="mb-4 text-sm text-error">{error}</p> : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={closeDelete} disabled={pending}>Cancel</Button>
+          <Button variant="danger" onClick={remove} disabled={pending}>{pending ? "Deleting…" : "Delete"}</Button>
+        </div>
+      </Dialog>
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { BARE_CITATION_PATTERNS } from "@/src/features/research/domain/bare-citations";
 import type { SynthesisClaim } from "@/src/features/research/domain/synthesis";
 import { SOURCE_MARKER_PATTERN } from "@/src/features/research/domain/section-text";
 
@@ -16,34 +17,6 @@ import { SOURCE_MARKER_PATTERN } from "@/src/features/research/domain/section-te
 // therefore invented, and a fabricated reference is precisely the error a
 // student new to the field cannot catch. The prompt forbids citations; this
 // checks whether the model listened.
-
-/**
- * An author-year citation shape, in either of the two forms academic prose
- * uses: `(Smith, 2019)` and `Smith (2019)`.
- *
- * Deliberately aggressive, per §8, which accepts false positives because the
- * costs are so lopsided: a false positive costs one retry, a false negative
- * puts a fake source in a thesis. The guard against over-firing is upstream —
- * correct output never contains a bare author-year in the first place, since
- * real sources are named as `[Sn]` markers and rendered human-readable by the
- * UI.
- *
- * A capitalised-word requirement is what keeps ordinary prose out: "in 2019",
- * "the 1990s" and "(30 respondents)" have no name attached, so none of them
- * match.
- */
-const BARE_CITATION_PATTERNS = [
-  // (Smith, 2019) · (Smith & Jones, 2019) · (Reyes et al., 2021) · (Smith 2019)
-  /\(\s*[A-Z][\p{L}'’-]+(?:\s+(?:et\s+al\.?|&|and)\s*[\p{L}'’.-]*)*\s*,?\s*(?:19|20)\d{2}[a-z]?\s*\)/gu,
-  // Smith (2019) · Smith & Jones (2019) · Reyes et al. (2021)
-  //
-  // The word after a connector is optional, which is exactly what "et al."
-  // needs: nothing follows it before the year. Requiring a trailing word made
-  // this pattern miss the commonest narrative citation there is, while the
-  // parenthesised "(Reyes et al., 2021)" above matched — so the gap only
-  // showed up on a card that cited in prose rather than in brackets.
-  /[A-Z][\p{L}'’-]+(?:\s+(?:et\s+al\.?|&|and)(?:\s+[\p{L}'’.-]+)?)*\s+\(\s*(?:19|20)\d{2}[a-z]?\s*\)/gu,
-];
 
 /** Every string reachable inside a structured response, in encounter order. */
 function collectStrings(value: unknown, into: string[] = []): string[] {

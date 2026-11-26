@@ -27,6 +27,7 @@ import {
 export type ResearchChatContext = {
   document: AiDocumentContext;
   sourceCount: number;
+  sourceIds: string[];
   /** Sources that could not take part, for the reply to be honest about. */
   excluded: Array<{ title: string; reason: string }>;
 };
@@ -81,6 +82,7 @@ export async function buildResearchChatContext(
       extractedText: text,
     },
     sourceCount: pack.packed.length,
+    sourceIds: pack.packed.map(({ id }) => id),
     excluded: pack.excluded.map((entry) => ({
       title: entry.title,
       reason: entry.reason,

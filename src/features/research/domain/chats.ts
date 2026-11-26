@@ -3,6 +3,7 @@ export type ResearchChatTurn = {
   text: string;
   provider?: string;
   model?: string;
+  sourceIds?: string[];
 };
 
 export type ResearchChatThread = { id: string; title: string; turns: ResearchChatTurn[] };
