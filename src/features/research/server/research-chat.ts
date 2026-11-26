@@ -2,6 +2,7 @@ import "server-only";
 
 import { DocumentExtractionStatus } from "@prisma/client";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
+import { RESEARCH_CHAT_CITATION_RULE } from "@/src/features/research/domain/chat-citations";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import {
   assembleSourcePack,
@@ -37,7 +38,7 @@ const CHAT_RULES = [
   "You have their structured notes on each paper, numbered below — not the papers themselves.",
   "",
   "Rules:",
-  "- Refer to a source as [S1], [S2] and so on. Never write an author, a year or a title in a citation position.",
+  RESEARCH_CHAT_CITATION_RULE,
   "- Answer only from the notes below. If they do not cover something, say so plainly.",
   "- If the student asks about a paper that is not in this list, say it is not in the project and offer to add it. Do NOT describe it from memory, and do not produce a citation for it.",
   "- You may reason across the sources — that is the point — but every claim about what a paper says must be traceable to its notes.",

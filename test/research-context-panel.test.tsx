@@ -183,7 +183,7 @@ function mountCitations(width: number) {
   const data = fixtures();
   const element = (source?: typeof paper | typeof queued) => (
     <StrictMode><ProjectContextProvider userId={data.userId}>
-      <ResearchChatMarkdown text="**Recall** [S1]. Again [S1]. Next [S2]. [S3] [S9]."
+      <ResearchChatMarkdown text="**Recall** [S1, S2]. Again [S1]. [S3] [S9]."
         answerId="answer-1" sourceIds={[paper.id, queued.id, "deleted"]} sources={chatSourceLabels} />
       <ResearchChatMarkdown text="Another answer [S1]."
         answerId="answer-2" sourceIds={[paper.id]} sources={chatSourceLabels} />

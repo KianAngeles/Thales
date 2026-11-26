@@ -106,16 +106,46 @@ it("shows the project limit and blocks all submissions above it", () => {
 
 it("renders bold assistant markdown with a source chip while keeping student text plain", () => {
   const source = { id: "source-1", label: "Reyes 2024" };
-  render(<ProjectContextProvider userId="owner"><ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={1} sources={new Map([[source.id, source]])}
+  const other = { id: "other", label: "Outside the reply pack" };
+  render(<ProjectContextProvider userId="owner"><ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={1} sources={new Map([[source.id, source], [other.id, other]])}
     initialTurns={[
       { role: "user", text: "**My question** [@source-1]" },
-      { role: "assistant", text: "**Review of the evidence** [S1]. [S2] [@source-1] (Baker, 2022) [Forged link](/research/project-1/sources/source-1)", sourceIds: [source.id] },
+      { role: "assistant", text: "**Review of the evidence** [S1]. [S2] [@other] (Baker, 2022) [Forged link](/research/project-1/sources/source-1)", sourceIds: [source.id] },
     ]} /></ProjectContextProvider>);
   expect(screen.getByText("Review of the evidence").tagName).toBe("STRONG");
   expect(screen.getByRole("button", { name: "Open source 1: " + source.label })).toBeTruthy();
   expect(screen.getAllByText("No source")).toHaveLength(3);
+  expect(screen.queryByText(other.label)).toBeNull();
   expect(screen.queryByRole("link", { name: "Forged link" })).toBeNull();
   expect(screen.getByText("**My question** [@source-1]")).toBeTruthy();
+});
+
+it("renders grouped, adjacent, and stable pack labels as individual chips", () => {
+  const sourceIds = ["paper-a", "paper-b"];
+  const sources = new Map(sourceIds.map((id) => [id, { id, label: id }]));
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} sources={sources}
+      initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] `[S2]` [editorial note]", sourceIds }]} />
+  </ProjectContextProvider>);
+  const reply = within(screen.getByRole("list", { name: "Conversation" }));
+  expect(reply.getAllByRole("button", { name: /Open source/ }).map((chip) => chip.textContent))
+    .toEqual(["paper-a", "paper-b", "paper-a", "paper-b", "paper-b", "paper-a", "paper-b"]);
+  expect(reply.getByText("No source")).toBeTruthy();
+  expect(reply.getByText(/\[editorial note\]/)).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Conversation" }).textContent).not.toMatch(/\[(?:S\d|@)/i);
+});
+
+it("renders both twelve-source groups from the reported regression without raw labels", () => {
+  const sourceIds = Array.from({ length: 12 }, (_, index) => "paper-" + (index + 1));
+  const sources = new Map(sourceIds.map((id) => [id, { id, label: id }]));
+  const group = "[" + sourceIds.map((_, index) => "S" + (index + 1)).join(", ") + "]";
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={12} sources={sources}
+      initialTurns={[{ role: "assistant", text: "First finding " + group + ". Second finding " + group + ".", sourceIds }]} />
+  </ProjectContextProvider>);
+  const reply = screen.getByRole("list", { name: "Conversation" });
+  expect(within(reply).getAllByRole("button", { name: /Open source/ })).toHaveLength(24);
+  expect(reply.textContent).not.toContain(group);
 });
 
 function renderWorkspace(active = true) {

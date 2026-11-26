@@ -1,47 +1,34 @@
 import type { Element, Root } from "hast";
 import { createContext, useContext, type ComponentPropsWithoutRef } from "react";
 import type { Components, ExtraProps } from "react-markdown";
-import { BARE_CITATION_PATTERNS } from "@/src/features/research/domain/bare-citations";
-import { PACK_MARKER_PATTERN, SOURCE_MARKER_PATTERN } from "@/src/features/research/domain/section-text";
+import { segmentResearchChatCitations } from "@/src/features/research/domain/chat-citations";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { StudyPartnerMarkdown } from "@/src/features/study-partner/ui/study-partner-markdown";
 import { Badge } from "@/src/ui/badge";
-
-const markers = new RegExp(SOURCE_MARKER_PATTERN.source + "|\\[@\\]", "g");
 
 function citationChips(sourceIds: readonly string[], counts: Map<string, number>) {
   function visit(parent: Root | Element) {
     for (let index = 0; index < parent.children.length; index += 1) {
       const child = parent.children[index];
       if (child.type === "element") {
-        if (child.tagName !== "code" && child.tagName !== "pre") visit(child);
+        visit(child);
         continue;
       }
       if (child.type !== "text") continue;
 
-      // The model only gets numbered selections. Rewrite those using the
-      // saved pack and neutralize any stable marker the model tried to write.
-      const selected = child.value.replace(SOURCE_MARKER_PATTERN, "[@]").replace(PACK_MARKER_PATTERN, (_marker, digits: string) => {
-        const id = sourceIds[Number(digits) - 1];
-        return id ? `[@${id}]` : "[@]";
-      });
-      const text = BARE_CITATION_PATTERNS.reduce((value, pattern) => value.replace(pattern, "[@]"), selected);
-      const nodes: Element["children"] = [];
-      let cursor = 0;
-      for (const match of text.matchAll(markers)) {
-        if (match.index > cursor) nodes.push({ type: "text", value: text.slice(cursor, match.index) });
-        const id = match[1] ?? "";
+      const parts = segmentResearchChatCitations(child.value, sourceIds);
+      if (!parts.some((part) => part.kind === "citation")) continue;
+      const nodes = parts.map((part): Element["children"][number] => {
+        if (part.kind === "text") return { type: "text", value: part.value };
+        const id = part.sourceId ?? "";
         const occurrence = (counts.get(id) ?? 0) + 1;
         if (id) counts.set(id, occurrence);
-        nodes.push({
+        return {
           type: "element", tagName: "span",
           properties: { dataResearchSourceId: id, dataResearchCitationOccurrence: occurrence }, children: [],
-        });
-        cursor = match.index + match[0].length;
-      }
-      if (!nodes.length) continue;
-      if (cursor < text.length) nodes.push({ type: "text", value: text.slice(cursor) });
+        };
+      });
       parent.children.splice(index, 1, ...nodes);
       index += nodes.length - 1;
     }
