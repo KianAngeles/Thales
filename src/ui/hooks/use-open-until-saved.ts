@@ -14,8 +14,8 @@ import { useState } from "react";
  * submission, whereas `saved` goes true once and stays true, so a second edit
  * in the same session would never see it change.
  */
-export function useOpenUntilSaved(state: { saved?: boolean }) {
-  const [open, setOpen] = useState(false);
+export function useOpenUntilSaved(state: { saved?: boolean }, initiallyOpen = false) {
+  const [open, setOpen] = useState(initiallyOpen);
   const [seenState, setSeenState] = useState(state);
 
   if (state !== seenState) {

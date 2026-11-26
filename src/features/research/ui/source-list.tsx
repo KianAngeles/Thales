@@ -1,5 +1,5 @@
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
-import { AddSourceDialog } from "@/src/features/research/ui/add-source-dialog";
+import { ProjectSourceUpload } from "@/src/features/research/ui/add-source-dialog";
 import { ScholarSearch } from "@/src/features/research/ui/scholar-search";
 import { BatchCardButton } from "@/src/features/research/ui/batch-card-button";
 import {
@@ -45,6 +45,7 @@ export function SourceList({
   notes,
   archived = false,
   scholarIntent,
+  findOnOpen = false,
 }: {
   projectId: string;
   sources: SourceRowData[];
@@ -54,14 +55,16 @@ export function SourceList({
   notes: ResearchNoteRow[];
   archived?: boolean;
   scholarIntent?: { token: string; identifier: boolean };
+  findOnOpen?: boolean;
 }) {
   const atCap = sources.length >= MAX_SOURCES_PER_PROJECT;
   const orderedIds = sources.map((source) => source.id);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <AddSourceDialog
+      <div id="source-upload" className="flex scroll-mt-6 flex-wrap items-center gap-3">
+        <ProjectSourceUpload
+          archived={archived}
           projectId={projectId}
           atCap={atCap}
           sourceCount={sources.length}
@@ -80,7 +83,7 @@ export function SourceList({
       </div>
 
       <ScholarSearch key={scholarIntent?.token ?? "default"} projectId={projectId} atCap={atCap}
-        archived={archived} intent={scholarIntent} />
+        archived={archived} intent={scholarIntent} expanded={findOnOpen} />
 
       {sources.length === 0 ? (
         <EmptyState

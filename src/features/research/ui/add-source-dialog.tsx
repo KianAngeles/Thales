@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useCallback, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useActionState, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   addManualSourceAction,
   addUploadedSourceAction,
@@ -32,16 +33,27 @@ import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 type Route = "upload" | "manual";
 
+type AddSourceProps = {
+  projectId: string;
+  atCap: boolean;
+  sourceCount: number;
+  maxSources: number;
+};
+
+export function ProjectSourceUpload({ archived, ...props }: AddSourceProps & { archived: boolean }) {
+  const params = useSearchParams();
+  const requested = !archived && params.get("tab") === "sources" && params.get("upload") === "1";
+  return <AddSourceDialog key={requested ? "open-upload" : "default"} {...props} initiallyOpen={requested} />;
+}
+
 export function AddSourceDialog({
   projectId,
   atCap,
   sourceCount,
   maxSources,
-}: {
-  projectId: string;
-  atCap: boolean;
-  sourceCount: number;
-  maxSources: number;
+  initiallyOpen = false,
+}: AddSourceProps & {
+  initiallyOpen?: boolean;
 }) {
   const [uploadState, uploadAction, uploading] = useActionState<
     SourceFormState,
@@ -52,11 +64,20 @@ export function AddSourceDialog({
     FormData
   >(addManualSourceAction, {});
 
-  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(uploadState);
+  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(uploadState, initiallyOpen && !atCap);
   const [manualOpen, setManualOpen] = useOpenUntilSaved(manualState);
   const [route, setRoute] = useState<Route>("upload");
 
   const open = uploadOpen || manualOpen;
+
+  useEffect(() => {
+    // Consume the request when the existing dialog closes, so the same link
+    // can open it again without losing the workspace URL.
+    if (!initiallyOpen || open) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("upload");
+    window.history.replaceState(null, "", url);
+  }, [initiallyOpen, open]);
 
   function show(next: Route) {
     setRoute(next);

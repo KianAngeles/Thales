@@ -1,106 +1,10 @@
 import Link from "next/link";
-import {
-  DocumentExtractionStatus,
-  ResearchSourceState,
-  type ResearchSourceAccess,
-} from "@prisma/client";
-import {
-  formatAuthorList,
-  readAuthors,
-} from "@/src/features/research/domain/source-fields";
-import {
-  AccessBadge,
-  UnverifiedMetadataBadge,
-} from "@/src/features/research/ui/access-badge";
+import { ResearchSourceState } from "@prisma/client";
+import { AccessBadge, UnverifiedMetadataBadge } from "@/src/features/research/ui/access-badge";
 import { SourceOrderControls } from "@/src/features/research/ui/source-order-controls";
-import { Badge } from "@/src/ui/badge";
+import { cardStatus, sourceByline, SourceStateBadge, type SourceRowData } from "@/src/features/research/ui/source-row-presentation";
 
-// One source in the list.
-//
-// A server component: everything here is text off the row, so it costs the
-// client bundle nothing and is present for a screen reader before any
-// JavaScript arrives. The interactive parts — triage, card generation — live
-// on the detail page behind the link.
-
-export type SourceRowData = {
-  id: string;
-  title: string;
-  authors: unknown;
-  year: number | null;
-  publication: string | null;
-  metadataVerified: boolean;
-  access: ResearchSourceAccess;
-  state: ResearchSourceState;
-  exclusionReason: string | null;
-  cardGeneratedAt: Date | null;
-  cardDegradedGrounding: boolean;
-  cardPartialRead: boolean;
-  documentId: string | null;
-  document: { extractionStatus: DocumentExtractionStatus } | null;
-};
-
-const STATE_TONE: Record<
-  ResearchSourceState,
-  "neutral" | "primary" | "success" | "warning"
-> = {
-  [ResearchSourceState.TO_READ]: "neutral",
-  [ResearchSourceState.READING]: "primary",
-  [ResearchSourceState.READ]: "success",
-  [ResearchSourceState.EXCLUDED]: "warning",
-};
-
-const STATE_LABEL: Record<ResearchSourceState, string> = {
-  [ResearchSourceState.TO_READ]: "To read",
-  [ResearchSourceState.READING]: "Reading",
-  [ResearchSourceState.READ]: "Read",
-  [ResearchSourceState.EXCLUDED]: "Excluded",
-};
-
-/**
- * What the row says about the card, in one line.
- *
- * The pending case is separated from the scanned case deliberately: "still
- * being read" and "cannot be read" look identical from the outside and mean
- * completely different things about what to do next.
- */
-function cardStatus(source: SourceRowData): {
-  label: string;
-  tone: "muted" | "warning" | "success";
-} {
-  if (source.cardGeneratedAt && source.cardPartialRead) {
-    // Ahead of the ordinary ready state: a card that skipped the middle of its
-    // paper is ready, and is also the one worth opening first.
-    return { label: "Card ready — partial read", tone: "warning" };
-  }
-
-  if (source.cardGeneratedAt) {
-    return {
-      label: source.cardDegradedGrounding
-        ? "Card ready — from extracted text"
-        : "Card ready — read from the PDF",
-      tone: "success",
-    };
-  }
-
-  if (!source.documentId || !source.document) {
-    return { label: "No PDF, so no card", tone: "muted" };
-  }
-
-  const status = source.document.extractionStatus;
-
-  if (status === DocumentExtractionStatus.PENDING) {
-    return { label: "Still reading the PDF…", tone: "muted" };
-  }
-
-  if (
-    status === DocumentExtractionStatus.INSUFFICIENT ||
-    status === DocumentExtractionStatus.FAILED
-  ) {
-    return { label: "Scanned PDF — no text to read", tone: "warning" };
-  }
-
-  return { label: "No card yet", tone: "muted" };
-}
+export type { SourceRowData } from "@/src/features/research/ui/source-row-presentation";
 
 export function SourceRow({
   projectId,
@@ -112,7 +16,6 @@ export function SourceRow({
   /** Every source in the list, in order, so a row can move within it. */
   orderedIds: string[];
 }) {
-  const authors = formatAuthorList(readAuthors(source.authors));
   const status = cardStatus(source);
   const excluded = source.state === ResearchSourceState.EXCLUDED;
 
@@ -137,16 +40,12 @@ export function SourceRow({
           </Link>
 
           <p className="wrap-anywhere text-sm leading-6 text-muted">
-            {[authors, source.year ? String(source.year) : null, source.publication]
-              .filter((entry): entry is string => Boolean(entry))
-              .join(" · ") || "No citation details yet"}
+            {sourceByline(source)}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge size="sm" tone={STATE_TONE[source.state]}>
-            {STATE_LABEL[source.state]}
-          </Badge>
+          <SourceStateBadge state={source.state} />
           <AccessBadge tier={source.access} />
           <SourceOrderControls
             projectId={projectId}

@@ -7,6 +7,10 @@ import type { ResearchPhase } from "@prisma/client";
 import { researchChatHref, type ProjectResearchChat } from "@/src/features/research/domain/chats";
 import { getPhases, parsePhaseParam, toPhaseParam } from "@/src/features/research/domain/phases";
 import { ResearchChatList } from "@/src/features/research/ui/research-chat-list";
+import { ResearchChat, type ResearchChatProps } from "@/src/features/research/ui/research-chat";
+import {
+  ContextPanelToggle, ProjectContextPanel, ProjectContextProvider, useResearchContextPanel, type ProjectContextData,
+} from "@/src/features/research/ui/project-context-panel";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
@@ -20,7 +24,7 @@ type ProjectNavigation = {
   archived: boolean;
 };
 
-function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, nextStep, onNavigate }: {
+function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, nextStep, onNavigate, onRename, onDelete }: {
   project: ProjectNavigation;
   phase: ResearchPhase | null;
   phaseHref: (phase: ResearchPhase) => string;
@@ -28,6 +32,8 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
   activeSessionId?: string;
   nextStep?: { message: string; href: string; label: string } | null;
   onNavigate?: () => void;
+  onRename: (id: string, title: string) => void;
+  onDelete: (id: string) => void;
 }) {
   const guidanceId = useId();
   const [showGuidance, setShowGuidance] = useState(false);
@@ -42,7 +48,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
           Research
         </Link>
         <h2 className="wrap-anywhere font-serif text-xl leading-tight text-foreground">{project.title}</h2>
-        <p className="truncate text-xs text-muted" title={project.meta}>{project.meta}</p>
+        <p className="wrap-anywhere text-xs leading-5 text-muted">{project.meta}</p>
         {phase ? (
           <Link href={researchChatHref(project.id, activeSessionId)} onNavigate={onNavigate}
             className="block text-sm font-medium text-primary underline-offset-4 hover:underline">
@@ -91,7 +97,8 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
         ))}
       </nav>
 
-      <ResearchChatList projectId={project.id} chats={chats} activeSessionId={activeSessionId} onNavigate={onNavigate} />
+      <ResearchChatList projectId={project.id} chats={chats} activeSessionId={activeSessionId}
+        onNavigate={onNavigate} onRename={onRename} onDelete={onDelete} />
 
       {nextStep ? (
         <section aria-label="Next step" className="space-y-1.5 rounded-2xl border border-border bg-surface px-3 py-2.5 text-sm">
@@ -106,18 +113,32 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
   );
 }
 
-export function ProjectWorkspace({ project, panels, chat, chats, nextStep }: {
+type ProjectWorkspaceProps = {
   project: ProjectNavigation;
   panels: Record<ResearchPhase, ReactNode>;
-  chat: ReactNode;
+  chat: Omit<ResearchChatProps, "projectId" | "projectTitle" | "title" | "onChatCreated">;
   chats: ProjectResearchChat[];
   nextStep?: { message: string; href: string; label: string } | null;
-}) {
+  context?: ProjectContextData;
+};
+
+export function ProjectWorkspace(props: ProjectWorkspaceProps) {
+  const workspace = <ProjectWorkspaceBody {...props} />;
+  return props.context ? (
+    <ProjectContextProvider key={props.context.userId} userId={props.context.userId}>{workspace}</ProjectContextProvider>
+  ) : workspace;
+}
+
+function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context }: ProjectWorkspaceProps) {
   const params = useSearchParams();
   const path = usePathname();
+  const contextPanel = useResearchContextPanel();
+  const contextDocked = Boolean(contextPanel?.open && contextPanel.docked);
   const drawerId = useId();
   const location = path + "?" + params.toString();
   const [drawerLocation, setDrawerLocation] = useState<string | null>(null);
+  const [localChats, setLocalChats] = useState({ original: chats, rows: chats, createdId: undefined as string | undefined });
+  if (localChats.original !== chats) setLocalChats({ original: chats, rows: chats, createdId: undefined });
   const drawerOpen = drawerLocation === location;
   if (drawerLocation && !drawerOpen) setDrawerLocation(null);
 
@@ -133,45 +154,68 @@ export function ProjectWorkspace({ project, panels, chat, chats, nextStep }: {
 
   const tabs = params.getAll("tab");
   const phase = tabs.length ? parsePhaseParam(tabs.length === 1 ? tabs[0] : tabs) : null;
-  const activeSessionId = params.get("chat") ?? undefined;
+  const activeSessionId = params.get("chat") ?? localChats.createdId;
+  const activeChat = localChats.rows.find(({ id }) => id === activeSessionId);
   const columnProps = {
-    project, phase, chats, nextStep, activeSessionId,
+    project, phase, chats: localChats.rows, nextStep, activeSessionId,
+    onRename: (id: string, title: string) => setLocalChats((current) => ({
+      ...current, rows: current.rows.map((row) => row.id === id ? { ...row, title } : row),
+    })),
+    onDelete: (id: string) => setLocalChats((current) => ({
+      ...current, rows: current.rows.filter((row) => row.id !== id),
+      createdId: current.createdId === id ? undefined : current.createdId,
+    })),
     phaseHref: (next: ResearchPhase) => {
       const query = new URLSearchParams(params.toString());
       query.set("tab", toPhaseParam(next));
       query.delete("ask");
+      query.delete("find");
+      query.delete("upload");
       return path + "?" + query;
     },
   };
   const closeDrawer = () => setDrawerLocation(null);
 
   return (
-    <div className="min-w-0 lg:-mx-8 lg:grid lg:grid-cols-[minmax(12rem,15rem)_minmax(0,1fr)]">
-      <aside aria-label="Project" className="hidden self-start border-r border-border px-4 pb-6 lg:sticky lg:top-0 lg:block lg:max-h-dvh lg:overflow-y-auto lg:pt-2">
+    <div className="min-w-0 lg:-mx-8 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside aria-label="Project" className="hidden w-60 shrink-0 self-start border-r border-border px-4 pb-6 lg:sticky lg:top-0 lg:block lg:max-h-dvh lg:overflow-y-auto lg:pt-2">
         <ProjectColumn {...columnProps} />
       </aside>
 
-      <div className="min-w-0 lg:px-8">
-        <div className="mb-4 flex min-w-0 items-center justify-between gap-3 lg:hidden">
-          <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-expanded={drawerOpen}
-            aria-controls={drawerOpen ? drawerId : undefined} onClick={() => setDrawerLocation(location)}>
-            Project menu
-          </Button>
-          {phase ? (
-            <Link href={researchChatHref(project.id, activeSessionId)} className="shrink-0 text-sm font-medium text-primary">
-              Back to chat
-            </Link>
-          ) : null}
-        </div>
+      <div ref={contextPanel?.measureDock} className="flex min-w-0">
+        {/* The dock leaves 36rem for this column, including two 0.5rem gutters. */}
+        <div className={"min-w-0 flex-1 lg:px-8" + (contextDocked ? " xl:px-2" : " xl:px-5 2xl:px-8")}>
+          <header className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 lg:hidden">
+              <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-expanded={drawerOpen}
+                aria-controls={drawerOpen ? drawerId : undefined} onClick={() => setDrawerLocation(location)}>
+                Project menu
+              </Button>
+              {phase ? (
+                <Link href={researchChatHref(project.id, activeSessionId)} className="text-sm font-medium text-primary">
+                  Back to chat
+                </Link>
+              ) : null}
+            </div>
+            {context && <div className="ml-auto"><ContextPanelToggle /></div>}
+          </header>
 
-        <div id="research-chat" hidden={phase !== null} className="min-w-0 scroll-mt-4">{chat}</div>
-        {/* Keep editors mounted when switching views so local drafts survive. */}
-        {getPhases().map((item) => (
-          <section key={item.phase} aria-label={item.label} hidden={item.phase !== phase} className="min-w-0">
-            <h1 className="sr-only">{item.label} · {project.title}</h1>
-            {panels[item.phase]}
-          </section>
-        ))}
+          <div id="research-chat" hidden={phase !== null} className="min-w-0 scroll-mt-4">
+            <ResearchChat key={chat.sessionId ?? chat.launchToken ?? "new"} {...chat}
+              projectId={project.id} projectTitle={project.title} title={activeChat?.title}
+              onChatCreated={(row) => setLocalChats((current) => ({
+                ...current, createdId: row.id, rows: [row, ...current.rows.filter(({ id }) => id !== row.id)],
+              }))} />
+          </div>
+          {/* Keep editors mounted when switching views so local drafts survive. */}
+          {getPhases().map((item) => (
+            <section key={item.phase} aria-label={item.label} hidden={item.phase !== phase} className="min-w-0">
+              <h1 className="sr-only">{item.label} · {project.title}</h1>
+              {panels[item.phase]}
+            </section>
+          ))}
+        </div>
+        {context && <ProjectContextPanel data={context} />}
       </div>
 
       <Dialog id={drawerId} variant="drawer" open={drawerOpen} title="Project workspace" onClose={closeDrawer}>

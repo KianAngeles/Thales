@@ -6,7 +6,8 @@ import { SettingsContent } from "@/src/features/settings/ui/settings-content";
 // intercepted by app/(app)/@modal/(.)settings and opens the overlay instead,
 // so this route exists to keep /settings a real, shareable, gated URL rather
 // than to be the usual way in.
-export default function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
+  const { section } = await searchParams;
   return (
     <div className="space-y-8">
       <PageIntro
@@ -15,7 +16,7 @@ export default function SettingsPage() {
         description="Who you are signed in as, how you signed in, and how much of the daily generation allowance is left. The allowance resets at midnight in the time zone below."
       />
 
-      <SettingsContent />
+      <SettingsContent initialSection={section} />
     </div>
   );
 }

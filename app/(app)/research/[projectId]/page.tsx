@@ -31,7 +31,6 @@ import { readQuestionFields } from "@/src/features/research/domain/project-field
 import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { readSynthesisStatus } from "@/src/features/research/server/synthesis-status";
-import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { SynthesisTab } from "@/src/features/research/ui/synthesis-tab";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
 import { SourceList } from "@/src/features/research/ui/source-list";
@@ -42,6 +41,9 @@ import { ReviewTab } from "@/src/features/research/ui/review-tab";
 import { QuestionCoach } from "@/src/features/research/ui/question-coach";
 import { QuestionSummaryCard } from "@/src/features/research/ui/question-summary-card";
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
+import { readProjectContextSource } from "@/src/features/research/server/context-panel";
+import { ContextCitations, ContextOutputs, ContextProject, ContextSourceDetail } from "@/src/features/research/ui/project-context-content";
+import { readPreferences } from "@/src/features/settings/server/read";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import type { ReactNode } from "react";
 
@@ -56,6 +58,7 @@ export default async function ResearchProjectPage(props: {
     section?: string | string[]; scholarIntent?: string; lookup?: string;
     tab?: string; askPreview?: string; ask?: string;
     chat?: string | string[]; session?: string | string[]; view?: string;
+    panel?: string; source?: string | string[]; find?: string;
   }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
@@ -161,12 +164,16 @@ export default async function ResearchProjectPage(props: {
     draftSections.find((section) => section.id === requestedSection) ??
     draftSections[0] ??
     null;
-  const assist = openSection
-    ? await readSectionAssist(appUser.id, project, openSection.id)
-    : null;
+  const [assist, preferences, contextSource] = await Promise.all([
+    openSection ? readSectionAssist(appUser.id, project, openSection.id) : null,
+    readPreferences(appUser.id),
+    searchParams.panel === "sources"
+      ? readProjectContextSource(appUser.id, project.id, sources, searchParams.source) : null,
+  ]);
 
   const review = prepareProjectReview(project, sections, draftSections, sources, artifacts);
   const references = buildProjectReferences(project.citationStyle, sources, draftSections);
+  const root = "/research/" + project.id;
 
   const panels = Object.fromEntries(
     getPhases().map((descriptor) => [
@@ -263,6 +270,7 @@ export default async function ResearchProjectPage(props: {
               : undefined}
             archived={archived}
             notes={notesWithSource}
+            findOnOpen={searchParams.tab === "sources" && searchParams.find === "1"}
           />
         </div>
       ) : descriptor.phase === ResearchPhase.QUESTION ? (
@@ -317,18 +325,37 @@ export default async function ResearchProjectPage(props: {
       chats={chats}
       nextStep={synthesisStatus.nextStep}
       panels={panels}
-      chat={
-        <ResearchChat
-          key={initialChat?.id ?? launchToken ?? "new"}
-          projectId={project.id}
-          projectTitle={project.title}
-          sourceCount={qualifyingSourceIds.length}
-          launchToken={launchToken}
-          sessionId={initialChat?.id}
-          title={initialChat?.title}
-          initialTurns={initialChat?.turns}
-        />
-      }
+      context={{
+        userId: appUser.id,
+        projectId: project.id,
+        archived,
+        sources: sources.map((source) => ({
+          id: source.id, title: source.title, authors: source.authors, year: source.year,
+          publication: source.publication, access: source.access, state: source.state,
+          metadataVerified: source.metadataVerified, exclusionReason: source.exclusionReason,
+          documentId: source.documentId, document: source.document, cardGeneratedAt: source.cardGeneratedAt,
+          cardDegradedGrounding: source.cardDegradedGrounding, cardPartialRead: source.cardPartialRead,
+          hasCard: Boolean(source.sourceCard),
+        })),
+        sourceDetail: contextSource ? {
+          id: contextSource.id,
+          content: <ContextSourceDetail source={contextSource} notes={notes.filter(({ sourceId }) => sourceId === contextSource.id)} />,
+        } : null,
+        content: {
+          outputs: <ContextOutputs root={root} drafts={draftSections} artifacts={artifacts} rows={matrixRows}
+            qualifyingIds={qualifyingSourceIds} review={review} remaining={usage.remainingCredits}
+            allowance={usage.allowanceCredits} archived={archived} />,
+          citations: <ContextCitations root={root} project={project} references={references.entries} review={review} />,
+          project: <ContextProject root={root} project={project} rows={matrixRows} writingMode={preferences.researchDraftMode} />,
+        },
+      }}
+      chat={{
+        sourceCount: qualifyingSourceIds.length,
+        launchToken,
+        sessionId: initialChat?.id,
+        initialTurns: initialChat?.turns,
+        sources: sourceLabels,
+      }}
     />
   );
 }

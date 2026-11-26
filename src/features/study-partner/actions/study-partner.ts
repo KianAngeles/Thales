@@ -286,7 +286,7 @@ export async function renameStudyPartnerSessionAction(
   sessionId: string,
   title: string,
   projectId?: string,
-): Promise<ChatSessionActionResult> {
+): Promise<{ success: true; title: string } | Extract<ChatSessionActionResult, { success: false }>> {
   const appUser = await requireOnboardedAppUser();
   const trimmedTitle = title.trim().slice(0, 120);
 
@@ -304,7 +304,7 @@ export async function renameStudyPartnerSessionAction(
   revalidatePath("/study-partner");
   revalidateResearchChatRoutes(session.researchProjectId);
 
-  return { success: true };
+  return { success: true, title: trimmedTitle };
 }
 
 export async function toggleStudyPartnerSessionPinAction(

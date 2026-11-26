@@ -62,7 +62,7 @@ const ownScope = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
-  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1 });
+  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["source-1"] });
   mocks.beginTurn.mockResolvedValue({
     run: (work: () => Promise<void>) => work(),
     settle: async () => ({}),
@@ -132,12 +132,18 @@ it("loads saved messages and continues the same session ID", async () => {
   mocks.findFirst.mockResolvedValue({
     id: "resume-here",
     title: "Methods",
-    messages: [{ role: "USER", content: "First question", provider: null, model: null }],
+    messages: [
+      { role: "USER", content: "First question", provider: null, model: null },
+      { role: "ASSISTANT", content: "Saved answer [S1]", provider: null, model: null, researchSourceIds: ["source-1"] },
+    ],
   });
   mocks.update.mockResolvedValue({ id: "resume-here" });
 
   await expect(readProjectResearchChat("owner", project, "resume-here")).resolves.toMatchObject({
-    id: "resume-here", title: "Methods", turns: [{ role: "user", text: "First question" }],
+    id: "resume-here", title: "Methods", turns: [
+      { role: "user", text: "First question" },
+      { role: "assistant", text: "Saved answer [S1]", sourceIds: ["source-1"] },
+    ],
   });
   expect(mocks.findFirst.mock.calls[0][0].select.messages).toMatchObject({
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -151,20 +157,25 @@ it("loads saved messages and continues the same session ID", async () => {
       updatedAt: expect.any(Date),
       messages: { create: { role: "USER", content: "Can I compare these methods?" } },
     },
-    select: { id: true },
+    select: { id: true, title: true, updatedAt: true },
   });
   expect(mocks.createMessage).toHaveBeenCalledWith({
-    data: expect.objectContaining({ sessionId: "resume-here", role: "ASSISTANT" }),
+    data: expect.objectContaining({ sessionId: "resume-here", role: "ASSISTANT", researchSourceIds: ["source-1"] }),
   });
   expect(mocks.create).not.toHaveBeenCalled();
 });
 
 it("creates a fresh workspace thread titled from its first message", async () => {
-  mocks.create.mockResolvedValue({ id: "new-chat" });
+  const updatedAt = new Date("2026-01-02");
+  mocks.create.mockResolvedValue({ id: "new-chat", title: "Compare methods", updatedAt });
 
   const response = await post(null, "  Compare    methods  ");
   expect(response.status).toBe(200);
-  expect(await response.text()).toContain('"sessionId":"new-chat"');
+  const [session] = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+  expect(session).toEqual({
+    type: "session", sessionId: "new-chat", title: "Compare methods",
+    updatedAt: updatedAt.toISOString(), sourceIds: ["source-1"],
+  });
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
     data: {
       userId: "owner",
@@ -174,7 +185,7 @@ it("creates a fresh workspace thread titled from its first message", async () =>
       title: "Compare methods",
       messages: { create: { role: "USER", content: "Compare    methods" } },
     },
-    select: { id: true },
+    select: { id: true, title: true, updatedAt: true },
   });
   expect(mocks.update).not.toHaveBeenCalled();
 });

@@ -39,7 +39,7 @@ function ManualFallback({ projectId, identifier }: { projectId: string; identifi
         pending={pending} initialIdentifier={identifier} />;
 }
 
-type ScholarSearchScope = { projectId?: string; atCap?: boolean; archived?: boolean };
+type ScholarSearchScope = { projectId?: string; atCap?: boolean; archived?: boolean; expanded?: boolean };
 type ScholarPrefill = { value: string; identifier: boolean };
 
 export function ScholarSearch({ intent, ...scope }: ScholarSearchScope & {
@@ -65,7 +65,7 @@ export function ScholarSearch({ intent, ...scope }: ScholarSearchScope & {
   return <ScholarSearchForm key={prefill ? "prefilled" : "blank"} {...scope} prefill={prefill} />;
 }
 
-function ScholarSearchForm({ projectId, atCap = false, archived = false, prefill }: ScholarSearchScope & {
+function ScholarSearchForm({ projectId, atCap = false, archived = false, expanded = false, prefill }: ScholarSearchScope & {
   prefill?: ScholarPrefill;
 }) {
   const router = useRouter();
@@ -162,7 +162,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, prefill
 
   const response = search?.response;
   return (
-    <details id="scholar-search" open={prefill ? true : undefined} className="scroll-mt-6 rounded-2xl border border-border bg-surface/60 px-4 py-3 sm:px-5">
+    <details id="scholar-search" open={prefill || expanded ? true : undefined} className="scroll-mt-6 rounded-2xl border border-border bg-surface/60 px-4 py-3 sm:px-5">
       <summary className="cursor-pointer py-1 text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">Find scholarly sources</summary>
       <div className="space-y-4 pt-4">
         {disabled ? <p className="text-sm text-warning">{archived ? "Restore the project to add sources." : "This project has reached its source limit."}</p> : null}

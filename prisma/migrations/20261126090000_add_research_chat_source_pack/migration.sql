@@ -1,0 +1,2 @@
+ALTER TABLE "ChatMessage"
+ADD COLUMN "researchSourceIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
