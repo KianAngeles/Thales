@@ -5,7 +5,9 @@ import { DraftAssistMode, type ResearchPhase } from "@prisma/client";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn(), rename: vi.fn(), remove: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(), replace: vi.fn(), push: vi.fn(), rename: vi.fn(), remove: vi.fn(), addSection: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh, replace: mocks.replace, push: mocks.push }),
   usePathname: () => window.location.pathname,
@@ -15,6 +17,7 @@ vi.mock("@/src/features/study-partner/actions/study-partner", () => ({
   renameStudyPartnerSessionAction: mocks.rename,
   deleteStudyPartnerSessionAction: mocks.remove,
 }));
+vi.mock("@/src/features/research/actions/outline", () => ({ addSectionAction: mocks.addSection }));
 
 import { saveComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
@@ -56,6 +59,60 @@ const writeSections: WriteHandoffSection[] = ["Introduction", "Methods"].map((ti
     holds: { COACH: 69, STRUCTURE: 109, DRAFT: 202 },
   },
 }));
+
+const missingIntroductionSections: WriteHandoffSection[] = ["Methods", "Discussion", "Appendix", "Appendix"].map((title, index) => ({
+  ...writeSections[0], id: `sec-${index + 1}`, title,
+}));
+
+const introductionTurns: ResearchChatTurn[] = [
+  { role: "user", text: "write my introduction for me" },
+  { role: "assistant", text: "Start by framing your research question." },
+];
+
+it("adds a missing standard section using structural fields only and opens it in Coach", async () => {
+  mocks.addSection.mockResolvedValue({ saved: true, createdSectionId: "new-intro" });
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2}
+    initialTurns={introductionTurns} writeSections={missingIntroductionSections} />);
+  const card = within(screen.getByRole("group", { name: "This project has no Introduction section yet" }));
+  const buttons = card.getAllByRole("button");
+  expect(buttons.map(({ textContent }) => textContent)).toEqual([
+    "Add Introduction section", "Methods", "Discussion", "Appendix 1", "Appendix 2",
+  ]);
+
+  fireEvent.click(buttons[0]);
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
+    "/research/project-1?tab=draft&section=new-intro&mode=COACH#research-draft-section",
+  ));
+  expect(mocks.addSection).toHaveBeenCalledOnce();
+  expect(Object.fromEntries(mocks.addSection.mock.calls[0][1])).toEqual({
+    projectId: "project-1", title: "Introduction",
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("keeps the section mode choices when the requested Introduction already exists", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2}
+    initialTurns={introductionTurns} writeSections={writeSections} />);
+  const card = within(screen.getByRole("group", { name: "Introduction" }));
+  expect(card.getByRole("button", { name: "Coach Default" })).toBeTruthy();
+  expect(card.getByRole("button", { name: "Structure" })).toBeTruthy();
+  expect(card.getByRole("button", { name: "Draft" })).toBeTruthy();
+  expect(card.queryByRole("button", { name: /Add Introduction/ })).toBeNull();
+  expect(mocks.addSection).not.toHaveBeenCalled();
+});
+
+it("gives duplicate section buttons distinct accessible labels and routes by id", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2}
+    initialTurns={[{ role: "user", text: "draft my whole paper" }, introductionTurns[1]]}
+    writeSections={missingIntroductionSections} />);
+  const card = within(screen.getByRole("group", { name: "Thales drafts one section at a time" }));
+  fireEvent.click(card.getByRole("button", { name: "Appendix 1" }));
+  fireEvent.click(card.getByRole("button", { name: "Appendix 2" }));
+  expect(mocks.push.mock.calls).toEqual([
+    ["/research/project-1?tab=draft&section=sec-3&mode=COACH#research-draft-section"],
+    ["/research/project-1?tab=draft&section=sec-4&mode=COACH#research-draft-section"],
+  ]);
+});
 
 it("shows the real section choices under the reply and restores the card from saved turns", () => {
   const initialTurns: ResearchChatTurn[] = [

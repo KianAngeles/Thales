@@ -25,12 +25,31 @@ it.each([
   ["write a plan for my introduction", "none", null],
   ["draft an essay outline", "none", null],
   ["write my introduction outline", "none", null],
+  ["write my introduction section outline", "none", null],
   ["write examples of literature reviews", "none", null],
   ["I don't want you to write my paper", "none", null],
 ] as const)("classifies %j as %s", (phrase, kind, sectionId) => {
   const result = detectDraftRequest(phrase, sections);
   expect(result.kind).toBe(kind);
   expect(result.kind === "section" ? result.section?.id ?? null : null).toBe(sectionId);
+});
+
+it.each([
+  ["write my introduction for me", "Introduction"],
+  ["draft the full literature review", "Literature Review"],
+  ["can you write my conclusions?", "Conclusion"],
+  ["write the abstract for this unpublished topic", "Abstract"],
+  ["write the results for me", "Results"],
+  ["write section two", undefined],
+])("uses only a known section name for %j when it is missing", (phrase, missingTitle) => {
+  expect(detectDraftRequest(phrase)).toEqual({
+    kind: "section", section: null, ...(missingTitle ? { missingTitle } : {}),
+  });
+});
+
+it("uses the saved Results section for the singular spelling too", () => {
+  const section = { id: "results", title: "Results" };
+  expect(detectDraftRequest("write my result for me", [section])).toEqual({ kind: "section", section });
 });
 
 it("only previews an available enum for the requested, owned section", () => {

@@ -601,6 +601,21 @@ describe("the free operations never meter", () => {
     expect(input.slot).toMatch(/^custom-definition-of-terms-/);
   });
 
+  it("returns the empty section's id without writing text or generating a brief", async () => {
+    const action = await addSectionAction({}, form({
+      projectId: "p1", title: "Introduction", studentContent: "ignore me", aiContent: "ignore me",
+    }));
+
+    expect(action).toEqual({ saved: true, createdSectionId: "sec1" });
+    expect(mocks.createSection).toHaveBeenCalledExactlyOnceWith("u1", {
+      projectId: "p1", title: "Introduction", slot: expect.stringMatching(/^custom-introduction-/), wordTarget: 2400,
+    });
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+    expect(mocks.runSingleBrief).not.toHaveBeenCalled();
+    expect(mocks.saveBriefs).not.toHaveBeenCalled();
+  });
+
   it("gives a hand-added section a word target — #109", async () => {
     // The dialog sends a title and nothing else. Before this the action read a
     // wordTarget the form never sent, wrote null, and the row rendered an

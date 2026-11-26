@@ -2,7 +2,8 @@
 
 import { DraftAssistMode } from "@prisma/client";
 import { useRouter } from "next/navigation";
-import { useId } from "react";
+import { useActionState, useId } from "react";
+import { addSectionAction, type OutlineFormState } from "@/src/features/research/actions/outline";
 import {
   ASSIST_MODE_DESCRIPTIONS, ASSIST_MODE_LABELS, ASSIST_MODE_ORDER, formatAssistCost,
   unavailableReason, type SectionAssistOptions,
@@ -21,9 +22,18 @@ export function WriteHandoffCard({ projectId, request, sections }: {
 }) {
   const router = useRouter();
   const heading = useId();
+  const [addState, addSection, adding] = useActionState(async (state: OutlineFormState, data: FormData) => {
+    const result = await addSectionAction(state, data);
+    if (result.createdSectionId) router.push(draftHandoffHref(projectId, result.createdSectionId));
+    return result;
+  }, {});
   if (request.kind === "none") return null;
   const section = request.kind === "section" ? sections.find(({ id }) => id === request.section?.id) : undefined;
-  const title = request.kind === "whole-paper" ? "Thales drafts one section at a time" : section?.title ?? "Choose a section to write";
+  const missingTitle = request.kind === "section" ? request.missingTitle : undefined;
+  const title = request.kind === "whole-paper"
+    ? "Thales drafts one section at a time"
+    : missingTitle ? `This project has no ${missingTitle} section yet` : section?.title ?? "Choose a section to write";
+  const titles = sections.map(({ title }) => title.trim().replace(/\s+/g, " ").toLowerCase());
 
   return (
     <Card role="group" aria-labelledby={heading} tone="quiet" className="@container mt-3 min-w-0 space-y-3 px-3 py-4 sm:px-4">
@@ -33,6 +43,17 @@ export function WriteHandoffCard({ projectId, request, sections }: {
           <p className="text-sm leading-6 text-muted">Your paper stays your own work, and every claim stays tied to a saved source.</p>
         )}
       </div>
+      {missingTitle && (
+        <form action={addSection} className="space-y-2">
+          <input type="hidden" name="projectId" value={projectId} />
+          <input type="hidden" name="title" value={missingTitle} />
+          <Button type="submit" size="sm" disabled={adding || Boolean(addState.createdSectionId)}
+            className="h-auto min-h-11 max-w-full whitespace-normal text-left">
+            {adding ? `Adding ${missingTitle} section…` : `Add ${missingTitle} section`}
+          </Button>
+          {addState.message && <p role="alert" className="text-sm text-error">{addState.message}</p>}
+        </form>
+      )}
       {section ? (
         <div className="grid gap-2 @[29rem]:grid-cols-3">
           {ASSIST_MODE_ORDER.map((mode) => {
@@ -59,14 +80,20 @@ export function WriteHandoffCard({ projectId, request, sections }: {
         </div>
       ) : sections.length ? (
         <div className="flex flex-wrap gap-2">
-          {sections.map(({ id, title: sectionTitle }) => (
-            <Button key={id} variant="secondary" size="sm" className="h-auto min-h-11 min-w-11 max-w-full whitespace-normal text-left"
-              onClick={() => router.push(draftHandoffHref(projectId, id))}>
-              <span className="min-w-0 wrap-anywhere">{sectionTitle}</span>
-            </Button>
-          ))}
+          {sections.map(({ id, title: sectionTitle }, index) => {
+            const matches = titles.filter((name) => name === titles[index]);
+            const label = matches.length > 1
+              ? `${sectionTitle} ${titles.slice(0, index + 1).filter((name) => name === titles[index]).length}`
+              : sectionTitle;
+            return (
+              <Button key={id} variant="secondary" size="sm" className="h-auto min-h-11 min-w-11 max-w-full whitespace-normal text-left"
+                onClick={() => router.push(draftHandoffHref(projectId, id))}>
+                <span className="min-w-0 wrap-anywhere">{label}</span>
+              </Button>
+            );
+          })}
         </div>
-      ) : (
+      ) : !missingTitle && (
         <Button variant="secondary" size="sm" className="min-h-11"
           onClick={() => router.push("/research/" + encodeURIComponent(projectId) + "?tab=outline")}>Open outline</Button>
       )}
