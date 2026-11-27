@@ -172,6 +172,7 @@ export function SectionEditor({
   section,
   sources,
   assist,
+  previewMode,
   remainingCredits,
   allowanceCredits,
 }: {
@@ -181,6 +182,7 @@ export function SectionEditor({
   sources: Map<string, ClaimSourceLabel>;
   /** The picker's view of this section, read on the server. */
   assist: SectionAssist | null;
+  previewMode?: SectionAssist["assistMode"];
   remainingCredits: number;
   allowanceCredits: number;
 }) {
@@ -494,10 +496,12 @@ export function SectionEditor({
           <div className="min-w-0 space-y-6">
             {assist ? (
               <AssistModePicker
+                key={previewMode ?? "stored"}
                 projectId={projectId}
                 sectionId={section.id}
                 sectionTitle={section.title}
                 assist={assist}
+                previewMode={previewMode}
                 hasAiText={section.aiContent.length > 0}
                 unsavedText={dirty}
                 remainingCredits={remainingCredits}

@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ResearchPhase } from "@prisma/client";
+import { DraftAssistMode, type ResearchPhase } from "@prisma/client";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn(), rename: vi.fn(), remove: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(), replace: vi.fn(), push: vi.fn(), rename: vi.fn(), remove: vi.fn(), addSection: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: mocks.refresh, replace: mocks.replace }),
+  useRouter: () => ({ refresh: mocks.refresh, replace: mocks.replace, push: mocks.push }),
   usePathname: () => window.location.pathname,
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
@@ -15,11 +17,16 @@ vi.mock("@/src/features/study-partner/actions/study-partner", () => ({
   renameStudyPartnerSessionAction: mocks.rename,
   deleteStudyPartnerSessionAction: mocks.remove,
 }));
+vi.mock("@/src/features/research/actions/outline", () => ({ addSectionAction: mocks.addSection }));
 
 import { saveComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
 import { ProjectContextProvider } from "@/src/features/research/ui/project-context-panel";
+import { offeredModes } from "@/src/features/research/domain/assist-mode";
+import { WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
+import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
+import type { WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
 
 const request = vi.fn<typeof fetch>();
 
@@ -43,6 +50,138 @@ function reply(sessionId: string) {
     "",
   ].join("\n"));
 }
+
+const writeSections: WriteHandoffSection[] = ["Introduction", "Methods"].map((title) => ({
+  id: title.toLowerCase(), title,
+  assist: {
+    preference: "up_to_draft", hasResearchQuestion: true,
+    offered: offeredModes({ preference: "up_to_draft", hasAssignedSources: true }),
+    holds: { COACH: 69, STRUCTURE: 109, DRAFT: 202 },
+  },
+}));
+
+const missingIntroductionSections: WriteHandoffSection[] = ["Methods", "Discussion", "Appendix", "Appendix"].map((title, index) => ({
+  ...writeSections[0], id: `sec-${index + 1}`, title,
+}));
+
+const introductionTurns: ResearchChatTurn[] = [
+  { role: "user", text: "write my introduction for me" },
+  { role: "assistant", text: "Start by framing your research question." },
+];
+
+it("adds a missing standard section using structural fields only and opens it in Coach", async () => {
+  mocks.addSection.mockResolvedValue({ saved: true, createdSectionId: "new-intro" });
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2}
+    initialTurns={introductionTurns} writeSections={missingIntroductionSections} />);
+  const card = within(screen.getByRole("group", { name: "This project has no Introduction section yet" }));
+  const buttons = card.getAllByRole("button");
+  expect(buttons.map(({ textContent }) => textContent)).toEqual([
+    "Add Introduction section", "Methods", "Discussion", "Appendix 1", "Appendix 2",
+  ]);
+
+  fireEvent.click(buttons[0]);
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
+    "/research/project-1?tab=draft&section=new-intro&mode=COACH#research-draft-section",
+  ));
+  expect(mocks.addSection).toHaveBeenCalledOnce();
+  expect(Object.fromEntries(mocks.addSection.mock.calls[0][1])).toEqual({
+    projectId: "project-1", title: "Introduction",
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("keeps the section mode choices when the requested Introduction already exists", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2}
+    initialTurns={introductionTurns} writeSections={writeSections} />);
+  const card = within(screen.getByRole("group", { name: "Introduction" }));
+  expect(card.getByRole("button", { name: "Coach Default" })).toBeTruthy();
+  expect(card.getByRole("button", { name: "Structure" })).toBeTruthy();
+  expect(card.getByRole("button", { name: "Draft" })).toBeTruthy();
+  expect(card.queryByRole("button", { name: /Add Introduction/ })).toBeNull();
+  expect(mocks.addSection).not.toHaveBeenCalled();
+});
+
+it("gives duplicate section buttons distinct accessible labels and routes by id", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2}
+    initialTurns={[{ role: "user", text: "draft my whole paper" }, introductionTurns[1]]}
+    writeSections={missingIntroductionSections} />);
+  const card = within(screen.getByRole("group", { name: "Thales drafts one section at a time" }));
+  fireEvent.click(card.getByRole("button", { name: "Appendix 1" }));
+  fireEvent.click(card.getByRole("button", { name: "Appendix 2" }));
+  expect(mocks.push.mock.calls).toEqual([
+    ["/research/project-1?tab=draft&section=sec-3&mode=COACH#research-draft-section"],
+    ["/research/project-1?tab=draft&section=sec-4&mode=COACH#research-draft-section"],
+  ]);
+});
+
+it("shows the real section choices under the reply and restores the card from saved turns", () => {
+  const initialTurns: ResearchChatTurn[] = [
+    { role: "user", text: "Finish my essay" },
+    { role: "assistant", text: "I can't do that." },
+  ];
+  const chat = <ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat"
+    sourceCount={2} initialTurns={initialTurns} writeSections={writeSections} />;
+  const name = "Thales drafts one section at a time";
+  const firstView = render(chat);
+  const reply = screen.getByText("I can't do that.").closest("li");
+  const card = screen.getByRole("group", { name });
+  expect(reply?.contains(card)).toBe(true);
+  expect(within(card).getAllByRole("button").map((button) => button.textContent)).toEqual(["Introduction", "Methods"]);
+  firstView.unmount();
+
+  render(chat);
+  const savedCard = screen.getByRole("group", { name });
+  fireEvent.click(within(savedCard).getByRole("button", { name: "Introduction" }));
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?tab=draft&section=introduction&mode=COACH#research-draft-section");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("keeps the ordinary chat request and offers section modes once the assistant replies", async () => {
+  request.mockResolvedValue(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} writeSections={writeSections} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "write my introduction" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+
+  const card = await screen.findByRole("group", { name: "Introduction" });
+  expect(screen.getByText("An answer from your sources.")).toBeTruthy();
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    projectId: "project-1", message: "write my introduction", sessionId: null,
+  });
+  const coach = within(card).getByRole("button", { name: "Coach Default" });
+  expect(within(coach).getByText("up to 69 credits")).toBeTruthy();
+  const draft = within(card).getByRole("button", { name: "Draft" });
+  expect(within(draft).getByText("up to 202 credits")).toBeTruthy();
+  fireEvent.click(draft);
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
+    `/research/project-1?tab=draft&section=introduction&mode=${DraftAssistMode.DRAFT}#research-draft-section`,
+  );
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("does not show a handoff for a question about how to write", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} writeSections={writeSections}
+    initialTurns={[
+      { role: "user", text: "how do I structure a literature review?" },
+      { role: "assistant", text: "Group the papers by theme." },
+    ]} />);
+  expect(screen.getByText("Group the papers by theme.")).toBeTruthy();
+  expect(screen.queryByRole("group")).toBeNull();
+});
+
+it("opens a whole-paper landing Write handoff even when the project has no source cards", async () => {
+  const message = "draft the whole paper";
+  const token = saveComposerHandoff("/research/project-1", message, WRITE_HANDOFF_INTENT);
+  request.mockResolvedValue(new Response([
+    JSON.stringify({ type: "session", sessionId: "write-chat" }),
+    JSON.stringify({ type: "chunk", text: WRITE_HANDOFF_REPLY }),
+    "",
+  ].join("\n")));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} launchToken={token} writeSections={writeSections} />);
+  expect(await screen.findByRole("group", { name: "Thales drafts one section at a time" })).toBeTruthy();
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    projectId: "project-1", sessionId: null, message, intent: WRITE_HANDOFF_INTENT,
+  });
+});
 
 it("opens a landing Ask as a fresh thread and puts its saved ID in the URL", async () => {
   const token = saveComposerHandoff("/research/project-1", "Compare these papers");

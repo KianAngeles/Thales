@@ -80,6 +80,7 @@ import { getErrorMessage } from "@/src/lib/errors";
 export type OutlineFormState = {
   message?: string;
   saved?: boolean;
+  createdSectionId?: string;
   /** Set when the outline existed already, so the UI can say so quietly. */
   alreadyPresent?: boolean;
   /** Briefs skipped because the student had edited them. */
@@ -516,7 +517,7 @@ export async function addSectionAction(
 
   revalidatePath(`/research/${parsed.data.projectId}`);
 
-  return { saved: true };
+  return { saved: true, createdSectionId: created.id };
 }
 
 export async function renameSectionAction(

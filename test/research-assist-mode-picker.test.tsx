@@ -72,7 +72,7 @@ function assist(
 
 function renderPicker(
   value: SectionAssist = assist(),
-  props: Partial<{ hasAiText: boolean; unsavedText: boolean; remainingCredits: number }> = {},
+  props: Partial<{ hasAiText: boolean; unsavedText: boolean; remainingCredits: number; previewMode: DraftAssistMode }> = {},
 ) {
   return render(
     <AssistModePicker
@@ -80,6 +80,7 @@ function renderPicker(
       sectionId="sec1"
       sectionTitle="Introduction"
       assist={value}
+      previewMode={props.previewMode}
       hasAiText={props.hasAiText ?? false}
       unsavedText={props.unsavedText ?? false}
       remainingCredits={props.remainingCredits ?? 640}
@@ -153,6 +154,19 @@ describe("a mode the section's sources rule out", () => {
 });
 
 describe("the selection is the section's own", () => {
+  it("preselects a handoff without saving or generating and waits for the editor confirmation", async () => {
+    renderPicker(assist(), { previewMode: DraftAssistMode.DRAFT });
+    expect((radio("Draft") as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("button", { name: /Generate a draft|Ask the coach/ })).toBeNull();
+    expect(mocks.setMode).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Turn on Draft for this section" }));
+    await vi.waitFor(() => expect(mocks.setMode).toHaveBeenCalledOnce());
+    expect(sent(mocks.setMode)).toEqual({ projectId: ["p1"], sectionId: ["sec1"], mode: ["DRAFT"] });
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
   it("is Coach for a section in Coach, the default", () => {
     renderPicker();
 

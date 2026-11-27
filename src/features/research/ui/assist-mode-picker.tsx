@@ -17,6 +17,9 @@ import {
 } from "@/src/features/research/actions/draft";
 import {
   ASSIST_MODE_LABELS,
+  ASSIST_MODE_DESCRIPTIONS,
+  ASSIST_MODE_ORDER,
+  formatAssistCost,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
@@ -50,26 +53,11 @@ import { Spinner } from "@/src/ui/spinner";
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
-const MODE_DESCRIPTIONS: Record<DraftAssistMode, string> = {
-  COACH:
-    "Questions about your own writing, and what to weigh. Writes nothing into your section.",
-  STRUCTURE:
-    "Topic sentences and a paragraph plan from this section's sources, written beside your text as a scaffold.",
-  DRAFT:
-    "Full prose from this section's sources, written beside your text as an AI draft.",
-};
-
 const GENERATE_LABELS: Record<DraftAssistMode, string> = {
   COACH: "Ask the coach",
   STRUCTURE: "Generate a scaffold",
   DRAFT: "Generate a draft",
 };
-
-const ALL_MODES = [
-  DraftAssistMode.COACH,
-  DraftAssistMode.STRUCTURE,
-  DraftAssistMode.DRAFT,
-] as const;
 
 function listed(modes: readonly DraftAssistMode[]): string {
   const labels = modes.map((mode) => ASSIST_MODE_LABELS[mode]);
@@ -98,6 +86,7 @@ export function AssistModePicker({
   sectionId,
   sectionTitle,
   assist,
+  previewMode,
   hasAiText,
   unsavedText,
   remainingCredits,
@@ -108,6 +97,7 @@ export function AssistModePicker({
   sectionId: string;
   sectionTitle: string;
   assist: SectionAssist;
+  previewMode?: DraftAssistMode;
   /** Whether the AI column already holds text a generation would replace. */
   hasAiText: boolean;
   /** Whether the student's column has changes Coach would not see. */
@@ -129,6 +119,7 @@ export function AssistModePicker({
   >(generateSectionDraftAction, {});
   const [confirmingDraft, setConfirmingDraft] = useState(false);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
+  const [previewDismissed, setPreviewDismissed] = useState(false);
 
   // Coach writes nothing, so nothing revalidates the page after it runs. The
   // allowance it spent should still show.
@@ -140,7 +131,11 @@ export function AssistModePicker({
 
   const current = assist.assistMode;
   const offered = new Map(assist.offered.map((entry) => [entry.mode, entry]));
-  const hidden = ALL_MODES.filter((mode) => !offered.has(mode));
+  const preview = !previewDismissed && previewMode && previewMode !== current && offered.get(previewMode)?.available
+    ? previewMode : undefined;
+  const displayed = preview ?? current;
+  const showDraftConfirmation = confirmingDraft || preview === DraftAssistMode.DRAFT;
+  const hidden = ASSIST_MODE_ORDER.filter((mode) => !offered.has(mode));
   const preferenceLabel =
     RESEARCH_DRAFT_MODE_OPTIONS.find(
       (option) => option.value === assist.preference,
@@ -162,9 +157,10 @@ export function AssistModePicker({
           : null;
 
   function pick(mode: DraftAssistMode) {
-    if (mode === current || busy) {
-      return;
-    }
+    if (busy) return;
+    setPreviewDismissed(true);
+    setConfirmingDraft(false);
+    if (mode === current) return;
 
     // Draft is never one click away: it asks first, below.
     if (mode === DraftAssistMode.DRAFT) {
@@ -172,7 +168,6 @@ export function AssistModePicker({
       return;
     }
 
-    setConfirmingDraft(false);
     startTransition(() => chooseMode(sectionForm(projectId, sectionId, mode)));
   }
 
@@ -191,7 +186,7 @@ export function AssistModePicker({
 
           <div className="space-y-2">
             {assist.offered.map((entry) => {
-              const checked = entry.mode === current;
+              const checked = entry.mode === displayed;
               const inputId = `${ids}-${entry.mode}`;
               const holdForMode = assist.holds[entry.mode];
 
@@ -231,12 +226,12 @@ export function AssistModePicker({
                       </span>
                       {entry.available && holdForMode !== undefined ? (
                         <span className="text-xs tabular-nums text-muted">
-                          {`up to ${numberFormat.format(holdForMode)} credits`}
+                          {formatAssistCost(holdForMode)}
                         </span>
                       ) : null}
                     </span>
                     <span className="block text-xs leading-5 text-muted">
-                      {MODE_DESCRIPTIONS[entry.mode]}
+                      {ASSIST_MODE_DESCRIPTIONS[entry.mode]}
                     </span>
                     {entry.available ? null : (
                       <span className="block text-xs leading-5 text-warning">
@@ -262,7 +257,7 @@ export function AssistModePicker({
           ) : null}
         </fieldset>
 
-        {confirmingDraft ? (
+        {showDraftConfirmation ? (
           <div
             role="group"
             aria-labelledby={`${ids}-draft-title`}
@@ -298,11 +293,24 @@ export function AssistModePicker({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setConfirmingDraft(false)}
+                onClick={() => { setConfirmingDraft(false); setPreviewDismissed(true); }}
               >
                 {`Keep ${ASSIST_MODE_LABELS[current]}`}
               </Button>
             </div>
+          </div>
+        ) : null}
+
+        {preview && !showDraftConfirmation ? (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={() =>
+              startTransition(() => chooseMode(sectionForm(projectId, sectionId, preview)))
+            }>
+              {"Use " + ASSIST_MODE_LABELS[preview] + " for this section"}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPreviewDismissed(true)}>
+              {"Keep " + ASSIST_MODE_LABELS[current]}
+            </Button>
           </div>
         ) : null}
 
@@ -318,7 +326,7 @@ export function AssistModePicker({
           </p>
         ) : null}
 
-        <div className="space-y-3 border-t border-border/60 pt-4">
+        {!preview && <div className="space-y-3 border-t border-border/60 pt-4">
           {confirmingReplace ? (
             <div className="space-y-3 rounded-2xl border border-warning/25 bg-warning/10 px-4 py-3">
               <p className="text-sm leading-6 text-foreground">
@@ -379,7 +387,7 @@ export function AssistModePicker({
               {generated.message}
             </p>
           ) : null}
-        </div>
+        </div>}
       </Card>
 
       {generated.coach ? (

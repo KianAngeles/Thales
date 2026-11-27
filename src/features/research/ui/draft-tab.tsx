@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ResearchPhase } from "@prisma/client";
+import { ResearchPhase, type DraftAssistMode } from "@prisma/client";
 import { toPhaseParam } from "@/src/features/research/domain/phases";
 import { countSectionWords } from "@/src/features/research/domain/section-text";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
@@ -34,6 +34,7 @@ export function DraftTab({
   sourceLabels,
   timeZone,
   assist,
+  previewMode,
   remainingCredits,
   allowanceCredits,
 }: {
@@ -45,6 +46,7 @@ export function DraftTab({
   timeZone: string | null;
   /** The assist-mode picker's view of the open section, read on the server. */
   assist: SectionAssist | null;
+  previewMode?: DraftAssistMode;
   remainingCredits: number;
   allowanceCredits: number;
 }) {
@@ -133,6 +135,7 @@ export function DraftTab({
           }}
           sources={sourceLabels}
           assist={assist}
+          previewMode={previewMode}
           remainingCredits={remainingCredits}
           allowanceCredits={allowanceCredits}
         />

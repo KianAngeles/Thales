@@ -23,7 +23,10 @@ import { listNotes } from "@/src/features/research/server/notes";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
 import { listSections } from "@/src/features/research/server/sections";
 import { listDraftSections } from "@/src/features/research/server/section-draft";
-import { readSectionAssist } from "@/src/features/research/server/draft-assist";
+import { describeSectionAssist, readSectionAssist } from "@/src/features/research/server/draft-assist";
+import { readAssistPreview } from "@/src/features/research/domain/assist-mode";
+import { readSectionBrief } from "@/src/features/research/domain/outline";
+import { packFromSources } from "@/src/features/research/server/source-pack";
 import { defaultWordTarget } from "@/src/features/research/domain/templates";
 import { OutlineBoard } from "@/src/features/research/ui/outline-board";
 import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/domain/matrix";
@@ -55,7 +58,7 @@ export default async function ResearchProjectPage(props: {
   params: Promise<{ projectId: string }>;
   // Repeated section parameters arrive as an array.
   searchParams: Promise<{
-    section?: string | string[]; scholarIntent?: string; lookup?: string;
+    section?: string | string[]; mode?: string | string[]; scholarIntent?: string; lookup?: string;
     tab?: string; askPreview?: string; ask?: string;
     chat?: string | string[]; session?: string | string[]; view?: string;
     panel?: string; source?: string | string[]; find?: string;
@@ -170,6 +173,24 @@ export default async function ResearchProjectPage(props: {
     searchParams.panel === "sources"
       ? readProjectContextSource(appUser.id, project.id, sources, searchParams.source) : null,
   ]);
+  const previewMode = searchParams.tab === "draft"
+    ? readAssistPreview(searchParams.mode, searchParams.section, openSection?.id ?? null, assist)
+    : undefined;
+  const outlineById = new Map(sections.map((section) => [section.id, section]));
+  // Price the handoff choices from the existing owner-scoped rows. Each
+  // section sees exactly its own assigned sources, as the editor gate does.
+  const writeSections = searchParams.tab !== undefined ? [] : draftSections.flatMap((draft) => {
+    const outline = outlineById.get(draft.id);
+    if (!outline) return [];
+    const assigned = new Set(outline.sourceIds);
+    const assignedSources = sources.filter(({ id }) => assigned.has(id));
+    return [{
+      id: draft.id,
+      title: draft.title,
+      assist: describeSectionAssist(project, { ...draft, slot: outline.slot, brief: readSectionBrief(outline.brief) },
+        { ...packFromSources(assignedSources), assignedCount: assignedSources.length }, preferences.researchDraftMode),
+    }];
+  });
 
   const review = prepareProjectReview(project, sections, draftSections, sources, artifacts);
   const references = buildProjectReferences(project.citationStyle, sources, draftSections);
@@ -252,6 +273,7 @@ export default async function ResearchProjectPage(props: {
           sourceLabels={sourceLabels}
           timeZone={appUser.timeZone}
           assist={assist}
+          previewMode={previewMode}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
@@ -355,6 +377,7 @@ export default async function ResearchProjectPage(props: {
         sessionId: initialChat?.id,
         initialTurns: initialChat?.turns,
         sources: sourceLabels,
+        writeSections,
       }}
     />
   );

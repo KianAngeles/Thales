@@ -42,6 +42,18 @@ export const ASSIST_MODE_LABELS: Record<DraftAssistMode, string> = {
   DRAFT: "Draft",
 };
 
+export const ASSIST_MODE_DESCRIPTIONS: Record<DraftAssistMode, string> = {
+  COACH: "Questions about your own writing, and what to weigh. Writes nothing into your section.",
+  STRUCTURE: "Topic sentences and a paragraph plan from this section's sources, written beside your text as a scaffold.",
+  DRAFT: "Full prose from this section's sources, written beside your text as an AI draft.",
+};
+
+const creditFormat = new Intl.NumberFormat("en-US");
+
+export function formatAssistCost(hold: number) {
+  return `up to ${creditFormat.format(hold)} credits`;
+}
+
 /**
  * Why a mode is unavailable, in the words the student sees. One wording, read
  * by the picker before a click and by the server gate after one, so the reason
@@ -57,7 +69,7 @@ export function unavailableReason(
 }
 
 /** Picker order: from least the model writes to most. */
-const MODE_ORDER = [
+export const ASSIST_MODE_ORDER = [
   DraftAssistMode.COACH,
   DraftAssistMode.STRUCTURE,
   DraftAssistMode.DRAFT,
@@ -113,7 +125,7 @@ export function modeAvailability(
 
 /** The modes the picker shows, in order, with the reason any is disabled. */
 export function offeredModes(context: AssistModeContext): OfferedMode[] {
-  return MODE_ORDER.flatMap((mode): OfferedMode[] => {
+  return ASSIST_MODE_ORDER.flatMap((mode): OfferedMode[] => {
     const availability = modeAvailability(mode, context);
 
     if (availability.available) {
@@ -137,3 +149,16 @@ export type SectionAssist = {
   holds: Partial<Record<DraftAssistMode, number>>;
   hasResearchQuestion: boolean;
 };
+
+export type SectionAssistOptions = Omit<SectionAssist, "assistMode">;
+
+/** A link may preview an available mode for the exact selected section only. */
+export function readAssistPreview(
+  value: unknown,
+  requestedSection: unknown,
+  selectedId: string | null,
+  assist: Pick<SectionAssistOptions, "offered"> | null,
+) {
+  if (typeof requestedSection !== "string" || requestedSection !== selectedId) return undefined;
+  return assist?.offered.find(({ mode, available }) => available && mode === value)?.mode;
+}
