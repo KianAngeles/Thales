@@ -1,5 +1,6 @@
 import "server-only";
 
+import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { env } from "@/src/lib/config/env";
 import { publicEnv } from "@/src/lib/config/public-env";
 
@@ -241,7 +242,7 @@ function buildHeaders(provider: OpenAiCompatibleProvider) {
 export async function completeChat(
   provider: OpenAiCompatibleProvider,
   messages: ChatCompletionMessage[],
-  options: { temperature?: number; maxTokens?: number } = {},
+  options: { temperature?: number; maxTokens?: number; onFinish?: (reason: string) => void } = {},
 ) {
   const response = await fetch(provider.endpoint, {
     method: "POST",
@@ -259,7 +260,7 @@ export async function completeChat(
   }
 
   const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
     usage?: OpenAiUsage;
     error?: { message?: string };
   };
@@ -279,6 +280,8 @@ export async function completeChat(
     throw new Error(`${provider.label} returned an empty reply.`);
   }
 
+  const finishReason = payload.choices?.[0]?.finish_reason;
+  if (finishReason) options.onFinish?.(finishReason);
   return text;
 }
 
@@ -365,7 +368,7 @@ export async function completeStructured(
 export async function* streamChat(
   provider: OpenAiCompatibleProvider,
   messages: ChatCompletionMessage[],
-  options: { temperature?: number; maxTokens?: number } = {},
+  options: { temperature?: number; maxTokens?: number; checkCompletion?: boolean } = {},
 ): AsyncGenerator<string, void, void> {
   const response = await fetch(provider.endpoint, {
     method: "POST",
@@ -392,15 +395,13 @@ export async function* streamChat(
   let buffer = "";
   let streamedChars = 0;
   let usage: OpenAiUsage | undefined;
+  let finishReason: string | undefined;
+  let sawDone = false;
 
   while (true) {
     const { done, value } = await reader.read();
 
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true });
+    buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
 
     let newlineIndex = buffer.indexOf("\n");
 
@@ -415,12 +416,14 @@ export async function* streamChat(
 
       const jsonText = line.slice(5).trim();
 
-      if (!jsonText || jsonText === "[DONE]") {
+      if (!jsonText) continue;
+      if (jsonText === "[DONE]") {
+        sawDone = true;
         continue;
       }
 
       let chunk: {
-        choices?: Array<{ delta?: { content?: string } }>;
+        choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
         usage?: OpenAiUsage;
         error?: { message?: string };
       };
@@ -440,13 +443,16 @@ export async function* streamChat(
         usage = chunk.usage;
       }
 
-      const text = filter.push(chunk.choices?.[0]?.delta?.content ?? "");
+      const choice = chunk.choices?.[0];
+      finishReason = choice?.finish_reason ?? finishReason;
+      const text = filter.push(choice?.delta?.content ?? "");
 
       if (text) {
         streamedChars += text.length;
         yield text;
       }
     }
+    if (done) break;
   }
 
   const trailing = filter.flush();
@@ -463,6 +469,8 @@ export async function* streamChat(
     inputTokens: approximateTokens(messagesLength(messages)),
     outputTokens: approximateTokens(streamedChars),
   });
+  if (options.checkCompletion && finishReason === "length") throw new ChatStreamInterrupted("output-limit");
+  if (options.checkCompletion && !finishReason && !sawDone) throw new ChatStreamInterrupted("missing-finish");
 }
 
 const reasoningOpenTag = "<think>";

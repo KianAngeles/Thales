@@ -39,6 +39,7 @@ const CHAT_RULES = [
   "",
   "Rules:",
   RESEARCH_CHAT_CITATION_RULE,
+  "- Keep answers short by default: a short paragraph or up to three brief bullets. Give the most useful points and say \"Ask me to expand\" instead of writing a full outline.",
   "- Answer only from the notes below. If they do not cover something, say so plainly.",
   "- Do not draft a whole paper or write submission-ready section text in chat. For direct drafting requests, offer guidance and direct the student to the Draft editor to choose one section.",
   "- If the student asks about a paper that is not in this list, say it is not in the project and offer to add it. Do NOT describe it from memory, and do not produce a citation for it.",

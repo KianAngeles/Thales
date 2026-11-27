@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   beginTurn: vi.fn(),
   readProject: vi.fn(),
   revalidatePath: vi.fn(),
+  streamReply: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -41,7 +42,7 @@ vi.mock("@/src/features/research/server/research-chat", () => ({
 }));
 vi.mock("@/src/features/study-partner/server/chain", () => ({
   isAnyChatProviderConfigured: () => true,
-  streamStudyPartnerReply: async function* () { yield { type: "chunk", text: "Saved reply" }; },
+  streamStudyPartnerReply: mocks.streamReply,
 }));
 vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: async () => ({}) }));
 vi.mock("@/src/features/usage/domain/estimates", () => ({ estimateChatTurn: vi.fn() }));
@@ -50,6 +51,7 @@ vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.be
 import { POST } from "@/app/api/research/messages/route";
 import { listProjectResearchChats, listRecentResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
+import { continueResearchReply, readResearchReply, researchReplyFailure } from "@/src/features/research/domain/chat-reply";
 
 const project = "project-one";
 const ownScope = {
@@ -62,6 +64,7 @@ const ownScope = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.streamReply.mockImplementation(async function* () { yield { type: "chunk", text: "Saved reply" }; });
   mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
   mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["source-1"] });
   mocks.beginTurn.mockResolvedValue({
@@ -77,6 +80,66 @@ function post(sessionId: string | null, message = "Can I compare these methods?"
   }));
 }
 
+it("keeps the complete part of an interrupted reply and uses it as history on Continue", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const question = "How do I structure a literature review?";
+  const partial = "- Group studies by theme. [S1]";
+  mocks.create.mockResolvedValue({ id: "saved-chat", title: question, updatedAt: new Date() });
+  mocks.streamReply.mockImplementationOnce(async function* () {
+    yield { type: "meta", provider: "GEMINI", model: "fixture" };
+    yield { type: "chunk", text: partial + "\n-" };
+    throw new DOMException("The operation timed out.", "TimeoutError");
+  });
+
+  try {
+    const result = (await (await post(null, question)).text()).trim().split("\n").map((line) => JSON.parse(line));
+    expect(result).toContainEqual({ type: "interrupted", text: partial });
+    expect(result.some((event) => event.type === "error")).toBe(false);
+    const stored = mocks.createMessage.mock.calls[0][0].data;
+    expect(readResearchReply(stored.content)).toEqual({ text: partial, interrupted: true });
+    expect(stored.researchSourceIds).toEqual(["source-1"]);
+    expect(mocks.create.mock.calls[0][0].data.messages).toEqual({ create: { role: "USER", content: question } });
+    mocks.findFirst.mockResolvedValue({
+      id: "saved-chat", title: question, messages: [
+        stored,
+        { role: "USER", content: question },
+      ],
+    });
+    await expect(readProjectResearchChat("owner", project, "saved-chat")).resolves.toMatchObject({
+      turns: expect.arrayContaining([{ role: "assistant", text: partial, interrupted: true, provider: "GEMINI", model: "fixture", sourceIds: ["source-1"] }]),
+    });
+    mocks.update.mockResolvedValue({ id: "saved-chat" });
+    const followingReply = await post("saved-chat", continueResearchReply);
+    expect(await followingReply.text()).toContain("Saved reply");
+    expect(mocks.update.mock.calls[0][0].data.messages).toEqual({
+      create: { role: "USER", content: continueResearchReply },
+    });
+    expect(mocks.streamReply.mock.calls[1][0]).toMatchObject({ checkCompletion: true, grounding: "strict", history: [
+      { role: "USER", content: question },
+      { role: "ASSISTANT", content: partial },
+    ] });
+  } finally {
+    log.mockRestore();
+  }
+});
+
+it("falls back to asking again if the reply stopped before a complete point", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
+  mocks.streamReply.mockImplementationOnce(async function* () {
+    yield { type: "chunk", text: "- Start by comparing the" };
+    throw new Error("Stream closed");
+  });
+  try {
+    const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
+    expect(result).toContainEqual({ type: "error", message: researchReplyFailure, clearReply: true });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.createMessage).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
+});
+
 it("persists a whole-paper landing handoff without building AI context or metering", async () => {
   const updatedAt = new Date("2026-01-02");
   const message = "Draft the whole paper";
@@ -86,6 +149,7 @@ it("persists a whole-paper landing handoff without building AI context or meteri
   expect((await response.text()).trim().split("\n").map((line) => JSON.parse(line))).toEqual([
     { type: "session", sessionId: "write-chat", title: message, updatedAt: updatedAt.toISOString(), messageCount: 2 },
     { type: "chunk", text: WRITE_HANDOFF_REPLY },
+    { type: "saved" },
   ]);
   const data = mocks.create.mock.calls[0][0].data;
   expect(data).toMatchObject({

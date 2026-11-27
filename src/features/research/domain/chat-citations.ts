@@ -1,7 +1,7 @@
 import { BARE_CITATION_PATTERNS } from "@/src/features/research/domain/bare-citations";
 
 export const RESEARCH_CHAT_CITATION_RULE =
-  "- After each claim about the papers, cite only the 1 to 3 sources that directly support it. " +
+  "- After each claim about the papers, cite only the 1 to 3 sources that directly support it. Three is a hard maximum per claim, including across separate brackets. " +
   "Use one bracket per source, such as [S1][S3]. Never group labels with commas, cite the whole pack, " +
   "or write authors, years, or titles as citations. If no source supports a claim, say so.";
 

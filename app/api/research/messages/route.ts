@@ -22,6 +22,7 @@ import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
+import { readResearchReply, researchReplyFailure, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { detectDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -154,6 +155,7 @@ export async function POST(request: NextRequest) {
     const events = [
       { type: "session", sessionId: session.id, title: session.title, updatedAt: session.updatedAt, messageCount: 2 },
       { type: "chunk", text: WRITE_HANDOFF_REPLY },
+      { type: "saved" },
     ];
     return finalizeResponse(new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
       headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform" },
@@ -167,7 +169,7 @@ export async function POST(request: NextRequest) {
         select: {
           id: true,
           messages: {
-            orderBy: { createdAt: "desc" },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: HISTORY_WINDOW,
             select: { role: true, content: true },
           },
@@ -218,7 +220,7 @@ export async function POST(request: NextRequest) {
           entry.role === ChatMessageRole.USER
             ? ("USER" as const)
             : ("ASSISTANT" as const),
-        content: entry.content,
+        content: entry.role === ChatMessageRole.USER ? entry.content : readResearchReply(entry.content).text,
       }))
     : [];
 
@@ -280,21 +282,29 @@ export async function POST(request: NextRequest) {
     throw error;
   }
 
+  let connected = true;
   const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      connected = false;
+    },
     async start(controller) {
+      function emit(event: Record<string, unknown>) {
+        if (connected) controller.enqueue(encodeLine(event));
+      }
       // The whole turn runs inside the metering context, so every provider
       // call the chain makes is charged to this message rather than going
       // unmetered.
       await turn.run(async () => {
         let fullText = "";
+        let interrupted = false;
         let replyProvider: AiProvider | null = null;
         let replyModel: string | null = null;
 
-        controller.enqueue(encodeLine({
+        emit({
           type: "session", sessionId: session.id,
           ...(existingSession ? {} : { title: session.title, updatedAt: session.updatedAt }),
           sourceIds: context.sourceIds,
-        }));
+        });
 
         try {
           for await (const event of streamStudyPartnerReply({
@@ -306,59 +316,61 @@ export async function POST(request: NextRequest) {
             // drew on general knowledge would answer questions about their
             // literature with things no paper in it says.
             grounding: "strict",
+            checkCompletion: true,
             displayName: appUser.displayName ?? undefined,
           })) {
             if (event.type === "meta") {
               replyProvider = event.provider;
               replyModel = event.model;
-              controller.enqueue(
-                encodeLine({
-                  type: "meta",
-                  provider: event.provider,
-                  model: event.model,
-                  sourceCount: context.sourceCount,
-                }),
-              );
+              emit({
+                type: "meta",
+                provider: event.provider,
+                model: event.model,
+                sourceCount: context.sourceCount,
+              });
               continue;
             }
 
             fullText += event.text;
-            controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
+            emit({ type: "chunk", text: event.text });
           }
+        } catch (error) {
+          console.error("[research.chat] provider reply interrupted:", replyProvider, error);
+          fullText = trimInterruptedResearchReply(fullText);
+          interrupted = true;
+        }
 
-          if (fullText.trim()) {
+        try {
+          if (!fullText.trim()) {
+            emit({ type: "error", message: researchReplyFailure, clearReply: true });
+          } else {
             await prisma.chatMessage.create({
               data: {
                 sessionId: session.id,
                 role: ChatMessageRole.ASSISTANT,
-                content: fullText,
+                content: storeResearchReply(fullText, interrupted),
                 researchSourceIds: context.sourceIds,
                 provider: replyProvider,
                 model: replyModel,
               },
             });
+            emit(interrupted ? { type: "interrupted", text: fullText } : { type: "saved" });
           }
         } catch (error) {
-          console.error("[research.chat] reply failed:", error);
-          controller.enqueue(
-            encodeLine({
-              type: "error",
-              message:
-                "The reply could not be finished. Your message is saved — try asking again.",
-            }),
-          );
+          console.error("[research.chat] could not save reply:", error);
+          emit({ type: "error", message: researchReplyFailure, clearReply: interrupted });
         } finally {
           try {
             const usage = await turn.settle();
 
-            controller.enqueue(encodeLine({ type: "usage", usage }));
+            emit({ type: "usage", usage });
           } catch (error) {
             console.error("[research.chat] could not report usage:", error);
           }
 
           revalidatePath("/research");
           revalidatePath(`/research/${projectId}`);
-          controller.close();
+          if (connected) controller.close();
         }
       });
     },
