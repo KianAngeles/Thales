@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ChatMessageRole, ChatSessionMode, ChatSessionSurface } from "@prisma/client";
+import { readResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
 import { prisma } from "@/src/lib/db/client";
 
@@ -50,7 +51,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
     title: chat.title,
     turns: chat.messages.map((message) => ({
       role: message.role === ChatMessageRole.USER ? "user" : "assistant",
-      text: message.content,
+      ...(message.role === ChatMessageRole.USER ? { text: message.content } : readResearchReply(message.content)),
       provider: message.provider ?? undefined,
       model: message.model ?? undefined,
       sourceIds: message.researchSourceIds?.length ? message.researchSourceIds : undefined,

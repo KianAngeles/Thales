@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-handoff";
+import { continueResearchReply, researchReplyFailure, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatTurn } from "@/src/features/research/domain/chats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
@@ -11,6 +12,7 @@ import { maxResearchChatMessageCharacters } from "@/src/features/research/domain
 import { detectDraftRequest, WRITE_HANDOFF_INTENT } from "@/src/features/research/domain/write-handoff";
 import { ComposerSendButton, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 import { WriteHandoffCard, type WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
+import { Button } from "@/src/ui/button";
 
 // A chat grounded on the project's sources.
 //
@@ -63,7 +65,7 @@ export function ResearchChat({
     return () => { mounted.current = false; };
   }, []);
 
-  async function send(text = draft, intent?: typeof WRITE_HANDOFF_INTENT) {
+  async function send(text = draft, intent?: typeof WRITE_HANDOFF_INTENT, continuing = false) {
     const message = text.trim();
 
     if (!message || message.length > maxResearchChatMessageCharacters || sending ||
@@ -71,7 +73,7 @@ export function ResearchChat({
       return;
     }
 
-    setDraft("");
+    if (!continuing) setDraft("");
     setError(null);
     setSending(true);
     setTurns((current) => [
@@ -81,6 +83,16 @@ export function ResearchChat({
     ]);
 
     let accepted = false;
+    let terminal = false;
+    function handleDroppedStream() {
+      if (terminal) return;
+      setTurns((current) => {
+        const last = current.at(-1);
+        if (last?.role !== "assistant") return current;
+        return [...current.slice(0, -1), { ...last, text: trimInterruptedResearchReply(last.text) }];
+      });
+      setError(accepted ? researchReplyFailure : "The connection dropped before this chat could confirm your message.");
+    }
     try {
       const response = await fetch("/api/research/messages", {
         method: "POST",
@@ -104,7 +116,7 @@ export function ResearchChat({
             "The reply could not be started. Try again in a moment.",
         );
         setTurns((current) => current.slice(0, -2));
-        setDraft(message);
+        if (!continuing) setDraft(message);
         return;
       }
 
@@ -166,8 +178,12 @@ export function ResearchChat({
 
           if (event.type === "error") {
             setError(String(event.message));
+          }
+          if (event.type === "saved") {
+            terminal = true;
             continue;
           }
+          if (event.type === "interrupted" || event.type === "error") terminal = true;
 
           setTurns((current) => {
             const next = [...current];
@@ -192,12 +208,21 @@ export function ResearchChat({
               };
             }
 
+            if (event.type === "interrupted" && typeof event.text === "string") {
+              next[next.length - 1] = { ...last, text: event.text, interrupted: true };
+            }
+
+            if (event.type === "error" && event.clearReply === true) {
+              next[next.length - 1] = { ...last, text: "" };
+            }
+
             return next;
           });
         }
       }
+      handleDroppedStream();
     } catch {
-      setError("The connection dropped. Your message was saved — ask again.");
+      handleDroppedStream();
     } finally {
       if (mounted.current) {
         setSending(false);
@@ -268,6 +293,17 @@ export function ResearchChat({
                         {`Answered by ${PROVIDER_LABELS[turn.provider] ?? turn.provider}${turn.model ? ` (${turn.model})` : ""}`}
                       </p>
                     ) : null}
+                    {turn.interrupted && (
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                        <p role="status">This reply stopped early.</p>
+                        {index === turns.length - 1 && sourceCount > 0 && (
+                          <Button type="button" variant="secondary" size="sm" className="min-h-11"
+                            disabled={sending} onClick={() => { void send(continueResearchReply, undefined, true); }}>
+                            Continue
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {turn.role === "assistant" ? handoff : null}
                   </li>
                   {turn.role === "user" && handoff ? <li>{handoff}</li> : null}

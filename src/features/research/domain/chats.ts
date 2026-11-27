@@ -4,6 +4,7 @@ export type ResearchChatTurn = {
   provider?: string;
   model?: string;
   sourceIds?: string[];
+  interrupted?: boolean;
 };
 
 export type ResearchChatThread = { id: string; title: string; turns: ResearchChatTurn[] };

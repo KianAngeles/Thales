@@ -1,5 +1,6 @@
 import "server-only";
 
+import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
 import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
 import type { GroundingLevel } from "@/src/features/settings/domain/defaults";
@@ -183,6 +184,7 @@ export async function generateGeminiStudyPartnerReply(
 
 export async function* streamGeminiStudyPartnerReply(
   input: GenerateGeminiStudyPartnerReplyInput,
+  { checkCompletion = false } = {},
 ): AsyncGenerator<string, void, void> {
   if (!geminiApiKey) {
     throw new Error(
@@ -244,6 +246,7 @@ export async function* streamGeminiStudyPartnerReply(
 
   type StreamChunk = {
     candidates?: Array<{
+      finishReason?: string;
       content?: {
         parts?: Array<{
           text?: string;
@@ -262,15 +265,12 @@ export async function* streamGeminiStudyPartnerReply(
   let sawAnyText = false;
   let streamedChars = 0;
   let usage: GeminiUsageMetadata | undefined;
+  let finishReason: string | undefined;
 
   while (true) {
     const { done, value } = await reader.read();
 
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true });
+    buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
 
     let newlineIndex = buffer.indexOf("\n");
 
@@ -306,7 +306,9 @@ export async function* streamGeminiStudyPartnerReply(
         usage = chunk.usageMetadata;
       }
 
-      const text = chunk.candidates?.[0]?.content?.parts
+      const candidate = chunk.candidates?.[0];
+      finishReason = candidate?.finishReason ?? finishReason;
+      const text = candidate?.content?.parts
         ?.map((part) => part.text ?? "")
         .join("");
 
@@ -316,6 +318,7 @@ export async function* streamGeminiStudyPartnerReply(
         yield text;
       }
     }
+    if (done) break;
   }
 
   reportGeminiUsage(geminiChatModel, usage, {
@@ -326,4 +329,6 @@ export async function* streamGeminiStudyPartnerReply(
   if (!sawAnyText) {
     throw new Error("Gemini returned an empty study-partner reply.");
   }
+  if (checkCompletion && finishReason === "MAX_TOKENS") throw new ChatStreamInterrupted("output-limit");
+  if (checkCompletion && !finishReason) throw new ChatStreamInterrupted("missing-finish");
 }

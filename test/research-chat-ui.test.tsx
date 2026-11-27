@@ -23,6 +23,7 @@ import { saveComposerHandoff } from "@/src/features/research/ui/composer-handoff
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
 import { ProjectContextProvider } from "@/src/features/research/ui/project-context-panel";
+import { continueResearchReply, researchReplyFailure } from "@/src/features/research/domain/chat-reply";
 import { offeredModes } from "@/src/features/research/domain/assist-mode";
 import { WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
 import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
@@ -47,9 +48,40 @@ function reply(sessionId: string) {
   return new Response([
     JSON.stringify({ type: "session", sessionId, title: "Compare these papers", updatedAt: "2026-01-02T00:00:00Z" }),
     JSON.stringify({ type: "chunk", text: "An answer from your sources." }),
+    JSON.stringify({ type: "saved" }),
     "",
   ].join("\n"));
 }
+
+it("replaces the interrupted text and sends Continue once as a new turn in the same chat", async () => {
+  const question = "How do I structure a literature review?";
+  const complete = "- Group related findings by theme.";
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "saved-chat" },
+    { type: "chunk", text: complete + "\n- Compare what the" },
+    { type: "interrupted", text: complete },
+  ].map((event) => JSON.stringify(event) + "\n").join("")));
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" });
+  fireEvent.change(input, { target: { value: question } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  const button = await screen.findByRole("button", { name: "Continue" });
+  expect(screen.getByText("This reply stopped early.")).toBeTruthy();
+  expect(screen.queryByText("Compare what the")).toBeNull();
+  expect(screen.queryByText(researchReplyFailure)).toBeNull();
+
+  fireEvent.change(input, { target: { value: "Unsent draft" } });
+  fireEvent.click(button);
+  expect(await screen.findByText("An answer from your sources.")).toBeTruthy();
+  expect(request.mock.calls.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+    { projectId: "project-1", message: question, sessionId: null },
+    { projectId: "project-1", message: continueResearchReply, sessionId: "saved-chat" },
+  ]);
+  expect(screen.getAllByText(question)).toHaveLength(1);
+  expect((input as HTMLTextAreaElement).value).toBe("Unsent draft");
+});
 
 const writeSections: WriteHandoffSection[] = ["Introduction", "Methods"].map((title) => ({
   id: title.toLowerCase(), title,
@@ -174,6 +206,7 @@ it("opens a whole-paper landing Write handoff even when the project has no sourc
   request.mockResolvedValue(new Response([
     JSON.stringify({ type: "session", sessionId: "write-chat" }),
     JSON.stringify({ type: "chunk", text: WRITE_HANDOFF_REPLY }),
+    JSON.stringify({ type: "saved" }),
     "",
   ].join("\n")));
   render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} launchToken={token} writeSections={writeSections} />);
@@ -264,9 +297,10 @@ it("renders grouped, adjacent, and stable pack labels as individual chips", () =
   const sources = new Map(sourceIds.map((id) => [id, { id, label: id }]));
   render(<ProjectContextProvider userId="owner">
     <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} sources={sources}
-      initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] `[S2]` [editorial note]", sourceIds }]} />
+      initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] [S2] [editorial note]", sourceIds }]} />
   </ProjectContextProvider>);
   const reply = within(screen.getByRole("list", { name: "Conversation" }));
+  fireEvent.click(reply.getByRole("button", { name: "+4 more" }));
   expect(reply.getAllByRole("button", { name: /Open source/ }).map((chip) => chip.textContent))
     .toEqual(["paper-a", "paper-b", "paper-a", "paper-b", "paper-b", "paper-a", "paper-b"]);
   expect(reply.getByText("No source")).toBeTruthy();
@@ -274,7 +308,68 @@ it("renders grouped, adjacent, and stable pack labels as individual chips", () =
   expect(screen.getByRole("list", { name: "Conversation" }).textContent).not.toMatch(/\[(?:S\d|@)/i);
 });
 
-it("renders both twelve-source groups from the reported regression without raw labels", () => {
+const numericPack = Array.from({ length: 8 }, (_, index) => "paper-" + (index + 1));
+const numericSources = new Map(numericPack.map((id, index) => [id, { id, label: "Paper " + (index + 1) }]));
+
+function renderNumericCitations(text: string, sourceIds = numericPack) {
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={numericSources.size} sources={numericSources}
+      initialTurns={[{ role: "assistant", text, sourceIds }]} />
+  </ProjectContextProvider>);
+  return screen.getByRole("list", { name: "Conversation" });
+}
+
+it.each([
+  ["[8]", [8]],
+  ["[1, 2]", [1, 2]],
+  ["[1-3]", [1, 2, 3]],
+  ["[1,3,5]", [1, 3, 5]],
+  ["[2–3, 8]", [2, 3, 8]],
+] as const)("renders bare marker %s as pack positions %j", (marker, positions) => {
+  const conversation = renderNumericCitations("The evidence links screen use and attention " + marker + ".");
+  expect(within(conversation).getAllByRole("button", { name: /^Open source/ }).map((button) => button.textContent))
+    .toEqual(positions.map((position) => "Paper " + position));
+  expect(conversation.textContent).not.toContain(marker);
+});
+
+it("uses an amber warning for every missing number in the reply pack", () => {
+  const conversation = renderNumericCitations("Two claims [8]. One claim [3-5].", numericPack.slice(0, 3));
+  const reply = within(conversation);
+  expect(reply.getByRole("button", { name: "Open source 3: Paper 3" })).toBeTruthy();
+  expect(reply.getAllByText("No source")).toHaveLength(3);
+  expect(reply.getAllByText("No source").every((warning) => warning.classList.contains("text-warning"))).toBe(true);
+  expect(conversation.textContent).not.toMatch(/\[\d/);
+});
+
+it("preserves ordinary brackets, Markdown link labels and numeric arrays in code", () => {
+  const conversation = renderNumericCitations([
+    "Use [sic], see [[8]](https://example.com), and run `[0, 1]` or `[S1]`.",
+    "",
+    "```js", "const indices = [1, 2];", "```",
+    "",
+    "The evidence shows this [8].",
+  ].join("\n"));
+  const reply = within(conversation);
+  expect(conversation.textContent).toContain("[sic]");
+  expect(conversation.textContent).toContain("see [8]");
+  expect(reply.getByText("[0, 1]").tagName).toBe("CODE");
+  expect(reply.getByText("[S1]").tagName).toBe("CODE");
+  expect(reply.getByText("const indices = [1, 2];").closest("pre")).toBeTruthy();
+  expect(reply.getAllByRole("button", { name: /^Open source/ })).toHaveLength(1);
+  expect(reply.getByRole("button", { name: "Open source 8: Paper 8" })).toBeTruthy();
+  expect(reply.queryByText("No source")).toBeNull();
+});
+
+it("keeps every in-pack source in an oversized numeric range with bounded overflow", () => {
+  const conversation = renderNumericCitations("The evidence [1-99999999999999999999999].");
+  const reply = within(conversation);
+  fireEvent.click(reply.getByRole("button", { name: "+5 more" }));
+  expect(reply.getAllByRole("button", { name: /^Open source/ })).toHaveLength(numericPack.length);
+  expect(reply.getAllByText("No source")).toHaveLength(1);
+  expect(conversation.textContent).not.toContain("[1-");
+});
+
+it("caps each sentence's twelve-source group independently and expands every chip", () => {
   const sourceIds = Array.from({ length: 12 }, (_, index) => "paper-" + (index + 1));
   const sources = new Map(sourceIds.map((id) => [id, { id, label: id }]));
   const group = "[" + sourceIds.map((_, index) => "S" + (index + 1)).join(", ") + "]";
@@ -282,9 +377,30 @@ it("renders both twelve-source groups from the reported regression without raw l
     <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={12} sources={sources}
       initialTurns={[{ role: "assistant", text: "First finding " + group + ". Second finding " + group + ".", sourceIds }]} />
   </ProjectContextProvider>);
-  const reply = screen.getByRole("list", { name: "Conversation" });
-  expect(within(reply).getAllByRole("button", { name: /Open source/ })).toHaveLength(24);
-  expect(reply.textContent).not.toContain(group);
+  const conversation = screen.getByRole("list", { name: "Conversation" });
+  const reply = within(conversation);
+  expect(reply.getAllByRole("button", { name: /Open source/ })).toHaveLength(6);
+  for (const toggle of reply.getAllByRole("button", { name: "+9 more" })) fireEvent.click(toggle);
+  expect(reply.getAllByRole("button", { name: /Open source/ })).toHaveLength(24);
+  expect(conversation.textContent).not.toContain(group);
+});
+
+it("shows the first three chips across inline markup and never hides or counts No source", () => {
+  const sourceIds = ["paper-a", "paper-b", "paper-c", "paper-d", "paper-e"];
+  const sources = new Map(sourceIds.map((id) => [id, { id, label: id }]));
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={5} sources={sources}
+      initialTurns={[{ role: "assistant", text: "The **evidence [S1, 2]** indicates better recall [3-4, 9, 5].", sourceIds }]} />
+  </ProjectContextProvider>);
+  const reply = within(screen.getByRole("list", { name: "Conversation" }));
+  const labels = () => reply.getAllByRole("button", { name: /Open source/ }).map((button) => button.textContent);
+  expect(labels()).toEqual(sourceIds.slice(0, 3));
+  expect(reply.getByText("No source").classList.contains("text-warning")).toBe(true);
+  const toggle = reply.getByRole("button", { name: "+2 more", expanded: false });
+  fireEvent.click(toggle);
+  expect(labels()).toEqual(sourceIds);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(reply.getAllByText("No source")).toHaveLength(1);
 });
 
 function renderWorkspace(active = true) {

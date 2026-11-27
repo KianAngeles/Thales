@@ -1,6 +1,7 @@
 import "server-only";
 
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
+import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import {
   buildScannedPdfMessage,
   resolveFallbackGrounding,
@@ -69,6 +70,8 @@ export type StudyPartnerChainInput = {
    * for and the one they fall back to.
    */
   displayName?: string | null | undefined;
+  /** Research chat preserves a usable partial answer when a provider cuts off. */
+  checkCompletion?: boolean;
 };
 
 export type StudyPartnerChainEvent =
@@ -228,7 +231,7 @@ async function* runGeminiAttempt(input: StudyPartnerChainInput) {
     attachedDocument: input.document
       ? buildGeminiDocumentInput(input.document)
       : undefined,
-  });
+  }, { checkCompletion: input.checkCompletion });
 }
 
 async function* runFallbackAttempt(
@@ -247,11 +250,20 @@ async function* runFallbackAttempt(
         buildFallbackDraftMessages(input, candidate),
       )
     : grounding;
+  let draftFinish: string | undefined;
   const draft = await completeChat(
     provider,
     buildFallbackDraftMessages(input, fitted),
-    { temperature: 0.5, maxTokens: 2048 },
+    {
+      temperature: 0.5,
+      maxTokens: 2048,
+      ...(input.checkCompletion ? { onFinish: (reason: string) => { draftFinish = reason; } } : {}),
+    },
   );
+  if (input.checkCompletion && draftFinish === "length") {
+    yield draft;
+    throw new ChatStreamInterrupted("output-limit");
+  }
 
   let yieldedAny = false;
 
@@ -259,6 +271,7 @@ async function* runFallbackAttempt(
     for await (const chunk of streamChat(provider, buildReformatMessages(draft), {
       temperature: 0.2,
       maxTokens: 2048,
+      checkCompletion: input.checkCompletion,
     })) {
       if (chunk) {
         yieldedAny = true;
