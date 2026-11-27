@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOutAction } from "@/src/features/auth/actions/auth";
 import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
 import { UsageSummary } from "@/src/features/usage/ui/usage-summary";
+import { sidebarFocus, sidebarHover, sidebarMenuItems } from "@/src/ui/layout/sidebar-controls";
 import { Menu, MenuItem, MenuLinkItem } from "@/src/ui/menu";
 
 type UserProfileCardProps = {
@@ -39,12 +40,11 @@ export function UserProfileCard({
       <div className="shrink-0">
         <Link
           href="/login"
-          title={collapsed ? "Sign in" : undefined}
           aria-label={collapsed ? "Sign in" : undefined}
           className={[
-            "flex items-center rounded-2xl border border-primary bg-primary text-white transition-colors hover:bg-primary-strong",
+            `flex min-h-11 items-center rounded-xl bg-primary/10 text-primary hover:bg-primary/15 ${sidebarFocus}`,
             collapsed
-              ? "mx-auto size-10 justify-center p-0"
+              ? "mx-auto size-11 justify-center p-0"
               : "w-full justify-center gap-2 px-3 py-2.5",
           ].join(" ")}
         >
@@ -73,15 +73,14 @@ export function UserProfileCard({
   return (
     <Menu
       triggerLabel={`Account menu for ${label}`}
-      triggerTitle={collapsed ? label : undefined}
       side="top"
       align={collapsed ? "start" : "end"}
       wrapperClassName="shrink-0"
-      panelClassName={collapsed ? "w-48" : "inset-x-0 w-auto"}
+      panelClassName={`${collapsed ? "w-48" : "inset-x-0 w-auto"} ${sidebarMenuItems}`}
       triggerClassName={[
-        "group flex items-center rounded-2xl text-left transition-colors hover:bg-surface-strong",
+        `group flex min-h-11 items-center rounded-xl text-left ${sidebarFocus} ${sidebarHover}`,
         collapsed
-          ? "mx-auto size-10 justify-center p-0"
+          ? "mx-auto size-11 justify-center p-0"
           : "w-full gap-3 px-3 py-1.5",
       ].join(" ")}
       trigger={
@@ -101,7 +100,7 @@ export function UserProfileCard({
               viewBox="0 0 20 20"
               fill="none"
               aria-hidden="true"
-              className="size-4 shrink-0 text-muted transition-transform duration-150 group-aria-expanded:rotate-180"
+              className="size-4 shrink-0 text-muted transition-transform duration-150 group-aria-expanded:rotate-180 motion-reduce:transition-none"
             >
               <path
                 d="M5.5 12l4.5-4.5 4.5 4.5"

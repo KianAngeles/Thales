@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const sidebarLocation = vi.hoisted(() => ({ pathname: "/documents", search: "" }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/documents",
+  usePathname: () => sidebarLocation.pathname,
+  useSearchParams: () => new URLSearchParams(sidebarLocation.search),
   useRouter: () => ({
     refresh: vi.fn(),
     replace: vi.fn(),
@@ -48,21 +50,98 @@ import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 import { DocumentsLibrary } from "@/src/features/documents/ui/documents-library";
 import { AppSidebar } from "@/src/ui/layout/app-sidebar";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  sidebarLocation.pathname = "/documents";
+  sidebarLocation.search = "";
+  vi.unstubAllGlobals();
+});
 
 it("labels Research threads with their project and links to their Research view", () => {
-  render(<AppSidebar
-    chats={[
-      { id: "research-1", title: "Compare papers", mode: "RESEARCH", pinned: true, researchProject: { id: "project-1", title: "Literature review" } } as never,
+  sidebarLocation.pathname = "/research/project-1";
+  sidebarLocation.search = "chat=research-1";
+  const title = "Compare papers without cutting this conversation title at a fixed count";
+  const project = "Literature review across education research";
+  const props = {
+    chats: [
+      { id: "research-1", title, mode: "RESEARCH", pinned: true, researchProject: { id: "project-1", title: project } } as never,
       { id: "general-1", title: "General question", mode: "GENERAL", pinned: false } as never,
-    ]}
-    userEmail={null}
-    userDisplayName={null}
-  />);
-  expect(screen.getByRole("link", { name: "Compare papers · Literature review" }).getAttribute("href"))
-    .toBe("/research/project-1?chat=research-1#research-chat");
-  expect(screen.getByRole("link", { name: "General question" }).getAttribute("href"))
-    .toBe("/study-partner?session=general-1");
+    ],
+    userEmail: null,
+    userDisplayName: null,
+  };
+  const view = render(<AppSidebar {...props} />);
+  const label = title + " · " + project;
+  const researchChat = screen.getByRole("link", { name: label });
+  const generalChat = screen.getByRole("link", { name: "General question" });
+  expect(researchChat.getAttribute("href")).toBe("/research/project-1?chat=research-1#research-chat");
+  expect(researchChat.getAttribute("title")).toBe(label);
+  expect(researchChat.getAttribute("aria-current")).toBe("page");
+  expect(researchChat.parentElement?.classList.contains("min-w-0")).toBe(true);
+  expect(within(researchChat).getByText(title).classList.contains("truncate")).toBe(true);
+  expect(researchChat.querySelector("[data-project-marker]")?.getAttribute("aria-hidden")).toBe("true");
+  expect(researchChat.querySelector(".text-muted")?.textContent).toBe(project);
+  expect(generalChat.getAttribute("href")).toBe("/study-partner?session=general-1");
+  expect(generalChat.querySelector("[data-project-marker]")).toBeNull();
+  expect(researchChat.classList.contains("h-12") && generalChat.classList.contains("h-12")).toBe(true);
+
+  sidebarLocation.pathname = "/study-partner";
+  sidebarLocation.search = "session=general-1";
+  view.rerender(<AppSidebar {...props} />);
+  expect(generalChat.getAttribute("aria-current")).toBe("page");
+  expect(researchChat.hasAttribute("aria-current")).toBe(false);
+});
+
+it("keeps the six navigation links in order and styles Research as the current destination", () => {
+  sidebarLocation.pathname = "/research/project-1";
+  render(<AppSidebar chats={[]} userEmail={null} userDisplayName={null} />);
+  const navigation = screen.getByRole("navigation", { name: "Workspace" });
+  const links = within(navigation).getAllByRole("link");
+  expect(links.map((link) => link.getAttribute("aria-label")))
+    .toEqual(["New chat", "Dashboard", "Documents", "Flashcards", "Quizzes", "Research"]);
+  expect(links.every((link) => link.tabIndex === 0 && link.classList.contains("min-h-11"))).toBe(true);
+  expect(links.filter((link) => link.getAttribute("aria-current") === "page")).toEqual([links[5]]);
+  expect(links[5].classList.contains("aria-[current=page]:bg-primary/10")).toBe(true);
+  expect(links[5].classList.contains("aria-[current=page]:before:w-0.5")).toBe(true);
+});
+
+it("keeps the collapse control focused, with centered rail targets and hover and focus tooltips", () => {
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+    matches: query === "(min-width: 64rem)", addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })));
+  render(<AppSidebar chats={[]} userEmail="student@example.com" userDisplayName="Student" />);
+  const collapse = screen.getByRole("button", { name: "Collapse sidebar" });
+  act(() => collapse.focus());
+  fireEvent.click(collapse);
+  const expand = screen.getByRole("button", { name: "Expand sidebar" });
+  const account = screen.getByRole("button", { name: "Account menu for Student" });
+  const links = within(screen.getByRole("navigation", { name: "Workspace" })).getAllByRole("link");
+  expect(document.activeElement).toBe(expand);
+  expect(screen.queryByText("Your chats")).toBeNull();
+  const ordered = [expand, ...links, account];
+  for (const [index, item] of ordered.entries()) {
+    expect(item.tabIndex).toBe(0);
+    expect(item.classList.contains("size-11")).toBe(true);
+    expect(item.classList.contains("focus-visible:outline-primary")).toBe(true);
+    if (index > 0) expect(ordered[index - 1].compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+
+  const research = within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Research" });
+  fireEvent.mouseEnter(research);
+  expect(screen.getByRole("tooltip").textContent).toBe("Research");
+  fireEvent.mouseLeave(research);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => research.focus());
+  expect(screen.getByRole("tooltip").textContent).toBe("Research");
+  fireEvent.keyDown(research, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(document.activeElement).toBe(research);
+
+  act(() => expand.focus());
+  expect(screen.getByRole("tooltip").textContent).toBe("Expand sidebar");
+  fireEvent.click(expand);
+  expect(screen.getByText("Your chats")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Collapse sidebar" }));
 });
 
 describe("shared menu keyboard behavior", () => {
