@@ -297,7 +297,7 @@ it("renders grouped, adjacent, and stable pack labels as individual chips", () =
   const sources = new Map(sourceIds.map((id) => [id, { id, label: id }]));
   render(<ProjectContextProvider userId="owner">
     <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} sources={sources}
-      initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] `[S2]` [editorial note]", sourceIds }]} />
+      initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] [S2] [editorial note]", sourceIds }]} />
   </ProjectContextProvider>);
   const reply = within(screen.getByRole("list", { name: "Conversation" }));
   fireEvent.click(reply.getByRole("button", { name: "+4 more" }));
@@ -306,6 +306,67 @@ it("renders grouped, adjacent, and stable pack labels as individual chips", () =
   expect(reply.getByText("No source")).toBeTruthy();
   expect(reply.getByText(/\[editorial note\]/)).toBeTruthy();
   expect(screen.getByRole("list", { name: "Conversation" }).textContent).not.toMatch(/\[(?:S\d|@)/i);
+});
+
+const numericPack = Array.from({ length: 8 }, (_, index) => "paper-" + (index + 1));
+const numericSources = new Map(numericPack.map((id, index) => [id, { id, label: "Paper " + (index + 1) }]));
+
+function renderNumericCitations(text: string, sourceIds = numericPack) {
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={numericSources.size} sources={numericSources}
+      initialTurns={[{ role: "assistant", text, sourceIds }]} />
+  </ProjectContextProvider>);
+  return screen.getByRole("list", { name: "Conversation" });
+}
+
+it.each([
+  ["[8]", [8]],
+  ["[1, 2]", [1, 2]],
+  ["[1-3]", [1, 2, 3]],
+  ["[1,3,5]", [1, 3, 5]],
+  ["[2–3, 8]", [2, 3, 8]],
+] as const)("renders bare marker %s as pack positions %j", (marker, positions) => {
+  const conversation = renderNumericCitations("The evidence links screen use and attention " + marker + ".");
+  expect(within(conversation).getAllByRole("button", { name: /^Open source/ }).map((button) => button.textContent))
+    .toEqual(positions.map((position) => "Paper " + position));
+  expect(conversation.textContent).not.toContain(marker);
+});
+
+it("uses an amber warning for every missing number in the reply pack", () => {
+  const conversation = renderNumericCitations("Two claims [8]. One claim [3-5].", numericPack.slice(0, 3));
+  const reply = within(conversation);
+  expect(reply.getByRole("button", { name: "Open source 3: Paper 3" })).toBeTruthy();
+  expect(reply.getAllByText("No source")).toHaveLength(3);
+  expect(reply.getAllByText("No source").every((warning) => warning.classList.contains("text-warning"))).toBe(true);
+  expect(conversation.textContent).not.toMatch(/\[\d/);
+});
+
+it("preserves ordinary brackets, Markdown link labels and numeric arrays in code", () => {
+  const conversation = renderNumericCitations([
+    "Use [sic], see [[8]](https://example.com), and run `[0, 1]` or `[S1]`.",
+    "",
+    "```js", "const indices = [1, 2];", "```",
+    "",
+    "The evidence shows this [8].",
+  ].join("\n"));
+  const reply = within(conversation);
+  expect(conversation.textContent).toContain("[sic]");
+  expect(conversation.textContent).toContain("see [8]");
+  expect(reply.getByText("[0, 1]").tagName).toBe("CODE");
+  expect(reply.getByText("[S1]").tagName).toBe("CODE");
+  expect(reply.getByText("const indices = [1, 2];").closest("pre")).toBeTruthy();
+  expect(reply.getAllByRole("button", { name: /^Open source/ })).toHaveLength(1);
+  expect(reply.getByRole("button", { name: "Open source 8: Paper 8" })).toBeTruthy();
+  expect(reply.queryByText("No source")).toBeNull();
+});
+
+it("keeps every in-pack source in an oversized numeric range with bounded overflow", () => {
+  const conversation = renderNumericCitations("The evidence [1-99999999999999999999999].");
+  const reply = within(conversation);
+  fireEvent.click(reply.getByRole("button", { name: "+5 more" }));
+  expect(reply.getAllByRole("button", { name: /^Open source/ })).toHaveLength(numericPack.length);
+  expect(reply.getAllByText("No source")).toHaveLength(1);
+  expect(conversation.textContent).not.toContain("[1-");
 });
 
 it("caps each sentence's twelve-source group independently and expands every chip", () => {
@@ -329,7 +390,7 @@ it("shows the first three chips across inline markup and never hides or counts N
   const sources = new Map(sourceIds.map((id) => [id, { id, label: id }]));
   render(<ProjectContextProvider userId="owner">
     <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={5} sources={sources}
-      initialTurns={[{ role: "assistant", text: "The **evidence [S1, S2]** indicates better recall [S3, S4, S9, S5].", sourceIds }]} />
+      initialTurns={[{ role: "assistant", text: "The **evidence [S1, 2]** indicates better recall [3-4, 9, 5].", sourceIds }]} />
   </ProjectContextProvider>);
   const reply = within(screen.getByRole("list", { name: "Conversation" }));
   const labels = () => reply.getAllByRole("button", { name: /Open source/ }).map((button) => button.textContent);

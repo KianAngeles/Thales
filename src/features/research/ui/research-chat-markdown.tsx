@@ -42,6 +42,9 @@ function citationChips(sourceIds: readonly string[], counts: Map<string, number>
     for (let index = 0; index < parent.children.length; index += 1) {
       const child = parent.children[index];
       if (child.type === "element") {
+        // Markdown already identified link labels and literal code. Their
+        // bracketed text belongs to those elements, not to a source claim.
+        if (child.tagName === "a" || child.tagName === "code") continue;
         const block = claimBlocks.has(child.tagName);
         if (block) closeClaim();
         visit(child);

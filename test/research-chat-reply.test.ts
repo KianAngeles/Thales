@@ -4,6 +4,7 @@ import { readResearchReply, storeResearchReply, trimInterruptedResearchReply } f
 it.each([
   ["- Group studies by theme.\n-", "- Group studies by theme."],
   ["Completed point. [S1] [S2]\n\nA second point about", "Completed point. [S1] [S2]"],
+  ["Completed point. [1-3] [8]\n- Another point about", "Completed point. [1-3] [8]"],
   ["A finished paragraph without a full stop\n\nAnd then", "A finished paragraph without a full stop"],
   ["1. Group by topic\n2. Compare", "1. Group by topic"],
   ["This point is complete. This new sentence isn't", "This point is complete."],

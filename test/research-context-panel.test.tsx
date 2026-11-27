@@ -204,7 +204,7 @@ function mountCitations(width: number, text = "**Recall** [S1, S2]. Again [S1]. 
 }
 
 it("clicks a visible chip and counts and highlights the collapsed occurrences too", async () => {
-  mountCitations(1360, "Recall improved [S1, S2, S2, S1, S1].");
+  mountCitations(1360, "Recall improved [1-2, 2, 1, 1].");
   const name = "Open source 1: " + paper.title;
   const [visible] = screen.getAllByRole("button", { name });
   fireEvent.click(visible);
