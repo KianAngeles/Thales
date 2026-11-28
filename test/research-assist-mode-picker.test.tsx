@@ -250,16 +250,36 @@ describe("generating", () => {
       sectionId: ["sec1"],
       mode: ["STRUCTURE"],
     });
+    expect((mocks.generate.mock.calls[0][1] as FormData).get("quotedCredits")).toBe("109");
   });
 
   it("shows the hold against what is left today, before the click", () => {
     renderPicker(assist({ assistMode: DraftAssistMode.DRAFT }));
 
     expect(
-      screen.getByText("Uses up to 202 of the 640 credits you have left today (1,000 a day)."),
+      screen.getByText("We set aside up to 202 of the 640 credits you have left today (1,000 a day)."),
     ).toBeTruthy();
     expect(within(radio("Coach")!.closest("label")!).getByText("up to 69 credits")).toBeTruthy();
     expect(within(radio("Structure")!.closest("label")!).getByText("up to 109 credits")).toBeTruthy();
+  });
+
+  it("shows a higher quote and waits for another click before sending it", async () => {
+    mocks.generate
+      .mockResolvedValueOnce({ updatedQuote: { sectionId: "sec1", mode: "DRAFT", credits: 225 } })
+      .mockResolvedValueOnce({ updatedQuote: { sectionId: "sec1", mode: "DRAFT", credits: 240 } });
+    renderPicker(assist({ assistMode: DraftAssistMode.DRAFT }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate a draft" }));
+
+    expect((await screen.findByRole("status")).textContent).toContain("The credit estimate changed");
+    expect(screen.getByRole("radio", { name: /^Draft.*up to 225 credits/ })).toBeTruthy();
+    expect(screen.getByText(/We set aside up to 225 of/)).toBeTruthy();
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate a draft" }));
+
+    expect(await screen.findByText(/We set aside up to 240 of/)).toBeTruthy();
+    expect(mocks.generate.mock.calls.map(([, formData]) => formData.get("quotedCredits"))).toEqual(["202", "225"]);
   });
 
   it("will not start a generation the allowance cannot cover", () => {

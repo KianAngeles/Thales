@@ -48,8 +48,8 @@ import { Spinner } from "@/src/ui/spinner";
 // - **One section.** Every request names the section in view and no other;
 //   there is no control here, or anywhere on this screen, that generates for
 //   more than one.
-// - **The cost before the click.** The hold shown is the one the meter takes
-//   for this section's request, priced by the same function the action uses.
+// - **The cost before the click.** The action reprices the section and asks
+//   for another confirmation if the displayed hold is too low.
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -114,9 +114,15 @@ export function AssistModePicker({
     FormData
   >(setSectionAssistModeAction, {});
   const [generated, generate, generating] = useActionState<
-    DraftFormState,
-    FormData
-  >(generateSectionDraftAction, {});
+    DraftFormState & { renderedHold?: number },
+    { formData: FormData; renderedHold: number | undefined }
+  >(
+    async (_previous, { formData, renderedHold }) => ({
+      ...await generateSectionDraftAction({}, formData),
+      renderedHold,
+    }),
+    {},
+  );
   const [confirmingDraft, setConfirmingDraft] = useState(false);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
   const [previewDismissed, setPreviewDismissed] = useState(false);
@@ -142,7 +148,15 @@ export function AssistModePicker({
     )?.label ?? "Coach only";
 
   const currentOffer = offered.get(current);
-  const hold = assist.holds[current];
+  const renderedHold = assist.holds[current];
+  const updatedQuote = generated.updatedQuote;
+  const quoteForCurrent = updatedQuote?.sectionId === sectionId && updatedQuote.mode === current
+    ? updatedQuote
+    : undefined;
+  // A newer editor render can bring its own estimate, for example after a save.
+  const hold = generated.renderedHold === renderedHold
+    ? quoteForCurrent?.credits ?? renderedHold
+    : renderedHold;
   const busy = choosing || generating;
 
   // Why the section's own mode cannot generate right now, if it cannot.
@@ -155,6 +169,7 @@ export function AssistModePicker({
         : hold !== undefined && hold > remainingCredits
           ? `This needs up to ${numberFormat.format(hold)} credits and you have ${numberFormat.format(remainingCredits)} left today.`
           : null;
+  const generationDisabled = busy || blocked !== null || hold === undefined;
 
   function pick(mode: DraftAssistMode) {
     if (busy) return;
@@ -172,8 +187,11 @@ export function AssistModePicker({
   }
 
   function runGeneration() {
+    if (hold === undefined) return;
+    const formData = sectionForm(projectId, sectionId, current);
+    formData.set("quotedCredits", String(hold));
     setConfirmingReplace(false);
-    startTransition(() => generate(sectionForm(projectId, sectionId, current)));
+    startTransition(() => generate({ formData, renderedHold }));
   }
 
   return (
@@ -188,7 +206,7 @@ export function AssistModePicker({
             {assist.offered.map((entry) => {
               const checked = entry.mode === displayed;
               const inputId = `${ids}-${entry.mode}`;
-              const holdForMode = assist.holds[entry.mode];
+              const holdForMode = entry.mode === current ? hold : assist.holds[entry.mode];
 
               return (
                 <label
@@ -334,7 +352,7 @@ export function AssistModePicker({
                 isn&apos;t touched.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={busy} onClick={runGeneration}>
+                <Button size="sm" disabled={generationDisabled} onClick={runGeneration}>
                   Replace the AI text
                 </Button>
                 <Button
@@ -352,7 +370,7 @@ export function AssistModePicker({
               variant={
                 current === DraftAssistMode.COACH ? "secondary" : "primary"
               }
-              disabled={busy || blocked !== null}
+              disabled={generationDisabled}
               onClick={() =>
                 current !== DraftAssistMode.COACH && hasAiText
                   ? setConfirmingReplace(true)
@@ -369,9 +387,17 @@ export function AssistModePicker({
           ) : hold !== undefined ? (
             <p className="text-xs leading-5 text-muted">
               <span className="tabular-nums">
-                {`Uses up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
+                {`We set aside up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
               </span>{" "}
-              You&apos;re charged what it actually uses, usually less.
+              {current === DraftAssistMode.DRAFT
+                ? "Your charge is limited to this amount."
+                : "You're charged for actual usage."}
+            </p>
+          ) : null}
+
+          {quoteForCurrent ? (
+            <p role="status" className="text-xs leading-5 text-foreground">
+              The credit estimate changed. Review the updated amount before trying again.
             </p>
           ) : null}
 

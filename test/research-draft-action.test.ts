@@ -114,11 +114,12 @@ function section(assistMode: DraftAssistMode) {
   };
 }
 
-function form(mode: string) {
+function form(mode: string, quotedCredits = "42") {
   const data = new FormData();
   data.set("projectId", "p1");
   data.set("sectionId", "sec1");
   data.set("mode", mode);
+  data.set("quotedCredits", quotedCredits);
   return data;
 }
 
@@ -331,9 +332,36 @@ describe("a generation that passes the gate", () => {
         timeZone: "UTC",
         feature: UsageFeature.RESEARCH_WRITING,
         estimate: { credits: 42 },
+        capChargeAtHold: true,
       },
       expect.any(Function),
     );
+  });
+
+  it.each(["41", ""])("asks for confirmation before metering a stale or invalid quote (%s)", async (quotedCredits) => {
+    const result = await generateSectionDraftAction({}, form("DRAFT", quotedCredits));
+
+    expect(result.updatedQuote).toEqual({ sectionId: "sec1", mode: "DRAFT", credits: 42 });
+    expectNothingSpentOrWritten();
+  });
+
+  it.each(["42", "80"])("reserves and caps at the server quote when the shown quote was %s", async (shownCredits) => {
+    const result = await generateSectionDraftAction({}, form("DRAFT", shownCredits));
+
+    expect(result.saved).toBe(true);
+    expect(mocks.runMetered).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ estimate: { credits: 42 }, capChargeAtHold: true }),
+      expect.any(Function),
+    );
+  });
+
+  it.each([DraftAssistMode.COACH, DraftAssistMode.STRUCTURE])("keeps %s settlement uncapped", async (mode) => {
+    mocks.readDraftSection.mockResolvedValue(section(mode));
+
+    await generateSectionDraftAction({}, form(mode));
+
+    expect(mocks.runMetered).toHaveBeenCalledOnce();
+    expect(mocks.runMetered.mock.calls[0][0].capChargeAtHold).not.toBe(true);
   });
 
   it("writes the prose through the one writer", async () => {

@@ -59,6 +59,7 @@ import { getErrorMessage } from "@/src/lib/errors";
 export type DraftFormState = {
   message?: string;
   saved?: boolean;
+  updatedQuote?: { sectionId: string; mode: DraftAssistMode; credits: number };
   /** Coach's answer: shown to the student, never written to the section. */
   coach?: { points: GuidancePoint[] };
 };
@@ -190,20 +191,34 @@ export async function generateSectionDraftAction(
 
   // Built without the student's text: Structure and Draft write from the
   // sources, never from a rewrite of what the student wrote. The picker's
-  // cost line prices this same input with the same function, so the hold
-  // taken here is the number the student was shown (server/draft-assist.ts).
+  // cost line prices the same input with the same function.
   const input = draftInputFor(project, section, sectionPack);
 
   try {
+    const estimate = generationEstimate(input, mode, section.studentContent);
+    const submittedQuote = formData.get("quotedCredits");
+    const shownCredits = typeof submittedQuote === "string" && /^\d+$/.test(submittedQuote)
+      ? Number(submittedQuote)
+      : NaN;
+
+    // The posted number can only require another confirmation. The current
+    // server estimate always supplies both the reservation and the Draft cap.
+    if (!Number.isSafeInteger(shownCredits) || estimate.credits > shownCredits) {
+      revalidatePath(`/research/${projectId}`);
+      return { updatedQuote: { sectionId, mode, credits: estimate.credits } };
+    }
+
+    const meterInput = {
+      userId: appUser.id,
+      timeZone: appUser.timeZone,
+      feature: UsageFeature.RESEARCH_WRITING,
+      estimate,
+    };
+
     if (mode === DraftAssistMode.COACH) {
       const coachInput: CoachInput = { ...input, studentText: section.studentContent };
       const metered = await runMetered(
-        {
-          userId: appUser.id,
-          timeZone: appUser.timeZone,
-          feature: UsageFeature.RESEARCH_WRITING,
-          estimate: generationEstimate(input, mode, section.studentContent),
-        },
+        meterInput,
         () => runSectionCoach(coachInput, preferences.preferredProvider),
       );
 
@@ -213,10 +228,8 @@ export async function generateSectionDraftAction(
 
     const metered = await runMetered(
       {
-        userId: appUser.id,
-        timeZone: appUser.timeZone,
-        feature: UsageFeature.RESEARCH_WRITING,
-        estimate: generationEstimate(input, mode, ""),
+        ...meterInput,
+        capChargeAtHold: mode === DraftAssistMode.DRAFT,
       },
       () => runSectionProse(input, mode, preferences.preferredProvider),
     );
