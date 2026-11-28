@@ -21,9 +21,8 @@ import {
 //   before a write is attempted. There is no function here that writes Coach
 //   output anywhere.
 // - **studentContent and aiContent stay two columns.** A generation writes the
-//   AI side and nothing of the student's; a save writes the student's side and
-//   nothing of the AI's; a mode change writes the mode alone. Nothing here
-//   takes one text and splits it, or joins the two.
+//   AI side and nothing of the student's; a save writes the student's side
+//   and nothing of the AI's.
 // - **The student's text is stored as they wrote it.** A save writes the
 //   string it is given — citations, spacing and all — and nothing here trims,
 //   normalizes or repairs it (R5-8).
@@ -39,7 +38,6 @@ import {
 export type DraftSectionRow = DraftSection & {
   id: string;
   projectId: string;
-  assistMode: DraftAssistMode;
   studentContent: string;
 };
 
@@ -58,7 +56,6 @@ export async function readDraftSection(
       slot: true,
       wordTarget: true,
       brief: true,
-      assistMode: true,
       studentContent: true,
     },
   });
@@ -165,26 +162,6 @@ export async function writeGeneratedProse(
       aiContentMode: prose.mode,
       aiPackSourceIds: [...prose.packSourceIds],
     },
-  });
-
-  return count === 1;
-}
-
-/**
- * Records the section's assist mode. The mode only — a mode change is not an
- * edit and not a generation, and touches neither column of text.
- *
- * Gated by the caller (actions/draft.ts) through domain/assist-mode.ts.
- */
-export async function setSectionAssistMode(
-  userId: string,
-  projectId: string,
-  sectionId: string,
-  mode: DraftAssistMode,
-): Promise<boolean> {
-  const { count } = await prisma.researchSection.updateMany({
-    where: { id: sectionId, projectId, userId },
-    data: { assistMode: mode },
   });
 
   return count === 1;

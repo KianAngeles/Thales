@@ -10,7 +10,6 @@ import { readPreferences } from "@/src/features/settings/server/read";
 import { runMetered } from "@/src/features/usage/server/meter";
 import type { GuidancePoint } from "@/src/features/research/domain/advice-mood";
 import {
-  ASSIST_MODE_LABELS,
   modeAvailability,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
@@ -26,9 +25,9 @@ import {
   draftInputFor,
   generationEstimate,
 } from "@/src/features/research/server/draft-assist";
+import { hasDraftConfirmation, issueDraftConfirmation } from "@/src/features/research/server/draft-confirmation";
 import {
   readDraftSection,
-  setSectionAssistMode,
   writeGeneratedProse,
 } from "@/src/features/research/server/section-draft";
 import { getErrorMessage } from "@/src/lib/errors";
@@ -47,10 +46,8 @@ import { getErrorMessage } from "@/src/lib/errors";
 // - **`domain/assist-mode.ts`** decides. The picker reads the same rule, so the
 //   mode offered and the mode accepted cannot disagree.
 //
-// Generation adds one more: a section generates only in the mode it has opted
-// into. Choosing Draft is a per-section act (D4), recorded on the row by
-// `setSectionAssistModeAction`; a request cannot opt a section in by naming a
-// mode.
+// Draft also requires the student's confirmation for this section (D4).
+// The picker holds the signed confirmation in memory for the visit.
 //
 // Every refusal comes before `runMetered`, so a refused request costs nothing
 // and generates nothing. There is no action here — and must never be one — that
@@ -59,6 +56,7 @@ import { getErrorMessage } from "@/src/lib/errors";
 export type DraftFormState = {
   message?: string;
   saved?: boolean;
+  draftConfirmation?: string;
   updatedQuote?: { sectionId: string; mode: DraftAssistMode; credits: number };
   /** Coach's answer: shown to the student, never written to the section. */
   coach?: { points: GuidancePoint[] };
@@ -113,16 +111,16 @@ async function gateMode(
   return { section, sectionPack, preferences } as const;
 }
 
-/** Chooses how much help one section gets. Free: it records the mode only. */
-export async function setSectionAssistModeAction(
+/** Confirms Draft for this section without saving a selection or generating. */
+export async function confirmSectionDraftModeAction(
   _prevState: DraftFormState,
   formData: FormData,
 ): Promise<DraftFormState> {
   const appUser = await requireOnboardedAppUser();
   const { projectId, sectionId, mode } = readRequest(formData);
 
-  if (!projectId || !sectionId || !mode) {
-    return { message: "That is not a mode a section can be in." };
+  if (!projectId || !sectionId || mode !== DraftAssistMode.DRAFT) {
+    return { message: "Choose Draft for a section to confirm it." };
   }
 
   const gate = await gateMode(appUser.id, projectId, sectionId, mode);
@@ -131,17 +129,11 @@ export async function setSectionAssistModeAction(
     return { message: gate.refusal };
   }
 
-  if (!(await setSectionAssistMode(appUser.id, projectId, sectionId, mode))) {
-    return { message: "That section could not be found." };
-  }
-
-  revalidatePath(`/research/${projectId}`);
-
-  return { saved: true };
+  return { draftConfirmation: issueDraftConfirmation(appUser.id, projectId, sectionId) };
 }
 
 /**
- * Generates for one section in its own mode. Coach is returned; Structure and
+ * Generates for one section in the requested mode. Coach is returned; Structure and
  * Draft are written to the AI side of the section through the one writer.
  */
 export async function generateSectionDraftAction(
@@ -183,9 +175,10 @@ export async function generateSectionDraftAction(
 
   const { section, sectionPack, preferences } = gate;
 
-  if (section.assistMode !== mode) {
+  if (mode === DraftAssistMode.DRAFT &&
+    !hasDraftConfirmation(formData.get("draftConfirmation"), appUser.id, projectId, sectionId)) {
     return {
-      message: `This section is in ${ASSIST_MODE_LABELS[section.assistMode]} mode. Switch it to ${ASSIST_MODE_LABELS[mode]} first — each section opts in on its own.`,
+      message: "Turn on Draft for this section before generating.",
     };
   }
 

@@ -24,7 +24,7 @@ import { listArtifacts } from "@/src/features/research/server/artifacts";
 import { listSections } from "@/src/features/research/server/sections";
 import { listDraftSections } from "@/src/features/research/server/section-draft";
 import { describeSectionAssist, readSectionAssist } from "@/src/features/research/server/draft-assist";
-import { readAssistPreview } from "@/src/features/research/domain/assist-mode";
+import { readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
 import { packFromSources } from "@/src/features/research/server/source-pack";
 import { defaultWordTarget } from "@/src/features/research/domain/templates";
@@ -167,15 +167,16 @@ export default async function ResearchProjectPage(props: {
     draftSections.find((section) => section.id === requestedSection) ??
     draftSections[0] ??
     null;
+  // Other phases keep the editor mounted for unsaved text, but end its
+  // assist-mode visit by removing the picker.
+  const draftOpen = searchParams.tab === "draft";
   const [assist, preferences, contextSource] = await Promise.all([
-    openSection ? readSectionAssist(appUser.id, project, openSection.id) : null,
+    draftOpen && openSection ? readSectionAssist(appUser.id, project, openSection.id) : null,
     readPreferences(appUser.id),
     searchParams.panel === "sources"
       ? readProjectContextSource(appUser.id, project.id, sources, searchParams.source) : null,
   ]);
-  const previewMode = searchParams.tab === "draft"
-    ? readAssistPreview(searchParams.mode, searchParams.section, openSection?.id ?? null, assist)
-    : undefined;
+  const initialMode = readInitialAssistMode(searchParams.mode, searchParams.section, openSection?.id ?? null, assist);
   const outlineById = new Map(sections.map((section) => [section.id, section]));
   // Price the handoff choices from the existing owner-scoped rows. Each
   // section sees exactly its own assigned sources, as the editor gate does.
@@ -273,7 +274,7 @@ export default async function ResearchProjectPage(props: {
           sourceLabels={sourceLabels}
           timeZone={appUser.timeZone}
           assist={assist}
-          previewMode={previewMode}
+          initialMode={initialMode}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />

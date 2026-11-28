@@ -4,7 +4,6 @@ import { DraftAssistMode } from "@prisma/client";
 import {
   offeredModes,
   type SectionAssist,
-  type SectionAssistOptions,
 } from "@/src/features/research/domain/assist-mode";
 import { readPreferences } from "@/src/features/settings/server/read";
 import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults";
@@ -79,7 +78,7 @@ export function describeSectionAssist(
   section: DraftSection & { studentContent: string },
   sectionPack: SectionPackResult,
   preference: ResearchDraftMode,
-): SectionAssistOptions {
+): SectionAssist {
   const offered = offeredModes({ preference, hasAssignedSources: sectionPack.packed.length > 0 });
   const input = draftInputFor(project, section, sectionPack);
   return {
@@ -109,8 +108,5 @@ export async function readSectionAssist(
     assembleSectionPack(userId, project.id, sectionId),
   ]);
 
-  return {
-    assistMode: section.assistMode,
-    ...describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode),
-  };
+  return describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode);
 }

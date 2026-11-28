@@ -53,7 +53,6 @@ import { DraftAssistMode } from "@prisma/client";
 import {
   listDraftSections,
   readDraftSection,
-  setSectionAssistMode,
   writeGeneratedProse,
   writeStudentText,
 } from "@/src/features/research/server/section-draft";
@@ -151,22 +150,12 @@ describe("writing generated prose", () => {
   });
 });
 
-describe("changing a section's mode", () => {
-  it("writes the mode and nothing else", async () => {
-    await setSectionAssistMode("u1", "p1", "sec1", DraftAssistMode.STRUCTURE);
-
-    expect(mocks.updateMany).toHaveBeenCalledWith({
-      where: { id: "sec1", projectId: "p1", userId: "u1" },
-      data: { assistMode: DraftAssistMode.STRUCTURE },
-    });
-  });
-});
-
 describe("reading a section to draft", () => {
   it("filters on the owner and the project directly", async () => {
     mocks.findFirst.mockResolvedValueOnce(null);
 
     expect(await readDraftSection("u1", "p1", "sec1")).toBeNull();
+    expect(mocks.findFirst.mock.calls[0][0].select).not.toHaveProperty("assistMode");
     expect(mocks.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "sec1", projectId: "p1", userId: "u1" } }),
     );

@@ -6,14 +6,14 @@ import { useActionState, useId } from "react";
 import { addSectionAction, type OutlineFormState } from "@/src/features/research/actions/outline";
 import {
   ASSIST_MODE_DESCRIPTIONS, ASSIST_MODE_LABELS, ASSIST_MODE_ORDER, formatAssistCost,
-  unavailableReason, type SectionAssistOptions,
+  unavailableReason, type SectionAssist,
 } from "@/src/features/research/domain/assist-mode";
 import { draftHandoffHref, type DraftRequest, type HandoffSection } from "@/src/features/research/domain/write-handoff";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
 
-export type WriteHandoffSection = HandoffSection & { assist: SectionAssistOptions };
+export type WriteHandoffSection = HandoffSection & { assist: SectionAssist };
 
 export function WriteHandoffCard({ projectId, request, sections }: {
   projectId: string;

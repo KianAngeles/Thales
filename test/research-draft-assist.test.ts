@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
   assembleSectionPack: vi.fn(),
   readDraftSection: vi.fn(),
   writeGeneratedProse: vi.fn(),
-  setSectionAssistMode: vi.fn(),
   runMetered: vi.fn(),
 }));
 
@@ -49,7 +48,6 @@ vi.mock("@/src/features/research/server/source-pack", async () => {
 vi.mock("@/src/features/research/server/section-draft", () => ({
   readDraftSection: mocks.readDraftSection,
   writeGeneratedProse: mocks.writeGeneratedProse,
-  setSectionAssistMode: mocks.setSectionAssistMode,
 }));
 vi.mock("@/src/lib/ai/providers/index", () => ({
   completeStructured: vi.fn(),
@@ -70,6 +68,7 @@ vi.mock("@/src/features/usage/server/meter", async () => {
 
 import { readSectionAssist } from "@/src/features/research/server/draft-assist";
 import { generateSectionDraftAction } from "@/src/features/research/actions/draft";
+import { issueDraftConfirmation } from "@/src/features/research/server/draft-confirmation";
 import { buildSourcePack } from "@/src/features/research/server/citation-validation";
 
 const project = {
@@ -117,6 +116,7 @@ function form(mode: DraftAssistMode, quotedCredits: number) {
   data.set("sectionId", "sec1");
   data.set("mode", mode);
   data.set("quotedCredits", String(quotedCredits));
+  if (mode === "DRAFT") data.set("draftConfirmation", issueDraftConfirmation("u1", "p1", "sec1"));
   return data;
 }
 
@@ -212,12 +212,12 @@ describe("what the picker is offered", () => {
     ]);
   });
 
-  it("reports the section's own stored mode, never another section's", async () => {
-    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.STRUCTURE));
+  it("leaves a previously stored Draft mode out of the picker data", async () => {
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.DRAFT));
 
-    expect((await readSectionAssist("u1", project, "sec1"))?.assistMode).toBe(
-      DraftAssistMode.STRUCTURE,
-    );
+    const assist = await readSectionAssist("u1", project, "sec1");
+    expect(assist).toBeTruthy();
+    expect(assist).not.toHaveProperty("assistMode");
   });
 
   it("is read for the caller's own section in this project", async () => {

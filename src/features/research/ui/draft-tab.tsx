@@ -34,7 +34,7 @@ export function DraftTab({
   sourceLabels,
   timeZone,
   assist,
-  previewMode,
+  initialMode,
   remainingCredits,
   allowanceCredits,
 }: {
@@ -46,7 +46,7 @@ export function DraftTab({
   timeZone: string | null;
   /** The assist-mode picker's view of the open section, read on the server. */
   assist: SectionAssist | null;
-  previewMode?: DraftAssistMode;
+  initialMode?: DraftAssistMode;
   remainingCredits: number;
   allowanceCredits: number;
 }) {
@@ -135,7 +135,7 @@ export function DraftTab({
           }}
           sources={sourceLabels}
           assist={assist}
-          previewMode={previewMode}
+          initialMode={initialMode}
           remainingCredits={remainingCredits}
           allowanceCredits={allowanceCredits}
         />

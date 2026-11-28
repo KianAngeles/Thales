@@ -16,8 +16,8 @@ import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults"
 //   sources assigned to the section (D11), so with none assigned they are shown
 //   but disabled, with the reason (roadmap.md §8, error states).
 //
-// Coach survives both: it writes no prose and needs no source, so a section
-// always has a mode it can be in — the one `assistMode` defaults to.
+// Coach survives both: it writes no prose and needs no source, so every
+// section can open in Coach.
 //
 // Critique is not a mode. It is available in every one, and nothing here
 // governs it.
@@ -140,8 +140,6 @@ export function offeredModes(context: AssistModeContext): OfferedMode[] {
 
 /** Client-safe view of one section?s assistance controls. */
 export type SectionAssist = {
-  /** The section's own mode: Coach until the student chooses otherwise (D4). */
-  assistMode: DraftAssistMode;
   /** The modes the picker shows. One the preference excludes is not here. */
   offered: OfferedMode[];
   preference: ResearchDraftMode;
@@ -150,15 +148,13 @@ export type SectionAssist = {
   hasResearchQuestion: boolean;
 };
 
-export type SectionAssistOptions = Omit<SectionAssist, "assistMode">;
-
-/** A link may preview an available mode for the exact selected section only. */
-export function readAssistPreview(
+/** An available linked mode applies to the section the page actually opens. */
+export function readInitialAssistMode(
   value: unknown,
   requestedSection: unknown,
   selectedId: string | null,
-  assist: Pick<SectionAssistOptions, "offered"> | null,
+  assist: Pick<SectionAssist, "offered"> | null,
 ) {
-  if (typeof requestedSection !== "string" || requestedSection !== selectedId) return undefined;
+  if (!selectedId || (requestedSection !== undefined && requestedSection !== selectedId)) return undefined;
   return assist?.offered.find(({ mode, available }) => available && mode === value)?.mode;
 }
