@@ -1,6 +1,6 @@
 import { DraftAssistMode } from "@prisma/client";
 import { expect, it } from "vitest";
-import { offeredModes, readAssistPreview } from "@/src/features/research/domain/assist-mode";
+import { offeredModes, readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { detectDraftRequest } from "@/src/features/research/domain/write-handoff";
 
 const sections = [
@@ -52,12 +52,13 @@ it("uses the saved Results section for the singular spelling too", () => {
   expect(detectDraftRequest("write my result for me", [section])).toEqual({ kind: "section", section });
 });
 
-it("only previews an available enum for the requested, owned section", () => {
+it("only preselects an available enum for the open section", () => {
   const offered = offeredModes({ preference: "up_to_structure", hasAssignedSources: true });
   const available = { offered };
-  expect(readAssistPreview(DraftAssistMode.STRUCTURE, "intro", "intro", available)).toBe(DraftAssistMode.STRUCTURE);
-  expect(readAssistPreview(DraftAssistMode.STRUCTURE, "foreign-id", "intro", available)).toBeUndefined();
-  expect(readAssistPreview(DraftAssistMode.STRUCTURE, ["intro", "other"], "intro", available)).toBeUndefined();
-  expect(readAssistPreview("student text", "intro", "intro", available)).toBeUndefined();
-  expect(readAssistPreview(DraftAssistMode.DRAFT, "intro", "intro", available)).toBeUndefined();
+  expect(readInitialAssistMode(DraftAssistMode.STRUCTURE, "intro", "intro", available)).toBe(DraftAssistMode.STRUCTURE);
+  expect(readInitialAssistMode(DraftAssistMode.COACH, undefined, "intro", available)).toBe(DraftAssistMode.COACH);
+  expect(readInitialAssistMode(DraftAssistMode.STRUCTURE, "foreign-id", "intro", available)).toBeUndefined();
+  expect(readInitialAssistMode(DraftAssistMode.STRUCTURE, ["intro", "other"], "intro", available)).toBeUndefined();
+  expect(readInitialAssistMode("student text", "intro", "intro", available)).toBeUndefined();
+  expect(readInitialAssistMode(DraftAssistMode.DRAFT, "intro", "intro", available)).toBeUndefined();
 });

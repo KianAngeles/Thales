@@ -332,13 +332,14 @@ export async function releaseReservation(input: {
  *
  * Entry and period move together in one statement. The RESERVED predicate is
  * the idempotency key: a retry, expiry race, or simultaneous settle can win
- * once only. Actual spend is not clamped to the allowance; a turn that
- * overshot its estimate still cost the provider.
+ * once only. The entry keeps all provider usage. The period receives the
+ * charge, which may be lower when a turn has a quoted maximum.
  */
 export async function settleReservation(input: {
   entryId: string;
   periodId: string;
   actualCredits: number;
+  chargedCredits: number;
   inputTokens: number;
   outputTokens: number;
   tokensMeasured: boolean;
@@ -368,7 +369,7 @@ export async function settleReservation(input: {
              0,
              "period"."reservedCredits" - "settled"."estimatedCredits"
            ),
-           "spentCredits" = "period"."spentCredits" + ${input.actualCredits},
+           "spentCredits" = "period"."spentCredits" + ${input.chargedCredits},
            "geminiRequests" = "period"."geminiRequests" + ${input.geminiCalls},
            "turnCount" = "period"."turnCount" + 1,
            "updatedAt" = now()
@@ -384,6 +385,13 @@ export async function settleReservation(input: {
 const minSamplesForForecast = 5;
 const forecastSampleSize = 20;
 
+type UsageBreakdownRow = {
+  feature: UsageFeature | null;
+  actualCredits: number;
+  spentCredits: number;
+  geminiRequests: number;
+};
+
 export async function readUsageSnapshot(input: {
   userId: string;
   timeZone: string | null | undefined;
@@ -391,11 +399,18 @@ export async function readUsageSnapshot(input: {
   const period = await openPeriod(input);
 
   const [breakdown, recentChatTurns] = await Promise.all([
-    prisma.usageEntry.groupBy({
-      by: ["feature"],
-      where: { periodId: period.id, status: UsageEntryStatus.SETTLED },
-      _sum: { actualCredits: true },
-    }),
+    // Read the period counters and entry totals in one snapshot so a
+    // concurrent settlement cannot look like an absorbed overrun.
+    prisma.$queryRaw<UsageBreakdownRow[]>(Prisma.sql`
+      SELECT "entry"."feature"::text AS "feature",
+             COALESCE(SUM("entry"."actualCredits"), 0)::integer AS "actualCredits",
+             "period"."spentCredits", "period"."geminiRequests"
+        FROM "UsagePeriod" AS "period"
+        LEFT JOIN "UsageEntry" AS "entry"
+          ON "entry"."periodId" = "period"."id" AND "entry"."status" = 'SETTLED'
+       WHERE "period"."id" = ${period.id}
+       GROUP BY "entry"."feature", "period"."spentCredits", "period"."geminiRequests"
+    `),
     // Forecast from chat alone: it is the turn a student repeats, and mixing
     // in a collection quiz worth ten of them would make the number
     // meaningless.
@@ -412,11 +427,16 @@ export async function readUsageSnapshot(input: {
     }),
   ]);
 
-  const percent = usagePercent(period);
-  const remainingCredits = Math.max(
-    0,
-    period.allowanceCredits - period.spentCredits,
-  );
+  const spentCredits = breakdown[0]?.spentCredits ?? period.spentCredits;
+  const geminiRequests = breakdown[0]?.geminiRequests ?? period.geminiRequests;
+  const percent = usagePercent({ ...period, spentCredits, geminiRequests });
+  const remainingCredits = Math.max(0, period.allowanceCredits - spentCredits);
+
+  // Only section Draft can absorb credits, all within RESEARCH_WRITING.
+  // Use the period's charged total to keep the student breakdown in sync
+  // while retaining unmodified provider totals in the usage entries.
+  const actualCredits = breakdown.reduce((total, row) => total + row.actualCredits, 0);
+  const absorbedCredits = Math.max(0, actualCredits - spentCredits);
 
   let estimatedRequestsRemaining: number | null = null;
 
@@ -433,18 +453,21 @@ export async function readUsageSnapshot(input: {
   return {
     percent,
     band: resolveUsageBand(percent),
-    usedCredits: period.spentCredits,
+    usedCredits: spentCredits,
     allowanceCredits: period.allowanceCredits,
     remainingCredits,
-    geminiRequests: period.geminiRequests,
+    geminiRequests,
     geminiRequestAllowance: period.geminiRequestAllowance,
     estimatedRequestsRemaining,
     resetsAt: period.periodEnd.toISOString(),
     breakdown: breakdown
-      .map((row) => ({
-        feature: row.feature,
-        credits: row._sum.actualCredits ?? 0,
-      }))
+      .flatMap(({ feature, actualCredits }) => feature
+        ? [{
+            feature,
+            credits: actualCredits - (feature === UsageFeature.RESEARCH_WRITING ? absorbedCredits : 0),
+          }]
+        : [],
+      )
       .filter((row) => row.credits > 0)
       .sort((a, b) => b.credits - a.credits),
   };

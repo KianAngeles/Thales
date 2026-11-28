@@ -11,8 +11,8 @@ import {
 } from "react";
 import { DraftAssistMode } from "@prisma/client";
 import {
+  confirmSectionDraftModeAction,
   generateSectionDraftAction,
-  setSectionAssistModeAction,
   type DraftFormState,
 } from "@/src/features/research/actions/draft";
 import {
@@ -40,16 +40,14 @@ import { Spinner } from "@/src/ui/spinner";
 //   setting hid it and where to change it.
 // - **A mode the section's sources rule out is shown, disabled, with the
 //   reason** — the same sentence the server gate refuses a request with.
-// - **The selection is the section's own stored mode**: Coach until the
-//   student picks otherwise, never inherited from another section.
-// - **Draft is a deliberate choice.** Picking it asks first, says what it
-//   means for this section's record, and only then switches. It never drifts
-//   on: nothing here sets it but that confirmation.
+// - **The selection belongs to this visit.** It starts in Coach or the mode
+//   requested by a handoff link. Picking Draft previews it and asks for
+//   confirmation before any generation can run.
 // - **One section.** Every request names the section in view and no other;
 //   there is no control here, or anywhere on this screen, that generates for
 //   more than one.
-// - **The cost before the click.** The hold shown is the one the meter takes
-//   for this section's request, priced by the same function the action uses.
+// - **The cost before the click.** The action reprices the section and asks
+//   for another confirmation if the displayed hold is too low.
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -86,7 +84,7 @@ export function AssistModePicker({
   sectionId,
   sectionTitle,
   assist,
-  previewMode,
+  initialMode,
   hasAiText,
   unsavedText,
   remainingCredits,
@@ -97,7 +95,7 @@ export function AssistModePicker({
   sectionId: string;
   sectionTitle: string;
   assist: SectionAssist;
-  previewMode?: DraftAssistMode;
+  initialMode?: DraftAssistMode;
   /** Whether the AI column already holds text a generation would replace. */
   hasAiText: boolean;
   /** Whether the student's column has changes Coach would not see. */
@@ -109,17 +107,35 @@ export function AssistModePicker({
 }) {
   const ids = useId();
   const router = useRouter();
-  const [modeState, chooseMode, choosing] = useActionState<
-    DraftFormState,
-    FormData
-  >(setSectionAssistModeAction, {});
+  const [selection, setSelection] = useState<{
+    mode: DraftAssistMode;
+    previousMode: DraftAssistMode;
+    draftConfirmation?: string;
+  }>({
+    mode: initialMode ?? DraftAssistMode.COACH,
+    previousMode: DraftAssistMode.COACH,
+  });
+  const [draftState, confirmDraft, confirming] = useActionState<DraftFormState, FormData>(
+    async (_previous, formData) => {
+      const result = await confirmSectionDraftModeAction({}, formData);
+      if (result.draftConfirmation) {
+        setSelection((current) => ({ ...current, draftConfirmation: result.draftConfirmation }));
+      }
+      return result;
+    },
+    {},
+  );
   const [generated, generate, generating] = useActionState<
-    DraftFormState,
-    FormData
-  >(generateSectionDraftAction, {});
-  const [confirmingDraft, setConfirmingDraft] = useState(false);
+    DraftFormState & { renderedHold?: number },
+    { formData: FormData; renderedHold: number | undefined }
+  >(
+    async (_previous, { formData, renderedHold }) => ({
+      ...await generateSectionDraftAction({}, formData),
+      renderedHold,
+    }),
+    {},
+  );
   const [confirmingReplace, setConfirmingReplace] = useState(false);
-  const [previewDismissed, setPreviewDismissed] = useState(false);
 
   // Coach writes nothing, so nothing revalidates the page after it runs. The
   // allowance it spent should still show.
@@ -129,12 +145,9 @@ export function AssistModePicker({
     }
   }, [generated, router]);
 
-  const current = assist.assistMode;
+  const current = selection.mode;
   const offered = new Map(assist.offered.map((entry) => [entry.mode, entry]));
-  const preview = !previewDismissed && previewMode && previewMode !== current && offered.get(previewMode)?.available
-    ? previewMode : undefined;
-  const displayed = preview ?? current;
-  const showDraftConfirmation = confirmingDraft || preview === DraftAssistMode.DRAFT;
+  const needsDraftConfirmation = current === DraftAssistMode.DRAFT && !selection.draftConfirmation;
   const hidden = ASSIST_MODE_ORDER.filter((mode) => !offered.has(mode));
   const preferenceLabel =
     RESEARCH_DRAFT_MODE_OPTIONS.find(
@@ -142,8 +155,16 @@ export function AssistModePicker({
     )?.label ?? "Coach only";
 
   const currentOffer = offered.get(current);
-  const hold = assist.holds[current];
-  const busy = choosing || generating;
+  const renderedHold = assist.holds[current];
+  const updatedQuote = generated.updatedQuote;
+  const quoteForCurrent = updatedQuote?.sectionId === sectionId && updatedQuote.mode === current
+    ? updatedQuote
+    : undefined;
+  // A newer editor render can bring its own estimate, for example after a save.
+  const hold = generated.renderedHold === renderedHold
+    ? quoteForCurrent?.credits ?? renderedHold
+    : renderedHold;
+  const busy = confirming || generating;
 
   // Why the section's own mode cannot generate right now, if it cannot.
   const blocked = !assist.hasResearchQuestion
@@ -155,25 +176,26 @@ export function AssistModePicker({
         : hold !== undefined && hold > remainingCredits
           ? `This needs up to ${numberFormat.format(hold)} credits and you have ${numberFormat.format(remainingCredits)} left today.`
           : null;
+  const generationDisabled = busy || blocked !== null || hold === undefined || needsDraftConfirmation;
 
   function pick(mode: DraftAssistMode) {
-    if (busy) return;
-    setPreviewDismissed(true);
-    setConfirmingDraft(false);
-    if (mode === current) return;
-
-    // Draft is never one click away: it asks first, below.
-    if (mode === DraftAssistMode.DRAFT) {
-      setConfirmingDraft(true);
-      return;
-    }
-
-    startTransition(() => chooseMode(sectionForm(projectId, sectionId, mode)));
+    if (busy || mode === current) return;
+    setConfirmingReplace(false);
+    setSelection({
+      mode,
+      previousMode: current === DraftAssistMode.DRAFT ? selection.previousMode : current,
+    });
   }
 
   function runGeneration() {
+    if (generationDisabled || hold === undefined) return;
+    const formData = sectionForm(projectId, sectionId, current);
+    formData.set("quotedCredits", String(hold));
+    if (selection.draftConfirmation) {
+      formData.set("draftConfirmation", selection.draftConfirmation);
+    }
     setConfirmingReplace(false);
-    startTransition(() => generate(sectionForm(projectId, sectionId, current)));
+    startTransition(() => generate({ formData, renderedHold }));
   }
 
   return (
@@ -186,9 +208,9 @@ export function AssistModePicker({
 
           <div className="space-y-2">
             {assist.offered.map((entry) => {
-              const checked = entry.mode === displayed;
+              const checked = entry.mode === current;
               const inputId = `${ids}-${entry.mode}`;
-              const holdForMode = assist.holds[entry.mode];
+              const holdForMode = entry.mode === current ? hold : assist.holds[entry.mode];
 
               return (
                 <label
@@ -257,7 +279,7 @@ export function AssistModePicker({
           ) : null}
         </fieldset>
 
-        {showDraftConfirmation ? (
+        {needsDraftConfirmation && currentOffer?.available ? (
           <div
             role="group"
             aria-labelledby={`${ids}-draft-title`}
@@ -279,44 +301,27 @@ export function AssistModePicker({
               <Button
                 size="sm"
                 disabled={busy}
-                onClick={() => {
-                  setConfirmingDraft(false);
-                  startTransition(() =>
-                    chooseMode(
-                      sectionForm(projectId, sectionId, DraftAssistMode.DRAFT),
-                    ),
-                  );
-                }}
+                onClick={() => startTransition(() =>
+                  confirmDraft(sectionForm(projectId, sectionId, DraftAssistMode.DRAFT)),
+                )}
               >
                 Turn on Draft for this section
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => { setConfirmingDraft(false); setPreviewDismissed(true); }}
+                disabled={busy}
+                onClick={() => pick(selection.previousMode)}
               >
-                {`Keep ${ASSIST_MODE_LABELS[current]}`}
+                {`Keep ${ASSIST_MODE_LABELS[selection.previousMode]}`}
               </Button>
             </div>
           </div>
         ) : null}
 
-        {preview && !showDraftConfirmation ? (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() =>
-              startTransition(() => chooseMode(sectionForm(projectId, sectionId, preview)))
-            }>
-              {"Use " + ASSIST_MODE_LABELS[preview] + " for this section"}
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPreviewDismissed(true)}>
-              {"Keep " + ASSIST_MODE_LABELS[current]}
-            </Button>
-          </div>
-        ) : null}
-
-        {modeState.message ? (
+        {needsDraftConfirmation && draftState.message ? (
           <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
-            {modeState.message}
+            {draftState.message}
           </p>
         ) : null}
 
@@ -326,7 +331,7 @@ export function AssistModePicker({
           </p>
         ) : null}
 
-        {!preview && <div className="space-y-3 border-t border-border/60 pt-4">
+        <div className="space-y-3 border-t border-border/60 pt-4">
           {confirmingReplace ? (
             <div className="space-y-3 rounded-2xl border border-warning/25 bg-warning/10 px-4 py-3">
               <p className="text-sm leading-6 text-foreground">
@@ -334,7 +339,7 @@ export function AssistModePicker({
                 isn&apos;t touched.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={busy} onClick={runGeneration}>
+                <Button size="sm" disabled={generationDisabled} onClick={runGeneration}>
                   Replace the AI text
                 </Button>
                 <Button
@@ -352,7 +357,7 @@ export function AssistModePicker({
               variant={
                 current === DraftAssistMode.COACH ? "secondary" : "primary"
               }
-              disabled={busy || blocked !== null}
+              disabled={generationDisabled}
               onClick={() =>
                 current !== DraftAssistMode.COACH && hasAiText
                   ? setConfirmingReplace(true)
@@ -369,9 +374,17 @@ export function AssistModePicker({
           ) : hold !== undefined ? (
             <p className="text-xs leading-5 text-muted">
               <span className="tabular-nums">
-                {`Uses up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
+                {`We set aside up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
               </span>{" "}
-              You&apos;re charged what it actually uses, usually less.
+              {current === DraftAssistMode.DRAFT
+                ? "Your charge is limited to this amount."
+                : "You're charged for actual usage."}
+            </p>
+          ) : null}
+
+          {quoteForCurrent ? (
+            <p role="status" className="text-xs leading-5 text-foreground">
+              The credit estimate changed. Review the updated amount before trying again.
             </p>
           ) : null}
 
@@ -387,7 +400,7 @@ export function AssistModePicker({
               {generated.message}
             </p>
           ) : null}
-        </div>}
+        </div>
       </Card>
 
       {generated.coach ? (

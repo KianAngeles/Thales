@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DraftAssistMode } from "@prisma/client";
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
@@ -13,7 +13,7 @@ import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 //   preference excludes is absent, with a line saying where to change it; a
 //   mode the section's sources rule out is shown, disabled, with the reason
 //   the server would refuse it with.
-// - The selection is the section's own stored mode — Coach by default.
+// - Each visit starts in Coach or the mode requested by a handoff link.
 // - Draft is a deliberate, confirmed choice; it never switches on in one click.
 // - Every request names the one section in view, and the screen has exactly
 //   one control that generates.
@@ -21,13 +21,13 @@ import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 // - Coach's answer is shown as questions, apart from the section's text.
 
 const mocks = vi.hoisted(() => ({
-  setMode: vi.fn(),
+  confirmDraft: vi.fn(),
   generate: vi.fn(),
   refresh: vi.fn(),
 }));
 
 vi.mock("@/src/features/research/actions/draft", () => ({
-  setSectionAssistModeAction: mocks.setMode,
+  confirmSectionDraftModeAction: mocks.confirmDraft,
   generateSectionDraftAction: mocks.generate,
 }));
 vi.mock("@/src/features/research/actions/section-text", () => ({
@@ -40,7 +40,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
 
-import { offeredModes, unavailableReason } from "@/src/features/research/domain/assist-mode";
+import { offeredModes, readInitialAssistMode, unavailableReason } from "@/src/features/research/domain/assist-mode";
 import { AssistModePicker } from "@/src/features/research/ui/assist-mode-picker";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
 
@@ -61,7 +61,6 @@ function assist(
   const offered = offeredModes({ preference, hasAssignedSources: hasSources });
 
   return {
-    assistMode: DraftAssistMode.COACH,
     offered,
     preference,
     holds: Object.fromEntries(offered.map(({ mode }) => [mode, HOLDS[mode]])),
@@ -72,7 +71,7 @@ function assist(
 
 function renderPicker(
   value: SectionAssist = assist(),
-  props: Partial<{ hasAiText: boolean; unsavedText: boolean; remainingCredits: number; previewMode: DraftAssistMode }> = {},
+  props: Partial<{ hasAiText: boolean; unsavedText: boolean; remainingCredits: number; initialMode: DraftAssistMode }> = {},
 ) {
   return render(
     <AssistModePicker
@@ -80,7 +79,7 @@ function renderPicker(
       sectionId="sec1"
       sectionTitle="Introduction"
       assist={value}
-      previewMode={props.previewMode}
+      initialMode={props.initialMode}
       hasAiText={props.hasAiText ?? false}
       unsavedText={props.unsavedText ?? false}
       remainingCredits={props.remainingCredits ?? 640}
@@ -92,7 +91,7 @@ function renderPicker(
 
 const radio = (name: string) => screen.queryByRole("radio", { name: new RegExp(`^${name}`) });
 
-function sent(mock: typeof mocks.setMode, call = 0) {
+function sent(mock: typeof mocks.confirmDraft, call = 0) {
   const data = mock.mock.calls[call][1] as FormData;
 
   return {
@@ -102,8 +101,13 @@ function sent(mock: typeof mocks.setMode, call = 0) {
   };
 }
 
+async function confirmDraftInView() {
+  fireEvent.click(screen.getByRole("button", { name: "Turn on Draft for this section" }));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Turn on Draft for this section" })).toBeNull());
+}
+
 beforeEach(() => {
-  mocks.setMode.mockResolvedValue({ saved: true });
+  mocks.confirmDraft.mockResolvedValue({ draftConfirmation: "test-confirmation" });
   mocks.generate.mockResolvedValue({ saved: true });
 });
 
@@ -153,44 +157,34 @@ describe("a mode the section's sources rule out", () => {
   });
 });
 
-describe("the selection is the section's own", () => {
-  it("preselects a handoff without saving or generating and waits for the editor confirmation", async () => {
-    renderPicker(assist(), { previewMode: DraftAssistMode.DRAFT });
-    expect((radio("Draft") as HTMLInputElement).checked).toBe(true);
-    expect(screen.queryByRole("button", { name: /Generate a draft|Ask the coach/ })).toBeNull();
-    expect(mocks.setMode).not.toHaveBeenCalled();
+describe("the selection is local to the current visit", () => {
+  it.each([
+    [undefined, "Coach", "Ask the coach"],
+    ["COACH", "Coach", "Ask the coach"],
+    ["STRUCTURE", "Structure", "Generate a scaffold"],
+    ["DRAFT", "Draft", "Generate a draft"],
+    ["not a mode", "Coach", "Ask the coach"],
+  ])("preselects %s on open without confirming or generating", (urlMode, label, button) => {
+    const options = assist();
+    renderPicker(options, { initialMode: readInitialAssistMode(urlMode, "sec1", "sec1", options) });
+
+    expect((radio(label) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("button", { name: button }) as HTMLButtonElement).disabled).toBe(urlMode === "DRAFT");
+    expect(mocks.confirmDraft).not.toHaveBeenCalled();
     expect(mocks.generate).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Turn on Draft for this section" }));
-    await vi.waitFor(() => expect(mocks.setMode).toHaveBeenCalledOnce());
-    expect(sent(mocks.setMode)).toEqual({ projectId: ["p1"], sectionId: ["sec1"], mode: ["DRAFT"] });
-    expect(mocks.generate).not.toHaveBeenCalled();
   });
 
-  it("is Coach for a section in Coach, the default", () => {
-    renderPicker();
-
-    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
-    expect((radio("Draft") as HTMLInputElement).checked).toBe(false);
-  });
-
-  it("is whatever this section stored", () => {
-    renderPicker(assist({ assistMode: DraftAssistMode.STRUCTURE }));
-
-    expect((radio("Structure") as HTMLInputElement).checked).toBe(true);
-  });
-
-  it("switches to Structure in one click, for this section only", async () => {
+  it("switches to Structure and back to Coach in the current visit", () => {
     renderPicker();
 
     fireEvent.click(radio("Structure") as HTMLElement);
 
-    await vi.waitFor(() => expect(mocks.setMode).toHaveBeenCalledTimes(1));
-    expect(sent(mocks.setMode)).toEqual({
-      projectId: ["p1"],
-      sectionId: ["sec1"],
-      mode: ["STRUCTURE"],
-    });
+    expect((radio("Structure") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("button", { name: "Generate a scaffold" })).toBeTruthy();
+    fireEvent.click(radio("Coach") as HTMLElement);
+    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
+    expect(mocks.confirmDraft).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
   });
 });
 
@@ -200,9 +194,10 @@ describe("Draft is a deliberate choice", () => {
 
     fireEvent.click(radio("Draft") as HTMLElement);
 
-    expect(mocks.setMode).not.toHaveBeenCalled();
+    expect(mocks.confirmDraft).not.toHaveBeenCalled();
     expect(screen.getByText("Turn on Draft for “Introduction”?")).toBeTruthy();
-    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
+    expect((radio("Draft") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("button", { name: "Generate a draft" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("stays off when the student keeps their mode", () => {
@@ -212,7 +207,8 @@ describe("Draft is a deliberate choice", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep Coach" }));
 
     expect(screen.queryByText(/Turn on Draft for/)).toBeNull();
-    expect(mocks.setMode).not.toHaveBeenCalled();
+    expect(mocks.confirmDraft).not.toHaveBeenCalled();
+    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
   });
 
   it("switches on only when confirmed, for this section only", async () => {
@@ -221,12 +217,14 @@ describe("Draft is a deliberate choice", () => {
     fireEvent.click(radio("Draft") as HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "Turn on Draft for this section" }));
 
-    await vi.waitFor(() => expect(mocks.setMode).toHaveBeenCalledTimes(1));
-    expect(sent(mocks.setMode)).toEqual({
+    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Generate a draft" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(mocks.confirmDraft).toHaveBeenCalledOnce();
+    expect(sent(mocks.confirmDraft)).toEqual({
       projectId: ["p1"],
       sectionId: ["sec1"],
       mode: ["DRAFT"],
     });
+    expect(mocks.generate).not.toHaveBeenCalled();
   });
 
   it("says what Draft means for the section's record before it is chosen", () => {
@@ -239,8 +237,8 @@ describe("Draft is a deliberate choice", () => {
 });
 
 describe("generating", () => {
-  it("asks for the one section in view, in its own stored mode", async () => {
-    renderPicker(assist({ assistMode: DraftAssistMode.STRUCTURE }));
+  it("asks for the one section in view, in the selected mode", async () => {
+    renderPicker(assist(), { initialMode: DraftAssistMode.STRUCTURE });
 
     fireEvent.click(screen.getByRole("button", { name: "Generate a scaffold" }));
 
@@ -250,20 +248,42 @@ describe("generating", () => {
       sectionId: ["sec1"],
       mode: ["STRUCTURE"],
     });
+    expect((mocks.generate.mock.calls[0][1] as FormData).get("quotedCredits")).toBe("109");
   });
 
   it("shows the hold against what is left today, before the click", () => {
-    renderPicker(assist({ assistMode: DraftAssistMode.DRAFT }));
+    renderPicker(assist(), { initialMode: DraftAssistMode.DRAFT });
 
     expect(
-      screen.getByText("Uses up to 202 of the 640 credits you have left today (1,000 a day)."),
+      screen.getByText("We set aside up to 202 of the 640 credits you have left today (1,000 a day)."),
     ).toBeTruthy();
     expect(within(radio("Coach")!.closest("label")!).getByText("up to 69 credits")).toBeTruthy();
     expect(within(radio("Structure")!.closest("label")!).getByText("up to 109 credits")).toBeTruthy();
   });
 
+  it("shows a higher quote and waits for another click before sending it", async () => {
+    mocks.generate
+      .mockResolvedValueOnce({ updatedQuote: { sectionId: "sec1", mode: "DRAFT", credits: 225 } })
+      .mockResolvedValueOnce({ updatedQuote: { sectionId: "sec1", mode: "DRAFT", credits: 240 } });
+    renderPicker(assist(), { initialMode: DraftAssistMode.DRAFT });
+    await confirmDraftInView();
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate a draft" }));
+
+    expect((await screen.findByRole("status")).textContent).toContain("The credit estimate changed");
+    expect(screen.getByRole("radio", { name: /^Draft.*up to 225 credits/ })).toBeTruthy();
+    expect(screen.getByText(/We set aside up to 225 of/)).toBeTruthy();
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+    expect((mocks.generate.mock.calls[0][1] as FormData).get("draftConfirmation")).toBe("test-confirmation");
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate a draft" }));
+
+    expect(await screen.findByText(/We set aside up to 240 of/)).toBeTruthy();
+    expect(mocks.generate.mock.calls.map(([, formData]) => formData.get("quotedCredits"))).toEqual(["202", "225"]);
+  });
+
   it("will not start a generation the allowance cannot cover", () => {
-    renderPicker(assist({ assistMode: DraftAssistMode.DRAFT }), { remainingCredits: 150 });
+    renderPicker(assist(), { initialMode: DraftAssistMode.DRAFT, remainingCredits: 150 });
 
     expect(
       (screen.getByRole("button", { name: "Generate a draft" }) as HTMLButtonElement).disabled,
@@ -281,7 +301,8 @@ describe("generating", () => {
   });
 
   it("asks before replacing AI text already in the section", async () => {
-    renderPicker(assist({ assistMode: DraftAssistMode.DRAFT }), { hasAiText: true });
+    renderPicker(assist(), { initialMode: DraftAssistMode.DRAFT, hasAiText: true });
+    await confirmDraftInView();
 
     fireEvent.click(screen.getByRole("button", { name: "Generate a draft" }));
 
@@ -293,17 +314,12 @@ describe("generating", () => {
     await vi.waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
   });
 
-  it("will not generate in a stored mode the preference no longer allows", () => {
-    renderPicker(assist({ preference: "coach_only", assistMode: DraftAssistMode.DRAFT }));
-
-    expect(screen.queryAllByRole("radio").some((entry) => (entry as HTMLInputElement).checked)).toBe(
-      false,
-    );
-    expect(screen.getByText(/set to Draft, which your AI writing help setting no longer allows/)).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Generate a draft" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(screen.getByText(unavailableReason(DraftAssistMode.DRAFT, "preference"))).toBeTruthy();
+  it("opens in Coach when a handoff mode is unavailable", () => {
+    const options = assist({ preference: "coach_only" });
+    renderPicker(options, { initialMode: readInitialAssistMode("DRAFT", "sec1", "sec1", options) });
+    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("button", { name: "Generate a draft" })).toBeNull();
+    expect(mocks.generate).not.toHaveBeenCalled();
   });
 });
 
@@ -350,22 +366,62 @@ describe("the Draft tab", () => {
     aiContent: "",
     aiContentMode: null,
     aiFirstUsedAt: null,
-      aiStrongestMode: null,
+    aiStrongestMode: null,
   }));
 
+  const tab = (sections: DraftTabSection[], selectedSectionId: string, options: SectionAssist | null = assist()) => (
+    <DraftTab
+      projectId="p1"
+      sections={sections}
+      selectedSectionId={selectedSectionId}
+      sourceLabels={sources}
+      timeZone="UTC"
+      assist={options}
+      remainingCredits={640}
+      allowanceCredits={1000}
+    />
+  );
+
+  it("opens an existing AI draft in Coach and leaves the draft visible", () => {
+    const methods = { ...rows[0], title: "Methods", aiContent: "Saved AI draft.", aiContentMode: DraftAssistMode.DRAFT };
+    render(tab([methods], methods.id));
+
+    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Saved AI draft.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ask the coach" })).toBeTruthy();
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it("keeps Draft through an editor update and reopens in Coach after leaving", async () => {
+    const { rerender } = render(tab(rows, "sec1"));
+    fireEvent.click(radio("Draft") as HTMLElement);
+    await confirmDraftInView();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Generate a draft" })));
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    rerender(tab(rows, "sec1"));
+    expect((radio("Draft") as HTMLInputElement).checked).toBe(true);
+
+    // The workspace hides the editor and removes its picker when leaving the tab.
+    rerender(tab(rows, "sec1", null));
+    expect(radio("Draft")).toBeNull();
+    rerender(tab(rows, "sec1"));
+    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
+    expect(mocks.generate).toHaveBeenCalledOnce();
+  });
+
+  it("resets the selection when changing sections", () => {
+    const { rerender } = render(tab(rows, "sec1"));
+    fireEvent.click(radio("Structure") as HTMLElement);
+    expect((radio("Structure") as HTMLInputElement).checked).toBe(true);
+
+    rerender(tab(rows, "sec2"));
+    rerender(tab(rows, "sec1"));
+    expect((radio("Coach") as HTMLInputElement).checked).toBe(true);
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
   it("has exactly one control that generates, and it is for the section in view", async () => {
-    render(
-      <DraftTab
-        projectId="p1"
-        sections={rows}
-        selectedSectionId="sec2"
-        sourceLabels={sources}
-        timeZone="UTC"
-        assist={assist()}
-        remainingCredits={640}
-        allowanceCredits={1000}
-      />,
-    );
+    render(tab(rows, "sec2"));
 
     const generators = screen
       .getAllByRole("button")

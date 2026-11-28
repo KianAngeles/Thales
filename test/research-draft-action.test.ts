@@ -8,8 +8,7 @@ import { DraftAssistMode, ProgressEventType, UsageFeature } from "@prisma/client
 //   readPreferences (which keeps "no row" and "unrecognised value" apart), and
 //   domain/assist-mode.ts. `prisma` is an empty object in this file, so an
 //   action that queried the preference column itself would crash the test.
-// - A section generates only in the mode it has opted into, so Draft stays
-//   opt-in per section rather than per request.
+// - Draft needs a signed opt-in for the exact owned section.
 // - Every refusal happens before anything is metered or generated.
 // - The pack is the section's own; the project pack is never assembled.
 // - Prose is written through the one writer; Coach is returned and never
@@ -25,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   assembleSourcePack: vi.fn(),
   readDraftSection: vi.fn(),
   writeGeneratedProse: vi.fn(),
-  setSectionAssistMode: vi.fn(),
   runSectionProse: vi.fn(),
   runSectionCoach: vi.fn(),
   proseRequestSize: vi.fn(),
@@ -57,7 +55,6 @@ vi.mock("@/src/features/research/server/source-pack", () => ({
 vi.mock("@/src/features/research/server/section-draft", () => ({
   readDraftSection: mocks.readDraftSection,
   writeGeneratedProse: mocks.writeGeneratedProse,
-  setSectionAssistMode: mocks.setSectionAssistMode,
 }));
 vi.mock("@/src/features/research/server/drafting", () => ({
   runSectionProse: mocks.runSectionProse,
@@ -77,10 +74,11 @@ vi.mock("@/src/features/usage/server/meter", async () => {
 });
 
 import {
+  confirmSectionDraftModeAction,
   generateSectionDraftAction,
-  setSectionAssistModeAction,
 } from "@/src/features/research/actions/draft";
 import { BareCitationError } from "@/src/features/research/server/citation-validation";
+import { issueDraftConfirmation } from "@/src/features/research/server/draft-confirmation";
 
 const STUDENT_TEXT = "MY OWN WORDS, NOT THE MODEL'S";
 
@@ -114,11 +112,13 @@ function section(assistMode: DraftAssistMode) {
   };
 }
 
-function form(mode: string) {
+function form(mode: string, quotedCredits = "42") {
   const data = new FormData();
   data.set("projectId", "p1");
   data.set("sectionId", "sec1");
   data.set("mode", mode);
+  data.set("quotedCredits", quotedCredits);
+  if (mode === "DRAFT") data.set("draftConfirmation", issueDraftConfirmation("u1", "p1", "sec1"));
   return data;
 }
 
@@ -158,7 +158,6 @@ beforeEach(() => {
   mocks.runSectionProse.mockResolvedValue(prose);
   mocks.runSectionCoach.mockResolvedValue(coachTurn);
   mocks.writeGeneratedProse.mockResolvedValue(true);
-  mocks.setSectionAssistMode.mockResolvedValue(true);
   mocks.recordProgressEvent.mockReset();
   mocks.recordProgressEvent.mockResolvedValue({ id: "event1" });
 });
@@ -204,7 +203,7 @@ describe("R5-13 draft activity", () => {
   it("does not record Coach or a mode switch", async () => {
     mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
     await generateSectionDraftAction({}, form("COACH"));
-    await setSectionAssistModeAction({}, form("DRAFT"));
+    await confirmSectionDraftModeAction({}, form("DRAFT"));
     expect(mocks.recordProgressEvent).not.toHaveBeenCalled();
   });
 
@@ -264,13 +263,15 @@ describe("the mode gate on generation", () => {
     expectNothingSpentOrWritten();
   });
 
-  it("refuses a mode the section has not opted into, whatever the preference allows", async () => {
+  it.each([undefined, "sec2"])("refuses Draft without confirmation for this section (%s)", async (confirmedSection) => {
     preference("up_to_draft");
-    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.DRAFT));
+    const data = form("DRAFT");
+    if (confirmedSection) data.set("draftConfirmation", issueDraftConfirmation("u1", "p1", confirmedSection));
+    else data.delete("draftConfirmation");
+    const result = await generateSectionDraftAction({}, data);
 
-    const result = await generateSectionDraftAction({}, form("DRAFT"));
-
-    expect(result.message).toMatch(/Switch/);
+    expect(result.message).toMatch(/Turn on Draft/);
     expectNothingSpentOrWritten();
   });
 
@@ -331,9 +332,36 @@ describe("a generation that passes the gate", () => {
         timeZone: "UTC",
         feature: UsageFeature.RESEARCH_WRITING,
         estimate: { credits: 42 },
+        capChargeAtHold: true,
       },
       expect.any(Function),
     );
+  });
+
+  it.each(["41", ""])("asks for confirmation before metering a stale or invalid quote (%s)", async (quotedCredits) => {
+    const result = await generateSectionDraftAction({}, form("DRAFT", quotedCredits));
+
+    expect(result.updatedQuote).toEqual({ sectionId: "sec1", mode: "DRAFT", credits: 42 });
+    expectNothingSpentOrWritten();
+  });
+
+  it.each(["42", "80"])("reserves and caps at the server quote when the shown quote was %s", async (shownCredits) => {
+    const result = await generateSectionDraftAction({}, form("DRAFT", shownCredits));
+
+    expect(result.saved).toBe(true);
+    expect(mocks.runMetered).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ estimate: { credits: 42 }, capChargeAtHold: true }),
+      expect.any(Function),
+    );
+  });
+
+  it.each([DraftAssistMode.COACH, DraftAssistMode.STRUCTURE])("keeps %s settlement uncapped", async (mode) => {
+    mocks.readDraftSection.mockResolvedValue(section(mode));
+
+    await generateSectionDraftAction({}, form(mode));
+
+    expect(mocks.runMetered).toHaveBeenCalledOnce();
+    expect(mocks.runMetered.mock.calls[0][0].capChargeAtHold).not.toBe(true);
   });
 
   it("writes the prose through the one writer", async () => {
@@ -393,15 +421,15 @@ describe("Coach", () => {
   });
 });
 
-describe("the mode gate on switching a section's mode", () => {
+describe("confirming Draft for this visit", () => {
   it("refuses Draft when the preference is coach_only", async () => {
     preference("coach_only");
     mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
 
-    const result = await setSectionAssistModeAction({}, form("DRAFT"));
+    const result = await confirmSectionDraftModeAction({}, form("DRAFT"));
 
     expect(result.message).toMatch(/Settings/);
-    expect(mocks.setSectionAssistMode).not.toHaveBeenCalled();
+    expect(result.draftConfirmation).toBeUndefined();
   });
 
   it("refuses Draft on a section with no qualifying source", async () => {
@@ -409,49 +437,19 @@ describe("the mode gate on switching a section's mode", () => {
     mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
     mocks.assembleSectionPack.mockResolvedValue(emptyPack);
 
-    const result = await setSectionAssistModeAction({}, form("DRAFT"));
+    const result = await confirmSectionDraftModeAction({}, form("DRAFT"));
 
     expect(result.message).toMatch(/source/);
-    expect(mocks.setSectionAssistMode).not.toHaveBeenCalled();
+    expect(result.draftConfirmation).toBeUndefined();
   });
 
-  it("allows Draft when the preference and the section both allow it", async () => {
+  it("issues confirmation without writing, generating, or holding credits", async () => {
     preference("up_to_draft");
     mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
 
-    const result = await setSectionAssistModeAction({}, form("DRAFT"));
-
-    expect(result.saved).toBe(true);
-    expect(mocks.setSectionAssistMode).toHaveBeenCalledWith(
-      "u1",
-      "p1",
-      "sec1",
-      DraftAssistMode.DRAFT,
-    );
-  });
-
-  it("always allows going back to Coach", async () => {
-    preference("coach_only");
-    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.DRAFT));
-    mocks.assembleSectionPack.mockResolvedValue(emptyPack);
-
-    const result = await setSectionAssistModeAction({}, form("COACH"));
-
-    expect(result.saved).toBe(true);
-    expect(mocks.setSectionAssistMode).toHaveBeenCalledWith(
-      "u1",
-      "p1",
-      "sec1",
-      DraftAssistMode.COACH,
-    );
-  });
-
-  it("generates nothing and spends nothing", async () => {
-    preference("up_to_draft");
-    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
-
-    await setSectionAssistModeAction({}, form("DRAFT"));
-
+    const result = await confirmSectionDraftModeAction({}, form("DRAFT"));
+    expect(result.draftConfirmation).toBe(issueDraftConfirmation("u1", "p1", "sec1"));
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expectNothingSpentOrWritten();
   });
 });

@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
   assembleSectionPack: vi.fn(),
   readDraftSection: vi.fn(),
   writeGeneratedProse: vi.fn(),
-  setSectionAssistMode: vi.fn(),
   runMetered: vi.fn(),
 }));
 
@@ -49,7 +48,6 @@ vi.mock("@/src/features/research/server/source-pack", async () => {
 vi.mock("@/src/features/research/server/section-draft", () => ({
   readDraftSection: mocks.readDraftSection,
   writeGeneratedProse: mocks.writeGeneratedProse,
-  setSectionAssistMode: mocks.setSectionAssistMode,
 }));
 vi.mock("@/src/lib/ai/providers/index", () => ({
   completeStructured: vi.fn(),
@@ -70,6 +68,7 @@ vi.mock("@/src/features/usage/server/meter", async () => {
 
 import { readSectionAssist } from "@/src/features/research/server/draft-assist";
 import { generateSectionDraftAction } from "@/src/features/research/actions/draft";
+import { issueDraftConfirmation } from "@/src/features/research/server/draft-confirmation";
 import { buildSourcePack } from "@/src/features/research/server/citation-validation";
 
 const project = {
@@ -111,11 +110,13 @@ function section(assistMode: DraftAssistMode) {
   };
 }
 
-function form(mode: DraftAssistMode) {
+function form(mode: DraftAssistMode, quotedCredits: number) {
   const data = new FormData();
   data.set("projectId", "p1");
   data.set("sectionId", "sec1");
   data.set("mode", mode);
+  data.set("quotedCredits", String(quotedCredits));
+  if (mode === "DRAFT") data.set("draftConfirmation", issueDraftConfirmation("u1", "p1", "sec1"));
   return data;
 }
 
@@ -134,20 +135,38 @@ beforeEach(() => {
 });
 
 describe("the cost shown before a generation", () => {
-  it.each([DraftAssistMode.COACH, DraftAssistMode.STRUCTURE, DraftAssistMode.DRAFT])(
-    "is the hold the meter takes for %s, for this section",
-    async (mode) => {
-      mocks.readDraftSection.mockResolvedValue(section(mode));
+  // Same section targets, source cards, saved text and modeled Gemini
+  // charges as the audit. Allow up to 45% headroom for a single response.
+  describe.each([
+    { wordTarget: 300, sourceCount: 1, savedWords: 0, typical: { COACH: 27, STRUCTURE: 24, DRAFT: 24 } },
+    { wordTarget: 1_000, sourceCount: 2, savedWords: 150, typical: { COACH: 37, STRUCTURE: 35, DRAFT: 67 } },
+    { wordTarget: 3_000, sourceCount: 3, savedWords: 300, typical: { COACH: 48, STRUCTURE: 51, DRAFT: 184 } },
+  ])("a $wordTarget-word section with $sourceCount sources", ({ wordTarget, sourceCount, savedWords, typical }) => {
+    it.each(Object.values(DraftAssistMode))("shows and holds the same %s maximum, near typical use", async (mode) => {
+      const sources = packed.slice(0, sourceCount);
+      mocks.assembleSectionPack.mockResolvedValue({
+        ...sectionPack,
+        packed: sources,
+        pack: buildSourcePack(sources),
+        sourceIds: sources.map(({ id }) => id),
+        assignedCount: sourceCount,
+      });
+      mocks.readDraftSection.mockResolvedValue({
+        ...section(mode),
+        wordTarget,
+        studentContent: "The argument considers how the studies measure attention. ".repeat(savedWords / 8).trim(),
+      });
 
       const assist = await readSectionAssist("u1", project, "sec1");
-      await generateSectionDraftAction({}, form(mode));
+      const shown = assist?.holds[mode] ?? 0;
+      await generateSectionDraftAction({}, form(mode, shown));
 
-      const metered = mocks.runMetered.mock.calls[0][0].estimate.credits;
-
-      expect(metered).toBeGreaterThan(0);
-      expect(assist?.holds[mode]).toBe(metered);
-    },
-  );
+      const held = mocks.runMetered.mock.calls[0][0].estimate.credits;
+      expect(held).toBe(shown);
+      expect(held).toBeGreaterThan(typical[mode]);
+      expect(held).toBeLessThanOrEqual(typical[mode] * 1.45);
+    });
+  });
 
   it("prices each mode differently, as their requests differ", async () => {
     const assist = await readSectionAssist("u1", project, "sec1");
@@ -193,12 +212,12 @@ describe("what the picker is offered", () => {
     ]);
   });
 
-  it("reports the section's own stored mode, never another section's", async () => {
-    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.STRUCTURE));
+  it("leaves a previously stored Draft mode out of the picker data", async () => {
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.DRAFT));
 
-    expect((await readSectionAssist("u1", project, "sec1"))?.assistMode).toBe(
-      DraftAssistMode.STRUCTURE,
-    );
+    const assist = await readSectionAssist("u1", project, "sec1");
+    expect(assist).toBeTruthy();
+    expect(assist).not.toHaveProperty("assistMode");
   });
 
   it("is read for the caller's own section in this project", async () => {

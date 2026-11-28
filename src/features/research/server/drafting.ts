@@ -150,6 +150,11 @@ const MAX_OUTPUT_TOKENS: Record<DraftAssistMode, number> = {
   DRAFT: 8_192,
 };
 
+// An untargeted section still asks for a complete answer. Budget like a
+// mid-length section while keeping the provider ceilings for complete JSON.
+const untargetedSectionWords = 1_500;
+const maxCoachPoints = 5;
+
 // --- Prompts --------------------------------------------------------------
 
 const CITATION_RULES = [
@@ -250,7 +255,7 @@ export function buildCoachPrompt(
     studentText.length > 0
       ? `What the student has written for this section so far:\n"""\n${studentText}\n"""`
       : "The student has not written anything for this section yet.",
-    "Give 3 to 5 points. Each is a decision or a gap the student has to resolve in their own text.",
+    `Give 3 to ${maxCoachPoints} points. Each is a decision or a gap the student has to resolve in their own text.`,
     '- Return JSON: {"points": [{"decision": "...?", "considerations": ["..."], "justifyAgainst": "..."}]}.',
     "Rules:",
     ...ADVICE_MOOD_RULES,
@@ -260,19 +265,37 @@ export function buildCoachPrompt(
   ].join("\n");
 }
 
-/** One prose request's size, for the meter's hold — #101's sizing, per mode. */
+/** Budget for one normal answer with headroom, independent of the retry ceiling. */
 export function proseRequestSize(input: ProseDraftInput, mode: ProseMode) {
+  const words = input.section.wordTarget ?? untargetedSectionWords;
+  const sources = input.sectionPack.packed.length;
+  const maxOutputTokens = MAX_OUTPUT_TOKENS[mode];
+  const estimatedOutputTokens = mode === DraftAssistMode.DRAFT
+    // Prose, plus room for citations and the JSON paragraph wrapper.
+    ? Math.ceil(words * 1.7) + 220 + 45 * sources
+    // A topic sentence and short plan per paragraph, plus source coverage.
+    : 500 + 60 * Math.max(3, Math.ceil(words / 200)) + 44 * sources;
+
   return {
     promptChars: buildProsePrompt(input, mode, { strict: true }).length,
-    maxOutputTokens: MAX_OUTPUT_TOKENS[mode],
+    maxOutputTokens,
+    estimatedOutputTokens: Math.min(maxOutputTokens, estimatedOutputTokens),
   };
 }
 
 /** One Coach request's size, for the meter's hold. */
 export function coachRequestSize(input: CoachInput) {
+  const maxOutputTokens = MAX_OUTPUT_TOKENS.COACH;
+  // Each point needs a question, considerations and a justification prompt.
+  const estimatedOutputTokens =
+    maxCoachPoints * 168 +
+    16 * input.sectionPack.packed.length +
+    Math.min(128, Math.ceil(input.studentText.trim().length / 20));
+
   return {
     promptChars: buildCoachPrompt(input, { strict: true }).length,
-    maxOutputTokens: MAX_OUTPUT_TOKENS.COACH,
+    maxOutputTokens,
+    estimatedOutputTokens: Math.min(maxOutputTokens, estimatedOutputTokens),
   };
 }
 

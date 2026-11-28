@@ -4,7 +4,6 @@ import { DraftAssistMode } from "@prisma/client";
 import {
   offeredModes,
   type SectionAssist,
-  type SectionAssistOptions,
 } from "@/src/features/research/domain/assist-mode";
 import { readPreferences } from "@/src/features/settings/server/read";
 import type { ResearchDraftMode } from "@/src/features/settings/domain/defaults";
@@ -25,12 +24,9 @@ import {
 // What the assist-mode picker shows for one section (R5-9), and the one place a
 // section's generation is built and priced.
 //
-// The picker's cost line and the action's meter read the same function,
-// `generationEstimate`, over the same input from `draftInputFor`. So the
-// credits a student is shown before a generation are the hold `runMetered`
-// takes for it — the figure #126 measured (Coach 69, Structure 109, Draft 202
-// on a realistic three-source section), computed for this section's own pack
-// rather than quoted.
+// The picker's cost line and the action's meter both price the section's own
+// pack and mode through `generationEstimate`. The action checks the displayed
+// quote against the current inputs before taking a hold.
 
 type DraftProject = {
   researchQuestion: string | null;
@@ -82,7 +78,7 @@ export function describeSectionAssist(
   section: DraftSection & { studentContent: string },
   sectionPack: SectionPackResult,
   preference: ResearchDraftMode,
-): SectionAssistOptions {
+): SectionAssist {
   const offered = offeredModes({ preference, hasAssignedSources: sectionPack.packed.length > 0 });
   const input = draftInputFor(project, section, sectionPack);
   return {
@@ -112,8 +108,5 @@ export async function readSectionAssist(
     assembleSectionPack(userId, project.id, sectionId),
   ]);
 
-  return {
-    assistMode: section.assistMode,
-    ...describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode),
-  };
+  return describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode);
 }

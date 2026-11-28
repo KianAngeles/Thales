@@ -261,6 +261,15 @@ export type MeteredTurn = {
   settle: () => Promise<UsageSnapshot>;
 };
 
+type MeteredTurnInput = {
+  userId: string;
+  timeZone: string | null | undefined;
+  feature: UsageFeature;
+  estimate: UsageEstimate;
+  /** Promise to absorb usage above this turn's server-calculated hold. */
+  capChargeAtHold?: boolean;
+};
+
 /**
  * Takes the hold, or throws UsageLimitError.
  *
@@ -268,12 +277,8 @@ export type MeteredTurn = {
  * the case where the browser walked away mid-stream, since the route keeps
  * generating server side and the provider has already been paid.
  */
-export async function beginMeteredTurn(input: {
-  userId: string;
-  timeZone: string | null | undefined;
-  feature: UsageFeature;
-  estimate: UsageEstimate;
-}): Promise<MeteredTurn> {
+export async function beginMeteredTurn(input: MeteredTurnInput): Promise<MeteredTurn> {
+  const hold = input.estimate.credits;
   await sweepExpiredReservations(input.userId);
 
   const period = await openPeriod({
@@ -286,7 +291,7 @@ export async function beginMeteredTurn(input: {
     userId: input.userId,
     periodId: period.id,
     feature: input.feature,
-    estimatedCredits: input.estimate.credits,
+    estimatedCredits: hold,
     reservationTtlMs: RESERVATION_TTL_MS,
   });
 
@@ -301,8 +306,8 @@ export async function beginMeteredTurn(input: {
       // The snapshot is read after the failure and is the only input: nothing
       // here carries a balance from before the attempt, which is what kept a
       // concurrent hold from being mistaken for a spent allowance.
-      resolveLimitReason(snapshot, input.estimate.credits),
-      input.estimate.credits,
+      resolveLimitReason(snapshot, hold),
+      hold,
     );
   }
 
@@ -317,13 +322,19 @@ export async function beginMeteredTurn(input: {
     model: null,
   };
 
-  let settled = false;
+  let settlement: Promise<boolean> | undefined;
 
   return {
     run: (work) => usageContext.run(accumulator, work),
     settle: async () => {
-      if (!settled) {
-        settled = await finalize(entry.id, period.id, accumulator);
+      const cleanup = settlement ??= finalize(
+        entry.id,
+        period.id,
+        accumulator,
+        input.capChargeAtHold ? hold : Infinity,
+      );
+      if (!(await cleanup) && settlement === cleanup) {
+        settlement = undefined;
       }
 
       return readUsageSnapshot({
@@ -344,61 +355,69 @@ export type MeteredResult<T> = {
  * caller wants except the streaming route.
  */
 export async function runMetered<T>(
-  input: {
-    userId: string;
-    timeZone: string | null | undefined;
-    feature: UsageFeature;
-    estimate: UsageEstimate;
-  },
+  input: MeteredTurnInput,
   work: () => Promise<T>,
 ): Promise<MeteredResult<T>> {
   const turn = await beginMeteredTurn(input);
+  let value: T;
 
   try {
-    const value = await turn.run(work);
-
-    return { value, usage: await turn.settle() };
+    value = await turn.run(work);
   } catch (error) {
     // A provider that refused before generating anything reported no usage,
     // so a rate-limited attempt costs the student nothing. One that failed
     // partway through has already spent whatever it spent.
-    await turn.settle();
+    try {
+      await turn.settle();
+    } catch (snapshotError) {
+      console.error("[usage] failed to read usage after cleanup:", snapshotError);
+    }
     throw error;
   }
+
+  return { value, usage: await turn.settle() };
 }
 
 async function finalize(
   entryId: string,
   periodId: string,
   accumulator: UsageAccumulator,
+  maximumCharge: number,
 ) {
-  const spent = accumulator.calls > 0;
+  const actualCredits = accumulator.credits;
+  const chargedCredits = Math.min(actualCredits, maximumCharge);
+  const cleanup = accumulator.calls > 0
+    ? () => settleReservation({
+      entryId,
+      periodId,
+      actualCredits,
+      chargedCredits,
+      inputTokens: accumulator.inputTokens,
+      outputTokens: accumulator.outputTokens,
+      tokensMeasured: accumulator.measured,
+      geminiCalls: accumulator.geminiCalls,
+      provider: accumulator.provider,
+      model: accumulator.model,
+    })
+    : () => releaseReservation({ entryId, periodId });
 
-  try {
-    if (spent) {
-      await settleReservation({
-        entryId,
-        periodId,
-        actualCredits: accumulator.credits,
-        inputTokens: accumulator.inputTokens,
-        outputTokens: accumulator.outputTokens,
-        tokensMeasured: accumulator.measured,
-        geminiCalls: accumulator.geminiCalls,
-        provider: accumulator.provider,
-        model: accumulator.model,
-      });
-    } else {
-      await releaseReservation({ entryId, periodId });
+  for (const attempt of [1, 2]) {
+    try {
+      const transitioned = await cleanup();
+      if (transitioned && chargedCredits < actualCredits) {
+        // The entry holds the uncapped usage. This event identifies which
+        // overruns were capped among all RESEARCH_WRITING entries.
+        console.info("[usage] quote cap applied", { entryId, actualCredits, chargedCredits });
+      }
+      // A false transition means a previous attempt or the sweep won.
+      return true;
+    } catch (error) {
+      // The SQL claims only RESERVED entries, so even an unknown commit
+      // outcome is safe to repeat. The expiry sweep handles ongoing outages.
+      if (attempt === 2) {
+        console.error("[usage] failed to settle a metered turn:", error);
+      }
     }
-
-    // A false transition means a prior attempt or the expiry sweep already
-    // finalized this entry. Either way, retrying has reached a terminal state.
-    return true;
-  } catch (error) {
-    // Settling must never turn a good reply into a failed one. Leave this
-    // local turn retryable; an unknown database outcome is safe to repeat
-    // because the SQL claims only a RESERVED entry.
-    console.error("[usage] failed to settle a metered turn:", error);
-    return false;
   }
+  return false;
 }

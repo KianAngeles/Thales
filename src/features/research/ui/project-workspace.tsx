@@ -171,6 +171,7 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context 
       query.delete("ask");
       query.delete("find");
       query.delete("upload");
+      query.delete("mode");
       return path + "?" + query;
     },
   };
