@@ -126,3 +126,16 @@ export function countSectionWords(text: string): number {
 
   return words.filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
+
+/** Number repeated section titles in outline order for display. */
+export function sectionTitleLabels(sections: readonly { id: string; title: string }[]) {
+  const keys = sections.map(({ title }) => title.trim().replace(/\s+/g, " ").toLowerCase());
+
+  return new Map(sections.map(({ id, title }, index) => {
+    const key = keys[index];
+    if (keys.indexOf(key) === keys.lastIndexOf(key)) return [id, title];
+
+    const position = keys.slice(0, index + 1).filter((name) => name === key).length;
+    return [id, title + " " + position];
+  }));
+}

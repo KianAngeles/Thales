@@ -1,16 +1,16 @@
 import "server-only";
 
 import type { CitationStyle } from "@prisma/client";
-import { buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
-import { segmentSectionText } from "@/src/features/research/domain/section-text";
+import type { buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
+import { sectionTitleLabels, segmentSectionText } from "@/src/features/research/domain/section-text";
 import type { buildProjectReferences } from "./references";
 
 type References = ReturnType<typeof buildProjectReferences>["entries"];
 type Appendix = ReturnType<typeof buildAiUseAppendix>;
 
 export function markdownText(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/[\\!*_[\]{}#|~]/g, "\\$&");
+  // Markdown escapes keep angle brackets literal in headings and prose.
+  return value.replace(/[\\!*_[\]{}#|~<>]/g, "\\$&");
 }
 
 export function projectExportSlug(title: string): string {
@@ -20,18 +20,19 @@ export function projectExportSlug(title: string): string {
 
 export function buildProjectMarkdown(input: {
   project: { title: string; citationStyle: CitationStyle; researchQuestion: string | null };
-  sections: readonly { title: string; studentContent: string }[];
+  sections: readonly { id: string; title: string; studentContent: string }[];
   references: References;
   appendix?: Appendix;
 }) {
   const byId = new Map(input.references.map((reference) => [reference.id, reference]));
   const ids = new Set(byId.keys());
+  const sectionLabels = sectionTitleLabels(input.sections);
   const lines = ["# " + markdownText(input.project.title), ""];
   if (input.project.researchQuestion) {
     lines.push("## Research question", "", markdownText(input.project.researchQuestion), "");
   }
   for (const section of input.sections) {
-    lines.push("## " + markdownText(section.title), "");
+    lines.push("## " + markdownText(sectionLabels.get(section.id) ?? section.title), "");
     const prose = segmentSectionText(section.studentContent, ids).map((segment) => {
       if (segment.kind === "text") return markdownText(segment.text);
       if (segment.kind === "unresolved") return markdownText(segment.raw + " [unresolved citation]");
@@ -56,7 +57,8 @@ export function buildProjectMarkdown(input: {
     if (input.appendix.entries.length) {
       for (const entry of input.appendix.entries) {
         const when = entry.firstUsedOn ? " (first recorded " + entry.firstUsedOn + ")" : "";
-        lines.push("- " + markdownText(entry.title) + " — " + entry.description + when + ".");
+        const title = sectionLabels.get(entry.sectionId) ?? entry.title;
+        lines.push("- " + markdownText(title) + " — " + entry.description + when + ".");
       }
     } else {
       lines.push(input.appendix.empty);

@@ -274,18 +274,34 @@ followed by a Structure write for Methods.
   date, and the required coaching scope sentence. The BibTeX download
   contained the stored article fields. Both files were inspected on disk.
 
-Readiness was checked in Review. The Markdown covered the paper, references,
-and the selected appendix. The signed-in acceptance check on the release
-candidate is still to be done. It covers three checks.
-
-- Show a real gap in Review.
-- Check the required citation style in the Markdown download.
-- Verify historical Draft provenance after a Structure regeneration.
-
 The automated suite covers all four citation styles, the no-appendix export,
 empty project export, history with no recorded AI writing, invalid review
 citations, and the export route's authentication, ownership, and rate limit.
 No schema change or DOCX converter is required for this phase.
+
+### M2 release-candidate acceptance — 30 November 2026
+
+The signed-in check used the **Screen Time and Adolescent Attention** project
+on local development (localhost).
+
+- **Review** reported empty Discussion and Appendix sections, flagged Methods
+  for an alignment check, and identified unaddressed sub-questions, unassigned
+  sources, and sources missing from the draft.
+- The Markdown download contained the research question, the student's
+  writing and its citation, and the APA 7 reference list. It marked
+  unconfirmed entries and used stored metadata. The paper contained only
+  student writing, with AI assistance disclosed separately in the appendix.
+- After Methods was regenerated as a Structure scaffold, its AI-use appendix
+  entry still read “AI drafted prose.” The appendix ended with the required
+  coaching scope sentence.
+- The check found HTML-escaped ampersands and duplicate Appendix headings.
+  The corrected download was re-checked for plain ampersands and distinct
+  Appendix headings.
+
+The check covered one project and Markdown only. DOCX is outside the gate
+under [`roadmap.md`](./roadmap.md) §9. The single Structure run charged 34
+credits against a quote of up to 62. M3 deployment verification remains
+pending.
 
 ### R7-15 Scholar Search verification
 
