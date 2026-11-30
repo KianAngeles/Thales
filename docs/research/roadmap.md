@@ -4,10 +4,13 @@ The detailed build plan. `docs/project-roadmap.md` remains the canonical
 project-wide roadmap and carries only a summarised Research milestone that links
 here.
 
-**Status: R0-R5 complete. M1 shipped, release gate met and verified 18
-September 2026; R4 built and manually verified 21 September 2026, with the
-three gaps [`testing.md`](./testing.md) §6a names. R5 verification finished
-22 November 2026. R6 Review and Export is next.** R0
+**Status: R0–R7 are built.** M1 shipped with its 18 September 2026 manual
+pass. R4's partial manual pass was on 21 September 2026, and R5 verification
+finished on 22 November 2026. **M2 — Plan and defend your paper** landed with
+R6 Review and Export on 22 November 2026 ([#156](https://github.com/KianAngeles/Thales/pull/156)).
+**M3 — Scholar search** landed with R7 on 23 November 2026
+([#157](https://github.com/KianAngeles/Thales/pull/157)). See §9 for M2 acceptance
+and [`testing.md`](./testing.md) for what each pass covered. R0
 landed the migration and the domain layer,
 owner-scoped queries and actions, the citation-style preference, the `/research`
 library with create, rename, archive and delete, the workspace shell with its
@@ -1127,7 +1130,7 @@ a "draft my whole paper" action must not exist.
 | R5-6 | `server/critique.ts` — read-only by construction. **Built 15 October 2026**, with `actions/critique.ts`. No database access, no writer imported, and a frozen report with no content-shaped field that the section writer refuses. It reports unsupported claims, citation mismatches, missing topic sentences, hedging and tense drift, and its citation half is R5-5's `classifySectionCitations` and `findBareCitations`. Available in every mode, refused on empty text before metering |
 | R5-7 | `actions/draft.ts` with the server-side mode gate. **Built with R5-4**: generate and mode-switch actions, both gated |
 | R5-8 | `section-editor.tsx` with two-column storage. **Built 15 October 2026**, with `draft-tab.tsx`, `actions/section-text.ts` and `domain/section-text.ts`. The student's text is editable under "Your writing"; the AI's is read-only under "Written by AI", in its own panel, with its mode and first-use date. Citations render by what they resolve to, through `segmentSectionText` (lossless) and `classifySectionCitations` (moved here from the server validator, so the editor and critique share one rule). The student's text is saved exactly as typed, only over the text the editor started from. The word count is the student's words only |
-| R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx`. **Built 15 October 2026**, with `server/draft-assist.ts`. The picker draws R5-2's `offeredModes` as computed on the server for the open section: a mode the preference excludes is absent (a line names the setting and links to Settings), a mode the section's sources rule out is shown disabled with `unavailableReason`, the same sentence the server gate now refuses with. The selection is the section's stored mode; Draft switches on only through a confirmation. The cost line is `generationEstimate`, the function the action meters with, over the same `draftInputFor` input. `ai-content-block.tsx` is R5-8's AI column, extracted unchanged |
+| R5-9 | `assist-mode-picker.tsx` + `ai-content-block.tsx`. **Built 15 October 2026**, with `server/draft-assist.ts`. The picker draws R5-2's `offeredModes` as computed on the server for the open section: a mode the preference excludes is absent (a line names the setting and links to Settings), a mode the section's sources rule out is shown disabled with `unavailableReason`, the same sentence the server gate now refuses with. A plain open starts in Coach, and an available handoff mode preselects that mode for the visit. Draft switches on through confirmation. The cost line is `generationEstimate`, the function the action meters with, over the same `draftInputFor` input. `ai-content-block.tsx` is R5-8's AI column, extracted unchanged |
 | R5-10 | `critique-panel.tsx`. **Built 12 November 2026**: reachable below the Draft editor in every assistance mode, including when drafting is unavailable. Runs against saved student writing; empty, unsaved and saving sections are disabled with a reason. Shows finding types, paragraph locations, the student's quoted words, source-linked notes, provider/model and source-card coverage. Feedback is marked outdated when the writing changes, including edits during a run; an unseen save from another tab is refused before metering. Pending, retryable errors and an honest zero-findings state are covered by component/action tests. Neither writing column is modified. Verified in Chrome on 22 November 2026 |
 | R5-11 | `citation-picker.tsx` — **Built 12 November 2026.** Inline picker in Write view searches only the existing project source list by author, year and full title, including disambiguation of sources sharing an author/year. Inserts stable `[@sourceId]` markers at the cursor or after selected words, preserving the text and returning focus to writing. No automatic save, source assignment, AI call or AI-column mutation. Empty projects and unmatched searches explain that a source must be added first and link to Sources. Escape/cancel returns focus without editing. Component tests cover insertion positions, selected-text preservation, search, empty/missing sources, saved markers and source-chip rendering. Verified in Chrome on 22 November 2026 |
 | R5-12 | `aiFirstUsedAt` provenance + tests. **Built with R5-4**, owned by a database trigger (`data-model.md` §6) |
@@ -1150,7 +1153,7 @@ panel-style questions grouped by what they attack, each pointing at the weak
 section. The reference list renders in the project's citation style from stored
 metadata, marking unverified entries, and exports as BibTeX. An optional AI-use
 appendix states which sections used which assistance. The project exports as
-Markdown or DOCX.
+Markdown.
 
 ### Exact features
 - Readiness report (mostly deterministic; one AI call for the qualitative half).
@@ -1227,9 +1230,18 @@ known column values, the appendix must state exactly what happened. Export route
 ownership.
 
 ### Definition of Done
-A student exports a project whose reference list is correct in their required
-style, whose readiness report finds a real gap, and whose AI-use appendix
-accurately describes what was AI-assisted. **This is the M2 release gate.**
+**M2 release gate.** In the Review tab, the readiness report finds a real
+gap. The Markdown download contains only the paper, its reference list in the
+required citation style, and the AI-use appendix when selected. The appendix
+accurately records historical Draft assistance after a section is regenerated
+as Structure. DOCX is outside the gate (see `docs/research/roadmap.md` §9).
+
+The signed-in localhost pass on 22 November 2026 found a methodology gap in
+Review, checked the APA 7 references in the Markdown download, and verified
+the appendix against a fixture with Draft followed by Structure. The signed-in
+release-candidate acceptance check is still to be done. Confirm a real gap
+in Review, the required citation style in the download, and historical Draft
+provenance after a Structure regeneration.
 
 ### Explicitly NOT in R6
 No submission, sharing, or collaboration. No plagiarism or AI-detection scoring.
@@ -1323,13 +1335,13 @@ requirements rather than proposals:**
    remembered from the last section drafted.
 3. **Draft is opt-in per section.** Choosing it once does not enable it for the
    next section.
-4. **Provenance is recorded regardless of which mode produced the prose** — the
-   recording is never conditional on the mode being Draft. Precisely, per §7 of
-   [`grounding-and-citations.md`](./grounding-and-citations.md): `assistMode` is
-   stored per section, and `aiFirstUsedAt` is stamped the first time `aiContent`
-   is non-empty and never cleared. Coach writes nothing to `aiContent` — it
-   produces no prose a student could paste — so there is nothing for it to
-   stamp, and that is the absence of an event rather than an exemption.
+4. **Provenance is recorded regardless of which mode produced the prose.**
+   Per §7 of [`grounding-and-citations.md`](./grounding-and-citations.md),
+   `aiFirstUsedAt` is stamped when `aiContent` first becomes non-empty and
+   survives later changes. `aiStrongestMode` records the strongest mode that
+   wrote prose into the section. Coach writes no prose. The editor keeps the
+   selected mode for the current visit and leaves the legacy `assistMode`
+   column unused.
 5. There is **never a "draft my whole paper" action** — no bulk drafting
    surface, and no action that drafts a section the student did not open.
 

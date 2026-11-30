@@ -75,21 +75,15 @@ To check that the alert still reaches you, run the workflow by hand with
 
 ---
 
-## 1. In flight — Research Workspace, verified 9 October 2026
+## 1. Research Workspace — R0–R7 built
 
-**Phase 13 (Research Workspace) is at R0-R4 complete. M1 has shipped — the
-release gate in `roadmap.md` §6 was driven manually on a real account on
-18 September 2026 and met. R4 is built and, as of 21 September 2026, manually
-verified too, partially: `testing.md` §6a records what the pass covered and the
-four things it did not — one of them a clause of R4's own Definition of Done.
-R5 (draft) is under way: R5-1, the migration, landed and was applied on
-9 October 2026, and nothing blocks the rest** — no open decision, no pending
-migration. Every issue the two manual passes
-filed — #99, #100, #101, #107, #108, #109, #110 — is closed as of 8 October
-2026, as is #95. Two issues are open and neither blocks R5: #126 (holds now
-over-reserve 1.9–2.4x), which waits for R5 on purpose so drafting and critique
-are sized with it, and #127 (two requests opening the day's usage period race,
-and the loser throws). The plan lives in
+**Phase 13 (Research Workspace) is built through R7.** The M1 release gate
+was met on a real account on 18 September 2026 within the scope recorded in
+`testing.md` §6. R4's partial pass on 21 September 2026 is recorded in §6a.
+R5 verification finished on 22 November 2026. **M2 — Plan and defend your
+paper** landed with R6 on 22 November 2026. **M3 — Scholar search** landed
+with R7 on 23 November 2026. The signed-in M2 release-candidate acceptance
+check is still to be done. For open usage work, see §4b. The plan lives in
 `docs/research/` — `roadmap.md` is the phase spec, `architecture.md` §3 is the
 budget argument everything downstream obeys, `data-model.md` §6 lists the SQL
 Prisma cannot express, `testing.md` §7 says how that SQL is verified.
@@ -103,8 +97,33 @@ Prisma cannot express, `testing.md` §7 says how that SQL is verified.
 | R2 | Done | `ResearchSource` + `ResearchNote`; derived access tier; cached source cards; notes; Sources tab; `/research/[projectId]/sources/[sourceId]` |
 | R3 | Done | `ResearchArtifact` + project chat; literature matrix, coverage warnings and staleness as pure derivations at zero AI cost; one metered Synthesize run producing themes, contradictions and a gap analysis; citation closure in `citation-validation.ts` |
 | R4 | Done, **manually verified 21 Sept 2026 — partially** | `ResearchSection` + `SectionSources` + `ResearchNote.sectionId`; free template skeleton via `createMany`; one metered call for every brief, single-brief regeneration (since D11 grounded on the section's assigned sources only); cross-project assignment rejection; methodology guidance; word targets. The Definition of Done was driven on a real account and met **apart from its assignment clause** — three sources onto one section, never all eleven across the outline. Four issues filed — #107, #108, #109, #110 — all closed by 1 October 2026. That clause, note filing, the generic no-synthesis path and a dark-mode walk were not covered (`testing.md` §6a) |
-| R5 | **In progress** — R5-1 to R5-8 (with R5-7 and R5-12) merged; R5-9 through R5-13 built; **R5-14 automated checks passed; manual verification remains** | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. R5-5: stable `[@sourceId]` citations. R5-6: critique, read-only by construction. R5-8: the Draft tab's section editor. R5-9: the assist-mode picker and AI content block. R5-10 (12 November 2026): the critique panel is reachable below the Draft editor, reads saved student writing, renders source-linked feedback, provider/coverage labels and named source exclusions, and marks comments outdated after edits; another-tab text changes are refused before spending. Component/action tests cover pending, errors, empty and unsaved text, citations, and unchanged writing columns. Browser visual verification was not run because the browser access host was unavailable. R5-11 (12 November 2026): the citation picker searches project sources by author/year/title, inserts stable markers at the cursor without deleting selected words, and offers a Sources link when a source is missing. Insertion is local until Save; no AI text changes. Component tests cover these paths. R5-13 now records a draft event after each successfully persisted Structure/Draft generation and revalidates the dashboard, with best-effort bookkeeping. Coach and failed/refused runs are excluded. R5-14 automated verification passed; the manual checklist remains open in research/testing.md section 6 |
-| R6–R7 | Not started | No readiness check, no export, no scholar search |
+| R5 | Built, verification finished 22 November 2026 | The R5 migration: `DraftAssistMode`; `studentContent`, `aiContent`, `assistMode` (default `COACH`) and `aiFirstUsedAt` on `ResearchSection`; `UserPreference.researchDraftMode` (default `"assisted"`, renamed `"up_to_draft"` by R5-2's migration); `ProgressEventType.RESEARCH_SECTION_DRAFTED`, classified under the streak's "any" per D6. Applied 9 Oct 2026 — existing sections came out `COACH`, empty and unstamped. `domain/assist-mode.ts`: which modes a preference permits (`coach_only` → Coach; `up_to_structure` → Coach and Structure; `up_to_draft` → all three), Structure and Draft disabled on a section with no assigned source, an unknown value read as `coach_only`. Plus the D4 amendment: the values renamed from `coach` / `off` / `assisted` by migration `rename_research_draft_mode_values`, `PREFERENCE_DEFAULTS.researchDraftMode` and the strict `normalizeResearchDraftMode`. Mutation-checked. R5-3: `researchDraftMode` read and saved, and a Research settings section with the "AI writing help" row. R5-4: `server/drafting.ts` (one section, its own sources, Coach through the #107 contract), `server/section-draft.ts` (the one writer), `actions/draft.ts` (the gate, before metering), and the provenance trigger owning `aiFirstUsedAt` and the D12 high-water mark `aiStrongestMode`. R5-5: stable `[@sourceId]` citations. R5-6: critique, read-only by construction. R5-8: the Draft tab's section editor. R5-9: the assist-mode picker and AI content block. R5-10 (12 November 2026): the critique panel is reachable below the Draft editor, reads saved student writing, renders source-linked feedback, provider/coverage labels and named source exclusions, and marks comments outdated after edits; another-tab text changes are refused before spending. Component/action tests cover pending, errors, empty and unsaved text, citations, and unchanged writing columns. Browser verification passed on 22 November 2026. R5-11 (12 November 2026): the citation picker searches project sources by author/year/title, inserts stable markers at the cursor without deleting selected words, and offers a Sources link when a source is missing. Insertion is local until Save; no AI text changes. Component tests cover these paths. R5-13 now records a draft event after each successfully persisted Structure/Draft generation and revalidates the dashboard, with best-effort bookkeeping. Coach and failed/refused runs are excluded. The R5-14 automated checks passed, and the signed-in localhost follow-up is recorded in `research/testing.md` §6 |
+| R6 | Built 22 November 2026 | Review shows readiness and grouped, section-linked defense questions. Markdown exports the paper and references with an optional AI-use appendix. BibTeX is a separate download. The signed-in localhost pass checked a real gap in Review, APA 7 Markdown and historical Draft provenance from a Draft-to-Structure fixture. The release-candidate acceptance check is still to be done (`research/testing.md`, R6-12). |
+| R7 | Built 23 November 2026 | Sources offers provider search, DOI and arXiv lookup, duplicate detection, import at the achievable access tier, and validated OA PDF fetching. Live OpenAlex and Crossref calls used an isolated integration database. The signed-in localhost pass imported a Crossref DOI and confirmed the duplicate badge. Deployment verification is still to be done (`research/testing.md`, R7-15). |
+
+### Research workspace redesign (#158–#168)
+
+- [#158](https://github.com/KianAngeles/Thales/pull/158) added the conversational
+  landing composer. [#159](https://github.com/KianAngeles/Thales/pull/159) and
+  [#160](https://github.com/KianAngeles/Thales/pull/160) shipped persistent
+  per-project chats and the chat-first layout with phase navigation.
+- [#163](https://github.com/KianAngeles/Thales/pull/163) and
+  [#164](https://github.com/KianAngeles/Thales/pull/164) added the project
+  context panel and citation click-through. [#165](https://github.com/KianAngeles/Thales/pull/165)
+  added the Write-mode handoff card. [#166](https://github.com/KianAngeles/Thales/pull/166)
+  capped the initial citation display at three chips per claim and resolved
+  bare-number markers from the saved source pack.
+- [#167](https://github.com/KianAngeles/Thales/pull/167) polished sidebar
+  selection, project-chat rows, and the collapsed rail.
+  [#168](https://github.com/KianAngeles/Thales/pull/168) shipped draft quotes,
+  the Draft charge cap, and Coach on a plain section open. The same merge
+  range includes session retry in #161 and tooling upkeep in #162.
+
+**Integrity rules.** The model selects source markers. Only code resolves
+them against the saved source pack and emits the citations. Chat can offer
+a Write handoff and must never write into a paper section. Drafting runs in the
+editor for one section at a time. Coach is the default and Draft requires
+opt-in. Student text and AI text stay in separate fields.
 
 ### What R3-19 verified, and what it did not
 
@@ -191,13 +210,13 @@ plan against these:
 | One Synthesize run, 12 cards in the pack — 8 Oct 2026 | **145 credits**, against a 275-credit hold |
 | Regenerate all briefs, 3 of 4 sections rewritten — 8 Oct 2026 | **121 credits**, against a 294-credit hold |
 
-- **The hold now runs high, not low.** #101 (holds too small) closed on
+- **The 8 October hold baseline ran high.** #101 (holds too small) closed on
   8 October 2026: #116 sizes a research hold from the prompt the run sends, and
   neither 8 October run was under-held. The gap has inverted — the hold is
   1.9–2.4x the charge, and the gate compares the *hold* with what is left, so a
-  student with 200 credits remaining is refused a 121-credit run. That is
-  **#126**, deliberately unfixed until R5. Budget your test account against the
-  actual costs above, but expect a refusal at roughly twice them.
+  student with 200 credits remaining could be refused a 121-credit brief run.
+  These are the measurements that opened **#126**. See **Usage holds** in §4b
+  for the synthesis and drafting changes that followed.
 - **Partial reads are the norm on free providers, not the exception.** 7 of 12
   normal-length papers required a partial read on Groq. If you are testing
   grounding quality and the cards look thin, that is why, and it is expected
@@ -411,10 +430,9 @@ What D4 settles, because R5 has to build all of it and none is negotiable:
 2. Coach is the default mode for **every section** — not per project, and not
    inherited from the last section drafted.
 3. Draft is **opt-in per section**; choosing it once does not enable it again.
-4. Provenance recording is **never conditional on the mode**: `assistMode` is
-   stored per section, and `aiFirstUsedAt` is stamped the first time `aiContent`
-   is non-empty and never cleared. Coach writes no prose, so there is nothing
-   for it to stamp — an absent event, not an exemption
+4. Provenance records the first time AI text is written and the strongest
+   mode that wrote it. Coach writes no prose. The editor's selected mode
+   lives for the current visit, and the legacy `assistMode` column is unused
    (`grounding-and-citations.md` §7).
 5. There is **never a "draft my whole paper" action.**
 
@@ -423,9 +441,9 @@ looks like an obvious convenience. It is refused on purpose: a paper drafted
 section by section is one the student opened section by section, and the R6
 AI-use appendix can only be honest about work that happened that way.
 
-### Next task
+### R5 implementation notes
 
-**R5 — draft** (roadmap.md §8), under way, and nothing blocks it. D4 was
+**R5 — draft** (roadmap.md §8) is built. D4 was
 approved 20 September 2026 as recommended; see *Product decisions* above for
 the five terms R5 implements rather than re-decides.
 
@@ -555,9 +573,10 @@ visible on the Draft tab:
   mode the preference excludes is absent, with a line naming the setting. A
   mode the section's sources rule out is shown disabled with
   `unavailableReason` — now also the sentence the server gate refuses with.
-- **Coach by default, Draft by confirmation.** The selection is the section's
-  stored mode. Draft asks first, for this section by name, and says the
-  section's AI-use record will read Draft once one is generated.
+- **Coach by default, Draft by confirmation.** A plain open starts in Coach.
+  A valid, available mode in a handoff link preselects that mode for the visit.
+  Draft asks first, for this section by name, and says the section's AI-use
+  record will read Draft once one is generated.
 - **One section.** Every request carries the open section's id. The tab has
   exactly one generate control, and only the open section is priced.
 - **The cost before the click is the meter's hold.** The picker and the action
@@ -569,9 +588,8 @@ visible on the Draft tab:
 - **Coach's answer** shows below the picker as questions, marked as unsaved
   and never part of the section. It renders citations with the same chips.
 - **`ai-content-block.tsx`** is R5-8's AI column, extracted unchanged.
-- **Cost of the page:** the project page now assembles the open section's
-  pack on every load, whichever tab is showing, because the shell prerenders
-  every panel.
+- **Cost of the page:** the project page assembles the open section's pack
+  for the picker while the Draft tab is open.
 
 **R5-13 built 12 November 2026.** Successful Structure and Draft generations
 record `RESEARCH_SECTION_DRAFTED` after the owner-scoped prose write succeeds,
@@ -632,12 +650,9 @@ Four things from R4 belong inside R5 rather than after it:
   of both, so boilerplate feeds straight through. Cards built before #123 are
   flagged rather than rewritten, so briefs grounded on flagged cards should be
   regenerated once their cards are.
-- **#126 — holds over-reserve 1.9–2.4x.** R5 adds drafting and critique
-  through the same `estimatePromptGeneration` → `estimateUsage` path, with
-  output shapes unlike synthesis or briefs (a draft scales with its word
-  target; a critique is short). Decide how a hold sizes output once, with
-  those call shapes in view, rather than tuning `OUTPUT_FILL` now and again
-  in R5.
+- **#126 — holds over-reserved 1.9–2.4x in the October baseline.** Drafting
+  now uses per-mode sizing through the shared estimator. See **Usage holds**
+  in §4b for the remaining synthesis and brief work.
 
 #109 and #110 are closed (28 September and 1 October 2026). Still un-run from
 R4's pass itself — the full eleven-source distribution across the outline, note filing,
@@ -1539,7 +1554,7 @@ August 2026.
 ```
   entry point ──► beginMeteredTurn / runMetered
                     │
-                    ├─ 1. open today's UsagePeriod   (lazy upsert on userId+dayKey)
+                    ├─ 1. open today's UsagePeriod   (skip duplicate insert, then re-read)
                     ├─ 2. sweep orphaned holds
                     ├─ 3. RESERVE  ── one conditional UPDATE ── no row ⇒ 429
                     │
@@ -1547,22 +1562,40 @@ August 2026.
                     │        gemini.ts / ai/providers.ts ─────────┤ accumulator
                     │                                             │
                     └─ 5. SETTLE, always in a finally ◄───────────┘
-                             reserved -= estimate ; spent += actual
+                             reserved -= estimate
+                             spent += charge
 ```
 
 Two numbers, and they are not the same thing:
 
 - **Estimated** — computed before the call from prompt size and shape. Sizes
   the hold that stops two simultaneous requests both slipping past the last of
-  the allowance. **Never shown to anyone.**
-- **Actual** — the token counts the provider itself returned. This is what the
-  bar is made of.
+  the allowance. The Draft tab shows this hold as its credit quote.
+- **Actual** — metered usage across attempts. The usage entry retains it even
+  when a Draft run charges less. The allowance bar uses the charged total.
 
-All three providers report real counts on every path, streaming included, so
-the estimate is reconciled away seconds after it is made. That is why the
-complexity scoring in `usage/credits.ts` is kept small: it sizes a hold, it
-does not decide a charge. If the estimate-versus-actual data ever shows the
-multiplier is not earning its place, delete it rather than tune it.
+Provider token counts are used when available. When they are missing, the
+usage entry marks the fallback counts. Complexity scoring in
+`src/features/usage/domain/credits.ts` sizes the hold.
+
+### Usage holds
+
+- [#127](https://github.com/KianAngeles/Thales/issues/127) is closed. Two
+  requests could race while opening the day's `UsagePeriod`.
+  `src/features/usage/server/period.ts` now uses `createMany` with
+  `skipDuplicates` and re-reads the saved period
+  ([#150](https://github.com/KianAngeles/Thales/pull/150)).
+- [#126](https://github.com/KianAngeles/Thales/issues/126) is partly addressed.
+  [#168](https://github.com/KianAngeles/Thales/pull/168) uses one server
+  estimator for the displayed quote and hold in Coach, Structure, and Draft.
+  Draft charges the lesser of actual usage across attempts and the quote,
+  while keeping uncapped usage in the ledger. Coach is the default on a
+  plain open. The application no longer reads or writes the legacy
+  `assistMode` column.
+- Synthesis got an initial calibration in
+  [#151](https://github.com/KianAngeles/Thales/pull/151). Broader validation
+  and calibration of synthesis holds, and right-sizing holds for brief runs,
+  remain open under #126.
 
 ### Things that will bite you
 
@@ -1583,8 +1616,9 @@ multiplier is not earning its place, delete it rather than tune it.
   tier is capped in requests per day, not tokens, so a purely token-based bar
   reads 40% while Google is already refusing everything. Expect to see the bar
   jump on request count with barely any credits spent.
-- **Settling never fails a reply.** If the settle write throws it is logged and
-  swallowed; the hold is left for the sweep to reclaim within 5 minutes.
+- **Cleanup retries once.** Release and settlement are idempotent. If both
+  attempts fail, the hold is eligible for expiry after five minutes and a
+  later metered request sweeps it.
 
 ### Calibration
 
@@ -1592,8 +1626,8 @@ multiplier is not earning its place, delete it rather than tune it.
 weights can be fitted from real traffic. First thing worth looking at:
 `OUTPUT_FILL` (0.6) is the largest error source for short chats — a real reply
 of 31 output tokens against a 2048 ceiling currently reserves ~7x what it
-costs. The hold is released immediately, so this is safe, but it makes the gate
-refuse earlier than it needs to under concurrency.
+costs. The hold is released when the turn settles. Until then it can make the
+gate refuse another request earlier than necessary.
 
 Also watch the share of rows with `tokensMeasured: false`. That is the accuracy
 metric for the whole system; if it climbs, a provider has stopped returning
