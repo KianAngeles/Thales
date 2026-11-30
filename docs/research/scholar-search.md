@@ -1,6 +1,8 @@
 # R7 — Scholar Search and Source Discovery
 
-The Sources tab implements this design. §11 records the dependencies from R0–R6.
+The Sources tab implements this design. R7 landed on 23 November 2026
+([#157](https://github.com/KianAngeles/Thales/pull/157)). §11 records the
+dependencies from R0–R6.
 
 The governing rule of this entire document:
 
@@ -103,17 +105,34 @@ The arXiv adapter uses that table to coordinate a deployment-wide request lease.
 
 Modelled on `lib/ai/provider-order.ts`, and deliberately *not* identical to it:
 
-- **Search** queries OpenAlex first. On failure or empty result, Crossref. arXiv
-  is queried in parallel only when the project's `field` suggests a
-  covered discipline, or when the student ticks it. Semantic Scholar is queried
-  only to enrich (abstracts, OA links) for results already returned, and its
-  failure is invisible.
+- **Automatic search** queries OpenAlex first. On failure or an empty result,
+  it tries Crossref if the filters are compatible. Crossref cannot apply
+  **Open access only** or the **Review** work type, so those filters skip
+  Crossref fallback. Automatic search runs arXiv in parallel for relevant
+  project fields or when **Preprint** is selected. An explicit arXiv search
+  supports **Any type** and **Preprint**. Semantic Scholar enriches existing
+  results with abstracts, OA links, and citation counts where available.
 - **Failure is labelled, never silent.** If OpenAlex is down and results came
   from Crossref, the UI says which provider answered — the same discipline the
   provider badge on a chat reply already follows.
 - **Total failure** returns an empty state that says the search services are
   unreachable and offers manual entry and PDF upload, which always work.
 - No provider is required for the feature to be usable. Discovery is additive.
+
+The panel currently allows unsupported combinations, such as an explicit
+Crossref search with **Open access only**, and shows no matches without a
+filter-specific explanation.
+
+### Verification
+
+[#157](https://github.com/KianAngeles/Thales/pull/157) records live OpenAlex and
+Crossref requests against an isolated integration database. The signed-in
+localhost check imported a Crossref DOI at metadata-only tier and repeated
+the lookup to verify the **In this project** badge. Semantic Scholar was
+stubbed in that walkthrough. Recorded fixtures and automated tests cover
+arXiv, Semantic Scholar enrichment, pagination, and automatic PDF validation.
+Live deployment verification is still to be done. See
+[`testing.md`](./testing.md#r7-15-scholar-search-verification) for the scope.
 
 ---
 
@@ -194,7 +213,8 @@ A distinct, simpler path that must exist because it is how a student with a
 reading list actually works: paste a DOI, get a verified source.
 
 1. Normalize the input — accepts a bare DOI, a `doi.org` URL, or an arXiv id.
-2. Look up Crossref (`/works/{doi}`), falling back to OpenAlex.
+2. Look up a DOI in Crossref (`/works/{doi}`), falling back to OpenAlex. Look up
+   an arXiv ID in arXiv.
 3. On a hit, create the `ResearchSource` with `metadataVerified = true` and
    `access = METADATA_ONLY` (or `ABSTRACT_ONLY` when an abstract came back).
 4. On a miss, say so plainly and offer manual entry pre-filled with whatever was

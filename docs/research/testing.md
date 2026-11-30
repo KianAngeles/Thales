@@ -251,9 +251,9 @@ milestone (R3 and R6), on a real account with real providers:
   `Document.user` once caused.
 - Light and dark mode on every new surface.
 
-### R6-12 verification — completed 22 November 2026
+### R6-12 localhost verification — 22 November 2026
 
-The M2 release gate passed on localhost using a signed-in disposable account.
+The M2 walkthrough passed on localhost using a signed-in disposable account.
 The fixture used a synthetic paper with an APA 7 journal entry, a second
 unconfirmed reference, an empty Results section, an unaddressed sub-question,
 and a Methods draft that measures perceived preparedness without a baseline
@@ -274,12 +274,26 @@ followed by a Structure write for Methods.
   date, and the required coaching scope sentence. The BibTeX download
   contained the stored article fields. Both files were inspected on disk.
 
+Readiness was checked in Review. The Markdown covered the paper, references,
+and the selected appendix. The signed-in acceptance check on the release
+candidate is still to be done. It covers three checks.
+
+- Show a real gap in Review.
+- Check the required citation style in the Markdown download.
+- Verify historical Draft provenance after a Structure regeneration.
+
 The automated suite covers all four citation styles, the no-appendix export,
 empty project export, history with no recorded AI writing, invalid review
 citations, and the export route's authentication, ownership, and rate limit.
 No schema change or DOCX converter is required for this phase.
 
 ### R7-15 Scholar Search verification
+
+[#157](https://github.com/KianAngeles/Thales/pull/157), merged on 23 November
+2026, records live OpenAlex and Crossref requests against an isolated
+integration database. A signed-in localhost check imported a Crossref DOI as
+a metadata-only source and repeated the lookup to confirm **In this project**.
+Semantic Scholar enrichment was stubbed for that walkthrough.
 
 The provider suite uses recorded work metadata and Atom fixtures. It exercises
 filter mapping, OpenAlex cursors, Crossref offsets and DOI lookup, the arXiv
@@ -294,15 +308,22 @@ tests cover public-address checking and pinning, checked redirects, MIME and
 size checks, and preserving the citation when an automatic fetch fails.
 A source gains full-text access only after it has an owned, readable document.
 
-Live provider verification in a deployment requires the cache migration and a
-monitored `SCHOLAR_CONTACT_EMAIL`. OpenAlex cursors beyond page one also require
-`OPENALEX_API_KEY`.
+arXiv, Semantic Scholar enrichment, pagination, and automatic PDF validation
+are covered by fixtures or automated checks. A live pass for those paths and
+deployment provider verification are still to be done. The deployment check
+requires the cache migration and a monitored `SCHOLAR_CONTACT_EMAIL`.
+OpenAlex cursors beyond page one also require `OPENALEX_API_KEY`.
 
-### Owed by R5's manual pass — recorded before it runs
+Crossref cannot apply **Open access only** or **Review**, so automatic search
+skips it as a fallback for those filters. An explicit Crossref search still
+allows those combinations in the form and returns no matches. arXiv accepts
+**Any type** and **Preprint**, and Semantic Scholar is enrichment only. See
+[`scholar-search.md`](./scholar-search.md#fallback-behaviour).
 
-R5 has had no manual pass yet. These are already known to be covered by
-nothing else, so the pass must not close without them, or must say it didn't,
-as §6a does for R4:
+### Checklist written before R5's manual pass
+
+These items needed manual coverage when the checklist was written. The R5
+follow-ups below record what was exercised.
 
 - **Dark mode on the real Draft tab.** R5-8 and R5-9 were checked in light and
   dark only from isolated component screenshots: the real components, fixture

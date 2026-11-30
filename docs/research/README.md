@@ -4,8 +4,8 @@ Documentation for Thales' Research Workspace — a persistent project surface th
 carries a student through a formal academic paper: research question → sources →
 synthesis → outline → draft → defense.
 
-**Status: R0-R4 complete; R5-R7 planned. M1 has shipped.** A student can
-create a research project, turn a topic into a saved research question, add
+**Status: R0–R7 are built.** A student can create a research project,
+turn a topic into a saved research question, add
 sources by upload or by hand, confirm the citation, triage and reorder them,
 keep notes, get a cached card per source — and then synthesise across all of
 them: a literature matrix and coverage warnings that cost no AI call at all,
@@ -13,7 +13,12 @@ and one metered run producing themes, contradictions and a gap analysis in
 which every finding links to a source they uploaded. From R4 they can also
 turn that into a writing plan: a template skeleton that costs nothing, a brief
 per section, sources and notes assigned across them, and a visible flag on any
-section nothing supports. Nothing is drafted yet; that is R5.
+section nothing supports. Draft offers Coach, Structure, and opt-in Draft
+for one section at a time, with student and AI text kept separate. Review
+shows readiness and defense questions and downloads Markdown and BibTeX.
+Sources also offers scholarly search and DOI or arXiv import. See
+[`roadmap.md`](./roadmap.md) for the release gate and
+[`testing.md`](./testing.md) for verification.
 
 "Complete" here means the phase's Exact features in
 [`roadmap.md`](./roadmap.md) are reachable from the interface, not merely
@@ -63,8 +68,8 @@ repeating.
 | Milestone | Phases | Promise |
 | --- | --- | --- |
 | **M1** | R0 · R1 · R2 · R3 | Organize and synthesize your research sources |
-| **M2** | R4 · R5 · R6 | Plan and defend your paper |
-| **M3** | R7 | Find sources without leaving Thales |
+| **M2 — Plan and defend your paper** | R4 · R5 · R6 | Draft one section at a time, review readiness, and export the paper |
+| **M3 — Scholar search** | R7 | Find sources without leaving Thales |
 
 ---
 

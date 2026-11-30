@@ -569,7 +569,7 @@ column.
 | R4 | `ResearchSection`, the `SectionSources` join, `ResearchNote.sectionId` |
 | R5 | `DraftAssistMode`, `ResearchSection` draft columns, `UserPreference.researchDraftMode`, `ProgressEventType.RESEARCH_SECTION_DRAFTED`. **Not** `UsageFeature.RESEARCH_WRITING` — R1 adds it. A second R5 migration renames the `researchDraftMode` values (the D4 amendment): a column default and one data `UPDATE`. A third, R5-4's, adds `aiContentMode`, `aiPackSourceIds` and `aiStrongestMode`, and the provenance trigger that owns `aiFirstUsedAt` and `aiStrongestMode` (§6) |
 | R6 | No schema change — `READINESS_REPORT` and `DEFENSE_QUESTIONS` are `ResearchArtifactKind` values added in R3 |
-| R7 | `ResearchSourceOrigin.DISCOVERED` usage only; `external*` columns and `ResearchSourceAccess` ship in **R2** so R7 needs no migration against live data |
+| R7 | [`20261122090000_add_scholar_cache`](../../prisma/migrations/20261122090000_add_scholar_cache/migration.sql) adds the shared `ScholarCacheEntry` model, with a unique lookup key and an expiry index. Discovered sources use `ResearchSourceOrigin.DISCOVERED`, the `external*` columns, and `ResearchSourceAccess` from R2. |
 
 **Adding an enum value and using it are two migrations, not one.** Postgres
 will not let a new enum value be *used* in the transaction that adds it, and
