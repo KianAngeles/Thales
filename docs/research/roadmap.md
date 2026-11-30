@@ -1239,9 +1239,12 @@ as Structure. DOCX is outside the gate (see `docs/research/roadmap.md` §9).
 The signed-in localhost pass on 22 November 2026 found a methodology gap in
 Review, checked the APA 7 references in the Markdown download, and verified
 the appendix against a fixture with Draft followed by Structure. The signed-in
-release-candidate acceptance check is still to be done. Confirm a real gap
-in Review, the required citation style in the download, and historical Draft
-provenance after a Structure regeneration.
+M2 release-candidate acceptance check was completed on localhost on
+30 November 2026. It covered one project, verifying Review gaps, APA 7
+Markdown, and historical Draft provenance after a Structure regeneration.
+M3 deployment verification remains pending.
+See [`testing.md`](./testing.md#m2-release-candidate-acceptance--30-november-2026)
+for the scope.
 
 ### Explicitly NOT in R6
 No submission, sharing, or collaboration. No plagiarism or AI-detection scoring.
