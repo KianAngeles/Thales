@@ -8,6 +8,7 @@ import {
   ASSIST_MODE_DESCRIPTIONS, ASSIST_MODE_LABELS, ASSIST_MODE_ORDER, formatAssistCost,
   unavailableReason, type SectionAssist,
 } from "@/src/features/research/domain/assist-mode";
+import { sectionTitleLabels } from "@/src/features/research/domain/section-text";
 import { draftHandoffHref, type DraftRequest, type HandoffSection } from "@/src/features/research/domain/write-handoff";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
@@ -33,7 +34,7 @@ export function WriteHandoffCard({ projectId, request, sections }: {
   const title = request.kind === "whole-paper"
     ? "Thales drafts one section at a time"
     : missingTitle ? `This project has no ${missingTitle} section yet` : section?.title ?? "Choose a section to write";
-  const titles = sections.map(({ title }) => title.trim().replace(/\s+/g, " ").toLowerCase());
+  const sectionLabels = sectionTitleLabels(sections);
 
   return (
     <Card role="group" aria-labelledby={heading} tone="quiet" className="@container mt-3 min-w-0 space-y-3 px-3 py-4 sm:px-4">
@@ -80,18 +81,12 @@ export function WriteHandoffCard({ projectId, request, sections }: {
         </div>
       ) : sections.length ? (
         <div className="flex flex-wrap gap-2">
-          {sections.map(({ id, title: sectionTitle }, index) => {
-            const matches = titles.filter((name) => name === titles[index]);
-            const label = matches.length > 1
-              ? `${sectionTitle} ${titles.slice(0, index + 1).filter((name) => name === titles[index]).length}`
-              : sectionTitle;
-            return (
-              <Button key={id} variant="secondary" size="sm" className="h-auto min-h-11 min-w-11 max-w-full whitespace-normal text-left"
-                onClick={() => router.push(draftHandoffHref(projectId, id))}>
-                <span className="min-w-0 wrap-anywhere">{label}</span>
-              </Button>
-            );
-          })}
+          {sections.map(({ id, title: sectionTitle }) => (
+            <Button key={id} variant="secondary" size="sm" className="h-auto min-h-11 min-w-11 max-w-full whitespace-normal text-left"
+              onClick={() => router.push(draftHandoffHref(projectId, id))}>
+              <span className="min-w-0 wrap-anywhere">{sectionLabels.get(id) ?? sectionTitle}</span>
+            </Button>
+          ))}
         </div>
       ) : !missingTitle && (
         <Button variant="secondary" size="sm" className="min-h-11"

@@ -196,4 +196,80 @@ describe("project export route", () => {
     expect(bibtex.headers.get("content-disposition")).toMatch(/\.bib"$/);
     expect(await bibtex.text()).toContain("Reminder Schedules");
   });
+
+  it("preserves literal ampersands and escapes angle brackets as Markdown punctuation", async () => {
+    mocks.project.mockResolvedValueOnce({ ...project, title: "Notes <b> & examples", citationStyle: "APA7" });
+    mocks.sources.mockResolvedValueOnce([{
+      ...sourceA,
+      title: "Recall & <b> Practice",
+      authors: [{ given: "Maria", family: "Ramirez" }, { given: "Sam", family: "Patel" }],
+      year: 2016,
+    }]);
+    mocks.drafts.mockResolvedValueOnce([{
+      ...draft,
+      title: "Methods <b>",
+      studentContent: "Recall & practice [@alpha].\n\n<b>Literal</b> and [notes] *as written*.",
+    }]);
+    const body = await (await download("?format=markdown")).text();
+
+    expect(body).toContain("# Notes \\<b\\> & examples");
+    expect(body).toContain("## Methods \\<b\\>");
+    expect(body).toContain("Recall & practice (Ramirez & Patel, 2016).");
+    expect(body).toContain("\\<b\\>Literal\\</b\\> and \\[notes\\] \\*as written\\*.");
+    expect(body).toContain("Ramirez, M., & Patel, S. (2016). Recall & \\<b\\> Practice.");
+    expect(body).not.toMatch(/&(?:amp|lt|gt);|<\/?b>/);
+  });
+
+  it("uses the same numbered titles for repeated headings and AI-use entries", async () => {
+    mocks.drafts.mockResolvedValueOnce([
+      { ...draft, title: "Appendix", studentContent: "First appendix." },
+      { ...draft, id: "results", title: "Results", order: 1, aiStrongestMode: null, aiFirstUsedAt: null },
+      {
+        ...draft, id: "appendix-2", title: "Appendix", order: 2,
+        studentContent: "Second appendix.", aiStrongestMode: "STRUCTURE",
+      },
+    ]);
+    const body = await (await download("?format=markdown&appendix=1")).text();
+
+    expect(body.match(/^## .+$/gm)).toEqual([
+      "## Research question", "## Appendix 1", "## Results", "## Appendix 2", "## AI-use appendix",
+    ]);
+    expect(body).toContain("## Appendix 1\n\nFirst appendix.");
+    expect(body).toContain("## Appendix 2\n\nSecond appendix.");
+    expect(body).toContain("- Appendix 1 — AI drafted prose");
+    expect(body).toContain("- Appendix 2 — AI produced a structural scaffold");
+    expect(body.trimEnd().endsWith(AI_USE_SCOPE)).toBe(true);
+  });
+
+  it("keeps a single Appendix title unnumbered", async () => {
+    mocks.drafts.mockResolvedValueOnce([{ ...draft, title: "Appendix" }]);
+    const body = await (await download("?appendix=1")).text();
+
+    expect(body.match(/^## Appendix.*$/gm)).toEqual(["## Appendix"]);
+    expect(body).toContain("- Appendix — AI drafted prose");
+  });
+
+  it("keeps BibTeX author separators, TeX escaping and locators unchanged", async () => {
+    mocks.sources.mockResolvedValueOnce([{
+      ...sourceA,
+      title: "Recall & <Practice>",
+      authors: [...sourceA.authors, { given: "", family: "Study & Learning Lab" }],
+      url: "https://example.org/paper?a=1&b=2",
+    }]);
+    const response = await download("?format=bibtex");
+
+    expect(await response.text()).toBe([
+      "@article{thales-alpha,",
+      "  author = {Alvarez, Tara and {Study \\& Learning Lab}},",
+      "  title = {{Recall \\& \\textless{}Practice\\textgreater{}}},",
+      "  journal = {Journal of Learning},",
+      "  year = {2022},",
+      "  volume = {8},",
+      "  number = {2},",
+      "  pages = {31--42},",
+      "  url = {https://example.org/paper?a=1&b=2}",
+      "}",
+      "",
+    ].join("\n"));
+  });
 });
