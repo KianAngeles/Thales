@@ -68,7 +68,7 @@ export function Segmented<T extends string | number | boolean>({
       aria-label={label}
       onKeyDown={handleKeyDown}
       className={[
-        "flex shrink-0 gap-0.5 rounded-full border border-border bg-surface/70 p-0.5",
+        "flex shrink-0 gap-0.5 rounded-control border border-border-strong bg-surface p-0.5",
         block ? "w-full" : "",
         className,
       ]
@@ -87,10 +87,10 @@ export function Segmented<T extends string | number | boolean>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(option.value)}
             className={[
-              "rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "rounded-row px-3 py-1 text-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               block ? "flex-1" : "",
               selected
-                ? "bg-primary text-on-primary shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+                ? "bg-active text-foreground"
                 : "text-muted hover:text-foreground",
             ]
               .filter(Boolean)

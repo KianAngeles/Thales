@@ -17,7 +17,7 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", {
 });
 
 const primaryLinkClass =
-  "inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-on-primary transition hover:-translate-y-0.5 hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const secondaryLinkClass =
   "inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground transition hover:-translate-y-0.5 hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -283,9 +283,6 @@ export default async function DashboardPage() {
 
       <Card className="relative overflow-hidden p-0">
         <div className="relative overflow-hidden px-6 py-9 sm:px-9 sm:py-11 lg:px-12 lg:py-12">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(29,79,134,0.16),transparent_36%),radial-gradient(circle_at_bottom_left,rgba(94,127,143,0.14),transparent_38%)]" />
-          <div className="pointer-events-none absolute -right-20 top-0 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
-
           <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <h1 className="text-wrap-balance font-serif text-4xl leading-tight text-foreground sm:text-5xl">

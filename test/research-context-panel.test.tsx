@@ -266,7 +266,7 @@ it.each(["Enter", " "])("keeps native %s activation and restores chip focus afte
   // JSDOM does not synthesize the click that a browser dispatches for a native button.
   fireEvent.click(chip, { detail: 0 });
   const sheet = screen.getByRole("dialog", { name: "Project context" });
-  expect(sheet.classList.contains("rounded-t-3xl")).toBe(true);
+  expect(sheet.classList.contains("rounded-t-dialog")).toBe(true);
   const heading = within(sheet).getByRole("heading", { name: paper.title });
   await waitFor(() => expect(document.activeElement).toBe(heading));
   fireEvent.keyDown(heading, { key: "Escape" });
@@ -392,7 +392,7 @@ it.each([1280, 1024, 360])("opens the responsive drawer at %ipx and traps and re
   act(() => trigger.focus());
   fireEvent.click(trigger);
   const drawer = screen.getByRole("dialog", { name: "Project context" });
-  expect(drawer.classList.contains("rounded-t-3xl")).toBe(true);
+  expect(drawer.classList.contains("rounded-t-dialog")).toBe(true);
   expect(drawer.classList.contains("md:rounded-none")).toBe(true);
   expect(drawer.parentElement?.classList.contains("md:items-stretch")).toBe(true);
   const first = within(drawer).getByRole("button", { name: "Close context" });

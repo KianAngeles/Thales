@@ -168,7 +168,7 @@ export function Dialog({
           aria-hidden="true"
           data-dialog-backdrop=""
           onClick={() => onCloseRef.current()}
-          className="fixed inset-0 cursor-default bg-foreground/25 backdrop-blur-sm"
+          className="fixed inset-0 cursor-default bg-scrim"
         />
       ) : null}
 
@@ -182,15 +182,15 @@ export function Dialog({
         aria-describedby={description ? descriptionId : undefined}
         className={variant === "drawer"
           ? endDrawer
-            ? "relative z-10 max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow)] md:max-h-dvh md:max-w-sm md:rounded-none md:border-l md:border-t-0"
-            : "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border bg-surface p-4 shadow-[var(--shadow)]"
-          : "relative z-10 my-auto w-full rounded-[28px] border border-border bg-surface p-6 shadow-[var(--shadow)] " + panelWidths[size]}
+            ? "relative z-10 max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-dialog border-t border-border-strong bg-background pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow)] md:max-h-dvh md:max-w-sm md:rounded-none md:border-l md:border-t-0"
+            : "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border-strong bg-sidebar p-4 shadow-[var(--shadow)]"
+          : "relative z-10 my-auto w-full rounded-dialog border border-border-strong bg-background p-6 shadow-[var(--shadow)] " + panelWidths[size]}
       >
-        <h2 id={titleId} className={variant === "drawer" ? "sr-only" : "font-serif text-2xl text-foreground"}>
+        <h2 id={titleId} className={variant === "drawer" ? "sr-only" : "text-title font-semibold text-foreground"}>
           {title}
         </h2>
         {description ? (
-          <p id={descriptionId} className="mt-2 text-sm leading-7 text-muted">
+          <p id={descriptionId} className="mt-1.5 text-ui leading-6 text-muted">
             {description}
           </p>
         ) : null}

@@ -239,7 +239,7 @@ export function Menu({
             : "absolute top-[calc(100%+8px)] z-40",
         !portal && (align === "end" ? "right-0" : "left-0"),
         !panelClassName ? "w-60" : "",
-        "rounded-2xl border border-border bg-surface p-1.5 shadow-[var(--shadow)]",
+        "rounded-panel border border-border-strong bg-surface p-1 shadow-[var(--shadow)]",
         portal && !portalStyle ? "invisible" : "",
         panelClassName,
       ]
@@ -357,10 +357,10 @@ export function MenuItem({
       onClick={onSelect}
       disabled={disabled}
       className={[
-        "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
+        "flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-disabled",
         tone === "danger"
-          ? "text-error hover:bg-error/10"
-          : "text-foreground hover:bg-surface-strong",
+          ? "text-warning hover:bg-warning/10"
+          : "text-foreground hover:bg-active",
         className,
       ].join(" ")}
     >
@@ -370,7 +370,7 @@ export function MenuItem({
 }
 
 const menuLinkClassName =
-  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-ui text-foreground transition-colors hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * An item that navigates rather than acting.
@@ -428,5 +428,5 @@ export function MenuLinkItem({
 }
 
 export function MenuSeparator() {
-  return <div role="separator" className="mx-1.5 my-1 h-px bg-border" />;
+  return <div role="separator" className="mx-1 my-1 h-px bg-border" />;
 }

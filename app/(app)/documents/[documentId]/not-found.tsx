@@ -17,7 +17,7 @@ export default function DocumentNotFound() {
       <div className="mt-6">
         <Link
           href="/documents"
-          className="inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-white hover:-translate-y-0.5 hover:bg-primary-strong"
+          className="inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-on-primary hover:-translate-y-0.5 hover:bg-primary-strong"
         >
           Back to documents
         </Link>

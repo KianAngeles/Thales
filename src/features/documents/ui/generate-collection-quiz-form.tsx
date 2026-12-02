@@ -52,7 +52,7 @@ export function GenerateCollectionQuizForm({
               ? `Add at least ${minimumDocuments} documents to "${collectionName}" to quiz across them.`
               : undefined
           }
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary transition hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
         >
           {pending ? <Spinner className="size-4 animate-spin" /> : null}
           {pending

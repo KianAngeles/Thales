@@ -3,24 +3,27 @@ import type { HTMLAttributes } from "react";
 type BadgeProps = HTMLAttributes<HTMLSpanElement> & {
   tone?: "neutral" | "primary" | "success" | "warning" | "error";
   /**
-   * `md` is the page eyebrow. `sm` is the status pill that sits inside a card
-   * header or a table row, where the eyebrow's tracking is too airy to read at
-   * a glance.
+   * `sm` is the status chip inside a card header or a table row; `md` is the
+   * same chip a step larger. Graphite has no eyebrow pill: neither size is
+   * uppercased or letter-spaced.
    */
   size?: "sm" | "md";
 };
 
+// Monochrome except for amber, which marks a warning. `primary` and `success`
+// are kept as values so existing call sites compile; they render as a slightly
+// stronger neutral rather than a colour. `error` is a warning in Graphite.
 const toneClassNames: Record<NonNullable<BadgeProps["tone"]>, string> = {
-  neutral: "border-border bg-surface text-muted",
-  primary: "border-primary/15 bg-primary/10 text-primary",
-  success: "border-success/15 bg-success/10 text-success",
-  warning: "border-warning/15 bg-warning/10 text-warning",
-  error: "border-error/15 bg-error/10 text-error",
+  neutral: "border-border-strong text-muted",
+  primary: "border-border-stronger text-foreground",
+  success: "border-border-stronger text-foreground",
+  warning: "border-warning/45 text-warning",
+  error: "border-warning/45 text-warning",
 };
 
 const sizeClassNames: Record<NonNullable<BadgeProps["size"]>, string> = {
-  sm: "px-2.5 py-0.5 text-[11px] tracking-[0.14em]",
-  md: "px-3 py-1 text-xs tracking-[0.18em]",
+  sm: "px-2 py-px text-label",
+  md: "px-2.5 py-0.5 text-meta",
 };
 
 export function Badge({
@@ -32,7 +35,7 @@ export function Badge({
   return (
     <span
       className={[
-        "inline-flex items-center whitespace-nowrap rounded-full border font-semibold uppercase",
+        "inline-flex items-center whitespace-nowrap rounded-full border bg-transparent font-medium",
         sizeClassNames[size],
         toneClassNames[tone],
         className,

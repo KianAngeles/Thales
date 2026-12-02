@@ -9,7 +9,7 @@ const links = [
 
 export function MarketingHeader() {
   return (
-    <header className="sticky top-0 z-20 border-b border-border/60 bg-background/80 backdrop-blur-xl">
+    <header className="sticky top-0 z-20 border-b border-border bg-background">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-6 px-6 py-4 lg:px-10">
         <SiteMark href="/about" />
         <nav className="hidden items-center gap-7 text-sm text-muted md:flex">
@@ -28,7 +28,7 @@ export function MarketingHeader() {
           </Link>
           <Link
             href="/signup"
-            className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
+            className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-strong"
           >
             Start the workspace
           </Link>

@@ -71,7 +71,7 @@ function Toast({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       className={[
-        "pointer-events-auto relative w-full overflow-hidden rounded-xl border border-border bg-surface py-3 pl-4 pr-9 text-sm text-foreground shadow-sm",
+        "pointer-events-auto relative w-full overflow-hidden rounded-panel border border-border-strong bg-surface py-3 pl-4 pr-9 text-ui text-foreground shadow-[var(--shadow)]",
         leaving
           ? "animate-[toast-out_160ms_ease-in_forwards]"
           : "animate-[toast-in_200ms_ease-out]",
@@ -86,7 +86,7 @@ function Toast({
         type="button"
         onClick={requestClose}
         aria-label="Dismiss notification"
-        className="absolute right-2 top-2 rounded-full p-1 text-muted transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute right-2 top-2 rounded-row p-1 text-muted transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <CloseIcon className="size-3.5" />
       </button>

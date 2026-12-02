@@ -1,7 +1,23 @@
 import type { Metadata } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
 import { ToastProvider } from "@/src/ui/toast-context";
 import { readAppearanceCookie } from "@/src/features/settings/server/appearance-cookie";
 import "./globals.css";
+
+// Self-hosted by next/font at build time, so no request goes to Google from
+// the browser. Exposed as CSS variables rather than a className so globals.css
+// owns the stacks and their system fallbacks.
+const geist = Geist({
+  subsets: ["latin"],
+  variable: "--font-geist",
+  display: "swap",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://thales.study"),
@@ -50,7 +66,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className="h-full"
+      className={`h-full ${geist.variable} ${geistMono.variable}`}
       // Absent for System, on purpose: globals.css guards the
       // prefers-color-scheme query with :not([data-theme]), so the attribute
       // being missing is what hands the decision back to the OS.

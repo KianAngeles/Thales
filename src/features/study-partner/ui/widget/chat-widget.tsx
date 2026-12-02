@@ -427,14 +427,14 @@ export function ChatWidget({
   if (!open) {
     return (
       <div className="fixed bottom-5 right-5 z-40 flex items-end gap-2">
-        <span className="mb-3 hidden rounded-2xl rounded-br-sm border border-border bg-surface px-3 py-1.5 text-sm font-medium text-foreground shadow-[var(--shadow)] sm:block">
+        <span className="mb-3 hidden rounded-panel rounded-br-sm border border-border-strong bg-surface px-3 py-1.5 text-ui text-muted sm:block">
           Hello!
         </span>
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open the study helper"
-          className="rounded-full bg-surface p-1.5 shadow-[var(--shadow)] ring-1 ring-border transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="rounded-full border border-border-strong bg-surface p-1.5 transition-colors hover:border-border-stronger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Mascot className="size-14" />
         </button>
@@ -449,7 +449,7 @@ export function ChatWidget({
       role="dialog"
       aria-label="Study helper"
       className={[
-        "fixed bottom-5 right-5 z-40 flex flex-col overflow-hidden rounded-[24px] border border-border bg-surface shadow-[var(--shadow)]",
+        "fixed bottom-5 right-5 z-40 flex flex-col overflow-hidden rounded-card border border-border-strong bg-background shadow-[var(--shadow)]",
         expanded
           ? "h-[min(78vh,760px)] w-[min(880px,calc(100vw-2.5rem))]"
           : "h-[min(70vh,520px)] w-[min(380px,calc(100vw-2.5rem))]",
@@ -488,7 +488,7 @@ export function ChatWidget({
             document is stated rather than implied. It is a fact, not a
             control: detaching happens by leaving the page. */}
         {documentTitle ? (
-          <p className="mt-2.5 flex items-center gap-2 rounded-xl bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary">
+          <p className="mt-2.5 flex items-center gap-2 rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-meta text-muted">
             <DocumentIcon className="size-3.5 shrink-0" />
             <span className="truncate" title={documentTitle}>
               {documentTitle}
@@ -525,7 +525,7 @@ export function ChatWidget({
                   key={ask}
                   type="button"
                   onClick={() => void send(ask)}
-                  className="rounded-xl border border-border/60 px-3 py-2 text-left text-xs font-medium leading-5 text-muted transition-colors hover:border-primary/30 hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-control border border-border-strong px-3 py-2 text-left text-meta leading-5 text-muted transition-colors hover:border-border-stronger hover:bg-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {ask}
                 </button>
@@ -541,15 +541,15 @@ export function ChatWidget({
         {messages.map((message) =>
           message.role === "USER" ? (
             <div key={message.id} className="flex justify-end">
-              <p className="max-w-[85%] whitespace-pre-wrap rounded-[18px] bg-primary/12 px-3.5 py-2 text-sm leading-6 text-foreground">
+              <p className="max-w-[85%] whitespace-pre-wrap rounded-card bg-surface-2 px-3.5 py-2 text-ui leading-6 text-foreground">
                 {message.content}
               </p>
             </div>
           ) : (
-            <div key={message.id} className="text-sm leading-6 text-foreground">
+            <div key={message.id} className="text-ui leading-6 text-body">
               <p className="mb-1.5 flex items-center gap-1.5">
                 <Mascot className="size-4 shrink-0" />
-                <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
+                <span className="text-label font-medium text-faint">
                   Thales
                 </span>
               </p>
@@ -582,7 +582,7 @@ export function ChatWidget({
         {error ? (
           <p
             role="alert"
-            className="rounded-2xl border border-error/25 bg-error/10 px-3 py-2 text-xs leading-5 text-error"
+            className="rounded-control border border-warning/45 px-3 py-2 text-meta leading-5 text-warning"
           >
             {error}
           </p>
@@ -611,13 +611,13 @@ export function ChatWidget({
           }}
           placeholder={documentTitle ? "Ask about this page" : "Ask anything"}
           aria-label="Message Thales"
-          className="max-h-28 flex-1 resize-none rounded-2xl border border-border bg-background/70 px-3.5 py-2.5 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring"
+          className="max-h-28 flex-1 resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring"
         />
         <button
           type="submit"
           disabled={sending || !input.trim()}
           aria-label={sending ? "Sending" : "Send message"}
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-white transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+          className="grid size-9 shrink-0 place-items-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
         >
           <SendIcon className="size-4" />
         </button>

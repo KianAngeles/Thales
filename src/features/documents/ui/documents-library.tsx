@@ -262,7 +262,7 @@ function DocumentCardBody({ document }: { document: DocumentLibraryEntry }) {
         {updatedLabel}
       </div>
 
-      <span className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-primary/30 bg-surface px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:border-primary hover:bg-primary hover:text-white sm:inline-flex">
+      <span className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-primary/30 bg-surface px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:border-primary hover:bg-primary hover:text-on-primary sm:inline-flex">
         {document.nextAction}
         <ArrowRightIcon className="size-3.5" />
       </span>
@@ -622,7 +622,7 @@ export function DocumentsLibrary({
                 type="button"
                 onClick={handleBulkMove}
                 disabled={selectedIds.size === 0 || !moveTarget || isMoving}
-                className="inline-flex h-10 items-center justify-center rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-55"
+                className="inline-flex h-10 items-center justify-center rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-55"
               >
                 {isMoving ? "Moving..." : "Move"}
               </button>
@@ -765,7 +765,7 @@ export function DocumentsLibrary({
           <button
             type="submit"
             disabled={createPending}
-            className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong disabled:opacity-60"
+            className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-strong disabled:opacity-60"
           >
             {createPending ? "Creating..." : "Create"}
           </button>
@@ -810,7 +810,7 @@ export function DocumentsLibrary({
               <button
                 type="submit"
                 disabled={renamePending}
-                className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-strong disabled:opacity-60"
+                className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-strong disabled:opacity-60"
               >
                 {renamePending ? "Saving..." : "Save"}
               </button>

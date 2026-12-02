@@ -8,7 +8,7 @@ export function Input({ className, ...props }: InputProps) {
   return (
     <input
       className={[
-        "h-12 w-full rounded-2xl border border-border bg-surface px-4 text-sm text-foreground outline-none placeholder:text-muted/80 focus:border-primary focus:ring-4 focus:ring-ring",
+        "h-9 w-full rounded-control border border-border-strong bg-surface px-3 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring",
         className,
       ]
         .filter(Boolean)

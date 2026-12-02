@@ -95,7 +95,7 @@ export function SignInPromptProvider({
         <div className="grid gap-3">
           <Link
             href={`/login?next=${next}`}
-            className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-strong"
+            className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-strong"
           >
             Sign in
           </Link>

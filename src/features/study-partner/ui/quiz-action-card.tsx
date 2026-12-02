@@ -62,7 +62,7 @@ export function QuizActionCard({ quiz, compact = false }: QuizActionCardProps) {
       <Link
         href={quiz.href}
         className={[
-          "mt-3 inline-flex items-center gap-2 rounded-full bg-primary font-semibold text-white transition-colors hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "mt-3 inline-flex items-center gap-2 rounded-full bg-primary font-semibold text-on-primary transition-colors hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           compact ? "h-8 px-3.5 text-xs" : "h-10 px-5 text-sm",
         ].join(" ")}
       >

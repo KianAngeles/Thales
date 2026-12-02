@@ -1,33 +1,66 @@
 @import "tailwindcss";
 
+/* --- Graphite ---------------------------------------------------------------
+
+   Monochrome. White (or black, in light) is the only accent and marks the one
+   primary action on a screen; amber is the only colour and is reserved for
+   warnings. Light is a true inverse of dark from the same token names, so a
+   component never needs to know which theme it is in.
+
+   Some names predate Graphite and are kept so nothing has to be renamed in one
+   go: `--surface-strong` is `--surface-2`, `--muted` is the secondary text
+   colour, `--primary-strong` is the primary's hover. `--accent`, `--success`
+   and `--error` survive only as aliases onto the neutral/amber palette, so old
+   call sites lose their colour instead of breaking. New code should not reach
+   for them. */
 :root {
   color-scheme: light;
-  --background: #f6f3ee;
-  --foreground: #142132;
-  --surface: #fffdf9;
-  --surface-strong: #eef2f6;
-  --muted: #5c6a7b;
-  --border: rgba(24, 38, 58, 0.12);
-  --ring: rgba(43, 95, 151, 0.28);
-  --primary: #1d4f86;
-  --primary-strong: #163d67;
-  /* Text and icons drawn on top of --primary. Light keeps white; dark cannot,
-     because dark --primary is a pale blue that white sits on at about 2:1. */
+  --background: #ffffff;
+  --sidebar: #fafafa;
+  --foreground: #171717;
+  --surface: #fafafa;
+  --surface-2: #f5f5f5;
+  --surface-strong: var(--surface-2);
+  --active: #eaeaea;
+  --border: #eaeaea;
+  --border-strong: #e2e2e2;
+  --border-stronger: #d4d4d4;
+  --body: #262626;
+  --muted: #525252;
+  /* Faint and warning are a step darker than the prototype's #6b6b6b and
+     #9f6a32. Those held 4.5:1 on white but dropped under it on the grounds
+     they actually sit on: faint on --active (4.43), warning on --surface
+     (4.39) and on its own 10% tint (4.05), which is where every error and
+     warning message is drawn. These clear 4.5:1 on all of them. */
+  --faint: #666666;
+  --disabled: #a3a3a3;
+  --ring: rgba(23, 23, 23, 0.24);
+  --primary: #171717;
+  --primary-strong: #000000;
+  /* Text and icons drawn on top of --primary. */
   --on-primary: #ffffff;
-  --accent: #5e7f8f;
-  --success: #4d7a61;
-  --warning: #9f6a32;
-  --error: #ab4a4a;
-  --shadow: 0 24px 80px rgba(18, 28, 45, 0.08);
-  --shadow-soft: 0 10px 24px -12px rgba(15, 23, 42, 0.16);
-  --shadow-soft-strong: 0 18px 34px -14px rgba(15, 23, 42, 0.22);
+  --warning: #8f5e2b;
+  --accent: var(--muted);
+  --success: var(--foreground);
+  --error: var(--warning);
+  --scrim: rgba(0, 0, 0, 0.32);
+  /* Thin borders do the work cards and buttons used to do with shadows. The
+     one shadow left is for layers that float over the page — menus, dialogs,
+     the ask widget — where a border alone cannot say "above". */
+  --shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.12);
+  --shadow-soft: none;
+  --shadow-soft-strong: none;
+  /* next/font sets --font-geist and --font-geist-mono on <html>; the rest of
+     each stack is what renders if those files never arrive. */
   --font-sans:
-    "Aptos", "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Arial,
-    sans-serif;
-  --font-display:
-    "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    var(--font-geist), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Graphite has no display face. Kept as a name so `font-serif` and the
+     heading rule below resolve to Geist rather than to a browser default. */
+  --font-display: var(--font-sans);
   --font-mono:
-    "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    var(--font-geist-mono), ui-monospace, "SFMono-Regular", "Cascadia Code",
+    Consolas, monospace;
   /* Vertical padding for list and settings rows. Spacing only: compact fits
      more on screen without introducing a second type scale. */
   --row-padding-y: 1rem;
@@ -44,11 +77,19 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-surface-strong: var(--surface-strong);
-  --color-muted: var(--muted);
+  --color-active: var(--active);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-stronger: var(--border-stronger);
+  --color-body: var(--body);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-disabled: var(--disabled);
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-strong: var(--primary-strong);
@@ -57,63 +98,97 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-error: var(--error);
+  --color-scrim: var(--scrim);
   --font-sans: var(--font-sans);
   --font-serif: var(--font-display);
   --font-mono: var(--font-mono);
+
+  /* Type scale. Named sizes beside Tailwind's own rather than redefining
+     text-sm/text-base, which hundreds of not-yet-converted call sites still
+     lean on: `text-ui` 13 is the base, `text-meta` 12, `text-label` 11,
+     `text-reading` 14 for long-form text, `text-title` 18 for page titles,
+     `text-figure` 22 for headline numbers (set in mono). */
+  --text-ui: 13px;
+  --text-ui--line-height: 1.45;
+  --text-meta: 12px;
+  --text-meta--line-height: 1.4;
+  --text-label: 11px;
+  --text-label--line-height: 1.35;
+  --text-reading: 14px;
+  --text-reading--line-height: 1.65;
+  --text-title: 18px;
+  --text-title--line-height: 1.3;
+  --text-figure: 22px;
+  --text-figure--line-height: 1.2;
+
+  /* Radii: 6 nav rows, 8 buttons and inputs, 10 panels, 12 cards, 16 dialogs.
+     Filter chips use rounded-full. */
+  --radius-row: 6px;
+  --radius-control: 8px;
+  --radius-panel: 10px;
+  --radius-card: 12px;
+  --radius-dialog: 16px;
 }
 
 /* Dark has two triggers, and the declarations below are deliberately written
    twice rather than shared.
-   
+
    `:root[data-theme="dark"]` is an explicit choice, stamped on <html> by the
    root layout from the appearance cookie. The media query is the System
    option, and it is guarded by `:not([data-theme])` so that picking Light on a
    dark OS actually shows light — an unguarded media query would keep winning.
    System is therefore the *absence* of the attribute, not a third value.
-   
+
    Vanilla CSS has no way to share a declaration block between a selector and a
-   media query. If a token changes, it must change in both. */
+   media query. If a token changes, it must change in both. Aliases declared in
+   :root above (surface-strong, accent, success, error) follow automatically. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #09111b;
-  --foreground: #eef3f7;
-  --surface: #101b28;
-  --surface-strong: #152435;
-  --muted: #9aaabd;
-  --border: rgba(214, 225, 237, 0.12);
-  --ring: rgba(123, 170, 225, 0.32);
-  --primary: #81aee4;
-  --primary-strong: #a4c5ee;
-  --on-primary: #08111b;
-  --accent: #7aa09c;
-  --success: #77b18d;
+  --background: #0a0a0a;
+  --sidebar: #0a0a0a;
+  --foreground: #ededed;
+  --surface: #111111;
+  --surface-2: #1a1a1a;
+  --active: #1f1f1f;
+  --border: #1f1f1f;
+  --border-strong: #262626;
+  --border-stronger: #333333;
+  --body: #d4d4d4;
+  --muted: #a1a1a1;
+  --faint: #8f8f8f;
+  --disabled: #5a5a5a;
+  --ring: rgba(237, 237, 237, 0.3);
+  --primary: #ededed;
+  --primary-strong: #ffffff;
+  --on-primary: #0a0a0a;
   --warning: #d6a96a;
-  --error: #da8a8a;
-  --shadow: 0 30px 90px rgba(0, 0, 0, 0.35);
-  --shadow-soft: 0 12px 26px -12px rgba(0, 0, 0, 0.45);
-  --shadow-soft-strong: 0 20px 38px -14px rgba(0, 0, 0, 0.55);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --background: #09111b;
-    --foreground: #eef3f7;
-    --surface: #101b28;
-    --surface-strong: #152435;
-    --muted: #9aaabd;
-    --border: rgba(214, 225, 237, 0.12);
-    --ring: rgba(123, 170, 225, 0.32);
-    --primary: #81aee4;
-    --primary-strong: #a4c5ee;
-    --on-primary: #08111b;
-    --accent: #7aa09c;
-    --success: #77b18d;
+    --background: #0a0a0a;
+    --sidebar: #0a0a0a;
+    --foreground: #ededed;
+    --surface: #111111;
+    --surface-2: #1a1a1a;
+    --active: #1f1f1f;
+    --border: #1f1f1f;
+    --border-strong: #262626;
+    --border-stronger: #333333;
+    --body: #d4d4d4;
+    --muted: #a1a1a1;
+    --faint: #8f8f8f;
+    --disabled: #5a5a5a;
+    --ring: rgba(237, 237, 237, 0.3);
+    --primary: #ededed;
+    --primary-strong: #ffffff;
+    --on-primary: #0a0a0a;
     --warning: #d6a96a;
-    --error: #da8a8a;
-    --shadow: 0 30px 90px rgba(0, 0, 0, 0.35);
-    --shadow-soft: 0 12px 26px -12px rgba(0, 0, 0, 0.45);
-    --shadow-soft-strong: 0 20px 38px -14px rgba(0, 0, 0, 0.55);
+    --scrim: rgba(0, 0, 0, 0.6);
+    --shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
   }
 }
 
@@ -122,15 +197,15 @@
 }
 
 html {
-  background:
-    radial-gradient(circle at top, rgba(29, 79, 134, 0.08), transparent 32%),
-    var(--background);
+  background: var(--background);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 a,
@@ -145,63 +220,36 @@ input {
 }
 
 ::selection {
-  background: rgba(29, 79, 134, 0.22);
+  background: color-mix(in srgb, var(--foreground) 20%, transparent);
 }
 
 /* In @layer base, not unlayered, and that is the whole point: unlayered CSS
    beats every layered rule regardless of specificity, so an unlayered version
    of this could not be overridden by `font-sans` — or by any other utility —
-   no matter what was written in the markup. Small uppercase section labels are
-   headings semantically and sans in the design, and they need to be able to
-   say so. */
+   no matter what was written in the markup. */
 @layer base {
   h1,
   h2,
   h3,
   h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.03em;
+    letter-spacing: -0.01em;
   }
 }
 
+/* The page-level panel. A hairline border on the page ground: no blur, no
+   shadow, no translucency. */
 .surface-card {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  background: var(--background);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
 }
 
 .study-partner-shell {
-  background:
-    radial-gradient(
-      circle at top,
-      color-mix(in srgb, var(--primary) 12%, transparent),
-      transparent 36%
-    ),
-    radial-gradient(
-      circle at bottom left,
-      color-mix(in srgb, var(--accent) 12%, transparent),
-      transparent 34%
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--surface) 82%, transparent),
-      color-mix(in srgb, var(--background) 94%, transparent)
-    );
+  background: var(--background);
 }
 
 .study-partner-stage {
-  background:
-    radial-gradient(
-      circle at top,
-      color-mix(in srgb, var(--primary) 10%, transparent),
-      transparent 42%
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--background) 82%, transparent),
-      color-mix(in srgb, var(--surface) 90%, transparent)
-    );
+  background: var(--background);
 }
 
 /* Every authored animation below is suppressed by two independent triggers:
@@ -270,8 +318,7 @@ input {
 
 .study-partner-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--primary) 35%, transparent)
-    transparent;
+  scrollbar-color: var(--border-stronger) transparent;
 }
 
 .study-partner-scrollbar::-webkit-scrollbar {
@@ -285,15 +332,14 @@ input {
 .study-partner-scrollbar::-webkit-scrollbar-thumb {
   border-radius: 999px;
   border: 2px solid transparent;
-  background: color-mix(in srgb, var(--primary) 30%, transparent);
+  background: var(--border-stronger);
   background-clip: padding-box;
 }
 
+/* Was a faint grid drawn behind the auth and about pages. Graphite grounds
+   are flat; the class stays as a no-op until those pages are converted. */
 .grid-fade {
-  background-image:
-    linear-gradient(to right, rgba(128, 146, 166, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(128, 146, 166, 0.08) 1px, transparent 1px);
-  background-size: 28px 28px;
+  background-image: none;
 }
 
 .text-wrap-balance {
@@ -302,7 +348,7 @@ input {
 
 .streak-scroller {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--primary) 28%, transparent) transparent;
+  scrollbar-color: var(--border-stronger) transparent;
 }
 
 .streak-scroller::-webkit-scrollbar {
@@ -316,7 +362,7 @@ input {
 .streak-scroller::-webkit-scrollbar-thumb {
   border-radius: 999px;
   border: 2px solid transparent;
-  background: color-mix(in srgb, var(--primary) 26%, transparent);
+  background: var(--border-stronger);
   background-clip: padding-box;
 }
 
@@ -411,30 +457,15 @@ input {
 
 /* --- Study surfaces: cards, skeletons, flip ------------------------------ */
 
-/* A card that responds to the pointer. Same vocabulary as Button's hover
-   (lift + a stronger soft shadow) so a clickable card and a button do not
-   disagree about what "raised" looks like. */
+/* A card that responds to the pointer. Graphite does not lift or shadow:
+   hover is a stronger border and nothing else, the same as a secondary
+   button. */
 .lift-card {
-  transition:
-    border-color 150ms ease,
-    box-shadow 180ms ease,
-    transform 180ms ease;
+  transition: border-color 150ms ease;
 }
 
 .lift-card:hover {
-  border-color: color-mix(in srgb, var(--primary) 38%, transparent);
-  box-shadow: var(--shadow-soft-strong);
-  transform: translateY(-2px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lift-card:hover {
-    transform: none;
-  }
-}
-
-:root[data-reduce-motion="true"] .lift-card:hover {
-  transform: none;
+  border-color: var(--border-stronger);
 }
 
 @keyframes skeleton-shimmer {
@@ -532,7 +563,7 @@ input {
    touching them. */
 .thin-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--primary) 28%, transparent) transparent;
+  scrollbar-color: var(--border-stronger) transparent;
 }
 
 .thin-scrollbar::-webkit-scrollbar {
@@ -546,26 +577,12 @@ input {
 .thin-scrollbar::-webkit-scrollbar-thumb {
   border-radius: 999px;
   border: 2px solid transparent;
-  background: color-mix(in srgb, var(--primary) 26%, transparent);
+  background: var(--border-stronger);
   background-clip: padding-box;
 }
 
-/* Corner dots on the flashcard. Decorative only — same idea as .grid-fade
-   above, masked so it dissolves rather than stopping at an edge. */
+/* Was a dotted texture in the flashcard's corner. Graphite cards are plain;
+   kept as a no-op until the review screen is converted. */
 .card-texture {
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--foreground) 22%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: 14px 14px;
-  -webkit-mask-image: radial-gradient(
-    ellipse at top right,
-    rgba(0, 0, 0, 0.55),
-    transparent 72%
-  );
-  mask-image: radial-gradient(
-    ellipse at top right,
-    rgba(0, 0, 0, 0.55),
-    transparent 72%
-  );
+  background-image: none;
 }

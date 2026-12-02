@@ -170,9 +170,9 @@ function SelectionListener({
                 top: button.y,
                 transform: "translate(-50%, -130%)",
               }}
-              // Portalled to <body> on purpose: cards on this page use
-              // `.surface-card` (backdrop-filter: blur), and per the CSS
-              // spec a `backdrop-filter`/`filter`/`transform` ancestor
+              // Portalled to <body> on purpose: `.surface-card` once carried
+              // a backdrop-filter blur, and any card or panel may again carry
+              // a transform. Per the CSS spec a `backdrop-filter`/`filter`/`transform` ancestor
               // creates a new containing block for `position: fixed`
               // descendants — the button would render pinned to the card's
               // box instead of the viewport, nowhere near the selection.
@@ -181,18 +181,18 @@ function SelectionListener({
               <button
                 type="button"
                 onClick={() => runAndDismiss(handleAsk)}
-                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary/60"
               >
                 <AskIcon className="size-3.5" />
                 Ask about this
               </button>
               {secondaryAction ? (
                 <>
-                  <span aria-hidden className="h-4 w-px bg-white/30" />
+                  <span aria-hidden className="h-4 w-px bg-on-primary/30" />
                   <button
                     type="button"
                     onClick={() => runAndDismiss(secondaryAction.onSelect)}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary/60"
                   >
                     <NoteIcon className="size-3.5" />
                     {secondaryAction.label}

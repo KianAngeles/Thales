@@ -15,17 +15,17 @@ export function EmptyState({
   icon,
 }: EmptyStateProps) {
   return (
-    <div className="rounded-[24px] border border-dashed border-border bg-background/70 px-6 py-10 text-center">
+    <div className="rounded-card border border-dashed border-border-strong px-6 py-10 text-center">
       {icon ? (
         <span
           aria-hidden
-          className="mx-auto mb-5 flex size-12 items-center justify-center rounded-[16px] border border-border bg-surface text-muted"
+          className="mx-auto mb-4 flex size-10 items-center justify-center rounded-panel border border-border-strong bg-surface text-muted"
         >
           {icon}
         </span>
       ) : null}
-      <p className="text-lg font-semibold text-foreground">{title}</p>
-      <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-muted">
+      <p className="text-reading font-medium text-foreground">{title}</p>
+      <p className="mx-auto mt-1.5 max-w-xl text-ui leading-6 text-muted">
         {description}
       </p>
       {action ? <div className="mt-5 flex justify-center">{action}</div> : null}

@@ -59,7 +59,7 @@ describe("existing modal callers retain the centered Dialog variant", () => {
   function centeredDialog(name: string, width: string) {
     const dialog = screen.getByRole("dialog", { name });
     expect(dialog.classList.contains(width)).toBe(true);
-    expect(dialog.classList.contains("rounded-[28px]")).toBe(true);
+    expect(dialog.classList.contains("rounded-dialog")).toBe(true);
     expect(dialog.parentElement?.classList.contains("justify-center")).toBe(true);
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     return dialog;

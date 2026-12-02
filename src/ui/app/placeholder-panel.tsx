@@ -17,12 +17,12 @@ export function PlaceholderPanel({
   return (
     <Card className="h-full">
       {meta ? (
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+        <p className="text-meta font-medium text-faint">
           {meta}
         </p>
       ) : null}
-      <CardTitle className="mt-3 text-2xl">{title}</CardTitle>
-      <CardDescription className="mt-3 text-base">{description}</CardDescription>
+      <CardTitle className="mt-1.5">{title}</CardTitle>
+      <CardDescription className="mt-1.5">{description}</CardDescription>
       {children ? <div className="mt-6">{children}</div> : null}
     </Card>
   );
