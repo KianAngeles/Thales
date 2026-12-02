@@ -18,6 +18,8 @@ export type TabItem<T> = {
   label: string;
   /** A count shown after the label, e.g. the number of flashcards. */
   count?: number;
+  /** A short note shown after the label instead of a count, e.g. "72%". */
+  meta?: string;
 };
 
 type TabsProps<T> = {
@@ -111,8 +113,8 @@ export function Tabs<T extends string>({
             ].join(" ")}
           >
             {item.label}
-            {typeof item.count === "number" ? (
-              <span className="font-mono text-label text-faint">{item.count}</span>
+            {typeof item.count === "number" || item.meta ? (
+              <span className="font-mono text-label text-faint">{item.meta ?? item.count}</span>
             ) : null}
           </button>
         );

@@ -176,29 +176,41 @@ function SelectionListener({
               // creates a new containing block for `position: fixed`
               // descendants — the button would render pinned to the card's
               // box instead of the viewport, nowhere near the selection.
-              className="z-50 flex items-center gap-1 rounded-full border border-primary bg-primary p-1 shadow-[var(--shadow)]"
+              role="toolbar"
+              aria-label="Selected text"
+              className="z-50 flex items-center gap-0.5 rounded-control border border-border-stronger bg-surface-2 p-1 shadow-[var(--shadow)]"
             >
               <button
                 type="button"
                 onClick={() => runAndDismiss(handleAsk)}
-                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary/60"
+                className="inline-flex h-7 items-center gap-1.5 rounded-row bg-primary px-2.5 text-meta font-medium text-on-primary hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <AskIcon className="size-3.5" />
                 Ask about this
               </button>
               {secondaryAction ? (
-                <>
-                  <span aria-hidden className="h-4 w-px bg-on-primary/30" />
-                  <button
-                    type="button"
-                    onClick={() => runAndDismiss(secondaryAction.onSelect)}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary/60"
-                  >
-                    <NoteIcon className="size-3.5" />
-                    {secondaryAction.label}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => runAndDismiss(secondaryAction.onSelect)}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-row px-2.5 text-meta text-body hover:bg-active hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <NoteIcon className="size-3.5" />
+                  {secondaryAction.label}
+                </button>
               ) : null}
+              <button
+                type="button"
+                onClick={() =>
+                  runAndDismiss((text) => {
+                    // Clipboard access can be refused (permissions, an
+                    // insecure context); the selection is cleared either way.
+                    void navigator.clipboard?.writeText(text).catch(() => {});
+                  })
+                }
+                className="inline-flex h-7 items-center rounded-row px-2.5 text-meta text-body hover:bg-active hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Copy
+              </button>
             </div>,
             document.body,
           )

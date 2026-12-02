@@ -54,6 +54,11 @@ const flashcardSelect = {
   answer: true,
   position: true,
   editedAt: true,
+  // The document page counts what is due and what is mastered, and when this
+  // document was last studied, from the cards themselves.
+  dueAt: true,
+  intervalDays: true,
+  lastReviewedAt: true,
 } as const;
 
 const flashcardSetSelect = {
@@ -107,11 +112,14 @@ const quizSetSelect = {
     },
     select: quizQuestionSelect,
   },
+  // Newest first, so attempts[0] stays "the last attempt" for the study
+  // state. The page also draws the score line and counts tries from these;
+  // capped so a quiz retaken every day for a year cannot bloat the page.
   attempts: {
     orderBy: {
       createdAt: "desc",
     },
-    take: 1,
+    take: 50,
     select: quizAttemptSummarySelect,
   },
 } as const;
@@ -122,6 +130,8 @@ const documentDetailSelect = {
   // answer "what should I do next on this document" the same way the library
   // list answers it for every row.
   extractionStatus: true,
+  // The Original tab shows the text the models read.
+  extractedText: true,
   summary: {
     select: summarySelect,
   },

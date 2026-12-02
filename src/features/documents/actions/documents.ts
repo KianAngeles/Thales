@@ -142,9 +142,42 @@ export async function updateDocumentAction(
   }
 
   revalidateDocumentRoutes(documentId);
-  // Back to the tab the edit was made on: the document workspace reads
-  // ?view=, and landing on Overview after saving notes loses the place.
-  redirect(`/documents/${documentId}?view=notes&notice=updated`);
+  // Back to the tab the edit was made on: the document page reads ?view=,
+  // and the notes form lives on Original.
+  redirect(`/documents/${documentId}?view=original&notice=updated`);
+}
+
+/**
+ * Renames one document from the Library panel.
+ *
+ * Called from the client like the move and bulk-delete actions below, so the
+ * Library keeps its tab, search and selection; a form post would redirect
+ * and lose them. The title rule is the one the notes form uses.
+ */
+export async function renameDocumentAction(
+  documentId: string,
+  rawTitle: string,
+): Promise<{ error?: string }> {
+  const appUser = await requireOnboardedAppUser();
+  const title = String(rawTitle ?? "").trim();
+  const invalid = validateDocumentInput(title, "", { contentRequired: false });
+
+  if (invalid?.fieldErrors?.title) {
+    return { error: invalid.fieldErrors.title };
+  }
+
+  const result = await prisma.document.updateMany({
+    where: { id: String(documentId ?? ""), userId: appUser.id },
+    data: { title },
+  });
+
+  if (result.count === 0) {
+    return { error: "That document is no longer in your library." };
+  }
+
+  revalidateDocumentRoutes(documentId);
+
+  return {};
 }
 
 export async function deleteDocumentAction(formData: FormData) {

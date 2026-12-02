@@ -399,6 +399,7 @@ export function MenuLinkItem({
   href,
   native,
   download,
+  newTab,
 }: {
   children: ReactNode;
   href: string;
@@ -406,13 +407,16 @@ export function MenuLinkItem({
   native?: boolean;
   /** The HTML download attribute. Only for a URL that never redirects. */
   download?: boolean;
+  /** Opens in a new tab, as a native link. */
+  newTab?: boolean;
 }) {
-  if (native || download) {
+  if (native || download || newTab) {
     return (
       <a
         role="menuitem"
         href={href}
         {...(download ? { download: "" } : {})}
+        {...(newTab ? { target: "_blank", rel: "noreferrer" } : {})}
         className={menuLinkClassName}
       >
         {children}

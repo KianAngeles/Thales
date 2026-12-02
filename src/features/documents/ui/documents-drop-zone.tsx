@@ -34,7 +34,7 @@ function DocumentsDropZoneSurface({ children }: { children: ReactNode }) {
       <FileDropOverlay
         active={isDraggingOver}
         title="Drop your PDF to add it"
-        description="Release to attach it. You'll still confirm before it uploads."
+        description="Release to attach it. You'll still confirm before it uploads. Scanned PDFs with no text layer can only be read by Gemini."
       />
     </div>
   );

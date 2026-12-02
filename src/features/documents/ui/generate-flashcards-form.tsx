@@ -32,7 +32,14 @@ export function GenerateFlashcardsForm({
         </div>
       ) : null}
 
-      <Button type="submit" size="lg" disabled={pending}>
+      {/* Regenerating is never the next step, so it does not wear the
+          page's one primary button; generating for the first time is. */}
+      <Button
+        type="submit"
+        variant={hasFlashcards ? "secondary" : "primary"}
+        size={hasFlashcards ? "sm" : "lg"}
+        disabled={pending}
+      >
         {pending ? <Spinner className="size-4 animate-spin" /> : null}
         {pending
           ? "Generating flashcards..."

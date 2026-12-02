@@ -5,9 +5,11 @@ import {
   useActionState,
   useMemo,
   useState,
+  useSyncExternalStore,
   useTransition,
+  type ReactNode,
+  type SVGProps,
 } from "react";
-import type { SVGProps } from "react";
 import {
   createCollectionAction,
   deleteCollectionAction,
@@ -17,408 +19,622 @@ import {
 import {
   deleteDocumentsAction,
   moveDocumentsToCollectionAction,
+  renameDocumentAction,
 } from "@/src/features/documents/actions/documents";
 import { GenerateCollectionQuizForm } from "@/src/features/documents/ui/generate-collection-quiz-form";
+import { DeleteDocumentDialog } from "@/src/features/documents/ui/detail/delete-document-dialog";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import {
   MAX_COLLECTION_DOCUMENTS,
   MIN_COLLECTION_DOCUMENTS,
 } from "@/src/features/documents/domain/study-limits";
+import {
+  countChips,
+  filterLibrary,
+  getOutputSteps,
+  getReadiness,
+  LIBRARY_CHIPS,
+  LIBRARY_SORTS,
+  libraryViewStorageKey,
+  parseLibraryView,
+  READINESS_LABELS,
+  type CollectionTab,
+  type LibraryChip,
+  type LibrarySort,
+  type LibraryView,
+} from "@/src/features/documents/domain/library";
 import type { CollectionSummary } from "@/src/features/documents/domain/types";
-import { EmptyState } from "@/src/ui/empty-state";
-import { Menu, MenuItem } from "@/src/ui/menu";
+import { buttonVariants } from "@/src/ui/button";
+import { Dialog } from "@/src/ui/dialog";
 
-// The card answers "how far along am I with this?" rather than "when was
-// this file uploaded?" — the study state is the reason to open it.
+/** One document as the Library shows it. Dates arrive already formatted. */
 export type DocumentLibraryEntry = {
   id: string;
   title: string;
-  preview: string;
-  sourceLabel: string;
   fileName: string | null;
   isPdf: boolean;
-  updatedAt: string;
   hasSummary: boolean;
   flashcardCount: number;
   quizQuestionCount: number;
-  lastScorePercent: number | null;
+  flashcardSetId: string | null;
+  quizSetId: string | null;
+  /** Scanned or image-only: only Gemini can read this file. */
   needsGeminiToRead: boolean;
-  completedSteps: number;
-  totalSteps: number;
-  nextAction: string;
   collectionId: string | null;
   collectionName: string | null;
+  masteredCount: number;
+  bestScorePercent: number | null;
+  attemptCount: number;
+  /** "Nov 28", or null when it has never been studied. */
+  lastStudied: string | null;
+  updated: string;
+  chats: Array<{ id: string; title: string }>;
 };
-
-type SortKey = "recent" | "title" | "progress";
-
-type FilterKey = "all" | "unstarted" | "no-quiz" | "needs-review" | "unreadable";
-
-const filters: Array<{ id: FilterKey; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "unstarted", label: "Not started" },
-  { id: "no-quiz", label: "No quiz yet" },
-  { id: "needs-review", label: "Needs review" },
-  { id: "unreadable", label: "Unreadable PDF" },
-];
-
-const sorts: Array<{ id: SortKey; label: string }> = [
-  { id: "recent", label: "Recently updated" },
-  { id: "progress", label: "Least progress" },
-  { id: "title", label: "Title A–Z" },
-];
-
-function SearchIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.6" />
-      <path d="m16 16 4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function CheckIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="m5 12.5 4.5 4.5L19 7"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function WarningIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M12 9v4m0 3h.01M10.3 4.3 2.6 17.7A2 2 0 0 0 4.3 21h15.4a2 2 0 0 0 1.7-3.3L13.7 4.3a2 2 0 0 0-3.4 0Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function FileIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M7 3.5h6.5L18 8v11.5A1.5 1.5 0 0 1 16.5 21h-9A1.5 1.5 0 0 1 6 19.5v-14A1.5 1.5 0 0 1 7 3.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M13.5 3.5V7a1 1 0 0 0 1 1H18"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path d="M9 13h6M9 16.5h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function ArrowRightIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M5 12h14M13 6l6 6-6 6"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function FilterIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M4 5h16l-6.3 7.4V18l-3.4 1.8v-7.4L4 5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function SmallCloseIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function StudyStep({ done, label }: { done: boolean; label: string }) {
-  return (
-    <span
-      className={[
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
-        done
-          ? "border-success/30 bg-success/10 text-success"
-          : "border-border bg-background/60 text-muted",
-      ].join(" ")}
-    >
-      {done ? (
-        <CheckIcon className="size-3" />
-      ) : (
-        <span className="size-1.5 rounded-full border border-current" />
-      )}
-      {label}
-    </span>
-  );
-}
-
-function DocumentCardBody({ document }: { document: DocumentLibraryEntry }) {
-  const subtitle =
-    document.isPdf && document.fileName ? document.fileName : document.preview;
-
-  // Rendered in two places: a centred side column on wide rows, and folded
-  // into the badge row on mobile where that column would starve the title.
-  const scorePill =
-    document.lastScorePercent !== null ? (
-      <span
-        className={[
-          "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
-          scoreTone(document.lastScorePercent),
-        ].join(" ")}
-      >
-        Last score {document.lastScorePercent}%
-      </span>
-    ) : null;
-
-  const updatedLabel = (
-    <span className="whitespace-nowrap text-xs text-muted">
-      Updated {document.updatedAt}
-    </span>
-  );
-
-  return (
-    <div className="flex items-center gap-4">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-primary/15 bg-primary/10 text-primary">
-        <FileIcon className="size-5" />
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-base font-semibold text-foreground">
-          {document.title}
-        </p>
-        <p className="mt-1 truncate text-sm text-muted">
-          {document.sourceLabel} · {subtitle}
-        </p>
-
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <StudyStep done={document.hasSummary} label="Summary" />
-          <StudyStep
-            done={document.flashcardCount > 0}
-            label={
-              document.flashcardCount > 0
-                ? `${document.flashcardCount} cards`
-                : "Flashcards"
-            }
-          />
-          <StudyStep
-            done={document.quizQuestionCount > 0}
-            label={
-              document.quizQuestionCount > 0
-                ? `${document.quizQuestionCount} questions`
-                : "Quiz"
-            }
-          />
-
-          {document.needsGeminiToRead ? (
-            <span
-              title="No text could be extracted from this PDF, so backup models can't read it."
-              className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning"
-            >
-              <WarningIcon className="size-3" />
-              Text not readable
-            </span>
-          ) : null}
-
-          <div className="flex w-full flex-wrap items-center gap-2 sm:hidden">
-            {scorePill}
-            {updatedLabel}
-          </div>
-        </div>
-      </div>
-
-      {/* Sits in the outer centered row rather than beside the title, so the
-          score and date stay vertically centred against the icon and the
-          action button no matter how tall the text block gets. */}
-      <div className="hidden shrink-0 flex-col items-center gap-1.5 sm:flex">
-        {scorePill}
-        {updatedLabel}
-      </div>
-
-      <span className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-primary/30 bg-surface px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:border-primary hover:bg-primary hover:text-on-primary sm:inline-flex">
-        {document.nextAction}
-        <ArrowRightIcon className="size-3.5" />
-      </span>
-    </div>
-  );
-}
-
-// Amber only for the failing band: a 70% is a score, not a warning.
-function scoreTone(score: number) {
-  if (score >= 80) {
-    return "border-border-stronger text-foreground";
-  }
-
-  if (score >= 50) {
-    return "border-border-strong text-muted";
-  }
-
-  return "border-warning/45 text-warning";
-}
-
-type CollectionFilter = "all" | "uncategorized" | string;
 
 // A collection id can never be this, so it is safe as the "no collection"
 // option in a <select> whose other values are real ids.
 const UNCATEGORIZED_TARGET = "__uncategorized__";
 
+const DESKTOP_QUERY = "(min-width: 64rem)";
+
+// Without matchMedia (old browsers, test environments) the panel stays a
+// side column, which is the layout every width can at least scroll to.
+function readDesktop() {
+  return typeof window.matchMedia === "function" ? window.matchMedia(DESKTOP_QUERY).matches : true;
+}
+
+function subscribeToDesktop(onChange: () => void) {
+  if (typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+
+  const query = window.matchMedia(DESKTOP_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener("thales:library-view", onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener("thales:library-view", onChange);
+  };
+}
+
+/**
+ * Grid or list, remembered per user in local storage. Storage can be off,
+ * full or blocked in private windows, so every read and write is allowed to
+ * fail and the grid is the fallback.
+ */
+function useLibraryView(userId: string | null): [LibraryView, (view: LibraryView) => void] {
+  const key = libraryViewStorageKey(userId);
+  const view = useSyncExternalStore(
+    subscribeToStorage,
+    () => {
+      try {
+        return parseLibraryView(window.localStorage.getItem(key));
+      } catch {
+        return "grid";
+      }
+    },
+    () => "grid" as const,
+  );
+
+  function setView(next: LibraryView) {
+    try {
+      window.localStorage.setItem(key, next);
+    } catch {
+      // Not remembered; the toggle still works for this visit.
+    }
+    window.dispatchEvent(new Event("thales:library-view"));
+  }
+
+  return [view, setView];
+}
+
+function GridIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" {...props}>
+      <rect x="4" y="4" width="7" height="7" rx="1" />
+      <rect x="13" y="4" width="7" height="7" rx="1" />
+      <rect x="4" y="13" width="7" height="7" rx="1" />
+      <rect x="13" y="13" width="7" height="7" rx="1" />
+    </svg>
+  );
+}
+
+function ListViewIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" {...props}>
+      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+    </svg>
+  );
+}
+
+function PlusSmallIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function ChatBubbleIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <path d="M4 5h16v11H9l-5 4z" />
+    </svg>
+  );
+}
+
+const LINE_WIDTHS = [92, 84, 96, 70, 88, 94, 60, 80, 90];
+
+/**
+ * A drawn page standing in for a thumbnail: the title in small type and a
+ * few lines of "text". Real PDF thumbnails are a later feature.
+ */
+function PagePreview({ title, seed, size }: { title: string; seed: number; size: "card" | "panel" }) {
+  const panel = size === "panel";
+
+  return (
+    <div
+      aria-hidden="true"
+      className={[
+        "relative flex justify-center overflow-hidden rounded-control border border-border bg-surface-2",
+        panel ? "h-[150px] items-end" : "h-[132px] pt-3.5",
+      ].join(" ")}
+    >
+      <div
+        className={[
+          "flex flex-col gap-[5px] border border-border-stronger bg-background",
+          panel ? "h-32 w-[104px] rounded-t-[3px] border-b-0 px-2.5 py-3" : "h-[130px] w-[92px] rounded-[3px] px-[9px] py-2.5",
+        ].join(" ")}
+      >
+        <span className="line-clamp-2 text-[7px] leading-tight font-semibold text-body">{title}</span>
+        {Array.from({ length: 7 }, (_, index) => (
+          <span
+            key={index}
+            className="block h-[3px] rounded-[1px] bg-border-stronger"
+            style={{ width: `${LINE_WIDTHS[(index + seed) % LINE_WIDTHS.length]}%` }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StatusDot({ done, size = "sm" }: { done: boolean; size?: "sm" | "md" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={[
+        "shrink-0 rounded-full",
+        size === "md" ? "size-[7px]" : "size-1.5",
+        done ? "bg-foreground" : "border-[1.5px] border-disabled",
+      ].join(" ")}
+    />
+  );
+}
+
+function Tag({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "warning" }) {
+  return (
+    <span
+      className={[
+        "inline-flex h-[18px] items-center rounded-[4px] border bg-background px-1.5 text-[10px]",
+        tone === "warning" ? "border-warning/45 text-warning" : "border-border-strong text-muted",
+      ].join(" ")}
+    >
+      {children}
+    </span>
+  );
+}
+
+function outputsLabel(document: DocumentLibraryEntry) {
+  return {
+    cards:
+      document.flashcardCount > 0
+        ? `${document.flashcardCount} ${document.flashcardCount === 1 ? "card" : "cards"}`
+        : "No cards",
+    quiz:
+      document.bestScorePercent !== null
+        ? `${document.bestScorePercent}%`
+        : document.quizQuestionCount > 0
+          ? "Quiz"
+          : "No quiz",
+  };
+}
+
+function LibraryCard({
+  document,
+  index,
+  selected,
+  onPick,
+}: {
+  document: DocumentLibraryEntry;
+  index: number;
+  selected: boolean;
+  onPick: () => void;
+}) {
+  const labels = outputsLabel(document);
+
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={selected}
+      className={[
+        "flex w-full min-w-0 flex-col gap-2.5 rounded-card border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+        selected ? "border-disabled bg-surface" : "border-border hover:border-border-stronger",
+      ].join(" ")}
+    >
+      <div className="relative">
+        <PagePreview title={document.title} seed={index * 2} size="card" />
+        <span className="absolute top-2 left-2 font-mono">
+          {document.needsGeminiToRead ? (
+            <Tag tone="warning">Scanned PDF</Tag>
+          ) : (
+            <Tag>{document.isPdf ? "PDF" : "Notes"}</Tag>
+          )}
+        </span>
+        <span className="absolute top-2 right-2">
+          <Tag>{READINESS_LABELS[getReadiness(document)]}</Tag>
+        </span>
+      </div>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate font-medium text-foreground">{document.title}</span>
+        <span className="truncate text-label text-faint">
+          {document.collectionName ?? "Uncategorized"} ·{" "}
+          {document.lastStudied ? `studied ${document.lastStudied}` : "not studied yet"}
+        </span>
+      </span>
+      <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-label text-muted">
+        <span className="flex items-center gap-1">
+          <StatusDot done={document.hasSummary} />
+          Summary
+        </span>
+        <span className="flex items-center gap-1">
+          <StatusDot done={document.flashcardCount > 0} />
+          {labels.cards}
+        </span>
+        <span className="flex items-center gap-1">
+          <StatusDot done={document.quizQuestionCount > 0} />
+          {labels.quiz}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+const LIST_COLUMNS = "grid-cols-[minmax(0,1fr)_96px_54px_70px]";
+
+function LibraryRow({
+  document,
+  selected,
+  onPick,
+}: {
+  document: DocumentLibraryEntry;
+  selected: boolean;
+  onPick: () => void;
+}) {
+  const mastery =
+    document.flashcardCount > 0 ? Math.round((document.masteredCount / document.flashcardCount) * 100) : 0;
+
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={selected}
+      className={[
+        `grid w-full ${LIST_COLUMNS} items-center gap-3 border-t border-border px-3.5 py-2.5 text-left transition-colors focus-visible:relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none`,
+        selected ? "bg-active" : "hover:bg-surface",
+      ].join(" ")}
+    >
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-medium text-foreground">{document.title}</span>
+        <span className="truncate text-label text-faint">
+          {document.fileName ?? (document.isPdf ? "PDF" : "Written notes")}
+        </span>
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="block h-1 w-[52px] overflow-hidden rounded-[2px] bg-border-strong">
+          <span className="block h-full bg-foreground" style={{ width: `${mastery}%` }} />
+        </span>
+        <span className="font-mono text-label text-faint">
+          {document.flashcardCount > 0 ? `${document.masteredCount}/${document.flashcardCount}` : "—"}
+        </span>
+      </span>
+      <span className="font-mono text-muted">
+        {document.bestScorePercent !== null ? `${document.bestScorePercent}%` : "—"}
+      </span>
+      <span className="font-mono text-meta text-faint">{document.lastStudied ?? "never"}</span>
+    </button>
+  );
+}
+
+function DetailPanel({
+  document,
+  collections,
+  onDelete,
+}: {
+  document: DocumentLibraryEntry;
+  collections: CollectionSummary[];
+  onDelete: () => void;
+}) {
+  const steps = getOutputSteps(document);
+  const [mode, setMode] = useState<"idle" | "move" | "rename">("idle");
+  const [moveTarget, setMoveTarget] = useState(document.collectionId ?? UNCATEGORIZED_TARGET);
+  const [title, setTitle] = useState(document.title);
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function saveMove() {
+    startTransition(async () => {
+      const result = await moveDocumentsToCollectionAction(
+        [document.id],
+        moveTarget === UNCATEGORIZED_TARGET ? null : moveTarget,
+      );
+      setMessage(result.error ?? "Moved.");
+      if (!result.error) {
+        setMode("idle");
+      }
+    });
+  }
+
+  function saveRename() {
+    startTransition(async () => {
+      const result = await renameDocumentAction(document.id, title);
+      setMessage(result.error ?? "Renamed.");
+      if (!result.error) {
+        setMode("idle");
+      }
+    });
+  }
+
+  const stats = [
+    { label: "Last studied", value: document.lastStudied ?? "Never" },
+    {
+      label: "Cards mastered",
+      value: document.flashcardCount > 0 ? `${document.masteredCount} of ${document.flashcardCount}` : "—",
+    },
+    { label: "Best quiz score", value: document.bestScorePercent !== null ? `${document.bestScorePercent}%` : "—" },
+    { label: "Quiz tries", value: String(document.attemptCount) },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PagePreview title={document.title} seed={3} size="panel" />
+      <div className="flex flex-col gap-[3px]">
+        <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">{document.title}</h2>
+        <span className="font-mono text-label break-all text-faint">
+          {document.fileName ?? (document.isPdf ? "PDF" : "Written notes")}
+        </span>
+      </div>
+      {document.needsGeminiToRead ? (
+        <p className="rounded-control border border-warning/45 px-2.5 py-2 text-meta text-warning">
+          No text could be extracted from this PDF, so only Gemini can read it. Backup models will refuse.
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        <Link href={`/documents/${document.id}`} className={buttonVariants({ size: "sm", className: "flex-1" })}>
+          Open
+        </Link>
+        <Link
+          href={`/study-partner?documentId=${encodeURIComponent(document.id)}`}
+          className={buttonVariants({ variant: "secondary", size: "sm", className: "flex-1" })}
+        >
+          Ask about it
+        </Link>
+      </div>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-border bg-border">
+        {stats.map((stat) => (
+          <div key={stat.label} className="flex flex-col-reverse bg-background px-3 py-[9px]">
+            <dt className="text-label text-faint">{stat.label}</dt>
+            <dd className="font-mono text-[15px] text-foreground">{stat.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <ul className="flex flex-col overflow-hidden rounded-panel border border-border">
+        {steps.map((step, index) => (
+          <li
+            key={step.key}
+            className={["flex items-center gap-2.5 px-3 py-[9px]", index === 0 ? "" : "border-t border-border"].join(" ")}
+          >
+            <StatusDot done={step.done} size="md" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-medium text-foreground">{step.label}</span>
+              <span className="truncate text-label text-faint">{step.status}</span>
+            </span>
+            <Link
+              href={step.href}
+              aria-label={`${step.action} ${step.label.toLowerCase()}`}
+              className={buttonVariants({
+                variant: step.primary ? "primary" : "secondary",
+                size: "sm",
+                className: "h-[26px] px-2.5 text-meta",
+              })}
+            >
+              {step.action}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {document.chats.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-label text-faint">Used in chats</span>
+          {document.chats.map((chat) => (
+            <Link
+              key={chat.id}
+              href={`/study-partner?session=${encodeURIComponent(chat.id)}`}
+              className="flex min-w-0 items-center gap-2 rounded-row text-body hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChatBubbleIcon className="size-[13px] shrink-0 text-faint" />
+              <span className="truncate">{chat.title}</span>
+            </Link>
+          ))}
+        </div>
+      ) : null}
+
+      {mode === "move" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={moveTarget}
+            onChange={(event) => setMoveTarget(event.target.value)}
+            aria-label={`Collection for ${document.title}`}
+            className="h-8 min-w-0 flex-1 rounded-control border border-border-strong bg-surface px-2 text-ui text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value={UNCATEGORIZED_TARGET}>Uncategorized</option>
+            {collections.map((collection) => (
+              <option key={collection.id} value={collection.id}>
+                {collection.name}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={saveMove} disabled={pending} className={buttonVariants({ size: "sm" })}>
+            {pending ? "Moving…" : "Move"}
+          </button>
+          <button type="button" onClick={() => setMode("idle")} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            Cancel
+          </button>
+        </div>
+      ) : mode === "rename" ? (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveRename();
+          }}
+        >
+          <input
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            maxLength={120}
+            aria-label="Document name"
+            className="h-8 min-w-0 flex-1 rounded-control border border-border-strong bg-surface px-2 text-ui text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+          <button type="submit" disabled={pending} className={buttonVariants({ size: "sm" })}>
+            {pending ? "Saving…" : "Save"}
+          </button>
+          <button type="button" onClick={() => setMode("idle")} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <div className="flex gap-3.5 text-meta">
+          <button type="button" onClick={() => setMode("move")} className="rounded-row text-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Move
+          </button>
+          <button type="button" onClick={() => setMode("rename")} className="rounded-row text-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Rename
+          </button>
+          <button type="button" onClick={onDelete} className="ml-auto rounded-row text-muted hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Delete
+          </button>
+        </div>
+      )}
+      {message ? (
+        <p role="status" className="text-meta text-muted">
+          {message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function DocumentsLibrary({
   documents,
   collections,
+  userId = null,
+  initialCollection = "all",
+  header,
+  strip,
+  footer,
 }: {
   documents: DocumentLibraryEntry[];
   collections: CollectionSummary[];
+  userId?: string | null;
+  initialCollection?: CollectionTab;
+  /** The title row, rendered by the server page. */
+  header?: ReactNode;
+  /** The summary strip, rendered by the server page. */
+  strip?: ReactNode;
+  /** Pagination, kept inside the list column. */
+  footer?: ReactNode;
 }) {
   const { requireAuth } = useSignInPrompt();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<FilterKey>("all");
-  const [sort, setSort] = useState<SortKey>("recent");
-  const [rawActiveCollection, setActiveCollection] = useState<CollectionFilter>("all");
+  const [chip, setChip] = useState<LibraryChip | null>(null);
+  const [sort, setSort] = useState<LibrarySort>("recent");
+  const [rawCollection, setCollection] = useState<CollectionTab>(initialCollection);
+  const [view, setView] = useLibraryView(userId);
   const [showCreateCollection, setShowCreateCollection] = useState(false);
-  const [isRenaming, setIsRenaming] = useState(false);
+  const [isRenamingCollection, setIsRenamingCollection] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isDeleting, startDeleteTransition] = useTransition();
   const [moveTarget, setMoveTarget] = useState("");
   const [isMoving, startMoveTransition] = useTransition();
-  // Moving into a collection you are not currently filtered to changes
-  // nothing on screen, so the result has to be stated rather than shown.
+  // Moving into a collection you are not looking at changes nothing on
+  // screen, so the result has to be said rather than shown.
   const [moveNotice, setMoveNotice] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const isDesktop = useSyncExternalStore(subscribeToDesktop, readDesktop, () => true);
 
-  const [createState, createFormAction, createPending] = useActionState<
-    CollectionFormState,
-    FormData
-  >(createCollectionAction, {});
+  const [createState, createFormAction, createPending] = useActionState<CollectionFormState, FormData>(
+    createCollectionAction,
+    {},
+  );
+  const [renameState, renameFormAction, renamePending] = useActionState<CollectionFormState, FormData>(
+    renameCollectionAction,
+    {},
+  );
 
-  const [renameState, renameFormAction, renamePending] = useActionState<
-    CollectionFormState,
-    FormData
-  >(renameCollectionAction, {});
-
-  // If the active chip's collection was deleted, treat it as "All" for this
-  // render rather than showing an empty filter for a chip that no longer
-  // exists — derived here instead of synced back with an effect.
-  const activeCollection =
-    rawActiveCollection === "all" ||
-    rawActiveCollection === "uncategorized" ||
-    collections.some((collection) => collection.id === rawActiveCollection)
-      ? rawActiveCollection
+  // A tab whose collection was deleted reads as "All" for this render rather
+  // than an empty list under a tab that no longer exists.
+  const collection =
+    rawCollection === "all" ||
+    rawCollection === "uncategorized" ||
+    collections.some((entry) => entry.id === rawCollection)
+      ? rawCollection
       : "all";
-
-  const activeCollectionData =
-    activeCollection !== "all" && activeCollection !== "uncategorized"
-      ? (collections.find((collection) => collection.id === activeCollection) ?? null)
+  const activeCollection =
+    collection !== "all" && collection !== "uncategorized"
+      ? (collections.find((entry) => entry.id === collection) ?? null)
       : null;
 
-  const inCollection = useMemo(() => {
-    if (activeCollection === "all") {
-      return documents;
+  const inCollection = useMemo(
+    () => filterLibrary(documents, { collection, query: "", chip: null, sort: "recent" }),
+    [documents, collection],
+  );
+  const chipCounts = useMemo(() => countChips(inCollection), [inCollection]);
+  const visible = useMemo(
+    () => filterLibrary(documents, { collection, query, chip, sort }),
+    [documents, collection, query, chip, sort],
+  );
+
+  const picked = visible.find((document) => document.id === pickedId) ?? visible[0] ?? null;
+  const uncategorizedCount = documents.filter((document) => !document.collectionId).length;
+  const deleting = documents.find((document) => document.id === deleteId) ?? null;
+
+  const tabs: Array<{ id: CollectionTab; label: string; count: number }> = [
+    { id: "all", label: "All documents", count: documents.length },
+    ...(collections.length > 0 && uncategorizedCount > 0
+      ? [{ id: "uncategorized", label: "Uncategorized", count: uncategorizedCount }]
+      : []),
+    ...collections.map((entry) => ({ id: entry.id, label: entry.name, count: entry._count.documents })),
+  ];
+
+  function pick(documentId: string) {
+    if (selectMode) {
+      toggleSelected(documentId);
+      return;
     }
 
-    if (activeCollection === "uncategorized") {
-      return documents.filter((document) => !document.collectionId);
-    }
-
-    return documents.filter((document) => document.collectionId === activeCollection);
-  }, [documents, activeCollection]);
-
-  const visible = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    const matched = inCollection.filter((document) => {
-      if (
-        normalizedQuery &&
-        !document.title.toLowerCase().includes(normalizedQuery) &&
-        !document.preview.toLowerCase().includes(normalizedQuery)
-      ) {
-        return false;
-      }
-
-      switch (filter) {
-        case "unstarted":
-          return document.completedSteps === 0;
-        case "no-quiz":
-          return document.quizQuestionCount === 0;
-        case "needs-review":
-          return document.lastScorePercent !== null && document.lastScorePercent < 80;
-        case "unreadable":
-          return document.needsGeminiToRead;
-        default:
-          return true;
-      }
-    });
-
-    return [...matched].sort((a, b) => {
-      if (sort === "title") {
-        return a.title.localeCompare(b.title);
-      }
-
-      if (sort === "progress") {
-        return a.completedSteps - b.completedSteps || a.title.localeCompare(b.title);
-      }
-
-      return 0; // Already ordered by most recently updated from the server.
-    });
-  }, [inCollection, query, filter, sort]);
-
-  // Counts scoped to the active collection, shared by the filter menu's
-  // per-option counts and the single active-filter chip shown inline.
-  const filterCounts = useMemo(() => {
-    const counts: Record<FilterKey, number> = {
-      all: inCollection.length,
-      unstarted: 0,
-      "no-quiz": 0,
-      "needs-review": 0,
-      unreadable: 0,
-    };
-
-    for (const document of inCollection) {
-      if (document.completedSteps === 0) {
-        counts.unstarted += 1;
-      }
-      if (document.quizQuestionCount === 0) {
-        counts["no-quiz"] += 1;
-      }
-      if (document.lastScorePercent !== null && document.lastScorePercent < 80) {
-        counts["needs-review"] += 1;
-      }
-      if (document.needsGeminiToRead) {
-        counts.unreadable += 1;
-      }
-    }
-
-    return counts;
-  }, [inCollection]);
-
-  const activeFilterEntry =
-    filter !== "all" ? (filters.find((entry) => entry.id === filter) ?? null) : null;
+    setPickedId(documentId);
+    setSheetOpen(true);
+  }
 
   function toggleSelectMode() {
     setSelectMode((value) => !value);
@@ -442,11 +658,6 @@ export function DocumentsLibrary({
     });
   }
 
-  function selectAllVisible() {
-    setMoveNotice(null);
-    setSelectedIds(new Set(visible.map((document) => document.id)));
-  }
-
   function handleBulkMove() {
     const ids = [...selectedIds];
 
@@ -455,8 +666,7 @@ export function DocumentsLibrary({
     }
 
     const target = moveTarget === UNCATEGORIZED_TARGET ? null : moveTarget;
-    const targetName =
-      collections.find((collection) => collection.id === target)?.name ?? "";
+    const targetName = collections.find((entry) => entry.id === target)?.name ?? "";
 
     startMoveTransition(async () => {
       const result = await moveDocumentsToCollectionAction(ids, target);
@@ -472,11 +682,7 @@ export function DocumentsLibrary({
       // several batches in a row, not one.
       setSelectedIds(new Set());
       setMoveTarget("");
-      setMoveNotice(
-        target
-          ? `Moved ${noun} to ${targetName}.`
-          : `Removed ${noun} from their collection.`,
-      );
+      setMoveNotice(target ? `Moved ${noun} to ${targetName}.` : `Removed ${noun} from their collection.`);
     });
   }
 
@@ -494,438 +700,399 @@ export function DocumentsLibrary({
     });
   }
 
+  const tabClass = (active: boolean) =>
+    [
+      "inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 text-ui font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+      active ? "border-foreground text-foreground" : "border-transparent text-faint hover:text-foreground",
+    ].join(" ");
+
+  const panel = picked ? (
+    <DetailPanel
+      key={picked.id}
+      document={picked}
+      collections={collections}
+      onDelete={() => setDeleteId(picked.id)}
+    />
+  ) : null;
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <label className="relative flex-1 lg:max-w-sm">
-          <span className="sr-only">Search documents</span>
-          <SearchIcon className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search your documents"
-            className="h-11 w-full rounded-full border border-border bg-surface pl-11 pr-4 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-4 focus:ring-ring"
-          />
-        </label>
+    <div className="lg:-my-8 lg:-mr-8 lg:flex">
+      <div className="@container flex min-w-0 flex-1 flex-col gap-4 lg:py-8 lg:pr-6">
+        {header}
+        {strip}
 
-        <label className="flex items-center gap-2 text-sm text-muted">
-          <span className="shrink-0">Sort by</span>
-          <select
-            value={sort}
-            onChange={(event) => setSort(event.target.value as SortKey)}
-            className="h-11 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
-          >
-            {sorts.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <Menu
-          triggerLabel="Filter documents"
-          wrapperClassName="shrink-0"
-          panelClassName="w-64"
-          triggerClassName={[
-            "inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium",
-            filter !== "all"
-              ? "border-primary/40 bg-primary/10 text-primary"
-              : "border-border bg-surface text-muted hover:text-foreground",
-          ].join(" ")}
-          trigger={
-            <>
-            <FilterIcon className="size-4" />
-            Filter
-            </>
-          }
+        {/* The rule under the tabs is an inset shadow rather than a border, so
+            the active tab's underline can sit on it without overflowing a
+            container that has to scroll sideways on a phone. */}
+        <div
+          className="thin-scrollbar flex items-center gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_0_var(--border)]"
+          role="group"
+          aria-label="Collections"
         >
-          {filters.map((entry) => (
-            <MenuItem
-              key={entry.id}
-              onSelect={() => setFilter(entry.id)}
-              disabled={entry.id !== "all" && filterCounts[entry.id] === 0}
-              className={[
-                "justify-between",
-                filter === entry.id ? "bg-primary/10 text-primary" : "",
-              ].join(" ")}
-            >
-              <span>{entry.id === "all" ? "All documents" : entry.label}</span>
-              <span className="text-xs opacity-70">{filterCounts[entry.id]}</span>
-            </MenuItem>
-          ))}
-        </Menu>
-
-        <button
-          type="button"
-          onClick={toggleSelectMode}
-          className={[
-            "h-11 shrink-0 rounded-full border px-4 text-sm font-medium",
-            selectMode
-              ? "border-primary/40 bg-primary/10 text-primary"
-              : "border-border bg-surface text-muted hover:text-foreground",
-          ].join(" ")}
-        >
-          {selectMode ? "Cancel" : "Select"}
-        </button>
-      </div>
-
-      {selectMode ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-[24px] border border-border bg-surface px-5 py-3">
-          <span className="text-sm font-medium text-foreground">
-            {selectedIds.size} selected
-          </span>
-          <button
-            type="button"
-            onClick={selectAllVisible}
-            className="text-sm font-semibold text-primary"
-          >
-            Select all {visible.length} visible
-          </button>
-          {selectedIds.size > 0 ? (
+          {tabs.map((tab) => (
             <button
+              key={tab.id}
               type="button"
-              onClick={() => setSelectedIds(new Set())}
-              className="text-sm font-semibold text-muted hover:text-foreground"
+              aria-pressed={collection === tab.id}
+              onClick={() => {
+                setCollection(tab.id);
+                setIsRenamingCollection(false);
+              }}
+              className={tabClass(collection === tab.id)}
             >
-              Clear
+              {tab.label}
+              <span className="font-mono text-label text-faint">{tab.count}</span>
             </button>
-          ) : null}
-          {collections.length > 0 ? (
-            <div className="flex items-center gap-2">
-              {/*
-                A bare <select> that acted on change would fire once per
-                option as a keyboard user arrows through it, moving the
-                selection again each time. Hence the explicit button.
-              */}
-              <select
-                value={moveTarget}
-                onChange={(event) => {
-                  setMoveTarget(event.target.value);
-                  setMoveNotice(null);
-                }}
-                disabled={selectedIds.size === 0 || isMoving}
-                aria-label="Collection to move the selected documents into"
-                className="h-10 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-55"
-              >
-                <option value="">Move to...</option>
-                {collections.map((collection) => (
-                  <option key={collection.id} value={collection.id}>
-                    {collection.name}
-                  </option>
-                ))}
-                <option value={UNCATEGORIZED_TARGET}>
-                  Remove from collection
-                </option>
-              </select>
-              <button
-                type="button"
-                onClick={handleBulkMove}
-                disabled={selectedIds.size === 0 || !moveTarget || isMoving}
-                className="inline-flex h-10 items-center justify-center rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-55"
-              >
-                {isMoving ? "Moving..." : "Move"}
-              </button>
-            </div>
-          ) : null}
+          ))}
           <button
             type="button"
-            onClick={handleBulkDelete}
-            disabled={selectedIds.size === 0 || isDeleting}
-            className="ml-auto inline-flex h-10 items-center justify-center rounded-full border border-error/30 bg-error/10 px-4 text-sm font-semibold text-error hover:bg-error/20 disabled:cursor-not-allowed disabled:opacity-55"
+            onClick={() => requireAuth(() => setShowCreateCollection((value) => !value))}
+            aria-expanded={showCreateCollection}
+            className={tabClass(false)}
           >
-            {isDeleting
-              ? "Deleting..."
-              : `Delete ${selectedIds.size} document${selectedIds.size === 1 ? "" : "s"}`}
+            <PlusSmallIcon className="size-3" />
+            New collection
           </button>
-
-          {moveNotice ? (
-            <p className="w-full text-sm text-muted" role="status">
-              {moveNotice}
-            </p>
-          ) : null}
         </div>
-      ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-          Collections
-        </span>
-        <button
-          type="button"
-          onClick={() => setActiveCollection("all")}
-          aria-pressed={activeCollection === "all"}
-          className={[
-            "rounded-full border px-3.5 py-1.5 text-sm font-medium",
-            activeCollection === "all"
-              ? "border-primary/40 bg-primary/10 text-primary"
-              : "border-border bg-surface text-muted hover:text-foreground",
-          ].join(" ")}
-        >
-          All
-          <span className="ml-1.5 text-xs opacity-70">{documents.length}</span>
-        </button>
-
-        {activeFilterEntry ? (
-          <button
-            type="button"
-            onClick={() => setFilter("all")}
-            className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-1.5 text-sm font-medium text-primary"
-          >
-            {activeFilterEntry.label}
-            <span className="text-xs opacity-70">{filterCounts[activeFilterEntry.id]}</span>
-            <SmallCloseIcon className="size-3" />
-          </button>
+        {showCreateCollection ? (
+          <form key={collections.length} action={createFormAction} className="flex flex-wrap items-start gap-2">
+            <div>
+              <input
+                name="name"
+                placeholder="Collection name"
+                aria-label="Collection name"
+                maxLength={60}
+                className="h-8 rounded-control border border-border-strong bg-surface px-2.5 text-ui text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+              {createState.fieldErrors?.name ? (
+                <p className="mt-1.5 text-meta text-warning">{createState.fieldErrors.name}</p>
+              ) : null}
+            </div>
+            <button type="submit" disabled={createPending} className={buttonVariants({ size: "sm" })}>
+              {createPending ? "Creating…" : "Create"}
+            </button>
+          </form>
         ) : null}
 
-        {collections.length > 0
-          ? (() => {
-              const uncategorizedCount = documents.filter(
-                (document) => !document.collectionId,
-              ).length;
-
-              if (uncategorizedCount === 0) {
-                return null;
-              }
-
-              return (
-                <button
-                  type="button"
-                  onClick={() => setActiveCollection("uncategorized")}
-                  aria-pressed={activeCollection === "uncategorized"}
-                  className={[
-                    "rounded-full border px-3.5 py-1.5 text-sm font-medium",
-                    activeCollection === "uncategorized"
-                      ? "border-primary/40 bg-primary/10 text-primary"
-                      : "border-border bg-surface text-muted hover:text-foreground",
-                  ].join(" ")}
-                >
-                  Uncategorized
-                  <span className="ml-1.5 text-xs opacity-70">{uncategorizedCount}</span>
-                </button>
-              );
-            })()
-          : null}
-
-        {collections.map((collection) => {
-          const count = documents.filter(
-            (document) => document.collectionId === collection.id,
-          ).length;
-
-          return (
-            <button
-              key={collection.id}
-              type="button"
-              onClick={() => {
-                setActiveCollection(collection.id);
-                setIsRenaming(false);
-              }}
-              aria-pressed={activeCollection === collection.id}
-              className={[
-                "rounded-full border px-3.5 py-1.5 text-sm font-medium",
-                activeCollection === collection.id
-                  ? "border-primary/40 bg-primary/10 text-primary"
-                  : "border-border bg-surface text-muted hover:text-foreground",
-              ].join(" ")}
-            >
-              {collection.name}
-              <span className="ml-1.5 text-xs opacity-70">{count}</span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() =>
-            requireAuth(() => setShowCreateCollection((value) => !value))
-          }
-          className="rounded-full border border-dashed border-border px-3.5 py-1.5 text-sm font-medium text-muted hover:text-foreground"
-        >
-          + New collection
-        </button>
-      </div>
-
-      {showCreateCollection ? (
-        <form
-          key={collections.length}
-          action={createFormAction}
-          className="flex flex-wrap items-start gap-2"
-        >
-          <div>
-            <input
-              name="name"
-              placeholder="Collection name"
-              maxLength={60}
-              className="h-10 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-4 focus:ring-ring"
+        {activeCollection ? (
+          <div className="flex flex-col gap-3">
+            {/* Above the rename form on purpose: renaming a collection should
+                not make the way to study it disappear. */}
+            <GenerateCollectionQuizForm
+              key={activeCollection.id}
+              collectionId={activeCollection.id}
+              collectionName={activeCollection.name}
+              documentCount={inCollection.length}
+              minimumDocuments={MIN_COLLECTION_DOCUMENTS}
+              maximumDocuments={MAX_COLLECTION_DOCUMENTS}
+              hasQuiz={Boolean(activeCollection.quizSet)}
             />
-            {createState.fieldErrors?.name ? (
-              <p className="mt-1.5 text-sm text-error">{createState.fieldErrors.name}</p>
-            ) : null}
-          </div>
-          <button
-            type="submit"
-            disabled={createPending}
-            className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-strong disabled:opacity-60"
-          >
-            {createPending ? "Creating..." : "Create"}
-          </button>
-        </form>
-      ) : null}
-
-      {activeCollectionData ? (
-        <div className="flex flex-col gap-3">
-          {/*
-            Above the rename ternary on purpose: renaming a collection should
-            not make the way to study it disappear.
-          */}
-          <GenerateCollectionQuizForm
-            key={activeCollectionData.id}
-            collectionId={activeCollectionData.id}
-            collectionName={activeCollectionData.name}
-            documentCount={inCollection.length}
-            minimumDocuments={MIN_COLLECTION_DOCUMENTS}
-            maximumDocuments={MAX_COLLECTION_DOCUMENTS}
-            hasQuiz={Boolean(activeCollectionData.quizSet)}
-          />
-
-          <div className="flex flex-wrap items-start gap-3">
-          {isRenaming ? (
-            <form
-              key={activeCollectionData.name}
-              action={renameFormAction}
-              className="flex flex-wrap items-start gap-2"
-            >
-              <input type="hidden" name="collectionId" value={activeCollectionData.id} />
-              <div>
-                <input
-                  name="name"
-                  defaultValue={activeCollectionData.name}
-                  maxLength={60}
-                  className="h-10 rounded-full border border-border bg-surface px-4 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary focus:ring-4 focus:ring-ring"
-                />
-                {renameState.fieldErrors?.name ? (
-                  <p className="mt-1.5 text-sm text-error">{renameState.fieldErrors.name}</p>
-                ) : null}
-              </div>
-              <button
-                type="submit"
-                disabled={renamePending}
-                className="h-10 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-strong disabled:opacity-60"
-              >
-                {renamePending ? "Saving..." : "Save"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsRenaming(false)}
-                className="h-10 rounded-full border border-border bg-surface px-4 text-sm font-semibold text-foreground hover:bg-surface-strong"
-              >
-                Cancel
-              </button>
-            </form>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setIsRenaming(true)}
-                className="text-sm font-semibold text-primary"
-              >
-                Rename collection
-              </button>
-              <form
-                action={deleteCollectionAction}
-                onSubmit={(event) => {
-                  // Deleting a collection only un-groups its documents, so it
-                  // needs no confirmation — unless it owns a collection quiz,
-                  // which cascades away with it along with every attempt.
-                  const quizSet = activeCollectionData.quizSet;
-
-                  if (!quizSet) {
-                    return;
-                  }
-
-                  const attempts = quizSet._count.attempts;
-                  const confirmed = window.confirm(
-                    `Deleting "${activeCollectionData.name}" also deletes its collection quiz and ${attempts} saved ${
-                      attempts === 1 ? "attempt" : "attempts"
-                    }.\n\nIts documents and their own quizzes are not affected.`,
-                  );
-
-                  if (!confirmed) {
-                    event.preventDefault();
-                  }
-                }}
-              >
-                <input type="hidden" name="collectionId" value={activeCollectionData.id} />
-                <button type="submit" className="text-sm font-semibold text-error">
-                  Delete collection
+            {isRenamingCollection ? (
+              <form key={activeCollection.name} action={renameFormAction} className="flex flex-wrap items-start gap-2">
+                <input type="hidden" name="collectionId" value={activeCollection.id} />
+                <div>
+                  <input
+                    name="name"
+                    defaultValue={activeCollection.name}
+                    aria-label="Collection name"
+                    maxLength={60}
+                    className="h-8 rounded-control border border-border-strong bg-surface px-2.5 text-ui text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  {renameState.fieldErrors?.name ? (
+                    <p className="mt-1.5 text-meta text-warning">{renameState.fieldErrors.name}</p>
+                  ) : null}
+                </div>
+                <button type="submit" disabled={renamePending} className={buttonVariants({ size: "sm" })}>
+                  {renamePending ? "Saving…" : "Save"}
+                </button>
+                <button type="button" onClick={() => setIsRenamingCollection(false)} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                  Cancel
                 </button>
               </form>
-            </>
-          )}
-          </div>
-        </div>
-      ) : null}
+            ) : (
+              <div className="flex gap-3.5 text-meta">
+                <button type="button" onClick={() => setIsRenamingCollection(true)} className="rounded-row text-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  Rename collection
+                </button>
+                <form
+                  action={deleteCollectionAction}
+                  onSubmit={(event) => {
+                    // Deleting a collection only un-groups its documents, so
+                    // it needs no confirmation, unless it owns a collection
+                    // quiz, which cascades away with every attempt.
+                    const quizSet = activeCollection.quizSet;
 
-      {visible.length === 0 ? (
-        documents.length === 0 ? (
-          <EmptyState
-            title="Your library is empty"
-            description="Add a PDF or write your own notes to start building summaries, flashcards, and quizzes."
-          />
-        ) : inCollection.length === 0 ? (
-          <EmptyState
-            title="Nothing in this collection yet"
-            description="Move a document here from its detail page, or add a new one straight into it."
-          />
-        ) : (
-          <EmptyState
-            title="Nothing matches"
-            description="Try a different search or clear the filter."
-          />
-        )
-      ) : (
-        <div className="grid gap-3">
-          {visible.map((document) => {
-            if (selectMode) {
-              const selected = selectedIds.has(document.id);
+                    if (!quizSet) {
+                      return;
+                    }
 
-              return (
-                <label
-                  key={document.id}
-                  className={[
-                    "group flex min-w-0 cursor-pointer items-start gap-4 rounded-[24px] border px-5 py-4 transition focus-within:outline-none focus-within:ring-2 focus-within:ring-ring",
-                    selected
-                      ? "border-primary/40 bg-primary/5"
-                      : "border-border bg-surface hover:border-primary/30 hover:bg-surface-strong/70",
-                  ].join(" ")}
+                    const attempts = quizSet._count.attempts;
+                    const confirmed = window.confirm(
+                      `Deleting "${activeCollection.name}" also deletes its collection quiz and ${attempts} saved ${
+                        attempts === 1 ? "attempt" : "attempts"
+                      }.\n\nIts documents and their own quizzes are not affected.`,
+                    );
+
+                    if (!confirmed) {
+                      event.preventDefault();
+                    }
+                  }}
                 >
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    onChange={() => toggleSelected(document.id)}
-                    aria-label={`Select ${document.title}`}
-                    className="mt-1 size-4 shrink-0 rounded border-border text-primary focus:outline-none"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <DocumentCardBody document={document} />
-                  </div>
-                </label>
-              );
-            }
+                  <input type="hidden" name="collectionId" value={activeCollection.id} />
+                  <button type="submit" className="rounded-row text-muted hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Delete collection
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="w-full sm:w-[200px]">
+            <span className="sr-only">Search your library</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search documents"
+              className="h-8 w-full rounded-control border border-border-strong bg-surface px-2.5 text-ui text-foreground placeholder:text-faint focus:border-border-stronger focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </label>
+          {LIBRARY_CHIPS.map((entry) => {
+            const active = chip === entry.id;
 
             return (
-              <Link
-                key={document.id}
-                href={`/documents/${document.id}`}
-                className="row-density group block min-w-0 rounded-[24px] border border-border bg-surface px-5 hover:border-primary/30 hover:bg-surface-strong/70"
+              <button
+                key={entry.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setChip(active ? null : entry.id)}
+                className={[
+                  "h-7 rounded-full border px-2.5 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                  active ? "border-disabled bg-active text-foreground" : "border-border-strong text-muted hover:text-foreground",
+                ].join(" ")}
               >
-                <DocumentCardBody document={document} />
-              </Link>
+                <span className="font-mono">{chipCounts[entry.id]}</span> {entry.label}
+              </button>
             );
           })}
+          <div className="ml-auto flex items-center gap-2">
+            <label className="flex items-center gap-1.5 text-meta text-faint">
+              <span className="sr-only sm:not-sr-only">Sort</span>
+              <select
+                value={sort}
+                onChange={(event) => setSort(event.target.value as LibrarySort)}
+                className="h-8 rounded-control border border-border-strong bg-surface px-2 text-ui text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                {LIBRARY_SORTS.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={toggleSelectMode}
+              aria-pressed={selectMode}
+              className={buttonVariants({ variant: selectMode ? "secondary" : "ghost", size: "sm" })}
+            >
+              {selectMode ? "Cancel" : "Select"}
+            </button>
+            <div role="group" aria-label="View" className="flex rounded-control border border-border-strong p-0.5">
+              {(["grid", "list"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setView(option)}
+                  aria-pressed={view === option}
+                  aria-label={option === "grid" ? "Grid view" : "List view"}
+                  className={[
+                    "flex h-[26px] w-7 items-center justify-center rounded-row focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    view === option ? "bg-active text-foreground" : "text-faint hover:text-foreground",
+                  ].join(" ")}
+                >
+                  {option === "grid" ? <GridIcon className="size-3.5" /> : <ListViewIcon className="size-3.5" />}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
+
+        {selectMode ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-panel border border-border px-3.5 py-2.5">
+            <span className="font-medium text-foreground">{selectedIds.size} selected</span>
+            <button type="button" onClick={() => setSelectedIds(new Set(visible.map((document) => document.id)))} className="text-muted hover:text-foreground">
+              Select all {visible.length} visible
+            </button>
+            {selectedIds.size > 0 ? (
+              <button type="button" onClick={() => setSelectedIds(new Set())} className="text-muted hover:text-foreground">
+                Clear
+              </button>
+            ) : null}
+            {collections.length > 0 ? (
+              <div className="flex items-center gap-2">
+                {/* A bare <select> that acted on change would fire once per
+                    option as a keyboard user arrows through it. Hence the
+                    explicit button. */}
+                <select
+                  value={moveTarget}
+                  onChange={(event) => {
+                    setMoveTarget(event.target.value);
+                    setMoveNotice(null);
+                  }}
+                  disabled={selectedIds.size === 0 || isMoving}
+                  aria-label="Collection to move the selected documents into"
+                  className="h-8 rounded-control border border-border-strong bg-surface px-2 text-ui text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                >
+                  <option value="">Move to…</option>
+                  {collections.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+                  <option value={UNCATEGORIZED_TARGET}>Remove from collection</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleBulkMove}
+                  disabled={selectedIds.size === 0 || !moveTarget || isMoving}
+                  className={buttonVariants({ variant: "secondary", size: "sm" })}
+                >
+                  {isMoving ? "Moving…" : "Move"}
+                </button>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={handleBulkDelete}
+              disabled={selectedIds.size === 0 || isDeleting}
+              className={buttonVariants({ variant: "danger", size: "sm", className: "ml-auto" })}
+            >
+              {isDeleting ? "Deleting…" : `Delete ${selectedIds.size} document${selectedIds.size === 1 ? "" : "s"}`}
+            </button>
+            {moveNotice ? (
+              <p className="w-full text-meta text-muted" role="status">
+                {moveNotice}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {visible.length === 0 ? (
+          <p className="rounded-panel border border-border px-4 py-8 text-center text-muted">
+            {documents.length === 0
+              ? "Your library is empty. Upload a PDF or write notes to make a summary, flashcards and a quiz from them."
+              : inCollection.length === 0
+                ? "Nothing in this collection yet. Move a document here from its panel or with Select."
+                : "Nothing matches. Try a different search or clear the filter."}
+          </p>
+        ) : view === "grid" ? (
+          <ul aria-label="Documents" className="grid grid-cols-1 gap-3.5 @md:grid-cols-2 @2xl:grid-cols-3">
+            {visible.map((document, index) => (
+              <li key={document.id} className="relative min-w-0">
+                <LibraryCard
+                  document={document}
+                  index={index}
+                  selected={selectMode ? selectedIds.has(document.id) : isDesktop && picked?.id === document.id}
+                  onPick={() => pick(document.id)}
+                />
+                {selectMode ? (
+                  <span aria-hidden="true" className="pointer-events-none absolute right-4 bottom-4">
+                    <SelectBox checked={selectedIds.has(document.id)} />
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="overflow-x-auto rounded-panel border border-border">
+            <div className="min-w-[520px]">
+              <div className={`grid ${LIST_COLUMNS} gap-3 bg-surface px-3.5 py-[9px] text-label text-faint`} aria-hidden="true">
+                <span>Name</span>
+                <span>Mastery</span>
+                <span>Quiz</span>
+                <span>Studied</span>
+              </div>
+              <ul aria-label="Documents">
+                {visible.map((document) => (
+                  <li key={document.id} className="relative">
+                    <LibraryRow
+                      document={document}
+                      selected={selectMode ? selectedIds.has(document.id) : isDesktop && picked?.id === document.id}
+                      onPick={() => pick(document.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        <p className="rounded-panel border border-dashed border-border-stronger px-4 py-3 text-center text-meta text-faint">
+          Drop a PDF anywhere on this page to add it. Scanned PDFs with no text layer can only be read by Gemini.
+        </p>
+        {footer}
+      </div>
+
+      {isDesktop ? (
+        <aside
+          aria-label="Selected document"
+          className="thin-scrollbar sticky top-0 hidden h-dvh w-[320px] shrink-0 self-start overflow-y-auto border-l border-border p-5 lg:block"
+        >
+          {panel ?? <p className="text-meta text-faint">Pick a document to see where it stands.</p>}
+        </aside>
+      ) : (
+        <Dialog
+          open={sheetOpen && picked !== null}
+          onClose={() => setSheetOpen(false)}
+          title={picked?.title ?? "Document"}
+          variant="drawer"
+          drawerPlacement="end"
+        >
+          <div className="flex flex-col gap-3 p-5">
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              className={buttonVariants({ variant: "ghost", size: "sm", className: "self-end" })}
+            >
+              Close
+            </button>
+            {panel}
+          </div>
+        </Dialog>
       )}
+
+      {deleting ? (
+        <DeleteDocumentDialog
+          open
+          onClose={() => setDeleteId(null)}
+          documentId={deleting.id}
+          title={deleting.title}
+          summaryCount={deleting.hasSummary ? 1 : 0}
+          flashcardCount={deleting.flashcardCount}
+          quizQuestionCount={deleting.quizQuestionCount}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function SelectBox({ checked }: { checked: boolean }) {
+  return (
+    <span
+      className={[
+        "flex size-4 items-center justify-center rounded-[4px] border",
+        checked ? "border-foreground bg-foreground text-background" : "border-border-stronger bg-background",
+      ].join(" ")}
+    >
+      {checked ? (
+        <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m5 12.5 4.5 4.5L19 7" />
+        </svg>
+      ) : null}
+    </span>
   );
 }

@@ -47,7 +47,6 @@ vi.mock(
 
 import { hasPositionUtility, Menu, MenuItem } from "@/src/ui/menu";
 import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
-import { DocumentsLibrary } from "@/src/features/documents/ui/documents-library";
 import { AppSidebar } from "@/src/ui/layout/app-sidebar";
 import { requestSidebarSearch } from "@/src/ui/layout/sidebar-controls";
 
@@ -413,19 +412,6 @@ describe("menu consumers", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
-  });
-
-  it("keeps document filters absent while their menu is closed", () => {
-    render(<DocumentsLibrary documents={[]} collections={[]} />);
-    const trigger = screen.getByRole("button", { name: "Filter documents" });
-
-    expect(screen.queryByRole("menuitem", { name: /All documents/ })).toBeNull();
-    fireEvent.click(trigger);
-    expect(document.activeElement).toBe(
-      screen.getByRole("menuitem", { name: /All documents/ }),
-    );
-    fireEvent.click(screen.getByRole("menuitem", { name: /All documents/ }));
-    expect(screen.queryByRole("menuitem", { name: /All documents/ })).toBeNull();
   });
 
   it("unmounts the portalled chat menu and handles outside clicks", () => {

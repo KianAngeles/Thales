@@ -151,20 +151,41 @@ function getDocumentIdFromPath(pathname: string) {
 
 export function ChatWidget({
   preferredProvider,
+  variant = "floating",
+  document: groundedDocument,
 }: {
   /** Which model was asked for, so a reply can say whether it obliged. */
   preferredProvider?: PreferredProvider;
+  /**
+   * "floating" is the helper in the corner of every page. "inline" is the
+   * same chat, grounded on one document, laid into that document's page:
+   * always open, no launcher, and it receives the page's "Ask about this".
+   */
+  variant?: "floating" | "inline";
+  /** The document an inline chat answers from. */
+  document?: { id: string; title: string };
 }) {
+  const inline = variant === "inline";
   const pathname = usePathname();
-  const documentId = getDocumentIdFromPath(pathname);
+  // A document page carries its own inline chat for that document, so the
+  // floating helper stands aside there instead of opening a second copy of
+  // the same thread.
+  const hidden =
+    !inline &&
+    (hiddenOnPaths.some((path) => pathname.startsWith(path)) ||
+      getDocumentIdFromPath(pathname) !== null);
+  const documentId = inline ? (groundedDocument?.id ?? null) : null;
   const { requireAuth, promptSignIn } = useSignInPrompt();
   const { applyUsage } = useUsage();
 
-  const [open, setOpen] = useState(false);
+  const [openState, setOpen] = useState(false);
+  const open = inline || openState;
   const [expanded, setExpanded] = useState(false);
   const [messages, setMessages] = useState<WidgetMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [documentTitle, setDocumentTitle] = useState<string | null>(null);
+  const [documentTitle, setDocumentTitle] = useState<string | null>(
+    groundedDocument?.title ?? null,
+  );
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,7 +240,7 @@ export function ChatWidget({
 
         setMessages(payload?.messages ?? []);
         setSessionId(payload?.sessionId ?? null);
-        setDocumentTitle(payload?.documentTitle ?? null);
+        setDocumentTitle(payload?.documentTitle ?? groundedDocument?.title ?? null);
       } catch {
         // An aborted or failed load just leaves an empty thread.
       } finally {
@@ -233,10 +254,17 @@ export function ChatWidget({
       cancelled = true;
       controller.abort();
     };
-  }, [open, documentId]);
+  }, [open, documentId, groundedDocument?.title]);
 
   useEffect(() => {
     const textarea = inputRef.current;
+
+    // An inline chat is on screen from the start; taking focus on load would
+    // pull the reader away from the document. It takes focus only when a
+    // selection is handed to it.
+    if (inline && selectionPromptTick === 0) {
+      return;
+    }
 
     if (open && textarea) {
       textarea.focus();
@@ -252,14 +280,15 @@ export function ChatWidget({
     // selectionPromptTick: a reply-selection prefill (see askAboutReply
     // below) needs this same focus/caret/resize handling even when the
     // widget is already open, so open/expanded alone isn't enough here.
-  }, [open, expanded, selectionPromptTick]);
+  }, [open, expanded, selectionPromptTick, inline]);
 
   const openWithSelection = useCallback((selectedText: string) => {
     setOpen(true);
     setInput(buildSelectionPrompt(selectedText));
+    setSelectionPromptTick((tick) => tick + 1);
   }, []);
 
-  useRegisterAskWidgetHandler(openWithSelection);
+  useRegisterAskWidgetHandler(hidden ? null : openWithSelection);
 
   const askAboutReply = useCallback((selectedText: string) => {
     setInput(buildReplySelectionPrompt(selectedText));
@@ -275,7 +304,7 @@ export function ChatWidget({
   }, [messages, loadingThread]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || inline) {
       return;
     }
 
@@ -292,7 +321,7 @@ export function ChatWidget({
     document.addEventListener("keydown", handleKeyDown);
 
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, expanded]);
+  }, [open, expanded, inline]);
 
   const send = useCallback(async (override?: string) => {
     const messageResult = validateStudyPartnerMessage(override ?? input);
@@ -420,7 +449,7 @@ export function ChatWidget({
     applyUsage,
   ]);
 
-  if (hiddenOnPaths.some((path) => pathname.startsWith(path))) {
+  if (hidden) {
     return null;
   }
 
@@ -443,6 +472,162 @@ export function ChatWidget({
   }
 
   const quickAsks = documentTitle ? documentQuickAsks : generalQuickAsks;
+
+  const thread = (
+    <div
+      ref={scrollRef}
+      className="study-partner-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4"
+    >
+      {loadingThread ? (
+        <div className="flex h-full items-center justify-center">
+          <TypingIndicator />
+        </div>
+      ) : null}
+
+      {messages.length === 0 && !loadingThread ? (
+        /* min-h-full rather than h-full: centring inside a fixed height
+           pushes the top of an overgrown block out of reach, whereas a
+           minimum lets the box grow and the panel scroll instead. */
+        <div className="mx-auto flex min-h-full w-full max-w-xs flex-col items-center justify-center px-2 text-center">
+          {inline ? null : <Mascot className="size-12 opacity-70" />}
+          <p className="mt-3 text-balance text-sm font-medium text-foreground">
+            {documentTitle
+              ? `Ask me anything about ${documentTitle}.`
+              : "What can I help you study?"}
+          </p>
+
+          <div className="mt-4 grid w-full gap-1">
+            {quickAsks.map((ask) => (
+              <button
+                key={ask}
+                type="button"
+                onClick={() => void send(ask)}
+                className="rounded-control border border-border-strong px-3 py-2 text-left text-meta leading-5 text-muted transition-colors hover:border-border-stronger hover:bg-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {ask}
+              </button>
+            ))}
+          </div>
+
+          <p className="mt-4 text-[11px] leading-5 text-muted">
+            Chats disappear after 24 hours and are deleted during routine cleanup.
+          </p>
+        </div>
+      ) : null}
+
+      {messages.map((message) =>
+        message.role === "USER" ? (
+          <div key={message.id} className="flex justify-end">
+            <p className="max-w-[85%] whitespace-pre-wrap rounded-card bg-surface-2 px-3.5 py-2 text-ui leading-6 text-foreground">
+              {message.content}
+            </p>
+          </div>
+        ) : (
+          <div key={message.id} className="text-ui leading-6 text-body">
+            <p className="mb-1.5 flex items-center gap-1.5">
+              {inline ? null : <Mascot className="size-4 shrink-0" />}
+              <span className="text-label font-medium text-faint">
+                Thales
+              </span>
+            </p>
+            {message.content ? (
+              <>
+                <AskAboutSelection onAsk={askAboutReply}>
+                  <StudyPartnerMarkdown content={message.content} />
+                </AskAboutSelection>
+                {message.quiz ? (
+                  <QuizActionCard quiz={message.quiz} compact />
+                ) : null}
+                <ReplyProviderBadge
+                  provider={message.provider}
+                  model={message.model}
+                  degradedGrounding={message.degradedGrounding}
+                  preferredProvider={preferredProvider}
+                />
+              </>
+            ) : (
+              <TypingIndicator
+                {...(message.quizPending
+                  ? { label: "Creating your quiz..." }
+                  : {})}
+              />
+            )}
+          </div>
+        ),
+      )}
+
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-control border border-warning/45 px-3 py-2 text-meta leading-5 text-warning"
+        >
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const composer = (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+      className="flex items-end gap-2 border-t border-border/70 px-3 py-3"
+    >
+      <textarea
+        ref={inputRef}
+        rows={1}
+        maxLength={maxStudyPartnerMessageCharacters}
+        value={input}
+        onChange={(event) => setInput(event.target.value)}
+        onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            void send();
+          }
+        }}
+        placeholder={inline ? "Ask about this document…" : documentTitle ? "Ask about this page" : "Ask anything"}
+        aria-label="Message Thales"
+        className="max-h-28 flex-1 resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring"
+      />
+      <button
+        type="submit"
+        disabled={sending || !input.trim()}
+        aria-label={sending ? "Sending" : "Send message"}
+        className="grid size-9 shrink-0 place-items-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <SendIcon className="size-4" />
+      </button>
+    </form>
+  );
+
+  if (inline) {
+    return (
+      <section
+        aria-labelledby="document-chat-title"
+        className="flex min-h-[420px] flex-1 flex-col overflow-hidden"
+      >
+        <div className="flex items-center justify-between gap-3 px-5 pt-[18px] pb-2">
+          <h2
+            id="document-chat-title"
+            className="min-w-0 truncate text-meta font-medium text-faint"
+          >
+            Ask about {groundedDocument?.title ?? documentTitle}
+          </h2>
+          {/* Stated rather than implied: this chat reads the document, and
+              nothing else. It is a fact, not a control. */}
+          <span className="flex shrink-0 items-center gap-1.5 text-label text-muted">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />
+            Uses this document
+          </span>
+        </div>
+        {thread}
+        {composer}
+      </section>
+    );
+  }
 
   return (
     <div
@@ -497,131 +682,8 @@ export function ChatWidget({
         ) : null}
       </header>
 
-      <div
-        ref={scrollRef}
-        className="study-partner-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4"
-      >
-        {loadingThread ? (
-          <div className="flex h-full items-center justify-center">
-            <TypingIndicator />
-          </div>
-        ) : null}
-
-        {messages.length === 0 && !loadingThread ? (
-          /* min-h-full rather than h-full: centring inside a fixed height
-             pushes the top of an overgrown block out of reach, whereas a
-             minimum lets the box grow and the panel scroll instead. */
-          <div className="mx-auto flex min-h-full w-full max-w-xs flex-col items-center justify-center px-2 text-center">
-            <Mascot className="size-12 opacity-70" />
-            <p className="mt-3 text-balance text-sm font-medium text-foreground">
-              {documentTitle
-                ? `Ask me anything about ${documentTitle}.`
-                : "What can I help you study?"}
-            </p>
-
-            <div className="mt-4 grid w-full gap-1">
-              {quickAsks.map((ask) => (
-                <button
-                  key={ask}
-                  type="button"
-                  onClick={() => void send(ask)}
-                  className="rounded-control border border-border-strong px-3 py-2 text-left text-meta leading-5 text-muted transition-colors hover:border-border-stronger hover:bg-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {ask}
-                </button>
-              ))}
-            </div>
-
-            <p className="mt-4 text-[11px] leading-5 text-muted">
-              Chats disappear after 24 hours and are deleted during routine cleanup.
-            </p>
-          </div>
-        ) : null}
-
-        {messages.map((message) =>
-          message.role === "USER" ? (
-            <div key={message.id} className="flex justify-end">
-              <p className="max-w-[85%] whitespace-pre-wrap rounded-card bg-surface-2 px-3.5 py-2 text-ui leading-6 text-foreground">
-                {message.content}
-              </p>
-            </div>
-          ) : (
-            <div key={message.id} className="text-ui leading-6 text-body">
-              <p className="mb-1.5 flex items-center gap-1.5">
-                <Mascot className="size-4 shrink-0" />
-                <span className="text-label font-medium text-faint">
-                  Thales
-                </span>
-              </p>
-              {message.content ? (
-                <>
-                  <AskAboutSelection onAsk={askAboutReply}>
-                    <StudyPartnerMarkdown content={message.content} />
-                  </AskAboutSelection>
-                  {message.quiz ? (
-                    <QuizActionCard quiz={message.quiz} compact />
-                  ) : null}
-                  <ReplyProviderBadge
-                    provider={message.provider}
-                    model={message.model}
-                    degradedGrounding={message.degradedGrounding}
-                    preferredProvider={preferredProvider}
-                  />
-                </>
-              ) : (
-                <TypingIndicator
-                  {...(message.quizPending
-                    ? { label: "Creating your quiz..." }
-                    : {})}
-                />
-              )}
-            </div>
-          ),
-        )}
-
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-control border border-warning/45 px-3 py-2 text-meta leading-5 text-warning"
-          >
-            {error}
-          </p>
-        ) : null}
-      </div>
-
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-        className="flex items-end gap-2 border-t border-border/70 px-3 py-3"
-      >
-        <textarea
-          ref={inputRef}
-          rows={1}
-          maxLength={maxStudyPartnerMessageCharacters}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void send();
-            }
-          }}
-          placeholder={documentTitle ? "Ask about this page" : "Ask anything"}
-          aria-label="Message Thales"
-          className="max-h-28 flex-1 resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring"
-        />
-        <button
-          type="submit"
-          disabled={sending || !input.trim()}
-          aria-label={sending ? "Sending" : "Send message"}
-          className="grid size-9 shrink-0 place-items-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <SendIcon className="size-4" />
-        </button>
-      </form>
+      {thread}
+      {composer}
     </div>
   );
 }

@@ -174,7 +174,7 @@ describe("shared dialog behavior", () => {
 describe("add-document dialog", () => {
   it("stays mounted while closed and restores its opener on close", () => {
     const { container } = render(<AddDocumentDialog collections={[]} />);
-    const opener = screen.getByRole("button", { name: "Add document" });
+    const opener = screen.getByRole("button", { name: "Upload PDF" });
 
     expect(container.querySelector('[aria-label="PDF file"]')).not.toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -191,9 +191,20 @@ describe("add-document dialog", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("opens on the notes tab from Write notes and on the PDF tab from Upload PDF", () => {
+    render(<AddDocumentDialog collections={[]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Write notes" }));
+    expect(screen.getByRole("tab", { name: "Write notes" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Upload PDF" }));
+    expect(screen.getByRole("tab", { name: "Upload a PDF" }).getAttribute("aria-selected")).toBe("true");
+  });
+
   it("wires panels and supports arrow, Home, and End tab navigation", () => {
     render(<AddDocumentDialog collections={[]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload PDF" }));
     const pdfTab = screen.getByRole("tab", { name: "Upload a PDF" });
     const notesTab = screen.getByRole("tab", { name: "Write notes" });
 

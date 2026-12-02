@@ -1,36 +1,47 @@
 "use client";
 
 import { useCallback, useState, type ReactNode } from "react";
+import type { DocumentView } from "@/src/features/documents/domain/document-view";
 import {
-  type DocumentView,
-} from "@/src/features/documents/domain/document-view";
-import { DocumentViewProvider } from "@/src/features/documents/ui/detail/document-view-context";
+  DocumentViewProvider,
+  useDocumentView,
+} from "@/src/features/documents/ui/detail/document-view-context";
 import { Tabs, tabPanelId, type TabItem } from "@/src/ui/tabs";
 
 // The tabbed shell. Every panel arrives already rendered on the server, so the
 // notes form, the summary editor and the PDF viewer are composed exactly as
-// they were when this page was one long scroll — this component only decides
-// which of them is visible.
+// the server built them; this component only decides which one is visible.
 
 type DocumentWorkspaceProps = {
   initialView: DocumentView;
   tabs: TabItem<DocumentView>[];
   header: ReactNode;
-  sidebar: ReactNode;
-  panels: Partial<Record<DocumentView, ReactNode>>;
+  /** Your progress, then the document chat. */
+  aside: ReactNode;
+  panels: Record<DocumentView, ReactNode>;
 };
 
-export function DocumentWorkspace({
-  initialView,
-  tabs,
-  header,
-  sidebar,
-  panels,
-}: DocumentWorkspaceProps) {
+/** The tab strip, placed by the header under the title. */
+export function DocumentTabs({ items }: { items: TabItem<DocumentView>[] }) {
+  const { view, setView } = useDocumentView();
+
+  return (
+    <Tabs
+      label="Document views"
+      idPrefix="document"
+      items={items}
+      value={view}
+      onChange={setView}
+      className="-mx-3 border-b-0"
+    />
+  );
+}
+
+export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: DocumentWorkspaceProps) {
   const [view, setViewState] = useState<DocumentView>(initialView);
   // Every panel a student has opened, so it can stay mounted afterwards.
   //
-  // Mounting all six up front looks tidier but breaks the PDF: the viewer
+  // Mounting all four up front looks tidier but breaks the PDF: the viewer
   // measures its container once on mount to size the pages, and a container
   // inside a `hidden` panel measures zero, with no resize event later to
   // correct it. Mounting on first open measures a laid-out box; keeping it
@@ -40,9 +51,7 @@ export function DocumentWorkspace({
 
   const setView = useCallback((next: DocumentView) => {
     setViewState(next);
-    setOpened((previous) =>
-      previous.includes(next) ? previous : [...previous, next],
-    );
+    setOpened((previous) => (previous.includes(next) ? previous : [...previous, next]));
 
     // replaceState rather than router.replace: this only needs the URL to stay
     // shareable and survive a reload. Going through the router would re-run the
@@ -50,7 +59,7 @@ export function DocumentWorkspace({
     // page that is expensive to build twice.
     const url = new URL(window.location.href);
 
-    if (next === "overview") {
+    if (next === "summary") {
       url.searchParams.delete("view");
     } else {
       url.searchParams.set("view", next);
@@ -61,27 +70,12 @@ export function DocumentWorkspace({
 
   return (
     <DocumentViewProvider value={{ view, setView }}>
-      {header}
+      <div className="xl:-my-8 xl:-mr-8 xl:flex xl:min-h-dvh">
+        <div className="min-w-0 flex-1 xl:pt-[18px] xl:pr-7">
+          {header}
 
-      <Tabs
-        label="Study views"
-        idPrefix="document"
-        items={tabs}
-        value={view}
-        onChange={setView}
-        className="mt-6"
-      />
-
-      <div className="mt-8 grid items-start gap-9 xl:grid-cols-[minmax(0,1fr)_348px]">
-        <div className="min-w-0">
-          {tabs.map((tab) => {
-            const panel = panels[tab.value];
-
-            if (!panel) {
-              return null;
-            }
-
-            return (
+          <div className="mx-auto w-full max-w-[640px] py-6">
+            {tabs.map((tab) => (
               <div
                 key={tab.value}
                 id={tabPanelId("document", tab.value)}
@@ -91,17 +85,17 @@ export function DocumentWorkspace({
                 hidden={tab.value !== view}
                 className="focus-visible:outline-none"
               >
-                {opened.includes(tab.value) ? panel : null}
+                {opened.includes(tab.value) ? panels[tab.value] : null}
               </div>
-            );
-          })}
+            ))}
+          </div>
         </div>
 
         <aside
-          aria-label="Study sidebar"
-          className="grid gap-8 md:grid-cols-2 xl:sticky xl:top-6 xl:grid-cols-1"
+          aria-label="Study and ask"
+          className="flex flex-col border-t border-border xl:sticky xl:top-0 xl:h-dvh xl:w-[320px] xl:shrink-0 xl:self-start xl:border-t-0 xl:border-l"
         >
-          {sidebar}
+          {aside}
         </aside>
       </div>
     </DocumentViewProvider>
