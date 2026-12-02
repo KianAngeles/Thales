@@ -15,7 +15,7 @@ export type Stat = {
 };
 
 const labelToneClassNames: Record<NonNullable<Stat["tone"]>, string> = {
-  muted: "text-muted",
+  muted: "text-faint",
   primary: "text-primary",
   success: "text-success",
   warning: "text-warning",
@@ -52,7 +52,7 @@ export function StatStrip({ stats, className }: StatStripProps) {
       // not borders on the cells. Borders would leave a stray edge wherever the
       // grid wrapped to a new row; a gap cannot.
       className={[
-        "grid gap-px overflow-hidden rounded-[24px] border border-border bg-border",
+        "grid gap-px overflow-hidden rounded-panel border border-border bg-border",
         columnClassNames[stats.length] ?? "grid-cols-2",
         className,
       ]
@@ -60,10 +60,10 @@ export function StatStrip({ stats, className }: StatStripProps) {
         .join(" ")}
     >
       {stats.map((stat) => (
-        <div key={stat.label} className="bg-surface px-5 py-4">
+        <div key={stat.label} className="bg-background px-[18px] py-4">
           <dt
             className={[
-              "text-xs font-semibold uppercase tracking-[0.16em]",
+              "text-meta font-medium",
               labelToneClassNames[stat.tone ?? "muted"],
             ].join(" ")}
           >
@@ -71,7 +71,7 @@ export function StatStrip({ stats, className }: StatStripProps) {
           </dt>
           <dd
             className={[
-              "mt-1.5 font-serif text-2xl",
+              "mt-1 font-mono text-figure font-medium",
               valueToneClassNames[stat.valueTone ?? "foreground"],
             ].join(" ")}
           >

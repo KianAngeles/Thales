@@ -5,12 +5,14 @@ import type { UsageBand } from "@/src/features/usage/domain/limits";
 // progress bar looks the same everywhere and is announced properly in one
 // place rather than nowhere.
 
+// Neutral until the allowance is close to running out; amber is a warning, so
+// it is the only colour the bar ever takes.
 const bandFillClassNames: Record<UsageBand, string> = {
-  low: "bg-success",
-  moderate: "bg-primary",
-  high: "bg-accent",
+  low: "bg-foreground",
+  moderate: "bg-foreground",
+  high: "bg-foreground",
   nearing: "bg-warning",
-  reached: "bg-error",
+  reached: "bg-warning",
 };
 
 type ProgressBarProps = {
@@ -33,7 +35,7 @@ export function ProgressBar({
   label,
   valueText,
   fillClassName = "bg-primary",
-  trackClassName = "bg-surface-strong",
+  trackClassName = "bg-active",
   className,
 }: ProgressBarProps) {
   const clamped = Math.min(100, Math.max(0, Math.round(percent)));

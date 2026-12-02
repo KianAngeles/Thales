@@ -22,7 +22,7 @@ type Attempt = {
 
 const scoreToneClassName = {
   success: "text-success",
-  warning: "text-warning",
+  neutral: "text-muted",
   error: "text-error",
 } as const;
 

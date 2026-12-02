@@ -57,7 +57,7 @@ export async function createCollectionAction(
     return { message: "Could not create the collection. Try again in a moment." };
   }
 
-  revalidatePath("/documents");
+  revalidatePath("/library");
   return {};
 }
 
@@ -106,7 +106,7 @@ export async function renameCollectionAction(
     return { message: "Could not rename the collection. Try again in a moment." };
   }
 
-  revalidatePath("/documents");
+  revalidatePath("/library");
   return {};
 }
 
@@ -129,5 +129,5 @@ export async function deleteCollectionAction(formData: FormData) {
     },
   });
 
-  revalidatePath("/documents");
+  revalidatePath("/library");
 }

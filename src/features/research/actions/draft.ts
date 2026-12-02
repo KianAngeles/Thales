@@ -245,7 +245,7 @@ export async function generateSectionDraftAction(
     }
 
     revalidatePath(`/research/${projectId}`);
-    revalidatePath("/dashboard");
+    revalidatePath("/home");
 
     return { saved: true };
   } catch (error) {

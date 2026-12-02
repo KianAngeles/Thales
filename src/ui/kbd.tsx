@@ -8,7 +8,7 @@ export function Kbd({ className, ...props }: HTMLAttributes<HTMLElement>) {
   return (
     <kbd
       className={[
-        "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 px-1.5 font-mono text-xs font-semibold text-muted",
+        "inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-border-strong bg-transparent px-1 font-mono text-label text-faint",
         className,
       ]
         .filter(Boolean)

@@ -187,8 +187,9 @@ export async function submitFlashcardReviewAction(
   });
 
   revalidatePath("/flashcards");
+  revalidatePath("/study");
   revalidatePath("/flashcards/review");
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
 
   return { success: true };
 }
@@ -230,8 +231,9 @@ export async function resetFlashcardSchedulingAction(): Promise<FlashcardResetFo
     });
 
     revalidatePath("/flashcards");
+    revalidatePath("/study");
     revalidatePath("/flashcards/review");
-    revalidatePath("/dashboard");
+    revalidatePath("/home");
     revalidatePath("/settings");
 
     return { resetCount: count };

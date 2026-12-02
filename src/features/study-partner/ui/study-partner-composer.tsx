@@ -404,7 +404,7 @@ export function StudyPartnerComposer({
               type="submit"
               disabled={sending || !hasDraft}
               aria-label={sending ? "Sending message" : "Send message"}
-              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
             >
               {sending ? (
                 <SpinnerIcon className="size-4 animate-spin" />

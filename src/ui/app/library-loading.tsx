@@ -7,7 +7,7 @@ import { Skeleton } from "@/src/ui/skeleton";
 
 function CardSkeleton() {
   return (
-    <div className="overflow-hidden rounded-[28px] border border-border bg-surface">
+    <div className="overflow-hidden rounded-card border border-border">
       <div className="flex items-center justify-between px-6 pt-5">
         <Skeleton className="h-3 w-20" />
         <Skeleton className="h-5 w-16 rounded-full" />
@@ -41,7 +41,7 @@ export function LibraryLoading({ label }: { label: string }) {
         <Skeleton className="h-4 w-full max-w-2xl" />
       </div>
 
-      <Skeleton className="h-[86px] w-full rounded-[24px]" />
+      <Skeleton className="h-[86px] w-full rounded-panel" />
 
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }, (_, index) => (

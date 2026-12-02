@@ -230,7 +230,7 @@ export async function GET(
 
   if (!document) {
     return finalizeResponse(
-      NextResponse.redirect(new URL("/documents?notice=missing", request.url)),
+      NextResponse.redirect(new URL("/library?notice=missing", request.url)),
     );
   }
 

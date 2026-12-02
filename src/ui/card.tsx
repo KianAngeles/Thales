@@ -4,20 +4,19 @@ type CardTone = "raised" | "quiet";
 
 type CardProps = HTMLAttributes<HTMLDivElement> & {
   /**
-   * `raised` is `.surface-card`: a big radius, a blurred 88% surface, and the
-   * page-level shadow. It is the panel every list and dashboard screen uses.
+   * `raised` is `.surface-card`: a 12px card, a hairline border on the page
+   * ground. It is the panel every list and dashboard screen uses.
    *
-   * `quiet` is the flatter panel the document workspace is built from — a
-   * hairline border on a translucent surface, no blur, no shadow. A screen
-   * that stacks a dozen panels inside a tabbed workspace cannot give each of
-   * them the weight of a `raised` card without the page reading as a pile.
+   * `quiet` is the tighter panel the document workspace is built from — 10px,
+   * a hairline border on the raised surface. A screen that stacks a dozen
+   * panels inside a tabbed workspace needs them lighter than a full card.
    */
   tone?: CardTone;
 };
 
 const toneClassNames: Record<CardTone, string> = {
-  raised: "surface-card rounded-[28px] p-6",
-  quiet: "rounded-2xl border border-border bg-surface/70 p-[18px]",
+  raised: "surface-card rounded-card p-6",
+  quiet: "rounded-panel border border-border bg-surface p-[18px]",
 };
 
 export function Card({ className, tone = "raised", ...props }: CardProps) {
@@ -35,7 +34,7 @@ export function CardTitle({
 }: HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={["text-2xl text-foreground", className].filter(Boolean).join(" ")}
+      className={["text-title font-semibold text-foreground", className].filter(Boolean).join(" ")}
       {...props}
     />
   );
@@ -47,7 +46,7 @@ export function CardDescription({
 }: HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p
-      className={["text-sm leading-7 text-muted", className]
+      className={["text-ui leading-6 text-muted", className]
         .filter(Boolean)
         .join(" ")}
       {...props}

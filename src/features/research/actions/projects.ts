@@ -86,7 +86,7 @@ export async function createResearchProjectAction(
   }
 
   revalidatePath("/research");
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
   redirect(`/research/${result.id}`);
 }
 
@@ -158,7 +158,7 @@ export async function deleteResearchProjectAction(
   }
 
   revalidatePath("/research");
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
   redirect("/research?notice=deleted");
 }
 
@@ -170,5 +170,5 @@ export async function deleteResearchProjectAction(
 function revalidateProjectRoutes(projectId: string) {
   revalidatePath("/research");
   revalidatePath(`/research/${projectId}`);
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
 }

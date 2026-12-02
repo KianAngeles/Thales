@@ -253,7 +253,7 @@ export async function saveQuestionAction(
   // have moved, and the library row and dashboard card both read it.
   revalidatePath(`/research/${project.id}`);
   revalidatePath("/research");
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
 
   return { saved: true };
 }

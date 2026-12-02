@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { QuizLibrary } from "@/src/features/quizzes/ui/quiz-library";
 import {
   QuizSetScreens,
@@ -21,6 +21,8 @@ type QuizzesWorkspaceProps = {
   /** Passed straight through to the chooser; nothing here reads it. */
   quizDefaults: QuizDefaults;
   weakSpotCount: number;
+  /** See FlashcardsWorkspace: Study lists, the set opens on /quizzes. */
+  libraryOnly?: boolean;
 };
 
 function isQuizSetView(value: string | null): value is QuizSetView {
@@ -39,7 +41,9 @@ export function QuizzesWorkspace({
   quizSets,
   quizDefaults,
   weakSpotCount,
+  libraryOnly = false,
 }: QuizzesWorkspaceProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const requestedSetId = searchParams.get("set")?.trim() || null;
   const requestedAttemptId = searchParams.get("attempt")?.trim() || null;
@@ -49,9 +53,10 @@ export function QuizzesWorkspace({
     () => new Map(quizSets.map((set) => [set.id, set])),
     [quizSets],
   );
-  // No fallback to the first set: landing on /quizzes is the library, and
+  // No fallback to the first set: the library is its own screen, and
   // auto-selecting something is what used to make the library impossible.
-  const activeSet = requestedSetId ? (setMap.get(requestedSetId) ?? null) : null;
+  const activeSet =
+    !libraryOnly && requestedSetId ? (setMap.get(requestedSetId) ?? null) : null;
 
   // Every card needs to know whether that set has an unfinished run, which
   // means asking storage about all of them at once. Read as one string so the
@@ -96,12 +101,24 @@ export function QuizzesWorkspace({
 
     const query = next.toString();
 
-    window.history.pushState(null, "", query ? `/quizzes?${query}` : "/quizzes");
+    // Back to the library is a real navigation to Study, where it lives now.
+    if (!query) {
+      router.push("/study");
+      return;
+    }
+
+    if (libraryOnly) {
+      router.push(`/quizzes?${query}`);
+      return;
+    }
+
+    window.history.pushState(null, "", `/quizzes?${query}`);
   }
 
   if (!activeSet) {
     return (
       <QuizLibrary
+        headingLevel={libraryOnly ? 2 : 1}
         quizSets={quizSets}
         progressById={progressById}
         weakSpotCount={weakSpotCount}

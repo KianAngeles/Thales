@@ -14,14 +14,14 @@ type ScreenHeaderProps = {
   /** A link for a real route; use `onBack` for a same-page view change. */
   backHref?: string;
   onBack?: () => void;
-  /** Small uppercase facts, e.g. "12 questions", "Model gemini-2.5-flash". */
+  /** Small facts in mono, e.g. "12 questions", "Model gemini-2.5-flash". */
   meta?: string[];
   /** Anything richer than meta — a button, a badge. */
   children?: ReactNode;
 };
 
 const backClassName =
-  "inline-flex items-center gap-2 rounded-full text-sm font-semibold text-muted transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex items-center gap-2 rounded-row text-ui font-medium text-muted transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function BackArrow() {
   return (
@@ -45,7 +45,7 @@ export function ScreenHeader({
   children,
 }: ScreenHeaderProps) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-border bg-surface/70 px-5 py-4">
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-panel border border-border bg-surface px-[18px] py-3">
       {backHref ? (
         <Link href={backHref} className={backClassName}>
           <BackArrow />
@@ -60,7 +60,7 @@ export function ScreenHeader({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {meta && meta.length > 0 ? (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs uppercase tracking-[0.14em] text-muted">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-meta text-faint">
             {meta.map((item) => (
               <span key={item}>{item}</span>
             ))}

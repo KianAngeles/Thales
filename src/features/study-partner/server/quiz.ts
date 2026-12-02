@@ -102,7 +102,7 @@ async function buildNoSourceReply(userId: string) {
     return [
       "I can only build a quiz from material you've saved, and your library is empty right now.",
       "",
-      "Add a document in [your library](/documents) — or attach a PDF to this conversation — and I'll turn it into a quiz.",
+      "Add a document in [your library](/library) — or attach a PDF to this conversation — and I'll turn it into a quiz.",
     ].join("\n");
   }
 

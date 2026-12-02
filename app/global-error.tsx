@@ -17,7 +17,7 @@ export default function GlobalError({
       <head>
         <title>Something went wrong | Thales</title>
       </head>
-      <body style={{ margin: 0, background: "#f6f3ee", color: "#142132" }}>
+      <body style={{ margin: 0, background: "#ffffff", color: "#171717" }}>
         <main
           role="alert"
           aria-labelledby="global-error-title"
@@ -26,29 +26,29 @@ export default function GlobalError({
             display: "grid",
             placeItems: "center",
             padding: "24px",
-            fontFamily: '"Segoe UI", Arial, sans-serif',
+            fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
+            fontSize: 13,
           }}
         >
           <div
             style={{
               width: "min(100%, 560px)",
               boxSizing: "border-box",
-              border: "1px solid rgba(24, 38, 58, 0.14)",
-              borderRadius: "28px",
+              border: "1px solid #eaeaea",
+              borderRadius: "12px",
               padding: "48px 32px",
-              background: "#fffdf9",
+              background: "#ffffff",
               textAlign: "center",
-              boxShadow: "0 24px 80px rgba(18, 28, 45, 0.08)",
             }}
           >
-            <p style={{ margin: 0, color: "#1d4f86", fontWeight: 700 }}>THALES</p>
+            <p style={{ margin: 0, color: "#6b6b6b", fontSize: 12, fontWeight: 500 }}>Thales</p>
             <h1
               id="global-error-title"
-              style={{ margin: "16px 0 0", fontFamily: "Georgia, serif", fontSize: 34 }}
+              style={{ margin: "8px 0 0", fontSize: 18, fontWeight: 600 }}
             >
               The app could not start
             </h1>
-            <p style={{ margin: "14px auto 0", maxWidth: 440, lineHeight: 1.6 }}>
+            <p style={{ margin: "6px auto 0", maxWidth: 440, lineHeight: 1.6, color: "#525252" }}>
               Retry the app. If the problem continues, return home and start a fresh session.
             </p>
             <div
@@ -64,13 +64,14 @@ export default function GlobalError({
                 type="button"
                 onClick={retry}
                 style={{
-                  minHeight: 44,
+                  minHeight: 36,
                   border: 0,
-                  borderRadius: 999,
-                  padding: "0 22px",
-                  background: "#1d4f86",
-                  color: "white",
-                  fontWeight: 700,
+                  borderRadius: 8,
+                  padding: "0 16px",
+                  background: "#171717",
+                  color: "#ffffff",
+                  font: "inherit",
+                  fontWeight: 500,
                   cursor: "pointer",
                 }}
               >
@@ -79,14 +80,14 @@ export default function GlobalError({
               <Link
                 href="/"
                 style={{
-                  minHeight: 42,
+                  minHeight: 34,
                   display: "inline-flex",
                   alignItems: "center",
-                  border: "1px solid rgba(24, 38, 58, 0.16)",
-                  borderRadius: 999,
-                  padding: "0 22px",
-                  color: "#142132",
-                  fontWeight: 700,
+                  border: "1px solid #e2e2e2",
+                  borderRadius: 8,
+                  padding: "0 16px",
+                  color: "#171717",
+                  fontWeight: 500,
                   textDecoration: "none",
                 }}
               >
@@ -94,7 +95,7 @@ export default function GlobalError({
               </Link>
             </div>
             {reportId ? (
-              <p style={{ margin: "24px 0 0", color: "#5c6a7b", fontSize: 12 }}>
+              <p style={{ margin: "24px 0 0", color: "#6b6b6b", fontSize: 12, fontFamily: "ui-monospace, monospace" }}>
                 Reference: {reportId}
               </p>
             ) : null}

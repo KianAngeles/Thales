@@ -32,6 +32,8 @@ type DeckLibraryProps = {
   currentStreak: number | null;
   onStudyDeck: (deckId: string) => void;
   onEditDeck: (deckId: string) => void;
+  /** Passed to the intro; see PageIntro. */
+  headingLevel?: 1 | 2;
 };
 
 export function DeckLibrary({
@@ -40,6 +42,7 @@ export function DeckLibrary({
   currentStreak,
   onStudyDeck,
   onEditDeck,
+  headingLevel,
 }: DeckLibraryProps) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<DeckFilter>("all");
@@ -83,6 +86,7 @@ export function DeckLibrary({
   return (
     <div className="space-y-6">
       <PageIntro
+        headingLevel={headingLevel}
         eyebrow="Flashcards"
         title="Recall, one card at a time."
         description="Write a deck yourself or generate one from a document. Either way, every card is scheduled on its own."

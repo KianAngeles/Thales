@@ -23,36 +23,41 @@ export function ErrorRecovery({
       aria-labelledby={`${boundary}-error-title`}
       className="mx-auto flex min-h-[60vh] max-w-2xl items-center justify-center px-4 py-12"
     >
-      <div className="w-full rounded-[28px] border border-border bg-surface p-8 text-center shadow-[var(--shadow)] sm:p-12">
-        <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+      <div className="w-full rounded-card border border-border p-8 text-center sm:p-12">
+        <p className="text-meta font-medium text-faint">
           Thales recovery
         </p>
         <h1
           id={`${boundary}-error-title`}
-          className="mt-4 font-serif text-3xl font-semibold text-foreground"
+          className="mt-2 text-title font-semibold text-foreground"
         >
           {title}
         </h1>
-        <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-muted">
+        <p className="mx-auto mt-1.5 max-w-lg text-ui leading-6 text-muted">
           {description}
         </p>
         <div className="mt-7 flex flex-wrap justify-center gap-3">
           <button
             type="button"
             onClick={retry}
-            className="inline-flex h-11 items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-on-primary transition hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-9 items-center justify-center rounded-control bg-primary px-4 text-ui font-medium text-on-primary transition hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Try again
           </button>
+          {/* A plain anchor on purpose: a full load is the reset an error
+              boundary needs, where a client navigation could keep whatever
+              state broke. (The app's catch-all 404 route makes the lint rule
+              treat every path as a page.) */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a
-            href="/dashboard"
-            className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground transition hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            href="/home"
+            className="inline-flex h-9 items-center justify-center rounded-control border border-border-strong px-4 text-ui font-medium text-foreground transition hover:border-border-stronger hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Go to dashboard
+            Go to Home
           </a>
         </div>
         {reportId ? (
-          <p className="mt-6 font-mono text-xs text-muted">
+          <p className="mt-6 font-mono text-meta text-faint">
             Reference: {reportId}
           </p>
         ) : null}

@@ -127,9 +127,10 @@ describe("the document export item", () => {
       <DocumentDetailHeader
         documentId="d1"
         title="Cell biology notes"
-        facts={[]}
+        meta={[]}
         collection={null}
-        isPending={false}
+        primary={{ kind: "tab", label: "Generate summary", tab: "summary" }}
+        secondary={null}
         studyPartnerHref="/study-partner?document=d1"
         fileUrl={null}
         exportHref="/api/documents/d1/export"

@@ -143,7 +143,7 @@ export async function clearChatHistoryAction(
   }
 
   revalidatePath("/study-partner");
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
   revalidatePath("/settings");
   revalidatePath("/", "layout");
 
@@ -213,10 +213,11 @@ export async function deleteStudyDataAction(
 
   const storageWarningCount = await removeStoredFiles(documents);
 
-  revalidatePath("/documents");
-  revalidatePath("/dashboard");
+  revalidatePath("/library");
+  revalidatePath("/home");
   revalidatePath("/flashcards");
   revalidatePath("/quizzes");
+  revalidatePath("/study");
   revalidatePath("/research");
   revalidatePath("/study-partner");
   revalidatePath("/settings");

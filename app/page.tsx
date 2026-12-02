@@ -7,5 +7,5 @@ import { redirect } from "next/navigation";
 // Deliberately outside the (app) route group: putting it there would run the
 // whole app shell, sidebar queries included, only to throw the render away.
 export default function RootPage() {
-  redirect("/dashboard");
+  redirect("/home");
 }

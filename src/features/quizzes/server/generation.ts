@@ -54,14 +54,15 @@ export type SavedDocumentQuiz = {
 // documentId is optional because a collection quiz has no document page to
 // revalidate — passing null must not produce a "/documents/null" path.
 export function revalidateQuizRoutes(documentId: string | null) {
-  revalidatePath("/dashboard");
-  revalidatePath("/documents");
+  revalidatePath("/home");
+  revalidatePath("/library");
 
   if (documentId) {
     revalidatePath(`/documents/${documentId}`);
   }
 
   revalidatePath("/quizzes");
+  revalidatePath("/study");
   // Submitting an attempt is what changes a weak spot, and regenerating a
   // quiz empties it — both would otherwise leave this page stale.
   revalidatePath("/quizzes/weak-spots");

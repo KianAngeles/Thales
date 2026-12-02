@@ -12,7 +12,7 @@ import {
   getDeltaToneClassName,
   summarizeAttemptScores,
 } from "@/src/features/quizzes/ui/quiz-score-trend";
-import { getScoreTone } from "@/src/features/quizzes/domain/library";
+import { getScoreTone, type ScoreTone } from "@/src/features/quizzes/domain/library";
 import { clearQuizProgress, type SavedQuizProgress } from "@/src/features/quizzes/domain/progress";
 import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
 import type { QuizSetSource } from "@/src/features/quizzes/domain/source";
@@ -162,7 +162,7 @@ export function QuizSetupScreen({
                 {
                   label: "Latest",
                   value: `${scores.latest}%`,
-                  valueTone: getScoreTone(scores.latest),
+                  valueTone: displayTone(getScoreTone(scores.latest)),
                 },
               ]}
             />
@@ -214,4 +214,9 @@ export function QuizSetupScreen({
       </div>
     </div>
   );
+}
+
+/** The middle score band has no colour of its own; it reads as plain text. */
+function displayTone(tone: ScoreTone) {
+  return tone === "neutral" ? "foreground" : tone;
 }

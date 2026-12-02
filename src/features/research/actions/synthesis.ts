@@ -168,7 +168,7 @@ export async function generateSynthesisAction(
   }
 
   revalidatePath(`/research/${projectId}`);
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
 
   return { saved: true, excluded: pack.excluded };
 }

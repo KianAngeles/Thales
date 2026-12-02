@@ -60,8 +60,9 @@ function readDeckId(formData: FormData) {
 /** Refresh every surface that lists decks or counts their cards. */
 function revalidateDeckRoutes() {
   revalidatePath("/flashcards");
+  revalidatePath("/study");
   revalidatePath("/flashcards/review");
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
 }
 
 /**
@@ -172,5 +173,5 @@ export async function deleteFlashcardDeckAction(
 
   // The student is standing on `?set=<id>` for a deck that is now gone; the
   // workspace would otherwise render the library behind a dead query string.
-  redirect("/flashcards");
+  redirect("/study");
 }

@@ -8,24 +8,28 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: ButtonSize;
 };
 
+// Graphite: flat, 8px, a 1px border, no lift and no glow. `primary` is the
+// one white-on-black (dark) / black-on-white (light) action on a screen.
 const baseClassName =
-  "relative inline-flex items-center justify-center gap-2 rounded-full border text-sm font-semibold tracking-[0.01em] transition-[transform,box-shadow,background-color,border-color,color] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 disabled:hover:shadow-none";
+  "relative inline-flex items-center justify-center gap-2 rounded-control border text-ui font-medium transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 const variantClassNames: Record<ButtonVariant, string> = {
   primary:
-    "border-transparent bg-primary text-on-primary shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2),0_10px_24px_-10px_color-mix(in_srgb,var(--primary)_60%,transparent)] hover:-translate-y-1 hover:bg-primary-strong hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.24),0_18px_32px_-12px_color-mix(in_srgb,var(--primary)_65%,transparent)] active:translate-y-0 active:shadow-[inset_0_1px_2px_0_rgba(0,0,0,0.2)]",
+    "border-transparent bg-primary text-on-primary hover:bg-primary-strong",
   secondary:
-    "border-border bg-surface text-foreground shadow-[var(--shadow-soft)] hover:-translate-y-1 hover:border-primary/25 hover:bg-surface-strong hover:shadow-[var(--shadow-soft-strong)] active:translate-y-0 active:shadow-[var(--shadow-soft)]",
+    "border-border-strong bg-transparent text-foreground hover:border-border-stronger hover:bg-surface",
   ghost:
-    "border-transparent bg-transparent text-foreground hover:-translate-y-px hover:bg-surface-strong/70 active:translate-y-0",
+    "border-transparent bg-transparent text-foreground hover:bg-surface-2",
+  // Amber is the only colour Graphite has, and destructive actions are one of
+  // the things it is reserved for.
   danger:
-    "border-transparent bg-error/10 text-error shadow-[0_1px_2px_0_color-mix(in_srgb,var(--error)_20%,transparent)] hover:-translate-y-1 hover:bg-error hover:text-white hover:shadow-[0_16px_30px_-14px_color-mix(in_srgb,var(--error)_55%,transparent)] active:translate-y-0",
+    "border-warning/45 bg-transparent text-warning hover:bg-warning/10",
 };
 
 const sizeClassNames: Record<ButtonSize, string> = {
-  sm: "h-10 px-4",
-  md: "h-11 px-5",
-  lg: "h-12 px-6",
+  sm: "h-8 px-3",
+  md: "h-9 px-4",
+  lg: "h-10 px-5",
 };
 
 export function buttonVariants({

@@ -158,10 +158,13 @@ export const LANGUAGE_OPTIONS: ReadonlyArray<PreferenceOption<Language>> = [
  * it only changes which of the existing ones is the fallback. Adding an entry
  * means adding it there too, or `resolveAppNextPath` will drop it.
  */
+// The stored values predate the Graphite navigation and are kept as they are,
+// so nobody's saved choice changes meaning; only the labels and the paths
+// they resolve to (getStartPagePath) follow the new section names.
 export const START_PAGE_OPTIONS: ReadonlyArray<PreferenceOption<StartPage>> = [
-  { value: "dashboard", label: "Dashboard" },
-  { value: "documents", label: "Documents" },
-  { value: "study-partner", label: "Study Partner" },
+  { value: "dashboard", label: "Home" },
+  { value: "documents", label: "Library" },
+  { value: "study-partner", label: "Chat" },
 ];
 
 /**
@@ -527,8 +530,14 @@ export function resolveQuizLength(length: QuizLength, totalQuestions: number) {
 
 /** The path a signed-in user lands on when the URL carries no `next=`. */
 export function getStartPagePath(startPage: StartPage) {
-  return `/${startPage}`;
+  return START_PAGE_PATHS[startPage];
 }
+
+const START_PAGE_PATHS: Record<StartPage, string> = {
+  dashboard: "/home",
+  documents: "/library",
+  "study-partner": "/study-partner",
+};
 
 /**
  * The zones the select offers.

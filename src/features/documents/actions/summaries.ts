@@ -22,8 +22,8 @@ export type SummaryFormState = {
 };
 
 function revalidateSummaryRoutes(documentId: string) {
-  revalidatePath("/dashboard");
-  revalidatePath("/documents");
+  revalidatePath("/home");
+  revalidatePath("/library");
   revalidatePath(`/documents/${documentId}`);
 }
 

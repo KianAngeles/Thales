@@ -11,14 +11,15 @@ import { tabPanelId, Tabs } from "@/src/ui/tabs";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import type { CollectionSummary } from "@/src/features/documents/domain/types";
 
-function PlusIcon(props: SVGProps<SVGSVGElement>) {
+function UploadIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
       <path
-        d="M12 5v14M5 12h14"
+        d="M12 16V4M6 10l6-6 6 6M4 20h16"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="2.2"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );
@@ -71,10 +72,24 @@ export function AddDocumentDialog({
 
   return (
     <>
-      <Button onClick={() => requireAuth(() => setOpen(true))} className="gap-2">
-        <PlusIcon className="size-4" />
-        Add document
-      </Button>
+      <div className="flex gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() =>
+            requireAuth(() => {
+              setTab("notes");
+              setOpen(true);
+            })
+          }
+        >
+          Write notes
+        </Button>
+        <Button size="sm" onClick={openForUpload}>
+          <UploadIcon className="size-3.5" />
+          Upload PDF
+        </Button>
+      </div>
 
       {/*
         Kept mounted while closed so the upload form stays registered as the

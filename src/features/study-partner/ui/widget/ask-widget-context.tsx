@@ -27,11 +27,16 @@ export function AskWidgetProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useRegisterAskWidgetHandler(handler: OpenWithSelectionFn) {
+/**
+ * Claims the page's "Ask about this" selections. Null claims nothing: the
+ * floating helper passes null on a document page, where the inline document
+ * chat is the one that should receive them.
+ */
+export function useRegisterAskWidgetHandler(handler: OpenWithSelectionFn | null) {
   const handlerRef = useContext(OpenWithSelectionContext);
 
   useEffect(() => {
-    if (!handlerRef) {
+    if (!handlerRef || !handler) {
       return;
     }
 

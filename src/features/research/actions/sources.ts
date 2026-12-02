@@ -512,7 +512,7 @@ export async function setSourceTriageAction(
   }
 
   revalidateSourceRoutes(source.projectId, parsed.data.sourceId);
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
 
   return { saved: true };
 }

@@ -70,7 +70,7 @@ export type StudyStreak = {
   currentWeekActiveDays: number;
 };
 
-function toUtcDate(day: DayKey) {
+export function toUtcDate(day: DayKey) {
   const [year, month, date] = day.split("-").map(Number);
 
   return new Date(Date.UTC(year, month - 1, date));
@@ -83,7 +83,7 @@ function toDayKey(date: Date): DayKey {
 // Calendar arithmetic is done in UTC on purpose: the day keys already carry
 // the user's local calendar, and UTC has no DST to make "add one day"
 // ambiguous.
-function shiftDays(day: DayKey, amount: number): DayKey {
+export function shiftDays(day: DayKey, amount: number): DayKey {
   return toDayKey(new Date(toUtcDate(day).getTime() + amount * MS_PER_DAY));
 }
 
@@ -240,4 +240,19 @@ export function getStreakCellLabel(cell: StreakCell) {
   }
 
   return `${cell.count} study ${cell.count === 1 ? "action" : "actions"} on ${dayLabel}`;
+}
+
+/**
+ * Days with activity in the calendar year `today` falls in.
+ *
+ * Read off the grid rather than queried: 53 weeks always reach back past
+ * 1 January, so every day of this year is already in it.
+ */
+export function countActiveDaysThisYear(streak: StudyStreak, today: DayKey) {
+  const yearPrefix = today.slice(0, 5);
+
+  return streak.weeks
+    .flat()
+    .filter((cell) => !cell.isFuture && cell.count > 0 && cell.day.startsWith(yearPrefix))
+    .length;
 }

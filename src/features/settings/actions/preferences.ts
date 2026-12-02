@@ -69,7 +69,7 @@ export async function syncTimeZoneAction(timeZone: string) {
 
   // The streak grid buckets by this zone, so the dashboard is stale the
   // moment it changes.
-  revalidatePath("/dashboard");
+  revalidatePath("/home");
 }
 
 export type PreferenceFormState = {
@@ -343,27 +343,29 @@ export async function updatePreferenceAction(
   // Both of these change how the dashboard groups and buckets study activity,
   // so its cached render is wrong the moment they land.
   if (field === "weekStartsOn" || field === "timeZone") {
-    revalidatePath("/dashboard");
+    revalidatePath("/home");
   }
 
   // The queue is assembled on the server from these two, so the review page
   // and the due-count banner in front of it are both wrong until they refetch.
   if (reviewQueueFields.has(field)) {
     revalidatePath("/flashcards");
+    revalidatePath("/study");
     revalidatePath("/flashcards/review");
-    revalidatePath("/dashboard");
+    revalidatePath("/home");
   }
 
   // The chooser is seeded from props the quizzes page reads, not from state it
   // fetches, so a saved default only reaches it through a fresh render.
   if (quizDefaultFields.has(field)) {
     revalidatePath("/quizzes");
+    revalidatePath("/study");
   }
 
   // `streakCountsAs` changes which events the grid query counts at all, so it
   // rewrites the squares and the streak numbers rather than only the goal line.
   if (streakFields.has(field)) {
-    revalidatePath("/dashboard");
+    revalidatePath("/home");
   }
 
   // The widget is mounted in the app-wide layout, so turning it off is a
