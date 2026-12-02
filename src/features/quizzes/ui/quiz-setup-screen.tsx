@@ -5,7 +5,8 @@ import { Kbd } from "@/src/ui/kbd";
 import { StatStrip } from "@/src/ui/stat-strip";
 import { ClockIcon } from "@/src/ui/icons";
 import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
-import { QuizModeChooser, type QuizMode } from "@/src/features/quizzes/ui/quiz-mode-chooser";
+import { QuizModeChooser } from "@/src/features/quizzes/ui/quiz-mode-chooser";
+import type { QuizSessionOptions } from "@/src/features/quizzes/ui/quiz-session";
 import {
   QuizScoreChart,
   getDeltaLabel,
@@ -33,12 +34,7 @@ type QuizSetupScreenProps = {
   source: QuizSetSource | null;
   quizDefaults: QuizDefaults;
   resumable: SavedQuizProgress | null;
-  onStart: (
-    mode: QuizMode,
-    showCorrectAnswer: boolean,
-    shuffle: boolean,
-    questionCount: number,
-  ) => void;
+  onStart: (options: QuizSessionOptions) => void;
   onResume: (progress: SavedQuizProgress) => void;
   onOpenHistory: () => void;
 };

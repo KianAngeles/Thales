@@ -21,6 +21,7 @@ import { PanelEmptyState, PanelHeader } from "@/src/features/documents/ui/detail
 import { ViewButton } from "@/src/features/documents/ui/detail/view-link";
 import { resolveDocumentView } from "@/src/features/documents/domain/document-view";
 import { choosePrimaryAction } from "@/src/features/documents/domain/library";
+import { formatSummaryForDisplay } from "@/src/features/documents/domain/summary-format";
 import { formatShortDate } from "@/src/features/dashboard/domain/continue";
 import { getCardMaturity } from "@/src/features/flashcards/domain/maturity";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
@@ -244,7 +245,7 @@ export default async function DocumentDetailPage(props: {
               <SummaryEditor documentId={document.id} content={summary.content} editedAt={summary.editedAt}>
                 <AskAboutSelection enabled={preferences.askAboutSelection}>
                   <div className="text-reading leading-[1.7] text-body [text-wrap:pretty]">
-                    <StudyPartnerMarkdown content={summary.content} />
+                    <StudyPartnerMarkdown content={formatSummaryForDisplay(summary.content)} />
                   </div>
                 </AskAboutSelection>
               </SummaryEditor>

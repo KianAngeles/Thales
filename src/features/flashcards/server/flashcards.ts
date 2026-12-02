@@ -241,8 +241,12 @@ const dueFlashcardSelect = {
   intervalDays: true,
   easeFactor: true,
   repetitions: true,
+  // The review page's "This card" block: when it was last seen, and who made
+  // it (the model that wrote the deck, or the student for a hand-made one).
+  lastReviewedAt: true,
   flashcardSet: {
     select: {
+      model: true,
       // The deck's own title, because a hand-written deck has no document to
       // name and the review screen still has to say where the card came from.
       title: true,

@@ -7,13 +7,14 @@ import {
 } from "@/src/features/quizzes/actions/attempts";
 import { Button } from "@/src/ui/button";
 import { ScreenHeader } from "@/src/ui/app/screen-header";
-import { FlashcardQuizRunner } from "@/src/features/quizzes/ui/flashcard-quiz-runner";
 import { QuizAttemptHistory } from "@/src/features/quizzes/ui/quiz-attempt-history";
 import { QuizQuestionsEditor } from "@/src/features/quizzes/ui/quiz-questions-editor";
 import { QuizResultsScreen } from "@/src/features/quizzes/ui/quiz-results-screen";
 import { QuizSetupScreen } from "@/src/features/quizzes/ui/quiz-setup-screen";
-import { QuizStandardRun } from "@/src/features/quizzes/ui/quiz-standard-run";
-import type { QuizMode } from "@/src/features/quizzes/ui/quiz-mode-chooser";
+import { QuizSession, type QuizSessionOptions } from "@/src/features/quizzes/ui/quiz-session";
+import { QuizFocusShell } from "@/src/features/quizzes/ui/quiz-focus-shell";
+import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
+import { scoreChange } from "@/src/features/quizzes/domain/session";
 import { normalizeStoredAnswers } from "@/src/features/quizzes/domain/answers";
 import {
   parseQuizProgress,
@@ -63,12 +64,7 @@ export function QuizSetScreens({
   >(submitQuizAttemptAction, {});
 
   // Ephemeral, per-attempt UI choice — not persisted.
-  const [started, setStarted] = useState<{
-    mode: QuizMode;
-    showCorrectAnswer: boolean;
-    shuffle: boolean;
-    questionCount: number;
-  } | null>(null);
+  const [started, setStarted] = useState<QuizSessionOptions | null>(null);
 
   // Unscored re-run over just the questions missed on the active attempt.
   const [drilling, setDrilling] = useState(false);
@@ -154,94 +150,88 @@ export function QuizSetScreens({
     );
   }
 
-  // --- Drilling the questions worth another look ---------------------------
+  const sessionTitle = source?.label ?? quizSet.title;
+  const sessionSubtitle =
+    source?.kind === "collection" ? "Collection quiz" : source ? "Document quiz" : "Quiz";
+  const provenance = (
+    <div className="flex flex-col gap-2">
+      <GenerationProvenance
+        provider={quizSet.provider}
+        degradedGrounding={quizSet.degradedGrounding}
+        kind="quiz"
+        checkedByUser={quizSet.questions.length > 0 && quizSet.questions.every((question) => question.editedAt)}
+      />
+      {quizSet.model ? (
+        <span className="font-mono text-label text-faint">Questions and answer key by {quizSet.model}</span>
+      ) : null}
+    </div>
+  );
+
+  // --- Practising the questions worth another look --------------------------
   if (activeAttempt && drilling) {
     const answerMap = normalizeStoredAnswers(activeAttempt.answers);
     const weakQuestions = quizSet.questions.filter((question) => {
       const answer = answerMap[question.id];
 
-      return (
-        answer?.choice !== question.correctChoice ||
-        answer?.confidence === "guessed"
-      );
+      return answer?.choice !== question.correctChoice || answer?.confidence === "guessed";
     });
 
     return (
-      <div className="grid gap-6">
-        <ScreenHeader
-          backLabel="All quizzes"
-          onBack={onBackToLibrary}
-          meta={meta}
-        />
-        <FlashcardQuizRunner
-          quizSetId={quizSet.id}
-          quizTitle={quizSet.title}
-          questions={weakQuestions}
-          // A drill exists to teach the answers that were missed, so the key
-          // and explanation are always shown.
-          showCorrectAnswer
-          shuffle
-          practice
-          practiceLabel="drill"
-          exitLabel="Back to results"
-          formAction={formAction}
-          pending={false}
-          onExit={() => setDrilling(false)}
-        />
-      </div>
+      <QuizSession
+        quizSetId={quizSet.id}
+        title={sessionTitle}
+        subtitle={`${sessionSubtitle} · practising what you missed`}
+        sourceLabel={source?.label}
+        questions={weakQuestions}
+        // A drill exists to teach the answers that were missed, so the key
+        // and explanation are always shown, and it is never scored.
+        options={{ layout: "one", showCorrectAnswer: true, shuffle: true, questionCount: weakQuestions.length }}
+        formAction={formAction}
+        pending={false}
+        provenance={provenance}
+      />
     );
   }
 
   // --- A scored attempt ----------------------------------------------------
   if (activeAttempt) {
+    const change = scoreChange(quizSet.attempts, activeAttempt.id);
+
     return (
-      <div className="grid gap-6">
-        <ScreenHeader
-          backLabel="All quizzes"
-          onBack={onBackToLibrary}
-          meta={meta}
-        />
+      <QuizFocusShell title={sessionTitle} subtitle={sessionSubtitle}>
         <QuizResultsScreen
-          quizSet={quizSet}
-          attempt={activeAttempt}
-          source={source}
+          questions={quizSet.questions}
+          answers={normalizeStoredAnswers(activeAttempt.answers)}
+          sourceLabel={source?.label ?? null}
+          previousScore={change?.previous ?? null}
+          saved
+          submittedAt={activeAttempt.createdAt}
+          attemptId={activeAttempt.id}
+          canMakeFlashcards={source?.kind === "document"}
+          provenance={provenance}
           onRetake={() => onOpenAttempt()}
-          onDrill={() => setDrilling(true)}
+          onPractice={() => setDrilling(true)}
           onOpenHistory={() => onOpenView("history")}
         />
-      </div>
+      </QuizFocusShell>
     );
   }
 
   // --- A run in progress ---------------------------------------------------
   if (started) {
-    return started.mode === "flashcard" ? (
-      <FlashcardQuizRunner
+    return (
+      <QuizSession
         quizSetId={quizSet.id}
-        quizTitle={quizSet.title}
+        title={sessionTitle}
+        subtitle={sessionSubtitle}
+        sourceLabel={source?.label}
         questions={quizSet.questions}
-        showCorrectAnswer={started.showCorrectAnswer}
-        shuffle={started.shuffle}
-        limit={started.questionCount}
-        // A run over part of the set cannot be a scored attempt: the server
-        // requires every question answered, and a short run in the history
-        // would not be comparable to a full one.
-        practice={started.questionCount < quizSet.questions.length}
-        initialProgress={resumed}
+        options={started}
+        resume={resumed}
         formAction={formAction}
         pending={pending}
         submitError={state.message}
-        onExit={() => setStarted(null)}
-      />
-    ) : (
-      <QuizStandardRun
-        quizSetId={quizSet.id}
-        quizTitle={quizSet.title}
-        questions={quizSet.questions}
-        formAction={formAction}
-        pending={pending}
-        submitError={state.message}
-        onExit={() => setStarted(null)}
+        provenance={provenance}
       />
     );
   }
@@ -259,13 +249,11 @@ export function QuizSetScreens({
         source={source}
         quizDefaults={quizDefaults}
         resumable={resumable}
-        onStart={(mode, showCorrectAnswer, shuffle, questionCount) =>
-          setStarted({ mode, showCorrectAnswer, shuffle, questionCount })
-        }
+        onStart={(options) => setStarted(options)}
         onResume={(progress) => {
           setResumed(progress);
           setStarted({
-            mode: "flashcard",
+            layout: "one",
             showCorrectAnswer: progress.showCorrectAnswer,
             shuffle: progress.shuffle,
             // Only full runs are ever saved, so a resume is always one.

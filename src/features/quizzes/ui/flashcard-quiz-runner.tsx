@@ -3,11 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
-import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
-import { Kbd } from "@/src/ui/kbd";
-import { ArrowRightIcon, ChatIcon } from "@/src/ui/icons";
-import { ProgressBar } from "@/src/ui/usage-meter";
+import { ChatIcon } from "@/src/ui/icons";
 import { useAskWidget } from "@/src/features/study-partner/ui/widget/ask-widget-context";
 import type { AnswerConfidence } from "@/src/features/quizzes/domain/answers";
 import {
@@ -29,9 +26,18 @@ type FlashcardQuestion = {
 // maps display position -> stored choice index, so the answer key stays in
 // stored-index space: `selectedChoice`, `answers`, and the submitted FormData
 // all hold stored indices, which is what the server scores against.
-type DeckEntry = {
+export type DeckEntry = {
   question: FlashcardQuestion;
   choiceOrder: number[];
+};
+
+/** Where a run stands, for the session header and the layout switch. */
+export type RunProgress = {
+  deck: DeckEntry[];
+  currentIndex: number;
+  answers: Record<string, number>;
+  skippedIds: string[];
+  checked: boolean;
 };
 
 function shuffleArray<T>(items: T[]) {
@@ -49,7 +55,8 @@ function shuffleArray<T>(items: T[]) {
 // shuffled order it had rather than reshuffling under the user.
 function restoreDeck(
   questions: FlashcardQuestion[],
-  progress: SavedQuizProgress,
+  progress: Pick<SavedQuizProgress, "deck">,
+  limit?: number,
 ): DeckEntry[] | null {
   const byId = new Map(questions.map((question) => [question.id, question]));
   const deck: DeckEntry[] = [];
@@ -74,10 +81,11 @@ function restoreDeck(
     deck.push({ question, choiceOrder: entry.choiceOrder });
   }
 
-  return deck.length === questions.length ? deck : null;
+  // A short run carries a short deck; anything else would hide questions.
+  return deck.length === Math.min(limit ?? questions.length, questions.length) ? deck : null;
 }
 
-function buildDeck(questions: FlashcardQuestion[], shuffle: boolean): DeckEntry[] {
+export function buildDeck(questions: FlashcardQuestion[], shuffle: boolean): DeckEntry[] {
   const ordered = shuffle ? shuffleArray(questions) : questions;
 
   return ordered.map((question) => {
@@ -104,14 +112,21 @@ type FlashcardQuizRunnerProps = {
   // perfect run over only the previously-missed questions would distort the
   // score trend. Finishing one just returns to the results.
   practice?: boolean;
+  /** Unused since the session shell took over the header; kept for callers. */
   exitLabel?: string;
   /** What a practice run is called on its finish button. */
   practiceLabel?: string;
   /** Caps the deck, for a short practice run over part of the set. */
   limit?: number;
-  initialProgress?: SavedQuizProgress | null;
-  /** Shown in the run header, so the quiz being sat is never ambiguous. */
+  initialProgress?: (Pick<SavedQuizProgress, "deck" | "currentIndex" | "answers"> & { skippedIds?: string[] }) | null;
+  /** Kept for callers; the session shell shows the title now. */
   quizTitle?: string;
+  /** "From API", beside the question number. */
+  sourceLabel?: string;
+  /** Called whenever the run moves, so the shell can draw its progress. */
+  onProgress?: (progress: RunProgress) => void;
+  /** A finished practice run, handed back to be shown as unsaved results. */
+  onPracticeDone?: (answers: Record<string, number>) => void;
 };
 
 export function FlashcardQuizRunner({
@@ -124,11 +139,12 @@ export function FlashcardQuizRunner({
   submitError,
   onExit,
   practice = false,
-  exitLabel = "Change quiz mode",
   practiceLabel = "practice run",
   limit,
   initialProgress = null,
-  quizTitle,
+  sourceLabel,
+  onProgress,
+  onPracticeDone,
 }: FlashcardQuizRunnerProps) {
   // Shuffled once when the runner mounts, which only happens after the user
   // starts the quiz — so the random order is never part of a server render
@@ -138,7 +154,7 @@ export function FlashcardQuizRunner({
   // rather than resuming at an index and answer set the fresh deck never had.
   const [initialState] = useState(() => {
     const restoredDeck = initialProgress
-      ? restoreDeck(questions, initialProgress)
+      ? restoreDeck(questions, initialProgress, limit)
       : null;
 
     if (initialProgress && restoredDeck) {
@@ -317,7 +333,11 @@ export function FlashcardQuizRunner({
     }
 
     if (practice) {
-      onExit();
+      if (onPracticeDone) {
+        onPracticeDone({ ...answers, [question.id]: selectedChoice as number });
+      } else {
+        onExit();
+      }
       return;
     }
 
@@ -386,6 +406,10 @@ export function FlashcardQuizRunner({
     shuffle,
   ]);
 
+  useEffect(() => {
+    onProgress?.({ deck, currentIndex, answers, skippedIds, checked });
+  }, [onProgress, deck, currentIndex, answers, skippedIds, checked]);
+
   function handleRunnerKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (
       event.key !== "Enter" ||
@@ -422,80 +446,29 @@ export function FlashcardQuizRunner({
   }
 
   return (
-    <div ref={runnerRef} onKeyDown={handleRunnerKeyDown} className="grid gap-6">
-      {/* The run header. Everything that says where you are stays pinned above
-          the card, so the card itself holds nothing but the question. */}
-      <div className="rounded-[24px] border border-border bg-surface/70 px-5 pb-3 pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-sm font-semibold text-foreground">
-              Question {currentIndex + 1} of {total}
-            </p>
-            <Badge size="sm">
-              {answered.length > 0
-                ? `${correctCount}/${answered.length} correct`
-                : "First question"}
-            </Badge>
-            {wasSkipped ? (
-              <Badge size="sm">
-                Came back to this
-              </Badge>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            {quizTitle ? (
-              <span className="text-sm text-muted">{quizTitle}</span>
-            ) : null}
-            <button
-              type="button"
-              onClick={onExit}
-              className="rounded-lg px-2 py-1 text-sm font-semibold text-muted transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {exitLabel}
-            </button>
-          </div>
-        </div>
-
-        <ProgressBar
-          percent={((currentIndex + (checked ? 1 : 0)) / total) * 100}
-          label="Quiz progress"
-          valueText={`${currentIndex + (checked ? 1 : 0)} of ${total} answered`}
-          trackClassName="bg-foreground/8"
-          className="mt-3.5 transition-[width]"
-        />
-
-        {/* One tick per question in the deck. The bar says how far through you
-            are; this says which ones are behind you. */}
-        <div aria-hidden className="mt-3 flex gap-1">
-          {deck.map((entry, index) => (
-            <span
-              key={entry.question.id}
-              className={[
-                "h-[3px] flex-1 rounded-full",
-                index < currentIndex
-                  ? "bg-primary"
-                  : index === currentIndex
-                    ? "bg-primary/55"
-                    : "bg-foreground/10",
-              ].join(" ")}
-            />
-          ))}
-        </div>
-      </div>
-
+    <div
+      ref={runnerRef}
+      onKeyDown={handleRunnerKeyDown}
+      className="mx-auto flex w-full max-w-[680px] flex-col gap-5"
+    >
       {submitError ? (
-        <div className="mx-auto w-full max-w-[800px] rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
-          {submitError}
-        </div>
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-warning">{submitError}</p>
       ) : null}
 
-      <div className="mx-auto w-full max-w-[800px] grid gap-5">
       <QuizQuestionCard
         question={question}
-        // With shuffle on, the stored position would jump around and only
-        // confuse — the "Question N of M" counter above already tracks
-        // progress through the shuffled deck.
-        label={shuffle ? undefined : `Question ${question.position + 1}`}
+        label={`Question ${currentIndex + 1} of ${total}`}
+        meta={
+          <>
+            {sourceLabel ? <span>· From {sourceLabel}</span> : null}
+            {wasSkipped ? <span>· Came back to this</span> : null}
+            {answered.length > 0 ? (
+              <span className="ml-auto font-mono">
+                {correctCount}/{answered.length} correct
+              </span>
+            ) : null}
+          </>
+        }
         selectedChoice={selectedChoice}
         checked={checked}
         showCorrectAnswer={showCorrectAnswer}
@@ -505,7 +478,7 @@ export function FlashcardQuizRunner({
         afterVerdict={
           // Answering correctly by guessing is a gap a score cannot show, so
           // it is asked for here and used to pick remediation flashcards.
-          // Optional — the quiz works fine for anyone who ignores it.
+          // Optional: the quiz works fine for anyone who ignores it.
           <div
             className="flex flex-wrap items-center gap-2"
             onKeyDown={(event) => {
@@ -526,17 +499,15 @@ export function FlashcardQuizRunner({
                 [question.id]: confidence,
               }));
               event.currentTarget
-                .querySelector<HTMLButtonElement>(
-                  `[data-confidence="${confidence}"]`,
-                )
+                .querySelector<HTMLButtonElement>(`[data-confidence="${confidence}"]`)
                 ?.focus();
             }}
           >
-            <span className="text-xs text-muted">How sure were you?</span>
+            <span className="text-meta text-faint">How sure were you?</span>
             {(
               [
-                { value: "knew", label: "Knew it", key: "1" },
-                { value: "guessed", label: "Guessed", key: "2" },
+                { value: "knew", label: "Knew it" },
+                { value: "guessed", label: "Guessed" },
               ] as const
             ).map((option) => (
               <button
@@ -551,108 +522,87 @@ export function FlashcardQuizRunner({
                   }))
                 }
                 className={[
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                  // Selected is the active background for either answer:
-                  // guessing is not a warning, so it gets no colour of its own.
+                  "h-7 rounded-full border px-2.5 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                  // Guessing is not a warning, so it gets no colour of its own.
                   confidences[question.id] === option.value
                     ? "border-border-stronger bg-active text-foreground"
-                    : "border-border bg-surface text-muted hover:text-foreground",
+                    : "border-border-strong text-muted hover:text-foreground",
                 ].join(" ")}
               >
-                <Kbd aria-hidden className="h-5 min-w-5">
-                  {option.key}
-                </Kbd>
                 {option.label}
               </button>
             ))}
           </div>
         }
         afterExplanation={
-          // Only offered once the key is revealed: the message it sends names
-          // the correct answer, so showing it while the answer is deliberately
-          // hidden would give the game away.
+          // Only offered once the key is shown: the message it sends names
+          // the correct answer.
           <button
             type="button"
             onClick={handleAskAboutQuestion}
-            className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
+            className="mt-1 inline-flex items-center gap-1.5 self-start rounded-row text-meta text-muted underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ChatIcon className="size-4" />
+            <ChatIcon className="size-3.5" />
             Ask about this question
           </button>
         }
       />
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        {!checked ? (
-          <>
-            <Button
-              type="button"
-              size="lg"
-              disabled={selectedChoice === null}
-              onClick={handleCheck}
-            >
-              Check answer
-            </Button>
-            {/* Nothing to rotate past on the last card — everything else is
-                already answered, so this one has to be dealt with now. */}
-            {!isLast ? (
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-meta text-faint">
+          {checked ? "" : selectedChoice === null ? "Pick one answer" : "You can change your answer until you check it"}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {!checked ? (
+            <>
+              {/* Nothing to rotate past on the last card. */}
+              {!isLast ? (
+                <Button type="button" variant="ghost" onClick={handleSkip}>
+                  Skip for now
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="lg"
-                variant="secondary"
-                onClick={handleSkip}
+                disabled={selectedChoice === null}
+                onClick={handleCheck}
               >
-                Skip for now
+                Check answer
               </Button>
-            ) : null}
-          </>
-        ) : (
-          <Button
-            type="button"
-            size="lg"
-            data-quiz-advance=""
-            disabled={pending}
-            // Wrapped: passing the handler directly would hand it the click
-            // event as its confidence argument.
-            onClick={() => handleNext()}
-          >
-            {pending
-              ? "Submitting quiz..."
-              : isLast
-                ? practice
-                  ? `Finish ${practiceLabel}`
-                  : "Finish quiz"
-                : "Next question"}
-            {!pending ? <ArrowRightIcon className="size-4" /> : null}
-          </Button>
-        )}
-
-        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-          {!checked ? (
-            <>
-              <Kbd>1</Kbd>
-              {choiceOrder.length > 1 ? (
-                <>
-                  <span>–</span>
-                  <Kbd>{choiceOrder.length}</Kbd>
-                </>
-              ) : null}
-              <span>to choose,</span>
             </>
-          ) : null}
-          <Kbd>Enter</Kbd>
-          <span>
-            {!checked
-              ? "to check"
-              : isLast
-                ? practice
-                  ? `to finish the ${practiceLabel}`
-                  : "to finish the quiz"
-                : "for the next question"}
-          </span>
-        </p>
+          ) : (
+            <Button
+              type="button"
+              size="lg"
+              data-quiz-advance=""
+              disabled={pending}
+              // Wrapped: passing the handler directly would hand it the click
+              // event as its confidence argument.
+              onClick={() => handleNext()}
+            >
+              {pending
+                ? "Submitting quiz…"
+                : isLast
+                  ? practice
+                    ? onPracticeDone
+                      ? "See results"
+                      : `Finish ${practiceLabel}`
+                    : "See results"
+                  : "Next question"}
+            </Button>
+          )}
+        </div>
       </div>
-      </div>
+
+      <p className="hidden flex-wrap gap-4 text-label text-faint sm:flex">
+        <span>
+          <span className="rounded-[4px] border border-border-strong px-1.5 font-mono">A–D</span> choose
+        </span>
+        <span>
+          <span className="rounded-[4px] border border-border-strong px-1.5 font-mono">Enter</span>{" "}
+          {checked ? (isLast ? "see results" : "next question") : "check"}
+        </span>
+      </p>
     </div>
   );
 }
