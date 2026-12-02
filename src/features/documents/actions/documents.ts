@@ -152,7 +152,7 @@ export async function deleteDocumentAction(formData: FormData) {
   const documentId = String(formData.get("documentId") ?? "").trim();
 
   if (!documentId) {
-    redirect("/documents?notice=missing");
+    redirect("/library?notice=missing");
   }
 
   const existingDocument = await prisma.document.findFirst({
@@ -168,7 +168,7 @@ export async function deleteDocumentAction(formData: FormData) {
   });
 
   if (!existingDocument) {
-    redirect("/documents?notice=missing");
+    redirect("/library?notice=missing");
   }
 
   const result = await prisma.document.deleteMany({
@@ -181,7 +181,7 @@ export async function deleteDocumentAction(formData: FormData) {
   revalidateDocumentRoutes(documentId);
 
   if (result.count === 0) {
-    redirect("/documents?notice=missing");
+    redirect("/library?notice=missing");
   }
 
   if (existingDocument.storageBucket && existingDocument.storagePath) {
@@ -191,11 +191,11 @@ export async function deleteDocumentAction(formData: FormData) {
       .remove([existingDocument.storagePath]);
 
     if (error) {
-      redirect("/documents?notice=deleted-storage-warning");
+      redirect("/library?notice=deleted-storage-warning");
     }
   }
 
-  redirect("/documents?notice=deleted");
+  redirect("/library?notice=deleted");
 }
 
 /**
@@ -245,8 +245,8 @@ export async function moveDocumentsToCollectionAction(
     },
   });
 
-  revalidatePath("/documents");
-  revalidatePath("/dashboard");
+  revalidatePath("/library");
+  revalidatePath("/home");
 
   return { movedCount: moved.count };
 }
@@ -306,8 +306,8 @@ export async function deleteDocumentsAction(
     }
   }
 
-  revalidatePath("/documents");
-  revalidatePath("/dashboard");
+  revalidatePath("/library");
+  revalidatePath("/home");
 
   return { deletedCount: ownedIds.length, storageWarningCount };
 }

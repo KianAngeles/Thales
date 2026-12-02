@@ -26,6 +26,9 @@ export function DataPrivacySection({
           // An anchor, not a Button with an onClick. `Content-Disposition` on
           // the response is what saves the file, and a fetch would have to
           // rebuild the download by hand to get back where a link already is.
+          // The lint rule mistakes it for a page because of the catch-all
+          // 404 route; it is an API route that answers with a file.
+          // eslint-disable-next-line @next/next/no-html-link-for-pages
           <a
             href="/api/export"
             className={buttonVariants({ variant: "secondary", size: "sm" })}

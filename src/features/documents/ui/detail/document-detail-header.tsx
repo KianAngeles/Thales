@@ -58,7 +58,7 @@ export function DocumentDetailHeader({
   return (
     <header className="flex flex-col gap-5">
       <Link
-        href="/documents"
+        href="/library"
         className="inline-flex items-center gap-2 self-start rounded-sm text-sm font-semibold text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ArrowLeftIcon className="size-[15px]" />
@@ -92,7 +92,7 @@ export function DocumentDetailHeader({
                   ·
                 </span>
                 <Link
-                  href={`/documents?collection=${collection.id}`}
+                  href={`/library?collection=${collection.id}`}
                   className="rounded-sm text-muted underline decoration-muted/40 underline-offset-[3px] transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {collection.name}

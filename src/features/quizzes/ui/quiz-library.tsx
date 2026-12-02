@@ -36,6 +36,8 @@ type QuizLibraryProps = {
   onOpenSet: (setId: string) => void;
   onOpenHistory: (setId: string) => void;
   onEditSet: (setId: string) => void;
+  /** Passed to the intro; see PageIntro. */
+  headingLevel?: 1 | 2;
 };
 
 export function QuizLibrary({
@@ -45,6 +47,7 @@ export function QuizLibrary({
   onOpenSet,
   onOpenHistory,
   onEditSet,
+  headingLevel,
 }: QuizLibraryProps) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -71,6 +74,7 @@ export function QuizLibrary({
   return (
     <div className="space-y-6">
       <PageIntro
+        headingLevel={headingLevel}
         eyebrow="Quizzes"
         title="Practise, score, review."
         description="Every quiz stays attached to the document or collection that generated it, and each scored attempt is saved here."
@@ -79,13 +83,13 @@ export function QuizLibrary({
             {weakSpotCount > 0 ? (
               <Link
                 href="/quizzes/weak-spots"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-warning/40 bg-warning/10 px-5 text-sm font-semibold text-warning transition hover:bg-warning/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={buttonVariants({ variant: "secondary" })}
               >
                 <TargetIcon className="size-4" />
                 {weakSpotCount} weak {weakSpotCount === 1 ? "spot" : "spots"}
               </Link>
             ) : null}
-            <Link href="/documents" className={buttonVariants()}>
+            <Link href="/library" className={buttonVariants()}>
               <PlusIcon className="size-4" />
               Generate a quiz
             </Link>

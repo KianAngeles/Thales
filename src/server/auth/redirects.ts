@@ -1,4 +1,4 @@
-export const defaultAppRedirectPath = "/dashboard";
+export const defaultAppRedirectPath = "/home";
 export const onboardingPath = "/onboarding";
 
 // Two different questions, deliberately two lists.
@@ -10,6 +10,12 @@ export const onboardingPath = "/onboarding";
 
 /** Valid `next=` destinations after signing in. The wider list. */
 const appPathPrefixes = [
+  "/home",
+  "/library",
+  "/study",
+  // The pre-Graphite names stay valid destinations: an old bookmark or a
+  // `next=` minted before the rename lands on its redirect, which then takes
+  // it to the new page, instead of being dropped for the start page.
   "/dashboard",
   "/documents",
   "/flashcards",
@@ -63,7 +69,7 @@ const documentDetailPattern = /^\/documents\/[^/]+$/;
  * Most of the app renders signed out, so staying put is less jarring than
  * being thrown to a login form — you keep reading whatever you were reading,
  * minus your data. Only the handful of paths that genuinely cannot render
- * without an account fall back to the dashboard.
+ * without an account fall back to Home.
  *
  * Takes a pathname, never a full URL: a query string could carry a `?set=` or
  * `?session=` deep link that only resolves for the signed-in owner, which

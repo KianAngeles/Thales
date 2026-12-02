@@ -1,20 +1,17 @@
 import Link from "next/link";
 
-// Defaults into the app rather than to "/", which now redirects to the
-// dashboard — the marketing header passes /about so its own logo does not
-// throw visitors into the product mid-read.
-export function SiteMark({ href = "/dashboard", className }: { href?: string; className?: string }) {
+// Defaults into the app rather than to "/", which redirects to Home anyway —
+// the marketing header passes /about so its own logo does not throw visitors
+// into the product mid-read.
+export function SiteMark({ href = "/home", className }: { href?: string; className?: string }) {
   return (
-    <Link href={href} className={["inline-flex items-center gap-3", className].filter(Boolean).join(" ")}>
-      <span className="flex size-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 font-serif text-xl font-semibold text-primary">
-        T
-      </span>
-      <span className="flex flex-col">
-        <span className="text-sm font-semibold uppercase tracking-[0.2em] text-muted">
-          Thales
-        </span>
-        <span className="text-sm text-foreground">AI Study Assistant</span>
-      </span>
+    <Link
+      href={href}
+      className={["inline-flex h-8 items-center gap-2", className].filter(Boolean).join(" ")}
+    >
+      {/* A plain square in the text colour: the one mark Graphite allows. */}
+      <span aria-hidden="true" className="size-[18px] shrink-0 rounded-[5px] bg-foreground" />
+      <span className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">Thales</span>
     </Link>
   );
 }

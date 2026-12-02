@@ -23,7 +23,7 @@ const statusTone: Record<QuizStatus, "primary" | "success" | "neutral"> = {
 
 const barToneClassName: Record<string, string> = {
   success: "bg-success",
-  warning: "bg-warning",
+  neutral: "bg-foreground/45",
   error: "bg-error",
   primary: "bg-primary",
   muted: "bg-foreground/15",
@@ -31,7 +31,7 @@ const barToneClassName: Record<string, string> = {
 
 const valueToneClassName: Record<string, string> = {
   success: "text-success",
-  warning: "text-warning",
+  neutral: "text-muted",
   error: "text-error",
   primary: "text-primary",
   muted: "text-muted",

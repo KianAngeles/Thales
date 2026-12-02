@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOutAction } from "@/src/features/auth/actions/auth";
 import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
 import { UsageSummary } from "@/src/features/usage/ui/usage-summary";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { sidebarFocus, sidebarHover, sidebarMenuItems } from "@/src/ui/layout/sidebar-controls";
 import { Menu, MenuItem, MenuLinkItem } from "@/src/ui/menu";
 
@@ -23,6 +24,7 @@ export function UserProfileCard({
 }: UserProfileCardProps) {
   // Called before the signed-out branch below so hook order stays stable.
   const pathname = usePathname();
+  const { usage } = useUsage();
 
   // Signed out, this becomes a way in rather than an account menu. No Settings
   // link (that route still redirects, so it would be a dead end) and nothing
@@ -42,20 +44,16 @@ export function UserProfileCard({
           href="/login"
           aria-label={collapsed ? "Sign in" : undefined}
           className={[
-            `flex min-h-11 items-center rounded-xl bg-primary/10 text-primary hover:bg-primary/15 ${sidebarFocus}`,
+            `flex items-center rounded-control border border-border-strong text-ui font-medium text-foreground hover:border-border-stronger hover:bg-surface ${sidebarFocus}`,
             collapsed
-              ? "mx-auto size-11 justify-center p-0"
-              : "w-full justify-center gap-2 px-3 py-2.5",
+              ? "mx-auto size-9 justify-center p-0"
+              : "h-11 w-full justify-center gap-2 px-3 lg:h-8",
           ].join(" ")}
         >
-          {collapsed ? (
-            <span className="text-sm font-semibold">→</span>
-          ) : (
-            <span className="text-sm font-semibold">Sign in</span>
-          )}
+          {collapsed ? <span aria-hidden="true">→</span> : <span>Sign in</span>}
         </Link>
         {!collapsed ? (
-          <p className="mt-2 text-center text-xs leading-5 text-muted">
+          <p className="mt-2 px-1 text-center text-meta leading-5 text-faint">
             Sign in to save documents, decks and quizzes.
           </p>
         ) : null}
@@ -69,6 +67,8 @@ export function UserProfileCard({
   // it, which is also the only place it can appear while the rail is collapsed.
   const label = displayNameOrEmail(displayName, email);
   const initial = label.trim().charAt(0).toUpperCase() || "?";
+  const credits =
+    usage === null ? null : new Intl.NumberFormat("en-US").format(usage.remainingCredits);
 
   return (
     <Menu
@@ -78,50 +78,42 @@ export function UserProfileCard({
       wrapperClassName="shrink-0"
       panelClassName={`${collapsed ? "w-48" : "inset-x-0 w-auto"} ${sidebarMenuItems}`}
       triggerClassName={[
-        `group flex min-h-11 items-center rounded-xl text-left ${sidebarFocus} ${sidebarHover}`,
+        `group flex items-center rounded-row text-left ${sidebarFocus} ${sidebarHover}`,
         collapsed
-          ? "mx-auto size-11 justify-center p-0"
-          : "w-full gap-3 px-3 py-1.5",
+          ? "mx-auto size-9 justify-center p-0"
+          : "min-h-11 w-full gap-2.5 px-2 py-1 lg:min-h-9",
       ].join(" ")}
       trigger={
         <>
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-sm font-semibold text-primary">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-border-strong text-label font-semibold text-foreground">
           {initial}
         </span>
         {!collapsed ? (
           <>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-foreground">
-                {label}
+            <span className="min-w-0 flex-1 truncate text-ui text-muted">{label}</span>
+            {/* Today's allowance, left. The full meter is one click away in
+                the menu; the row only needs the number. */}
+            {credits !== null ? (
+              <span
+                className="shrink-0 font-mono text-label text-faint"
+                title={`${credits} credits left today`}
+              >
+                {credits} credits
+                <span className="sr-only"> left today</span>
               </span>
-              <span className="block text-xs text-muted">Manage account</span>
-            </span>
-            <svg
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden="true"
-              className="size-4 shrink-0 text-muted transition-transform duration-150 group-aria-expanded:rotate-180 motion-reduce:transition-none"
-            >
-              <path
-                d="M5.5 12l4.5-4.5 4.5 4.5"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            ) : null}
           </>
         ) : null}
         </>
       }
       header={
         <>
-          <p className="truncate px-3 pb-1.5 pt-2 text-xs leading-5 text-muted">
+          <p className="truncate px-2.5 pb-1.5 pt-2 font-mono text-meta leading-5 text-faint">
             {email}
           </p>
-          <div className="my-1 h-px bg-border/70" />
+          <div className="my-1 h-px bg-border" />
           <UsageSummary />
-          <div className="my-1 h-px bg-border/70" />
+          <div className="my-1 h-px bg-border" />
         </>
       }
     >

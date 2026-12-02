@@ -33,7 +33,7 @@ export function getQuizSetSource(quizSet: {
       label: quizSet.collection.name,
       // The library has no per-collection route — the chip row is client
       // state — so this lands on the library itself.
-      href: "/documents",
+      href: "/library",
     };
   }
 

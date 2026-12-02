@@ -270,16 +270,17 @@ function DocumentCardBody({ document }: { document: DocumentLibraryEntry }) {
   );
 }
 
+// Amber only for the failing band: a 70% is a score, not a warning.
 function scoreTone(score: number) {
   if (score >= 80) {
-    return "border-success/30 bg-success/10 text-success";
+    return "border-border-stronger text-foreground";
   }
 
   if (score >= 50) {
-    return "border-warning/30 bg-warning/10 text-warning";
+    return "border-border-strong text-muted";
   }
 
-  return "border-error/30 bg-error/10 text-error";
+  return "border-warning/45 text-warning";
 }
 
 type CollectionFilter = "all" | "uncategorized" | string;

@@ -36,13 +36,13 @@ type Attempt = {
 type Outcome = "correct" | "missed" | "guessed";
 
 // Graphite: correct is the solid neutral, missed is amber (a wrong answer is a
-// warning), guessed is hollow amber so it still reads apart from missed
-// without a second colour. Each entry carries its own text colour because the
-// fills no longer share one that is readable on all three.
+// warning), guessed is a hollow neutral — it was answered right, so it is not
+// a warning, and the outline is what sets it apart from correct. Each entry
+// carries its own text colour because no one colour is readable on all three.
 const outcomeFillClassName: Record<Outcome, string> = {
   correct: "bg-primary text-on-primary",
   missed: "bg-warning text-on-primary",
-  guessed: "border border-warning text-warning",
+  guessed: "border border-border-stronger text-muted",
 };
 
 const outcomeLegend: Array<{ outcome: Outcome; label: string }> = [
@@ -223,7 +223,7 @@ export function QuizResultsScreen({
                 value: attempt.correctAnswers,
               },
               { label: "Needs review", tone: "error", value: missedCount },
-              { label: "Guessed right", tone: "warning", value: guessedCount },
+              { label: "Guessed right", value: guessedCount },
             ]}
           />
           <div className="flex-1 px-5 py-5">

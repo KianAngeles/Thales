@@ -65,7 +65,7 @@ export default function HomePage() {
                 Enter the app shell
               </Link>
               <Link
-                href="/dashboard"
+                href="/home"
                 className="inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground hover:bg-surface-strong"
               >
                 Preview the dashboard

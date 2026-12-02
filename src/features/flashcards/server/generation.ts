@@ -173,4 +173,5 @@ export async function generateAndSaveDocumentFlashcards(input: {
 export function revalidateFlashcardRoutes(documentId: string | null) {
   revalidateDocumentRoutes(documentId ?? undefined);
   revalidatePath("/flashcards");
+  revalidatePath("/study");
 }

@@ -44,11 +44,16 @@ export function ErrorRecovery({
           >
             Try again
           </button>
+          {/* A plain anchor on purpose: a full load is the reset an error
+              boundary needs, where a client navigation could keep whatever
+              state broke. (The app's catch-all 404 route makes the lint rule
+              treat every path as a page.) */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a
-            href="/dashboard"
+            href="/home"
             className="inline-flex h-9 items-center justify-center rounded-control border border-border-strong px-4 text-ui font-medium text-foreground transition hover:border-border-stronger hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Go to dashboard
+            Go to Home
           </a>
         </div>
         {reportId ? (

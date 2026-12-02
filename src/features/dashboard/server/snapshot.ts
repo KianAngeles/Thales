@@ -143,7 +143,7 @@ function getProgressEventPresentation(event: {
           ? `Saved summary on ${event.document.title}.`
           : "Saved a document summary.",
         tone: "primary" as const,
-        href: event.document ? `/documents/${event.document.id}` : "/documents",
+        href: event.document ? `/documents/${event.document.id}` : "/library",
       };
     case ProgressEventType.FLASHCARDS_SAVED:
       return {
@@ -154,7 +154,7 @@ function getProgressEventPresentation(event: {
           ? `Saved recall cards for ${event.document.title}.`
           : "Saved a flashcard deck.",
         tone: "success" as const,
-        href: event.document ? `/documents/${event.document.id}` : "/flashcards",
+        href: event.document ? `/documents/${event.document.id}` : "/study",
       };
     case ProgressEventType.QUIZ_SAVED:
       return {
@@ -165,7 +165,7 @@ function getProgressEventPresentation(event: {
             ? `Saved a quiz set across the ${metadata.collectionName} collection.`
             : "Saved a quiz set.",
         tone: "primary" as const,
-        href: event.document ? `/documents/${event.document.id}` : "/quizzes",
+        href: event.document ? `/documents/${event.document.id}` : "/study",
       };
     case ProgressEventType.FLASHCARDS_REVIEWED: {
       const cardsReviewed = metadata.cardsReviewed ?? 0;
@@ -191,7 +191,7 @@ function getProgressEventPresentation(event: {
             ? `Finished the ${metadata.collectionName} collection quiz with ${correctAnswers}/${totalQuestions} correct.`
             : `Finished a quiz with ${correctAnswers}/${totalQuestions} correct.`,
         tone: "success" as const,
-        href: event.document ? `/documents/${event.document.id}` : "/quizzes",
+        href: event.document ? `/documents/${event.document.id}` : "/study",
       };
     }
     default:
@@ -199,7 +199,7 @@ function getProgressEventPresentation(event: {
         label: "Study activity saved",
         description: "A tracked study action was recorded.",
         tone: "neutral" as const,
-        href: "/dashboard",
+        href: "/home",
       };
   }
 }

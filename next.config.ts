@@ -38,6 +38,35 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  // The Graphite navigation renamed four sections. Bookmarks, emailed links
+  // and old `next=` values still point at the old addresses, so each one
+  // answers with a permanent redirect; Next carries the query string over.
+  //
+  // Only the index pages moved. `/documents/[id]`, `/flashcards/review` and
+  // `/quizzes/weak-spots` still live where they did, and so does a deck,
+  // quiz or attempt opened by `?set=` — the `missing` guard keeps those on
+  // their own page instead of sending them to a Study page that lists both
+  // kinds and could not tell a deck id from a quiz id.
+  async redirects() {
+    const unlessOpening = [{ type: "query" as const, key: "set" }];
+
+    return [
+      { source: "/dashboard", destination: "/home", permanent: true },
+      { source: "/documents", destination: "/library", permanent: true },
+      {
+        source: "/flashcards",
+        missing: unlessOpening,
+        destination: "/study",
+        permanent: true,
+      },
+      {
+        source: "/quizzes",
+        missing: unlessOpening,
+        destination: "/study",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

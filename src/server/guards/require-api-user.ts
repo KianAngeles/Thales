@@ -80,7 +80,7 @@ export async function requireApiUser(
     data: { user },
   } = await supabase.auth.getUser();
 
-  const next = options.next ?? "/dashboard";
+  const next = options.next ?? "/home";
 
   const reject = (
     status: 401 | 403,

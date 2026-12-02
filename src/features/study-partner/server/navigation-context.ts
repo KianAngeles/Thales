@@ -12,12 +12,13 @@ import { prisma } from "@/src/lib/db/client";
 const maxListedDocuments = 40;
 
 const appRoutes = [
-  ["/dashboard", "Dashboard — overall progress and what to pick up next"],
-  ["/documents", "Documents — the library of everything they are studying"],
+  ["/home", "Home — overall progress and what to pick up next"],
+  ["/library", "Library — every document they are studying"],
   ["/documents/<id>", "A single document: its summary, flashcards, and quiz"],
-  ["/flashcards", "Flashcards — review decks saved from documents"],
-  ["/quizzes", "Quizzes — saved quizzes and past attempts"],
-  ["/study-partner", "Study Partner — the full chat, where saved conversations live"],
+  ["/study", "Study — flashcard decks and quizzes, with past attempts"],
+  ["/flashcards/review", "Flashcard review — every card due today, across decks"],
+  ["/research", "Research — research projects with sources and drafts"],
+  ["/study-partner", "Chat — the full chat, where saved conversations live"],
   ["/settings", "Settings — account preferences"],
 ] as const;
 

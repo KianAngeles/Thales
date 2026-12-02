@@ -18,7 +18,7 @@ export default async function WeakSpotsPage() {
     <div className="space-y-8">
       <ScreenHeader
         backLabel="All quizzes"
-        backHref="/quizzes"
+        backHref="/study"
         meta={["Grouped by source", "A drill is scoped to one quiz"]}
       />
 
@@ -43,7 +43,7 @@ export default async function WeakSpotsPage() {
           title="No attempts yet"
           description="Take a quiz and your missed questions will collect here, so you can see what needs another pass."
           action={
-            <Link href="/quizzes" className={buttonVariants()}>
+            <Link href="/study" className={buttonVariants()}>
               Go to quizzes
             </Link>
           }
@@ -65,7 +65,7 @@ export default async function WeakSpotsPage() {
             questions.
           </p>
           <div className="mt-6 flex justify-center">
-            <Link href="/quizzes" className={buttonVariants()}>
+            <Link href="/study" className={buttonVariants()}>
               Back to quizzes
             </Link>
           </div>

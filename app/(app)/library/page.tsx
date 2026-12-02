@@ -71,7 +71,7 @@ export default async function DocumentsPage(props: {
   );
   const docCountLabel = `${entries.length} doc${entries.length === 1 ? "" : "s"}`;
 
-  // Each tile only turns urgent (colored label, dot on the note) once there
+  // Each tile only turns urgent (stronger label, dot on the note) once there
   // is something to act on — a zero here is a caught-up state, not a metric.
   const highlights: Array<{
     label: string;
@@ -138,7 +138,7 @@ export default async function DocumentsPage(props: {
                 <p
                   className={[
                     "text-xs font-semibold uppercase tracking-[0.14em]",
-                    highlight.attention ? "text-error" : "text-muted",
+                    highlight.attention ? "text-foreground" : "text-muted",
                   ].join(" ")}
                 >
                   {highlight.label}
@@ -148,7 +148,7 @@ export default async function DocumentsPage(props: {
                 </p>
                 <p className="mt-1.5 flex items-center gap-1.5 text-sm leading-6 text-muted">
                   {highlight.attention ? (
-                    <span className="size-1.5 shrink-0 rounded-full bg-error" />
+                    <span className="size-1.5 shrink-0 rounded-full bg-foreground" />
                   ) : null}
                   {highlight.note}
                 </p>
@@ -159,7 +159,7 @@ export default async function DocumentsPage(props: {
 
         <DocumentsLibrary documents={entries} collections={collections} />
         <CursorPagination
-          path="/documents"
+          path="/library"
           currentCursor={searchParams.cursor}
           nextCursor={documentPage.nextCursor}
         />

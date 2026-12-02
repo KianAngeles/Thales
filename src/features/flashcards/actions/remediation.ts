@@ -264,6 +264,7 @@ export async function generateRemediationFlashcardsAction(
 
     revalidateQuizRoutes(documentId);
     revalidatePath("/flashcards");
+    revalidatePath("/study");
   } catch (error) {
     return {
       message: getErrorMessage(

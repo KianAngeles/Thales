@@ -12,8 +12,8 @@ import { revalidatePath } from "next/cache";
  * reports because it looks like the page simply has not changed.
  */
 export function revalidateDocumentRoutes(documentId?: string) {
-  revalidatePath("/documents");
-  revalidatePath("/dashboard");
+  revalidatePath("/library");
+  revalidatePath("/home");
 
   if (documentId) {
     revalidatePath(`/documents/${documentId}`);

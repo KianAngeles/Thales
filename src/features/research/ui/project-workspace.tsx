@@ -55,7 +55,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
             Back to chat
           </Link>
         ) : null}
-        {project.archived ? <Badge size="sm" tone="warning">Archived</Badge> : null}
+        {project.archived ? <Badge size="sm">Archived</Badge> : null}
         {project.details.length ? (
           <details className="text-xs text-muted">
             <summary className="cursor-pointer underline-offset-4 hover:underline">Project details</summary>

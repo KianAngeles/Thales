@@ -9,6 +9,7 @@ import { resolveAppShellViewer } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { listStudyPartnerSessionsForCurrentUser } from "@/src/features/study-partner/server/sessions";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
+import { getSidebarCounts } from "@/src/server/navigation/sidebar-counts";
 
 export default async function AppShellLayout({
   children,
@@ -32,9 +33,10 @@ export default async function AppShellLayout({
   // Read after the viewer rather than alongside it: an anonymous visitor
   // has no allowance to read, and opening a period for one would create a
   // row for a user that does not exist.
-  const usage = appUser
-    ? await getUsageSnapshotForUser(appUser.id, appUser.timeZone)
-    : null;
+  const [usage, counts] = await Promise.all([
+    appUser ? getUsageSnapshotForUser(appUser.id, appUser.timeZone) : null,
+    getSidebarCounts(appUser),
+  ]);
 
   // An anonymous visitor gets the defaults, which keep the widget on: it is
   // one of the things this shell is browsable read-only in order to show.
@@ -48,6 +50,7 @@ export default async function AppShellLayout({
             <div className="flex min-h-screen w-full flex-col lg:flex-row">
               <AppSidebar
                 chats={chats}
+                counts={counts}
                 userEmail={appUser?.email ?? null}
                 userDisplayName={appUser?.displayName ?? null}
               />

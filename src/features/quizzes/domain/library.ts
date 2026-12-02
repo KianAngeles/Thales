@@ -16,18 +16,22 @@ export const QUIZ_STATUS_LABELS: Record<QuizStatus, string> = {
   "not-started": "Not started",
 };
 
-/** Score bands. 80 is a pass most people would call solid; 60 is a warning. */
+/**
+ * Score bands. 80 is a pass most people would call solid; under 60 is the
+ * warning. The band between is "neutral" rather than a softer warning:
+ * Graphite keeps amber for things that need attention, and 70% does not.
+ */
 const STRONG_SCORE = 80;
 const WEAK_SCORE = 60;
 
-export type ScoreTone = "success" | "warning" | "error";
+export type ScoreTone = "success" | "neutral" | "error";
 
 export function getScoreTone(percentage: number): ScoreTone {
   if (percentage >= STRONG_SCORE) {
     return "success";
   }
 
-  return percentage >= WEAK_SCORE ? "warning" : "error";
+  return percentage >= WEAK_SCORE ? "neutral" : "error";
 }
 
 export function getScorePercentage(

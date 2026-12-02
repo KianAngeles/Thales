@@ -48,11 +48,32 @@ export function SidebarTooltip({ label, children }: { label?: string; children: 
       {children}
       {label && position && createPortal(
         <span role="tooltip" style={position}
-          className="pointer-events-none fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-foreground shadow-[var(--shadow-soft)]">
+          className="pointer-events-none fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-row border border-border-strong bg-surface px-2 py-1 text-meta font-medium text-foreground">
           {label}
         </span>,
         document.body,
       )}
     </div>
   );
+}
+
+const sidebarSearchEvent = "thales:sidebar-search";
+
+/**
+ * Asks the sidebar to open its chat search, optionally with text already in
+ * it. For search boxes that live outside the sidebar (the 404 page) and should
+ * not grow a second, separate search of their own.
+ */
+export function requestSidebarSearch(query = "") {
+  window.dispatchEvent(new CustomEvent<string>(sidebarSearchEvent, { detail: query }));
+}
+
+/** The sidebar's side of requestSidebarSearch. Returns the unsubscribe. */
+export function onSidebarSearchRequest(handler: (query: string) => void) {
+  function listener(event: Event) {
+    handler(event instanceof CustomEvent && typeof event.detail === "string" ? event.detail : "");
+  }
+
+  window.addEventListener(sidebarSearchEvent, listener);
+  return () => window.removeEventListener(sidebarSearchEvent, listener);
 }

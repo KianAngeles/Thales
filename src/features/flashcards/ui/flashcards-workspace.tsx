@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FlashcardDeckEditor } from "@/src/features/flashcards/ui/flashcard-deck-editor";
 import { FlashcardReviewSurface } from "@/src/features/flashcards/ui/flashcard-review-surface";
 import { DeckLibrary } from "@/src/features/flashcards/ui/deck-library";
@@ -20,6 +20,13 @@ type FlashcardsWorkspaceProps = {
   flashcardSets: FlashcardSetSnapshot[];
   dueCount: number;
   currentStreak: number | null;
+  /**
+   * Study shows the deck library above the quiz library and is the only place
+   * either library lives now. There, opening a deck is a real navigation to
+   * `/flashcards?set=…` — Study cannot render the deck in place, because a
+   * `?set=` on /study would be ambiguous between a deck and a quiz.
+   */
+  libraryOnly?: boolean;
 };
 
 /**
@@ -32,7 +39,9 @@ export function FlashcardsWorkspace({
   flashcardSets,
   dueCount,
   currentStreak,
+  libraryOnly = false,
 }: FlashcardsWorkspaceProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const requestedSetId = searchParams.get("set")?.trim() || null;
   const editing = searchParams.get("view") === "edit";
@@ -41,12 +50,15 @@ export function FlashcardsWorkspace({
     () => new Map(flashcardSets.map((set) => [set.id, set])),
     [flashcardSets],
   );
-  // No fallback to the first deck: /flashcards is the library.
-  const activeSet = requestedSetId ? (setMap.get(requestedSetId) ?? null) : null;
+  // No fallback to the first deck: the library is its own screen.
+  const activeSet =
+    !libraryOnly && requestedSetId ? (setMap.get(requestedSetId) ?? null) : null;
 
   function navigate(setId?: string, view?: "edit") {
+    // The library moved to Study, so "All decks" is a real navigation there
+    // rather than a pushState back to a bare /flashcards that now redirects.
     if (!setId) {
-      window.history.pushState(null, "", "/flashcards");
+      router.push("/study");
       return;
     }
 
@@ -56,12 +68,20 @@ export function FlashcardsWorkspace({
       query.set("view", view);
     }
 
-    window.history.pushState(null, "", `/flashcards?${query.toString()}`);
+    const href = `/flashcards?${query.toString()}`;
+
+    if (libraryOnly) {
+      router.push(href);
+      return;
+    }
+
+    window.history.pushState(null, "", href);
   }
 
   if (!activeSet) {
     return (
       <DeckLibrary
+        headingLevel={libraryOnly ? 2 : 1}
         decks={flashcardSets}
         dueCount={dueCount}
         currentStreak={currentStreak}

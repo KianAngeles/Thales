@@ -47,7 +47,7 @@ export default async function OnboardingPage(props: {
   }
 
   if (currentUser.appUser.onboardingCompleted) {
-    redirect(next || "/dashboard");
+    redirect(next || "/home");
   }
 
   return (

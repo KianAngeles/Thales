@@ -211,7 +211,7 @@ export function ProjectCard({ project }: { project: ResearchProjectListItem }) {
               {phase.label}
             </Badge>
             {archived ? (
-              <Badge size="sm" tone="warning">
+              <Badge size="sm">
                 Archived
               </Badge>
             ) : null}

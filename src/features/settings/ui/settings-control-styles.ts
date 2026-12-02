@@ -26,16 +26,22 @@ export function toggleTrackClasses(
   checked: boolean,
   { disabled = false, pending = false }: ControlState = {},
 ) {
+  // Off: a border-strong track with a faint knob. The track alone is too
+  // close to the page to see in dark, so the knob carries the contrast — faint
+  // is at least 4.4:1 against the track and the page in both themes, past the
+  // 3:1 a control needs. On: the primary fill with an on-primary knob.
   return classes(
-    "inline-flex h-6 w-11 items-center rounded-full border border-border p-0.5 transition-colors",
-    checked ? "justify-end bg-primary" : "justify-start bg-background/70",
+    "group/toggle inline-flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors",
+    checked
+      ? "justify-end border-primary bg-primary"
+      : "justify-start border-border-stronger bg-border-strong",
     disabled && disabledControl,
     pending && pendingControl,
   );
 }
 
 export const toggleKnobClasses =
-  "size-4 rounded-full bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.2)]";
+  "size-4 rounded-full bg-faint group-aria-checked/toggle:bg-on-primary";
 
 export function segmentedGroupClasses({
   disabled = false,

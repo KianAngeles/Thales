@@ -167,7 +167,7 @@ export default async function DashboardPage() {
               "A saved summary already exists, so you can keep building from the same source.",
             primaryHref: `/documents/${latestSummary.document.id}`,
             primaryLabel: "Open document",
-            secondaryHref: "/documents",
+            secondaryHref: "/library",
             secondaryLabel: "Browse documents",
           }
         : latestDocument
@@ -177,7 +177,7 @@ export default async function DashboardPage() {
                 "Your latest document is ready for the next study pass.",
               primaryHref: `/documents/${latestDocument.id}`,
               primaryLabel: "Open document",
-              secondaryHref: "/documents",
+              secondaryHref: "/library",
               secondaryLabel: "Browse documents",
             }
           : signedIn
@@ -185,7 +185,7 @@ export default async function DashboardPage() {
                 title: "No study sources yet",
                 description:
                   "Create or upload the first document to begin the study flow.",
-                primaryHref: "/documents",
+                primaryHref: "/library",
                 primaryLabel: "Create or upload",
                 secondaryHref: "/settings",
                 secondaryLabel: "Open settings",
@@ -310,9 +310,9 @@ export default async function DashboardPage() {
       </Card>
 
       {dueFlashcardCount > 0 ? (
-        <div className="flex flex-col gap-5 rounded-[28px] border border-warning/30 bg-warning/10 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
+        <div className="flex flex-col gap-5 rounded-card border border-border bg-surface px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
           <div className="flex items-start gap-4">
-            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-warning/30 bg-warning/15 text-warning">
+            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-2 text-muted">
               <ClockIcon className="size-5" />
             </span>
             <div>
@@ -340,9 +340,9 @@ export default async function DashboardPage() {
         and decays if skipped, while a weak spot waits.
       */}
       {weakSpotCount > 0 ? (
-        <div className="flex flex-col gap-5 rounded-[28px] border border-error/25 bg-error/10 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
+        <div className="flex flex-col gap-5 rounded-card border border-border bg-surface px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
           <div className="flex items-start gap-4">
-            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-error/25 bg-error/15 text-error">
+            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-2 text-muted">
               <TargetIcon className="size-5" />
             </span>
             <div>
@@ -394,7 +394,7 @@ export default async function DashboardPage() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <CardTitle>Recent documents</CardTitle>
             <Link
-              href="/documents"
+              href="/library"
               className="text-sm font-semibold text-primary transition hover:text-primary-strong"
             >
               View all documents
@@ -408,7 +408,7 @@ export default async function DashboardPage() {
                   title="No documents yet"
                   description="Create or upload a source in Documents to start building a reusable study workspace."
                   action={
-                    <Link href="/documents" className={primaryLinkClass}>
+                    <Link href="/library" className={primaryLinkClass}>
                       Go to documents
                     </Link>
                   }
@@ -519,7 +519,7 @@ export default async function DashboardPage() {
                   Once summaries, flashcards, or quizzes exist, the latest ones
                   will surface here.
                 </CardDescription>
-                <Link href="/documents" className={`${primaryLinkClass} mt-6`}>
+                <Link href="/library" className={`${primaryLinkClass} mt-6`}>
                   Open documents
                 </Link>
               </>
@@ -558,7 +558,7 @@ export default async function DashboardPage() {
                   title="No activity yet"
                   description="Generate a summary, save flashcards, or complete a quiz to create the first event."
                   action={
-                    <Link href="/documents" className={primaryLinkClass}>
+                    <Link href="/library" className={primaryLinkClass}>
                       Open documents
                     </Link>
                   }

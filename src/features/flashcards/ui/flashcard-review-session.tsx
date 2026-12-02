@@ -29,7 +29,8 @@ const ratingButtons: Array<{
     id: "hard",
     label: "Hard",
     key: "2",
-    className: "border-warning/40 bg-warning/10 text-warning hover:bg-warning/20",
+    // Hard is still a pass; only Again (a miss) carries the warning colour.
+    className: "border-border-strong bg-surface text-foreground hover:bg-surface-2",
   },
   {
     id: "good",
@@ -159,7 +160,7 @@ export function FlashcardReviewSession({
           else is due right now — the next batch unlocks as intervals elapse.
         </p>
         <div className="mt-6 flex justify-center">
-          <Link href="/flashcards" className={buttonVariants()}>
+          <Link href="/study" className={buttonVariants()}>
             Back to flashcards
           </Link>
         </div>

@@ -173,8 +173,9 @@ describe("deleteFlashcardDeckAction", () => {
     expect(mocks.deleteMany).toHaveBeenCalledWith({
       where: { id: "set-1", userId: "user-1" },
     });
-    // The student is standing on `?set=<id>` for a deck that no longer exists.
-    expect(mocks.redirect).toHaveBeenCalledWith("/flashcards");
+    // The student is standing on `?set=<id>` for a deck that no longer exists,
+    // so they go back to the deck library, which now lives on Study.
+    expect(mocks.redirect).toHaveBeenCalledWith("/study");
   });
 
   it("does nothing when the id is missing", async () => {
@@ -193,6 +194,7 @@ describe("every deck write refreshes the surfaces that show decks", () => {
 
     const paths = mocks.revalidatePath.mock.calls.map(([path]) => path);
     expect(paths).toContain("/flashcards");
+    expect(paths).toContain("/study");
     expect(paths).toContain("/flashcards/review");
   });
 });

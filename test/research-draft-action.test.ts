@@ -180,7 +180,7 @@ describe("R5-13 draft activity", () => {
       userId: "u1", type: ProgressEventType.RESEARCH_SECTION_DRAFTED,
     });
     expect(mocks.writeGeneratedProse.mock.invocationCallOrder[0]).toBeLessThan(mocks.recordProgressEvent.mock.invocationCallOrder[0]);
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/dashboard");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/home");
   });
 
   it("records another successful regeneration as another activity", async () => {
@@ -213,7 +213,7 @@ describe("R5-13 draft activity", () => {
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect((await generateSectionDraftAction({}, form("DRAFT"))).saved).toBe(true);
     expect(warning).toHaveBeenCalledWith(expect.stringContaining("could not record a drafted section"));
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/dashboard");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/home");
   });
 });
 

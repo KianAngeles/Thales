@@ -437,7 +437,7 @@ export function FlashcardQuizRunner({
                 : "First question"}
             </Badge>
             {wasSkipped ? (
-              <Badge size="sm" tone="warning">
+              <Badge size="sm">
                 Came back to this
               </Badge>
             ) : null}
@@ -535,8 +535,8 @@ export function FlashcardQuizRunner({
             <span className="text-xs text-muted">How sure were you?</span>
             {(
               [
-                { value: "knew", label: "Knew it", key: "1", tone: "primary" },
-                { value: "guessed", label: "Guessed", key: "2", tone: "warning" },
+                { value: "knew", label: "Knew it", key: "1" },
+                { value: "guessed", label: "Guessed", key: "2" },
               ] as const
             ).map((option) => (
               <button
@@ -552,10 +552,10 @@ export function FlashcardQuizRunner({
                 }
                 className={[
                   "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                  // Selected is the active background for either answer:
+                  // guessing is not a warning, so it gets no colour of its own.
                   confidences[question.id] === option.value
-                    ? option.tone === "primary"
-                      ? "border-primary/45 bg-primary/10 text-foreground"
-                      : "border-warning/45 bg-warning/10 text-foreground"
+                    ? "border-border-stronger bg-active text-foreground"
                     : "border-border bg-surface text-muted hover:text-foreground",
                 ].join(" ")}
               >

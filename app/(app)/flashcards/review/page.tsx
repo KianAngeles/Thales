@@ -20,7 +20,7 @@ export default async function FlashcardReviewPage() {
     <div className="space-y-8">
       <ScreenHeader
         backLabel="All decks"
-        backHref="/flashcards"
+        backHref="/study"
         meta={
           dueCards.length > 0
             ? [`${dueCards.length} in this queue`, "Mixed across documents"]
@@ -55,7 +55,7 @@ export default async function FlashcardReviewPage() {
             title="Nothing due right now"
             description="Every card you've reviewed is scheduled for later. Check back after generating new flashcards or when today's schedule catches up."
             action={
-              <Link href="/flashcards" className={buttonVariants()}>
+              <Link href="/study" className={buttonVariants()}>
                 Back to flashcards
               </Link>
             }
