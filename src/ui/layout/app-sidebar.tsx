@@ -235,7 +235,13 @@ const sidebarActive =
 // design at desktop widths.
 const navLinkClassName = `flex items-center rounded-row text-ui text-muted ${sidebarFocus} ${sidebarHover} ${sidebarActive}`;
 const railControl = `flex size-9 shrink-0 items-center justify-center rounded-control text-muted ${sidebarFocus} ${sidebarHover}`;
+// The right padding makes room for the "More actions" button. Where it only
+// appears on hover or focus, the title may use that room until it does, so a
+// 220px sidebar is not cutting titles 36px short of its edge. Touch screens
+// show the button all the time and keep the room.
 const chatRow = "min-h-11 rounded-row py-1.5 pl-2 pr-9 text-ui lg:min-h-8";
+const chatLinkRoom =
+  "[@media(hover:hover)]:pr-2 [@media(hover:hover)]:group-hover/chat:pr-9 [@media(hover:hover)]:group-focus-within/chat:pr-9";
 
 function ProjectSubtitle({ title }: { title: string }) {
   // Atomic words let the one-line ellipsis omit an entire word at the edge.
@@ -890,7 +896,7 @@ export function AppSidebar({
                           <Link
                             href={researchProject ? researchChatHref(researchProject.id, chat.id) : `/study-partner?session=${chat.id}`}
                             onNavigate={closeMobileMenu}
-                            className={`${chatRow} ${sidebarActive} ${sidebarFocus} ${sidebarHover} flex min-w-0 items-center gap-2 text-muted`}
+                            className={`${chatRow} ${isMenuOpen ? "" : chatLinkRoom} ${sidebarActive} ${sidebarFocus} ${sidebarHover} flex min-w-0 items-center gap-2 text-muted`}
                             title={label}
                             aria-label={label}
                             aria-current={current ? "page" : undefined}

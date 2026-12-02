@@ -192,8 +192,14 @@
   }
 }
 
-* {
-  border-color: var(--border);
+/* Layered, like the heading rule below: unlayered, this beat every
+   `border-*` colour utility in the app, so `border-border-strong` on a
+   button or `border-warning/45` on a warning quietly drew the default
+   border instead. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 html {
@@ -208,15 +214,31 @@ body {
   line-height: 1.45;
 }
 
-a,
-button,
-input {
-  transition:
-    color 180ms ease,
-    background-color 180ms ease,
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    transform 180ms ease;
+/* Layered for the same reason: unlayered, it overrode `transition-none`
+   and `motion-reduce:transition-none` wherever they were written. */
+@layer base {
+  a,
+  button,
+  input {
+    transition:
+      color 180ms ease,
+      background-color 180ms ease,
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      transform 180ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    a,
+    button,
+    input {
+      transition: none;
+    }
+  }
+
+  :root[data-reduce-motion="true"] :is(a, button, input) {
+    transition: none;
+  }
 }
 
 ::selection {

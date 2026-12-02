@@ -1,604 +1,154 @@
-import type { SVGProps } from "react";
-import { DocumentSourceType } from "@prisma/client";
 import Link from "next/link";
-import { PageIntro } from "@/src/ui/app/page-intro";
-import { StudyStreakCard } from "@/src/features/dashboard/ui/study-streak-card";
-import { Badge } from "@/src/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/src/ui/card";
-import { EmptyState } from "@/src/ui/empty-state";
-import { getDashboardSnapshotForCurrentUser } from "@/src/features/dashboard/server/snapshot";
-import { getDocumentPreviewText } from "@/src/features/documents/server/documents";
-import { getQuizSetSource } from "@/src/features/quizzes/domain/source";
-import { getPhase } from "@/src/features/research/domain/phases";
-import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
+import { buttonVariants } from "@/src/ui/button";
+import { getHomeSnapshotForCurrentUser } from "@/src/features/dashboard/server/snapshot";
+import { formatShortDate } from "@/src/features/dashboard/domain/continue";
+import { QUIZ_SCORE_GOAL, TREND_WEEKS } from "@/src/features/dashboard/domain/trends";
+import { TrendChart } from "@/src/features/dashboard/ui/trend-chart";
+import { StreakPanel } from "@/src/features/dashboard/ui/streak-panel";
 
-const dateFormatter = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-});
+const sectionLabel = "text-meta font-medium text-faint";
 
-const primaryLinkClass =
-  "inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-on-primary transition hover:-translate-y-0.5 hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-const secondaryLinkClass =
-  "inline-flex h-12 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-foreground transition hover:-translate-y-0.5 hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-function ClockIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
-      <path
-        d="M12 7.5V12l3 2"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function TargetIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
-      <circle cx="12" cy="12" r="4.5" stroke="currentColor" strokeWidth="1.6" />
-      <circle cx="12" cy="12" r="1.2" fill="currentColor" />
-    </svg>
-  );
-}
-
-function getSourceLabel(sourceType: DocumentSourceType) {
-  return sourceType === DocumentSourceType.PDF ? "PDF source" : "Manual notes";
-}
-
-function getScorePercentage(correctAnswers: number, totalQuestions: number) {
-  if (totalQuestions === 0) {
-    return 0;
-  }
-
-  return Math.round((correctAnswers / totalQuestions) * 100);
-}
-
-function getDocumentNextStep(document: {
-  id: string;
-  summary: { id: string } | null;
-  flashcardSet: { id: string } | null;
-  quizSet: { id: string } | null;
-}) {
-  if (!document.summary) {
-    return {
-      href: `/documents/${document.id}`,
-      label: "Generate summary",
-      description: "Create the first summary",
-    };
-  }
-
-  if (!document.flashcardSet) {
-    return {
-      href: `/documents/${document.id}`,
-      label: "Generate flashcards",
-      description: "Build the recall deck",
-    };
-  }
-
-  if (!document.quizSet) {
-    return {
-      href: `/documents/${document.id}`,
-      label: "Generate quiz",
-      description: "Finish the study loop",
-    };
-  }
-
-  return {
-    href: `/documents/${document.id}`,
-    label: "Open document",
-    description: "Everything is saved",
-  };
-}
-
-export default async function DashboardPage() {
-  // getOptionalOnboardedAppUser rather than the shell viewer: this decides
-  // copy, and must never redirect on its own.
-  const [snapshot, appUser] = await Promise.all([
-    getDashboardSnapshotForCurrentUser(),
-    getOptionalOnboardedAppUser(),
-  ]);
-  const signedIn = Boolean(appUser);
-  const {
-    counts,
-    streak,
-    weekStartsOn,
-    weeklyGoalDays,
-    recentDocuments,
-    recentSummaries,
-    recentFlashcardSets,
-    recentQuizSets,
-    recentProgressEvents,
-    researchProject,
-  } = snapshot;
-
-  const latestDocument = recentDocuments[0];
-  const latestSummary = recentSummaries[0];
-  const latestFlashcardSet = recentFlashcardSets[0];
-  const latestQuizSet = recentQuizSets[0];
-  // A quiz is written from one document or from a whole collection, so what
-  // to call it and where to link back to is resolved in one place.
-  const latestQuizSource = latestQuizSet ? getQuizSetSource(latestQuizSet) : null;
-  const savedOutputCount =
-    counts.summaryCount + counts.flashcardSetCount + counts.quizSetCount;
-  const dueFlashcardCount = counts.dueFlashcardCount;
-  const weakSpotCount = counts.weakSpotCount;
-
-  const hero = latestQuizSet && latestQuizSource
-    ? {
-        title: latestQuizSource.label,
-        description:
-          latestQuizSource.kind === "collection"
-            ? "A saved quiz spanning every document in this collection is ready to reopen."
-            : "A saved quiz is ready to reopen, with the source document one click away if you want to refine the material first.",
-        primaryHref: `/quizzes?set=${latestQuizSet.id}`,
-        primaryLabel: latestQuizSet.attempts[0] ? "Retake quiz" : "Take quiz",
-        secondaryHref: latestQuizSource.href,
-        secondaryLabel:
-          latestQuizSource.kind === "collection"
-            ? "Browse documents"
-            : "Open source",
-      }
-    : latestFlashcardSet
-      ? {
-          // The deck's own title, not its document's: a hand-written deck has
-          // no document, and the deck is what the student is being sent to.
-          title: latestFlashcardSet.title,
-          description:
-            "The latest saved deck is ready for another active-recall pass.",
-          primaryHref: `/flashcards?set=${latestFlashcardSet.id}`,
-          primaryLabel: "Review flashcards",
-          ...(latestFlashcardSet.document
-            ? {
-                secondaryHref: `/documents/${latestFlashcardSet.document.id}`,
-                secondaryLabel: "Open source",
-              }
-            : {}),
-        }
-      : latestSummary
-        ? {
-            title: latestSummary.document.title,
-            description:
-              "A saved summary already exists, so you can keep building from the same source.",
-            primaryHref: `/documents/${latestSummary.document.id}`,
-            primaryLabel: "Open document",
-            secondaryHref: "/library",
-            secondaryLabel: "Browse documents",
-          }
-        : latestDocument
-          ? {
-              title: latestDocument.title,
-              description:
-                "Your latest document is ready for the next study pass.",
-              primaryHref: `/documents/${latestDocument.id}`,
-              primaryLabel: "Open document",
-              secondaryHref: "/library",
-              secondaryLabel: "Browse documents",
-            }
-          : signedIn
-            ? {
-                title: "No study sources yet",
-                description:
-                  "Create or upload the first document to begin the study flow.",
-                primaryHref: "/library",
-                primaryLabel: "Create or upload",
-                secondaryHref: "/settings",
-                secondaryLabel: "Open settings",
-              }
-            : {
-                // Signed out this is the most common branch, and it is the
-                // first thing a new visitor reads — so it explains the product
-                // rather than implying they already have an empty account.
-                // "Open settings" would be a bounce to /login from here.
-                title: "Turn what you're studying into recall practice.",
-                description:
-                  "Upload a PDF or paste your notes, and Thales writes the summary, the flashcards and the quiz from it. Have a look around — you only need an account to save anything.",
-                primaryHref: "/signup",
-                primaryLabel: "Create an account",
-                secondaryHref: "/about",
-                secondaryLabel: "How it works",
-              };
-
-  const statTiles = [
-    {
-      label: "Documents",
-      value: String(counts.documentCount),
-      note: counts.documentCount === 0 ? "No sources yet" : "Private sources",
-    },
-    {
-      label: "Saved outputs",
-      value: String(savedOutputCount),
-      note: savedOutputCount === 0 ? "Nothing saved yet" : "Reusable study assets",
-    },
-    {
-      label: "Active days",
-      value: String(streak.activeDays),
-      note:
-        streak.activeDays === 0
-          ? "No study days logged yet"
-          : "Days studied in the last year",
-    },
-    {
-      label: "Completed loops",
-      value: String(counts.completedDocumentCount),
-      note:
-        counts.completedDocumentCount === 0
-          ? "No full loops yet"
-          : "Docs with summary, flashcards, and quiz",
-    },
-  ];
-
-  const spotlightCards: Array<{
-    href: string;
-    label: string;
-    title: string;
-    meta: string;
-  }> = [];
-
-  if (latestSummary) {
-    spotlightCards.push({
-      href: `/documents/${latestSummary.document.id}`,
-      label: "Latest summary",
-      title: latestSummary.document.title,
-      meta: `${latestSummary.generationCount} runs`,
-    });
-  }
-
-  if (latestFlashcardSet) {
-    spotlightCards.push({
-      href: `/flashcards?set=${latestFlashcardSet.id}`,
-      label: "Flashcards",
-      title: latestFlashcardSet.title,
-      meta: `${latestFlashcardSet.cards.length} cards`,
-    });
-  }
-
-  if (latestQuizSet && latestQuizSource) {
-    spotlightCards.push({
-      href: `/quizzes?set=${latestQuizSet.id}`,
-      label:
-        latestQuizSource.kind === "collection" ? "Collection quiz" : "Quiz set",
-      title: latestQuizSource.label,
-      meta: latestQuizSet.attempts[0]
-        ? `${getScorePercentage(
-            latestQuizSet.attempts[0].correctAnswers,
-            latestQuizSet.attempts[0].totalQuestions,
-          )}% latest score`
-        : `${latestQuizSet.questions.length} questions`,
-    });
-  }
+export default async function HomePage() {
+  const home = await getHomeSnapshotForCurrentUser();
+  const { review, tasks, weeklyActivity, quizScores } = home;
+  const now = new Date();
 
   return (
-    <div className="space-y-10 sm:space-y-12">
-      <PageIntro
-        eyebrow="Dashboard"
-        title="Your study workspace, all in one place."
-        description="Resume your last study session, catch up on anything due, and see what's been saved across your documents."
-      />
+    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-5">
+      <header className="flex h-8 items-baseline justify-between gap-4">
+        <h1 className="text-title font-semibold tracking-[-0.01em] text-foreground">Home</h1>
+        <p className="font-mono text-meta text-faint">{home.dateLabel}</p>
+      </header>
 
-      <Card className="relative overflow-hidden p-0">
-        <div className="relative overflow-hidden px-6 py-9 sm:px-9 sm:py-11 lg:px-12 lg:py-12">
-          <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-2xl">
-              <h1 className="text-wrap-balance font-serif text-4xl leading-tight text-foreground sm:text-5xl">
-                {hero.title}
-              </h1>
-              <p className="mt-5 max-w-xl text-base leading-8 text-muted sm:text-lg">
-                {hero.description}
-              </p>
-            </div>
-
-            <div className="flex shrink-0 flex-wrap gap-3">
-              <Link href={hero.primaryHref} className={primaryLinkClass}>
-                {hero.primaryLabel}
-              </Link>
-              {/* A hand-written deck has no source to open, so the hero shows
-                  one action rather than a second that goes nowhere. */}
-              {hero.secondaryHref ? (
-                <Link href={hero.secondaryHref} className={secondaryLinkClass}>
-                  {hero.secondaryLabel}
+      <section aria-labelledby="home-continue" className="flex flex-col gap-2.5">
+        <h2 id="home-continue" className={sectionLabel}>
+          Continue
+        </h2>
+        {home.continueItems.length === 0 ? (
+          <p className="text-faint">
+            {home.signedIn
+              ? "Nothing to pick up yet. What you open in Library, Study, Research or a chat will show here."
+              : "Sign in and what you were last working on will show here."}
+          </p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {home.continueItems.map((item, index) => (
+              <li key={item.key} className="min-w-0">
+                <Link
+                  href={item.href}
+                  className={[
+                    "flex h-full min-h-[104px] flex-col gap-1.5 rounded-panel border p-3.5 transition-colors hover:border-border-stronger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                    // The newest one sits a step forward.
+                    index === 0 ? "border-border-stronger bg-surface-2" : "border-border",
+                  ].join(" ")}
+                >
+                  <span className="font-mono text-label text-faint">
+                    {item.kind} · {formatShortDate(item.at, home.timeZone, now)}
+                  </span>
+                  <span className="line-clamp-2 text-reading leading-snug font-medium text-foreground">
+                    {item.title}
+                  </span>
+                  <span className="mt-auto truncate text-meta text-faint">{item.status}</span>
                 </Link>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {dueFlashcardCount > 0 ? (
-        <div className="flex flex-col gap-5 rounded-card border border-border bg-surface px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
-          <div className="flex items-start gap-4">
-            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-2 text-muted">
-              <ClockIcon className="size-5" />
-            </span>
-            <div>
-              <p className="text-wrap-balance font-serif text-3xl leading-tight text-foreground sm:text-4xl">
-                {dueFlashcardCount}{" "}
-                {dueFlashcardCount === 1 ? "flashcard" : "flashcards"} due for
-                review
-              </p>
-              <p className="mt-2 text-sm leading-6 text-muted">
-                Pulled from every document into one spaced-repetition queue.
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/flashcards/review"
-            className={`${primaryLinkClass} shrink-0`}
-          >
-            Review now
-          </Link>
-        </div>
-      ) : null}
-
-      {/*
-        Second to the due queue on purpose: spaced repetition is time-sensitive
-        and decays if skipped, while a weak spot waits.
-      */}
-      {weakSpotCount > 0 ? (
-        <div className="flex flex-col gap-5 rounded-card border border-border bg-surface px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 sm:py-7">
-          <div className="flex items-start gap-4">
-            <span className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-2 text-muted">
-              <TargetIcon className="size-5" />
-            </span>
-            <div>
-              <p className="text-wrap-balance font-serif text-3xl leading-tight text-foreground sm:text-4xl">
-                {weakSpotCount} {weakSpotCount === 1 ? "question" : "questions"} you
-                keep getting wrong
-              </p>
-              <p className="mt-2 text-sm leading-6 text-muted">
-                Missed on your most recent attempt of each quiz.
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/quizzes/weak-spots"
-            className={`${primaryLinkClass} shrink-0`}
-          >
-            Review weak spots
-          </Link>
-        </div>
-      ) : null}
-
-      <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {statTiles.map((tile) => (
-          <div
-            key={tile.label}
-            className="rounded-[24px] border border-border bg-surface px-5 py-5"
-          >
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-              {tile.label}
-            </p>
-            <p className="mt-3 font-serif text-4xl text-foreground">
-              {tile.value}
-            </p>
-            <p className="mt-1.5 text-sm leading-6 text-muted">{tile.note}</p>
-          </div>
-        ))}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
-      {streak.totalActions > 0 ? (
-          <StudyStreakCard
-            streak={streak}
-            weekStartsOn={weekStartsOn}
-            weeklyGoalDays={weeklyGoalDays}
-          />
-        ) : null}
-
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_24rem]">
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <CardTitle>Recent documents</CardTitle>
+      <section aria-labelledby="home-up-next" className="overflow-hidden rounded-panel border border-border">
+        <div className="flex flex-col gap-4 px-[18px] py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h2 id="home-up-next" className={sectionLabel}>
+              Up next
+            </h2>
+            <p className="text-figure font-medium tracking-[-0.01em] text-foreground">{review.headline}</p>
+            <p className="text-faint">{review.detail}</p>
+          </div>
+          {review.action ? (
             <Link
-              href="/library"
-              className="text-sm font-semibold text-primary transition hover:text-primary-strong"
+              href={review.action.href}
+              className={buttonVariants({
+                variant: review.action.primary ? "primary" : "secondary",
+                className: "shrink-0 self-start sm:self-auto",
+              })}
             >
-              View all documents
+              {review.action.label}
             </Link>
-          </div>
-
-          <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {recentDocuments.length === 0 ? (
-              <div className="md:col-span-2 xl:col-span-3">
-                <EmptyState
-                  title="No documents yet"
-                  description="Create or upload a source in Documents to start building a reusable study workspace."
-                  action={
-                    <Link href="/library" className={primaryLinkClass}>
-                      Go to documents
-                    </Link>
-                  }
-                />
-              </div>
-            ) : (
-              recentDocuments.slice(0, 3).map((document) => {
-                const nextStep = getDocumentNextStep(document);
-
-                return (
-                  <Link
-                    key={document.id}
-                    href={nextStep.href}
-                    className="group flex flex-col rounded-[20px] border border-border bg-background/72 p-5 transition hover:-translate-y-0.5 hover:border-primary/25 hover:bg-surface-strong/70"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone="neutral">
-                        {getSourceLabel(document.sourceType)}
-                      </Badge>
-                      <span className="text-[11px] uppercase tracking-[0.16em] text-muted">
-                        {dateFormatter.format(document.updatedAt)}
-                      </span>
-                    </div>
-                    <p className="mt-4 text-xl font-semibold text-foreground">
-                      {document.title}
-                    </p>
-                    <p className="mt-3 text-sm leading-7 text-muted">
-                      {getDocumentPreviewText(document, 92)}
-                    </p>
-
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <Badge tone={document.summary ? "success" : "neutral"}>
-                        {document.summary ? "Summary" : "No summary"}
-                      </Badge>
-                      <Badge tone={document.flashcardSet ? "success" : "neutral"}>
-                        {document.flashcardSet ? "Flashcards" : "No cards"}
-                      </Badge>
-                      <Badge tone={document.quizSet ? "success" : "neutral"}>
-                        {document.quizSet ? "Quiz" : "No quiz"}
-                      </Badge>
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-border/60 pt-4">
-                      <span className="text-sm font-semibold text-primary">
-                        {nextStep.label}
-                      </span>
-                      <span className="text-[11px] uppercase tracking-[0.16em] text-muted">
-                        {nextStep.description}
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })
-            )}
-          </div>
-        </Card>
-
-        <div className="flex flex-col gap-6">
-        {/* Only when there is a project to show. An empty research card on
-            every dashboard would advertise a surface most students have not
-            opened, and the sidebar entry already handles discovery — the same
-            reason the due-queue and weak-spot banners stay hidden at zero. */}
-        {researchProject ? (
-          <Card>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <CardTitle>Research</CardTitle>
-              <Link
-                href="/research"
-                className="text-sm font-semibold text-primary transition hover:text-primary-strong"
+          ) : null}
+        </div>
+        {tasks.length > 0 ? (
+          <ul>
+            {tasks.map((task) => (
+              <li
+                key={task.key}
+                className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-2.5 border-t border-border px-[18px] py-[11px]"
               >
-                All projects
-              </Link>
-            </div>
-
-            <Link
-              href={`/research/${researchProject.id}`}
-              className="group mt-5 block rounded-[20px] border border-border bg-surface px-5 py-4 transition hover:-translate-y-0.5 hover:border-primary/25 hover:bg-surface-strong/80"
-            >
-              <Badge size="sm" tone="primary">
-                {getPhase(researchProject.phase).label}
-              </Badge>
-              <p className="mt-3 line-clamp-2 text-lg font-semibold text-foreground">
-                {researchProject.title}
-              </p>
-              {/* Resolved by the query from the project phase, so the card and
-                  the library row can never name different next steps. */}
-              <p className="mt-2 text-sm leading-6 text-muted">
-                {researchProject.nextStep}
-              </p>
-              <div className="mt-4 flex items-center justify-between gap-3 border-t border-border/60 pt-4">
-                <span className="text-sm font-semibold text-primary">
-                  Open project
+                <span className="text-right font-mono text-foreground">{task.count}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-foreground">{task.label}</span>
+                  <span className="truncate text-meta text-faint">{task.detail}</span>
                 </span>
-                <span className="text-[11px] uppercase tracking-[0.16em] text-muted">
-                  {dateFormatter.format(researchProject.updatedAt)}
-                </span>
-              </div>
-            </Link>
-          </Card>
-        ) : null}
-
-          <Card>
-            <CardTitle>Continue from recent output</CardTitle>
-
-            {spotlightCards.length === 0 ? (
-              <>
-                <CardDescription className="mt-3">
-                  Once summaries, flashcards, or quizzes exist, the latest ones
-                  will surface here.
-                </CardDescription>
-                <Link href="/library" className={`${primaryLinkClass} mt-6`}>
-                  Open documents
+                <Link
+                  href={task.href}
+                  aria-label={`${task.action}: ${task.label}`}
+                  className={buttonVariants({ variant: "secondary", size: "sm", className: "h-7 px-2.5 text-meta" })}
+                >
+                  {task.action}
                 </Link>
-              </>
-            ) : (
-              <div className="mt-5 grid gap-3">
-                {spotlightCards.map((item) => (
-                  <Link
-                    key={`${item.label}-${item.href}`}
-                    href={item.href}
-                    className="group rounded-[20px] border border-border bg-surface px-5 py-4 transition hover:-translate-y-0.5 hover:border-primary/25 hover:bg-surface-strong/80"
-                  >
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
-                      {item.label}
-                    </p>
-                    <p className="mt-2 text-lg font-semibold text-foreground">
-                      {item.title}
-                    </p>
-                    <div className="mt-2 flex items-center justify-between gap-3">
-                      <span className="text-sm text-muted">{item.meta}</span>
-                      <span className="text-sm font-semibold text-primary">
-                        Open
-                      </span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card>
-            <CardTitle>Recent activity</CardTitle>
-
-            {recentProgressEvents.length === 0 ? (
-              <div className="mt-5">
-                <EmptyState
-                  title="No activity yet"
-                  description="Generate a summary, save flashcards, or complete a quiz to create the first event."
-                  action={
-                    <Link href="/library" className={primaryLinkClass}>
-                      Open documents
-                    </Link>
-                  }
-                />
-              </div>
-            ) : (
-              <div className="mt-4 flex flex-col">
-                {recentProgressEvents.slice(0, 3).map((event, index) => (
-                  <Link
-                    key={event.id}
-                    href={event.href}
-                    className={[
-                      "-mx-3 flex items-start gap-3 rounded-[16px] px-3 py-4 transition hover:bg-surface-strong/60",
-                      index === 0 ? "" : "border-t border-border/60",
-                    ].join(" ")}
-                  >
-                    <span
-                      className={[
-                        "mt-2 h-2.5 w-2.5 shrink-0 rounded-full",
-                        event.tone === "success" ? "bg-success" : "bg-primary",
-                      ].join(" ")}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={event.tone}>{event.label}</Badge>
-                        <span className="text-[11px] uppercase tracking-[0.16em] text-muted">
-                          {dateFormatter.format(event.createdAt)}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-sm leading-7 text-muted">
-                        {event.description}
-                      </p>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </Card>
-        </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </section>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <TrendChart
+          title="Study actions per week"
+          headline={String(weeklyActivity.total)}
+          caption={`in the last ${TREND_WEEKS} weeks`}
+          points={weeklyActivity.points}
+          scale="count"
+          description={describeWeekly(weeklyActivity.points)}
+          columns={["Week of", "Actions"]}
+          emptyText="Study across two weeks to see a trend here."
+        />
+        <TrendChart
+          title="Quiz score by attempt"
+          headline={quizScores.latest === null ? "–" : `${quizScores.latest}%`}
+          caption={
+            quizScores.average === null ? "no scored attempts yet" : `latest · average ${quizScores.average}%`
+          }
+          points={quizScores.points}
+          scale="percent"
+          goal={QUIZ_SCORE_GOAL}
+          description={describeScores(quizScores.points)}
+          columns={["Attempt", "Score"]}
+          emptyText="Finish two quizzes to see your scores over time."
+        />
+      </div>
+
+      <StreakPanel streak={home.streak} today={home.today} weeklyGoalDays={home.weeklyGoalDays} />
     </div>
   );
+}
+
+function describeWeekly(points: Array<{ value: number; valueWords: string }>) {
+  if (points.length === 0) {
+    return "";
+  }
+
+  const values = points.map((point) => point.value);
+
+  return `Line chart of study actions per week over ${points.length} weeks, between ${Math.min(...values)} and ${Math.max(...values)} a week, ${points[points.length - 1].valueWords} in the latest week.`;
+}
+
+function describeScores(points: Array<{ value: number }>) {
+  if (points.length === 0) {
+    return "";
+  }
+
+  const values = points.map((point) => point.value);
+
+  return `Line chart of quiz scores over the last ${points.length} attempts, between ${Math.min(...values)} and ${Math.max(...values)} percent, ${values[values.length - 1]} percent latest, with an ${QUIZ_SCORE_GOAL} percent goal line.`;
 }
