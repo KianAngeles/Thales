@@ -16,7 +16,7 @@ export const PdfSelectableViewer = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[75vh] w-full items-center justify-center bg-background/40 text-sm text-muted">
+      <div className="flex h-[75vh] w-full items-center justify-center bg-surface text-ui text-muted">
         Loading PDF viewer…
       </div>
     ),

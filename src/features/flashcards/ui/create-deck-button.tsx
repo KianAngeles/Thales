@@ -54,7 +54,7 @@ export function CreateDeckButton({
           <div>
             <label
               htmlFor={titleId}
-              className="mb-1.5 block text-sm font-semibold text-foreground"
+              className="mb-1.5 block text-ui font-semibold text-foreground"
             >
               Deck name
             </label>
@@ -71,14 +71,14 @@ export function CreateDeckButton({
               aria-invalid={state.fieldErrors?.title ? true : undefined}
             />
             {state.fieldErrors?.title ? (
-              <p id={`${titleId}-error`} className="mt-1.5 text-sm text-error">
+              <p id={`${titleId}-error`} className="mt-1.5 text-ui text-warning">
                 {state.fieldErrors.title}
               </p>
             ) : null}
           </div>
 
           {state.message ? (
-            <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+            <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
               {state.message}
             </p>
           ) : null}

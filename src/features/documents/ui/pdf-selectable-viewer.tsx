@@ -74,16 +74,16 @@ export function PdfSelectableViewer({
       // (flex min-content sizing, a toggling scrollbar) even though the
       // resize-event measurement in the effect above is what actually
       // prevents it now.
-      className="study-partner-scrollbar h-[75vh] w-full min-w-0 overflow-x-hidden overflow-y-auto bg-background/40 [scrollbar-gutter:stable]"
+      className="study-partner-scrollbar h-[75vh] w-full min-w-0 overflow-x-hidden overflow-y-auto bg-surface [scrollbar-gutter:stable]"
     >
       {loadError ? (
-        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted">
+        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-ui text-muted">
           <p>{loadError}</p>
           <a
             href={fileUrl}
             target="_blank"
             rel="noreferrer"
-            className="font-semibold text-primary"
+            className="font-semibold text-foreground"
           >
             Open it in a new tab instead
           </a>
@@ -95,7 +95,7 @@ export function PdfSelectableViewer({
             onLoadSuccess={(document) => setNumPages(document.numPages)}
             onLoadError={() => setLoadError("This PDF is temporarily unavailable.")}
             loading={
-              <div className="flex h-[75vh] items-center justify-center text-sm text-muted">
+              <div className="flex h-[75vh] items-center justify-center text-ui text-muted">
                 Loading {title}…
               </div>
             }
@@ -107,7 +107,7 @@ export function PdfSelectableViewer({
                     key={index}
                     pageNumber={index + 1}
                     width={pageWidth}
-                    className="overflow-hidden rounded-xl border border-border shadow-sm"
+                    className="overflow-hidden rounded-control border border-border"
                   />
                 ))
               : null}

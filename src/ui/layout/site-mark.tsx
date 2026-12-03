@@ -7,7 +7,7 @@ export function SiteMark({ href = "/home", className }: { href?: string; classNa
   return (
     <Link
       href={href}
-      className={["inline-flex h-8 items-center gap-2", className].filter(Boolean).join(" ")}
+      className={["touch-target inline-flex h-8 items-center gap-2", className].filter(Boolean).join(" ")}
     >
       {/* A plain square in the text colour: the one mark Graphite allows. */}
       <span aria-hidden="true" className="size-[18px] shrink-0 rounded-[5px] bg-foreground" />

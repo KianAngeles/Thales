@@ -15,7 +15,7 @@ export default function AppError({
       retry={retry}
       boundary="app"
       title="This page could not be loaded"
-      description="Your work is still safe. Retry the page, or return to the dashboard and continue studying."
+      description="Your work is still safe. Retry the page, or go to Home and carry on."
     />
   );
 }

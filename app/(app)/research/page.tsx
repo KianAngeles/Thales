@@ -61,7 +61,7 @@ export default async function ResearchPage(props: {
       <NoticeToast notice={notice} />
       <header className="flex items-center justify-between gap-4 pt-2">
         <h1 className="text-title font-semibold text-foreground">Research</h1>
-        <a href="#project-library" className="text-meta text-muted underline-offset-4 hover:text-foreground hover:underline">
+        <a href="#project-library" className="touch-target rounded-row text-meta text-muted underline-offset-4 hover:text-foreground hover:underline">
           All projects
         </a>
       </header>
@@ -101,7 +101,7 @@ export default async function ResearchPage(props: {
               {nextSteps.map((step) => (
                 <li key={step.id} className="space-y-1 rounded-panel border border-border px-3 py-2.5">
                   <p className="break-words text-meta text-faint">{step.title} · {step.phaseLabel}</p>
-                  <Link href={step.href} className="block text-ui text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">{step.message}</Link>
+                  <Link href={step.href} className="block rounded-row text-ui text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground pointer-coarse:-my-3 pointer-coarse:py-3">{step.message}</Link>
                 </li>
               ))}
             </ul>

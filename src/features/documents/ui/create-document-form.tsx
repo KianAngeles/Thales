@@ -23,13 +23,13 @@ export function CreateDocumentForm({
   return (
     <form action={formAction} className="space-y-4">
       {state.message ? (
-        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </div>
       ) : null}
 
       <label className="block space-y-2">
-        <span className="text-sm font-semibold text-foreground">Title</span>
+        <span className="text-ui font-semibold text-foreground">Title</span>
         <Input
           name="title"
           placeholder="Lecture 4: Cellular Respiration"
@@ -37,17 +37,17 @@ export function CreateDocumentForm({
           required
         />
         {state.fieldErrors?.title ? (
-          <span className="text-sm text-error">{state.fieldErrors.title}</span>
+          <span className="text-ui text-warning">{state.fieldErrors.title}</span>
         ) : null}
       </label>
 
       {collections.length > 0 ? (
         <label className="block space-y-2">
-          <span className="text-sm font-semibold text-foreground">Collection</span>
+          <span className="text-ui font-semibold text-foreground">Collection</span>
           <select
             name="collectionId"
             defaultValue=""
-            className="h-12 w-full rounded-2xl border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
+            className="h-12 w-full rounded-panel border border-border bg-surface px-4 text-ui text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
           >
             <option value="">No collection</option>
             {collections.map((collection) => (
@@ -60,14 +60,14 @@ export function CreateDocumentForm({
       ) : null}
 
       <label className="block space-y-2">
-        <span className="text-sm font-semibold text-foreground">Content</span>
+        <span className="text-ui font-semibold text-foreground">Content</span>
         <Textarea
           name="content"
           placeholder="Paste lecture notes, textbook excerpts, or study material here."
           required
         />
         {state.fieldErrors?.content ? (
-          <span className="text-sm text-error">{state.fieldErrors.content}</span>
+          <span className="text-ui text-warning">{state.fieldErrors.content}</span>
         ) : null}
       </label>
 

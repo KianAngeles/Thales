@@ -7,12 +7,10 @@
    warnings. Light is a true inverse of dark from the same token names, so a
    component never needs to know which theme it is in.
 
-   Some names predate Graphite and are kept so nothing has to be renamed in one
-   go: `--surface-strong` is `--surface-2`, `--muted` is the secondary text
-   colour, `--primary-strong` is the primary's hover. `--accent`, `--success`
-   and `--error` survive only as aliases onto the neutral/amber palette, so old
-   call sites lose their colour instead of breaking. New code should not reach
-   for them. */
+   `--muted` is the secondary text colour and `--primary-strong` is the
+   primary's hover. The pre-Graphite aliases (surface-strong, accent, success,
+   error) are gone: nothing referred to them after the last screens moved
+   over. */
 :root {
   color-scheme: light;
   --background: #ffffff;
@@ -20,7 +18,6 @@
   --foreground: #171717;
   --surface: #fafafa;
   --surface-2: #f5f5f5;
-  --surface-strong: var(--surface-2);
   --active: #eaeaea;
   --border: #eaeaea;
   --border-strong: #e2e2e2;
@@ -34,30 +31,22 @@
      warning message is drawn. These clear 4.5:1 on all of them. */
   --faint: #666666;
   --disabled: #a3a3a3;
-  --ring: rgba(23, 23, 23, 0.24);
+  --ring: #737373; /* focus ring: at least 3:1 on every surface, down to --active */
   --primary: #171717;
   --primary-strong: #000000;
   /* Text and icons drawn on top of --primary. */
   --on-primary: #ffffff;
   --warning: #8f5e2b;
-  --accent: var(--muted);
-  --success: var(--foreground);
-  --error: var(--warning);
   --scrim: rgba(0, 0, 0, 0.32);
   /* Thin borders do the work cards and buttons used to do with shadows. The
      one shadow left is for layers that float over the page — menus, dialogs,
      the ask widget — where a border alone cannot say "above". */
   --shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.12);
-  --shadow-soft: none;
-  --shadow-soft-strong: none;
   /* next/font sets --font-geist and --font-geist-mono on <html>; the rest of
      each stack is what renders if those files never arrive. */
   --font-sans:
     var(--font-geist), ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  /* Graphite has no display face. Kept as a name so `font-serif` and the
-     heading rule below resolve to Geist rather than to a browser default. */
-  --font-display: var(--font-sans);
   --font-mono:
     var(--font-geist-mono), ui-monospace, "SFMono-Regular", "Cascadia Code",
     Consolas, monospace;
@@ -81,7 +70,6 @@
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
-  --color-surface-strong: var(--surface-strong);
   --color-active: var(--active);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
@@ -94,13 +82,9 @@
   --color-primary: var(--primary);
   --color-primary-strong: var(--primary-strong);
   --color-on-primary: var(--on-primary);
-  --color-accent: var(--accent);
-  --color-success: var(--success);
   --color-warning: var(--warning);
-  --color-error: var(--error);
   --color-scrim: var(--scrim);
   --font-sans: var(--font-sans);
-  --font-serif: var(--font-display);
   --font-mono: var(--font-mono);
 
   /* Type scale. Named sizes beside Tailwind's own rather than redefining
@@ -140,8 +124,7 @@
    System is therefore the *absence* of the attribute, not a third value.
 
    Vanilla CSS has no way to share a declaration block between a selector and a
-   media query. If a token changes, it must change in both. Aliases declared in
-   :root above (surface-strong, accent, success, error) follow automatically. */
+   media query. If a token changes, it must change in both. */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --background: #0a0a0a;
@@ -157,7 +140,7 @@
   --muted: #a1a1a1;
   --faint: #8f8f8f;
   --disabled: #5a5a5a;
-  --ring: rgba(237, 237, 237, 0.3);
+  --ring: #8f8f8f; /* focus ring: at least 3:1 on every surface, up to --active */
   --primary: #ededed;
   --primary-strong: #ffffff;
   --on-primary: #0a0a0a;
@@ -182,7 +165,7 @@
     --muted: #a1a1a1;
     --faint: #8f8f8f;
     --disabled: #5a5a5a;
-    --ring: rgba(237, 237, 237, 0.3);
+    --ring: #8f8f8f; /* focus ring: at least 3:1 on every surface, up to --active */
     --primary: #ededed;
     --primary-strong: #ffffff;
     --on-primary: #0a0a0a;
@@ -241,6 +224,36 @@ body {
   }
 }
 
+/* Reduced motion, from the system setting or from Settings → Appearance:
+   every transition and animation finishes at once, so drawers, dialogs, the
+   review card flip and hover fades jump to their end state. Spinners are the
+   one exception: they say "still loading", and a frozen one says nothing.
+   Durations go to near zero rather than `none` so transitionend and
+   animationend still fire for code that waits on them. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:root[data-reduce-motion="true"] *:not(.animate-spin),
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-reduce-motion="true"] {
+  scroll-behavior: auto !important;
+}
+
 ::selection {
   background: color-mix(in srgb, var(--foreground) 20%, transparent);
 }
@@ -254,7 +267,7 @@ body {
   h2,
   h3,
   h4 {
-    font-family: var(--font-display);
+    font-family: var(--font-sans);
     letter-spacing: -0.01em;
   }
 }
@@ -354,10 +367,52 @@ body {
   background-clip: padding-box;
 }
 
-/* Was a faint grid drawn behind the auth and about pages. Graphite grounds
-   are flat; the class stays as a no-op until those pages are converted. */
-.grid-fade {
-  background-image: none;
+/* Every focusable element shows where keyboard focus is, even one that
+   sets no focus style of its own. Components that draw their own ring
+   (focus-visible:outline-none focus-visible:ring-2) override this from the
+   utilities layer. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* A 44×44 hit area for every control drawn smaller than that, on touch
+   screens only. The control keeps its size on screen; an invisible box
+   centred on it takes the tap, so desktop density is untouched. Links count
+   when they are laid out as controls (flex or inline-flex); an inline link in
+   running text keeps its own box, as the WCAG inline exception allows.
+
+   In @layer base on purpose: any position utility on the element (absolute,
+   fixed, sticky, sr-only, at any breakpoint) outranks the `relative` here,
+   and the box then anchors to the element as positioned. Nothing else in the
+   app draws an ::after on these elements.
+
+   Text fields cannot carry a pseudo-element, so on a touch screen they are
+   at least 44px tall, the usual height for a field on a phone. A link that
+   truncates its text clips its own ::after, so it pads itself instead
+   (pointer-coarse:py-3.5 with a matching negative margin). */
+@layer base {
+  @media (pointer: coarse) {
+    :where(button, summary, [role="tab"], [role="menuitem"], [role="radio"], [role="switch"], a[class*="flex"], .touch-target) {
+      position: relative;
+    }
+
+    :where(button, summary, [role="tab"], [role="menuitem"], [role="radio"], [role="switch"], a[class*="flex"], .touch-target)::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+
+    :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="file"]), select, textarea) {
+      min-height: 44px;
+    }
+  }
 }
 
 .text-wrap-balance {
@@ -475,39 +530,25 @@ body {
 
 /* --- Study surfaces: cards, skeletons ------------------------------------ */
 
-/* A card that responds to the pointer. Graphite does not lift or shadow:
-   hover is a stronger border and nothing else, the same as a secondary
-   button. */
-.lift-card {
-  transition: border-color 150ms ease;
-}
-
-.lift-card:hover {
-  border-color: var(--border-stronger);
-}
-
-@keyframes skeleton-shimmer {
-  from {
-    background-position: -320px 0;
+/* Flat, like every other Graphite ground: a placeholder block that breathes
+   rather than a gradient sweeping across it. */
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
   }
-  to {
-    background-position: 320px 0;
+  50% {
+    opacity: 0.55;
   }
 }
 
 .skeleton {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--foreground) 7%, transparent) 0%,
-    color-mix(in srgb, var(--foreground) 12%, transparent) 50%,
-    color-mix(in srgb, var(--foreground) 7%, transparent) 100%
-  );
-  background-size: 320px 100%;
-  animation: skeleton-shimmer 1300ms linear infinite;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  animation: skeleton-pulse 1600ms ease-in-out infinite;
 }
 
 /* Motion off still needs the placeholder to read as a placeholder, so the
-   gradient stays and only the sweep stops. */
+   block stays and only the pulse stops. */
 @media (prefers-reduced-motion: reduce) {
   .skeleton {
     animation: none;
@@ -515,6 +556,20 @@ body {
 }
 
 :root[data-reduce-motion="true"] .skeleton {
+  animation: none;
+}
+
+/* Tailwind's own animate-* utilities know about neither trigger, so the ones
+   that are decoration rather than information are switched off here. Spinners
+   are left turning: they are the only sign a request is still running. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse,
+  .toast-motion {
+    animation: none;
+  }
+}
+
+:root[data-reduce-motion="true"] :is(.animate-pulse, .toast-motion) {
   animation: none;
 }
 

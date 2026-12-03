@@ -16,18 +16,18 @@ export type Stat = {
 
 const labelToneClassNames: Record<NonNullable<Stat["tone"]>, string> = {
   muted: "text-faint",
-  primary: "text-primary",
-  success: "text-success",
+  primary: "text-foreground",
+  success: "text-foreground",
   warning: "text-warning",
-  error: "text-error",
+  error: "text-warning",
 };
 
 const valueToneClassNames: Record<NonNullable<Stat["valueTone"]>, string> = {
   foreground: "text-foreground",
-  primary: "text-primary",
-  success: "text-success",
+  primary: "text-foreground",
+  success: "text-foreground",
   warning: "text-warning",
-  error: "text-error",
+  error: "text-warning",
 };
 
 // Written out rather than interpolated: Tailwind scans source text, so a

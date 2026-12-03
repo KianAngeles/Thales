@@ -14,6 +14,9 @@ import { Button } from "@/src/ui/button";
 const panel = "min-w-0 space-y-5 rounded-panel border border-border bg-surface p-5 sm:p-6";
 const heading = "text-title font-semibold leading-tight";
 const link = "font-medium text-foreground underline decoration-primary/40 underline-offset-4 hover:decoration-primary";
+// A link that stands on its own in a row rather than inside a sentence takes
+// a 44px tap area on touch screens.
+const rowLink = link + " touch-target rounded-row";
 const descriptions = { alignment: "Alignment", methodology: "Methodology", evidence: "Evidence" };
 
 export function ReviewTab({
@@ -34,14 +37,14 @@ export function ReviewTab({
   const sectionTitles = new Map(report.sections.map(({ sectionId, title }) => [sectionId, title]));
   function sectionLink(id: string) {
     const title = sectionTitles.get(id);
-    return title ? <Link className={link} href={root + "?tab=draft&section=" + id}>{title}</Link>
+    return title ? <Link className={rowLink} href={root + "?tab=draft&section=" + id}>{title}</Link>
       : <span className="text-muted">Section removed</span>;
   }
   function sourceLinks(ids: string[]) {
     return ids.map((id, index) => (
       <Fragment key={id}>
         {index > 0 ? ", " : null}
-        <Link className={link} href={root + "/sources/" + id}>{sources.get(id)?.title ?? "Source"}</Link>
+        <Link className={rowLink} href={root + "/sources/" + id}>{sources.get(id)?.title ?? "Source"}</Link>
       </Fragment>
     ));
   }
@@ -150,7 +153,7 @@ export function ReviewTab({
         <section className={panel} aria-labelledby="review-references">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h2 id="review-references" className={heading}>References</h2>
-            <a href={download + "?format=bibtex"} className={link + " text-ui"}>Download BibTeX</a>
+            <a href={download + "?format=bibtex"} className={rowLink + " text-ui"}>Download BibTeX</a>
           </div>
           <p className="text-ui text-muted">{CITATION_STYLE_LABELS[style]}</p>
           {references.length ? (

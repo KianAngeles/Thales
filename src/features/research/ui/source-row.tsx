@@ -34,7 +34,7 @@ export function SourceRow({
         <div className="min-w-0 flex-[1_1_16rem] space-y-1.5">
           <Link
             href={`/research/${projectId}/sources/${source.id}`}
-            className="text-wrap-balance block wrap-anywhere text-reading font-semibold leading-7 text-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="touch-target text-wrap-balance block wrap-anywhere rounded-row text-reading font-semibold leading-7 text-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {source.title}
           </Link>

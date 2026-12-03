@@ -11,7 +11,7 @@ export default function LoadingSource() {
         <Skeleton className="h-4 w-1/3" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <Skeleton className="h-[60vh] w-full rounded-panel" />
         <div className="space-y-6">
           <Skeleton className="h-40 w-full rounded-panel" />

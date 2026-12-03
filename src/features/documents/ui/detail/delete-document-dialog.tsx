@@ -69,7 +69,7 @@ export function DeleteDocumentDialog({
 
   return (
     <Dialog open={open} onClose={onClose} title="Delete this document?">
-      <p className="text-sm leading-7 text-muted">
+      <p className="text-ui leading-7 text-muted">
         Deleting removes &ldquo;{title}&rdquo; from your workspace immediately
         {losses ? `, along with ${losses}` : ""}. This can&apos;t be undone.
       </p>

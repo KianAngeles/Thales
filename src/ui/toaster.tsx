@@ -6,9 +6,9 @@ import type { ToastItem, ToastTone } from "@/src/ui/toast-context";
 const DEFAULT_DURATION = 5000;
 
 const toneBarClassNames: Record<ToastTone, string> = {
-  success: "bg-success",
+  success: "bg-foreground",
   warning: "bg-warning",
-  error: "bg-error",
+  error: "bg-warning",
 };
 
 function CloseIcon(props: { className?: string }) {
@@ -71,7 +71,7 @@ function Toast({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       className={[
-        "pointer-events-auto relative w-full overflow-hidden rounded-panel border border-border-strong bg-surface py-3 pl-4 pr-9 text-ui text-foreground shadow-[var(--shadow)]",
+        "toast-motion pointer-events-auto relative w-full overflow-hidden rounded-panel border border-border-strong bg-surface py-3 pl-4 pr-9 text-ui text-foreground shadow-[var(--shadow)]",
         leaving
           ? "animate-[toast-out_160ms_ease-in_forwards]"
           : "animate-[toast-in_200ms_ease-out]",

@@ -171,7 +171,7 @@ export function TrendChart({
             type="button"
             onClick={() => setShowTable((value) => !value)}
             aria-label={showTable ? `Show ${title.toLowerCase()} as a chart` : `Show ${title.toLowerCase()} as a table`}
-            className="h-[26px] shrink-0 rounded-row border border-border-strong px-2 text-meta text-muted transition-colors hover:border-border-stronger hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            className="touch-target h-[26px] shrink-0 rounded-row border border-border-strong px-2 text-meta text-muted transition-colors hover:border-border-stronger hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
           >
             {showTable ? "Chart" : "Table"}
           </button>

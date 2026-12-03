@@ -11,7 +11,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 // Graphite: flat, 8px, a 1px border, no lift and no glow. `primary` is the
 // one white-on-black (dark) / black-on-white (light) action on a screen.
 const baseClassName =
-  "relative inline-flex items-center justify-center gap-2 rounded-control border text-ui font-medium transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+  "touch-target relative inline-flex items-center justify-center gap-2 rounded-control border text-ui font-medium transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 const variantClassNames: Record<ButtonVariant, string> = {
   primary:

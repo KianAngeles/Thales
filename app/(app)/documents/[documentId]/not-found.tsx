@@ -1,27 +1,24 @@
 import Link from "next/link";
-import { Card, CardDescription, CardTitle } from "@/src/ui/card";
+import { buttonVariants } from "@/src/ui/button";
 
+// Deliberately the same answer for "deleted" and "someone else's": saying
+// which would confirm that a document id exists.
 export default function DocumentNotFound() {
   return (
-    <Card className="max-w-2xl rounded-[32px] p-8 sm:p-10">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-        Document detail
-      </p>
-      <CardTitle className="mt-3 text-3xl">
-        This document is not available in your workspace.
-      </CardTitle>
-      <CardDescription className="mt-3 text-base">
-        The record may have been deleted, or it may belong to another user. The
-        detail route only serves documents owned by the current signed-in user.
-      </CardDescription>
-      <div className="mt-6">
-        <Link
-          href="/library"
-          className="inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-sm font-semibold text-on-primary hover:-translate-y-0.5 hover:bg-primary-strong"
-        >
-          Back to documents
-        </Link>
+    <div className="flex min-h-[calc(100dvh-4rem)] items-center justify-center">
+      <div className="flex w-full max-w-[520px] flex-col gap-2.5">
+        <h1 className="text-title font-semibold text-foreground">
+          This document isn&apos;t available
+        </h1>
+        <p className="text-reading text-muted">
+          It may have been deleted, or it belongs to another account.
+        </p>
+        <div className="mt-3">
+          <Link href="/library" className={buttonVariants({ size: "sm" })}>
+            Back to Library
+          </Link>
+        </div>
       </div>
-    </Card>
+    </div>
   );
 }

@@ -26,8 +26,8 @@ export default async function SignupPage(props: {
 
   return (
     <AuthFormShell
-      title="Create a workspace for structured study."
-      description="Account creation opens a private study workspace for documents, saved outputs, progress tracking, and persistent chat. First-time Google users still route through onboarding before full access."
+      title="Create an account"
+      description="A private workspace for your documents, flashcards, quizzes and chats."
       submitLabel="Create account"
       alternateHref="/login"
       alternateLabel="Sign in"

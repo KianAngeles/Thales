@@ -107,7 +107,7 @@ export function StudyLists({
                       <div className="flex min-w-0 flex-col gap-1.5">
                         <Link
                           href={`/flashcards?set=${encodeURIComponent(deck.id)}`}
-                          className="truncate rounded-row font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="truncate rounded-row font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-my-3.5 pointer-coarse:py-3.5"
                         >
                           {deck.title}
                         </Link>
@@ -163,7 +163,7 @@ export function StudyLists({
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <Link
                         href={`/quizzes?set=${encodeURIComponent(quiz.id)}`}
-                        className="truncate rounded-row font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="truncate rounded-row font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-my-3.5 pointer-coarse:py-3.5"
                       >
                         {quiz.title}
                       </Link>

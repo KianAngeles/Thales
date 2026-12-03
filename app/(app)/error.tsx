@@ -15,7 +15,7 @@ export default function WorkspaceError({
       retry={retry}
       boundary="workspace"
       title="This study view hit a problem"
-      description="Retry this view without leaving your workspace, or return to the dashboard."
+      description="Retry this view without leaving your workspace, or go to Home."
     />
   );
 }

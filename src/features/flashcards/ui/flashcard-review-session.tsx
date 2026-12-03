@@ -88,7 +88,7 @@ function PencilIcon(props: SVGProps<SVGSVGElement>) {
 }
 
 function Key({ children }: { children: string }) {
-  return <span className="rounded-[4px] border border-border-strong px-1.5 font-mono">{children}</span>;
+  return <span className="rounded-control border border-border-strong px-1.5 font-mono">{children}</span>;
 }
 
 type Result = { cardId: string; rating: ReviewRating };
@@ -236,7 +236,7 @@ export function FlashcardReviewSession({ cards }: { cards: DueFlashcard[] }) {
           <CloseIcon className="size-4" />
         </Link>
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium">Today&apos;s review</span>
+          <h1 className="font-medium">Today&apos;s review</h1>
           <span className="text-meta text-faint">
             {total} {total === 1 ? "card" : "cards"} from {deckIds.size} {deckIds.size === 1 ? "deck" : "decks"}
           </span>
@@ -248,7 +248,7 @@ export function FlashcardReviewSession({ cards }: { cards: DueFlashcard[] }) {
             aria-valuemin={0}
             aria-valuemax={total}
             aria-valuenow={results.length}
-            className="h-1 flex-1 overflow-hidden rounded-[2px] bg-border-strong"
+            className="h-1 flex-1 overflow-hidden rounded-control bg-border-strong"
           >
             <div className="h-full bg-foreground" style={{ width: `${total ? (results.length / total) * 100 : 0}%` }} />
           </div>
@@ -318,7 +318,7 @@ export function FlashcardReviewSession({ cards }: { cards: DueFlashcard[] }) {
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <span className="text-label text-faint">Question</span>
-                  <p className="text-[22px] leading-snug font-medium tracking-[-0.015em] sm:text-[26px]">{active.prompt}</p>
+                  <p className="text-[22px] leading-snug font-medium sm:text-[26px]">{active.prompt}</p>
                 </div>
                 {revealed ? (
                   <div className="flex flex-col gap-2 border-t border-border-strong pt-[18px]">
@@ -377,7 +377,7 @@ export function FlashcardReviewSession({ cards }: { cards: DueFlashcard[] }) {
                           <span
                             aria-hidden="true"
                             className={[
-                              "rounded-[4px] border px-1 font-mono text-[10px]",
+                              "rounded-control border px-1 font-mono text-[10px]",
                               primary ? "border-on-primary/50" : "border-border-stronger",
                             ].join(" ")}
                           >
@@ -449,7 +449,7 @@ export function FlashcardReviewSession({ cards }: { cards: DueFlashcard[] }) {
                     <span
                       key={index}
                       className={[
-                        "h-[18px] rounded-[4px]",
+                        "h-[18px] rounded-control",
                         result
                           ? RATING_SQUARE[result.rating]
                           : index === results.length && !finished
@@ -463,7 +463,7 @@ export function FlashcardReviewSession({ cards }: { cards: DueFlashcard[] }) {
               <ul className="flex flex-wrap gap-2.5 text-label text-faint" aria-label="Legend">
                 {(["easy", "good", "hard", "again"] as const).map((rating) => (
                   <li key={rating} className="flex items-center gap-1">
-                    <span aria-hidden="true" className={`size-2 rounded-[2px] ${RATING_SQUARE[rating]}`} />
+                    <span aria-hidden="true" className={`size-2 rounded-control ${RATING_SQUARE[rating]}`} />
                     {RATING_LABELS[rating]}
                   </li>
                 ))}
