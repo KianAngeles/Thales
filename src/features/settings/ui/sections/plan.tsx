@@ -1,4 +1,3 @@
-import { Badge } from "@/src/ui/badge";
 import {
   SettingsRow,
   SettingsSection,
@@ -20,7 +19,6 @@ function describeAllowance(allowanceCredits: number) {
   if (allowanceCredits > DEFAULT_ALLOWANCE_CREDITS) {
     return {
       label: "Extended",
-      tone: "success" as const,
       description: "Your daily allowance has been raised above the standard one.",
     };
   }
@@ -28,14 +26,12 @@ function describeAllowance(allowanceCredits: number) {
   if (allowanceCredits < DEFAULT_ALLOWANCE_CREDITS) {
     return {
       label: "Limited",
-      tone: "warning" as const,
       description: "Your daily allowance is set below the standard one.",
     };
   }
 
   return {
     label: "Free",
-    tone: "primary" as const,
     description: "The standard allowance, and the only one there is.",
   };
 }
@@ -81,14 +77,14 @@ export function PlanSection({
       <SettingsRow
         label="Current plan"
         description={plan.description}
-        control={<Badge tone={plan.tone}>{plan.label}</Badge>}
+        control={<SettingsValue>{plan.label}</SettingsValue>}
       />
 
       <SettingsRow
         label="Daily credits"
         description="Spent by every generated summary, deck, quiz, and chat turn. Usage shows where they went."
         control={
-          <SettingsValue>
+          <SettingsValue mono>
             {usage.usedCredits.toLocaleString()} of{" "}
             {usage.allowanceCredits.toLocaleString()}
           </SettingsValue>
@@ -102,7 +98,7 @@ export function PlanSection({
         label="Daily Gemini requests"
         description="Counted in requests, not credits. Gemini is the only model that can read an uploaded PDF, and its free tier is capped per day, so this can run out while credits remain."
         control={
-          <SettingsValue>
+          <SettingsValue mono>
             {usage.geminiRequests.toLocaleString()} of{" "}
             {usage.geminiRequestAllowance.toLocaleString()}
           </SettingsValue>

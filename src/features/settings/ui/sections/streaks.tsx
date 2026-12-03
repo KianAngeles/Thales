@@ -1,3 +1,4 @@
+import { Button } from "@/src/ui/button";
 import {
   PreferenceSegmented,
   PreferenceSelect,
@@ -5,7 +6,6 @@ import {
 import {
   SettingsRow,
   SettingsSection,
-  SettingsToggle,
   SettingsValue,
 } from "@/src/features/settings/ui/settings-primitives";
 import {
@@ -34,7 +34,7 @@ export function StreaksSection({
       <SettingsRow
         label="Day boundary"
         description="Study activity is grouped by your local calendar day. Change it in General."
-        control={<SettingsValue>{timeZone}</SettingsValue>}
+        control={<SettingsValue>Midnight, {timeZone}</SettingsValue>}
       />
 
       <SettingsRow
@@ -74,7 +74,11 @@ export function StreaksSection({
       <SettingsRow
         label="Streak freeze"
         description="Not built yet. Covering a missed day means earning and spending freezes, which needs a balance to draw on rather than a switch."
-        control={<SettingsToggle label="Streak freeze" disabled />}
+        control={
+          <Button variant="secondary" size="sm" disabled>
+            Coming later
+          </Button>
+        }
       />
     </SettingsSection>
   );

@@ -78,7 +78,7 @@ export function DisplayNameRow({
           maxLength={DISPLAY_NAME_MAX_LENGTH}
           disabled={pending}
           placeholder={email}
-          className="h-11 w-56"
+          className="h-[30px] w-48 text-meta"
           onChange={(event) => setValue(event.target.value)}
           onBlur={save}
           onKeyDown={(event) => {

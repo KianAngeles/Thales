@@ -1,8 +1,6 @@
 import { UsageFeature } from "@prisma/client";
-import { Badge } from "@/src/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/src/ui/card";
-import { UsageMeter } from "@/src/ui/usage-meter";
-import { bandLabels, usageTooltip, type UsageBand } from "@/src/features/usage/domain/limits";
+import { ProgressBar } from "@/src/ui/usage-meter";
+import { bandLabels, usageTooltip } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // A server component: /settings already reads its data directly, and this
@@ -26,14 +24,6 @@ const featureLabels: Record<UsageFeature, string> = {
   [UsageFeature.RESEARCH_SYNTHESIS]: "Research synthesis",
 };
 
-const bandTones: Record<UsageBand, "success" | "primary" | "warning" | "error"> = {
-  low: "success",
-  moderate: "primary",
-  high: "primary",
-  nearing: "warning",
-  reached: "error",
-};
-
 export function UsagePanel({
   usage,
   timeZone,
@@ -47,89 +37,85 @@ export function UsagePanel({
   timeZone: string;
 }) {
   const resets = new Date(usage.resetsAt);
+  const resetTime = Number.isNaN(resets.getTime())
+    ? "midnight"
+    : resets.toLocaleTimeString(undefined, {
+        timeZone,
+        hour: "numeric",
+        minute: "2-digit",
+      });
+  // The bar shows credits, the thing the headline counts. Gemini requests are
+  // a second cap, named in words underneath rather than folded into one bar
+  // that could read full while most of the credits are left.
+  const creditPercent =
+    usage.allowanceCredits > 0 ? (usage.usedCredits / usage.allowanceCredits) * 100 : 100;
+  const low = usage.band === "nearing" || usage.band === "reached";
 
   return (
-    <Card>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <CardTitle>AI usage</CardTitle>
-          <CardDescription className="mt-1 max-w-md">
-            {usageTooltip}
-          </CardDescription>
-        </div>
-        <Badge tone={bandTones[usage.band]}>{bandLabels[usage.band]}</Badge>
-      </div>
-
-      <div className="mt-6 flex items-baseline gap-3">
-        <span className="font-serif text-4xl text-foreground tabular-nums">
-          {usage.percent}%
+    <div className="space-y-3.5 py-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="flex items-baseline gap-2">
+          <span className={"font-mono text-[24px] font-medium tabular-nums " + (low ? "text-warning" : "text-foreground")}>
+            {usage.remainingCredits.toLocaleString()}
+          </span>
+          <span className="text-ui text-muted">
+            of {usage.allowanceCredits.toLocaleString()} credits left today
+          </span>
+        </p>
+        <span className="rounded-[4px] border border-border-strong px-1.5 text-label text-faint">
+          {bandLabels[usage.band]}
         </span>
-        <span className="text-sm text-muted">used today</span>
       </div>
 
-      <UsageMeter percent={usage.percent} band={usage.band} className="mt-4" />
-
-      <dl className="mt-6 grid gap-4 sm:grid-cols-3">
-        <div>
-          <dt className="text-xs uppercase tracking-[0.18em] text-muted">
-            Remaining
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-foreground tabular-nums">
-            {usage.remainingCredits.toLocaleString()} of{" "}
-            {usage.allowanceCredits.toLocaleString()}
-          </dd>
-        </div>
-
-        <div>
-          <dt className="text-xs uppercase tracking-[0.18em] text-muted">
-            Resets
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-foreground">
-            {Number.isNaN(resets.getTime())
-              ? "At midnight"
-              : resets.toLocaleTimeString(undefined, {
-                  timeZone,
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-          </dd>
-        </div>
-
-        <div>
-          <dt className="text-xs uppercase tracking-[0.18em] text-muted">
-            Chat messages left
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-foreground tabular-nums">
-            {/* Omitted rather than guessed: the forecast is the mean of recent
-                turns, and with only a couple to average it would be a number
-                dressed up as a measurement. */}
-            {usage.estimatedRequestsRemaining === null
-              ? "—"
-              : `~${usage.estimatedRequestsRemaining}`}
-          </dd>
-        </div>
-      </dl>
+      <ProgressBar
+        percent={creditPercent}
+        label="Credits used today"
+        valueText={`${usage.usedCredits.toLocaleString()} of ${usage.allowanceCredits.toLocaleString()} credits used today`}
+        trackClassName="bg-border-strong"
+        fillClassName={low ? "bg-warning" : "bg-foreground"}
+      />
 
       {usage.breakdown.length > 0 ? (
-        <div className="mt-6 border-t border-border/70 pt-4">
-          <p className="text-xs uppercase tracking-[0.18em] text-muted">
-            Where it went
-          </p>
-          <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-            {usage.breakdown.map((row) => (
-              <li
-                key={row.feature}
-                className="flex items-center justify-between gap-3 text-sm"
-              >
-                <span className="text-muted">{featureLabels[row.feature]}</span>
-                <span className="font-semibold text-foreground tabular-nums">
-                  {row.credits.toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
+        <div className="overflow-hidden rounded-panel border border-border">
+          <table className="w-full text-ui">
+            <caption className="sr-only">Where today&apos;s credits went</caption>
+            <thead className="bg-surface text-label text-faint">
+              <tr>
+                <th scope="col" className="px-3.5 py-2 text-left font-normal">Used for</th>
+                <th scope="col" className="w-24 px-3.5 py-2 text-right font-normal">Today</th>
+              </tr>
+            </thead>
+            <tbody>
+              {usage.breakdown.map((row) => (
+                <tr key={row.feature} className="border-t border-border">
+                  <td className="px-3.5 py-2.5 text-foreground">{featureLabels[row.feature]}</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-foreground">
+                    {row.credits.toLocaleString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      ) : null}
-    </Card>
+      ) : (
+        <p className="text-ui text-faint">Nothing has used credits today.</p>
+      )}
+
+      <div className="space-y-1 text-meta leading-normal text-faint">
+        <p>
+          Resets at {resetTime} in your time zone. Every action shows its &ldquo;up to&rdquo; cost before it runs.
+        </p>
+        <p>
+          {`Gemini requests: ${usage.geminiRequests.toLocaleString()} of ${usage.geminiRequestAllowance.toLocaleString()} used today.`}
+          {/* Omitted rather than guessed: the forecast is the mean of recent
+              turns, and with only a couple to average it would be a number
+              dressed up as a measurement. */}
+          {usage.estimatedRequestsRemaining === null
+            ? null
+            : ` About ${usage.estimatedRequestsRemaining} chat ${usage.estimatedRequestsRemaining === 1 ? "message" : "messages"} left.`}
+        </p>
+        <p>{usageTooltip}</p>
+      </div>
+    </div>
   );
 }

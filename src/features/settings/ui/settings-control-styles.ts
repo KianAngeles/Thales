@@ -48,7 +48,7 @@ export function segmentedGroupClasses({
   pending = false,
 }: ControlState = {}) {
   return classes(
-    "inline-flex gap-1 rounded-full border border-border bg-background/70 p-1",
+    "inline-flex max-w-full flex-wrap gap-px rounded-control border border-border-strong p-0.5",
     disabled && disabledControl,
     pending && pendingControl,
   );
@@ -59,10 +59,10 @@ export function segmentedOptionClasses(
   { disabled = false }: ControlState = {},
 ) {
   return classes(
-    "rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors",
+    "h-[26px] whitespace-nowrap rounded-row px-2.5 text-meta font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
     selected
-      ? "bg-surface text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-      : "text-muted",
+      ? "bg-active text-foreground"
+      : "text-faint",
     disabled ? "cursor-not-allowed" : "hover:text-foreground",
   );
 }
@@ -72,7 +72,7 @@ export function selectClasses({
   pending = false,
 }: ControlState = {}) {
   return classes(
-    "h-11 max-w-full rounded-2xl border border-border bg-surface px-3 text-sm font-semibold text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring",
+    "h-[30px] min-w-[140px] max-w-full rounded-control border border-border-strong bg-surface px-2.5 text-meta text-foreground outline-none focus-visible:border-border-stronger focus-visible:ring-2 focus-visible:ring-ring",
     disabled && disabledControl,
     pending && pendingControl,
   );

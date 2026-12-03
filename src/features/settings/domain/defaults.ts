@@ -247,8 +247,9 @@ export const NEW_CARDS_PER_DAY_OPTIONS: ReadonlyArray<PreferenceOption<string>> 
   ];
 
 export const QUIZ_MODE_OPTIONS: ReadonlyArray<PreferenceOption<QuizMode>> = [
-  { value: "standard", label: "Standard" },
-  { value: "flashcard", label: "Flashcard" },
+  // Labels only: the stored values keep their original names.
+  { value: "standard", label: "All questions" },
+  { value: "flashcard", label: "One at a time" },
 ];
 
 export const QUIZ_LENGTH_OPTIONS: ReadonlyArray<PreferenceOption<QuizLength>> = [

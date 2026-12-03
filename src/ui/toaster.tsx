@@ -105,7 +105,10 @@ export function ToastViewport({
   const assertiveToasts = toasts.filter((toast) => toast.tone === "error");
 
   return (
-    <div className="pointer-events-none fixed top-4 right-4 left-4 z-[80] flex flex-col-reverse gap-2 sm:left-auto sm:w-96">
+    // Below the 52–56px top bars (chat, research, a quiz in progress or its
+    // results) rather than over them: a notice at top-4 covered the controls
+    // those bars keep on the right, such as the quiz's own header.
+    <div className="pointer-events-none fixed top-[4.25rem] right-4 left-4 z-[80] flex flex-col-reverse gap-2 sm:left-auto sm:w-96">
       <div role="status" aria-live="polite" className="flex flex-col-reverse gap-2">
         {politeToasts.map((toast) => (
           <Toast key={toast.id} toast={toast} onDismiss={onDismiss} />

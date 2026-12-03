@@ -1,4 +1,3 @@
-import { Badge } from "@/src/ui/badge";
 import { DisplayNameRow } from "@/src/features/settings/ui/display-name-row";
 import { GoogleConnectionRow } from "@/src/features/settings/ui/google-connection-row";
 import { PasswordRow } from "@/src/features/settings/ui/password-row";
@@ -44,7 +43,7 @@ export function AccountSection({
 
       <SettingsRow
         label="Onboarding"
-        control={<Badge tone="success">Complete</Badge>}
+        control={<SettingsValue>Complete</SettingsValue>}
       />
 
       <DisplayNameRow displayName={displayName} email={email} />
@@ -64,7 +63,7 @@ export function AccountSection({
         <SettingsRow
           label="Password"
           description="You sign in with Google, so this account has no password to change."
-          control={<SettingsValue>Not set</SettingsValue>}
+          control={<SettingsValue tone="muted">Not set</SettingsValue>}
         />
       )}
     </SettingsSection>

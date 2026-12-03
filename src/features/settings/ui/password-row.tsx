@@ -20,7 +20,7 @@ function FieldError({ children }: { children?: string }) {
     return null;
   }
 
-  return <p className="mt-1.5 text-sm text-error">{children}</p>;
+  return <p className="mt-1.5 text-ui text-warning">{children}</p>;
 }
 
 export function PasswordRow() {
@@ -82,7 +82,7 @@ export function PasswordRow() {
           <div>
             <label
               htmlFor="current-password"
-              className="mb-1.5 block text-sm font-semibold text-foreground"
+              className="mb-1.5 block text-ui font-semibold text-foreground"
             >
               Current password
             </label>
@@ -100,7 +100,7 @@ export function PasswordRow() {
           <div>
             <label
               htmlFor="new-password"
-              className="mb-1.5 block text-sm font-semibold text-foreground"
+              className="mb-1.5 block text-ui font-semibold text-foreground"
             >
               New password
             </label>
@@ -116,7 +116,7 @@ export function PasswordRow() {
           </div>
 
           {state.message ? (
-            <p className="text-sm text-error">{state.message}</p>
+            <p className="text-ui text-warning">{state.message}</p>
           ) : null}
 
           <div className="flex flex-wrap gap-3 pt-1">

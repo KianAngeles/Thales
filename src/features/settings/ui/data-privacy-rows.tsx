@@ -100,6 +100,9 @@ function DestructiveRow({
       <SettingsRow
         label={label}
         description={description}
+        // Amber only while the action can actually run; an unavailable one
+        // reads as unavailable, not as a warning.
+        tone={disabled ? "default" : "danger"}
         control={
           <Button
             variant="danger"
@@ -122,7 +125,7 @@ function DestructiveRow({
           <div>
             <label
               htmlFor={inputId}
-              className="mb-1.5 block text-sm font-semibold text-foreground"
+              className="mb-1.5 block text-ui font-semibold text-foreground"
             >
               Type <span className="font-mono">{confirmPhrase}</span> to confirm
             </label>
@@ -141,7 +144,7 @@ function DestructiveRow({
             />
           </div>
 
-          {error ? <p className="text-sm text-error">{error}</p> : null}
+          {error ? <p className="text-ui text-warning">{error}</p> : null}
 
           <div className="flex flex-wrap gap-3 pt-1">
             <Button
