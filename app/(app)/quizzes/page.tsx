@@ -7,11 +7,10 @@ import {
   getQuizNotice,
   listQuizSetPageForCurrentUser,
 } from "@/src/features/quizzes/server/quizzes";
-import { getWeakSpotCountForCurrentUser } from "@/src/features/quizzes/server/weak-spots";
 
 /**
- * One quiz, opened by `?set=` — setup, a scored attempt (`&attempt=`), its
- * history or the editor (`&view=`).
+ * One quiz, opened by `?set=` — setup, a direct start (`&start=1`), a scored
+ * attempt (`&attempt=`), its history or the editor (`&view=`).
  *
  * The quiz library moved to /study. A bare /quizzes is redirected there by
  * next.config.ts; the guard below only covers an empty `?set=`.
@@ -35,9 +34,8 @@ export default async function QuizzesPage(props: {
     );
   }
 
-  const [quizPage, weakSpotCount, preferences] = await Promise.all([
+  const [quizPage, preferences] = await Promise.all([
     listQuizSetPageForCurrentUser(undefined, requestedSetId),
-    getWeakSpotCountForCurrentUser(),
     readPreferencesForCurrentUser(),
   ]);
   const quizSets = quizPage.items;
@@ -55,12 +53,11 @@ export default async function QuizzesPage(props: {
   }
 
   return (
-    <div className="space-y-8">
+    <>
       <NoticeToast notice={notice} />
 
       <QuizzesWorkspace
         quizSets={quizSets}
-        weakSpotCount={weakSpotCount}
         quizDefaults={{
           mode: preferences.defaultQuizMode,
           length: preferences.defaultQuizLength,
@@ -68,6 +65,6 @@ export default async function QuizzesPage(props: {
           revealAnswers: preferences.revealAnswers,
         }}
       />
-    </div>
+    </>
   );
 }

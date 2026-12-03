@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { startTransition, useCallback, useState, type ReactNode } from "react";
 import {
   buildDeck,
   FlashcardQuizRunner,
@@ -49,6 +49,7 @@ export function QuizSession({
   pending,
   submitError,
   provenance,
+  practiceOnly = false,
 }: {
   quizSetId: string;
   title: string;
@@ -61,8 +62,14 @@ export function QuizSession({
   pending: boolean;
   submitError?: string;
   provenance?: ReactNode;
+  /**
+   * Never scored, whatever its length: a run over part of a quiz (the
+   * questions missed last time) would fail the server's every-question rule
+   * and, if it passed, post a score that is not comparable to the others.
+   */
+  practiceOnly?: boolean;
 }) {
-  const practice = options.questionCount < questions.length;
+  const practice = practiceOnly || options.questionCount < questions.length;
   const [run, setRun] = useState(0);
   const [layout, setLayout] = useState<QuizLayout>(resume ? "one" : options.layout);
   // Built once per run, after the student pressed start, so the random order
@@ -87,6 +94,12 @@ export function QuizSession({
 
     setProgress(null);
     setLayout(next);
+  }
+
+  // A useActionState action called from an event handler has to run inside a
+  // transition, or its pending flag never turns on while the attempt saves.
+  function submitForm(formData: FormData) {
+    startTransition(() => formAction(formData));
   }
 
   function restart() {
@@ -114,7 +127,7 @@ export function QuizSession({
       }
     }
 
-    formAction(formData);
+    submitForm(formData);
   }
 
   const ids = deck.map((entry) => entry.question.id);
@@ -219,7 +232,7 @@ export function QuizSession({
             }
             onProgress={onProgress}
             onPracticeDone={(finalAnswers) => setPracticeResult(finalAnswers)}
-            formAction={formAction}
+            formAction={submitForm}
             pending={pending}
             submitError={submitError}
             onExit={() => setPracticeResult(answers)}

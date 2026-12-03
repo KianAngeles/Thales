@@ -3,25 +3,20 @@
 import { Button } from "@/src/ui/button";
 import { Kbd } from "@/src/ui/kbd";
 import { StatStrip } from "@/src/ui/stat-strip";
-import { ClockIcon } from "@/src/ui/icons";
 import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
 import { QuizModeChooser } from "@/src/features/quizzes/ui/quiz-mode-chooser";
 import type { QuizSessionOptions } from "@/src/features/quizzes/ui/quiz-session";
 import {
   QuizScoreChart,
   getDeltaLabel,
-  getDeltaToneClassName,
   summarizeAttemptScores,
 } from "@/src/features/quizzes/ui/quiz-score-trend";
-import { getScoreTone, type ScoreTone } from "@/src/features/quizzes/domain/library";
 import { clearQuizProgress, type SavedQuizProgress } from "@/src/features/quizzes/domain/progress";
 import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
-import type { QuizSetSource } from "@/src/features/quizzes/domain/source";
 
 type QuizSetupScreenProps = {
   quizSet: {
     id: string;
-    title: string;
     provider: string | null;
     degradedGrounding: boolean;
     questions: Array<{ editedAt: Date | string | null }>;
@@ -31,7 +26,6 @@ type QuizSetupScreenProps = {
       createdAt: Date | string;
     }>;
   };
-  source: QuizSetSource | null;
   quizDefaults: QuizDefaults;
   resumable: SavedQuizProgress | null;
   onStart: (options: QuizSessionOptions) => void;
@@ -50,35 +44,44 @@ function ResumePanel({
   onResume: (progress: SavedQuizProgress) => void;
 }) {
   return (
-    <div className="rounded-[28px] border border-primary/25 bg-primary/10 p-6">
-      <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-        <ClockIcon className="size-4" />
-        Unfinished attempt
-      </p>
-      <p className="mt-3 text-sm leading-7 text-foreground">
-        You were on question {resumable.currentIndex + 1} of{" "}
-        {resumable.deck.length}, with {Object.keys(resumable.answers).length}{" "}
-        answered. Picking up keeps the order you already had.
-      </p>
-      <div className="mt-5 flex flex-wrap gap-3">
+    <section
+      aria-labelledby="quiz-resume"
+      className="flex flex-col gap-4 rounded-panel border border-border-stronger p-[18px] sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h2 id="quiz-resume" className="text-meta font-medium text-faint">
+          Unfinished attempt
+        </h2>
+        <p className="text-foreground">
+          You were on question {resumable.currentIndex + 1} of {resumable.deck.length}, with{" "}
+          {Object.keys(resumable.answers).length} answered. Picking up keeps the order you had.
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-2">
         <Button type="button" onClick={() => onResume(resumable)}>
           Resume quiz
         </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => clearQuizProgress(quizSetId)}
-        >
-          Discard and start over
+        <Button type="button" variant="secondary" onClick={() => clearQuizProgress(quizSetId)}>
+          Discard
         </Button>
       </div>
-    </div>
+    </section>
   );
 }
 
+const SHORTCUTS = [
+  { keys: "1–4", label: "choose an answer" },
+  { keys: "Enter", label: "check, then go on" },
+  { keys: "↑ ↓", label: "move between choices" },
+];
+
+/**
+ * Before a run: an unfinished attempt to pick up, how this run will go, and
+ * on the side how earlier attempts went. The title and the way back are the
+ * page header's.
+ */
 export function QuizSetupScreen({
   quizSet,
-  source,
   quizDefaults,
   resumable,
   onStart,
@@ -89,130 +92,76 @@ export function QuizSetupScreen({
   // Retires the unverified-answer-key warning. Empty sets do not count as
   // checked — there would be nothing to have checked.
   const everyQuestionChecked =
-    quizSet.questions.length > 0 &&
-    quizSet.questions.every((question) => question.editedAt);
+    quizSet.questions.length > 0 && quizSet.questions.every((question) => question.editedAt);
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr] xl:items-start">
-      <div className="grid gap-5">
-        <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            {source?.kind === "collection" ? "Collection quiz" : "Document quiz"}
-          </p>
-          <h1 className="text-wrap-balance text-3xl leading-tight">
-            {quizSet.title}
-          </h1>
-          <p className="text-base leading-8 text-muted">
-            Set up this attempt, then answer at your own pace.
-          </p>
-        </div>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-start">
+      <div className="flex min-w-0 flex-col gap-4">
+        {resumable ? <ResumePanel quizSetId={quizSet.id} resumable={resumable} onResume={onResume} /> : null}
 
-        {resumable ? (
-          <ResumePanel
-            quizSetId={quizSet.id}
-            resumable={resumable}
-            onResume={onResume}
-          />
-        ) : null}
+        <QuizModeChooser totalQuestions={quizSet.questions.length} defaults={quizDefaults} onStart={onStart} />
 
-        <QuizModeChooser
-          totalQuestions={quizSet.questions.length}
-          defaults={quizDefaults}
-          onStart={onStart}
-        />
-      </div>
-
-      <div className="grid gap-5">
-        {/*
-          The document page shows this under its own quiz panel, but a
-          collection quiz only ever appears here — and it is degraded by
-          construction whenever any source is a PDF, since the model reads
-          extracted text rather than the files.
-        */}
+        {/* A collection quiz only ever appears here, and it is degraded by
+            construction whenever a source is a PDF, since the model reads
+            extracted text rather than the files. */}
         <GenerationProvenance
           provider={quizSet.provider}
           degradedGrounding={quizSet.degradedGrounding}
           kind="quiz"
           checkedByUser={everyQuestionChecked}
         />
+      </div>
 
+      <div className="flex min-w-0 flex-col gap-4">
         {scores ? (
-          <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-[var(--shadow-soft)]">
-            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                Your history
-              </p>
+          <section aria-labelledby="quiz-history" className="overflow-hidden rounded-panel border border-border">
+            <div className="flex items-baseline justify-between gap-3 bg-surface px-4 py-3">
+              <h2 id="quiz-history" className="text-meta font-medium text-faint">
+                Your attempts
+              </h2>
               <button
                 type="button"
                 onClick={onOpenHistory}
-                className="text-sm font-semibold text-primary hover:underline"
+                className="rounded-row text-meta font-medium text-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 See all {scores.attemptCount}
               </button>
             </div>
             <StatStrip
-              className="rounded-none border-0"
+              className="rounded-none border-x-0 border-b-0"
               stats={[
                 { label: "Best", value: `${scores.best}%` },
                 { label: "Average", value: `${scores.average}%` },
-                {
-                  label: "Latest",
-                  value: `${scores.latest}%`,
-                  valueTone: displayTone(getScoreTone(scores.latest)),
-                },
+                { label: "Latest", value: `${scores.latest}%` },
               ]}
             />
-            <div className="px-5 pb-5 pt-2">
-              <QuizScoreChart attempts={quizSet.attempts} />
-              {scores.delta !== null ? (
-                <p
-                  className={[
-                    "mt-1 text-xs font-semibold",
-                    getDeltaToneClassName(scores.delta),
-                  ].join(" ")}
-                >
-                  {getDeltaLabel(scores.delta)}
-                </p>
-              ) : null}
-            </div>
-          </div>
+            {scores.attemptCount > 1 ? (
+              <div className="border-t border-border px-4 pt-3 pb-3.5">
+                <QuizScoreChart attempts={quizSet.attempts} />
+                {scores.delta !== null ? (
+                  <p className="mt-1 font-mono text-meta text-muted">{getDeltaLabel(scores.delta)}</p>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
         ) : null}
 
-        <div className="rounded-[28px] border border-border bg-surface/70 px-5 py-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Keyboard
-          </p>
-          <dl className="mt-4 grid gap-2.5 text-sm text-muted">
-            <div className="flex items-center gap-2.5">
-              <dt>
-                <Kbd>1–4</Kbd>
-              </dt>
-              <dd>choose an answer</dd>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <dt>
-                <Kbd>Enter</Kbd>
-              </dt>
-              <dd>check, then advance</dd>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <dt>
-                <Kbd>↑ ↓</Kbd>
-              </dt>
-              <dd>move between choices</dd>
-            </div>
+        <section aria-labelledby="quiz-keys" className="flex flex-col gap-3 rounded-panel border border-border p-4">
+          <h2 id="quiz-keys" className="text-meta font-medium text-faint">
+            Keyboard, one at a time
+          </h2>
+          <dl className="flex flex-col gap-2 text-muted">
+            {SHORTCUTS.map((shortcut) => (
+              <div key={shortcut.keys} className="flex items-center gap-2.5">
+                <dt>
+                  <Kbd>{shortcut.keys}</Kbd>
+                </dt>
+                <dd>{shortcut.label}</dd>
+              </div>
+            ))}
           </dl>
-          <p className="mt-3 text-xs leading-5 text-muted">
-            Shortcuts apply to a flashcard quiz, where one question is on screen
-            at a time.
-          </p>
-        </div>
+        </section>
       </div>
     </div>
   );
-}
-
-/** The middle score band has no colour of its own; it reads as plain text. */
-function displayTone(tone: ScoreTone) {
-  return tone === "neutral" ? "foreground" : tone;
 }

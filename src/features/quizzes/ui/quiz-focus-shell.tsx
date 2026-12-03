@@ -24,24 +24,34 @@ export function QuizFocusShell({
   subtitle,
   progress,
   actions,
+  onClose,
+  closeLabel = "Leave quiz and go back to Study",
   children,
 }: {
   title: string;
   subtitle: string;
   progress?: ReactNode;
   actions?: ReactNode;
+  /** Close without leaving the page (a drill going back to its list). */
+  onClose?: () => void;
+  closeLabel?: string;
   children: ReactNode;
 }) {
+  const closeClassName =
+    "flex size-8 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
   return (
     <div className="fixed inset-0 z-30 flex flex-col overflow-y-auto bg-background text-foreground">
       <header className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-border bg-background px-4 py-2.5 sm:px-5">
-        <Link
-          href="/study"
-          aria-label="Leave quiz and go back to Study"
-          className="flex size-8 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <CloseIcon className="size-4" />
-        </Link>
+        {onClose ? (
+          <button type="button" onClick={onClose} aria-label={closeLabel} className={closeClassName}>
+            <CloseIcon className="size-4" />
+          </button>
+        ) : (
+          <Link href="/study" aria-label={closeLabel} className={closeClassName}>
+            <CloseIcon className="size-4" />
+          </Link>
+        )}
         <div className="flex min-w-0 flex-1 flex-col sm:flex-none">
           <span className="truncate font-medium">{title}</span>
           <span className="truncate text-meta text-faint">{subtitle}</span>

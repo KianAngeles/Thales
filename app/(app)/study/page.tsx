@@ -91,7 +91,7 @@ export default async function StudyPage(props: {
             </p>
             <p className="text-faint">
               {overview.queueCount > 0
-                ? `${overview.totalDue} due across ${plural(overview.queueDeckCount, "deck")}`
+                ? `${overview.totalDue} due across ${plural(overview.dueDeckCount, "deck")}`
                 : overview.deckCount > 0
                   ? "Every card is scheduled for later"
                   : "Make a deck to start reviewing"}

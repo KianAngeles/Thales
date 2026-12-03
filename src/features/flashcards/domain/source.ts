@@ -34,22 +34,3 @@ export function getFlashcardDeckSource(deck: {
       }
     : null;
 }
-
-/**
- * Whether a whole deck has stuck — which an empty one has not.
- *
- * The library filtered on `mastered < total` to exclude decks that had not,
- * and `0 < 0` is false, so a deck with nothing in it counted as mastered. That
- * was unreachable while the only way to get a deck was a generation run that
- * produced at least six cards. A hand-written deck starts empty, so it is the
- * first state the student sees.
- *
- * Takes the two counts rather than a whole `DeckSummary` so the rule can be
- * stated — and tested — without building one.
- */
-export function isDeckMastered(summary: {
-  total: number;
-  mastered: number;
-}): boolean {
-  return summary.total > 0 && summary.mastered === summary.total;
-}

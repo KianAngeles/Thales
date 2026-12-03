@@ -477,7 +477,7 @@ body {
   transform: none;
 }
 
-/* --- Study surfaces: cards, skeletons, flip ------------------------------ */
+/* --- Study surfaces: cards, skeletons ------------------------------------ */
 
 /* A card that responds to the pointer. Graphite does not lift or shadow:
    hover is a stronger border and nothing else, the same as a secondary
@@ -522,63 +522,6 @@ body {
   animation: none;
 }
 
-/* The flashcard. Two faces stacked in 3D; the wrapper rotates. */
-.flip-scene {
-  perspective: 2000px;
-}
-
-.flip-card {
-  transform-style: preserve-3d;
-  transition: transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
-.flip-card[data-flipped="true"] {
-  transform: rotateY(180deg);
-}
-
-.flip-face {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  /* Some compositing paths still paint a face whose back is turned. Switch
-     visibility at the rotation midpoint as a second guard so the question and
-     answer can never be rendered on top of one another. */
-  visibility: visible;
-  transition: visibility 0s linear 250ms;
-}
-
-.flip-face-back {
-  transform: rotateY(180deg);
-  visibility: hidden;
-}
-
-.flip-card[data-flipped="true"] .flip-face {
-  visibility: hidden;
-}
-
-.flip-card[data-flipped="true"] .flip-face-back {
-  visibility: visible;
-}
-
-/* With motion off the card must still turn over, or the answer is
-   unreachable — so the rotation happens instantly rather than not at all. */
-@media (prefers-reduced-motion: reduce) {
-  .flip-card {
-    transition: none;
-  }
-
-  .flip-face {
-    transition: none;
-  }
-}
-
-:root[data-reduce-motion="true"] .flip-card {
-  transition: none;
-}
-
-:root[data-reduce-motion="true"] .flip-face {
-  transition: none;
-}
-
 /* A generic thin scrollbar for a panel that caps its height and scrolls.
    `.study-partner-scrollbar` and `.streak-scroller` above are the same rule at
    different widths; they can fold into this one when something else is already
@@ -603,8 +546,3 @@ body {
   background-clip: padding-box;
 }
 
-/* Was a dotted texture in the flashcard's corner. Graphite cards are plain;
-   kept as a no-op until the review screen is converted. */
-.card-texture {
-  background-image: none;
-}

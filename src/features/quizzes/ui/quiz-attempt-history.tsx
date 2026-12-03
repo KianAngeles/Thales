@@ -2,15 +2,14 @@
 
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
+import { EmptyState } from "@/src/ui/empty-state";
 import { StatStrip } from "@/src/ui/stat-strip";
-import { formatDateTime, formatDuration } from "@/src/ui/format/dates";
-import { getScorePercentage, getScoreTone } from "@/src/features/quizzes/domain/library";
+import { formatDateTime, formatDisplayDate, formatDuration } from "@/src/ui/format/dates";
+import { TrendChart } from "@/src/features/dashboard/ui/trend-chart";
+import type { TrendPoint } from "@/src/features/dashboard/domain/trends";
+import { getScorePercentage } from "@/src/features/quizzes/domain/library";
 import { normalizeStoredAnswers } from "@/src/features/quizzes/domain/answers";
-import {
-  QuizScoreChart,
-  getDeltaLabel,
-  summarizeAttemptScores,
-} from "@/src/features/quizzes/ui/quiz-score-trend";
+import { getDeltaLabel, summarizeAttemptScores } from "@/src/features/quizzes/ui/quiz-score-trend";
 
 type Attempt = {
   id: string;
@@ -20,28 +19,18 @@ type Attempt = {
   answers: unknown;
 };
 
-const scoreToneClassName = {
-  success: "text-success",
-  neutral: "text-muted",
-  error: "text-error",
-} as const;
-
 /**
  * Total time on an attempt, or null when it predates per-question timing.
  * Older rows show a dash rather than a confident "0s".
  */
 function getElapsedLabel(attempt: Attempt) {
-  const timed = Object.values(normalizeStoredAnswers(attempt.answers)).filter(
-    (answer) => answer.elapsedMs !== null,
-  );
+  const timed = Object.values(normalizeStoredAnswers(attempt.answers)).filter((answer) => answer.elapsedMs !== null);
 
   if (timed.length === 0) {
     return null;
   }
 
-  return formatDuration(
-    timed.reduce((sum, answer) => sum + (answer.elapsedMs ?? 0), 0),
-  );
+  return formatDuration(timed.reduce((sum, answer) => sum + (answer.elapsedMs ?? 0), 0));
 }
 
 type QuizAttemptHistoryProps = {
@@ -50,145 +39,120 @@ type QuizAttemptHistoryProps = {
   onStartFresh: () => void;
 };
 
-export function QuizAttemptHistory({
-  quizSet,
-  onOpenAttempt,
-  onStartFresh,
-}: QuizAttemptHistoryProps) {
+/**
+ * Every saved attempt at one quiz: the headline numbers, the score over time
+ * and the attempts themselves, newest first. Monochrome throughout: a lower
+ * score is not a warning, so nothing here turns amber.
+ */
+export function QuizAttemptHistory({ quizSet, onOpenAttempt, onStartFresh }: QuizAttemptHistoryProps) {
   const scores = summarizeAttemptScores(quizSet.attempts);
 
   if (!scores) {
-    return null;
+    return (
+      <EmptyState
+        title="No attempts yet"
+        description="Finish this quiz once and every scored attempt collects here, with how your score moves over time."
+        action={<Button onClick={onStartFresh}>Start the quiz</Button>}
+      />
+    );
   }
 
-  const bestScore = scores.best;
   // Only the first attempt reaching the best score is tagged, so a tie does
   // not label two rows "Best".
   const bestAttemptId = [...quizSet.attempts]
     .reverse()
-    .find(
-      (attempt) =>
-        getScorePercentage(attempt.correctAnswers, attempt.totalQuestions) ===
-        bestScore,
-    )?.id;
+    .find((attempt) => getScorePercentage(attempt.correctAnswers, attempt.totalQuestions) === scores.best)?.id;
+
+  const points: TrendPoint[] = scores.chronological.map((attempt, index) => {
+    const percent = scores.percentages[index];
+
+    return {
+      label: `#${index + 1}`,
+      value: percent,
+      detail: `#${index + 1} · ${formatDisplayDate(attempt.createdAt)}`,
+      valueText: `${percent}%`,
+      valueWords: `${percent}%, ${attempt.correctAnswers} of ${attempt.totalQuestions} right`,
+    };
+  });
 
   return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Attempt history
-          </p>
-          <h1 className="text-wrap-balance text-3xl leading-tight">
-            {quizSet.title}
-          </h1>
-          <p className="text-base leading-8 text-muted">
-            Saved results stay attached to this quiz set until the quiz is
-            regenerated.
-          </p>
-        </div>
-        <Button type="button" onClick={onStartFresh}>
-          Start a fresh attempt
-        </Button>
-      </div>
+    <div className="flex flex-col gap-4">
+      <StatStrip
+        stats={[
+          { label: "Best", value: `${scores.best}%` },
+          { label: "Average", value: `${scores.average}%` },
+          { label: "Attempts", value: scores.attemptCount },
+          {
+            label: "Since last time",
+            value: scores.delta === null ? "—" : `${scores.delta > 0 ? "+" : ""}${scores.delta}%`,
+          },
+        ]}
+      />
 
-      <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-[var(--shadow-soft)]">
-        <StatStrip
-          className="rounded-none border-x-0 border-t-0"
-          stats={[
-            { label: "Best", value: `${scores.best}%` },
-            { label: "Average", value: `${scores.average}%` },
-            { label: "Attempts", value: scores.attemptCount },
-            {
-              label: "Trend",
-              value:
-                scores.delta === null
-                  ? "—"
-                  : `${scores.delta > 0 ? "+" : ""}${scores.delta}%`,
-              valueTone:
-                scores.delta === null || scores.delta === 0
-                  ? "foreground"
-                  : scores.delta > 0
-                    ? "success"
-                    : "error",
-            },
-          ]}
-        />
-        <div className="px-6 py-6">
-          <QuizScoreChart attempts={quizSet.attempts} variant="full" />
-          {scores.delta !== null ? (
-            <p className="sr-only">{getDeltaLabel(scores.delta)}</p>
-          ) : null}
-        </div>
-      </div>
+      <TrendChart
+        title="Score per attempt"
+        headline={`${scores.latest}%`}
+        caption={scores.delta === null ? "latest attempt" : `latest · ${getDeltaLabel(scores.delta).toLowerCase()}`}
+        points={points}
+        scale="percent"
+        description={`Line chart of your score on each of ${points.length} attempts, from ${scores.percentages[0]}% to ${scores.latest}%.`}
+        columns={["Attempt", "Score"]}
+        emptyText="Take this quiz again to see your score move."
+        tableMaxHeight={150}
+      />
 
-      <div className="overflow-hidden rounded-[28px] border border-border bg-surface">
-        <table className="w-full text-left">
-          <caption className="sr-only">
-            Every saved attempt at {quizSet.title}
+      <section aria-labelledby="attempt-list" className="overflow-x-auto rounded-panel border border-border">
+        <table className="w-full min-w-[520px] border-collapse text-left">
+          <caption id="attempt-list" className="bg-surface px-4 py-3 text-left text-meta font-medium text-faint">
+            Every saved attempt, newest first
           </caption>
           <thead>
-            <tr className="border-b border-border bg-background/50 text-xs uppercase tracking-[0.14em] text-muted">
-              <th scope="col" className="px-6 py-3.5 font-semibold">
+            <tr className="border-t border-border text-meta text-faint">
+              <th scope="col" className="px-4 py-2 font-medium">
                 Submitted
               </th>
-              <th scope="col" className="px-6 py-3.5 font-semibold">
+              <th scope="col" className="px-4 py-2 text-right font-medium">
                 Score
               </th>
-              <th scope="col" className="px-6 py-3.5 font-semibold">
-                Correct
+              <th scope="col" className="px-4 py-2 text-right font-medium">
+                Right
               </th>
-              <th scope="col" className="px-6 py-3.5 font-semibold">
+              <th scope="col" className="px-4 py-2 text-right font-medium">
                 Time
               </th>
-              <th scope="col" className="px-6 py-3.5" />
+              <th scope="col" className="px-4 py-2">
+                <span className="sr-only">Marker</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {quizSet.attempts.map((attempt, index) => {
-              const percentage = getScorePercentage(
-                attempt.correctAnswers,
-                attempt.totalQuestions,
-              );
+              const percentage = getScorePercentage(attempt.correctAnswers, attempt.totalQuestions);
               const elapsed = getElapsedLabel(attempt);
 
               return (
-                <tr
-                  key={attempt.id}
-                  className="border-b border-border last:border-b-0 hover:bg-primary/5"
-                >
-                  <th scope="row" className="px-6 py-4 text-sm font-normal text-foreground">
+                <tr key={attempt.id} className="border-t border-border hover:bg-surface">
+                  <th scope="row" className="px-4 py-2.5 font-normal">
                     <button
                       type="button"
                       onClick={() => onOpenAttempt(attempt.id)}
-                      className="rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="rounded-row text-left text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {formatDateTime(attempt.createdAt)}
                     </button>
                   </th>
-                  <td
-                    className={[
-                      "px-6 py-4 font-serif text-lg",
-                      scoreToneClassName[getScoreTone(percentage)],
-                    ].join(" ")}
-                  >
-                    {percentage}%
-                  </td>
-                  <td className="px-6 py-4 text-sm text-muted">
+                  <td className="px-4 py-2.5 text-right font-mono text-foreground">{percentage}%</td>
+                  <td className="px-4 py-2.5 text-right font-mono text-muted">
                     {attempt.correctAnswers} / {attempt.totalQuestions}
                   </td>
-                  <td className="px-6 py-4 text-sm text-muted">
-                    {/* Attempts submitted before per-question timing existed
-                        have nothing to report here. */}
-                    {elapsed ?? "—"}
-                  </td>
-                  <td className="px-6 py-4 text-right">
+                  {/* Attempts submitted before per-question timing existed
+                      have nothing to report here. */}
+                  <td className="px-4 py-2.5 text-right font-mono text-muted">{elapsed ?? "—"}</td>
+                  <td className="px-4 py-2.5 text-right">
                     {index === 0 ? (
-                      <Badge size="sm" tone="primary">
-                        Latest
-                      </Badge>
+                      <Badge size="sm">Latest</Badge>
                     ) : attempt.id === bestAttemptId ? (
-                      <Badge size="sm" tone="success">
+                      <Badge size="sm" tone="primary">
                         Best
                       </Badge>
                     ) : null}
@@ -198,7 +162,7 @@ export function QuizAttemptHistory({
             })}
           </tbody>
         </table>
-      </div>
+      </section>
     </div>
   );
 }

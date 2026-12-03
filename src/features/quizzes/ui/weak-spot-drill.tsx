@@ -3,17 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { QuizQuestionCard } from "@/src/features/quizzes/ui/quiz-question-card";
-import { Badge } from "@/src/ui/badge";
+import { QuizFocusShell, QuizSegments } from "@/src/features/quizzes/ui/quiz-focus-shell";
 import { Button, buttonVariants } from "@/src/ui/button";
-import { ProgressBar } from "@/src/ui/usage-meter";
 import type { WeakSpotQuestion } from "@/src/features/quizzes/domain/types";
 
 // Practice over the questions you are currently getting wrong.
 //
-// Deliberately not saved as a QuizAttempt: these questions can span several
-// quizzes, and a 3-question run scored against a 20-question set would post a
-// bogus 100% onto that quiz's score trend and its activity feed. So this
-// re-answers the questions and then points at the quizzes to retake for real.
+// Deliberately not saved as a QuizAttempt: a 3-question run scored against a
+// 20-question set would post a bogus 100% onto that quiz's score trend and
+// its activity feed. So this re-answers the questions and then points at the
+// quiz to retake for real.
 
 type WeakSpotDrillProps = {
   sourceLabel: string;
@@ -23,31 +22,29 @@ type WeakSpotDrillProps = {
   onExit: () => void;
 };
 
-export function WeakSpotDrill({
-  sourceLabel,
-  questions,
-  retakeHref,
-  onExit,
-}: WeakSpotDrillProps) {
+/**
+ * The drill in focus mode, laid out like a quiz's One at a time: the question,
+ * its choices, the check, then the explanation. Closing goes back to the
+ * weak spots list rather than out to Study.
+ */
+export function WeakSpotDrill({ sourceLabel, questions, retakeHref, onExit }: WeakSpotDrillProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
-  const [correctCount, setCorrectCount] = useState(0);
+  const [results, setResults] = useState<boolean[]>([]);
   const [finished, setFinished] = useState(false);
 
   const question = questions[currentIndex];
   const total = questions.length;
   const isLast = currentIndex === total - 1;
+  const correctCount = results.filter(Boolean).length;
 
   function handleCheck() {
     if (selectedChoice === null) {
       return;
     }
 
-    if (selectedChoice === question.correctChoice) {
-      setCorrectCount((previous) => previous + 1);
-    }
-
+    setResults((current) => [...current, selectedChoice === question.correctChoice]);
     setChecked(true);
   }
 
@@ -62,87 +59,102 @@ export function WeakSpotDrill({
     setChecked(false);
   }
 
+  const shell = {
+    title: "Questions you keep missing",
+    subtitle: `${sourceLabel} · practice, not saved`,
+    onClose: onExit,
+    closeLabel: "Stop practising and go back to weak spots",
+  };
+
   if (finished) {
     return (
-      <div className="rounded-[28px] border border-success/15 bg-success/10 p-8 text-center">
-        <p className="font-serif text-3xl text-foreground">Practice complete</p>
-        <p className="mt-3 text-sm leading-7 text-muted">
-          {correctCount} of {total} correct this time.
-        </p>
-        <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-muted">
-          Practice runs are not scored. Retake the quiz itself to update your
-          weak spots.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <Link href={retakeHref} className={buttonVariants()}>
-            Retake {sourceLabel}
-          </Link>
-          <Button type="button" variant="secondary" onClick={onExit}>
-            Back to weak spots
-          </Button>
+      <QuizFocusShell {...shell}>
+        <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <span className="text-meta text-faint">Practice complete</span>
+            <div className="flex flex-wrap items-baseline gap-3">
+              <span className="font-mono text-[56px] leading-none font-medium tracking-[-0.03em]">
+                {correctCount} / {total}
+              </span>
+              <span className="text-[15px] text-muted">right this time</span>
+            </div>
+          </div>
+          <p className="max-w-[560px] leading-6 text-muted">
+            Practice runs are not scored. Retake the quiz itself to update what shows as missed.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={retakeHref} className={buttonVariants()}>
+              Retake {sourceLabel}
+            </Link>
+            <Button type="button" variant="secondary" onClick={onExit}>
+              Back to weak spots
+            </Button>
+          </div>
         </div>
-      </div>
+      </QuizFocusShell>
     );
   }
 
   return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm font-semibold text-foreground">
-          Question {currentIndex + 1} of {total}
-          <span className="ml-2 font-normal text-muted">· {sourceLabel}</span>
-        </p>
-        <button
-          type="button"
-          onClick={onExit}
-          className="text-sm font-semibold text-muted hover:text-foreground"
-        >
-          Stop practising
-        </button>
+    <QuizFocusShell
+      {...shell}
+      progress={
+        <QuizSegments
+          states={questions.map((_, index) =>
+            index < results.length
+              ? results[index]
+                ? "right"
+                : "wrong"
+              : index === currentIndex
+                ? "current"
+                : "todo",
+          )}
+          label="Practice progress"
+          valueNow={results.length}
+          text={`${currentIndex + 1} / ${total}`}
+        />
+      }
+    >
+      <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center gap-5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-faint">
+          <span className="font-mono">
+            Question {currentIndex + 1} of {total}
+          </span>
+          <span>· From {sourceLabel}</span>
+          <span className="ml-auto">
+            Missed {question.timesMissed} of {question.timesAsked}
+          </span>
+        </div>
+
+        <QuizQuestionCard
+          question={question}
+          selectedChoice={selectedChoice}
+          checked={checked}
+          showCorrectAnswer
+          onSelect={setSelectedChoice}
+        />
+
+        <div className="flex items-center gap-3">
+          <span className="text-meta text-faint">
+            {checked ? "The answer and why are above." : "Pick an answer, then check it."}
+          </span>
+          {!checked ? (
+            <Button
+              type="button"
+              size="lg"
+              className="ml-auto"
+              disabled={selectedChoice === null}
+              onClick={handleCheck}
+            >
+              Check answer
+            </Button>
+          ) : (
+            <Button type="button" size="lg" className="ml-auto" onClick={handleNext}>
+              {isLast ? "Finish practice" : "Next question"}
+            </Button>
+          )}
+        </div>
       </div>
-
-      <ProgressBar
-        percent={((currentIndex + (checked ? 1 : 0)) / total) * 100}
-        label="Drill progress"
-        valueText={`${currentIndex + (checked ? 1 : 0)} of ${total} answered`}
-        trackClassName="bg-foreground/8"
-        className="transition-[width]"
-      />
-
-      <QuizQuestionCard
-        question={question}
-        // Position numbers collide across quizzes, so the drill counts its own
-        // sequence instead of showing the question's place in its quiz.
-        label={`Practice ${currentIndex + 1}`}
-        selectedChoice={selectedChoice}
-        checked={checked}
-        showCorrectAnswer
-        onSelect={setSelectedChoice}
-        meta={
-          question.timesMissed > 1 ? (
-            <Badge size="sm" tone="warning">
-              Missed {question.timesMissed} of {question.timesAsked}
-            </Badge>
-          ) : null
-        }
-      />
-
-      <div className="flex flex-wrap gap-3">
-        {!checked ? (
-          <Button
-            type="button"
-            size="lg"
-            disabled={selectedChoice === null}
-            onClick={handleCheck}
-          >
-            Check answer
-          </Button>
-        ) : (
-          <Button type="button" size="lg" onClick={handleNext}>
-            {isLast ? "Finish practice" : "Next question"}
-          </Button>
-        )}
-      </div>
-    </div>
+    </QuizFocusShell>
   );
 }

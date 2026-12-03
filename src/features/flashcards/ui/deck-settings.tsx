@@ -45,10 +45,10 @@ export function DeckSettings({
   const [confirming, setConfirming] = useState(false);
 
   return (
-    <div className="rounded-[28px] border border-border bg-surface/70 px-5 py-5">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-        Deck
-      </p>
+    <section aria-labelledby={`${titleId}-heading`} className="rounded-panel border border-border p-4">
+      <h2 id={`${titleId}-heading`} className="text-meta font-medium text-faint">
+        Name
+      </h2>
 
       {renaming ? (
         <form action={formAction} className="mt-3 space-y-3">
@@ -70,13 +70,13 @@ export function DeckSettings({
               aria-invalid={state.fieldErrors?.title ? true : undefined}
             />
             {state.fieldErrors?.title ? (
-              <p id={`${titleId}-error`} className="mt-1.5 text-sm text-error">
+              <p id={`${titleId}-error`} className="mt-1.5 text-meta text-warning">
                 {state.fieldErrors.title}
               </p>
             ) : null}
           </div>
           {state.message ? (
-            <p className="text-sm text-error">{state.message}</p>
+            <p role="alert" className="text-meta text-warning">{state.message}</p>
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" disabled={pending}>
@@ -94,7 +94,7 @@ export function DeckSettings({
         </form>
       ) : (
         <>
-          <p className="mt-2.5 text-sm leading-7 text-foreground">{title}</p>
+          <p className="mt-1.5 break-words text-foreground">{title}</p>
           <Button
             type="button"
             size="sm"
@@ -105,21 +105,21 @@ export function DeckSettings({
             Rename deck
           </Button>
           {hasSource ? (
-            <p className="mt-2 text-xs leading-6 text-muted">
+            <p className="mt-2 text-meta text-faint">
               Regenerating this deck from its document renames it back.
             </p>
           ) : null}
         </>
       )}
 
-      <div className="mt-5 border-t border-border pt-4">
+      <div className="mt-4 border-t border-border pt-4">
         {confirming ? (
           // A typed-in-place confirmation rather than `window.confirm`, because
           // this takes more with it than a single card does: every card in the
           // deck and every schedule built on them.
           <form action={deleteFlashcardDeckAction} className="space-y-3">
             <input type="hidden" name="flashcardSetId" value={deckId} />
-            <p className="text-sm leading-6 text-error">
+            <p className="leading-6 text-warning">
               Delete “{title}”? Its {cardCount}{" "}
               {cardCount === 1 ? "card" : "cards"} and their review history go
               with it, and nothing in the app can restore them.
@@ -142,14 +142,13 @@ export function DeckSettings({
           <Button
             type="button"
             size="sm"
-            variant="ghost"
-            className="text-error"
+            variant="danger"
             onClick={() => setConfirming(true)}
           >
             Delete deck
           </Button>
         )}
       </div>
-    </div>
+    </section>
   );
 }
