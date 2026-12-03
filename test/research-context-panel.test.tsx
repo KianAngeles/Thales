@@ -163,7 +163,8 @@ it("opens a linked source, places focus on its title and shows saved card anchor
   expect(screen.getByText("p. 12")).toBeTruthy();
   expect(screen.getByText("Partial read")).toBeTruthy();
   expect(screen.getByText("Check the delayed recall measure.")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "PDF reader" }).getAttribute("href")).toContain("#source-reader");
+  expect(screen.getByRole("link", { name: "Open PDF" }).getAttribute("href")).toContain("#source-reader");
+  expect(screen.getByRole("link", { name: "Open source card" }).getAttribute("href")).toBe(root + "/sources/source-1");
   expect(screen.getByRole("link", { name: "Add a note" }).getAttribute("href")).toContain("?note=1#source-notes");
 });
 
@@ -225,8 +226,8 @@ it("opens the cited row, highlights matching chips, and switches source in place
   expect(push).toHaveBeenCalledWith(root + "?panel=sources&source=source-1", { scroll: false });
   const panel = screen.getByRole("complementary", { name: "Project context" });
   const firstRow = within(panel).getByRole("button", { name: /Retrieval Practice Trial/, expanded: true });
-  expect(firstRow.closest("li")?.classList.contains("border-l-primary")).toBe(true);
-  expect(firstRow.closest("li")?.classList.contains("bg-primary/5")).toBe(true);
+  expect(firstRow.closest("li")?.classList.contains("border-border-stronger")).toBe(true);
+  expect(firstRow.closest("li")?.classList.contains("bg-surface")).toBe(true);
   expect(within(panel).getByText("Cited 2 times in this answer")).toBeTruthy();
   expect(first.getAttribute("aria-pressed")).toBe("true");
   expect(repeat.getAttribute("aria-pressed")).toBe("true");
@@ -241,7 +242,7 @@ it("opens the cited row, highlights matching chips, and switches source in place
   fireEvent.click(next);
   expect(screen.getByRole("complementary")).toBe(panel);
   expect(firstRow.getAttribute("aria-expanded")).toBe("false");
-  expect(firstRow.closest("li")?.classList.contains("border-l-primary")).toBe(false);
+  expect(firstRow.closest("li")?.classList.contains("border-border-stronger")).toBe(false);
   expect(first.getAttribute("aria-pressed")).toBe("false");
   expect(repeat.getAttribute("aria-pressed")).toBe("false");
   expect(otherAnswer.getAttribute("aria-pressed")).toBe("false");

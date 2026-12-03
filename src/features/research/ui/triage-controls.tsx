@@ -62,7 +62,7 @@ export function TriageControls({
       <input type="hidden" name="exclusionReason" value={reason} />
 
       <fieldset className="space-y-2">
-        <legend className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <legend className="text-label font-medium text-faint">
           Triage
         </legend>
         <div className="flex flex-wrap gap-2">
@@ -73,7 +73,7 @@ export function TriageControls({
               aria-pressed={nextState === value}
               onClick={() => setNextState(value)}
               className={[
-                "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "rounded-full border px-3 py-1.5 text-meta font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 nextState === value
                   ? "border-primary bg-primary text-on-primary"
                   : "border-border bg-surface text-muted hover:text-foreground",
@@ -86,7 +86,7 @@ export function TriageControls({
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <legend className="text-label font-medium text-faint">
           Relevance
         </legend>
         <div className="flex flex-wrap gap-2">
@@ -101,9 +101,9 @@ export function TriageControls({
                 setNextRelevance(nextRelevance === value ? null : value)
               }
               className={[
-                "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "rounded-full border px-3 py-1.5 text-meta font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 nextRelevance === value
-                  ? "border-primary bg-primary/10 text-primary"
+                  ? "border-primary bg-surface-2 text-foreground"
                   : "border-border bg-surface text-muted hover:text-foreground",
               ].join(" ")}
             >
@@ -115,7 +115,7 @@ export function TriageControls({
 
       {excluding ? (
         <label className="block space-y-1.5">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <span className="text-label font-medium text-faint">
             Why is it excluded?
           </span>
           <Input
@@ -125,7 +125,7 @@ export function TriageControls({
             placeholder="Population is primary school, not secondary."
             aria-invalid={reasonMissing}
           />
-          <span className="text-xs leading-5 text-muted">
+          <span className="text-meta leading-5 text-muted">
             Advisers ask why a paper is not in the review. This is where the
             answer lives.
           </span>
@@ -133,13 +133,13 @@ export function TriageControls({
       ) : null}
 
       {formState.message ? (
-        <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {formState.message}
         </p>
       ) : null}
 
       {formState.fieldErrors?.exclusionReason ? (
-        <p className="text-sm text-error">
+        <p className="text-ui text-warning">
           {formState.fieldErrors.exclusionReason}
         </p>
       ) : null}
@@ -149,7 +149,7 @@ export function TriageControls({
       </Button>
 
       {reasonMissing ? (
-        <p className="text-sm text-muted">
+        <p className="text-ui text-muted">
           Give a reason before excluding this source.
         </p>
       ) : null}

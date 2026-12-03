@@ -101,7 +101,7 @@ export function BatchCardButton({
       ) : null}
 
       {state.message && !plan && progress === null ? (
-        <p className="w-full text-sm leading-6 text-muted">{state.message}</p>
+        <p className="w-full text-ui leading-6 text-muted">{state.message}</p>
       ) : null}
 
       {progress ? (
@@ -120,15 +120,15 @@ export function BatchCardButton({
       >
         {plan ? (
           <>
-            <p className="text-sm leading-7 text-muted">
+            <p className="text-ui leading-7 text-muted">
               {`This will read ${plan.count} source${plan.count === 1 ? "" : "s"} and write a card for each — ${plan.count} generation${plan.count === 1 ? "" : "s"} against today's allowance.`}
             </p>
 
-            <p className="mt-3 rounded-2xl border border-border/60 bg-surface-strong px-4 py-3 text-sm leading-6 text-muted">
+            <p className="mt-3 rounded-panel border border-border bg-surface-2 px-4 py-3 text-ui leading-6 text-muted">
               {`You have ${plan.remainingCredits} of ${plan.allowanceCredits} credits left today.`}
             </p>
 
-            <p className="mt-3 text-sm leading-6 text-muted">
+            <p className="mt-3 text-ui leading-6 text-muted">
               Each card is charged separately, so if you run out partway the
               cards already written are kept. On the free models this takes a
               while — they accept about one paper a minute, and the batch waits
@@ -171,7 +171,7 @@ function BatchStatus({
   return (
     <div className="w-full space-y-2" aria-live="polite">
       {progress.phase === "running" ? (
-        <p className="flex items-center gap-2 text-sm leading-6 text-muted">
+        <p className="flex items-center gap-2 text-ui leading-6 text-muted">
           <Spinner className="size-4 animate-spin" />
           {`Generating cards — ${done} done so far.`}
           <StopButton onStop={onStop} />
@@ -180,7 +180,7 @@ function BatchStatus({
 
       {progress.phase === "waiting" ? (
         <div className="space-y-1">
-          <p className="flex flex-wrap items-center gap-2 text-sm leading-6 text-muted">
+          <p className="flex flex-wrap items-center gap-2 text-ui leading-6 text-muted">
             <Spinner className="size-4 animate-spin" />
             {`Waiting ${progress.waitSeconds ?? 0}s for the free models' limit to reopen, then continuing with "${progress.currentTitle ?? "the next source"}" — ${done} done so far.`}
             <StopButton onStop={onStop} />
@@ -191,8 +191,8 @@ function BatchStatus({
       {progress.phase === "finished" ? (
         <p
           className={[
-            "text-sm leading-6",
-            progress.stoppedReason ? "text-warning" : "text-success",
+            "text-ui leading-6",
+            progress.stoppedReason ? "text-warning" : "text-foreground",
           ].join(" ")}
         >
           {progress.cancelled
@@ -208,7 +208,7 @@ function BatchStatus({
           {progress.skipped.map((entry, index) => (
             // Titles are not unique — two uploads of differently named copies
             // of one paper can share one — and a skipped source is listed once.
-            <li key={`${index}-${entry.title}`} className="text-sm leading-6 text-muted">
+            <li key={`${index}-${entry.title}`} className="text-ui leading-6 text-muted">
               <span className="font-semibold">{entry.title}</span> —{" "}
               {entry.message}
             </li>

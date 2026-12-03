@@ -45,8 +45,11 @@ export default async function StudyPartnerPage(props: {
   }
 
   return (
-    <div className="-mx-6 -my-8 flex h-screen flex-col lg:-mx-8">
-      <section className="study-partner-shell flex min-h-0 flex-1 flex-col px-4 py-4 lg:px-6 lg:py-6">
+    // Below lg the sidebar is a 61px bar above <main> (8px padding, a 44px
+    // button, a 1px rule), so a full-screen column would push the composer
+    // off the bottom of a phone.
+    <div className="-mx-6 -my-8 flex h-[calc(100dvh-61px)] flex-col lg:-mx-8 lg:h-screen">
+      <section className="study-partner-shell flex min-h-0 flex-1 flex-col">
         <Suspense fallback={null}>
           <StudyPartnerWorkspace
             sessions={sessions}

@@ -17,7 +17,7 @@ export function ResearchLaunchNote({ token, projectId }: {
   }, [token, projectId]);
 
   return prompt ? (
-    <div role="status" className="space-y-1 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
+    <div role="status" className="space-y-1 rounded-panel border border-border bg-surface px-4 py-3 text-ui">
       <p className="text-muted">Generate a card for a saved source before asking about the project.</p>
       <p className="wrap-anywhere whitespace-pre-wrap">{prompt}</p>
     </div>

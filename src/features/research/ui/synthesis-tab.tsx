@@ -90,10 +90,10 @@ export function SynthesisTab({
 
       {missingResult ? (
         <Card id={missingResult.id} tone="quiet" className="scroll-mt-6 space-y-1">
-          <h3 className="font-sans text-sm font-semibold">
+          <h3 className="font-sans text-ui font-semibold">
             {missingResult.id === "synthesis-gaps" ? "Gap analysis" : missingResult.label}
           </h3>
-          <p className="text-sm text-muted">Run synthesis below to generate this result.</p>
+          <p className="text-ui text-muted">Run synthesis below to generate this result.</p>
         </Card>
       ) : null}
       <SynthesisPanel

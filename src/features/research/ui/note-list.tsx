@@ -82,7 +82,7 @@ export function NoteList({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <h3 className="text-label font-medium text-faint">
           {heading}
         </h3>
         <Button
@@ -96,7 +96,7 @@ export function NoteList({
       </div>
 
       {notes.length === 0 ? (
-        <p className="text-sm leading-7 text-muted">{emptyMessage}</p>
+        <p className="text-ui leading-7 text-muted">{emptyMessage}</p>
       ) : (
         <ul className="space-y-3">
           {notes.map((note) => (
@@ -147,7 +147,7 @@ function NoteRow({
 
   if (editing) {
     return (
-      <li className="rounded-2xl border border-border bg-surface/70 p-[18px]">
+      <li className="rounded-panel border border-border bg-surface p-[18px]">
         <form action={editAction} className="space-y-3">
           {hidden}
           <input type="hidden" name="kind" value={kind} />
@@ -164,7 +164,7 @@ function NoteRow({
                 disabled={value === ResearchNoteKind.QUOTE && !note.sourceId}
                 onClick={() => setKind(value)}
                 className={[
-                  "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "rounded-full border px-3 py-1.5 text-meta font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   kind === value
                     ? "border-primary bg-primary text-on-primary"
                     : "border-border bg-surface text-muted hover:text-foreground",
@@ -184,7 +184,7 @@ function NoteRow({
             required
           />
           {editState.fieldErrors?.content ? (
-            <p className="text-sm text-error">{editState.fieldErrors.content}</p>
+            <p className="text-ui text-warning">{editState.fieldErrors.content}</p>
           ) : null}
 
           <Input
@@ -196,7 +196,7 @@ function NoteRow({
           />
 
           {editState.message ? (
-            <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+            <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
               {editState.message}
             </p>
           ) : null}
@@ -221,30 +221,30 @@ function NoteRow({
   }
 
   return (
-    <li className="space-y-2 rounded-2xl border border-border bg-surface/70 p-[18px]">
+    <li className="space-y-2 rounded-panel border border-border bg-surface p-[18px]">
       <div className="flex flex-wrap items-center gap-2">
         <Badge size="sm" tone={KIND_TONE[note.kind]}>
           {KIND_LABEL[note.kind]}
         </Badge>
         {note.pageRef ? (
-          <span className="text-xs font-medium text-muted">{note.pageRef}</span>
+          <span className="text-meta font-medium text-muted">{note.pageRef}</span>
         ) : null}
-        <span className="text-xs text-muted">
+        <span className="text-meta text-muted">
           {formatDisplayDate(note.createdAt)}
         </span>
         {note.sourceTitle ? (
-          <span className="text-xs text-muted">· {note.sourceTitle}</span>
+          <span className="text-meta text-muted">· {note.sourceTitle}</span>
         ) : null}
       </div>
 
       <p
         className={[
-          "text-sm leading-7 text-foreground",
+          "text-ui leading-7 text-foreground",
           // A quotation is somebody else's words, and the border says so —
           // the distinction that stops a note becoming plagiarism three weeks
           // later.
           note.kind === ResearchNoteKind.QUOTE
-            ? "border-l-2 border-primary/40 pl-3 italic"
+            ? "border-l-2 border-border-stronger pl-3 italic"
             : "",
         ]
           .filter(Boolean)
@@ -254,7 +254,7 @@ function NoteRow({
       </p>
 
       {deleteState.message ? (
-        <p className="text-sm text-error">{deleteState.message}</p>
+        <p className="text-ui text-warning">{deleteState.message}</p>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -270,7 +270,7 @@ function NoteRow({
         {confirmingDelete ? (
           <form action={deleteAction} className="flex items-center gap-2">
             {hidden}
-            <span className="text-xs text-muted">Delete this note?</span>
+            <span className="text-meta text-muted">Delete this note?</span>
             <Button type="submit" variant="danger" size="sm" disabled={deleting}>
               {deleting ? "Deleting..." : "Delete"}
             </Button>

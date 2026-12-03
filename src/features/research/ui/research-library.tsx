@@ -41,10 +41,13 @@ function BookIcon(props: SVGProps<SVGSVGElement>) {
 
 export function ResearchLibrary({
   projects,
+  sourceCounts = {},
   defaultCitationStyle,
 }: {
   /** Every project the caller owns, archived included, newest first. */
   projects: ResearchProjectListItem[];
+  /** Saved sources per open project, when the page has counted them. */
+  sourceCounts?: Record<string, number>;
   defaultCitationStyle: CitationStyle;
 }) {
   const [shelf, setShelf] = useState<ProjectShelf>("active");
@@ -58,7 +61,7 @@ export function ResearchLibrary({
   const shown = visible === "archived" ? archived : active;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         {archived.length > 0 ? (
           <Segmented
@@ -75,13 +78,13 @@ export function ResearchLibrary({
         )}
 
         <div className="flex flex-col items-end gap-1.5">
-          <Button onClick={() => setCreating(true)} disabled={atCap}>
+          <Button size="sm" variant="secondary" onClick={() => setCreating(true)} disabled={atCap}>
             New project
           </Button>
           {atCap ? (
             // The disabled button explains itself rather than leaving the
             // student to guess. The server re-checks either way.
-            <p className="text-xs text-muted">
+            <p className="text-meta text-faint">
               {MAX_ACTIVE_RESEARCH_PROJECTS} projects open. Archive one to start
               another.
             </p>
@@ -90,9 +93,9 @@ export function ResearchLibrary({
       </div>
 
       {shown.length > 0 ? (
-        <ul className="space-y-3">
+        <ul className="overflow-hidden rounded-panel border border-border">
           {shown.map((project) => (
-            <ProjectCard key={project.id} project={project} />
+            <ProjectCard key={project.id} project={project} sourceCount={sourceCounts[project.id]} />
           ))}
         </ul>
       ) : visible === "archived" ? (

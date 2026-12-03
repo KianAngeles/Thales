@@ -21,7 +21,7 @@ export function UnresolvedChip({ marker, raw }: { marker: string; raw: string })
   return (
     <span
       title={`Unresolved citation. ${reason}`}
-      className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 bg-warning/10 px-2 py-0.5 align-middle text-[11px] font-semibold leading-5 text-warning"
+      className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2 py-0.5 align-middle text-label font-semibold leading-5 text-warning"
     >
       <AlertTriangleIcon className="size-3.5 shrink-0" />
       <span className="font-mono font-medium text-foreground">{raw}</span>

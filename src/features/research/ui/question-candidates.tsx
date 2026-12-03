@@ -35,10 +35,10 @@ export function QuestionCandidates({
       {candidates.map((candidate) => (
         <li
           key={candidate.question}
-          className="rounded-2xl border border-border bg-surface/70 p-[18px]"
+          className="rounded-panel border border-border bg-surface p-[18px]"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <p className="text-wrap-balance min-w-0 flex-[1_1_16rem] wrap-anywhere text-base leading-8 text-foreground">
+            <p className="text-wrap-balance min-w-0 flex-[1_1_16rem] wrap-anywhere text-reading leading-8 text-foreground">
               {candidate.question}
             </p>
             <Badge size="sm" tone={feasibilityTones[candidate.feasibility]}>
@@ -47,7 +47,7 @@ export function QuestionCandidates({
           </div>
 
           {candidate.tradeOff ? (
-            <p className="mt-2.5 text-sm leading-7 text-muted">
+            <p className="mt-2.5 text-ui leading-7 text-muted">
               {candidate.tradeOff}
             </p>
           ) : null}
@@ -55,7 +55,7 @@ export function QuestionCandidates({
           <button
             type="button"
             onClick={() => onUse(candidate.question)}
-            className="mt-3.5 text-sm font-semibold text-primary transition-colors hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="mt-3.5 text-ui font-medium text-foreground underline decoration-border-stronger underline-offset-4 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Start from this question
           </button>

@@ -16,7 +16,7 @@ export function CoverageWarnings({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <h3 className="text-label font-medium text-faint">
           Coverage
         </h3>
         <Badge size="sm" tone="neutral">
@@ -25,7 +25,7 @@ export function CoverageWarnings({
       </div>
 
       {warnings.length === 0 ? (
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           Nothing stands out about the spread of your sources. That is not an
           all-clear — it means the years, methods and settings are not lopsided
           enough to remark on.
@@ -36,21 +36,21 @@ export function CoverageWarnings({
             <li
               key={warning.id}
               className={[
-                "rounded-2xl border px-4 py-3",
+                "rounded-panel border px-4 py-3",
                 warning.severity === "caution"
-                  ? "border-warning/20 bg-warning/10"
-                  : "border-border bg-surface/70",
+                  ? "border-warning/45"
+                  : "border-border bg-surface",
               ].join(" ")}
             >
               <p
                 className={[
-                  "text-sm font-semibold leading-6",
+                  "text-ui font-semibold leading-6",
                   warning.severity === "caution" ? "text-warning" : "text-foreground",
                 ].join(" ")}
               >
                 {warning.title}
               </p>
-              <p className="mt-1 text-sm leading-6 text-muted">{warning.detail}</p>
+              <p className="mt-1 text-ui leading-6 text-muted">{warning.detail}</p>
             </li>
           ))}
         </ul>

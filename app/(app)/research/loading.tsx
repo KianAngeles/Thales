@@ -1,22 +1,15 @@
+// The landing's shape: title, composer, and the project list below it.
 export default function ResearchLoading() {
   return (
-    <div className="space-y-8">
-      <div className="space-y-4">
-        <div className="h-7 w-28 rounded-full bg-primary/10" />
-        <div className="h-14 w-full max-w-2xl rounded-[24px] bg-surface-strong" />
-        <div className="h-6 w-full max-w-3xl rounded-[18px] bg-surface-strong" />
-      </div>
-
-      <div className="flex justify-end">
-        <div className="h-11 w-36 rounded-full bg-surface-strong" />
-      </div>
-
-      <ul className="space-y-3">
+    <div className="mx-auto w-full max-w-[720px] space-y-8 pt-10">
+      <div className="h-6 w-28 rounded-row bg-surface-2" />
+      <div className="h-[110px] rounded-card border border-border-stronger bg-surface" />
+      <ul className="divide-y divide-border rounded-panel border border-border">
         {[0, 1, 2].map((index) => (
-          <li
-            key={index}
-            className="h-[132px] animate-pulse rounded-[24px] border border-border bg-surface"
-          />
+          <li key={index} className="flex items-center gap-4 px-4 py-3.5">
+            <div className="h-3.5 flex-1 rounded-row bg-surface-2" />
+            <div className="h-3 w-24 rounded-row bg-surface-2" />
+          </li>
         ))}
       </ul>
     </div>

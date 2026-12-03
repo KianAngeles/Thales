@@ -16,7 +16,6 @@ import { AttachmentCard } from "@/src/features/study-partner/ui/attachment-card"
 import {
   CheckIcon,
   PlusIcon,
-  SendIcon,
   SpinnerIcon,
   UploadIcon,
 } from "@/src/features/study-partner/ui/icons";
@@ -35,7 +34,16 @@ function resizeTextarea(textarea: HTMLTextAreaElement) {
 }
 
 const menuItemClassName =
-  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-strong focus-visible:outline-none focus-visible:bg-surface-strong disabled:cursor-not-allowed disabled:opacity-60";
+  "flex w-full items-center gap-2.5 rounded-row px-2.5 py-2 text-left text-ui text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60";
+
+/** The arrow on the send button, the same one the research composers use. */
+function ArrowUpIcon(props: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M12 19V5M5 12l7-7 7 7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 export type StudyPartnerComposerHandle = {
   submitFile: (file: File) => void;
@@ -253,18 +261,18 @@ export function StudyPartnerComposer({
 
   if (variant === "immersive") {
     return (
-      <div ref={containerRef} className="relative mx-auto w-full max-w-3xl">
+      <div ref={containerRef} className="relative mx-auto w-full max-w-[700px]">
         {sendError ? (
           <div
             role="alert"
-            className="mb-3 rounded-2xl border border-error/25 bg-error/10 px-4 py-3 text-sm leading-6 text-error"
+            className="mb-3 rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning"
           >
             {sendError}
           </div>
         ) : null}
 
         {allowDocumentSelection && open ? (
-          <div className="study-context-swap absolute bottom-full left-0 z-20 mb-2 w-[min(20rem,calc(100vw-2.5rem))] rounded-2xl border border-border/70 bg-surface p-1.5 shadow-[var(--shadow)]">
+          <div className="study-context-swap absolute bottom-full left-0 z-20 mb-2 w-[min(20rem,calc(100vw-2.5rem))] rounded-panel border border-border-strong bg-surface p-1 shadow-[var(--shadow)]">
             {/* The upload result below is a status message, not a command,
                 so the menu role is scoped to the commands themselves rather
                 than wrapped around the whole popover. */}
@@ -280,7 +288,7 @@ export function StudyPartnerComposer({
               >
                 <p
                   id="study-partner-grounding-label"
-                  className="px-3 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted"
+                  className="px-2.5 pb-1 pt-1.5 text-label font-medium text-faint"
                 >
                   Ground answers in
                 </p>
@@ -292,7 +300,7 @@ export function StudyPartnerComposer({
                   onClick={() => selectDocument("", "")}
                   className={menuItemClassName}
                 >
-                  <span className="flex size-4 shrink-0 items-center justify-center text-primary">
+                  <span className="flex size-4 shrink-0 items-center justify-center text-foreground">
                     {!groundedDocumentId ? <CheckIcon className="size-4" /> : null}
                   </span>
                   Nothing — general study
@@ -308,7 +316,7 @@ export function StudyPartnerComposer({
                     title={document.title}
                     className={menuItemClassName}
                   >
-                    <span className="flex size-4 shrink-0 items-center justify-center text-primary">
+                    <span className="flex size-4 shrink-0 items-center justify-center text-foreground">
                       {groundedDocumentId === document.id ? (
                         <CheckIcon className="size-4" />
                       ) : null}
@@ -318,14 +326,14 @@ export function StudyPartnerComposer({
                 ))}
               </div>
 
-              <div role="separator" className="my-1 border-t border-border/60" />
+              <div role="separator" className="my-1 border-t border-border" />
 
               <button
                 type="button"
                 role="menuitem"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className={`${menuItemClassName} text-primary`}
+                className={menuItemClassName}
               >
                 {uploading ? (
                   <SpinnerIcon className="size-4 shrink-0 animate-spin" />
@@ -339,7 +347,7 @@ export function StudyPartnerComposer({
             {uploadState.message ? (
               <p
                 role="alert"
-                className="px-3 pb-1 pt-1.5 text-xs leading-5 text-error"
+                className="px-2.5 pb-1 pt-1.5 text-meta text-warning"
               >
                 {uploadState.message}
               </p>
@@ -347,71 +355,72 @@ export function StudyPartnerComposer({
           </div>
         ) : null}
 
-        <div className="rounded-[28px] border border-border/60 bg-surface/85 shadow-[0_18px_50px_rgba(0,0,0,0.14)] backdrop-blur-2xl">
+        <div className="flex flex-col gap-2 rounded-card border border-border-stronger bg-surface py-2.5 pl-3.5 pr-2.5 transition-colors focus-within:border-faint">
           {allowDocumentSelection && attachmentCardTitle ? (
-            <div className="px-3 pt-3">
-              <AttachmentCard
-                title={attachmentCardTitle}
-                loading={uploading}
-                onRemove={uploading ? undefined : () => selectDocument("", "")}
-              />
-            </div>
+            <AttachmentCard
+              title={attachmentCardTitle}
+              loading={uploading}
+              onRemove={uploading ? undefined : () => selectDocument("", "")}
+            />
           ) : null}
 
-          <form
-            onSubmit={handleSendSubmit}
-            className="flex items-end gap-1 py-1.5 pl-1.5 pr-2"
-          >
-            {allowDocumentSelection ? (
-              <button
-                ref={attachTriggerRef}
-                type="button"
-                id="study-partner-attach-trigger"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                aria-label={
-                  groundedDocumentTitle
-                    ? `Change the attached document (currently ${groundedDocumentTitle})`
-                    : "Attach a document"
-                }
-                onClick={() => setOpen((value) => !value)}
-                className={[
-                  "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  open || groundedDocumentId
-                    ? "bg-primary/12 text-primary"
-                    : "text-muted hover:bg-surface-strong hover:text-foreground",
-                ].join(" ")}
-              >
-                <PlusIcon className="size-4 shrink-0" />
-              </button>
-            ) : null}
-
+          <form onSubmit={handleSendSubmit} className="flex flex-col gap-2">
             <Textarea
               ref={textareaRef}
               id="study-partner-message-input"
               name="message"
               maxLength={maxStudyPartnerMessageCharacters}
-              rows={1}
+              rows={2}
               placeholder={placeholder}
               onKeyDown={handleTextareaKeyDown}
               onInput={handleTextareaInput}
-              className="flex-1 resize-none bg-transparent px-1.5 py-2 text-sm leading-6"
-              style={{ minHeight: 0, border: "none", boxShadow: "none", outline: "none" }}
+              className="resize-none bg-transparent p-0 text-reading text-foreground placeholder:text-faint"
+              style={{ minHeight: 0, border: "none", boxShadow: "none", outline: "none", padding: 0, background: "transparent" }}
               required
             />
 
-            <button
-              type="submit"
-              disabled={sending || !hasDraft}
-              aria-label={sending ? "Sending message" : "Send message"}
-              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {sending ? (
-                <SpinnerIcon className="size-4 animate-spin" />
-              ) : (
-                <SendIcon className="size-4" />
-              )}
-            </button>
+            <div className="flex items-center gap-1.5">
+              {allowDocumentSelection ? (
+                <button
+                  ref={attachTriggerRef}
+                  type="button"
+                  id="study-partner-attach-trigger"
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  aria-label={
+                    groundedDocumentTitle
+                      ? `Change the attached document (currently ${groundedDocumentTitle})`
+                      : "Add a file or document"
+                  }
+                  onClick={() => setOpen((value) => !value)}
+                  className={[
+                    "flex size-[30px] shrink-0 items-center justify-center rounded-control border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    open || groundedDocumentId
+                      ? "border-border-stronger bg-surface-2 text-foreground"
+                      : "border-border-strong text-muted hover:bg-surface-2 hover:text-foreground",
+                  ].join(" ")}
+                >
+                  <PlusIcon className="size-3.5 shrink-0" />
+                </button>
+              ) : null}
+
+              <span className="hidden truncate text-meta text-faint sm:inline">
+                Enter to send · Shift+Enter for a new line
+              </span>
+
+              <button
+                type="submit"
+                disabled={sending || !hasDraft}
+                aria-label={sending ? "Sending message" : "Send message"}
+                className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {sending ? (
+                  <SpinnerIcon className="size-4 animate-spin" />
+                ) : (
+                  <ArrowUpIcon className="size-[15px]" />
+                )}
+              </button>
+            </div>
           </form>
         </div>
 
@@ -440,12 +449,12 @@ export function StudyPartnerComposer({
       <input type="hidden" name="returnDocumentId" value={returnDocumentId ?? ""} />
 
       {allowDocumentSelection ? (
-        <label className="grid gap-2 text-sm text-muted">
+        <label className="grid gap-2 text-ui text-muted">
           <span className="font-semibold text-foreground">Optional document attachment</span>
           <select
             name="documentId"
             defaultValue={selectedDocumentId ?? ""}
-            className="h-12 rounded-[20px] border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
+            className="h-12 rounded-card border border-border bg-surface px-4 text-ui text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring"
           >
             <option value="">No document attached</option>
             {pickableOptions.map((document) => (
@@ -460,12 +469,12 @@ export function StudyPartnerComposer({
       )}
 
       {state.message ? (
-        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </div>
       ) : null}
 
-      <label className="grid gap-2 text-sm text-muted">
+      <label className="grid gap-2 text-ui text-muted">
         <span className="font-semibold text-foreground">Message</span>
         <Textarea
           name="message"
@@ -478,7 +487,7 @@ export function StudyPartnerComposer({
       </label>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs uppercase tracking-[0.16em] text-muted">
+        <p className="text-label text-faint">
           {allowDocumentSelection
             ? "General mode by default. Attach a document to ground the reply."
             : "This message will stay attached to the current document."}

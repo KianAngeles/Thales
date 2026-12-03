@@ -105,7 +105,7 @@ describe("project-only citation insertion", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ projectId: "p1", sectionId: "sec1", text: "[@s1]", basis: "" }));
     await waitFor(() => expect(screen.queryByText(/Inserted citation to/)).toBeNull());
-    fireEvent.click(screen.getByRole("radio", { name: "Read" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
     const writing = screen.getByRole("region", { name: "Your writing" });
     expect(within(writing).getByRole("link", { name: "Reyes 2021" }).getAttribute("href")).toBe("/research/p1/sources/s1");
     expect(screen.queryByRole("button", { name: "Insert citation" })).toBeNull();

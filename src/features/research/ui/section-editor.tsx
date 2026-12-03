@@ -70,7 +70,7 @@ type View = "write" | "read";
 
 const VIEW_OPTIONS: { value: View; label: string }[] = [
   { value: "write", label: "Write" },
-  { value: "read", label: "Read" },
+  { value: "read", label: "Preview" },
 ];
 
 /** Fixed rather than the browser's locale, so server and client render alike. */
@@ -98,7 +98,7 @@ function CitationSummary({
     <div className="space-y-2">
       {resolved.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs text-muted">Cites</span>
+          <span className="mr-1 text-meta text-faint">Cites</span>
           {resolved.map((id) => {
             const source = sources.get(id);
 
@@ -116,7 +116,7 @@ function CitationSummary({
               <UnresolvedChip key={marker} marker={marker} raw={`[${marker}]`} />
             ))}
           </div>
-          <p className="text-xs leading-5 text-muted">
+          <p className="text-meta text-faint">
             {unresolved.length === 1
               ? "This citation doesn't match a source in this project."
               : "These citations don't match a source in this project."}{" "}
@@ -132,8 +132,8 @@ function CitationSummary({
 function WordCount({ words, target }: { words: number; target: number | null }) {
   if (target === null) {
     return (
-      <p className="text-sm text-muted">
-        <span className="font-semibold tabular-nums text-foreground">
+      <p className="text-meta text-faint">
+        <span className="font-mono text-foreground">
           {numberFormat.format(words)}
         </span>{" "}
         {words === 1 ? "word" : "words"} · no target set
@@ -145,20 +145,20 @@ function WordCount({ words, target }: { words: number; target: number | null }) 
   const percent = target > 0 ? (words / target) * 100 : 100;
 
   return (
-    <div className="w-full max-w-[16rem] space-y-1.5 sm:w-56">
-      <p className="text-sm text-muted">
-        <span className="font-semibold tabular-nums text-foreground">
-          {numberFormat.format(words)}
-        </span>
-        <span className="tabular-nums">{` / ${numberFormat.format(target)} words`}</span>
+    <div className="flex w-40 flex-col items-end gap-1">
+      <p className="font-mono text-meta text-foreground">
+        <span>{numberFormat.format(words)}</span>
+        <span>{` / ${numberFormat.format(target)} words`}</span>
       </p>
       <ProgressBar
         percent={percent}
         label="Your words against this section's target"
         valueText={`${numberFormat.format(words)} of ${numberFormat.format(target)} words`}
-        fillClassName={reached ? "bg-success" : "bg-primary"}
+        className="h-1 w-full"
+        trackClassName="bg-border-strong"
+        fillClassName="bg-foreground"
       />
-      <p className="text-xs text-muted">
+      <p className="text-label text-faint">
         {reached
           ? "Target reached · your words only"
           : `${numberFormat.format(target - words)} to go · your words only`}
@@ -175,9 +175,12 @@ export function SectionEditor({
   initialMode,
   remainingCredits,
   allowanceCredits,
+  position,
 }: {
   projectId: string;
   section: SectionEditorSection;
+  /** Where this section sits in the paper, for the header's "Section 2 of 4". */
+  position?: { index: number; count: number };
   /** Every source in this project: what a citation may resolve to. */
   sources: Map<string, ClaimSourceLabel>;
   /** The picker's view of this section, read on the server. */
@@ -201,6 +204,7 @@ export function SectionEditor({
     section.studentContent.length > 0 ? "read" : "write",
   );
   const [outcome, setOutcome] = useState<SaveSectionTextResult | null>(null);
+  const [citing, setCiting] = useState(false);
   const [pending, startTransition] = useTransition();
 
   // Counting and classifying trail the keystrokes, so typing stays smooth in a
@@ -348,33 +352,66 @@ export function SectionEditor({
           ? "All changes saved"
           : "Nothing written yet";
 
+  const citationCount = classifySectionCitations(shownText, projectSourceIds).resolved.length;
+
   return (
     // Leave enough scroll room to read the last critique line above the fixed study helper.
-    <article aria-labelledby={`${ids}-title`} className="space-y-6 pb-20">
-      <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
-        <h2
-          id={`${ids}-title`}
-          className="min-w-0 text-wrap-balance text-2xl leading-tight"
-        >
-          {section.title}
-        </h2>
+    <article aria-labelledby={`${ids}-title`} className="pb-20">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-border pb-3.5">
+        <div className="min-w-0 space-y-1">
+          <p className="text-meta text-faint">
+            {position ? `Draft · Section ${position.index} of ${position.count}` : "Draft"}
+          </p>
+          <h2 id={`${ids}-title`} className="text-wrap-balance text-figure font-semibold text-foreground">
+            {section.title}
+          </h2>
+        </div>
         <WordCount words={words} target={section.wordTarget} />
       </header>
 
       <div className="@container">
-        <div className="grid items-start gap-x-6 gap-y-8 @3xl:grid-cols-2">
+        <div className="grid items-start @3xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] @5xl:grid-cols-[minmax(0,1fr)_25rem]">
           {/* The student's column: theirs to write, saved as typed. */}
-          <section aria-labelledby={`${ids}-yours`} className="min-w-0 space-y-3">
-            <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
-              <h3 id={`${ids}-yours`} className="font-sans text-sm font-semibold tracking-normal text-foreground">
+          <section aria-labelledby={`${ids}-yours`} className="min-w-0 space-y-3 py-[18px] @3xl:pr-6">
+            <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+              <h3 id={`${ids}-yours`} className="text-meta font-medium text-faint">
                 Your writing
               </h3>
-              <Segmented
-                label="View your writing"
-                options={VIEW_OPTIONS}
-                value={view}
-                onChange={setView}
-              />
+              <div className="flex items-center gap-1.5">
+                {view === "write" ? (
+                  <button type="button" aria-expanded={citing} aria-controls={`${ids}-cite-picker`}
+                    onKeyDown={(event) => {
+                      if (citing && event.key === "Escape") {
+                        event.preventDefault();
+                        setCiting(false);
+                        restoreWritingFocus();
+                      }
+                    }}
+                    onClick={() => {
+                      if (citing) {
+                        setCiting(false);
+                        restoreWritingFocus();
+                      } else {
+                        setCiting(true);
+                      }
+                    }}
+                    className="flex h-7 items-center gap-1.5 rounded-control border border-border-strong px-2.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-3">
+                      <path d="M10 7H6a2 2 0 0 0-2 2v4h4l-2 4M20 7h-4a2 2 0 0 0-2 2v4h4l-2 4" />
+                    </svg>
+                    Insert citation
+                  </button>
+                ) : null}
+                <Segmented
+                  label="View your writing"
+                  options={VIEW_OPTIONS}
+                  value={view}
+                  onChange={(next) => {
+                    setView(next);
+                    setCiting(false);
+                  }}
+                />
+              </div>
             </div>
 
             {view === "write" ? (
@@ -398,15 +435,16 @@ export function SectionEditor({
                 }}
                 rows={18}
                 placeholder="Write this section in your own words."
+                className="rounded-card! px-5! py-4! text-[15px]! leading-[1.8]! sm:px-6! sm:py-5!"
               />
             ) : (
-              <div className="min-h-[220px] rounded-[24px] border border-border bg-surface px-4 py-3">
+              <div className="min-h-[240px] rounded-card border border-border-strong bg-surface px-5 py-4 sm:px-6 sm:py-5">
                 {text.length > 0 ? (
-                  <div className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground">
+                  <div className="whitespace-pre-wrap break-words text-[15px] leading-[1.8] text-foreground">
                     <SectionProse projectId={projectId} text={shownText} sources={sources} />
                   </div>
                 ) : (
-                  <p className="text-sm leading-7 text-muted">
+                  <p className="text-reading text-faint">
                     Nothing written yet. Switch to Write to start.
                   </p>
                 )}
@@ -419,10 +457,13 @@ export function SectionEditor({
                 sources={sources}
                 onInsert={insertCitation}
                 onClose={() => restoreWritingFocus()}
+                open={citing}
+                onOpenChange={setCiting}
+                panelId={`${ids}-cite`}
               />
             ) : null}
 
-            {insertedCitation ? <p role="status" className="text-xs leading-5 text-muted">{insertedCitation}</p> : null}
+            {insertedCitation ? <p role="status" className="text-meta text-faint">{insertedCitation}</p> : null}
 
             {view === "write" ? (
               <CitationSummary
@@ -434,20 +475,20 @@ export function SectionEditor({
             ) : null}
 
             {tooLong ? (
-              <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+              <p className="rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
                 {`This section is ${numberFormat.format(text.length)} characters, over the ${numberFormat.format(MAX_SECTION_TEXT_LENGTH)} one section can hold. Move part of it into another section to save.`}
               </p>
             ) : null}
 
             {outcome?.status === "error" ? (
-              <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+              <p className="rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
                 {outcome.message}
               </p>
             ) : null}
 
             {outcome?.status === "changed" ? (
-              <div className="space-y-3 rounded-2xl border border-warning/25 bg-warning/10 px-4 py-3">
-                <p className="text-sm leading-6 text-foreground">{outcome.message}</p>
+              <div className="space-y-3 rounded-panel border border-warning/45 px-3.5 py-3">
+                <p className="text-ui text-foreground">{outcome.message}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
@@ -469,11 +510,18 @@ export function SectionEditor({
               </div>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
-              <p role="status" className="text-xs text-muted">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+              <p role="status" className="flex items-center gap-1.5 text-meta text-faint">
+                <span aria-hidden="true" className={"size-1.5 rounded-full " + (dirty ? "bg-warning" : "bg-faint")} />
                 {status}
               </p>
-              <div className="flex flex-wrap gap-2">
+              <span className="text-meta text-faint">
+                {"· "}
+                {citationCount === 0
+                  ? "No citations yet"
+                  : `${citationCount} ${citationCount === 1 ? "citation" : "citations"}`}
+              </span>
+              <div className="ml-auto flex flex-wrap gap-2">
                 {dirty ? (
                   <Button size="sm" variant="ghost" disabled={pending} onClick={discard}>
                     Discard changes
@@ -481,6 +529,7 @@ export function SectionEditor({
                 ) : null}
                 <Button
                   size="sm"
+                  variant={dirty ? "primary" : "secondary"}
                   title="Save (Ctrl+S)"
                   disabled={!dirty || pending || tooLong}
                   onClick={() => save()}
@@ -493,7 +542,7 @@ export function SectionEditor({
 
           {/* The AI's column: how much help this section gets, and what the AI
               wrote — read-only, and marked as the AI's at every turn. */}
-          <div className="min-w-0 space-y-6">
+          <aside aria-label="AI help for this section" className="min-w-0 border-t border-border @3xl:border-l @3xl:border-t-0">
             {assist ? (
               <AssistModePicker
                 key={initialMode ?? "default"}
@@ -516,7 +565,7 @@ export function SectionEditor({
               aiFirstUsed={section.aiFirstUsed}
               sources={sources}
             />
-          </div>
+          </aside>
         </div>
       </div>
       <CritiquePanel

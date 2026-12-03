@@ -76,7 +76,7 @@ export function SourceList({
         <BatchCardButton projectId={projectId} missingCardCount={missingCardCount} />
 
         {sources.length > 0 && !atCap ? (
-          <span className="text-xs font-medium text-muted">
+          <span className="text-meta font-medium text-muted">
             {`${sources.length} of ${MAX_SOURCES_PER_PROJECT} sources`}
           </span>
         ) : null}

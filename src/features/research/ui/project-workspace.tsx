@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import type { ResearchPhase } from "@prisma/client";
+import { ResearchPhase } from "@prisma/client";
 import { researchChatHref, type ProjectResearchChat } from "@/src/features/research/domain/chats";
 import { getPhases, parsePhaseParam, toPhaseParam } from "@/src/features/research/domain/phases";
 import { ResearchChatList } from "@/src/features/research/ui/research-chat-list";
@@ -24,91 +24,174 @@ type ProjectNavigation = {
   archived: boolean;
 };
 
-function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, nextStep, onNavigate, onRename, onDelete }: {
+/** The Draft tab's sections, as the project column lists them. */
+export type DraftNavigation = {
+  sections: { id: string; title: string; words: number; wordTarget: number | null }[];
+  /** The student's words across the paper. AI text is never counted. */
+  paperWords: number;
+  /** The sum of the sections that have a target; null when none do. */
+  paperTarget: number | null;
+};
+
+const numberFormat = new Intl.NumberFormat("en-US");
+const columnLabel = "px-1.5 pb-1.5 text-label font-medium text-faint";
+
+function DraftSections({ draft, sectionHref, outlineHref, activeSectionId, onNavigate }: {
+  draft: DraftNavigation;
+  sectionHref: (id: string) => string;
+  outlineHref: string;
+  activeSectionId: string | null;
+  onNavigate?: () => void;
+}) {
+  const percent = draft.paperTarget ? Math.min(100, (draft.paperWords / draft.paperTarget) * 100) : 0;
+  return (
+    <>
+      <nav aria-label="Sections" className="flex flex-col gap-px">
+        <h3 className={columnLabel}>Sections</h3>
+        {draft.sections.map((section) => (
+          <Link key={section.id} href={sectionHref(section.id)} scroll={false} onNavigate={onNavigate}
+            aria-current={section.id === activeSectionId ? "true" : undefined}
+            className="flex min-h-[30px] items-center gap-2 rounded-row px-1.5 py-1 text-ui text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-active aria-[current=true]:font-medium aria-[current=true]:text-foreground">
+            <span className="min-w-0 flex-1 truncate">{section.title}</span>
+            <span className="shrink-0 font-mono text-label text-faint">
+              {numberFormat.format(section.words)}w<span className="sr-only"> written</span>
+            </span>
+          </Link>
+        ))}
+        <Link href={outlineHref} onNavigate={onNavigate} aria-label="Add a section in Outline"
+          className="flex min-h-[30px] items-center gap-1.5 rounded-row px-1.5 text-ui text-faint transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          Add a section
+        </Link>
+      </nav>
+      <section aria-label="Paper word count" className="mt-auto space-y-1.5 rounded-panel border border-border p-3">
+        <p className="flex justify-between gap-2 text-meta">
+          <span className="text-faint">Paper</span>
+          <span className="font-mono text-foreground">
+            {numberFormat.format(draft.paperWords)}{draft.paperTarget ? ` / ${numberFormat.format(draft.paperTarget)}` : ""} words
+          </span>
+        </p>
+        {draft.paperTarget ? (
+          <div className="h-1 overflow-hidden rounded-full bg-border-strong">
+            <div className="h-full bg-foreground" style={{ width: percent + "%" }} />
+          </div>
+        ) : null}
+        <p className="text-label text-faint">Your words only. AI text is not counted.</p>
+      </section>
+    </>
+  );
+}
+
+function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, nextStep, draft, sectionHref, activeSectionId, onNavigate, onRename, onDelete }: {
   project: ProjectNavigation;
   phase: ResearchPhase | null;
   phaseHref: (phase: ResearchPhase) => string;
   chats: ProjectResearchChat[];
   activeSessionId?: string;
   nextStep?: { message: string; href: string; label: string } | null;
+  draft?: DraftNavigation;
+  sectionHref: (id: string) => string;
+  activeSectionId: string | null;
   onNavigate?: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
 }) {
   const guidanceId = useId();
   const [showGuidance, setShowGuidance] = useState(false);
+  const phases = getPhases();
+  const currentIndex = phases.findIndex((item) => item.phase === project.phase);
+  const drafting = phase === ResearchPhase.DRAFT && draft !== undefined && draft.sections.length > 0;
 
   return (
-    <div className="min-w-0 space-y-5">
-      <header className="space-y-2">
-        <Link href="/research" onNavigate={onNavigate} className="inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="mr-1 size-4">
-            <path d="m14 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          Research
-        </Link>
-        <h2 className="wrap-anywhere font-serif text-xl leading-tight text-foreground">{project.title}</h2>
-        <p className="wrap-anywhere text-xs leading-5 text-muted">{project.meta}</p>
+    <div className="flex min-h-full min-w-0 flex-col gap-[18px]">
+      <Link href="/research" onNavigate={onNavigate}
+        className="inline-flex items-center gap-1 self-start px-1.5 text-meta text-faint transition-colors hover:text-foreground">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="size-3">
+          <path d="m15 18-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        All projects
+      </Link>
+
+      <header className="space-y-1 px-1.5">
+        <h2 className="wrap-anywhere text-[15px] font-semibold leading-tight text-foreground">{project.title}</h2>
+        <p className="wrap-anywhere text-meta text-faint">{project.meta}</p>
+        {project.archived ? <Badge size="sm">Archived</Badge> : null}
+        {project.details.length ? (
+          <details className="text-meta text-faint">
+            <summary className="cursor-pointer underline-offset-4 hover:text-foreground hover:underline">Project details</summary>
+            <p className="mt-1 wrap-anywhere">{project.details.join(" · ")}</p>
+          </details>
+        ) : null}
         {phase ? (
           <Link href={researchChatHref(project.id, activeSessionId)} onNavigate={onNavigate}
-            className="block text-sm font-medium text-primary underline-offset-4 hover:underline">
+            className="inline-block pt-1 text-meta text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground">
             Back to chat
           </Link>
         ) : null}
-        {project.archived ? <Badge size="sm">Archived</Badge> : null}
-        {project.details.length ? (
-          <details className="text-xs text-muted">
-            <summary className="cursor-pointer underline-offset-4 hover:underline">Project details</summary>
-            <p className="mt-1.5 wrap-anywhere">{project.details.join(" · ")}</p>
-          </details>
-        ) : null}
       </header>
 
-      <nav aria-label="Project phases" className="space-y-1">
-        <h3 className="px-2 text-xs font-semibold text-muted">Workspace</h3>
-        {getPhases().map((item) => (
-          <div key={item.phase}>
-            <div className="flex items-center gap-1">
-              <Link href={phaseHref(item.phase)} onNavigate={onNavigate}
-                aria-current={phase === item.phase ? "page" : undefined}
-                className="flex min-h-9 min-w-0 flex-1 items-center rounded-xl px-2 py-1.5 text-sm hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold">
-                {item.label}
-              </Link>
-              {project.phase === item.phase ? (
-                <button type="button" aria-label={"Current project phase: " + item.label}
-                  aria-expanded={showGuidance} aria-controls={guidanceId} aria-describedby={guidanceId}
-                  onFocus={(event) => {
-                    if (event.currentTarget.matches(":focus-visible")) setShowGuidance(true);
-                  }}
-                  onClick={() => setShowGuidance((shown) => !shown)}
-                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-2 text-xs font-medium text-primary hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring">
-                  Current
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-                    className={showGuidance ? "size-3 rotate-180" : "size-3"}>
-                    <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
+      <nav aria-label="Project phases" className="flex flex-col gap-px">
+        <h3 className={columnLabel}>Phases</h3>
+        {phases.map((item, index) => {
+          const current = project.phase === item.phase;
+          return (
+            <div key={item.phase}>
+              <div className={"flex min-h-[30px] items-center rounded-row transition-colors " +
+                (phase === item.phase ? "bg-active" : "hover:bg-surface-2")}>
+                <Link href={phaseHref(item.phase)} onNavigate={onNavigate}
+                  aria-current={phase === item.phase ? "page" : undefined}
+                  className="flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-row px-1.5 text-ui text-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:font-medium aria-[current=page]:text-foreground">
+                  <span aria-hidden="true" className="w-3.5 shrink-0 font-mono text-label text-faint">{index + 1}</span>
+                  <span className="truncate">{item.label}</span>
+                </Link>
+                {current ? (
+                  <button type="button" aria-label={"Current project phase: " + item.label}
+                    aria-expanded={showGuidance} aria-controls={guidanceId} aria-describedby={guidanceId}
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(":focus-visible")) setShowGuidance(true);
+                    }}
+                    onClick={() => setShowGuidance((shown) => !shown)}
+                    className="inline-flex h-[30px] shrink-0 items-center gap-0.5 rounded-row px-1.5 text-label text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                    Current
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                      className={showGuidance ? "size-3 rotate-180" : "size-3"}>
+                      <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                ) : index < currentIndex ? (
+                  <span className="shrink-0 px-1.5 text-label text-faint">Done</span>
+                ) : null}
+              </div>
+              {current ? (
+                <p id={guidanceId} hidden={!showGuidance} className="px-1.5 pb-2 pl-7 pt-1 text-meta text-faint">{item.nextStep}</p>
               ) : null}
             </div>
-            {project.phase === item.phase ? (
-              <p id={guidanceId} hidden={!showGuidance} className="px-2 pb-2 pt-1 text-xs leading-5 text-muted">{item.nextStep}</p>
-            ) : null}
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
-      <ResearchChatList projectId={project.id} chats={chats} activeSessionId={activeSessionId}
-        onNavigate={onNavigate} onRename={onRename} onDelete={onDelete} />
+      {drafting ? (
+        <DraftSections draft={draft} sectionHref={sectionHref} activeSectionId={activeSectionId}
+          outlineHref={phaseHref(ResearchPhase.OUTLINE)} onNavigate={onNavigate} />
+      ) : (
+        <>
+          <ResearchChatList projectId={project.id} chats={chats} activeSessionId={activeSessionId}
+            onNavigate={onNavigate} onRename={onRename} onDelete={onDelete} />
 
-      {nextStep ? (
-        <section aria-label="Next step" className="space-y-1.5 rounded-2xl border border-border bg-surface px-3 py-2.5 text-sm">
-          <h3 className="text-xs font-semibold text-muted">Next step</h3>
-          <p className="wrap-anywhere leading-5">{nextStep.message}</p>
-          <Link href={nextStep.href} onNavigate={onNavigate} className="inline-block font-medium text-primary underline-offset-4 hover:underline">
-            {nextStep.label}
-          </Link>
-        </section>
-      ) : null}
+          {nextStep ? (
+            <section aria-label="Next step" className="mt-auto space-y-1 rounded-panel border border-border p-3">
+              <h3 className="text-label text-faint">Next step</h3>
+              <p className="wrap-anywhere text-ui text-foreground">{nextStep.message}</p>
+              <Link href={nextStep.href} onNavigate={onNavigate}
+                className="inline-block text-meta text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground">
+                {nextStep.label}
+              </Link>
+            </section>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
@@ -120,6 +203,7 @@ type ProjectWorkspaceProps = {
   chats: ProjectResearchChat[];
   nextStep?: { message: string; href: string; label: string } | null;
   context?: ProjectContextData;
+  draft?: DraftNavigation;
 };
 
 export function ProjectWorkspace(props: ProjectWorkspaceProps) {
@@ -129,7 +213,7 @@ export function ProjectWorkspace(props: ProjectWorkspaceProps) {
   ) : workspace;
 }
 
-function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context }: ProjectWorkspaceProps) {
+function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context, draft }: ProjectWorkspaceProps) {
   const params = useSearchParams();
   const path = usePathname();
   const contextPanel = useResearchContextPanel();
@@ -156,8 +240,11 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context 
   const phase = tabs.length ? parsePhaseParam(tabs.length === 1 ? tabs[0] : tabs) : null;
   const activeSessionId = params.get("chat") ?? localChats.createdId;
   const activeChat = localChats.rows.find(({ id }) => id === activeSessionId);
+  const activeSectionId = draft?.sections.some(({ id }) => id === params.get("section"))
+    ? params.get("section") : draft?.sections[0]?.id ?? null;
   const columnProps = {
-    project, phase, chats: localChats.rows, nextStep, activeSessionId,
+    project, phase, chats: localChats.rows, nextStep, activeSessionId, draft, activeSectionId,
+    sectionHref: (id: string) => path + "?tab=" + toPhaseParam(ResearchPhase.DRAFT) + "&section=" + encodeURIComponent(id),
     onRename: (id: string, title: string) => setLocalChats((current) => ({
       ...current, rows: current.rows.map((row) => row.id === id ? { ...row, title } : row),
     })),
@@ -177,44 +264,62 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context 
   };
   const closeDrawer = () => setDrawerLocation(null);
 
+  const chatTitle = activeChat?.title ?? "New chat";
+  const phaseLabel = phase ? getPhases().find((item) => item.phase === phase)?.label : null;
+
   return (
-    <div className="min-w-0 lg:-mx-8 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside aria-label="Project" className="hidden w-60 shrink-0 self-start border-r border-border px-4 pb-6 lg:sticky lg:top-0 lg:block lg:max-h-dvh lg:overflow-y-auto lg:pt-2">
+    <div className="min-w-0 lg:-mx-8 lg:-my-8 lg:grid lg:min-h-dvh lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside aria-label="Project" className="hidden w-60 shrink-0 self-start border-r border-border px-3 py-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:overflow-y-auto">
         <ProjectColumn {...columnProps} />
       </aside>
 
       <div ref={contextPanel?.measureDock} className="flex min-w-0">
         {/* The dock leaves 36rem for this column, including two 0.5rem gutters. */}
-        <div className={"min-w-0 flex-1 lg:px-8" + (contextDocked ? " xl:px-2" : " xl:px-5 2xl:px-8")}>
-          <header className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 lg:hidden">
-              <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-expanded={drawerOpen}
-                aria-controls={drawerOpen ? drawerId : undefined} onClick={() => setDrawerLocation(location)}>
-                Project menu
-              </Button>
-              {phase ? (
-                <Link href={researchChatHref(project.id, activeSessionId)} className="text-sm font-medium text-primary">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className={"sticky top-0 z-10 -mx-6 mb-4 flex min-h-[52px] min-w-0 items-center gap-2.5 border-b border-border bg-background px-6 lg:mx-0 lg:mb-0" +
+            (contextDocked ? " lg:px-4" : " lg:px-5")}>
+            <Button size="sm" variant="secondary" className="lg:hidden" aria-haspopup="dialog" aria-expanded={drawerOpen}
+              aria-controls={drawerOpen ? drawerId : undefined} onClick={() => setDrawerLocation(location)}>
+              Project menu
+            </Button>
+            {phase === null ? (
+              <h1 className="min-w-0 flex-1 truncate text-reading font-medium text-foreground">{chatTitle}</h1>
+            ) : (
+              <p className="min-w-0 flex-1 truncate text-reading font-medium text-foreground">
+                {phaseLabel}
+                <Link href={researchChatHref(project.id, activeSessionId)}
+                  className="ml-3 text-meta font-normal text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground lg:hidden">
                   Back to chat
                 </Link>
-              ) : null}
-            </div>
-            {context && <div className="ml-auto"><ContextPanelToggle /></div>}
+              </p>
+            )}
+            {phase === null ? (
+              <span className="hidden h-[26px] shrink-0 items-center gap-1.5 rounded-full border border-border-strong px-2.5 text-meta text-muted sm:flex">
+                <span aria-hidden="true" className={"size-[7px] rounded-full " + (chat.sourceCount ? "bg-foreground" : "border-[1.5px] border-faint")} />
+                {chat.sourceCount
+                  ? `Using your ${chat.sourceCount} ${chat.sourceCount === 1 ? "source" : "sources"}`
+                  : "No source cards yet"}
+              </span>
+            ) : null}
+            {context && <ContextPanelToggle />}
           </header>
 
-          <div id="research-chat" hidden={phase !== null} className="min-w-0 scroll-mt-4">
-            <ResearchChat key={chat.sessionId ?? chat.launchToken ?? "new"} {...chat}
-              projectId={project.id} projectTitle={project.title} title={activeChat?.title}
-              onChatCreated={(row) => setLocalChats((current) => ({
-                ...current, createdId: row.id, rows: [row, ...current.rows.filter(({ id }) => id !== row.id)],
-              }))} />
+          <div className={"min-w-0 flex-1" + (contextDocked ? " lg:px-4" : " lg:px-7")}>
+            <div id="research-chat" hidden={phase !== null} className="min-w-0 scroll-mt-16">
+              <ResearchChat key={chat.sessionId ?? chat.launchToken ?? "new"} {...chat}
+                projectId={project.id} projectTitle={project.title} title={activeChat?.title}
+                onChatCreated={(row) => setLocalChats((current) => ({
+                  ...current, createdId: row.id, rows: [row, ...current.rows.filter(({ id }) => id !== row.id)],
+                }))} />
+            </div>
+            {/* Keep editors mounted when switching views so local drafts survive. */}
+            {getPhases().map((item) => (
+              <section key={item.phase} aria-label={item.label} hidden={item.phase !== phase} className="min-w-0 py-6">
+                <h1 className="sr-only">{item.label} · {project.title}</h1>
+                {panels[item.phase]}
+              </section>
+            ))}
           </div>
-          {/* Keep editors mounted when switching views so local drafts survive. */}
-          {getPhases().map((item) => (
-            <section key={item.phase} aria-label={item.label} hidden={item.phase !== phase} className="min-w-0">
-              <h1 className="sr-only">{item.label} · {project.title}</h1>
-              {panels[item.phase]}
-            </section>
-          ))}
         </div>
         {context && <ProjectContextPanel data={context} />}
       </div>

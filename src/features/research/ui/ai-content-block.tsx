@@ -1,9 +1,8 @@
-import { useId, type SVGProps } from "react";
+import { useId } from "react";
 import type { DraftAssistMode } from "@prisma/client";
 import { countSectionWords } from "@/src/features/research/domain/section-text";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
-import { Badge } from "@/src/ui/badge";
 
 // A section's AI text, unmistakably the AI's (R5-8, R5-9).
 //
@@ -21,19 +20,6 @@ const AI_MODE_LABELS: Partial<Record<DraftAssistMode, string>> = {
   STRUCTURE: "Scaffold",
   DRAFT: "Draft",
 };
-
-function SparkIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path
-        d="M12 3.5c.5 4.3 2.2 6 6.5 6.5-4.3.5-6 2.2-6.5 6.5-.5-4.3-2.2-6-6.5-6.5 4.3-.5 6-2.2 6.5-6.5ZM18.5 15.5c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 export function AiContentBlock({
   projectId,
@@ -56,29 +42,25 @@ export function AiContentBlock({
   const modeLabel = aiContentMode ? AI_MODE_LABELS[aiContentMode] : undefined;
 
   return (
-    <section aria-labelledby={headingId} className="min-w-0 space-y-3">
-      <div className="flex min-h-10 flex-wrap items-center gap-2">
-        <SparkIcon className="size-4 shrink-0 text-accent" />
-        <h3
-          id={headingId}
-          className="font-sans text-sm font-semibold tracking-normal text-foreground"
-        >
+    <section aria-labelledby={headingId} className="min-w-0 space-y-2.5 px-5 py-[18px]">
+      <div className="flex min-h-5 flex-wrap items-center gap-2">
+        <h3 id={headingId} className="text-meta font-medium text-faint">
           Written by AI
         </h3>
         {modeLabel ? (
-          <Badge size="sm" tone="neutral">
+          <span className="flex h-[18px] items-center rounded-control border border-border-stronger px-1.5 font-mono text-[10px] text-muted">
             {modeLabel}
-          </Badge>
+          </span>
         ) : null}
       </div>
 
-      <div className="rounded-[24px] border border-dashed border-accent/50 bg-accent/[0.07] px-4 py-3">
+      <div className="rounded-panel border border-dashed border-border-stronger px-4 py-3.5">
         {aiContent.length > 0 ? (
-          <div className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground">
+          <div className="whitespace-pre-wrap break-words text-ui leading-[1.65] text-muted">
             <SectionProse projectId={projectId} text={aiContent} sources={sources} />
           </div>
         ) : (
-          <p className="text-sm leading-7 text-muted">
+          <p className="text-ui text-faint">
             {aiFirstUsed
               ? "No AI text is in this section now."
               : "No AI text has been generated for this section."}
@@ -86,7 +68,7 @@ export function AiContentBlock({
         )}
       </div>
 
-      <div className="space-y-1 text-xs leading-5 text-muted">
+      <div className="space-y-1 text-label text-faint">
         {aiContent.length > 0 ? (
           <p>
             <span className="tabular-nums">
@@ -94,7 +76,9 @@ export function AiContentBlock({
             </span>
             , not counted toward your target. It stays here, apart from your writing.
           </p>
-        ) : null}
+        ) : (
+          <p>Stays separate from your writing.</p>
+        )}
         {aiFirstUsed ? (
           <p>
             {`AI first wrote in this section on ${aiFirstUsed}. That date stays on the section's record.`}

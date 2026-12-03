@@ -34,13 +34,13 @@ export function ReviewRun({ projectId, revision, blocked, estimate, remaining, h
       <Button type="submit" size="sm" disabled={Boolean(blocked) || insufficient || pending}>
         {pending ? "Reviewing saved writing…" : hasSaved ? "Run AI review again" : "Run AI review"}
       </Button>
-      <p className="text-xs leading-5 text-muted" role="status">
+      <p className="text-meta leading-5 text-muted" role="status">
         {blocked ?? (insufficient ? "Your remaining credits are below the estimate. "
           : "")}
         {estimate !== null ? "Estimated " + estimate + " credits · " + remaining + " remaining" : ""}
         {result.saved && !pending ? " · Review saved" : ""}
       </p>
-      {result.message ? <p role="alert" className="text-sm text-error">{result.message}</p> : null}
+      {result.message ? <p role="alert" className="text-ui text-warning">{result.message}</p> : null}
     </form>
   );
 }

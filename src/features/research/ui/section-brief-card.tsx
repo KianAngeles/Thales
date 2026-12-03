@@ -40,7 +40,7 @@ function BriefSection({
 }) {
   return (
     <div className="space-y-1.5">
-      <h5 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h5 className="text-label font-medium text-faint">
         {label}
       </h5>
       {children}
@@ -73,20 +73,20 @@ export function SectionBriefCard({
       {/* Two causes, two remedies (#108): the banner names the one that
           applied when the brief was written. */}
       {brief.generic && brief.genericReason === "no-section-sources" ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           This brief was written with no source assigned to this section that
           could ground it, so it describes the shape of the section and not your
           literature. Assign sources read in full, then regenerate it.
         </p>
       ) : brief.generic ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           This brief was written before you synthesised any sources, so it
           describes the shape of the section and not your literature. Synthesise,
           then regenerate it to have your sources brought in.
         </p>
       ) : (
         // Which button produced it. The two look alike and ground differently.
-        <p className="text-xs leading-5 text-muted">
+        <p className="text-meta leading-5 text-muted">
           {brief.scope === "section"
             ? `Drawn only from the ${brief.packSourceIds.length} source${brief.packSourceIds.length === 1 ? "" : "s"} assigned to this section when it was written.`
             : "Drawn from your whole project's sources, not only the ones assigned to this section."}
@@ -95,13 +95,13 @@ export function SectionBriefCard({
 
       {brief.purpose ? (
         <BriefSection label="What this section does">
-          <p className="text-sm leading-7 text-foreground">{brief.purpose}</p>
+          <p className="text-ui leading-7 text-foreground">{brief.purpose}</p>
         </BriefSection>
       ) : null}
 
       {brief.argument ? (
         <BriefSection label="The argument it has to land">
-          <p className="text-sm leading-7 text-foreground">
+          <p className="text-ui leading-7 text-foreground">
             <ProseWithChips
               projectId={projectId}
               text={brief.argument}
@@ -114,7 +114,7 @@ export function SectionBriefCard({
 
       {brief.avoid ? (
         <BriefSection label="What belongs elsewhere">
-          <p className="text-sm leading-7 text-muted">{brief.avoid}</p>
+          <p className="text-ui leading-7 text-muted">{brief.avoid}</p>
         </BriefSection>
       ) : null}
 
@@ -125,9 +125,9 @@ export function SectionBriefCard({
               <li key={claim.text} className="flex gap-2.5">
                 <span
                   aria-hidden
-                  className="mt-2.5 size-1.5 shrink-0 rounded-full bg-primary/50"
+                  className="mt-2.5 size-1.5 shrink-0 rounded-full bg-active"
                 />
-                <p className="text-sm leading-7 text-foreground">
+                <p className="text-ui leading-7 text-foreground">
                   <ProseWithChips
                     projectId={projectId}
                     text={claim.text}
@@ -150,9 +150,9 @@ export function SectionBriefCard({
       ) : null}
 
       {interpretations.length > 0 ? (
-        <div className="space-y-1.5 rounded-2xl border border-border/60 bg-surface/40 px-4 py-3">
+        <div className="space-y-1.5 rounded-panel border border-border bg-surface px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h5 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+            <h5 className="text-label font-medium text-faint">
               Not tied to a source
             </h5>
             <Badge size="sm" tone="neutral">
@@ -162,13 +162,13 @@ export function SectionBriefCard({
           {/* §4: an unanchored sentence never renders looking like a finding.
               Said out loud rather than left to the styling, because a student
               skimming reads the sentence and not the border around it. */}
-          <p className="text-xs leading-5 text-muted">
+          <p className="text-meta leading-5 text-muted">
             Nothing in your sources was cited for these. Treat them as prompts to
             check, not as findings.
           </p>
           <ul className="mt-1.5 space-y-1.5">
             {interpretations.map((claim) => (
-              <li key={claim.text} className="text-sm leading-7 text-muted">
+              <li key={claim.text} className="text-ui leading-7 text-muted">
                 <ProseWithChips
                   projectId={projectId}
                   text={claim.text}
@@ -182,9 +182,9 @@ export function SectionBriefCard({
       ) : null}
 
       {brief.methodology ? (
-        <div className="space-y-3 rounded-2xl border border-border bg-surface/60 px-4 py-3.5">
+        <div className="space-y-3 rounded-panel border border-border bg-surface px-4 py-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h5 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+            <h5 className="text-label font-medium text-faint">
               Methodology guidance
             </h5>
             <Badge size="sm" tone="neutral">
@@ -195,7 +195,7 @@ export function SectionBriefCard({
           {/* §3 names ADVICE as the level most likely to drift into confident
               field-specific claims, and requires the UI to label it as process
               guidance rather than findings. This is that label. */}
-          <p className="text-xs leading-5 text-muted">
+          <p className="text-meta leading-5 text-muted">
             How to choose and justify each of these — not a claim about what is
             true in your field, and not a decision made for you. Each one is a
             question only you can answer.
@@ -211,10 +211,10 @@ export function SectionBriefCard({
 
               return (
                 <div key={key} className="space-y-1">
-                  <dt className="text-xs font-semibold text-foreground">
+                  <dt className="text-meta font-semibold text-foreground">
                     {label}
                   </dt>
-                  <dd className="space-y-1.5 text-sm leading-7 text-muted">
+                  <dd className="space-y-1.5 text-ui leading-7 text-muted">
                     {/* The question first, and typographically the loudest
                         thing in the row. #107: the panel claimed this was not
                         a decision made for the student while the text under it
@@ -250,8 +250,8 @@ export function SectionBriefCard({
                     ) : null}
 
                     {point.justifyAgainst ? (
-                      <p className="text-xs leading-6">
-                        <span className="font-semibold uppercase tracking-[0.12em] text-muted/80">
+                      <p className="text-meta leading-6">
+                        <span className="font-medium text-faint/80">
                           Be ready to defend it against
                         </span>{" "}
                         <ProseWithChips

@@ -21,7 +21,7 @@ export function CredibilityNotes({
 
   return (
     <section className="space-y-2.5">
-      <h4 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h4 className="text-label font-medium text-faint">
         Observations
       </h4>
 
@@ -30,7 +30,7 @@ export function CredibilityNotes({
           <li
             key={observation.id}
             className={[
-              "flex gap-2.5 text-sm leading-6",
+              "flex gap-2.5 text-ui leading-6",
               observation.tone === "caution" ? "text-warning" : "text-muted",
             ].join(" ")}
           >
@@ -47,7 +47,7 @@ export function CredibilityNotes({
       </ul>
 
       {hasCaution(observations) ? (
-        <p className="text-xs leading-5 text-muted">
+        <p className="text-meta leading-5 text-muted">
           These are things worth a second look, not a judgement on the paper.
           Nothing here has read it.
         </p>

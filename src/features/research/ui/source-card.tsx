@@ -24,7 +24,7 @@ function Section({
 }) {
   return (
     <section className="space-y-2">
-      <h4 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h4 className="text-label font-medium text-faint">
         {title}
       </h4>
       {children}
@@ -85,7 +85,7 @@ export function SourceCardView({
         ) : null}
 
         {generatedAt ? (
-          <span className="text-xs font-medium text-muted">
+          <span className="text-meta font-medium text-muted">
             {`Generated ${formatDateTime(generatedAt)}`}
           </span>
         ) : null}
@@ -95,7 +95,7 @@ export function SourceCardView({
           `QuizQuestion.editedAt` contract: the warning says nobody has checked
           what the extraction produced, and somebody now has. */}
       {degradedGrounding && !editedAt ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           This card was written from text pulled out of the PDF, not from the
           PDF itself. Tables and figures often survive that badly — check
           anything that looks like a number against the paper beside it.
@@ -106,7 +106,7 @@ export function SourceCardView({
           correcting what the card says does not read the part of the paper
           the model never saw. */}
       {partialRead ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           This paper was too long to send whole to the free model, so the card
           was written from its beginning and end — the abstract, introduction
           and method, and the discussion and conclusion. The middle, where
@@ -122,7 +122,7 @@ export function SourceCardView({
           allowance — so the card says what it may be carrying, and the
           regenerate control beside it is the deliberate way out. */}
       {predatesEmptyFields ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           This card was built before cards could leave a field empty. Where
           the paper says nothing, it may hold a sentence that is true of the
           whole topic rather than of this paper — and a synthesis will read
@@ -133,7 +133,7 @@ export function SourceCardView({
 
       {card.objective ? (
         <Section title="What the paper set out to do">
-          <p className="text-sm leading-8 text-foreground">{card.objective}</p>
+          <p className="text-ui leading-8 text-foreground">{card.objective}</p>
         </Section>
       ) : null}
 
@@ -142,8 +142,8 @@ export function SourceCardView({
           <dl className="grid gap-3 sm:grid-cols-2">
             {method.map(([label, value]) => (
               <div key={label} className="space-y-1">
-                <dt className="text-xs font-semibold text-muted">{label}</dt>
-                <dd className="text-sm leading-6 text-foreground">{value}</dd>
+                <dt className="text-meta font-semibold text-muted">{label}</dt>
+                <dd className="text-ui leading-6 text-foreground">{value}</dd>
               </div>
             ))}
           </dl>
@@ -157,12 +157,12 @@ export function SourceCardView({
               <li key={finding.claim} className="flex gap-2.5">
                 <span
                   aria-hidden
-                  className="mt-2.5 size-1.5 shrink-0 rounded-full bg-primary/50"
+                  className="mt-2.5 size-1.5 shrink-0 rounded-full bg-active"
                 />
-                <p className="text-sm leading-7 text-foreground">
+                <p className="text-ui leading-7 text-foreground">
                   {finding.claim}
                   {finding.pageRef ? (
-                    <span className="ml-2 text-xs font-medium text-muted">
+                    <span className="ml-2 text-meta font-medium text-muted">
                       {finding.pageRef}
                     </span>
                   ) : null}
@@ -177,7 +177,7 @@ export function SourceCardView({
         <Section title="Limitations the paper states">
           <ul className="space-y-1.5">
             {card.limitations.map((limitation) => (
-              <li key={limitation} className="text-sm leading-7 text-muted">
+              <li key={limitation} className="text-ui leading-7 text-muted">
                 {limitation}
               </li>
             ))}
@@ -187,14 +187,14 @@ export function SourceCardView({
 
       {card.relevanceToQuestion ? (
         <Section title="Relevance to your question">
-          <p className="text-sm leading-8 text-foreground">
+          <p className="text-ui leading-8 text-foreground">
             {card.relevanceToQuestion}
           </p>
         </Section>
       ) : null}
 
       {provider ? (
-        <p className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+        <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-meta font-medium text-muted">
           {`Written by ${PROVIDER_LABELS[provider] ?? provider}${model ? ` (${model})` : ""}.`}
         </p>
       ) : null}

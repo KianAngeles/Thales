@@ -94,7 +94,7 @@ export function NoteComposer({
               aria-pressed={kind === value}
               onClick={() => setKind(value)}
               className={[
-                "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "rounded-full border px-3 py-1.5 text-meta font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 kind === value
                   ? "border-primary bg-primary text-on-primary"
                   : "border-border bg-surface text-muted hover:text-foreground",
@@ -106,7 +106,7 @@ export function NoteComposer({
         </div>
 
         <label className="block space-y-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <span className="text-label font-medium text-faint">
             The note
           </span>
           <Textarea
@@ -118,12 +118,12 @@ export function NoteComposer({
             required
           />
           {state.fieldErrors?.content ? (
-            <span className="text-sm text-error">{state.fieldErrors.content}</span>
+            <span className="text-ui text-warning">{state.fieldErrors.content}</span>
           ) : null}
         </label>
 
         <label className="block space-y-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <span className="text-label font-medium text-faint">
             Page
           </span>
           <Input
@@ -134,20 +134,20 @@ export function NoteComposer({
         </label>
 
         {quoteWithoutSource ? (
-          <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             A quote has to say which source it came from. Open the source and
             save it from there, or change this to an idea.
           </p>
         ) : null}
 
         {state.message ? (
-          <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
             {state.message}
           </p>
         ) : null}
 
         {state.fieldErrors?.sourceId ? (
-          <p className="text-sm text-error">{state.fieldErrors.sourceId}</p>
+          <p className="text-ui text-warning">{state.fieldErrors.sourceId}</p>
         ) : null}
 
         <div className="flex flex-wrap justify-end gap-3">

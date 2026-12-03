@@ -54,17 +54,19 @@ export default async function ResearchPage(props: {
   const notice =
     searchParams.notice === "deleted" ? notices.deleted : undefined;
 
+  const sourceCounts = Object.fromEntries(composerProjects.map((project) => [project.id, project.sourceCount]));
+
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[760px] pb-16">
       <NoticeToast notice={notice} />
-      <header className="mx-auto flex max-w-5xl items-center justify-between text-sm">
-        <span className="text-muted">Research</span>
-        <a href="#project-library" className="font-medium text-primary underline-offset-4 hover:underline">
-          Project library
+      <header className="flex items-center justify-between gap-4 pt-2">
+        <h1 className="text-title font-semibold text-foreground">Research</h1>
+        <a href="#project-library" className="text-meta text-muted underline-offset-4 hover:text-foreground hover:underline">
+          All projects
         </a>
       </header>
 
-      <div className="mx-auto max-w-[45rem] pt-14 sm:pt-[clamp(4rem,16vh,9rem)]">
+      <div className="mt-6">
         <ResearchLandingComposer projects={composerProjects} />
 
         {scholarToken ? (
@@ -73,33 +75,33 @@ export default async function ResearchPage(props: {
           </div>
         ) : null}
 
-        <div className="mt-10 grid gap-7 sm:grid-cols-2 sm:gap-10">
-          <section aria-labelledby="research-continue">
-            <h2 id="research-continue" className="font-sans text-xs font-semibold uppercase tracking-[0.12em] text-muted">Continue</h2>
+        <div className="mt-10 grid gap-8 sm:grid-cols-2">
+          <section aria-labelledby="research-continue" className="min-w-0">
+            <h2 id="research-continue" className="pb-2 text-label font-medium text-faint">Continue</h2>
             {chats.length ? (
-              <ul className="divide-y divide-border border-b border-border">
+              <ul className="divide-y divide-border border-y border-border">
                 {chats.flatMap((chat) => chat.researchProject ? [(
                   <li key={chat.id}>
                     <Link href={researchChatHref(chat.researchProject.id, chat.id)}
-                      className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm hover:text-primary">
+                      className="flex min-h-11 items-center justify-between gap-3 py-2 text-ui text-foreground transition-colors hover:text-muted">
                       <span className="min-w-0">
                         <span className="block truncate">{chat.title}</span>
-                        <span className="block truncate text-xs text-muted">{chat.researchProject.title}</span>
+                        <span className="block truncate text-meta text-faint">{chat.researchProject.title}</span>
                       </span>
-                      <time dateTime={chat.updatedAt.toISOString()} className="shrink-0 text-xs text-muted">{date.format(chat.updatedAt)}</time>
+                      <time dateTime={chat.updatedAt.toISOString()} className="shrink-0 text-meta text-faint">{date.format(chat.updatedAt)}</time>
                     </Link>
                   </li>
                 )] : [])}
               </ul>
-            ) : <p className="mt-3 text-sm text-muted">Recent project chats will appear here.</p>}
+            ) : <p className="text-ui text-muted">Recent project chats will appear here.</p>}
           </section>
-          {nextSteps.length > 0 && <section aria-labelledby="research-next-step">
-            <h2 id="research-next-step" className="font-sans text-xs font-semibold uppercase tracking-[0.12em] text-muted">Next step</h2>
-            <ul className="divide-y divide-border border-b border-border">
+          {nextSteps.length > 0 && <section aria-labelledby="research-next-step" className="min-w-0">
+            <h2 id="research-next-step" className="pb-2 text-label font-medium text-faint">Next step</h2>
+            <ul className="space-y-2">
               {nextSteps.map((step) => (
-                <li key={step.id} className="space-y-1 py-2.5">
-                  <p className="break-words text-xs text-muted">{step.title} · {step.phaseLabel}</p>
-                  <Link href={step.href} className="text-sm font-medium text-primary underline-offset-4 hover:underline">{step.message}</Link>
+                <li key={step.id} className="space-y-1 rounded-panel border border-border px-3 py-2.5">
+                  <p className="break-words text-meta text-faint">{step.title} · {step.phaseLabel}</p>
+                  <Link href={step.href} className="block text-ui text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">{step.message}</Link>
                 </li>
               ))}
             </ul>
@@ -107,10 +109,10 @@ export default async function ResearchPage(props: {
         </div>
       </div>
 
-      <section id="project-library" aria-labelledby="project-library-title"
-        className="mx-auto mt-16 max-w-5xl scroll-mt-6 space-y-5 border-t border-border pt-8 sm:mt-20">
-        <h2 id="project-library-title" className="text-2xl">Project library</h2>
-        <ResearchLibrary projects={projects} defaultCitationStyle={preferences.researchCitationStyle} />
+      <section id="project-library" aria-labelledby="project-library-title" className="mt-14 scroll-mt-6 space-y-4">
+        <h2 id="project-library-title" className="text-reading font-semibold text-foreground">Projects</h2>
+        <ResearchLibrary projects={projects} sourceCounts={sourceCounts}
+          defaultCitationStyle={preferences.researchCitationStyle} />
       </section>
     </div>
   );

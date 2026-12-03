@@ -23,7 +23,7 @@ function Section({
 }) {
   return (
     <section className="space-y-2">
-      <h4 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h4 className="text-label font-medium text-faint">
         {title}
       </h4>
       {children}
@@ -37,9 +37,9 @@ function PhraseList({ items }: { items: string[] }) {
       {items.map((item) => (
         <li
           key={item}
-          className="flex gap-2.5 text-sm leading-7 text-foreground"
+          className="flex gap-2.5 text-ui leading-7 text-foreground"
         >
-          <span aria-hidden className="mt-2.5 size-1.5 shrink-0 rounded-full bg-primary/50" />
+          <span aria-hidden className="mt-2.5 size-1.5 shrink-0 rounded-full bg-active" />
           <span>{item}</span>
         </li>
       ))}
@@ -82,7 +82,7 @@ export function QuestionSummaryCard({ saved }: { saved: SavedQuestion }) {
           ) : null}
         </div>
 
-        <p className="text-wrap-balance text-xl leading-9 text-foreground">
+        <p className="text-wrap-balance text-title leading-9 text-foreground">
           {saved.researchQuestion}
         </p>
       </div>
@@ -94,16 +94,16 @@ export function QuestionSummaryCard({ saved }: { saved: SavedQuestion }) {
               <li key={entry.question} className="flex gap-3">
                 <span
                   aria-hidden
-                  className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-xs font-semibold text-muted"
+                  className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-meta font-semibold text-muted"
                 >
                   {index + 1}
                 </span>
                 <div className="space-y-1">
-                  <p className="text-sm leading-7 text-foreground">
+                  <p className="text-ui leading-7 text-foreground">
                     {entry.question}
                   </p>
                   {entry.rationale ? (
-                    <p className="text-sm leading-6 text-muted">
+                    <p className="text-ui leading-6 text-muted">
                       {entry.rationale}
                     </p>
                   ) : null}
@@ -139,8 +139,8 @@ export function QuestionSummaryCard({ saved }: { saved: SavedQuestion }) {
               .filter(([, values]) => values.length > 0)
               .map(([label, values]) => (
                 <div key={label} className="space-y-1">
-                  <dt className="text-xs font-semibold text-muted">{label}</dt>
-                  <dd className="text-sm leading-6 text-foreground">
+                  <dt className="text-meta font-semibold text-muted">{label}</dt>
+                  <dd className="text-ui leading-6 text-foreground">
                     {values.join(", ")}
                   </dd>
                 </div>
@@ -154,16 +154,16 @@ export function QuestionSummaryCard({ saved }: { saved: SavedQuestion }) {
           <dl className="space-y-2">
             {hypotheses.nullHypothesis ? (
               <div className="flex gap-3">
-                <dt className="shrink-0 text-sm font-semibold text-muted">H₀</dt>
-                <dd className="text-sm leading-7 text-foreground">
+                <dt className="shrink-0 text-ui font-semibold text-muted">H₀</dt>
+                <dd className="text-ui leading-7 text-foreground">
                   {hypotheses.nullHypothesis}
                 </dd>
               </div>
             ) : null}
             {hypotheses.alternativeHypothesis ? (
               <div className="flex gap-3">
-                <dt className="shrink-0 text-sm font-semibold text-muted">H₁</dt>
-                <dd className="text-sm leading-7 text-foreground">
+                <dt className="shrink-0 text-ui font-semibold text-muted">H₁</dt>
+                <dd className="text-ui leading-7 text-foreground">
                   {hypotheses.alternativeHypothesis}
                 </dd>
               </div>
@@ -173,7 +173,7 @@ export function QuestionSummaryCard({ saved }: { saved: SavedQuestion }) {
       ) : null}
 
       {missing.length > 0 ? (
-        <p className="border-t border-border/60 pt-4 text-sm leading-6 text-muted">
+        <p className="border-t border-border pt-4 text-ui leading-6 text-muted">
           {`Still open: ${missing.join(", ")}. None of it blocks the next phase — fill it in when the shape of the study settles.`}
         </p>
       ) : null}

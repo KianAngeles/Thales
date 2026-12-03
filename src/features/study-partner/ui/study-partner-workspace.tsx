@@ -431,17 +431,16 @@ export function StudyPartnerWorkspace({
       sendError={sendError}
       placeholder={
         contextDocument
-          ? `Ask about ${contextDocument.title}`
-          : "Ask anything"
+          ? "Ask about this document…"
+          : hasMessages
+            ? "Ask a follow-up…"
+            : "Ask anything…"
       }
     />
   );
 
   return (
-    <div
-      {...dragHandlers}
-      className="study-partner-stage flex min-h-0 flex-1 flex-col overflow-hidden rounded-[38px] shadow-[var(--shadow)] backdrop-blur-2xl"
-    >
+    <div {...dragHandlers} className="relative flex min-h-0 flex-1 flex-col">
       <FileDropOverlay
         active={isDraggingOver}
         title="Drop your PDF to attach it"
@@ -449,6 +448,7 @@ export function StudyPartnerWorkspace({
       />
 
       <StudyContextHeader
+        title={activeSession?.title}
         document={contextDocument}
         previousDocument={previousDocument}
         disabled={sending}
@@ -473,10 +473,8 @@ export function StudyPartnerWorkspace({
       */}
       <div
         className={[
-          "study-partner-scrollbar flex min-h-0 flex-1 flex-col px-4 lg:px-8",
-          hasMessages
-            ? "overflow-hidden pb-4 pt-5 lg:pb-8 lg:pt-6"
-            : "overflow-y-auto pb-8 pt-8",
+          "study-partner-scrollbar flex min-h-0 flex-1 flex-col px-4 lg:px-6",
+          hasMessages ? "overflow-hidden" : "overflow-y-auto py-8",
         ].join(" ")}
       >
         <div className={hasMessages ? "min-h-0 flex-1" : "mt-auto"}>
@@ -492,34 +490,33 @@ export function StudyPartnerWorkspace({
               messages={localMessages}
             />
           ) : (
-            <div className="mx-auto max-w-2xl pb-8 text-center">
-              <h2 className="text-balance font-serif text-4xl leading-tight text-foreground lg:text-5xl">
+            <div className="mx-auto max-w-[700px] pb-6 text-center">
+              <h2 className="text-balance text-title font-semibold text-foreground">
                 {contextDocument
-                  ? "Ready when you are."
-                  : "What do you want to study today?"}
+                  ? `Ask about ${contextDocument.title}`
+                  : "Ask anything you're studying"}
               </h2>
-              <p className="mx-auto mt-4 max-w-lg text-balance text-sm leading-7 text-muted">
-                {contextDocument ? (
-                  <>
-                    Everything I answer here comes from{" "}
-                    <span className="font-semibold text-foreground">
-                      {contextDocument.title}
-                    </span>
-                    .
-                  </>
-                ) : (
-                  "Ask about anything you're studying. Attach a document and answers will come from it instead."
-                )}
+              <p className="mx-auto mt-2 max-w-md text-balance text-ui text-muted">
+                {contextDocument
+                  ? "Answers come from this document and nothing else."
+                  : "Answers come from general knowledge until you attach a document."}
               </p>
             </div>
           )}
         </div>
 
-        <div className={hasMessages ? "mt-5 lg:mt-6" : undefined}>{composer}</div>
+        <div className={hasMessages ? "pb-5 pt-4" : undefined}>
+          {composer}
+          <p className="mx-auto mt-1.5 max-w-[700px] text-balance text-center text-label text-faint">
+            {contextDocument
+              ? `Answers come from ${contextDocument.title}.`
+              : "Answers come from general knowledge. Attach a document to get answers grounded in your own material."}
+          </p>
+        </div>
 
         <div className={hasMessages ? undefined : "mb-auto"}>
           {hasMessages ? null : (
-            <div className="mx-auto mt-8 w-full max-w-2xl border-t border-border/50 pt-6">
+            <div className="mx-auto mt-8 w-full max-w-[700px] border-t border-border pt-6">
               <StudyIntentPrompts
                 mode={contextDocument ? "grounded" : "open"}
                 onSend={sendPrompt}

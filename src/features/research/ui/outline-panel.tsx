@@ -64,10 +64,10 @@ export function OutlineControls({
     <div className="space-y-4">
       <Card tone="quiet" className="space-y-4">
         <div className="space-y-1.5">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <h3 className="text-label font-medium text-faint">
             Outline
           </h3>
-          <p className="text-sm leading-7 text-muted">
+          <p className="text-ui leading-7 text-muted">
             The skeleton comes from your project&apos;s template and costs
             nothing. Writing the briefs is one generation for every section at
             once — the model needs the whole paper in view to keep them from
@@ -76,7 +76,7 @@ export function OutlineControls({
         </div>
 
         {!hasResearchQuestion ? (
-          <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             Save a research question first. You can create the section structure
             now, but a brief has to be about something.
           </p>
@@ -86,7 +86,7 @@ export function OutlineControls({
           // Roadmap §7: generation is allowed without a synthesis, with a banner
           // saying the briefs will be generic. Allowed rather than blocked
           // because the structure is useful on its own.
-          <p className="rounded-2xl border border-border bg-surface/70 px-4 py-3 text-sm leading-6 text-muted">
+          <p className="rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
             You have not synthesised your sources yet. Briefs written now will
             describe the shape of each section without drawing on your
             literature. You can regenerate them afterwards.
@@ -94,25 +94,25 @@ export function OutlineControls({
         ) : null}
 
         {createState.alreadyPresent ? (
-          <p className="rounded-2xl border border-border bg-surface/70 px-4 py-3 text-sm leading-6 text-muted">
+          <p className="rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
             That outline already existed, so nothing was added.
           </p>
         ) : null}
 
         {createState.message ? (
-          <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             {createState.message}
           </p>
         ) : null}
 
         {briefState.message ? (
-          <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             {briefState.message}
           </p>
         ) : null}
 
         {briefState.preservedEdits && briefState.preservedEdits > 0 ? (
-          <p className="rounded-2xl border border-border bg-surface/70 px-4 py-3 text-sm leading-6 text-muted">
+          <p className="rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
             {`${briefState.preservedEdits} brief${briefState.preservedEdits === 1 ? "" : "s"} you had edited ${briefState.preservedEdits === 1 ? "was" : "were"} left as ${briefState.preservedEdits === 1 ? "it was" : "they were"}. Regenerate a single section to replace one.`}
           </p>
         ) : null}
@@ -165,14 +165,14 @@ export function OutlineControls({
           ) : null}
 
           {hasOutline && hasResearchQuestion ? (
-            <span className="text-xs font-medium text-muted">
+            <span className="text-meta font-medium text-muted">
               {`One generation for all ${sectionCount} sections. ${remainingCredits} of ${allowanceCredits} credits left today.`}
             </span>
           ) : null}
         </div>
 
         {hasOutline && qualifyingCount === 0 && hasSynthesis ? (
-          <p className="text-xs leading-5 text-muted">
+          <p className="text-meta leading-5 text-muted">
             None of your sources qualify for a pack right now, so the briefs will
             not cite anything.
           </p>
@@ -184,14 +184,14 @@ export function OutlineControls({
         onClose={() => setConfirming(false)}
         title="Regenerate every brief?"
       >
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           This rewrites the brief on every section, from your question and the
           sources that qualify now. It spends one generation out of
           today&apos;s allowance.
         </p>
 
         {editedBriefCount > 0 ? (
-          <p className="mt-3 rounded-2xl border border-border bg-surface/70 px-4 py-3 text-sm leading-6 text-muted">
+          <p className="mt-3 rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
             {`${editedBriefCount} brief${editedBriefCount === 1 ? "" : "s"} you edited by hand ${editedBriefCount === 1 ? "is" : "are"} kept by default.`}
           </p>
         ) : null}
@@ -207,11 +207,11 @@ export function OutlineControls({
             // Opt-in, never the default. Roadmap §7: regeneration preserves
             // student edits unless they say otherwise, and "otherwise" has to be
             // a deliberate act rather than a checkbox they did not notice.
-            <label className="flex items-start gap-2.5 text-sm leading-6 text-muted">
+            <label className="flex items-start gap-2.5 text-ui leading-6 text-muted">
               <input
                 type="checkbox"
                 name="replaceEdits"
-                className="mt-1 size-4 rounded border-border text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 size-4 rounded border-border text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <span>
                 Replace the briefs I edited too. What I wrote in them will be
@@ -258,7 +258,7 @@ function AddSectionDialog({
 
   return (
     <Dialog open={open} onClose={onClose} title="Add a section">
-      <p className="text-sm leading-7 text-muted">
+      <p className="text-ui leading-7 text-muted">
         For a section your template does not include — a conceptual framework, a
         definition of terms, an appendix. It is added at the end; move it with the
         arrows.
@@ -270,7 +270,7 @@ function AddSectionDialog({
         <div className="space-y-1.5">
           <label
             htmlFor="new-section-title"
-            className="block text-sm font-semibold text-foreground"
+            className="block text-ui font-semibold text-foreground"
           >
             Title
           </label>
@@ -285,7 +285,7 @@ function AddSectionDialog({
               <label> joins the field's accessible name, so a screen reader would
               read the error as part of "Title". */}
           {state.message ? (
-            <p id="new-section-error" className="text-xs leading-5 text-warning">
+            <p id="new-section-error" className="text-meta leading-5 text-warning">
               {state.message}
             </p>
           ) : null}

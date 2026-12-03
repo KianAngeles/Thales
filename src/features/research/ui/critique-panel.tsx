@@ -62,13 +62,13 @@ export function CritiquePanel({
   const blocked = saving || dirty || empty;
 
   return (
-    <section aria-labelledby={`${ids}-title`} className="space-y-4 border-t border-border/60 pt-6">
+    <section aria-labelledby={`${ids}-title`} className="space-y-4 border-t border-border pt-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-prose space-y-1">
-          <h3 id={`${ids}-title`} className="font-sans text-sm font-semibold tracking-normal text-foreground">
+          <h3 id={`${ids}-title`} className="font-sans text-ui font-semibold tracking-normal text-foreground">
             Critique your writing
           </h3>
-          <p id={`${ids}-help`} className="text-sm leading-6 text-muted">
+          <p id={`${ids}-help`} className="text-ui leading-6 text-muted">
             Check your saved writing for unsupported claims, citation problems, and clarity.
             Feedback leaves the revision to you. Each run uses your AI allowance.
           </p>
@@ -84,7 +84,7 @@ export function CritiquePanel({
         </form>
       </div>
 
-      <p id={`${ids}-status`} role="status" className="text-xs leading-5 text-muted">
+      <p id={`${ids}-status`} role="status" className="text-meta leading-5 text-muted">
         {pending
           ? "Reading your saved writing. You can keep writing while critique runs."
           : saving
@@ -97,7 +97,7 @@ export function CritiquePanel({
       </p>
 
       {result.message ? (
-        <p role="alert" className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+        <p role="alert" className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           {result.message}
         </p>
       ) : null}
@@ -105,15 +105,15 @@ export function CritiquePanel({
       {result.findings !== undefined ? (
         <div className="space-y-4" aria-busy={pending}>
           {outdated ? (
-            <p role="status" className="rounded-2xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm leading-6 text-foreground">
+            <p role="status" className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-foreground">
               Your writing has changed since this critique. These comments refer to the earlier version. Save and run critique again for current feedback.
             </p>
           ) : null}
           <div className="space-y-1">
-            <p className="text-sm font-semibold text-foreground" role="status">
+            <p className="text-ui font-semibold text-foreground" role="status">
               {result.findings.length === 0 ? "No issues flagged in this pass" : `${result.findings.length} ${result.findings.length === 1 ? "point" : "points"} to review`}
             </p>
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-meta leading-5 text-muted">
               {result.provider ? `Reviewed by ${PROVIDER_LABELS[result.provider]}${result.model ? ` (${result.model})` : ""}. ` : ""}
               {result.sourceCount === 0
                 ? "No source cards were available for this section, so claims could not be checked against sources."
@@ -124,8 +124,8 @@ export function CritiquePanel({
 
           {result.excludedSources && result.excludedSources.length > 0 ? (
             <div className="space-y-2">
-              <h4 className="font-sans text-sm font-semibold tracking-normal text-foreground">Not included</h4>
-              <ul className="space-y-2 text-sm leading-6 text-muted">
+              <h4 className="font-sans text-ui font-semibold tracking-normal text-foreground">Not included</h4>
+              <ul className="space-y-2 text-ui leading-6 text-muted">
                 {result.excludedSources.map((source) => (
                   <li key={source.id} className="break-words">
                     <SourceChip projectId={projectId} source={{ id: source.id, label: source.title }} />
@@ -141,15 +141,15 @@ export function CritiquePanel({
               {result.findings.map((finding, index) => (
                 <li key={index} className="space-y-2 py-4 first:pt-0 last:pb-0">
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h4 className="font-sans text-sm font-semibold tracking-normal text-foreground">{KIND_LABELS[finding.kind]}</h4>
-                    <span className="text-xs text-muted">{finding.paragraph === null ? "Whole section" : `Paragraph ${finding.paragraph}`}</span>
+                    <h4 className="font-sans text-ui font-semibold tracking-normal text-foreground">{KIND_LABELS[finding.kind]}</h4>
+                    <span className="text-meta text-muted">{finding.paragraph === null ? "Whole section" : `Paragraph ${finding.paragraph}`}</span>
                   </div>
                   {finding.quote ? (
-                    <blockquote className="whitespace-pre-wrap break-words text-sm italic leading-7 text-muted">
+                    <blockquote className="whitespace-pre-wrap break-words text-ui italic leading-7 text-muted">
                       <SectionProse projectId={projectId} text={finding.quote} sources={sources} />
                     </blockquote>
                   ) : null}
-                  <p className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground">
+                  <p className="whitespace-pre-wrap break-words text-ui leading-7 text-foreground">
                     <SectionProse projectId={projectId} text={finding.note} sources={sources} />
                   </p>
                 </li>

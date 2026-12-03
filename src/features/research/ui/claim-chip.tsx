@@ -43,7 +43,7 @@ export function SourceChip({
   return (
     <Link
       href={`/research/${projectId}/sources/${source.id}`}
-      className="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex items-center rounded-full border border-border-stronger bg-surface-2 px-2 py-0.5 text-label font-semibold text-foreground transition-colors hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {source.label}
     </Link>
@@ -221,9 +221,9 @@ export function ClaimList({
             <li key={claim.text} className="flex gap-2.5">
               <span
                 aria-hidden
-                className="mt-2.5 size-1.5 shrink-0 rounded-full bg-primary/50"
+                className="mt-2.5 size-1.5 shrink-0 rounded-full bg-active"
               />
-              <p className="text-sm leading-7 text-foreground">
+              <p className="text-ui leading-7 text-foreground">
                 <ProseWithChips
                   projectId={projectId}
                   text={claim.text}
@@ -243,17 +243,17 @@ export function ClaimList({
       ) : null}
 
       {interpretations.length > 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-surface/40 p-3.5">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <div className="rounded-panel border border-dashed border-border bg-surface p-3.5">
+          <p className="text-label font-medium text-faint">
             Not anchored to a source
           </p>
-          <p className="mt-1.5 text-xs leading-5 text-muted">
+          <p className="mt-1.5 text-meta leading-5 text-muted">
             The model wrote these without pointing at any of your papers. Treat
             them as prompts for your own thinking, not as findings.
           </p>
           <ul className="mt-2.5 space-y-1.5">
             {interpretations.map((claim) => (
-              <li key={claim.text} className="text-sm leading-7 text-muted">
+              <li key={claim.text} className="text-ui leading-7 text-muted">
                 <ProseWithChips
                   projectId={projectId}
                   text={claim.text}

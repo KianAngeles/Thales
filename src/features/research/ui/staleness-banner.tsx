@@ -24,12 +24,12 @@ export function StalenessBanner({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-warning/45 px-4 py-3.5">
       <div className="min-w-[14rem] flex-1">
-        <p className="text-sm font-semibold leading-6 text-warning">
+        <p className="text-ui font-semibold leading-6 text-warning">
           {description}
         </p>
-        <p className="mt-0.5 text-sm leading-6 text-muted">
+        <p className="mt-0.5 text-ui leading-6 text-muted">
           What is below still reflects the sources it was built from. Regenerate
           when you want it to cover the new ones.
         </p>

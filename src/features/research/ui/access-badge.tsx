@@ -73,7 +73,7 @@ export function AccessBadge({
       <Badge size="sm" tone={copy.tone}>
         {copy.label}
       </Badge>
-      <p className="text-sm leading-6 text-muted">{copy.meaning}</p>
+      <p className="text-ui leading-6 text-muted">{copy.meaning}</p>
     </div>
   );
 }
@@ -89,7 +89,7 @@ export function AccessBadge({
 export function UnverifiedMetadataBadge({ compact = false }: { compact?: boolean }) {
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 bg-warning/5 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-warning"
+      className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2.5 py-0.5 text-label font-medium text-warning"
       title="This citation was filled in automatically and nobody has checked it. Confirm it before it reaches your reference list."
     >
       <span aria-hidden>?</span>
