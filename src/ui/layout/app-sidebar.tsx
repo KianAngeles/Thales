@@ -689,7 +689,7 @@ export function AppSidebar({
   const shortcut = apple ? "⌘K" : "Ctrl K";
 
   const searchControl = searchOpen ? (
-    <div className="flex h-11 items-center gap-2 rounded-control border border-border-stronger bg-surface pl-2.5 lg:h-8">
+    <div className="flex h-11 items-center gap-2 rounded-control border border-border-stronger bg-surface pl-2.5 transition-colors focus-within:border-faint lg:h-8">
       <SearchIcon className="size-3.5 shrink-0 text-faint" />
       <input
         ref={searchInputRef}

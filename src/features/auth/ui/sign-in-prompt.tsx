@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonVariants } from "@/src/ui/button";
 import {
   createContext,
   useCallback,
@@ -92,23 +93,23 @@ export function SignInPromptProvider({
           "You can look around without an account. Saving documents, decks and quizzes needs one."
         }
       >
-        <div className="grid gap-3">
+        <div className="grid gap-2">
           <Link
             href={`/login?next=${next}`}
-            className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-strong"
+            className={buttonVariants({ size: "lg" })}
           >
             Sign in
           </Link>
           <Link
             href={`/signup?next=${next}`}
-            className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-strong"
+            className={buttonVariants({ variant: "secondary", size: "lg" })}
           >
             Create an account
           </Link>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="text-sm font-semibold text-muted hover:text-foreground"
+            className={buttonVariants({ variant: "ghost", size: "lg", className: "text-muted" })}
           >
             Keep looking around
           </button>

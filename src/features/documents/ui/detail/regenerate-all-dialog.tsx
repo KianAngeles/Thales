@@ -37,19 +37,19 @@ export function RegenerateAllDialog({
 
   return (
     <Dialog open={open} onClose={onClose} title="Regenerate everything?">
-      <p className="text-sm leading-7 text-muted">
+      <p className="text-ui leading-7 text-muted">
         This rewrites {targets.join(", ")} from the current notes and attached
         file. Each one is a separate generation against today&apos;s allowance.
       </p>
 
       {summaryEdited ? (
-        <p className="mt-3 rounded-2xl border border-warning/15 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="mt-3 rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           Your hand-edited summary will be replaced.
         </p>
       ) : null}
 
       {state.message ? (
-        <p className="mt-3 rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+        <p className="mt-3 rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           {state.message}
         </p>
       ) : null}

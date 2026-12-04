@@ -3,7 +3,7 @@ export default function StudyPartnerLoading() {
     // Below lg the sidebar is a 61px bar above <main> (8px padding, a 44px
     // button, a 1px rule), so a full-screen column would push the composer
     // off the bottom of a phone.
-    <div className="-mx-6 -my-8 flex h-[calc(100dvh-61px)] flex-col lg:-mx-8 lg:h-screen">
+    <div className="-mx-6 -mt-8 -mb-24 flex h-[calc(100dvh-61px)] flex-col lg:-mx-8 lg:-mb-8 lg:h-screen">
       <section className="study-partner-shell flex min-h-0 flex-1 flex-col">
         {/* Mirrors StudyContextHeader, so the top bar does not appear to
             drop in after the rest of the surface has settled. */}

@@ -1,29 +1,27 @@
+import { Skeleton } from "@/src/ui/skeleton";
+
+// The generic placeholder for a page in the app shell: a plain title, a strip
+// of figures and two panels, the shape most pages open with.
 export default function ProtectedAppLoading() {
   return (
-    <div className="space-y-8">
-      <div className="space-y-4">
-        <div className="h-7 w-28 rounded-full bg-primary/10" />
-        <div className="h-14 w-full max-w-2xl rounded-[24px] bg-surface-strong" />
-        <div className="h-6 w-full max-w-3xl rounded-[18px] bg-surface-strong" />
-      </div>
-
-      <section className="grid gap-4 md:grid-cols-3">
+    <div className="mx-auto w-full max-w-[1200px] space-y-5" aria-busy="true">
+      <span className="sr-only" role="status">Loading…</span>
+      <Skeleton className="h-6 w-32 rounded-row" />
+      <div className="grid gap-px overflow-hidden rounded-panel border border-border bg-border sm:grid-cols-3">
         {[0, 1, 2].map((index) => (
-          <div
-            key={index}
-            className="h-[158px] animate-pulse rounded-[28px] border border-border bg-surface"
-          />
+          <div key={index} className="space-y-2 bg-background px-[18px] py-4">
+            <Skeleton className="h-3 w-24 rounded-row" />
+            <Skeleton className="h-6 w-16 rounded-row" />
+          </div>
         ))}
-      </section>
-
-      <section className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
         {[0, 1].map((index) => (
-          <div
-            key={index}
-            className="surface-card h-[300px] animate-pulse rounded-[28px] bg-surface p-6"
-          />
+          <div key={index} className="h-[300px] rounded-panel border border-border p-[18px]">
+            <Skeleton className="h-3 w-28 rounded-row" />
+          </div>
         ))}
-      </section>
+      </div>
     </div>
   );
 }

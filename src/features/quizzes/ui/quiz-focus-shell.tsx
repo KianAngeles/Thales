@@ -53,7 +53,7 @@ export function QuizFocusShell({
           </Link>
         )}
         <div className="flex min-w-0 flex-1 flex-col sm:flex-none">
-          <span className="truncate font-medium">{title}</span>
+          <h1 className="truncate font-medium">{title}</h1>
           <span className="truncate text-meta text-faint">{subtitle}</span>
         </div>
         {progress ? (

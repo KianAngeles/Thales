@@ -27,7 +27,7 @@ export function GenerateFlashcardsForm({
       <input type="hidden" name="documentId" value={documentId} />
 
       {state.message ? (
-        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </div>
       ) : null}

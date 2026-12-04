@@ -38,7 +38,7 @@ export function GenerateCollectionQuizForm({
       <input type="hidden" name="collectionId" value={collectionId} />
 
       {state.message ? (
-        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </div>
       ) : null}
@@ -52,7 +52,7 @@ export function GenerateCollectionQuizForm({
               ? `Add at least ${minimumDocuments} documents to "${collectionName}" to quiz across them.`
               : undefined
           }
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-primary bg-primary px-4 text-sm font-semibold text-on-primary transition hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-primary bg-primary px-4 text-ui font-semibold text-on-primary transition hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
         >
           {pending ? <Spinner className="size-4 animate-spin" /> : null}
           {pending
@@ -63,11 +63,11 @@ export function GenerateCollectionQuizForm({
         </button>
 
         {tooFewDocuments ? (
-          <span className="text-sm text-muted">
+          <span className="text-ui text-muted">
             Needs at least {minimumDocuments} documents to quiz across.
           </span>
         ) : willTrim ? (
-          <span className="text-sm text-muted">
+          <span className="text-ui text-muted">
             Uses the {maximumDocuments} most recently updated documents.
           </span>
         ) : null}

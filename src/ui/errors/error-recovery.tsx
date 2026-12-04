@@ -23,13 +23,10 @@ export function ErrorRecovery({
       aria-labelledby={`${boundary}-error-title`}
       className="mx-auto flex min-h-[60vh] max-w-2xl items-center justify-center px-4 py-12"
     >
-      <div className="w-full rounded-card border border-border p-8 text-center sm:p-12">
-        <p className="text-meta font-medium text-faint">
-          Thales recovery
-        </p>
+      <div className="w-full rounded-card border border-border px-6 py-10 text-center sm:p-12">
         <h1
           id={`${boundary}-error-title`}
-          className="mt-2 text-title font-semibold text-foreground"
+          className="text-title font-semibold text-foreground"
         >
           {title}
         </h1>

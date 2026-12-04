@@ -59,7 +59,7 @@ export function UnassignedWarnings({
               ? "No section has a source assigned yet."
               : `${unsupportedSections.length} of ${totalSections} sections have no source assigned.`}
           </p>
-          <p className="mt-1 text-meta leading-5 text-warning/90">
+          <p className="mt-1 text-meta leading-5 text-warning">
             A section with nothing behind it is a section you will be writing from
             memory. Assign at least one source, or delete the section.
           </p>

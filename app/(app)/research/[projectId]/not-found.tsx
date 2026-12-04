@@ -1,29 +1,25 @@
 import Link from "next/link";
-import { Card, CardDescription, CardTitle } from "@/src/ui/card";
+import { buttonVariants } from "@/src/ui/button";
 
 // Reached both when the project does not exist and when it belongs to someone
 // else. The copy deliberately does not distinguish the two: saying "this is
 // not yours" would confirm the id is real.
 export default function ResearchProjectNotFound() {
   return (
-    <Card className="max-w-2xl rounded-card p-8 sm:p-10">
-      <p className="text-label font-medium text-faint">
-        Research project
-      </p>
-      <CardTitle className="mt-3 text-figure">
-        This project or chat is unavailable.
-      </CardTitle>
-      <CardDescription className="mt-3 text-reading">
-        Open Research to find the projects and chats in your workspace.
-      </CardDescription>
-      <div className="mt-6">
-        <Link
-          href="/research"
-          className="inline-flex h-12 items-center justify-center rounded-full border border-primary bg-primary px-6 text-ui font-semibold text-on-primary transition hover:-translate-y-0.5 hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Back to research
-        </Link>
+    <div className="flex min-h-[calc(100dvh-4rem)] items-center justify-center">
+      <div className="flex w-full max-w-[520px] flex-col gap-2.5">
+        <h1 className="text-title font-semibold text-foreground">
+          This project or chat isn&apos;t available
+        </h1>
+        <p className="text-reading text-muted">
+          Open Research to find the projects and chats in your workspace.
+        </p>
+        <div className="mt-3">
+          <Link href="/research" className={buttonVariants({ size: "sm" })}>
+            Back to Research
+          </Link>
+        </div>
       </div>
-    </Card>
+    </div>
   );
 }

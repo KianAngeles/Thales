@@ -58,7 +58,7 @@ export default async function AppShellLayout({
                   so without it any wide child (a scrolling grid, a code block, a
                   table) pushes this column past the viewport instead of letting
                   its own scroll container handle the overflow. */}
-              <main className="min-w-0 flex-1 px-6 py-8 lg:px-8">{children}</main>
+              <main className="min-w-0 flex-1 px-6 pt-8 pb-24 lg:px-8 lg:pb-8">{children}</main>
             </div>
             {/* Gated by not mounting it, the way TimeZoneSync below is, rather
                 than by hiding it in CSS: turned off, the widget's client code

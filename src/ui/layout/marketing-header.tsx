@@ -1,36 +1,18 @@
 import Link from "next/link";
+import { buttonVariants } from "@/src/ui/button";
 import { SiteMark } from "@/src/ui/layout/site-mark";
-
-const links = [
-  { href: "#platform", label: "Platform" },
-  { href: "#workflow", label: "Workflow" },
-  { href: "#phases", label: "Roadmap" },
-];
 
 export function MarketingHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-background">
-      <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-6 px-6 py-4 lg:px-10">
+      <div className="mx-auto flex h-14 w-full max-w-[1200px] items-center justify-between gap-6 px-5 sm:px-8">
         <SiteMark href="/about" />
-        <nav className="hidden items-center gap-7 text-sm text-muted md:flex">
-          {links.map((link) => (
-            <a key={link.href} href={link.href} className="hover:text-foreground">
-              {link.label}
-            </a>
-          ))}
-        </nav>
-        <div className="flex items-center gap-3">
-          <Link
-            href="/login"
-            className="hidden rounded-full px-4 py-2 text-sm font-semibold text-muted hover:bg-surface-strong sm:inline-flex"
-          >
+        <div className="flex items-center gap-2">
+          <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
             Sign in
           </Link>
-          <Link
-            href="/signup"
-            className="inline-flex h-11 items-center justify-center rounded-full border border-primary bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-strong"
-          >
-            Start the workspace
+          <Link href="/signup" className={buttonVariants({ size: "sm" })}>
+            Create an account
           </Link>
         </div>
       </div>

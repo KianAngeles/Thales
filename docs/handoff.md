@@ -1,4 +1,4 @@
-# Handoff — 7 August 2026, last updated 9 October 2026
+# Handoff — 7 August 2026, last updated 3 December 2026
 
 Written at a device switch. Start here. §1 is the newest state; the sections
 below it are older entries kept for the history they carry.
@@ -72,6 +72,97 @@ too.
 
 To check that the alert still reaches you, run the workflow by hand with
 **test_alert** ticked. That opens the issue. A normal run then closes it.
+
+---
+
+## 0b. Graphite design — stages 1–8, done 3 December 2026
+
+The whole app now uses the Graphite look: monochrome, flat, hairline borders,
+one type family. The prototypes it was built from live in
+`build/graphite-prototypes/` on the machine that did the work; `build/` is
+never committed, so treat this section as the record.
+
+### Tokens (`app/globals.css`)
+
+- **Colour.** Grounds `background`, `sidebar`, `surface`, `surface-2`,
+  `active`; lines `border`, `border-strong`, `border-stronger`; text
+  `foreground`, `body`, `muted`, `faint`, `disabled`; `primary` /
+  `primary-strong` / `on-primary` for the one main action on a screen;
+  `warning` (amber), the only colour, for warnings and errors and nothing
+  else; `scrim` behind overlays; `ring` for focus. Light is the inverse of
+  dark under the same names. `faint`, `warning` and `ring` were darkened from
+  the prototype values so text clears 4.5:1, and the focus ring 3:1, on every
+  ground they actually sit on.
+- **Type scale.** `text-label` 11, `text-meta` 12, `text-ui` 13 (the base),
+  `text-reading` 14, `text-title` 18, `text-figure` 22. Geist and Geist Mono
+  only; no display face.
+- **Radii.** `rounded-row` 6, `rounded-control` 8, `rounded-panel` 10,
+  `rounded-card` 12, `rounded-dialog` 16.
+- **Rules.** No gradients. No shadows except on layers that float (menus,
+  dialogs, toasts, the floating helper, the composer popover), which use
+  `shadow-[var(--shadow)]`. No uppercase eyebrows. `primary` is never a
+  decorative tint.
+- **Theme and motion.** `data-theme` on `<html>` (no attribute = follow the
+  system); reduced motion is the OS setting or `data-reduce-motion="true"`
+  from Settings → Appearance. Either one makes every transition and animation
+  instant except spinners.
+- **Removed in stage 8:** the pre-Graphite aliases `surface-strong`, `accent`,
+  `success`, `error`, `shadow-soft*`, `font-serif` / `font-display`, and the
+  classes `.grid-fade` and `.lift-card`. Nothing referred to them any more.
+
+### Navigation and redirects
+
+Sections are now Home, Library, Study and Research, with chats reached from
+New chat and the recent-chats list (`/study-partner`). The old index
+pages redirect permanently (`next.config.ts`, query string kept):
+`/dashboard` → `/home`, `/documents` → `/library`, and `/flashcards`,
+`/quizzes` → `/study` unless the URL carries `?set=` (opening one deck or
+quiz stays on its own page). `/documents/[id]`, `/flashcards/review` and
+`/quizzes/weak-spots` did not move. The stored start-page values
+(`dashboard`, `documents`, `study-partner`) are unchanged; only their labels
+changed.
+
+### The shared sidebar (`src/ui/layout/app-sidebar.tsx`)
+
+One sidebar for every signed-in page: New chat, the four sections with
+counts, recent chats, and the account menu (Settings, Sign out). At `lg` and up it is
+220px, collapsible to 60px; below `lg` it is a top bar with a Menu button that
+opens it as a drawer (Escape or the button closes it and returns focus to
+Menu). Settings opens as a pop-up over the current page through the
+intercepting route `app/(app)/@modal/(.)settings`; `/settings` still works as
+a full page.
+
+### Focus-mode screens
+
+Flashcard review (`flashcard-review-session.tsx`) and taking a quiz
+(`quiz-focus-shell.tsx`) cover the whole window with no sidebar: a sticky
+header with close (back to Study), the title (the page's `h1`) and progress.
+A quiz runs in either layout, One at a time or All questions; switching
+inside a quiz is local to that run and never touches the saved default.
+
+### Phone and accessibility rules worth keeping
+
+- On touch screens every control gets a 44×44 hit area without changing its
+  drawn size (`@media (pointer: coarse)` in `globals.css`; text fields are
+  44px tall). A link that truncates clips that box, so it pads itself with
+  `pointer-coarse:py-3.5 pointer-coarse:-my-3.5` instead.
+- `main` has 96px of bottom padding below `lg` so the floating helper button
+  never covers the last control; full-height pages cancel it (`-mb-24`).
+- The viewport uses `interactive-widget=resizes-content`, so the chat composer
+  stays above the Android keyboard.
+- Every focusable element shows a ring: components draw their own, and a
+  base-layer `:focus-visible` outline catches the rest.
+
+### Shown in the prototypes, not built
+
+- A library suggestion card in chat ("you have a document about this").
+- Page references on chat replies (jump to page 12 of the PDF).
+- "Ask Thales about this card" from flashcard review.
+- Flagging a flashcard during review.
+- PDF thumbnails in Library.
+- A per-document "Review missed questions".
+- A weekly breakdown in usage.
+- Review timing (time per card / session length).
 
 ---
 

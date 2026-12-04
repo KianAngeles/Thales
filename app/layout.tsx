@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ToastProvider } from "@/src/ui/toast-context";
 import { readAppearanceCookie } from "@/src/features/settings/server/appearance-cookie";
@@ -18,6 +18,16 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   display: "swap",
 });
+
+// On a phone the on-screen keyboard shrinks the layout viewport rather than
+// sliding over it, so the chat composer and other bottom-pinned controls in
+// dvh layouts stay above the keyboard (Chrome on Android; Safari on iOS keeps
+// the focused field in view on its own and ignores this).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  interactiveWidget: "resizes-content",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://thales.study"),

@@ -512,7 +512,9 @@ export function SectionEditor({
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
               <p role="status" className="flex items-center gap-1.5 text-meta text-faint">
-                <span aria-hidden="true" className={"size-1.5 rounded-full " + (dirty ? "bg-warning" : "bg-faint")} />
+                {/* Graphite status dots: hollow while there is unsaved writing, filled
+                    once it is saved. Unsaved is a state, not a warning. */}
+                <span aria-hidden="true" className={"size-1.5 rounded-full " + (dirty ? "border border-faint" : "bg-faint")} />
                 {status}
               </p>
               <span className="text-meta text-faint">

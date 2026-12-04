@@ -289,7 +289,7 @@ export function StudyPartnerMessageThread({
                     <AttachmentCard title={message.attachedDocumentTitle} />
                   </div>
                 ) : null}
-                <div className="mt-3 text-sm leading-7 text-foreground">
+                <div className="mt-3 text-ui leading-7 text-foreground">
                   {assistant ? (
                     <StudyPartnerMarkdown content={message.content} />
                   ) : (

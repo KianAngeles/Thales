@@ -63,7 +63,7 @@ export function DocumentDetailHeader({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const canRegenerate = regenerateTargets.length > 0;
-  const crumb = "rounded-row text-faint hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const crumb = "touch-target rounded-row text-faint hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <header className="flex flex-col gap-3 border-b border-border">

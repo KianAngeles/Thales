@@ -20,8 +20,8 @@ export function UsageSummary() {
   return (
     <div className="px-3 py-2.5" title={usageTooltip}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-semibold text-foreground">Usage</span>
-        <span className="text-sm font-semibold text-foreground tabular-nums">
+        <span className="text-ui font-semibold text-foreground">Usage</span>
+        <span className="text-ui font-semibold text-foreground tabular-nums">
           {usage.percent}%
         </span>
       </div>
@@ -32,7 +32,7 @@ export function UsageSummary() {
         className="mt-2"
       />
 
-      <p className="mt-2 text-xs leading-5 text-muted">
+      <p className="mt-2 text-meta leading-5 text-muted">
         {bandLabels[usage.band]} &middot; resets {formatResetClock(usage.resetsAt)}
       </p>
     </div>

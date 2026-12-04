@@ -39,18 +39,18 @@ export function SummaryEditor({
         <input type="hidden" name="documentId" value={documentId} />
 
         {state.message ? (
-          <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+          <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
             {state.message}
           </div>
         ) : null}
 
         <label className="block space-y-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <span className="text-label font-medium text-faint">
             Summary — Markdown is kept
           </span>
           <Textarea name="content" defaultValue={content} required rows={16} />
           {state.fieldErrors?.content ? (
-            <span className="text-sm text-error">{state.fieldErrors.content}</span>
+            <span className="text-ui text-warning">{state.fieldErrors.content}</span>
           ) : null}
         </label>
 
@@ -85,7 +85,7 @@ export function SummaryEditor({
           Edit summary
         </Button>
         {editedAt ? (
-          <span className="text-xs font-medium text-muted">
+          <span className="text-meta font-medium text-muted">
             Edited by you — regenerating replaces your version.
           </span>
         ) : null}

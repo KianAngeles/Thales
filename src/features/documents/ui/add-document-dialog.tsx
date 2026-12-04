@@ -106,7 +106,7 @@ export function AddDocumentDialog({
           type="button"
           aria-label="Close"
           onClick={closeDialog}
-          className="absolute right-5 top-5 rounded-full p-2 text-muted transition hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute right-5 top-5 rounded-full p-2 text-muted transition hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CloseIcon className="size-4" />
         </button>

@@ -83,7 +83,7 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
                 aria-labelledby={`document-tab-${tab.value}`}
                 tabIndex={0}
                 hidden={tab.value !== view}
-                className="focus-visible:outline-none"
+                className="rounded-panel focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
               >
                 {opened.includes(tab.value) ? panels[tab.value] : null}
               </div>

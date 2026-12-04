@@ -131,7 +131,7 @@ export default async function ResearchSourcePage(props: {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className="space-y-6">
           {!project.archivedAt && source.access !== "FULL_TEXT" ? (
             <Card tone="quiet"><AttachScholarPdf projectId={projectId} sourceId={sourceId} expanded={search?.upload === "1"} /></Card>

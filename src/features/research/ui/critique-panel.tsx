@@ -105,7 +105,7 @@ export function CritiquePanel({
       {result.findings !== undefined ? (
         <div className="space-y-4" aria-busy={pending}>
           {outdated ? (
-            <p role="status" className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-foreground">
+            <p role="status" className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
               Your writing has changed since this critique. These comments refer to the earlier version. Save and run critique again for current feedback.
             </p>
           ) : null}

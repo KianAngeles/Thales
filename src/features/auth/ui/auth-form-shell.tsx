@@ -5,9 +5,7 @@ import { useActionState } from "react";
 import type { AuthFormState } from "@/src/features/auth/actions/auth";
 import type { AuthNotice } from "@/src/features/auth/domain/notices";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
-import { Badge } from "@/src/ui/badge";
 import { Button, buttonVariants } from "@/src/ui/button";
-import { Card, CardDescription, CardTitle } from "@/src/ui/card";
 import { Input } from "@/src/ui/input";
 
 type GoogleAuthConfig = {
@@ -47,28 +45,20 @@ export function AuthFormShell({
   const [state, formAction, pending] = useActionState(action, {});
 
   return (
-    <Card className="w-full max-w-xl rounded-[32px] p-8 sm:p-10">
-      <Badge tone="primary">Workspace access</Badge>
-      <CardTitle className="mt-6 text-4xl">{title}</CardTitle>
-      <CardDescription className="mt-3 max-w-lg text-base">
-        {description}
-      </CardDescription>
-      <div className="mt-6 flex flex-wrap gap-2">
-        <Badge tone="neutral">Private documents</Badge>
-        <Badge tone="neutral">Saved outputs</Badge>
-        <Badge tone="neutral">Persistent chat</Badge>
-      </div>
+    <div className="w-full max-w-[380px]">
+      <h1 className="text-title font-semibold text-foreground">{title}</h1>
+      <p className="mt-1.5 text-ui text-muted">{description}</p>
 
       <NoticeToast notice={notice} />
 
       {state?.message ? (
-        <div className="mt-6 rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <p role="alert" className="mt-5 rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
           {state.message}
-        </div>
+        </p>
       ) : null}
 
       {googleAuth ? (
-        <div className="mt-8">
+        <div className="mt-6">
           <a
             href={googleAuth.enabled && !pending ? googleAuth.redirectHref : undefined}
             role="link"
@@ -77,66 +67,59 @@ export function AuthFormShell({
             className={buttonVariants({
               variant: "secondary",
               size: "lg",
-              className: "w-full gap-3 rounded-[18px] aria-disabled:cursor-not-allowed aria-disabled:opacity-55",
+              className: "w-full gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-55",
             })}
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-full border border-primary/15 bg-primary/10 text-xs font-semibold text-primary">
+            <span aria-hidden="true" className="flex size-5 items-center justify-center rounded-full border border-border-stronger text-label font-semibold text-foreground">
               G
             </span>
             Continue with Google
           </a>
-          <p className="mt-3 text-sm leading-7 text-muted">
-            {googleAuth.enabled
-              ? "Continue to Google in this tab, then return to your workspace after signing in."
-              : googleAuth.disabledReason}
-          </p>
-          <div className="mt-6 flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            <span className="h-px flex-1 bg-border" />
-            Or continue with email
-            <span className="h-px flex-1 bg-border" />
+          {googleAuth.enabled ? null : (
+            <p className="mt-2 text-meta text-faint">{googleAuth.disabledReason}</p>
+          )}
+          <div className="mt-5 flex items-center gap-3 text-meta text-faint">
+            <span aria-hidden="true" className="h-px flex-1 bg-border" />
+            or with email
+            <span aria-hidden="true" className="h-px flex-1 bg-border" />
           </div>
         </div>
       ) : null}
 
-      <form action={formAction} className="mt-8 space-y-4">
+      <form action={formAction} className={googleAuth ? "mt-5 space-y-3.5" : "mt-6 space-y-3.5"}>
         {next ? <input type="hidden" name="next" value={next} /> : null}
-        <label className="block space-y-2">
-          <span className="text-sm font-semibold text-foreground">Email</span>
-          <Input type="email" name="email" placeholder="name@university.edu" />
+        <label className="block space-y-1.5">
+          <span className="text-meta font-medium text-foreground">Email</span>
+          <Input type="email" name="email" autoComplete="email" placeholder="name@university.edu" />
           {state?.fieldErrors?.email ? (
-            <span className="text-sm text-error">{state.fieldErrors.email}</span>
+            <span className="text-meta text-warning">{state.fieldErrors.email}</span>
           ) : null}
         </label>
-        <label className="block space-y-2">
-          <span className="text-sm font-semibold text-foreground">Password</span>
+        <label className="block space-y-1.5">
+          <span className="text-meta font-medium text-foreground">Password</span>
           <Input
             type="password"
             name="password"
+            autoComplete={submitLabel === "Sign in" ? "current-password" : "new-password"}
             placeholder="Enter your password"
           />
           {state?.fieldErrors?.password ? (
-            <span className="text-sm text-error">
+            <span className="text-meta text-warning">
               {state.fieldErrors.password}
             </span>
           ) : null}
         </label>
-        <Button className="mt-2 w-full" size="lg" type="submit" disabled={pending}>
-          {pending ? "Working..." : submitLabel}
+        <Button className="mt-1 w-full" size="lg" type="submit" disabled={pending}>
+          {pending ? "Working…" : submitLabel}
         </Button>
       </form>
 
-      <div className="mt-5 rounded-2xl border border-primary/15 bg-primary/8 px-4 py-3 text-sm text-muted">
-        Email and password submit through App Router server actions, while OAuth
-        returns through the same protected workspace flow. Authentication stays
-        separate from document and study data ownership.
-      </div>
-
-      <p className="mt-6 text-sm text-muted">
+      <p className="mt-6 text-ui text-muted">
         {alternateText}{" "}
-        <Link href={alternateHref} className="font-semibold text-primary">
+        <Link href={alternateHref} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
           {alternateLabel}
         </Link>
       </p>
-    </Card>
+    </div>
   );
 }

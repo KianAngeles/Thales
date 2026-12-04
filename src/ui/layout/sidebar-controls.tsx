@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 export const sidebarFocus =
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none!";
 
-export const sidebarHover = "hover:bg-surface-strong hover:text-foreground";
+export const sidebarHover = "hover:bg-surface-2 hover:text-foreground";
 
 export const sidebarMenuItems =
   "[&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:focus-visible:ring-inset [&_[role=menuitem]]:focus-visible:ring-primary [&_[role=menuitem]]:motion-reduce:transition-none!";

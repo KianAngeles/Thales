@@ -251,7 +251,7 @@ export function SectionBriefCard({
 
                     {point.justifyAgainst ? (
                       <p className="text-meta leading-6">
-                        <span className="font-medium text-faint/80">
+                        <span className="font-medium text-faint">
                           Be ready to defend it against
                         </span>{" "}
                         <ProseWithChips

@@ -96,7 +96,7 @@ export function GenerationProvenance({
     }
 
     return (
-      <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+      <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-meta font-medium text-muted">
         <BackupIcon className="size-3.5 shrink-0" />
         {`${kindNouns[kind]} ${kindVerbs[kind]} written from extracted text rather than the source files themselves.`}
       </p>
@@ -107,7 +107,7 @@ export function GenerationProvenance({
 
   if (kind === "quiz" && checkedByUser) {
     return (
-      <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
+      <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border-stronger bg-foreground px-2.5 py-1 text-meta font-medium text-foreground">
         <CheckedIcon className="size-3.5 shrink-0" />
         {`${providerLabel} wrote this answer key, and you have since checked every question.`}
       </p>
@@ -116,7 +116,7 @@ export function GenerationProvenance({
 
   if (kind === "quiz") {
     return (
-      <p className="mt-4 flex max-w-2xl items-start gap-2 rounded-2xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs font-medium leading-5 text-warning">
+      <p className="mt-4 flex max-w-2xl items-start gap-2 rounded-panel border border-warning/40 px-3.5 py-2.5 text-meta font-medium leading-5 text-warning">
         <WarningIcon className="mt-0.5 size-4 shrink-0" />
         <span>
           {`Unverified answer key. ${providerLabel} wrote this quiz because Gemini was unavailable${
@@ -128,7 +128,7 @@ export function GenerationProvenance({
   }
 
   return (
-    <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+    <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-meta font-medium text-muted">
       <BackupIcon className="size-3.5 shrink-0" />
       {`${kindNouns[kind]} ${kindVerbs[kind]} written by ${providerLabel}${
         degradedGrounding ? " from extracted text, not the PDF itself" : ""

@@ -309,7 +309,7 @@ export function SectionRow({
   return (
     <Card tone="quiet" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
           <span
             aria-hidden
             className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-meta font-semibold text-foreground"
