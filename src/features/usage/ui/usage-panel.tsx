@@ -3,26 +3,36 @@ import { ProgressBar } from "@/src/ui/usage-meter";
 import { bandLabels, usageTooltip } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
-// A server component: /settings already reads its data directly, and this
-// panel never has to react to anything mid-page the way the sidebar meter
-// does.
+// The usage card on the settings page. A server component: settings already
+// reads its data directly, and this card never has to react to anything
+// mid-page the way the sidebar meter does.
 
-const featureLabels: Record<UsageFeature, string> = {
-  [UsageFeature.CHAT]: "Chat",
-  [UsageFeature.SUMMARY]: "Summaries",
-  [UsageFeature.FLASHCARDS]: "Flashcards",
-  [UsageFeature.QUIZ]: "Quizzes",
-  [UsageFeature.COLLECTION_QUIZ]: "Collection quizzes",
-  [UsageFeature.REMEDIATION_FLASHCARDS]: "Weak-spot flashcards",
-  // Covers every Research generation that produces prose — the question coach
-  // now, the outline and draft passes later. Named for what a student did
-  // rather than for the phase, since the breakdown is read to answer "what
-  // used my allowance today?".
-  [UsageFeature.RESEARCH_WRITING]: "Research writing",
-  [UsageFeature.RESEARCH_SOURCE_CARD]: "Research source cards",
-  [UsageFeature.RESEARCH_SOURCE_METADATA]: "Research citation lookup",
-  [UsageFeature.RESEARCH_SYNTHESIS]: "Research synthesis",
+type UsageGroup = "research-writing" | "chat" | "study-material" | "sources";
+
+// Today's credits in four lines a student can read at a glance, always all
+// four so an unused one reads as 0 rather than going missing. Every feature
+// has to name a group, so a new one cannot drop out of the total unnoticed.
+const featureGroups: Record<UsageFeature, UsageGroup> = {
+  // Every Research generation that produces prose: the question coach, the
+  // outline, draft and critique passes.
+  [UsageFeature.RESEARCH_WRITING]: "research-writing",
+  [UsageFeature.CHAT]: "chat",
+  [UsageFeature.SUMMARY]: "study-material",
+  [UsageFeature.FLASHCARDS]: "study-material",
+  [UsageFeature.QUIZ]: "study-material",
+  [UsageFeature.COLLECTION_QUIZ]: "study-material",
+  [UsageFeature.REMEDIATION_FLASHCARDS]: "study-material",
+  [UsageFeature.RESEARCH_SOURCE_CARD]: "sources",
+  [UsageFeature.RESEARCH_SOURCE_METADATA]: "sources",
+  [UsageFeature.RESEARCH_SYNTHESIS]: "sources",
 };
+
+const groupLabels: ReadonlyArray<[UsageGroup, string]> = [
+  ["research-writing", "Research writing"],
+  ["chat", "Chat replies"],
+  ["study-material", "Summaries, flashcards and quizzes"],
+  ["sources", "Source cards, citations and synthesis"],
+];
 
 export function UsagePanel({
   usage,
@@ -51,11 +61,17 @@ export function UsagePanel({
     usage.allowanceCredits > 0 ? (usage.usedCredits / usage.allowanceCredits) * 100 : 100;
   const low = usage.band === "nearing" || usage.band === "reached";
 
+  const totals = new Map<UsageGroup, number>();
+  for (const row of usage.breakdown) {
+    const group = featureGroups[row.feature];
+    totals.set(group, (totals.get(group) ?? 0) + row.credits);
+  }
+
   return (
-    <div className="space-y-3.5 py-4">
+    <div className="flex flex-col gap-3 rounded-panel border border-border px-4 py-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="flex items-baseline gap-2">
-          <span className={"font-mono text-[24px] font-medium tabular-nums " + (low ? "text-warning" : "text-foreground")}>
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className={"font-mono text-figure font-medium tabular-nums " + (low ? "text-warning" : "text-foreground")}>
             {usage.remainingCredits.toLocaleString()}
           </span>
           <span className="text-ui text-muted">
@@ -75,33 +91,18 @@ export function UsagePanel({
         fillClassName={low ? "bg-warning" : "bg-foreground"}
       />
 
-      {usage.breakdown.length > 0 ? (
-        <div className="overflow-hidden rounded-panel border border-border">
-          <table className="w-full text-ui">
-            <caption className="sr-only">Where today&apos;s credits went</caption>
-            <thead className="bg-surface text-label text-faint">
-              <tr>
-                <th scope="col" className="px-3.5 py-2 text-left font-normal">Used for</th>
-                <th scope="col" className="w-24 px-3.5 py-2 text-right font-normal">Today</th>
-              </tr>
-            </thead>
-            <tbody>
-              {usage.breakdown.map((row) => (
-                <tr key={row.feature} className="border-t border-border">
-                  <td className="px-3.5 py-2.5 text-foreground">{featureLabels[row.feature]}</td>
-                  <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-foreground">
-                    {row.credits.toLocaleString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="text-ui text-faint">Nothing has used credits today.</p>
-      )}
+      <dl aria-label="Where today's credits went" className="flex flex-col gap-1.5 pt-1 text-ui">
+        {groupLabels.map(([group, label]) => (
+          <div key={group} className="flex items-baseline justify-between gap-4">
+            <dt className="text-muted">{label}</dt>
+            <dd className="font-mono tabular-nums text-foreground">
+              {(totals.get(group) ?? 0).toLocaleString()}
+            </dd>
+          </div>
+        ))}
+      </dl>
 
-      <div className="space-y-1 text-meta leading-normal text-faint">
+      <div className="flex flex-col gap-1 text-label leading-normal text-faint">
         <p>
           Resets at {resetTime} in your time zone. Every action shows its &ldquo;up to&rdquo; cost before it runs.
         </p>

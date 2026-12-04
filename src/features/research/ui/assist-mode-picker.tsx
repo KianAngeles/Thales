@@ -278,7 +278,7 @@ export function AssistModePicker({
             <p className="text-meta text-faint">
               {`${listed(hidden)} ${hidden.length === 1 ? "isn't" : "aren't"} offered: your AI writing help setting is “${preferenceLabel}”. `}
               <Link
-                href="/settings"
+                href="/settings#research"
                 className="font-medium text-foreground underline decoration-border-stronger underline-offset-2 hover:decoration-foreground"
               >
                 Change it in Settings › Research

@@ -31,7 +31,7 @@ export default async function FlashcardReviewPage() {
       </p>
       <div className="mt-2 flex gap-2">
         {heldBack > 0 ? (
-          <Link href="/settings" className={buttonVariants()}>
+          <Link href="/settings#study-review" className={buttonVariants()}>
             Open Settings
           </Link>
         ) : null}

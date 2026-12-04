@@ -16,8 +16,9 @@ export function DataPrivacySection({
 }) {
   return (
     <SettingsSection
+      id="data"
       title="Data & privacy"
-      description="Your documents and everything generated from them are private to this account. Everything below happens immediately and cannot be undone."
+      description="Your documents and everything made from them are private to this account. Deleting can’t be undone."
     >
       <SettingsRow
         label="Export everything"

@@ -52,16 +52,34 @@
     Consolas, monospace;
   /* Vertical padding for list and settings rows. Spacing only: compact fits
      more on screen without introducing a second type scale. */
-  --row-padding-y: 1rem;
+  --row-padding-y: 0.75rem;
 }
 
 :root[data-density="compact"] {
-  --row-padding-y: 0.5rem;
+  --row-padding-y: 0.4375rem;
 }
 
 .row-density {
   padding-top: var(--row-padding-y);
   padding-bottom: var(--row-padding-y);
+}
+
+/* The Appearance tiles' miniature windows. Each has to show its own theme
+   whatever the page is in, so these are fixed copies of the light and dark
+   tokens (background, sidebar, text, border-stronger) rather than the
+   switching ones. */
+.theme-swatch-light {
+  --swatch-bg: #ffffff;
+  --swatch-side: #f2f2f2;
+  --swatch-line: #171717;
+  --swatch-line-2: #d4d4d4;
+}
+
+.theme-swatch-dark {
+  --swatch-bg: #0a0a0a;
+  --swatch-side: #141414;
+  --swatch-line: #ededed;
+  --swatch-line-2: #333333;
 }
 
 @theme inline {

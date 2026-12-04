@@ -1,11 +1,12 @@
+import type { Metadata } from "next";
 import { SettingsContent } from "@/src/features/settings/ui/settings-content";
 
-// The full-page form of settings, reached by a pasted link, a refresh, or a
-// post-login redirect. Every navigation from inside the app shell is
-// intercepted by app/(app)/@modal/(.)settings and opens the overlay instead,
-// so this route exists to keep /settings a real, shareable, gated URL rather
-// than to be the usual way in.
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
+export const metadata: Metadata = { title: "Settings" };
+
+// Settings is a full page inside the app shell. Each section is an anchor
+// (/settings#appearance). An older link that named one as `?section=` still
+// lands on it: the shell scrolls there and rewrites the address to the anchor.
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string | string[] }> }) {
   const { section } = await searchParams;
-  return <SettingsContent initialSection={section} />;
+  return <SettingsContent initialSection={typeof section === "string" ? section : undefined} />;
 }

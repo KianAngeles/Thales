@@ -124,7 +124,7 @@ describe("only what the preference permits is offered", () => {
     expect(screen.getByText(/“Coach only”/)).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Change it in Settings › Research" }).getAttribute("href"),
-    ).toBe("/settings");
+    ).toBe("/settings#research");
   });
 
   it("leaves Draft out entirely under up_to_structure", () => {

@@ -2,8 +2,8 @@ import { UsagePanel } from "@/src/features/usage/ui/usage-panel";
 import { SettingsSection } from "@/src/features/settings/ui/settings-primitives";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
-// The only section that is entirely real. UsagePanel is a figure, a bar and a
-// table rather than rows, so it sits under the section heading on its own.
+// UsagePanel is a figure, a bar and a breakdown rather than rows, and is its
+// own card, so the section draws no second card around it.
 export function UsageSection({
   usage,
   timeZone,
@@ -13,8 +13,10 @@ export function UsageSection({
 }) {
   return (
     <SettingsSection
+      id="usage"
       title="Usage"
-      description="Every generated summary, deck, quiz and chat reply draws on one daily allowance."
+      description="Every summary, deck, quiz and chat reply draws on one daily allowance."
+      bare
     >
       <UsagePanel usage={usage} timeZone={timeZone} />
     </SettingsSection>

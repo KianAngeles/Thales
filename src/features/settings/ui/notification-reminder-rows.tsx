@@ -10,7 +10,7 @@ import { REMINDER_HOUR_OPTIONS } from "@/src/features/settings/domain/defaults";
 
 // The daily reminder and the hour it would be sent at, as one component.
 //
-// They are two rows in the rail but one decision: an hour means nothing while
+// They are two rows on the page but one decision: an hour means nothing while
 // the reminder is off, so the select is gated on the toggle. That gate has to
 // read the toggle's *optimistic* value — the section is server-rendered, so
 // reading the stored value instead would leave the select live for the length

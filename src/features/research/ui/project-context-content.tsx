@@ -281,7 +281,7 @@ export function ContextProject({ root, project, rows, writingMode }: {
       </Group>
       <Group title="AI writing help">
         <p className={muted}>{RESEARCH_DRAFT_MODE_OPTIONS.find(({ value }) => value === writingMode)?.label}</p>
-        <ContextLink href="/settings?section=research" className={linkStyle}>Research settings</ContextLink>
+        <ContextLink href="/settings#research" className={linkStyle}>Research settings</ContextLink>
       </Group>
     </div>
   );

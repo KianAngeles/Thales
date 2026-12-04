@@ -6,9 +6,9 @@ import {
   PreferenceSegmented,
   PreferenceToggle,
 } from "@/src/features/settings/ui/settings-controls";
+import { ThemeTiles } from "@/src/features/settings/ui/theme-tiles";
 import {
   DENSITY_OPTIONS,
-  THEME_OPTIONS,
   type Density,
   type Theme,
 } from "@/src/features/settings/domain/defaults";
@@ -24,22 +24,11 @@ export function AppearanceSection({
 }) {
   return (
     <SettingsSection
+      id="appearance"
       title="Appearance"
-      description="How Thales looks. Applied on the server, so a chosen theme is already correct on the first paint rather than arriving a moment later."
+      description="How Thales looks. System follows your operating system, and a chosen theme is right on the first paint."
+      before={<ThemeTiles theme={theme} />}
     >
-      <SettingsRow
-        label="Theme"
-        description="System follows your operating system. Light and dark override it."
-        control={
-          <PreferenceSegmented
-            field="theme"
-            label="Theme"
-            value={theme}
-            options={THEME_OPTIONS}
-          />
-        }
-      />
-
       <SettingsRow
         label="Density"
         description="Comfortable leaves more air between rows; compact fits more on screen. Spacing only — text stays the same size."

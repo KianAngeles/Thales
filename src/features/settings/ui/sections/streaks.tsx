@@ -25,8 +25,9 @@ export function StreaksSection({
 }) {
   return (
     <SettingsSection
+      id="streaks"
       title="Streaks & goals"
-      description="What lights a day on the dashboard grid, and how many of them make a complete week."
+      description="What lights a day on your streak, and how many make a complete week."
     >
       {/* Real, and load-bearing enough to repeat here rather than leaving it
           buried in General: the streak is entirely made of "what day was

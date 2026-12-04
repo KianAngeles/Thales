@@ -1,208 +1,219 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  SETTINGS_GROUPS,
+  SETTINGS_SECTION_IDS,
+  isSettingsSectionId,
+  type SettingsSectionId,
+} from "@/src/features/settings/ui/settings-sections";
 
-// The rail is the only interactive part of settings, so it is the only part
-// that ships to the browser. Panels arrive already rendered from the server —
-// see settings-content.tsx for why that matters.
+export type { SettingsSectionId } from "@/src/features/settings/ui/settings-sections";
 
-export type SettingsSectionId =
-  | "general"
-  | "appearance"
-  | "notifications"
-  | "study-review"
-  | "streaks"
-  | "study-partner"
-  | "research"
-  | "account"
-  | "usage"
-  | "plan"
-  | "data";
+// The frame of the settings page: the heading, the section nav, and the column
+// the sections sit in. Only the nav is interactive, so only this file ships to
+// the browser as the frame. The sections arrive already rendered from the
+// server (see settings-content.tsx).
+//
+// Every section is on the page at once and the nav links to each by anchor.
+// From md up the nav is a sticky column on the left; below md it is a row of
+// chips that scrolls sideways and sticks to the top of the page.
 
-type SettingsGroup = {
-  label: string;
-  sections: ReadonlyArray<{ id: SettingsSectionId; label: string }>;
-};
-
-// Order here is the order in the rail. Labels are short on purpose: the rail
-// is a fixed narrow column, and a wrapping nav item reads as two items.
-const groups: ReadonlyArray<SettingsGroup> = [
-  {
-    label: "Workspace",
-    sections: [
-      { id: "general", label: "General" },
-      { id: "appearance", label: "Appearance" },
-      { id: "notifications", label: "Notifications" },
-    ],
-  },
-  {
-    label: "Studying",
-    sections: [
-      { id: "study-review", label: "Study & review" },
-      { id: "streaks", label: "Streaks & goals" },
-      { id: "study-partner", label: "Study Partner" },
-      { id: "research", label: "Research" },
-    ],
-  },
-  {
-    label: "Account",
-    sections: [
-      { id: "account", label: "Account" },
-      { id: "usage", label: "Usage" },
-      { id: "plan", label: "Plan & limits" },
-      { id: "data", label: "Data & privacy" },
-    ],
-  },
-];
-
-const orderedIds = groups.flatMap((group) =>
-  group.sections.map((section) => section.id),
-);
-
-const tabId = (id: SettingsSectionId) => `settings-tab-${id}`;
-const panelId = (id: SettingsSectionId) => `settings-panel-${id}`;
+/** How far below the top of the viewport a section's heading counts as "reached". */
+const REACHED_OFFSET = 96;
 
 export function SettingsShell({
-  panels,
-  variant = "page",
+  children,
   initialSection,
 }: {
-  panels: Record<SettingsSectionId, ReactNode>;
+  children: ReactNode;
+  /** From an old `?section=` link. Scrolled to on load, then swapped for a #hash. */
   initialSection?: string;
-  /** `dialog` fills the overlay; `page` draws the same frame on the page. */
-  variant?: "dialog" | "page";
 }) {
-  const [active, setActive] = useState<SettingsSectionId>(() => orderedIds.find((id) => id === initialSection) ?? "general");
-  const tabRefs = useRef(new Map<SettingsSectionId, HTMLButtonElement>());
+  const [active, setActive] = useState<SettingsSectionId>(() =>
+    isSettingsSectionId(initialSection) ? initialSection : "general",
+  );
+  // A section the reader picked in the nav. The scroll position decides the
+  // highlight everywhere else, but a short section at the end of the page can
+  // never reach the top, so without this picking it would highlight the one
+  // before it. Released as soon as the reader scrolls on their own.
+  const picked = useRef<SettingsSectionId | null>(null);
+  const chipRow = useRef<HTMLDivElement>(null);
+  const links = useRef(new Map<SettingsSectionId, HTMLAnchorElement>());
 
-  // Arrow keys move between tabs, which is what a tablist is expected to do
-  // and the only way to reach the tenth section without ten Tab presses —
-  // roving tabIndex means Tab leaves the rail rather than walking it.
-  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    const current = orderedIds.indexOf(active);
-    let next: SettingsSectionId | null = null;
-
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      next = orderedIds[(current + 1) % orderedIds.length];
-    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-      next = orderedIds[(current - 1 + orderedIds.length) % orderedIds.length];
-    } else if (event.key === "Home") {
-      next = orderedIds[0];
-    } else if (event.key === "End") {
-      next = orderedIds[orderedIds.length - 1];
-    }
-
-    if (!next) {
+  // An old link that named a section as a query parameter lands on that
+  // section, and the address becomes the anchor form a reader would copy now.
+  useEffect(() => {
+    if (!isSettingsSectionId(initialSection)) {
       return;
     }
 
-    event.preventDefault();
-    setActive(next);
-    tabRefs.current.get(next)?.focus();
-  }
+    document.getElementById(initialSection)?.scrollIntoView({ block: "start" });
+    picked.current = initialSection;
+    window.history.replaceState(window.history.state, "", `/settings#${initialSection}`);
+  }, [initialSection]);
 
-  // The same frame in both places: in the overlay it fills the dialog, and on
-  // the page it is drawn as a bordered box of the dialog's size. Below md the
-  // rail becomes a scrolling row of tabs above the panel.
-  const dialog = variant === "dialog";
+  useEffect(() => {
+    let frame = 0;
+
+    function sectionInView(id: SettingsSectionId) {
+      const rect = document.getElementById(id)?.getBoundingClientRect();
+      return rect ? rect.bottom > 0 && rect.top < window.innerHeight : false;
+    }
+
+    function update() {
+      frame = 0;
+
+      if (picked.current && sectionInView(picked.current)) {
+        setActive(picked.current);
+        return;
+      }
+      picked.current = null;
+
+      let current: SettingsSectionId = SETTINGS_SECTION_IDS[0];
+      for (const id of SETTINGS_SECTION_IDS) {
+        const top = document.getElementById(id)?.getBoundingClientRect().top;
+        if (top !== undefined && top - REACHED_OFFSET <= 0) {
+          current = id;
+        }
+      }
+
+      // Scrolled to the very end: the last section is the one being read,
+      // even though it is too short to reach the top.
+      const atEnd =
+        window.scrollY > 0 &&
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+
+      setActive(atEnd ? SETTINGS_SECTION_IDS[SETTINGS_SECTION_IDS.length - 1] : current);
+    }
+
+    function schedule() {
+      if (!frame) {
+        frame = window.requestAnimationFrame(update);
+      }
+    }
+
+    function followHash() {
+      const id = window.location.hash.slice(1);
+      if (isSettingsSectionId(id)) {
+        picked.current = id;
+        setActive(id);
+      }
+    }
+
+    function release() {
+      picked.current = null;
+    }
+
+    followHash();
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    window.addEventListener("hashchange", followHash);
+    window.addEventListener("wheel", release, { passive: true });
+    window.addEventListener("touchstart", release, { passive: true });
+    window.addEventListener("keydown", release);
+
+    return () => {
+      if (frame) {
+        window.cancelAnimationFrame(frame);
+      }
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("hashchange", followHash);
+      window.removeEventListener("wheel", release);
+      window.removeEventListener("touchstart", release);
+      window.removeEventListener("keydown", release);
+    };
+  }, []);
+
+  // On a phone the chip row scrolls sideways; keep the current chip in it.
+  // Only the row moves, never the page.
+  useEffect(() => {
+    const row = chipRow.current;
+    const link = links.current.get(active);
+    if (!row || !link || row.scrollWidth <= row.clientWidth) {
+      return;
+    }
+
+    const start = link.offsetLeft - row.offsetLeft;
+    const end = start + link.offsetWidth;
+    if (start < row.scrollLeft + 16 || end > row.scrollLeft + row.clientWidth - 16) {
+      row.scrollTo({ left: Math.max(0, start - 16) });
+    }
+  }, [active]);
 
   return (
-    <div
-      className={
-        dialog
-          ? "flex h-full min-h-0 w-full flex-col md:flex-row"
-          : "mx-auto flex w-full max-w-[960px] flex-col overflow-hidden rounded-dialog border border-border-strong bg-background md:h-[min(720px,calc(100dvh_-_4rem))] md:flex-row"
-      }
-    >
-      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-3 pb-2 pt-3.5 md:w-[230px] md:gap-4 md:overflow-y-auto md:border-b-0 md:border-r md:pb-4 md:pt-[18px]">
-        {/* In the overlay the dialog is already named "Settings" by its own
-            hidden heading, so this one is only the visible label. */}
-        {dialog ? (
-          <p aria-hidden="true" className="flex h-[30px] items-center px-2 text-[16px] font-semibold text-foreground md:h-auto">
-            Settings
-          </p>
-        ) : (
-          <h1 className="px-2 text-[16px] font-semibold text-foreground">Settings</h1>
-        )}
+    // 16px gutters on a phone: the app's main column pads 24px, so this pulls
+    // 8px back on each side until md. From md the content spans both rows and
+    // the second row is 1fr, so its height lands there and not under the h1.
+    <div className="-mx-2 grid grid-cols-[minmax(0,1fr)] md:mx-0 md:grid-cols-[190px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-10">
+      <h1 className="text-title font-semibold tracking-[-0.01em] text-foreground md:col-start-1 md:row-start-1 md:px-2">
+        Settings
+      </h1>
 
-        <div
-          role="tablist"
-          aria-label="Settings sections"
-          aria-orientation="vertical"
-          onKeyDown={handleKeyDown}
-          // Below md the rail is a single scrolling row, so the group headers
-          // are dropped rather than stacked — see the hidden class on each.
-          className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] md:mx-0 md:flex-col md:gap-4 md:overflow-visible md:px-0 md:pb-0"
-        >
-          {groups.map((group) => (
-            <div
-              key={group.label}
-              // Grouping is presentational: a tablist's children should read as
-              // tabs, not as three nested containers.
-              role="presentation"
-              className="contents md:flex md:flex-col md:gap-px"
-            >
-              <p className="hidden px-2 pb-1.5 text-label font-medium text-faint md:block">
-                {group.label}
-              </p>
-
-              {group.sections.map((section) => {
-                const selected = section.id === active;
-
-                return (
-                  <button
-                    key={section.id}
-                    ref={(node) => {
-                      if (node) {
-                        tabRefs.current.set(section.id, node);
-                      } else {
-                        tabRefs.current.delete(section.id);
-                      }
-                    }}
-                    type="button"
-                    role="tab"
-                    id={tabId(section.id)}
-                    aria-selected={selected}
-                    aria-controls={panelId(section.id)}
-                    tabIndex={selected ? 0 : -1}
-                    onClick={() => setActive(section.id)}
-                    className={[
-                      "shrink-0 whitespace-nowrap rounded-row px-2 py-1.5 text-ui transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:w-full md:text-left",
-                      selected
-                        ? "bg-active font-medium text-foreground"
-                        : "text-muted hover:bg-surface-2 hover:text-foreground",
-                    ].join(" ")}
-                  >
-                    {section.label}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div
-        // Remounted per section so a panel scrolled to its end does not hand
-        // its scroll position to the next one, which is usually shorter.
-        key={active}
-        role="tabpanel"
-        id={panelId(active)}
-        aria-labelledby={tabId(active)}
-        // Focusable so a keyboard reader can Tab out of the rail and into the
-        // panel even when the panel holds nothing focusable of its own.
-        tabIndex={0}
-        className={[
-          "min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          // Its own scroll area wherever the frame has a fixed height, so the
-          // rail stays put while a long section moves.
-          dialog ? "min-h-0 overflow-y-auto" : "md:min-h-0 md:overflow-y-auto",
-        ].join(" ")}
+      <nav
+        aria-label="Settings sections"
+        className="sticky top-0 z-10 -mx-4 mt-2 border-b border-border bg-background md:top-6 md:col-start-1 md:row-start-2 md:mx-0 md:mt-3.5 md:self-start md:border-b-0 md:bg-transparent"
       >
-        {/* Only the active panel is mounted. Dialog's initial-focus query does
-            not filter on visibility, so nine hidden panels would let it focus
-            a control inside one of them on open. */}
-        {panels[active]}
+        <div
+          ref={chipRow}
+          className="flex gap-1.5 overflow-x-auto px-4 py-2 [scrollbar-width:none] md:flex-col md:gap-3.5 md:overflow-visible md:p-0"
+        >
+          {SETTINGS_GROUPS.map((group) => {
+            const labelId = `settings-nav-${group.label.toLowerCase()}`;
+
+            return (
+              <div
+                key={group.label}
+                role="group"
+                aria-labelledby={labelId}
+                // A single row of chips on a phone, so the group headings are
+                // dropped there rather than stacked between chips.
+                className="contents md:flex md:flex-col md:gap-px"
+              >
+                <p id={labelId} className="hidden px-2 pb-1.5 text-label font-medium text-faint md:block">
+                  {group.label}
+                </p>
+
+                {group.sections.map((section) => {
+                  const current = section.id === active;
+
+                  return (
+                    <a
+                      key={section.id}
+                      ref={(node) => {
+                        if (node) {
+                          links.current.set(section.id, node);
+                        } else {
+                          links.current.delete(section.id);
+                        }
+                      }}
+                      href={`#${section.id}`}
+                      aria-current={current ? "location" : undefined}
+                      onClick={() => {
+                        picked.current = section.id;
+                        setActive(section.id);
+                      }}
+                      className={[
+                        "flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-meta transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:h-auto md:rounded-row md:border-transparent md:px-2 md:py-1.5 md:text-ui",
+                        current
+                          ? "border-border-stronger bg-active font-medium text-foreground"
+                          : "border-border text-muted hover:bg-surface-2 hover:text-foreground",
+                      ].join(" ")}
+                    >
+                      {section.label}
+                    </a>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </nav>
+
+      <div className="mt-5 flex min-w-0 max-w-[700px] flex-col gap-7 md:col-start-2 md:row-span-2 md:row-start-1 md:mt-0 md:pt-11">
+        {children}
       </div>
     </div>
   );

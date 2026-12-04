@@ -15,8 +15,10 @@ export function ResearchSection({
 }) {
   return (
     <SettingsSection
+      id="research"
       title="Research"
-      description="How the Research Workspace helps while you draft a paper."
+      description="How the Research workspace helps while you draft a paper."
+      note="Whatever you pick, every section starts on Coach. Draft has to be turned on one section at a time, and Thales never writes a whole paper."
     >
       {/* A ladder, strictest first: each option allows everything the one
           before it does. The description walks the rungs because the
