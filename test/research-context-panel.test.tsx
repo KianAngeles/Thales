@@ -7,7 +7,7 @@ import { StrictMode, type ReactNode } from "react";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { buildReadinessReport } from "@/src/features/research/domain/readiness";
 import { buildMatrix } from "@/src/features/research/domain/matrix";
-import { buildProjectReferences } from "@/src/features/research/server/references";
+import { buildProjectReferences, type ReferenceEntry } from "@/src/features/research/server/references";
 import {
   ContextPanelToggle, ProjectContextPanel, ProjectContextProvider, useResearchContextPanel, type ProjectContextData,
 } from "@/src/features/research/ui/project-context-panel";
@@ -104,7 +104,7 @@ function fixtures(empty = false, withDetail = false): ProjectContextData {
         qualifyingIds={empty ? [] : ["source-1", "new-1", "new-2"]} review={review}
         remaining={7} allowance={10} archived={false} />,
       citations: <ContextCitations root={root} project={project}
-        references={buildProjectReferences(project.citationStyle, sources, drafts).entries} review={review} />,
+        {...(({ entries, uncited }) => ({ references: entries, uncited }))(buildProjectReferences(project.citationStyle, sources, drafts))} />,
       project: <ContextProject root={root} project={selectedProject} rows={rows} writingMode="coach_only" />,
     },
   };
@@ -311,10 +311,55 @@ it("shows saved output statuses and hands regeneration to the existing confirmat
 it("formats citations, distinguishes citation use, and uses the existing export", () => {
   mount({ search: "?panel=citations" });
   expect(screen.getByRole("heading", { name: "APA 7 references" })).toBeTruthy();
-  expect(screen.getByText("Cited", { exact: true })).toBeTruthy();
-  expect(screen.getByText("Not cited", { exact: true })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Fix metadata" }).getAttribute("href")).toContain("#source-metadata");
+  expect(screen.getByText("1 cited in your writing")).toBeTruthy();
+  expect(screen.queryByText("Not cited", { exact: true })).toBeNull();
+  // The queued source is not cited, so it sits under its own heading with its
+  // metadata issue and the way to fix it.
+  const uncited = screen.getByRole("heading", { name: /In project, not cited/ }).closest("section")!;
+  expect(within(uncited).getByText("Classroom Notes")).toBeTruthy();
+  expect(within(uncited).getByRole("link", { name: "Fix metadata" }).getAttribute("href")).toContain("#source-metadata");
+  expect(within(uncited).getByRole("link", { name: "Open source" }).getAttribute("href")).toBe(root + "/sources/source-2");
   expect(screen.getByRole("link", { name: "Download BibTeX" }).getAttribute("href")).toBe("/api/research/project-1/export?format=bibtex");
+});
+
+const entry = (id: string, text: string): ReferenceEntry => ({
+  id, number: 1, citation: "(" + id + ")", text, parts: [{ kind: "text", text }],
+  missingFields: [], metadataVerified: true, issues: [],
+});
+
+it("shows only cited references with a count, and the rest under 'In project, not cited'", () => {
+  render(<ContextCitations root="/research/p1" project={{ id: "p1", citationStyle: "APA7" }}
+    references={[entry("a", "Chen, A. (2023). T a.")]}
+    uncited={[{ id: "b", title: "T b", authorLabel: "Lind", year: 2022, issues: [] }]} />);
+  expect(screen.getByText("1 cited in your writing")).toBeTruthy();
+  expect(screen.getByText("Chen, A. (2023). T a.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /In project, not cited/ }).textContent).toContain("(1)");
+  expect(screen.getByText("Lind · 2022")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open source" }).getAttribute("href")).toBe("/research/p1/sources/b");
+  expect(screen.queryByText("Not cited")).toBeNull();
+  expect(screen.getByRole("link", { name: "Download BibTeX" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Copy references" })).toBeTruthy();
+});
+
+it("explains the empty state and hides copy/BibTeX when nothing is cited", () => {
+  render(<ContextCitations root="/research/p1" project={{ id: "p1", citationStyle: "APA7" }}
+    references={[]} uncited={[{ id: "b", title: "T b", authorLabel: "Lind", year: null, issues: [] }]} />);
+  expect(screen.getByText(/No references yet\. A source appears here once you cite it/)).toBeTruthy();
+  expect(screen.queryByText("Download BibTeX")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy references" })).toBeNull();
+  expect(screen.queryByText(/cited in your writing/)).toBeNull();
+  expect(screen.getByText("Lind · n.d.")).toBeTruthy();
+});
+
+it.each([
+  [2019, "2019"],
+  [null, "n.d."],
+])("shows only the year (%s) under an uncited source with no authors, not its title again", (year, shown) => {
+  render(<ContextCitations root="/research/p1" project={{ id: "p1", citationStyle: "APA7" }}
+    references={[]} uncited={[{ id: "b", title: "Untitled draft", authorLabel: null, year, issues: [] }]} />);
+  const row = screen.getByRole("heading", { name: /In project, not cited/ }).closest("section")!.querySelector("li")!;
+  expect(within(row).getAllByText("Untitled draft")).toHaveLength(1);
+  expect(within(row).getByText(shown).textContent).toBe(shown);
 });
 
 it("shows project coverage, the six phases, and the research writing preference", () => {
@@ -328,7 +373,7 @@ it("shows project coverage, the six phases, and the research writing preference"
 
 it.each([
   ["sources", "No sources yet."], ["outputs", "No outline sections yet."],
-  ["citations", "No references yet."], ["project", "No research question saved."],
+  ["citations", "No references yet. A source appears here once you cite it in your own writing."], ["project", "No research question saved."],
 ])("shows the empty %s state", (tab, message) => {
   mount({ search: "?panel=" + tab, data: fixtures(true) });
   expect(screen.getByText(message)).toBeTruthy();

@@ -2,7 +2,7 @@ import { ResearchArtifactKind } from "@prisma/client";
 import type { ReactNode } from "react";
 import type { readOwnedProject } from "@/src/features/research/server/projects";
 import type { readOwnedSource } from "@/src/features/research/server/sources";
-import type { buildProjectReferences } from "@/src/features/research/server/references";
+import type { ReferenceEntry, UncitedSource } from "@/src/features/research/server/references";
 import type { prepareProjectReview } from "@/src/features/research/server/readiness";
 import type { ResearchArtifactRow } from "@/src/features/research/server/artifacts";
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
@@ -182,42 +182,72 @@ export function ContextOutputs({ root, drafts, artifacts, rows, qualifyingIds, r
   );
 }
 
-export function ContextCitations({ root, project, references, review }: {
+export function ContextCitations({ root, project, references, uncited }: {
   root: string;
   project: Pick<NonNullable<Awaited<ReturnType<typeof readOwnedProject>>>, "id" | "citationStyle">;
-  references: ReturnType<typeof buildProjectReferences>["entries"];
-  review: Pick<ReturnType<typeof prepareProjectReview>, "report">;
+  /** Sources cited in the student's own writing: the References list. */
+  references: ReferenceEntry[];
+  /** Every other non-excluded project source, kept in view below. */
+  uncited: UncitedSource[];
 }) {
-  const cited = new Set(review.report.sections.flatMap((section) => section.citedSourceIds));
-  const citedCount = references.filter(({ id }) => cited.has(id)).length;
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-label font-medium text-faint">{CITATION_STYLE_LABELS[project.citationStyle]} references</h3>
-        <a href={"/api/research/" + project.id + "/export?format=bibtex"} className={linkStyle}>Download BibTeX</a>
-      </div>
-      {references.length > 0 && <p className="text-meta text-faint">{citedCount} of {references.length} cited in your writing</p>}
-      <CopyContextReferences text={references.map(({ text }) => text).join("\n\n")} />
-      {references.length ? (
-        <ol className="divide-y divide-border border-t border-border">
-          {references.map(({ id, parts, issues }) => (
-            <li key={id} className="space-y-1.5 py-3">
-              <p className="text-meta leading-[1.55] text-body">
-                {parts.map((part, index) => part.kind === "italic" ? <em key={index}>{part.text}</em>
-                  : part.kind === "link" ? <a key={index} className={linkStyle} href={part.href}>{part.text}</a>
-                  : part.text)}
-              </p>
-              <Badge size="sm" tone={cited.has(id) ? "success" : "neutral"}>{cited.has(id) ? "Cited" : "Not cited"}</Badge>
-              {issues.length ? (
-                <div className="space-y-0.5">
-                  <p className="text-meta text-warning">{issues.join(" · ")}</p>
-                  <ContextLink href={root + "/sources/" + id + "#source-metadata"} className={linkStyle}>Fix metadata</ContextLink>
-                </div>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      ) : <p className={muted}>No references yet.</p>}
+    <div className="space-y-5">
+      <section aria-labelledby="context-references-heading" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="context-references-heading" className="text-label font-medium text-faint">
+            {CITATION_STYLE_LABELS[project.citationStyle]} references
+          </h3>
+          {references.length > 0 && (
+            <a href={"/api/research/" + project.id + "/export?format=bibtex"} className={linkStyle}>Download BibTeX</a>
+          )}
+        </div>
+        {references.length > 0 ? (
+          <>
+            <p className="text-meta text-faint">{references.length} cited in your writing</p>
+            <CopyContextReferences text={references.map(({ text }) => text).join("\n\n")} />
+            <ol className="divide-y divide-border border-t border-border">
+              {references.map(({ id, parts, issues }) => (
+                <li key={id} className="space-y-1.5 py-3">
+                  <p className="text-meta leading-[1.55] text-body">
+                    {parts.map((part, index) => part.kind === "italic" ? <em key={index}>{part.text}</em>
+                      : part.kind === "link" ? <a key={index} className={linkStyle} href={part.href}>{part.text}</a>
+                      : part.text)}
+                  </p>
+                  <ReferenceIssues root={root} id={id} issues={issues} />
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : <p className={muted}>No references yet. A source appears here once you cite it in your own writing.</p>}
+      </section>
+
+      {uncited.length > 0 && (
+        <section aria-labelledby="context-uncited-heading" className="space-y-2">
+          <h3 id="context-uncited-heading" className="text-label font-medium text-faint">
+            In project, not cited <span className="font-mono tabular-nums">({uncited.length})</span>
+          </h3>
+          <ul className="divide-y divide-border border-t border-border">
+            {uncited.map(({ id, title, authorLabel, year, issues }) => (
+              <li key={id} className="space-y-1 py-3">
+                <p className="text-meta font-medium leading-[1.45] text-foreground">{title}</p>
+                <p className="text-meta text-faint">{[authorLabel, year ?? "n.d."].filter(Boolean).join(" · ")}</p>
+                <ReferenceIssues root={root} id={id} issues={issues} />
+                <ContextLink href={root + "/sources/" + id} className={linkStyle}>Open source</ContextLink>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ReferenceIssues({ root, id, issues }: { root: string; id: string; issues: string[] }) {
+  if (!issues.length) return null;
+  return (
+    <div className="space-y-0.5">
+      <p className="text-meta text-warning">{issues.join(" · ")}</p>
+      <ContextLink href={root + "/sources/" + id + "#source-metadata"} className={linkStyle}>Fix metadata</ContextLink>
     </div>
   );
 }

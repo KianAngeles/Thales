@@ -384,7 +384,7 @@ export default async function ResearchProjectPage(props: {
           outputs: <ContextOutputs root={root} drafts={draftSections} artifacts={artifacts} rows={matrixRows}
             qualifyingIds={qualifyingSourceIds} review={review} remaining={usage.remainingCredits}
             allowance={usage.allowanceCredits} archived={archived} />,
-          citations: <ContextCitations root={root} project={project} references={references.entries} review={review} />,
+          citations: <ContextCitations root={root} project={project} references={references.entries} uncited={references.uncited} />,
           project: <ContextProject root={root} project={project} rows={matrixRows} writingMode={preferences.researchDraftMode} />,
         },
       }}
