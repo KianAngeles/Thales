@@ -1,10 +1,8 @@
 // The class strings behind every settings control, in one module with no JSX.
 //
-// Two components render the same three controls: the server-safe previews in
-// settings-primitives.tsx and the live client controls in settings-controls.tsx.
-// A section that has been activated sits directly above sections that have not,
-// so any drift between the two shows up as a visibly different toggle on the
-// same screen. Sharing the strings is what makes that impossible.
+// The live client controls in settings-controls.tsx and the server-safe
+// disabled preview in settings-primitives.tsx draw from the same strings, so a
+// preview can never look different from the live control beside it.
 //
 // No "use client" and no imports: this is read from both sides of the boundary.
 
@@ -26,22 +24,23 @@ export function toggleTrackClasses(
   checked: boolean,
   { disabled = false, pending = false }: ControlState = {},
 ) {
-  // Off: a border-strong track with a faint knob. The track alone is too
-  // close to the page to see in dark, so the knob carries the contrast — faint
-  // is at least 4.4:1 against the track and the page in both themes, past the
-  // 3:1 a control needs. On: the primary fill with an on-primary knob.
+  // 40×24 with an 18px knob. Off: a border-stronger track with a faint knob.
+  // The track alone is too close to the page to see in dark, so the knob
+  // carries the contrast — faint is at least 3.9:1 against the track and the
+  // page in both themes, past the 3:1 a control needs. On: the primary fill
+  // with an on-primary knob.
   return classes(
-    "group/toggle inline-flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors",
+    "group/toggle inline-flex h-6 w-10 shrink-0 items-center rounded-full p-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     checked
-      ? "justify-end border-primary bg-primary"
-      : "justify-start border-border-stronger bg-border-strong",
+      ? "justify-end bg-primary"
+      : "justify-start bg-border-stronger",
     disabled && disabledControl,
     pending && pendingControl,
   );
 }
 
 export const toggleKnobClasses =
-  "size-4 rounded-full bg-faint group-aria-checked/toggle:bg-on-primary";
+  "size-[18px] rounded-full bg-faint group-aria-checked/toggle:bg-on-primary";
 
 export function segmentedGroupClasses({
   disabled = false,

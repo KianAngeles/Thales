@@ -376,10 +376,8 @@ const menuLinkClassName =
  * An item that navigates rather than acting.
  *
  * An in-app page goes through `next/link`, and that is load-bearing rather
- * than a nicety: a plain `<a>` is a full document load, and Next only runs an
- * intercepting route on a client navigation. The account menu's Settings item
- * was a plain anchor for a while, and it took the student to the standalone
- * /settings page instead of opening the overlay over the page they were on.
+ * than a nicety: a plain `<a>` is a full document load, which throws away the
+ * app shell, the sidebar's state and the client cache just to change pages.
  *
  * Two separate choices, kept separate on purpose:
  *

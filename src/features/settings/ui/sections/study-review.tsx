@@ -40,8 +40,9 @@ export function StudyReviewSection({
 }) {
   return (
     <SettingsSection
+      id="study-review"
       title="Study & review"
-      description="Defaults for flashcard scheduling and for starting a quiz. Both caps are applied on the server, so the queue you are handed is already the size you asked for."
+      description="Flashcard scheduling and how quizzes run."
     >
       <SettingsRow
         label="Daily review target"

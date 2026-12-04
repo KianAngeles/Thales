@@ -477,8 +477,7 @@ export async function readUsageSnapshot(input: {
  * The same read, memoized for the length of one request.
  *
  * The app shell reads the allowance on every render, and so does anything
- * rendered inside it that shows the meter — /settings and its overlay both
- * do. Without this they each run the read again, and `openPeriod` is a
+ * rendered inside it that shows the meter — /settings does. Without this they each run the read again, and `openPeriod` is a
  * write, so a single page could try to open the day's period more than once.
  *
  * Arguments are positional primitives on purpose: `cache` compares them with

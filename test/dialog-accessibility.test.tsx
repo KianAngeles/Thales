@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/src/ui/dialog";
 import { CreateProjectDialog } from "@/src/features/research/ui/create-project-dialog";
 import { DeleteSourceButton } from "@/src/features/research/ui/delete-source-button";
-import { SettingsDialog } from "@/src/features/settings/ui/settings-dialog";
 import { AddDocumentDialog } from "@/src/features/documents/ui/add-document-dialog";
 
 const mocks = vi.hoisted(() => ({ back: vi.fn(), createProject: vi.fn(), deleteSource: vi.fn() }));
@@ -64,22 +63,6 @@ describe("existing modal callers retain the centered Dialog variant", () => {
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     return dialog;
   }
-
-  it("keeps the Settings overlay centered and goes back on Escape", () => {
-    render(<SettingsDialog><p>Preferences</p></SettingsDialog>);
-    // The bare frame: 960 wide from sm up, the whole screen on a phone.
-    const dialog = screen.getByRole("dialog", { name: "Settings" });
-    expect(dialog.classList.contains("sm:max-w-[960px]")).toBe(true);
-    expect(dialog.classList.contains("h-dvh")).toBe(true);
-    expect(dialog.classList.contains("sm:rounded-dialog")).toBe(true);
-    expect(dialog.parentElement?.classList.contains("justify-center")).toBe(true);
-    expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(within(dialog).getByText("Preferences")).toBeTruthy();
-    const close = within(dialog).getByRole("button", { name: "Close settings" });
-    expect(document.activeElement).toBe(close);
-    fireEvent.keyDown(close, { key: "Escape" });
-    expect(mocks.back).toHaveBeenCalledOnce();
-  });
 
   it("keeps delete confirmation centered and makes cancelling safe", () => {
     render(<DeleteSourceButton projectId="p1" sourceId="s1" title="A paper" noteCount={1} />);

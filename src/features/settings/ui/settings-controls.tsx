@@ -124,6 +124,50 @@ export function PreferenceSelect<Value extends string>({
   );
 }
 
+/**
+ * Arrow keys for a radio group, as the radio pattern expects: the group is one
+ * Tab stop (the checked option), and the arrows move to the next or previous
+ * option and choose it. Home and End jump to the ends.
+ */
+export function radioGroupKeyDown<Value extends string>(
+  event: React.KeyboardEvent<HTMLElement>,
+  values: ReadonlyArray<Value>,
+  current: Value,
+  choose: (next: Value) => void,
+) {
+  const index = values.indexOf(current);
+  let next: number | null = null;
+
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+    next = (index + 1) % values.length;
+  } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+    next = (index - 1 + values.length) % values.length;
+  } else if (event.key === "Home") {
+    next = 0;
+  } else if (event.key === "End") {
+    next = values.length - 1;
+  }
+
+  if (next === null) {
+    return;
+  }
+
+  event.preventDefault();
+  choose(values[next]);
+  event.currentTarget
+    .querySelectorAll<HTMLElement>('[role="radio"]')
+    [next]?.focus();
+}
+
+/** The checked option takes the group's one Tab stop; the first if none is. */
+export function radioTabIndex<Value extends string>(
+  values: ReadonlyArray<Value>,
+  current: Value,
+  value: Value,
+) {
+  return value === current || (!values.includes(current) && value === values[0]) ? 0 : -1;
+}
+
 export function PreferenceSegmented<Value extends string>({
   field,
   value,
@@ -133,17 +177,23 @@ export function PreferenceSegmented<Value extends string>({
   options: ReadonlyArray<{ value: Value; label: string }>;
 }) {
   const { optimisticValue, pending, save } = usePreferenceControl(field, value);
+  const values = options.map((option) => option.value);
 
   return (
-    // `radiogroup` rather than `tablist`, for the reason given on
-    // SettingsSegmented: the settings rail is this screen's tablist.
-    <div role="radiogroup" aria-label={label} className={segmentedGroupClasses({ pending })}>
+    // `radiogroup`: one choice from a few, chosen the moment it is picked.
+    <div
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={(event) => radioGroupKeyDown(event, values, optimisticValue, save)}
+      className={segmentedGroupClasses({ pending })}
+    >
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           role="radio"
           aria-checked={option.value === optimisticValue}
+          tabIndex={radioTabIndex(values, optimisticValue, option.value)}
           onClick={() => save(option.value)}
           className={segmentedOptionClasses(option.value === optimisticValue)}
         >

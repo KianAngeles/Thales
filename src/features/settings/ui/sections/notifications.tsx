@@ -25,8 +25,9 @@ export function NotificationsSection({
     // the real caveat instead, because it is the one thing a user needs to
     // know before spending a minute on this screen.
     <SettingsSection
+      id="notifications"
       title="Notifications"
-      description="Saved, but not delivered yet — there is no mail or push behind Thales today. Setting these now means the reminders are already the way you want them the day there is."
+      description="Saved now, delivered later: Thales doesn’t send email or push reminders yet."
     >
       <NotificationReminderRows
         dailyReviewReminder={dailyReviewReminder}

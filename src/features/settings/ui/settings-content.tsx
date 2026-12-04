@@ -21,10 +21,9 @@ import { readPreferences } from "@/src/features/settings/server/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 
-// The body of settings, rendered in two places: the /settings page and the
-// overlay that intercepts it.
+// The body of the /settings page: every section, in page order.
 //
-// It stays a server component and hands finished panels to the client shell,
+// It stays a server component and hands finished sections to the client shell,
 // rather than letting the shell render them. UsagePanel imports the
 // UsageFeature enum from @prisma/client, which cannot cross into a client
 // bundle — and the placeholder sections are disabled markup with no handlers,
@@ -52,10 +51,8 @@ function getProviderLabel(provider: unknown) {
 }
 
 export async function SettingsContent({
-  variant = "page",
   initialSection,
 }: {
-  variant?: "dialog" | "page";
   initialSection?: string;
 }) {
   const appUser = await requireOnboardedAppUser();
@@ -81,89 +78,65 @@ export async function SettingsContent({
   const timeZone = resolveTimeZone(appUser.timeZone);
 
   return (
-    <SettingsShell
-      variant={variant}
-      initialSection={initialSection}
-      panels={{
-        general: (
-          <GeneralSection
-            timeZone={timeZone}
-            timeZoneAuto={preferences.timeZoneAuto}
-            language={preferences.language}
-            startPage={preferences.startPage}
-            weekStartsOn={preferences.weekStartsOn}
-          />
-        ),
-        appearance: (
-          <AppearanceSection
-            theme={preferences.theme}
-            density={preferences.density}
-            reduceMotion={preferences.reduceMotion}
-          />
-        ),
-        notifications: (
-          <NotificationsSection
-            dailyReviewReminder={preferences.dailyReviewReminder}
-            reminderHour={preferences.reminderHour}
-            streakAtRisk={preferences.streakAtRisk}
-            weeklySummary={preferences.weeklySummary}
-            productUpdates={preferences.productUpdates}
-          />
-        ),
-        "study-review": (
-          <StudyReviewSection
-            dailyReviewTarget={preferences.dailyReviewTarget}
-            newCardsPerDay={preferences.newCardsPerDay}
-            defaultQuizMode={preferences.defaultQuizMode}
-            defaultQuizLength={preferences.defaultQuizLength}
-            shuffleQuestions={preferences.shuffleQuestions}
-            revealAnswers={preferences.revealAnswers}
-            flashcardCount={flashcardCount}
-          />
-        ),
-        streaks: (
-          <StreaksSection
-            timeZone={timeZone}
-            weeklyGoalDays={preferences.weeklyGoalDays}
-            streakCountsAs={preferences.streakCountsAs}
-          />
-        ),
-        "study-partner": (
-          <StudyPartnerSection
-            preferredProvider={preferences.preferredProvider}
-            floatingAskWidget={preferences.floatingAskWidget}
-            askAboutSelection={preferences.askAboutSelection}
-            grounding={preferences.grounding}
-          />
-        ),
-        research: (
-          <ResearchSection researchDraftMode={preferences.researchDraftMode} />
-        ),
-        account: (
-          <AccountSection
-            email={appUser.email}
-            displayName={appUser.displayName}
-            providerLabel={providerLabel}
-            hasPassword={identities.some(
-              (identity) => identity.provider === "email",
-            )}
-            googleEmail={
-              typeof googleIdentity?.identity_data?.email === "string"
-                ? googleIdentity.identity_data.email
-                : (googleIdentity ? appUser.email : null)
-            }
-            identityCount={identities.length}
-            googleEnabled={getGoogleAuthState().enabled}
-          />
-        ),
-        usage: <UsageSection usage={usage} timeZone={timeZone} />,
-        plan: <PlanSection usage={usage} timeZone={timeZone} />,
-        data: (
-          <DataPrivacySection
-            accountDeletionEnabled={isSupabaseAdminConfigured()}
-          />
-        ),
-      }}
-    />
+    <SettingsShell initialSection={initialSection}>
+      {/* Page order. It matches SETTINGS_GROUPS, which the section nav is
+          drawn from. */}
+      <GeneralSection
+        timeZone={timeZone}
+        timeZoneAuto={preferences.timeZoneAuto}
+        language={preferences.language}
+        startPage={preferences.startPage}
+        weekStartsOn={preferences.weekStartsOn}
+      />
+      <AppearanceSection
+        theme={preferences.theme}
+        density={preferences.density}
+        reduceMotion={preferences.reduceMotion}
+      />
+      <NotificationsSection
+        dailyReviewReminder={preferences.dailyReviewReminder}
+        reminderHour={preferences.reminderHour}
+        streakAtRisk={preferences.streakAtRisk}
+        weeklySummary={preferences.weeklySummary}
+        productUpdates={preferences.productUpdates}
+      />
+      <StudyReviewSection
+        dailyReviewTarget={preferences.dailyReviewTarget}
+        newCardsPerDay={preferences.newCardsPerDay}
+        defaultQuizMode={preferences.defaultQuizMode}
+        defaultQuizLength={preferences.defaultQuizLength}
+        shuffleQuestions={preferences.shuffleQuestions}
+        revealAnswers={preferences.revealAnswers}
+        flashcardCount={flashcardCount}
+      />
+      <StreaksSection
+        timeZone={timeZone}
+        weeklyGoalDays={preferences.weeklyGoalDays}
+        streakCountsAs={preferences.streakCountsAs}
+      />
+      <StudyPartnerSection
+        preferredProvider={preferences.preferredProvider}
+        floatingAskWidget={preferences.floatingAskWidget}
+        askAboutSelection={preferences.askAboutSelection}
+        grounding={preferences.grounding}
+      />
+      <ResearchSection researchDraftMode={preferences.researchDraftMode} />
+      <AccountSection
+        email={appUser.email}
+        displayName={appUser.displayName}
+        providerLabel={providerLabel}
+        hasPassword={identities.some((identity) => identity.provider === "email")}
+        googleEmail={
+          typeof googleIdentity?.identity_data?.email === "string"
+            ? googleIdentity.identity_data.email
+            : (googleIdentity ? appUser.email : null)
+        }
+        identityCount={identities.length}
+        googleEnabled={getGoogleAuthState().enabled}
+      />
+      <UsageSection usage={usage} timeZone={timeZone} />
+      <PlanSection usage={usage} timeZone={timeZone} />
+      <DataPrivacySection accountDeletionEnabled={isSupabaseAdminConfigured()} />
+    </SettingsShell>
   );
 }

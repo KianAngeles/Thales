@@ -5,13 +5,11 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { AnchorHTMLAttributes } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Settings opens as an overlay only on a client navigation.
+// In-app menu links navigate client-side.
 //
-// `app/(app)/@modal/(.)settings` intercepts /settings when the router moves
-// there from inside the app. A plain `<a href="/settings">` is a full document
-// load, which the interception never sees, so the student lands on the
-// standalone page instead. That is exactly what happened when the account menu
-// moved onto the shared `MenuLinkItem`, which rendered a plain anchor.
+// A plain `<a>` is a full document load, which throws away the app shell and
+// the client cache just to change pages. The account menu's Settings item is
+// the one every student uses, and it goes to the full /settings page.
 //
 // `next/link` is replaced with a marked anchor here so the test can tell which
 // kind of link rendered without standing up the app router.
@@ -53,7 +51,7 @@ import { DocumentDetailHeader } from "@/src/features/documents/ui/detail/documen
 afterEach(cleanup);
 
 describe("the account menu's Settings item", () => {
-  it("navigates client-side, so the settings overlay can intercept it", () => {
+  it("goes to the /settings page, client-side", () => {
     render(<UserProfileCard email="student@example.com" displayName="Student" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Account menu for Student" }));
@@ -63,12 +61,9 @@ describe("the account menu's Settings item", () => {
     expect(settings.getAttribute("data-client-navigation")).toBe("true");
   });
 
-  it("points at a route the overlay actually intercepts", () => {
-    // Both halves have to exist: the intercepting route for in-app clicks, and
-    // the standalone page for a pasted link or a refresh.
-    expect(existsSync("app/(app)/@modal/(.)settings/page.tsx")).toBe(true);
-    expect(existsSync("app/(app)/@modal/default.tsx")).toBe(true);
+  it("lands on a full page, with no pop-up route left to intercept it", () => {
     expect(existsSync("app/(app)/settings/page.tsx")).toBe(true);
+    expect(existsSync("app/(app)/@modal")).toBe(false);
   });
 });
 

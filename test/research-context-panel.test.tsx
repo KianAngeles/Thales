@@ -323,7 +323,7 @@ it("shows project coverage, the six phases, and the research writing preference"
   expect(screen.getByText("0 matching sources")).toBeTruthy();
   expect(screen.getByText("Thin coverage")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Draft" }).closest("li")?.getAttribute("aria-current")).toBe("step");
-  expect(screen.getByRole("link", { name: "Research settings" }).getAttribute("href")).toBe("/settings?section=research");
+  expect(screen.getByRole("link", { name: "Research settings" }).getAttribute("href")).toBe("/settings#research");
 });
 
 it.each([

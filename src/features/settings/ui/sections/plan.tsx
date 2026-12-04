@@ -71,8 +71,9 @@ export function PlanSection({
 
   return (
     <SettingsSection
+      id="plan"
       title="Plan & limits"
-      description="Everyone is on the same allowance and there is nothing to buy. What is here is what the app enforces."
+      description="Everyone has the same allowance and there is nothing to buy."
     >
       <SettingsRow
         label="Current plan"

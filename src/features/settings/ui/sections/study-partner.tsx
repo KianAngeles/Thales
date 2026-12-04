@@ -27,8 +27,9 @@ export function StudyPartnerSection({
 }) {
   return (
     <SettingsSection
+      id="study-partner"
       title="Study Partner"
-      description="Which model answers, and where the assistant is allowed to appear."
+      description="Which model answers, and where the assistant appears."
     >
       {/* The order only. Every provider stays in the chain behind this one,
           so a model that is rate limited still falls through to the next

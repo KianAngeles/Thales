@@ -13,11 +13,8 @@ import { getSidebarCounts } from "@/src/server/navigation/sidebar-counts";
 
 export default async function AppShellLayout({
   children,
-  modal,
 }: {
   children: ReactNode;
-  /** The overlay slot. Empty on every URL except an intercepted /settings. */
-  modal: ReactNode;
 }) {
   // Anonymous visitors get this shell read-only. The two in-between states —
   // signed in without an app user, and signed in mid-onboarding — redirect
@@ -66,12 +63,6 @@ export default async function AppShellLayout({
             {preferences.floatingAskWidget ? (
               <ChatWidget preferredProvider={preferences.preferredProvider} />
             ) : null}
-            {/* Rendered here rather than inside <main>: a modal is fixed to
-                the viewport, and .surface-card sets backdrop-filter, which
-                would make any card an overlay landed in its containing block
-                and pin it to the card instead. Still inside the providers, so
-                anything in the overlay can read usage and the sign-in prompt. */}
-            {modal}
             {/*
               Only for signed-in users. Its effect fires syncTimeZoneAction on
               every load, and anonymously the "already stored" guard can never

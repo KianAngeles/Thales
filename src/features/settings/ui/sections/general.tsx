@@ -37,8 +37,9 @@ export function GeneralSection({
 
   return (
     <SettingsSection
+      id="general"
       title="General"
-      description="How the workspace behaves before you have picked anything in particular."
+      description="How the workspace behaves before you have picked anything."
     >
       {/* Auto by default: the browser reports a zone on every load and
           TimeZoneSync stores it. Choosing one by hand switches that off, which

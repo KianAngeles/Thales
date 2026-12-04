@@ -2,70 +2,76 @@ import type { ReactNode } from "react";
 import {
   segmentedGroupClasses,
   segmentedOptionClasses,
-  selectClasses,
-  toggleKnobClasses,
-  toggleTrackClasses,
 } from "@/src/features/settings/ui/settings-control-styles";
+import type { SettingsSectionId } from "@/src/features/settings/ui/settings-sections";
 
 // The row vocabulary every settings section is written in.
 //
-// Deliberately server-safe — no "use client" and no handlers. Most of what
-// settings shows today is either read-only or a disabled preview of a control
-// that has nothing behind it yet, and neither needs to reach the browser. A
-// section only becomes a client component on the day it gains state, and then
-// only that section.
-
-/** A stable heading id from the section's title, so the panel can name itself. */
-function sectionHeadingId(title: string) {
-  return `settings-heading-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-}
+// Deliberately server-safe — no "use client" and no handlers. The frame, the
+// read-only values and the one disabled preview need no JavaScript; live
+// controls come from settings-controls.tsx, row by row.
 
 /**
- * A section's header and rows. The header is the top of the panel's scroll
- * area and stays put while the rows move under it. In the overlay the close
- * button sits over its top-right corner, which is what the right padding
- * leaves room for.
+ * One section of the settings page: a heading, a one-line description, then
+ * its rows in a single bordered card.
+ *
+ * The id is the anchor the section nav links to (`/settings#appearance`), and
+ * the scroll margin keeps the heading clear of the sticky chip row on a phone.
  */
 export function SettingsSection({
+  id,
   title,
   description,
-  comingSoon = false,
+  before,
+  note,
+  bare = false,
   children,
 }: {
+  id: SettingsSectionId;
   title: string;
   description?: string;
-  /** Marks a section whose controls are a preview rather than a broken UI. */
-  comingSoon?: boolean;
+  /** Drawn between the heading and the card, such as the theme tiles. */
+  before?: ReactNode;
+  /** A standing note under the card. */
+  note?: string;
+  /** Children that are already a card of their own, such as the usage card. */
+  bare?: boolean;
   children: ReactNode;
 }) {
-  const headingId = sectionHeadingId(title);
+  const headingId = `settings-heading-${id}`;
 
   return (
-    <section aria-labelledby={headingId}>
-      <header className="sticky top-0 z-10 border-b border-border bg-background py-3.5 pl-5 pr-14 md:pl-6 md:pr-16 md:pt-[18px]">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id={headingId} className="text-[16px] font-semibold text-foreground">
-            {title}
-          </h2>
-          {comingSoon ? (
-            <span className="rounded-[4px] border border-border-strong px-1.5 text-label text-faint">
-              Coming soon
-            </span>
-          ) : null}
-        </div>
-
+    <section id={id} aria-labelledby={headingId} className="flex scroll-mt-16 flex-col gap-2.5 md:scroll-mt-6">
+      <div className="flex flex-col gap-0.5">
+        <h2 id={headingId} className="text-reading font-semibold text-foreground">
+          {title}
+        </h2>
         {description ? (
-          <p className="mt-0.5 max-w-2xl text-meta leading-normal text-faint">{description}</p>
+          <p className="text-meta leading-normal text-faint">{description}</p>
         ) : null}
-      </header>
+      </div>
 
-      <div className="px-5 pb-6 pt-1 md:px-6">{children}</div>
+      {before}
+
+      {bare ? children : <div className="rounded-panel border border-border">{children}</div>}
+
+      {note ? (
+        <div className="flex items-start gap-2.5 rounded-panel border border-border bg-surface px-4 py-3">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="mt-0.5 size-3.5 shrink-0 text-faint">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5M12 8h.01" />
+          </svg>
+          <p className="text-meta leading-normal text-muted">{note}</p>
+        </div>
+      ) : null}
     </section>
   );
 }
 
 /**
- * One setting: what it is on the left, the control on the right.
+ * One setting: what it is on the left, the control on the right, inside the
+ * section's card. Each row draws the divider above itself, so a dialog a row
+ * component renders beside its row never picks one up.
  *
  * Stacks below `sm` rather than squeezing — a segmented control and a label
  * sharing a narrow line leaves neither readable.
@@ -85,7 +91,7 @@ export function SettingsRow({
   return (
     // `row-density` carries the padding so compact mode can change it without
     // this file knowing which density is active.
-    <div className="row-density flex flex-col gap-2.5 border-b border-border last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div className="row-density flex flex-col gap-2.5 border-t border-border px-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0 flex-1">
         <p className={"text-ui font-medium " + (tone === "danger" ? "text-warning" : "text-foreground")}>
           {label}
@@ -124,36 +130,9 @@ export function SettingsValue({
   );
 }
 
-export function SettingsToggle({
-  checked = false,
-  disabled = false,
-  label,
-}: {
-  checked?: boolean;
-  disabled?: boolean;
-  /** Named for screen readers, since the visible label lives in the row. */
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      className={toggleTrackClasses(checked, { disabled })}
-    >
-      <span className={toggleKnobClasses} />
-    </button>
-  );
-}
-
 /**
- * A pill group, matching the tablist in the add-document dialog.
- *
- * `radiogroup` rather than `tablist`: the settings rail is the tablist on this
- * screen, and a second one inside a panel would make "which tab am I on?"
- * ambiguous to a screen reader.
+ * A segmented control shown disabled, for a choice that is not built yet.
+ * `radiogroup`, like the live PreferenceSegmented: one value from a few.
  */
 export function SettingsSegmented({
   label,
@@ -187,35 +166,5 @@ export function SettingsSegmented({
         </button>
       ))}
     </div>
-  );
-}
-
-export function SettingsSelect({
-  label,
-  options,
-  value,
-  disabled = false,
-}: {
-  label: string;
-  options: ReadonlyArray<{ value: string; label: string }>;
-  value: string;
-  disabled?: boolean;
-}) {
-  return (
-    <select
-      aria-label={label}
-      // Rendered on the server with no handler, so the value is fixed:
-      // defaultValue rather than value keeps React from warning about a
-      // controlled field with no onChange.
-      defaultValue={value}
-      disabled={disabled}
-      className={selectClasses({ disabled })}
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
   );
 }

@@ -27,8 +27,9 @@ export function AccountSection({
 }) {
   return (
     <SettingsSection
+      id="account"
       title="Account"
-      description="Who you are signed in as and how you got here."
+      description="Who you are signed in as and how."
     >
       <SettingsRow
         label="Email"
