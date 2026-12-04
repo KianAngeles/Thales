@@ -1,11 +1,5 @@
 "use client";
 
-import type { ComponentType, SVGProps } from "react";
-import {
-  ReviewIcon,
-  StudyIcon,
-  UnderstandIcon,
-} from "@/src/features/study-partner/ui/icons";
 
 /**
  * Openers grouped by what the student is actually trying to do, rather than
@@ -24,7 +18,6 @@ import {
 type IntentGroup = {
   id: string;
   label: string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
   prompts: Array<{
     /** Shown on the button. */
     label: string;
@@ -39,7 +32,6 @@ const intentGroups: IntentGroup[] = [
   {
     id: "understand",
     label: "Understand",
-    icon: UnderstandIcon,
     prompts: [
       {
         label: "Explain this simply",
@@ -61,7 +53,6 @@ const intentGroups: IntentGroup[] = [
   {
     id: "study",
     label: "Study",
-    icon: StudyIcon,
     prompts: [
       {
         label: "Pull out the key concepts",
@@ -83,7 +74,6 @@ const intentGroups: IntentGroup[] = [
   {
     id: "review",
     label: "Review",
-    icon: ReviewIcon,
     prompts: [
       {
         label: "What will I forget?",
@@ -122,38 +112,33 @@ export function StudyIntentPrompts({
 
   return (
     <div className="grid w-full gap-x-6 gap-y-5 text-left sm:grid-cols-3">
-      {intentGroups.map((group) => {
-        const Icon = group.icon;
+      {intentGroups.map((group) => (
+        <section key={group.id} aria-labelledby={`intent-${group.id}`}>
+          <h3
+            id={`intent-${group.id}`}
+            className="px-2 text-label font-medium text-faint"
+          >
+            {group.label}
+          </h3>
 
-        return (
-          <section key={group.id} aria-labelledby={`intent-${group.id}`}>
-            <h3
-              id={`intent-${group.id}`}
-              className="flex items-center gap-2 px-2 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-muted"
-            >
-              <Icon className="size-3.5 shrink-0" />
-              {group.label}
-            </h3>
-
-            <div className="mt-1.5 grid">
-              {group.prompts.map((prompt) => (
-                <button
-                  key={prompt.label}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() =>
-                    grounded ? onSend(prompt.grounded) : onPrefill(prompt.open)
-                  }
-                  title={grounded ? prompt.grounded : undefined}
-                  className="rounded-xl px-2 py-2 text-left text-sm leading-6 text-muted transition-colors hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55"
-                >
-                  {prompt.label}
-                </button>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+          <div className="mt-1 grid gap-px">
+            {group.prompts.map((prompt) => (
+              <button
+                key={prompt.label}
+                type="button"
+                disabled={disabled}
+                onClick={() =>
+                  grounded ? onSend(prompt.grounded) : onPrefill(prompt.open)
+                }
+                title={grounded ? prompt.grounded : undefined}
+                className="rounded-row px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {prompt.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

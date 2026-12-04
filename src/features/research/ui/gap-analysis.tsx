@@ -32,16 +32,16 @@ export function GapAnalysisView({
 
   return (
     <section className="space-y-4">
-      <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h3 className="text-label font-medium text-faint">
         The gap
       </h3>
 
       {mismatched ? (
-        <div className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3.5">
-          <p className="text-sm font-semibold leading-6 text-warning">
+        <div className="rounded-panel border border-warning/40 px-4 py-3.5">
+          <p className="text-ui font-semibold leading-6 text-warning">
             This gap is not what your research question asks about.
           </p>
-          <p className="mt-1 text-sm leading-6 text-muted">
+          <p className="mt-1 text-ui leading-6 text-muted">
             {gapAnalysis.mismatchExplanation ? (
               <ProseWithChips
                 projectId={projectId}
@@ -57,7 +57,7 @@ export function GapAnalysisView({
       ) : null}
 
       {!hasResearchQuestion ? (
-        <p className="rounded-2xl border border-border bg-surface/70 px-4 py-3 text-sm leading-6 text-muted">
+        <p className="rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
           There is no saved research question to check this against, so the
           cross-check was skipped rather than guessed at. Save one on the
           Question tab and regenerate to have it checked.
@@ -72,11 +72,11 @@ export function GapAnalysisView({
       />
 
       {gapAnalysis.justification ? (
-        <div className="space-y-1.5 rounded-2xl border border-border bg-surface/70 p-[18px]">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <div className="space-y-1.5 rounded-panel border border-border bg-surface p-[18px]">
+          <p className="text-label font-medium text-faint">
             A drafted justification
           </p>
-          <p className="text-sm leading-8 text-foreground">
+          <p className="text-ui leading-8 text-foreground">
             <ProseWithChips
               projectId={projectId}
               text={gapAnalysis.justification}
@@ -84,7 +84,7 @@ export function GapAnalysisView({
               sources={sources}
             />
           </p>
-          <p className="text-xs leading-5 text-muted">
+          <p className="text-meta leading-5 text-muted">
             A starting point in your own words, not a paragraph to paste. It is
             the only prose this tab writes.
           </p>

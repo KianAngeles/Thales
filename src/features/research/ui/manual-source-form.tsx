@@ -20,7 +20,7 @@ import { Input } from "@/src/ui/input";
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+    <span className="text-label font-medium text-faint">
       {children}
     </span>
   );
@@ -57,7 +57,7 @@ export function ManualSourceForm({
       <input type="hidden" name="authors" value={JSON.stringify(authors)} />
 
       {state.message ? (
-        <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </p>
       ) : null}
@@ -71,7 +71,7 @@ export function ManualSourceForm({
           placeholder="Teacher workload and burnout in public secondary schools"
         />
         {state.fieldErrors?.title ? (
-          <span className="text-sm text-error">{state.fieldErrors.title}</span>
+          <span className="text-ui text-warning">{state.fieldErrors.title}</span>
         ) : null}
       </label>
 
@@ -138,7 +138,7 @@ export function ManualSourceForm({
           <FieldLabel>Year</FieldLabel>
           <Input name="year" inputMode="numeric" placeholder="2019" />
           {state.fieldErrors?.year ? (
-            <span className="text-sm text-error">{state.fieldErrors.year}</span>
+            <span className="text-ui text-warning">{state.fieldErrors.year}</span>
           ) : null}
         </label>
         <label className="block space-y-2">
@@ -155,7 +155,7 @@ export function ManualSourceForm({
         </label>
       </div>
 
-      <p className="text-xs leading-5 text-muted">
+      <p className="text-meta leading-5 text-muted">
         Only the title is required. Anything you leave blank shows as an
         unconfirmed citation until you fill it in.
       </p>

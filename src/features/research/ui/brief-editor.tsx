@@ -50,7 +50,7 @@ function SourceNames({
 }) {
   if (sourceIds.length === 0) {
     return (
-      <span className="text-xs italic text-muted">
+      <span className="text-meta italic text-muted">
         No source — shown as your interpretation
       </span>
     );
@@ -61,7 +61,7 @@ function SourceNames({
       {sourceIds.map((id) => (
         <span
           key={id}
-          className="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary"
+          className="inline-flex items-center rounded-full border border-border-stronger bg-surface-2 px-2 py-0.5 text-label font-semibold text-foreground"
         >
           {sources.get(id)?.label ?? "Unknown source"}
         </span>
@@ -121,7 +121,7 @@ export function BriefEditor({
         />
 
         {state.message ? (
-          <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
             {state.message}
           </p>
         ) : null}
@@ -129,7 +129,7 @@ export function BriefEditor({
         <div className="space-y-2">
           <label
             htmlFor={`argument-${sectionId}`}
-            className="block text-xs font-semibold uppercase tracking-[0.16em] text-muted"
+            className="block text-label font-medium text-faint"
           >
             The argument it has to land
           </label>
@@ -139,14 +139,14 @@ export function BriefEditor({
             onChange={(event) => setArgument(event.target.value)}
             rows={3}
             maxLength={BRIEF_TEXT_MAX_LENGTH}
-            className="text-sm leading-7"
+            className="text-ui leading-7"
           />
           <input type="hidden" name="argument" value={argument} />
         </div>
 
         {points.length > 0 ? (
           <div className="space-y-2.5">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+            <p className="text-label font-medium text-faint">
               What your sources contribute
             </p>
 
@@ -167,7 +167,7 @@ export function BriefEditor({
                     }
                     rows={2}
                     maxLength={BRIEF_TEXT_MAX_LENGTH}
-                    className="text-sm leading-7"
+                    className="text-ui leading-7"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <SourceNames sourceIds={point.sourceIds} sources={sources} />
@@ -191,7 +191,7 @@ export function BriefEditor({
             {/* Said plainly, because it is the one thing this surface will not let
                 a student do. A citation they could retype is a citation they
                 could fabricate. */}
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-meta leading-5 text-muted">
               The sources on each point are the ones the validator resolved, so
               they cannot be edited here. Remove a point to drop the claim.
             </p>
@@ -230,7 +230,7 @@ export function BriefEditor({
           Correct this brief
         </Button>
         {briefEdited ? (
-          <span className="text-xs font-medium text-muted">
+          <span className="text-meta font-medium text-muted">
             Corrected by you — kept when the whole outline is regenerated.
           </span>
         ) : null}

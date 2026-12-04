@@ -49,23 +49,23 @@ export function DeleteSourceButton({
       </Button>
 
       <Dialog open={open} onClose={() => setOpen(false)} title="Remove this source?">
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           {`“${title}” leaves this project, along with its card and its triage. It stops counting toward the source limit.`}
         </p>
 
         {noteCount > 0 ? (
-          <p className="mt-3 rounded-2xl border border-warning/15 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          <p className="mt-3 rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             {`${noteCount} note${noteCount === 1 ? "" : "s"} you wrote against this source ${noteCount === 1 ? "goes" : "go"} with it. Nothing can bring ${noteCount === 1 ? "it" : "them"} back.`}
           </p>
         ) : null}
 
-        <p className="mt-3 text-sm leading-6 text-muted">
+        <p className="mt-3 text-ui leading-6 text-muted">
           The uploaded PDF stays in your documents — removing a citation is not
           a request to delete the file.
         </p>
 
         {state.message ? (
-          <p className="mt-3 rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+          <p className="mt-3 rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             {state.message}
           </p>
         ) : null}

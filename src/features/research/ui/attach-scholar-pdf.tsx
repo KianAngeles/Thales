@@ -15,12 +15,12 @@ export function AttachScholarPdf({ projectId, sourceId, expanded }: {
       <form action={submit} className="space-y-3">
         <input type="hidden" name="projectId" value={projectId} />
         <input type="hidden" name="sourceId" value={sourceId} />
-        <label className="block space-y-2 text-sm">
+        <label className="block space-y-2 text-ui">
           <span>Select a PDF</span>
           <Input name="file" type="file" accept="application/pdf,.pdf" required className="h-auto py-2" />
         </label>
         <Button type="submit" size="sm" disabled={pending}>{pending ? "Attaching…" : "Attach PDF"}</Button>
-        {state.message ? <p role={state.saved ? "status" : "alert"} className="text-sm">{state.message}</p> : null}
+        {state.message ? <p role={state.saved ? "status" : "alert"} className="text-ui">{state.message}</p> : null}
       </form>
     </details>
   );

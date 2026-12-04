@@ -8,7 +8,7 @@ import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionEditor } from "@/src/features/research/ui/section-editor";
 import { resolveTimeZone } from "@/src/lib/time/zone";
 import { buttonVariants } from "@/src/ui/button";
-import { Card } from "@/src/ui/card";
+import { EmptyState } from "@/src/ui/empty-state";
 
 // The Draft tab (R5-8): one section open at a time.
 //
@@ -54,18 +54,18 @@ export function DraftTab({
 
   if (sections.length === 0) {
     return (
-      <Card tone="quiet" className="space-y-4">
-        <p className="text-sm leading-7 text-muted">
-          No sections to write in yet. Your writing goes into the sections of
-          your outline, so create the outline first.
-        </p>
-        <Link
-          href={`/research/${projectId}?tab=${toPhaseParam(ResearchPhase.OUTLINE)}`}
-          className={buttonVariants({ variant: "secondary", size: "sm" })}
-        >
-          Go to the outline
-        </Link>
-      </Card>
+      <EmptyState
+        title="No sections to write in yet"
+        description="Your writing goes into the sections of your outline, so create the outline first."
+        action={
+          <Link
+            href={`/research/${projectId}?tab=${toPhaseParam(ResearchPhase.OUTLINE)}`}
+            className={buttonVariants({ variant: "secondary", size: "sm" })}
+          >
+            Go to the outline
+          </Link>
+        }
+      />
     );
   }
 
@@ -73,9 +73,11 @@ export function DraftTab({
     sections.find((section) => section.id === selectedSectionId) ?? sections[0];
 
   return (
-    <div className="space-y-8">
-      <nav aria-label="Sections">
-        <ol className="flex flex-wrap gap-2">
+    <div className="space-y-5">
+      {/* The project column lists the sections on a wide screen; this strip
+          is the same list where that column is a drawer. */}
+      <nav aria-label="Sections" className="lg:hidden">
+        <ol className="flex flex-wrap gap-1.5">
           {sections.map((section, index) => {
             const current = section.id === selected.id;
             const words = countSectionWords(section.studentContent);
@@ -87,15 +89,15 @@ export function DraftTab({
                   scroll={false}
                   aria-current={current ? "page" : undefined}
                   className={[
-                    "inline-flex max-w-full items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "inline-flex max-w-full items-center gap-2 rounded-control border px-2.5 py-1.5 text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     current
-                      ? "border-primary/35 bg-primary/10 font-semibold text-primary"
-                      : "border-border bg-surface text-foreground hover:border-primary/30 hover:bg-surface-strong",
+                      ? "border-border-stronger bg-active font-medium text-foreground"
+                      : "border-border-strong text-muted hover:bg-surface-2 hover:text-foreground",
                   ].join(" ")}
                 >
-                  <span className="tabular-nums text-muted">{index + 1}</span>
+                  <span className="font-mono text-label text-faint">{index + 1}</span>
                   <span className="truncate">{section.title}</span>
-                  <span className="shrink-0 text-xs font-normal tabular-nums text-muted">
+                  <span className="shrink-0 font-mono text-label text-faint">
                     {section.wordTarget === null
                       ? `${numberFormat.format(words)} words`
                       : `${numberFormat.format(words)} / ${numberFormat.format(section.wordTarget)}`}
@@ -103,7 +105,7 @@ export function DraftTab({
                   {section.aiContent.length > 0 ? (
                     <span
                       title="This section has AI-written text"
-                      className="shrink-0 rounded-full border border-dashed border-accent/60 px-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted"
+                      className="shrink-0 rounded-control border border-dashed border-border-stronger px-1 font-mono text-[10px] text-muted"
                     >
                       AI
                       <span className="sr-only"> text in this section</span>
@@ -116,8 +118,9 @@ export function DraftTab({
         </ol>
       </nav>
 
-      <div id="research-draft-section" className="scroll-mt-6">
+      <div id="research-draft-section" className="scroll-mt-16">
         <SectionEditor
+          position={{ index: sections.indexOf(selected) + 1, count: sections.length }}
           // Keyed by section, so opening another one starts from its own saved
           // text rather than carrying this one's unsaved state across.
           key={selected.id}

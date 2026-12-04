@@ -77,13 +77,13 @@ export function SourceCardPanel({
       {children}
 
       {generateState.message ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           {generateState.message}
         </p>
       ) : null}
 
       {directState.message && !confirming ? (
-        <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           {directState.message}
         </p>
       ) : null}
@@ -119,7 +119,7 @@ export function SourceCardPanel({
               Generate card
             </Button>
             {/* The reason, shown rather than discovered. */}
-            <p className="max-w-prose text-sm leading-6 text-muted">{blocker}</p>
+            <p className="max-w-prose text-ui leading-6 text-muted">{blocker}</p>
           </div>
         )}
 
@@ -143,7 +143,7 @@ export function SourceCardPanel({
         onClose={() => setConfirmDismissed(true)}
         title="Spend a Gemini request?"
       >
-        <p className="text-sm leading-7 text-muted">{directState.message}</p>
+        <p className="text-ui leading-7 text-muted">{directState.message}</p>
 
         <form
           action={generateDirect}
@@ -196,13 +196,13 @@ function CardEditor({
       <input type="hidden" name="card" value={JSON.stringify(draft)} />
 
       {state.message ? (
-        <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </p>
       ) : null}
 
       <label className="block space-y-2">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <span className="text-label font-medium text-faint">
           What the paper set out to do
         </span>
         <Textarea
@@ -216,11 +216,11 @@ function CardEditor({
       </label>
 
       <div className="space-y-3">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <span className="text-label font-medium text-faint">
           What it found
         </span>
         {draft.findings.map((finding, index) => (
-          <div key={index} className="space-y-2 rounded-2xl border border-border bg-surface/70 p-[18px]">
+          <div key={index} className="space-y-2 rounded-panel border border-border bg-surface p-[18px]">
             <Textarea
               value={finding.claim}
               rows={2}
@@ -285,7 +285,7 @@ function CardEditor({
       </div>
 
       <label className="block space-y-2">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <span className="text-label font-medium text-faint">
           Relevance to your question
         </span>
         <Textarea
@@ -298,7 +298,7 @@ function CardEditor({
         />
       </label>
 
-      <p className="text-xs leading-5 text-muted">
+      <p className="text-meta leading-5 text-muted">
         Correcting a card retires the “from extracted text” warning on it —
         somebody has now checked what the extraction produced.
       </p>

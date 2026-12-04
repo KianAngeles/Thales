@@ -22,8 +22,8 @@ type Row = {
 type SearchResponse = { results: Row[]; pages: unknown[]; failed: string[]; missing?: string };
 type ImportResponse = { status?: string; message?: string; warning?: string | null; sourceId?: string; sourceTitle?: string };
 type Mode = "search" | "identifier";
-const linkStyle = "text-sm font-medium text-primary underline underline-offset-4 hover:text-foreground";
-const selectStyle = "h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+const linkStyle = "text-ui font-medium text-foreground underline underline-offset-4 hover:text-foreground";
+const selectStyle = "h-10 w-full rounded-control border border-border bg-surface px-3 text-ui text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 
 async function post<T>(path: string, data: object): Promise<{ ok: boolean; data: T }> {
   const response = await fetch(path, {
@@ -34,7 +34,7 @@ async function post<T>(path: string, data: object): Promise<{ ok: boolean; data:
 
 function ManualFallback({ projectId, identifier }: { projectId: string; identifier: string }) {
   const [state, action, pending] = useActionState(addManualSourceAction, {});
-  return state.saved ? <p role="status" className="text-sm">Source added.</p>
+  return state.saved ? <p role="status" className="text-ui">Source added.</p>
     : <ManualSourceForm projectId={projectId} state={state} formAction={action}
         pending={pending} initialIdentifier={identifier} />;
 }
@@ -162,17 +162,17 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
 
   const response = search?.response;
   return (
-    <details id="scholar-search" open={prefill || expanded ? true : undefined} className="scroll-mt-6 rounded-2xl border border-border bg-surface/60 px-4 py-3 sm:px-5">
-      <summary className="cursor-pointer py-1 text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">Find scholarly sources</summary>
+    <details id="scholar-search" open={prefill || expanded ? true : undefined} className="scroll-mt-6 rounded-panel border border-border bg-surface px-4 py-3 sm:px-5">
+      <summary className="cursor-pointer py-1 text-reading font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">Find scholarly sources</summary>
       <div className="space-y-4 pt-4">
-        {disabled ? <p className="text-sm text-warning">{archived ? "Restore the project to add sources." : "This project has reached its source limit."}</p> : null}
-        {!projectId ? <p className="text-sm text-muted">Choose a project in the composer to save search results.</p> : null}
+        {disabled ? <p className="text-ui text-warning">{archived ? "Restore the project to add sources." : "This project has reached its source limit."}</p> : null}
+        {!projectId ? <p className="text-ui text-muted">Choose a project in the composer to save search results.</p> : null}
         <Segmented label="Search method" value={mode} onChange={(next) => {
           if (pending || busy) return;
           setMode(next); setMessage(null); setNotice(null); setSearch(null);
         }} options={[{ value: "search", label: "Search papers" }, { value: "identifier", label: "Paste DOI or arXiv ID" }]} />
         <form onSubmit={submit} className="space-y-3">
-          <label className="block space-y-1.5 text-sm font-medium">
+          <label className="block space-y-1.5 text-ui font-medium">
             <span>{mode === "search" ? "Title or keywords" : "DOI, DOI link, or arXiv ID"}</span>
             {mode === "search"
               ? <Input key="search" name="query" defaultValue={!prefill?.identifier ? prefill?.value : undefined} type="search" placeholder="e.g. retrieval practice" minLength={scholarSearchLengths.query.min} maxLength={scholarSearchLengths.query.max} required className="h-10" />
@@ -181,26 +181,26 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
           {mode === "search" ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {["fromYear", "toYear"].map((name) => (
-                <label key={name} className="space-y-1.5 text-sm font-medium">
+                <label key={name} className="space-y-1.5 text-ui font-medium">
                   <span>{name === "fromYear" ? "From year" : "To year"}</span>
                   <Input name={name} type="number" min={1} max={9999} className="h-10" />
                 </label>
               ))}
-              <label className="space-y-1.5 text-sm font-medium">
+              <label className="space-y-1.5 text-ui font-medium">
                 <span>Work type</span>
                 <select name="type" className={selectStyle}>
                   <option value="">Any type</option><option value="article">Journal article</option>
                   <option value="review">Review</option><option value="preprint">Preprint</option><option value="chapter">Book chapter</option>
                 </select>
               </label>
-              <label className="space-y-1.5 text-sm font-medium">
+              <label className="space-y-1.5 text-ui font-medium">
                 <span>Provider</span>
                 <select name="provider" className={selectStyle}>
                   <option value="auto">Automatic</option><option value="openalex">OpenAlex</option>
                   <option value="crossref">Crossref</option><option value="arxiv">arXiv</option>
                 </select>
               </label>
-              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <label className="flex items-center gap-2 text-ui sm:col-span-2">
                 <input name="openAccessOnly" type="checkbox" className="size-4 accent-primary" /> Open access only
               </label>
             </div>
@@ -209,18 +209,18 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
             {pending ? "Searching…" : mode === "search" ? "Search papers" : "Look up source"}
           </Button>
         </form>
-        {message ? <p role="alert" className="text-sm text-error">{message}</p> : null}
-        {notice ? <p role="status" className="text-sm">{notice}</p> : null}
+        {message ? <p role="alert" className="text-ui text-warning">{message}</p> : null}
+        {notice ? <p role="status" className="text-ui">{notice}</p> : null}
         {response?.failed.length
-          ? <p className="text-xs text-muted">{response.failed.map((provider) => labels[provider] ?? provider).join(", ")} could not be reached.</p>
+          ? <p className="text-meta text-muted">{response.failed.map((provider) => labels[provider] ?? provider).join(", ")} could not be reached.</p>
           : null}
         {response?.missing ? (
           <div className="space-y-3 border-t border-border pt-4">
-            <p className="text-sm text-muted">No provider record matched.{projectId ? " You can enter the source by hand." : ""}</p>
+            <p className="text-ui text-muted">No provider record matched.{projectId ? " You can enter the source by hand." : ""}</p>
             {projectId ? <ManualFallback key={response.missing} projectId={projectId} identifier={response.missing} /> : null}
           </div>
         ) : response && !response.results.length && !pending ? (
-          <p className="text-sm text-muted">No papers matched. Try fewer filters or add a source by hand.</p>
+          <p className="text-ui text-muted">No papers matched. Try fewer filters or add a source by hand.</p>
         ) : null}
         {response?.results.length ? (
           <ul className="divide-y divide-border border-y border-border">
@@ -234,17 +234,17 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
               ].filter(Boolean).join(" · ");
               return (
                 <li key={row.key} className="space-y-2 py-4">
-                  <h3 className="break-words font-sans text-base font-semibold">{row.title}</h3>
-                  <p className="text-sm text-muted">{meta}</p>
-                  {projectId && !row.ticket ? <p className="text-xs text-muted">This record is too large for automatic import. Add it by hand.</p> : null}
+                  <h3 className="break-words font-sans text-reading font-semibold">{row.title}</h3>
+                  <p className="text-ui text-muted">{meta}</p>
+                  {projectId && !row.ticket ? <p className="text-meta text-muted">This record is too large for automatic import. Add it by hand.</p> : null}
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge size="sm" tone={row.pdfAvailable ? "primary" : "neutral"}>
                       {row.pdfAvailable ? "Full text available" : row.hasAbstract ? "Abstract only" : "Metadata only"}
                     </Badge>
-                    <span className="text-xs text-muted">{row.pdfAvailable ? "Synthesis requires a readable PDF in the project."
+                    <span className="text-meta text-muted">{row.pdfAvailable ? "Synthesis requires a readable PDF in the project."
                       : row.hasAbstract ? "Use for screening or citation." : "Available for citation."}</span>
                   </div>
-                  {near && !existing ? <p className="text-sm text-warning">Similar source in this project. <Link href={sourceUrl(near.id)} className={linkStyle}>{near.title}</Link></p> : null}
+                  {near && !existing ? <p className="text-ui text-warning">Similar source in this project. <Link href={sourceUrl(near.id)} className={linkStyle}>{near.title}</Link></p> : null}
                   <div className="flex flex-wrap items-center gap-2">
                     {existing ? (
                       <>

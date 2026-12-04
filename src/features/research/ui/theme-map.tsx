@@ -28,7 +28,7 @@ export function ThemeMapView({
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <h3 className="text-label font-medium text-faint">
           Themes
         </h3>
         <Badge size="sm" tone="primary">
@@ -39,10 +39,10 @@ export function ThemeMapView({
       <ol className="space-y-5">
         {themeMap.themes.map((theme, index) => (
           <li key={theme.name} className="space-y-2.5">
-            <h4 className="text-wrap-balance flex gap-2.5 text-base leading-7 text-foreground">
+            <h4 className="text-wrap-balance flex gap-2.5 text-reading leading-7 text-foreground">
               <span
                 aria-hidden
-                className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-xs font-semibold text-muted"
+                className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-meta font-semibold text-muted"
               >
                 {index + 1}
               </span>
@@ -68,11 +68,11 @@ export function ThemeMapView({
       </ol>
 
       {themeMap.unthemedSourceIds.length > 0 ? (
-        <div className="rounded-2xl border border-border bg-surface/70 p-[18px]">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <div className="rounded-panel border border-border bg-surface p-[18px]">
+          <p className="text-label font-medium text-faint">
             Under no theme
           </p>
-          <p className="mt-1.5 text-sm leading-6 text-muted">
+          <p className="mt-1.5 text-ui leading-6 text-muted">
             These did not group with the rest. That can mean off-topic, and it
             can mean the one paper that disagrees — worth a look either way.
           </p>
@@ -80,7 +80,7 @@ export function ThemeMapView({
             {themeMap.unthemedSourceIds.map((id) => (
               <li
                 key={id}
-                className="rounded-full border border-border px-2.5 py-0.5 text-[11px] font-semibold text-muted"
+                className="rounded-full border border-border px-2.5 py-0.5 text-label font-semibold text-muted"
               >
                 {sources.get(id)?.label ?? "A source"}
               </li>

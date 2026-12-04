@@ -28,6 +28,7 @@ import { readInitialAssistMode } from "@/src/features/research/domain/assist-mod
 import { readSectionBrief } from "@/src/features/research/domain/outline";
 import { packFromSources } from "@/src/features/research/server/source-pack";
 import { defaultWordTarget } from "@/src/features/research/domain/templates";
+import { countSectionWords } from "@/src/features/research/domain/section-text";
 import { OutlineBoard } from "@/src/features/research/ui/outline-board";
 import { buildMatrix, qualifiesForSynthesis } from "@/src/features/research/domain/matrix";
 import { readQuestionFields } from "@/src/features/research/domain/project-fields";
@@ -324,6 +325,16 @@ export default async function ResearchProjectPage(props: {
     ]),
   ) as Record<ResearchPhase, ReactNode>;
 
+  // Counted from the student's text only: aiContent is a separate column and
+  // never reaches these numbers.
+  const draftNavigation = draftSections.map((section) => ({
+    id: section.id,
+    title: section.title,
+    words: countSectionWords(section.studentContent),
+    wordTarget: section.wordTarget,
+  }));
+  const targets = draftNavigation.flatMap(({ wordTarget }) => wordTarget === null ? [] : [wordTarget]);
+
   const launchToken = !initialChat && searchParams.tab === undefined && typeof searchParams.ask === "string"
     ? searchParams.ask
     : undefined;
@@ -347,6 +358,11 @@ export default async function ResearchProjectPage(props: {
       }}
       chats={chats}
       nextStep={synthesisStatus.nextStep}
+      draft={{
+        sections: draftNavigation,
+        paperWords: draftNavigation.reduce((total, { words }) => total + words, 0),
+        paperTarget: targets.length ? targets.reduce((total, target) => total + target, 0) : null,
+      }}
       panels={panels}
       context={{
         userId: appUser.id,

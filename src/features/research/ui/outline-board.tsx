@@ -95,7 +95,7 @@ export function OutlineBoard({
 
       {sections.length === 0 ? (
         <Card tone="quiet">
-          <p className="text-sm leading-7 text-muted">
+          <p className="text-ui leading-7 text-muted">
             No sections yet. Creating the outline lays out the chapters your
             template calls for, with a word target apportioned across them. It
             costs nothing, and you can rename, reorder, add and delete sections
@@ -112,8 +112,8 @@ export function OutlineBoard({
               totalSections={sections.length}
             />
 
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-t border-border/60 pt-3 text-xs text-muted">
-              <span className="font-semibold uppercase tracking-[0.16em]">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-t border-border pt-3 text-meta text-muted">
+              <span className="font-medium">
                 Word targets
               </span>
               <span>
@@ -178,7 +178,7 @@ export function OutlineBoard({
                         />
                       </BriefEditor>
                     ) : (
-                      <p className="text-sm leading-7 text-muted">
+                      <p className="text-ui leading-7 text-muted">
                         No brief yet. Write one for this section alone, or
                         generate every brief together from the panel above.
                       </p>

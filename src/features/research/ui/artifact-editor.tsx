@@ -52,13 +52,13 @@ export function ArtifactEditor({
         <input type="hidden" name="projectId" value={projectId} />
 
         {state.message ? (
-          <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
             {state.message}
           </p>
         ) : null}
 
         <label className="block space-y-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <span className="text-label font-medium text-faint">
             Correct this analysis
           </span>
           <Textarea
@@ -67,11 +67,11 @@ export function ArtifactEditor({
             onChange={(event) => setDraft(event.target.value)}
             rows={18}
             spellCheck={false}
-            className="font-mono text-xs leading-6"
+            className="font-mono text-meta leading-6"
           />
         </label>
 
-        <p className="text-xs leading-5 text-muted">
+        <p className="text-meta leading-5 text-muted">
           Source ids on a claim are the ones the validator resolved. Removing
           them all turns a finding into an unanchored interpretation, which is
           what it would be.
@@ -109,7 +109,7 @@ export function ArtifactEditor({
           Correct this
         </Button>
         {editedAt ? (
-          <span className="text-xs font-medium text-muted">
+          <span className="text-meta font-medium text-muted">
             Corrected by you — regenerating replaces your version.
           </span>
         ) : null}

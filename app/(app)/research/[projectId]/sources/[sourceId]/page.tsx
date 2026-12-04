@@ -43,7 +43,7 @@ import { Card } from "@/src/ui/card";
 
 function BackIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="size-4 shrink-0">
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="size-3.5 shrink-0">
       <path
         d="M15 5l-7 7 7 7"
         stroke="currentColor"
@@ -101,22 +101,22 @@ export default async function ResearchSourcePage(props: {
   });
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-4">
+    <div className="mx-auto w-full max-w-[1200px] space-y-6">
+      <div className="space-y-3">
         <Link
           href={`/research/${projectId}?tab=sources`}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center gap-1 text-meta text-faint transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <BackIcon />
           {project.title}
         </Link>
 
-        <div className="space-y-3">
-          <h1 className="text-wrap-balance text-2xl leading-tight sm:text-3xl">
+        <div className="space-y-2">
+          <h1 className="text-wrap-balance text-title font-semibold text-foreground">
             {source.title}
           </h1>
 
-          <p className="text-sm leading-6 text-muted">
+          <p className="text-ui text-muted">
             {[authors, source.year ? String(source.year) : null, source.publication]
               .filter((entry): entry is string => Boolean(entry))
               .join(" · ") || "No citation details yet"}
@@ -124,7 +124,7 @@ export default async function ResearchSourcePage(props: {
 
           {!source.metadataVerified ? <UnverifiedMetadataBadge /> : null}
           {source.externalSource && source.externalFetchedAt ? (
-            <p className="text-xs text-muted">Imported from {SCHOLAR_PROVIDER_LABELS[source.externalSource] ?? source.externalSource}
+            <p className="text-meta text-faint">Imported from {SCHOLAR_PROVIDER_LABELS[source.externalSource] ?? source.externalSource}
               {" on " + source.externalFetchedAt.toISOString().slice(0, 10)}.</p>
           ) : null}
 
@@ -148,7 +148,7 @@ export default async function ResearchSourcePage(props: {
             </Card>
           ) : (
             <Card tone="quiet">
-              <p className="text-sm leading-7 text-muted">
+              <p className="text-ui leading-7 text-muted">
                 You can cite this source and keep notes against it. Attach a readable PDF to use it in synthesis.
               </p>
             </Card>
@@ -215,7 +215,7 @@ export default async function ResearchSourcePage(props: {
                   )}
                 />
               ) : (
-                <p className="text-sm leading-7 text-muted">
+                <p className="text-ui leading-7 text-muted">
                   No card yet. A card is one structured read of this paper —
                   objective, method, findings with page anchors, and what it
                   does for your question — and it is what a synthesis later
@@ -236,7 +236,7 @@ export default async function ResearchSourcePage(props: {
           </Card>
 
           <Card tone="quiet" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+            <h3 className="text-label font-medium text-faint">
               Remove
             </h3>
             <DeleteSourceButton

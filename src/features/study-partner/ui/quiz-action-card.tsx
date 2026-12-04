@@ -26,11 +26,11 @@ export function QuizActionCard({ quiz, compact = false }: QuizActionCardProps) {
   return (
     <div
       className={[
-        "rounded-[22px] border border-primary/25 bg-primary/[0.07]",
+        "rounded-card border border-border-stronger bg-surface",
         compact ? "mt-3 max-w-full px-3.5 py-3" : "mt-4 max-w-md px-5 py-4",
       ].join(" ")}
     >
-      <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+      <p className="flex items-center gap-2 text-label font-medium text-foreground">
         <QuizIcon className="size-3.5 shrink-0" />
         Quiz ready
       </p>
@@ -38,7 +38,7 @@ export function QuizActionCard({ quiz, compact = false }: QuizActionCardProps) {
       <p
         className={[
           "mt-2 font-semibold text-foreground",
-          compact ? "text-sm leading-5" : "text-base leading-6",
+          compact ? "text-ui leading-5" : "text-reading leading-6",
         ].join(" ")}
       >
         {quiz.sourceLabel ?? quiz.title}
@@ -47,7 +47,7 @@ export function QuizActionCard({ quiz, compact = false }: QuizActionCardProps) {
       <p
         className={[
           "mt-1 text-muted",
-          compact ? "text-[11px] leading-4" : "text-xs leading-5",
+          compact ? "text-label leading-4" : "text-meta leading-5",
         ].join(" ")}
       >
         {describeQuizSource(quiz)}
@@ -63,7 +63,7 @@ export function QuizActionCard({ quiz, compact = false }: QuizActionCardProps) {
         href={quiz.href}
         className={[
           "mt-3 inline-flex items-center gap-2 rounded-full bg-primary font-semibold text-on-primary transition-colors hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          compact ? "h-8 px-3.5 text-xs" : "h-10 px-5 text-sm",
+          compact ? "h-8 px-3.5 text-meta" : "h-10 px-5 text-ui",
         ].join(" ")}
       >
         Start quiz

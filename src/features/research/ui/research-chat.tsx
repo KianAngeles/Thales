@@ -10,9 +10,10 @@ import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { detectDraftRequest, WRITE_HANDOFF_INTENT } from "@/src/features/research/domain/write-handoff";
-import { ComposerSendButton, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
+import { ComposerSendButton, composerControlClass, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 import { WriteHandoffCard, type WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
 import { Button } from "@/src/ui/button";
+import { ReplyProviderLabel } from "@/src/features/study-partner/ui/reply-provider-badge";
 
 // A chat grounded on the project's sources.
 //
@@ -23,19 +24,15 @@ import { Button } from "@/src/ui/button";
 // provider badge says who answered — the same two facts the study-partner
 // thread shows, for the same reason.
 
-const PROVIDER_LABELS: Record<string, string> = {
-  GEMINI: "Gemini",
-  GROQ: "Groq",
-  OPENROUTER: "OpenRouter",
-};
-
 export type ResearchChatProps = {
   projectId: string;
+  /** Shown by the workspace's top bar, not by the chat itself. */
   projectTitle: string;
   /** Sources in the pack, so the label can say what "grounded" means here. */
   sourceCount: number;
   launchToken?: string;
   sessionId?: string;
+  /** Shown by the workspace's top bar, not by the chat itself. */
   title?: string;
   initialTurns?: ResearchChatTurn[];
   sources?: Map<string, ClaimSourceLabel>;
@@ -44,7 +41,7 @@ export type ResearchChatProps = {
 };
 
 export function ResearchChat({
-  projectId, projectTitle, sourceCount, launchToken, sessionId, title, initialTurns = [], sources, writeSections = [], onChatCreated,
+  projectId, sourceCount, launchToken, sessionId, initialTurns = [], sources, writeSections = [], onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -242,17 +239,10 @@ export function ResearchChat({
   }, [launchToken]);
 
   return (
-    <article className="min-w-0">
-      <header className="space-y-1 border-b border-border pb-4">
-        <h1 className="wrap-anywhere font-serif text-2xl leading-tight text-foreground">
-          {title ?? "New chat"}
-        </h1>
-        <p className="wrap-anywhere text-sm text-muted">{projectTitle}</p>
-      </header>
-
-      <div className="mx-auto mt-6 min-w-0 max-w-3xl space-y-5">
+    <article aria-label="Project chat" className="mx-auto flex min-h-[calc(100dvh-52px)] w-full min-w-0 max-w-[620px] flex-col">
+      <div className="min-w-0 flex-1 space-y-5 pt-6">
         {turns.length > 0 ? (
-          <ul aria-label="Conversation" className="space-y-4">
+          <ul aria-label="Conversation" className="flex flex-col gap-5">
             {turns.map((turn, index) => {
               // Use the saved student turn so the assistant cannot create or
               // suppress a handoff and reloading the thread derives it again.
@@ -269,32 +259,30 @@ export function ResearchChat({
               return (
                 <Fragment key={index}>
                   <li
-                    className={[
-                      "min-w-0",
-                      turn.role === "user"
-                        ? "ml-auto w-fit max-w-[90%] rounded-2xl bg-surface-strong px-4 py-3"
-                        : "pr-2",
-                    ].join(" ")}
+                    aria-label={turn.role === "user" ? "You" : "Thales"}
+                    className={turn.role === "user"
+                      ? "ml-auto w-fit min-w-0 max-w-[85%] rounded-card border border-border-strong bg-surface-2 px-3.5 py-2.5 sm:max-w-[80%]"
+                      : "min-w-0"}
                   >
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-                      {turn.role === "user" ? "You" : "Thales"}
-                    </p>
                     {turn.role === "user" ? (
-                      <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-sm leading-7 text-foreground">{turn.text}</p>
+                      <p className="wrap-anywhere whitespace-pre-wrap text-reading text-foreground">{turn.text}</p>
                     ) : (
-                      <div className="mt-1 wrap-anywhere text-sm leading-7 text-foreground">
+                      <div className="wrap-anywhere text-reading leading-[1.7] text-body">
                         {turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
                           sourceIds={turn.sourceIds} sources={sources} />
-                          : sending && index === turns.length - 1 ? "Thinking…" : null}
+                          : sending && index === turns.length - 1 ? <span className="text-faint">Thinking…</span> : null}
                       </div>
                     )}
                     {turn.provider ? (
-                      <p className="mt-2 inline-flex max-w-full wrap-anywhere rounded-xl border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
-                        {`Answered by ${PROVIDER_LABELS[turn.provider] ?? turn.provider}${turn.model ? ` (${turn.model})` : ""}`}
+                      <p className="mt-2 flex min-w-0">
+                        {/* The project chat has no backup wording to give: it
+                            names whoever answered, never a preference. */}
+                        <ReplyProviderLabel provider={turn.provider} model={turn.model}
+                          preferredProvider={turn.provider} suffix="cites saved sources only" />
                       </p>
                     ) : null}
                     {turn.interrupted && (
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui text-muted">
                         <p role="status">This reply stopped early.</p>
                         {index === turns.length - 1 && sourceCount > 0 && (
                           <Button type="button" variant="secondary" size="sm" className="min-h-11"
@@ -314,41 +302,49 @@ export function ResearchChat({
         ) : null}
 
         {error ? (
-          <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+          <p role="alert" className="rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
             {error}
           </p>
         ) : null}
 
         {sourceCount === 0 ? (
-          <p className="text-sm text-muted">
-            <Link href={projectPath + "?tab=sources"} className="font-medium text-primary underline underline-offset-4">
+          <p className="text-ui text-muted">
+            <Link href={projectPath + "?tab=sources"} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
               Generate a source card
             </Link>{" "}before asking about this project.
           </p>
         ) : null}
-        <div className="space-y-2">
-          <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(); }}>
-            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}
-              disabled={sourceCount === 0 || sending}
-              className={composerTextareaClass} aria-label="Ask about your sources"
-              aria-describedby={composerId + "-hint" + (showCounter ? " " + composerId + "-count" : "")}
-              aria-invalid={overLimit || undefined}
-              placeholder="Ask about this project’s sources…"
-              onKeyDown={submitComposerOnEnter} />
-            <div className="mt-2 flex items-center justify-end gap-2">
+      </div>
+      <div className="sticky bottom-0 bg-background pb-4 pt-3.5">
+        <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}
+            disabled={sourceCount === 0 || sending}
+            className={composerTextareaClass} aria-label="Ask about your sources"
+            aria-describedby={composerId + "-hint" + (showCounter ? " " + composerId + "-count" : "")}
+            aria-invalid={overLimit || undefined}
+            placeholder="Ask about this project’s sources…"
+            onKeyDown={submitComposerOnEnter} />
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Link href={projectPath + "?tab=sources&upload=1#source-upload"} aria-label="Add a PDF or DOI" title="Add a PDF or DOI"
+              className={composerControlClass + " w-[30px] shrink-0 justify-center px-0 text-muted"}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-3.5">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </Link>
+            <span id={composerId + "-hint"} className="min-w-0 truncate text-meta text-faint">
+              {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
+            </span>
+            <span className="ml-auto flex shrink-0 items-center gap-2">
               {showCounter && (
-                <span id={composerId + "-count"} className={"text-xs tabular-nums " + (overLimit ? "text-error" : "text-muted")}>
+                <span id={composerId + "-count"} className={"font-mono text-label tabular-nums " + (overLimit ? "text-warning" : "text-faint")}>
                   {length.toLocaleString()} / {maxResearchChatMessageCharacters.toLocaleString()}
                 </span>
               )}
               <ComposerSendButton label="Send (Ask)" pending={sending}
                 disabled={sending || sourceCount === 0 || !length || overLimit} />
-            </div>
-          </form>
-          <p id={composerId + "-hint"} className="px-2 text-sm text-muted">
-            {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
-          </p>
-        </div>
+            </span>
+          </div>
+        </form>
       </div>
     </article>
   );

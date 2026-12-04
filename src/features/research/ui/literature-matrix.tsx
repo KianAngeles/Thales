@@ -92,7 +92,7 @@ export function LiteratureMatrix({
 
   if (rows.length === 0) {
     return (
-      <p className="text-sm leading-7 text-muted">
+      <p className="text-ui leading-7 text-muted">
         The matrix fills in as you add sources and generate their cards. It
         costs nothing to build and nothing to rebuild.
       </p>
@@ -103,7 +103,7 @@ export function LiteratureMatrix({
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <h3 className="text-label font-medium text-faint">
             Literature matrix
           </h3>
           <Badge size="sm" tone="neutral">
@@ -118,10 +118,10 @@ export function LiteratureMatrix({
 
       {/* Its own scroll container: a seven-column grid of prose will not fit a
           phone, and the page body must never scroll sideways. */}
-      <div className="overflow-x-auto rounded-2xl border border-border">
+      <div className="overflow-x-auto rounded-panel border border-border">
         <table className="w-full min-w-[52rem] border-collapse text-left">
           <thead>
-            <tr className="border-b border-border bg-surface/70">
+            <tr className="border-b border-border bg-surface">
               {COLUMNS.map((column) => (
                 <th
                   key={column.label}
@@ -133,7 +133,7 @@ export function LiteratureMatrix({
                         : "ascending"
                       : undefined
                   }
-                  className="px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted"
+                  className="px-3 py-2.5 text-label font-medium text-faint"
                 >
                   {column.key ? (
                     <button
@@ -159,7 +159,7 @@ export function LiteratureMatrix({
               <tr
                 key={row.sourceId}
                 className={[
-                  "border-b border-border/60 align-top last:border-0",
+                  "border-b border-border align-top last:border-0",
                   // A row not in the synthesis reads as set aside rather than
                   // as missing: it is still part of the reading.
                   row.qualifies ? "" : "opacity-70",
@@ -168,20 +168,20 @@ export function LiteratureMatrix({
                   .join(" ")}
               >
                 <td className="px-3 py-3">
-                  <p className="text-sm font-semibold leading-6 text-foreground">
+                  <p className="text-ui font-semibold leading-6 text-foreground">
                     {row.title}
                   </p>
-                  <p className="text-xs leading-5 text-muted">{row.authors}</p>
+                  <p className="text-meta leading-5 text-muted">{row.authors}</p>
                   {!row.qualifies ? (
-                    <p className="mt-1 text-xs leading-5 text-warning">
+                    <p className="mt-1 text-meta leading-5 text-warning">
                       Not in the synthesis — {row.excludedReason}
                     </p>
                   ) : null}
                 </td>
-                <td className="px-3 py-3 text-sm text-muted">{row.year ?? "—"}</td>
-                <td className="px-3 py-3 text-sm text-muted">{row.design || "—"}</td>
-                <td className="px-3 py-3 text-sm text-muted">{row.sample || "—"}</td>
-                <td className="px-3 py-3 text-sm leading-6 text-muted">
+                <td className="px-3 py-3 text-ui text-muted">{row.year ?? "—"}</td>
+                <td className="px-3 py-3 text-ui text-muted">{row.design || "—"}</td>
+                <td className="px-3 py-3 text-ui text-muted">{row.sample || "—"}</td>
+                <td className="px-3 py-3 text-ui leading-6 text-muted">
                   {row.findings.length > 0 ? (
                     <ul className="space-y-1">
                       {row.findings.map((finding) => (
@@ -192,10 +192,10 @@ export function LiteratureMatrix({
                     "—"
                   )}
                 </td>
-                <td className="px-3 py-3 text-sm leading-6 text-muted">
+                <td className="px-3 py-3 text-ui leading-6 text-muted">
                   {row.limitations.join("; ") || "—"}
                 </td>
-                <td className="px-3 py-3 text-sm leading-6 text-muted">
+                <td className="px-3 py-3 text-ui leading-6 text-muted">
                   {row.relevance || "—"}
                 </td>
               </tr>

@@ -77,7 +77,7 @@ function AssignmentToggle({
           type="submit"
           disabled={pending}
           aria-pressed={assigned}
-          className="flex w-full items-start gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-surface-strong/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-55"
+          className="flex w-full items-start gap-2.5 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-55"
         >
           <span
             aria-hidden
@@ -91,14 +91,14 @@ function AssignmentToggle({
             <CheckIcon />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm leading-6 text-foreground">
+            <span className="block text-ui leading-6 text-foreground">
               {source.label}
             </span>
             {!source.qualifies ? (
               // Said rather than hidden: a student may legitimately plan around
               // a source they have not finished reading, and a control that
               // disappeared would read as the source having been lost.
-              <span className="block text-xs leading-5 text-muted">
+              <span className="block text-meta leading-5 text-muted">
                 Not read in full yet, so it will not enter a synthesis.
               </span>
             ) : null}
@@ -107,7 +107,7 @@ function AssignmentToggle({
       </form>
 
       {state.message ? (
-        <p className="px-2 text-xs leading-5 text-warning">{state.message}</p>
+        <p className="px-2 text-meta leading-5 text-warning">{state.message}</p>
       ) : null}
     </li>
   );
@@ -148,7 +148,7 @@ export function SourceAssignment({
         onClose={() => setOpen(false)}
         title={`Sources for ${sectionTitle}`}
       >
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           Which of your sources bear on this section. This is a plan, not a
           citation — nothing here says the source has been cited, only that you
           intend it to support this part of the paper.
@@ -161,7 +161,7 @@ export function SourceAssignment({
             run uses: before a synthesis it uses none, and above
             MAX_SYNTHESIS_SOURCES only some, and the brief states its own
             grounding. */}
-        <p className="mt-3 text-sm leading-7 text-muted">
+        <p className="mt-3 text-ui leading-7 text-muted">
           It decides what this section&apos;s own brief draws on: writing or
           regenerating this brief uses only the sources assigned here.
           &ldquo;Regenerate all briefs&rdquo; still works from the whole
@@ -170,7 +170,7 @@ export function SourceAssignment({
         </p>
 
         {sources.length === 0 ? (
-          <p className="mt-4 text-sm leading-7 text-muted">
+          <p className="mt-4 text-ui leading-7 text-muted">
             You have not added any sources yet.
           </p>
         ) : (

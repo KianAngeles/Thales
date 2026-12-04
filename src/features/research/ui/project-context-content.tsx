@@ -25,14 +25,15 @@ import { SourceCardView } from "@/src/features/research/ui/source-card";
 import { sourceByline, SourceStateBadge } from "@/src/features/research/ui/source-row-presentation";
 import { ContextLink, CopyContextReferences } from "@/src/features/research/ui/project-context-panel";
 import { Badge } from "@/src/ui/badge";
+import { buttonVariants } from "@/src/ui/button";
 
-const linkStyle = "text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring";
-const muted = "text-sm leading-6 text-muted";
+const linkStyle = "text-meta font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-ring";
+const muted = "text-ui text-muted";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-2 border-t border-border pt-3">
-      <h3 className="font-sans text-sm font-semibold">{title}</h3>
+    <section className="space-y-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
+      <h3 className="text-label font-medium text-faint">{title}</h3>
       {children}
     </section>
   );
@@ -40,9 +41,9 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 function SummaryItem({ href, label, status, outdated }: { href: string; label: string; status: string; outdated?: boolean }) {
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-      <ContextLink href={href} className={linkStyle}>{label}</ContextLink>
-      <span className={"text-xs " + (outdated ? "text-warning" : "text-muted")}>{status}</span>
+    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5">
+      <ContextLink href={href} className="text-ui text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">{label}</ContextLink>
+      <span className={"text-meta " + (outdated ? "text-warning" : "text-faint")}>{status}</span>
     </li>
   );
 }
@@ -64,20 +65,22 @@ export function ContextSourceDetail({ source, notes }: {
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <h3 data-source-heading="" tabIndex={-1} className="font-serif text-xl leading-snug outline-offset-4">
+        <h3 data-source-heading="" tabIndex={-1} className="text-[15px] font-semibold leading-snug text-foreground outline-offset-4">
           {source.title}
         </h3>
-        <p className={muted}>{sourceByline(source)}</p>
+        <p className="text-meta text-muted">{sourceByline(source)}</p>
         <div className="flex flex-wrap gap-1.5">
           <AccessBadge tier={source.access} />
           <SourceStateBadge state={source.state} />
           {source.metadataVerified ? <Badge size="sm" tone="success">Metadata verified</Badge> : <UnverifiedMetadataBadge compact />}
         </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1">
-          <ContextLink href={href} className={linkStyle}>Full source</ContextLink>
-          {source.documentId && <ContextLink href={href + "#source-reader"} className={linkStyle}>PDF reader</ContextLink>}
-          <ContextLink href={href + "#source-triage"} className={linkStyle}>Triage</ContextLink>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <ContextLink href={href} className={buttonVariants({ size: "sm", className: "flex-1 whitespace-nowrap" })}>Open source card</ContextLink>
+          {source.documentId && (
+            <ContextLink href={href + "#source-reader"} className={buttonVariants({ variant: "secondary", size: "sm", className: "flex-1 whitespace-nowrap" })}>Open PDF</ContextLink>
+          )}
         </div>
+        <ContextLink href={href + "#source-triage"} className={linkStyle}>Triage</ContextLink>
       </div>
       <Group title="Metadata and credibility">
         {source.publisher && <p className={muted}>{source.publisher}</p>}
@@ -100,8 +103,8 @@ export function ContextSourceDetail({ source, notes }: {
           <ul className="divide-y divide-border">
             {notes.map((note) => (
               <li key={note.id} className="py-2">
-                <p className="whitespace-pre-wrap text-sm leading-6">{note.content}</p>
-                {note.pageRef && <p className="text-xs text-muted">{note.pageRef}</p>}
+                <p className="whitespace-pre-wrap text-ui text-body">{note.content}</p>
+                {note.pageRef && <p className="text-meta text-faint">{note.pageRef}</p>}
               </li>
             ))}
           </ul>
@@ -162,7 +165,7 @@ export function ContextOutputs({ root, drafts, artifacts, rows, qualifyingIds, r
         {!archived && hasSynthesis && qualifyingIds.length >= MIN_SYNTHESIS_SOURCES && (
           <div className="space-y-1">
             <ContextLink href={root + "?tab=synthesis#synthesis-generate"} className={linkStyle}>Regenerate synthesis</ContextLink>
-            <p className="text-xs text-muted">One generation. {remaining} of {allowance} credits left today.</p>
+            <p className="text-meta text-faint">One generation. {remaining} of {allowance} credits left today.</p>
           </div>
         )}
       </Group>
@@ -190,16 +193,16 @@ export function ContextCitations({ root, project, references, review }: {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-sans text-sm font-semibold">{CITATION_STYLE_LABELS[project.citationStyle]} references</h3>
+        <h3 className="text-label font-medium text-faint">{CITATION_STYLE_LABELS[project.citationStyle]} references</h3>
         <a href={"/api/research/" + project.id + "/export?format=bibtex"} className={linkStyle}>Download BibTeX</a>
       </div>
-      {references.length > 0 && <p className="text-xs text-muted">{citedCount} of {references.length} cited</p>}
+      {references.length > 0 && <p className="text-meta text-faint">{citedCount} of {references.length} cited in your writing</p>}
       <CopyContextReferences text={references.map(({ text }) => text).join("\n\n")} />
       {references.length ? (
         <ol className="divide-y divide-border border-t border-border">
           {references.map(({ id, parts, issues }) => (
             <li key={id} className="space-y-1.5 py-3">
-              <p className="text-sm leading-6">
+              <p className="text-meta leading-[1.55] text-body">
                 {parts.map((part, index) => part.kind === "italic" ? <em key={index}>{part.text}</em>
                   : part.kind === "link" ? <a key={index} className={linkStyle} href={part.href}>{part.text}</a>
                   : part.text)}
@@ -207,7 +210,7 @@ export function ContextCitations({ root, project, references, review }: {
               <Badge size="sm" tone={cited.has(id) ? "success" : "neutral"}>{cited.has(id) ? "Cited" : "Not cited"}</Badge>
               {issues.length ? (
                 <div className="space-y-0.5">
-                  <p className="text-xs text-warning">{issues.join(" · ")}</p>
+                  <p className="text-meta text-warning">{issues.join(" · ")}</p>
                   <ContextLink href={root + "/sources/" + id + "#source-metadata"} className={linkStyle}>Fix metadata</ContextLink>
                 </div>
               ) : null}
@@ -239,14 +242,14 @@ export function ContextProject({ root, project, rows, writingMode }: {
   return (
     <div className="space-y-4">
       <Group title="Research question">
-        <p className="text-sm leading-6">{project.researchQuestion ?? "No research question saved."}</p>
+        <p className="text-ui leading-[1.55] text-body">{project.researchQuestion ?? "No research question saved."}</p>
         {subQuestions.length ? (
-          <ol className="list-decimal space-y-2 pl-5 text-sm">
+          <ol className="list-decimal space-y-2 pl-5 text-ui">
             {subQuestions.map(({ question }, index) => {
               const count = countSourcesMatchingSubQuestion(question, included);
               return <li key={index}>
                 {question}
-                <p className="text-xs leading-5 text-muted">
+                <p className="text-meta text-faint">
                   {count === null ? "Coverage not assessed by keywords" : count + (count === 1 ? " matching source" : " matching sources")}
                 </p>
                 {count !== null && count <= 1 && <Badge size="sm" tone="warning">Thin coverage</Badge>}
@@ -259,18 +262,18 @@ export function ContextProject({ root, project, rows, writingMode }: {
       <Group title="Project details">
         <dl className="divide-y divide-border">
           {fields.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-3 py-1.5 text-sm">
-              <dt className="text-muted">{label}</dt><dd className="text-right font-medium">{value}</dd>
+            <div key={label} className="flex justify-between gap-3 py-1.5 text-ui">
+              <dt className="text-faint">{label}</dt><dd className="text-right text-foreground">{value}</dd>
             </div>
           ))}
         </dl>
       </Group>
       <Group title="Phase">
-        <ol className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+        <ol className="grid grid-cols-2 gap-x-3 gap-y-2 text-meta">
           {getPhases().map(({ phase, label }, index) => (
             <li key={phase} aria-current={project.phase === phase ? "step" : undefined}
-              className="flex items-center gap-2 text-muted aria-[current=step]:font-semibold aria-[current=step]:text-primary">
-              <span className="grid size-6 shrink-0 place-items-center rounded-full border border-border">{index + 1}</span>
+              className="flex items-center gap-2 text-muted aria-[current=step]:font-medium aria-[current=step]:text-foreground">
+              <span className="w-3.5 shrink-0 font-mono text-label text-faint">{index + 1}</span>
               <ContextLink href={root + "?tab=" + toPhaseParam(phase)} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring">{label}</ContextLink>
             </li>
           ))}

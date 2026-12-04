@@ -36,7 +36,7 @@ import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+    <span className="text-label font-medium text-faint">
       {children}
     </span>
   );
@@ -77,7 +77,7 @@ export function SourceMetadataForm({
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <h3 className="text-label font-medium text-faint">
             Citation
           </h3>
           {metadata.metadataVerified ? (
@@ -90,11 +90,11 @@ export function SourceMetadataForm({
         </div>
 
         {metadata.metadataVerified ? (
-          <p className="text-sm leading-6 text-muted">
+          <p className="text-ui leading-6 text-muted">
             You have checked this citation. Edit it again if something changes.
           </p>
         ) : (
-          <p className="text-sm leading-6 text-muted">
+          <p className="text-ui leading-6 text-muted">
             Nobody has checked these details. Whatever could be read off the PDF
             was filled in automatically, and automatic is not the same as right
             — confirm it before it reaches your reference list.
@@ -118,12 +118,12 @@ export function SourceMetadataForm({
       <input type="hidden" name="sourceId" value={sourceId} />
       <input type="hidden" name="authors" value={JSON.stringify(authors)} />
 
-      <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h3 className="text-label font-medium text-faint">
         Check the citation
       </h3>
 
       {state.message ? (
-        <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </p>
       ) : null}
@@ -144,7 +144,7 @@ export function SourceMetadataForm({
             screen reader announce the input as "Title Give the source a
             title." — the message belongs in aria-describedby. */}
         {state.fieldErrors?.title ? (
-          <p id="title-error" className="text-sm text-error">
+          <p id="title-error" className="text-ui text-warning">
             {state.fieldErrors.title}
           </p>
         ) : null}
@@ -220,7 +220,7 @@ export function SourceMetadataForm({
             />
           </label>
           {state.fieldErrors?.year ? (
-            <p id="year-error" className="text-sm text-error">
+            <p id="year-error" className="text-ui text-warning">
               {state.fieldErrors.year}
             </p>
           ) : null}
@@ -296,7 +296,7 @@ export function SourceMetadataForm({
             aria-describedby="abstract-hint"
           />
         </label>
-        <p id="abstract-hint" className="text-xs leading-5 text-muted">
+        <p id="abstract-hint" className="text-meta leading-5 text-muted">
           Pasting the abstract moves this source from “metadata only” to
           “abstract only”: still not analysed, but usable for screening and
           relevance.

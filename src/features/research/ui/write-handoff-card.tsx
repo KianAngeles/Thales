@@ -39,9 +39,9 @@ export function WriteHandoffCard({ projectId, request, sections }: {
   return (
     <Card role="group" aria-labelledby={heading} tone="quiet" className="@container mt-3 min-w-0 space-y-3 px-3 py-4 sm:px-4">
       <div className="space-y-1">
-        <h2 id={heading} className="wrap-anywhere font-serif text-lg leading-snug">{title}</h2>
+        <h2 id={heading} className="wrap-anywhere font-semibold text-reading leading-snug">{title}</h2>
         {request.kind === "whole-paper" && (
-          <p className="text-sm leading-6 text-muted">Your paper stays your own work, and every claim stays tied to a saved source.</p>
+          <p className="text-ui leading-6 text-muted">Your paper stays your own work, and every claim stays tied to a saved source.</p>
         )}
       </div>
       {missingTitle && (
@@ -52,7 +52,7 @@ export function WriteHandoffCard({ projectId, request, sections }: {
             className="h-auto min-h-11 max-w-full whitespace-normal text-left">
             {adding ? `Adding ${missingTitle} section…` : `Add ${missingTitle} section`}
           </Button>
-          {addState.message && <p role="alert" className="text-sm text-error">{addState.message}</p>}
+          {addState.message && <p role="alert" className="text-ui text-warning">{addState.message}</p>}
         </form>
       )}
       {section ? (
@@ -65,12 +65,12 @@ export function WriteHandoffCard({ projectId, request, sections }: {
               <Button key={mode} variant="secondary" size="sm" disabled={!offer?.available}
                 aria-labelledby={label} aria-describedby={label + "-details"}
                 onClick={() => router.push(draftHandoffHref(projectId, section.id, mode))}
-                className="h-auto min-h-11 min-w-0 flex-col items-start justify-start gap-1 rounded-xl px-3 py-2 text-left">
+                className="h-auto min-h-11 min-w-0 flex-col items-start justify-start gap-1 rounded-control px-3 py-2 text-left">
                 <span id={label} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>{ASSIST_MODE_LABELS[mode]}</span>{" "}
                   {mode === DraftAssistMode.COACH && <Badge size="sm" tone="neutral">Default</Badge>}
                 </span>
-                <span id={label + "-details"} className="grid gap-1 text-xs font-normal leading-5 text-muted">
+                <span id={label + "-details"} className="grid gap-1 text-meta font-normal leading-5 text-muted">
                   {offer?.available && hold !== undefined && <span className="tabular-nums">{formatAssistCost(hold)}</span>}
                   <span>{ASSIST_MODE_DESCRIPTIONS[mode]}</span>
                   {!offer?.available && <span>{unavailableReason(mode, offer?.reason ?? "preference")}</span>}

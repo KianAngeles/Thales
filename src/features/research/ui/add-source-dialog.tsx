@@ -107,7 +107,7 @@ export function AddSourceDialog({
       </Button>
 
       {atCap ? (
-        <p className="w-full text-sm leading-6 text-warning">
+        <p className="w-full text-ui leading-6 text-warning">
           {`${sourceCount} of ${maxSources} sources — this project is full. Remove one before adding another.`}
         </p>
       ) : null}
@@ -237,7 +237,7 @@ function UploadSourceForm({
       <div className="space-y-2">
         <span
           id={headingId}
-          className="block text-xs font-semibold uppercase tracking-[0.16em] text-muted"
+          className="block text-label font-medium text-faint"
         >
           The PDFs
         </span>
@@ -245,11 +245,11 @@ function UploadSourceForm({
         <div
           data-dragging={isDraggingOver}
           className={[
-            "file-drop-zone rounded-2xl border-2",
+            "file-drop-zone rounded-panel border-2",
             "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
             isDraggingOver
-              ? "border-solid border-primary bg-primary/[0.12]"
-              : "border-dashed border-border bg-surface-strong/40 hover:border-primary/40 hover:bg-primary/[0.04]",
+              ? "border-solid border-faint bg-active"
+              : "border-dashed border-border bg-surface-2 hover:border-border-stronger hover:bg-surface",
           ].join(" ")}
         >
           {/* Visually hidden rather than `hidden`: it stays in the tab order,
@@ -282,20 +282,20 @@ function UploadSourceForm({
               className={[
                 "file-drop-zone-plate flex size-12 items-center justify-center rounded-full",
                 isDraggingOver
-                  ? "bg-primary/20 text-primary"
-                  : "bg-surface-strong/60 text-muted",
+                  ? "bg-active text-foreground"
+                  : "bg-surface-2 text-muted",
               ].join(" ")}
             >
               <UploadCloudIcon className="size-6" />
             </span>
 
-            <span className="text-sm font-medium leading-6 text-foreground">
+            <span className="text-ui font-medium leading-6 text-foreground">
               {isDraggingOver
                 ? "Release to add them"
                 : "Drop PDFs here, or click to browse"}
             </span>
 
-            <span className="text-xs leading-5 text-muted">
+            <span className="text-meta leading-5 text-muted">
               {maxAtOnce === MAX_SOURCE_UPLOAD_BATCH
                 ? `Up to ${MAX_SOURCE_UPLOAD_BATCH} at a time, 20 MB each`
                 : `Room for ${maxAtOnce} more in this project, 20 MB each`}
@@ -306,13 +306,13 @@ function UploadSourceForm({
 
       {fileNames.length > 0 ? (
         <div className="space-y-1">
-          <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">
+          <p className="text-label font-medium text-faint">
             {`Selected ${fileNames.length} of ${maxAtOnce}`}
           </p>
           {/* Every name, not the first few and a count. Which file was left
               out of a batch is the one thing a student cannot reconstruct
               afterwards, so the list scrolls rather than truncating. */}
-          <ul className="max-h-40 space-y-0.5 overflow-y-auto text-sm text-foreground">
+          <ul className="max-h-40 space-y-0.5 overflow-y-auto text-ui text-foreground">
             {fileNames.map((name, index) => (
               <li key={`${name}-${index}`} className="truncate">
                 {name}
@@ -323,7 +323,7 @@ function UploadSourceForm({
       ) : null}
 
       {tooMany ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           {maxAtOnce === MAX_SOURCE_UPLOAD_BATCH
             ? `That is ${fileNames.length} files. Add up to ${MAX_SOURCE_UPLOAD_BATCH} at a time.`
             : `That is ${fileNames.length} files, and this project has room for ${maxAtOnce} more. Remove some, or add them in smaller batches.`}
@@ -335,12 +335,12 @@ function UploadSourceForm({
           same box carries a partly-successful batch's summary, for the same
           reason — some of it worked, and the student needs to read which. */}
       {state.message ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           {state.message}
         </p>
       ) : null}
 
-      <p className="text-xs leading-5 text-muted">
+      <p className="text-meta leading-5 text-muted">
         The citation is filled in automatically where it can be, and shows as
         unconfirmed until you check it. A scanned PDF is still added — you can
         cite it, but nothing here can read it.

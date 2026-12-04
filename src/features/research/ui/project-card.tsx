@@ -12,7 +12,7 @@ import {
 import { getProjectMeta } from "@/src/features/research/domain/labels";
 import { DELETE_PROJECT_PHRASE } from "@/src/features/research/domain/library";
 import { RESEARCH_TITLE_MAX_LENGTH } from "@/src/features/research/domain/limits";
-import { getNextStep, getPhase } from "@/src/features/research/domain/phases";
+import { getPhase } from "@/src/features/research/domain/phases";
 import type { ResearchProjectListItem } from "@/src/features/research/domain/types";
 import { phraseMatches } from "@/src/features/settings/domain/data-privacy";
 import { Badge } from "@/src/ui/badge";
@@ -63,7 +63,7 @@ function RenameDialog({
         <div>
           <label
             htmlFor={inputId}
-            className="mb-1.5 block text-sm font-semibold text-foreground"
+            className="mb-1.5 block text-ui font-medium text-foreground"
           >
             Title
           </label>
@@ -76,7 +76,7 @@ function RenameDialog({
             autoComplete="off"
           />
           {state.fieldErrors?.title ? (
-            <p className="mt-1.5 text-sm text-error">
+            <p className="mt-1.5 text-meta text-warning">
               {state.fieldErrors.title}
             </p>
           ) : null}
@@ -130,14 +130,14 @@ function DeleteDialog({
       <form action={formAction} className="space-y-4">
         <input type="hidden" name="projectId" value={project.id} />
 
-        <p className="rounded-2xl border border-border bg-background/60 px-4 py-3 text-sm leading-6 text-foreground">
+        <p className="rounded-panel border border-border-strong bg-surface px-3.5 py-2.5 text-ui text-foreground">
           {project.title}
         </p>
 
         <div>
           <label
             htmlFor={inputId}
-            className="mb-1.5 block text-sm font-semibold text-foreground"
+            className="mb-1.5 block text-ui font-medium text-foreground"
           >
             Type <span className="font-mono">{DELETE_PROJECT_PHRASE}</span> to
             confirm
@@ -155,7 +155,7 @@ function DeleteDialog({
         </div>
 
         {state.message ? (
-          <p role="status" className="text-sm text-error">
+          <p role="status" className="text-meta text-warning">
             {state.message}
           </p>
         ) : null}
@@ -178,95 +178,70 @@ function DeleteDialog({
   );
 }
 
-export function ProjectCard({ project }: { project: ResearchProjectListItem }) {
+export function ProjectCard({
+  project,
+  sourceCount,
+}: {
+  project: ResearchProjectListItem;
+  /** Saved sources; left out of the line when the page did not count them. */
+  sourceCount?: number;
+}) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const archived = project.archivedAt !== null;
   const phase = getPhase(project.phase);
 
-  // The archive form lives out here rather than inside the menu panel: the
-  // panel unmounts the moment an item is clicked, so a form inside it would be
-  // gone before it could be submitted.
   const archiveFormRef = useRef<HTMLFormElement>(null);
   const [, archiveAction] = useActionState(
     setResearchProjectArchivedAction,
     initialState,
   );
 
-  const meta = getProjectMeta(project);
+  const facts = [
+    phase.label,
+    sourceCount === undefined ? null : `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
+    ...getProjectMeta(project).slice(0, 2),
+  ].filter((entry): entry is string => Boolean(entry));
 
   return (
-    <li
-      className={[
-        "group relative rounded-[24px] border bg-surface transition",
-        archived
-          ? "border-dashed border-border"
-          : "border-border hover:border-primary/30 hover:bg-surface-strong/70",
-      ].join(" ")}
-    >
-      <div className="flex items-start justify-between gap-4 px-5 py-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge size="sm" tone={archived ? "neutral" : "primary"}>
-              {phase.label}
-            </Badge>
-            {archived ? (
-              <Badge size="sm">
-                Archived
-              </Badge>
-            ) : null}
-          </div>
-
-          <h3 className="mt-2.5 text-lg leading-7 text-foreground">
-            {/* Stretched link: the whole row is the target. The action column
-                sits above it so its controls stay clickable. */}
-            <Link
-              href={`/research/${project.id}`}
-              className="after:absolute after:inset-0 after:rounded-[24px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="line-clamp-2">{project.title}</span>
-            </Link>
-          </h3>
-
-          <p className="mt-2 text-sm leading-6 text-muted">
-            {getNextStep(project)}
-          </p>
-
-          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-            {meta.map((entry, index) => (
-              <span key={entry} className="flex items-center gap-2">
-                {index > 0 ? (
-                  <span aria-hidden className="text-muted/50">
-                    ·
-                  </span>
-                ) : null}
-                {entry}
-              </span>
-            ))}
-          </p>
-        </div>
-
-        <div className="relative z-10 flex shrink-0 items-center gap-3">
-          <span className="hidden text-xs text-muted sm:inline">
-            {dateFormatter.format(project.updatedAt)}
-          </span>
-          <Menu
-            triggerLabel={`Actions for ${project.title}`}
-            triggerClassName="flex size-9 items-center justify-center rounded-full border border-transparent text-muted transition-colors hover:border-border hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            trigger={<MoreIcon className="size-5" />}
+    <li className="group relative flex items-center gap-3 border-t border-border px-4 py-3 transition-colors first:border-t-0 hover:bg-surface">
+      <div className="min-w-0 flex-1">
+        <h3 className="truncate text-ui font-medium text-foreground">
+          {/* Stretched link: the whole row is the target. The action column
+              sits above it so its controls stay clickable. */}
+          <Link
+            href={`/research/${project.id}`}
+            title={project.title}
+            className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
           >
-            <MenuItem onSelect={() => setRenaming(true)}>Rename</MenuItem>
-            <MenuItem
-              onSelect={() => archiveFormRef.current?.requestSubmit()}
-            >
-              {archived ? "Restore to library" : "Archive"}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem tone="danger" onSelect={() => setDeleting(true)}>
-              Delete
-            </MenuItem>
-          </Menu>
-        </div>
+            {project.title}
+          </Link>
+        </h3>
+        <p className="mt-0.5 truncate text-meta text-faint">{facts.join(" · ")}</p>
+      </div>
+
+      {archived ? <Badge size="sm">Archived</Badge> : null}
+
+      <div className="relative z-10 flex shrink-0 items-center gap-2">
+        <span className="hidden text-meta text-faint sm:inline">
+          Updated {dateFormatter.format(project.updatedAt)}
+        </span>
+        <Menu
+          triggerLabel={`Actions for ${project.title}`}
+          triggerClassName="flex size-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          trigger={<MoreIcon className="size-4" />}
+        >
+          <MenuItem onSelect={() => setRenaming(true)}>Rename</MenuItem>
+          <MenuItem
+            onSelect={() => archiveFormRef.current?.requestSubmit()}
+          >
+            {archived ? "Restore to library" : "Archive"}
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem tone="danger" onSelect={() => setDeleting(true)}>
+            Delete
+          </MenuItem>
+        </Menu>
       </div>
 
       <form ref={archiveFormRef} action={archiveAction} className="hidden">

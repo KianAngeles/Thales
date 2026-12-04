@@ -158,7 +158,7 @@ function RenameForm({
         Cancel
       </Button>
       {state.message ? (
-        <p className="w-full text-xs leading-5 text-warning">{state.message}</p>
+        <p className="w-full text-meta leading-5 text-warning">{state.message}</p>
       ) : null}
     </form>
   );
@@ -195,7 +195,7 @@ function WordTargetForm({
         {pending ? "Saving" : "Set"}
       </Button>
       {state.message ? (
-        <span className="text-xs text-warning">{state.message}</span>
+        <span className="text-meta text-warning">{state.message}</span>
       ) : null}
     </form>
   );
@@ -312,7 +312,7 @@ export function SectionRow({
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <span
             aria-hidden
-            className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+            className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-meta font-semibold text-foreground"
           >
             {section.order + 1}
           </span>
@@ -327,7 +327,7 @@ export function SectionRow({
               />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-wrap-balance text-lg leading-tight text-foreground">
+                <h4 className="text-wrap-balance text-reading leading-tight text-foreground">
                   {section.title}
                 </h4>
                 {unsupported ? (
@@ -343,7 +343,7 @@ export function SectionRow({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-muted">
               <WordTargetForm
                 projectId={projectId}
                 sectionId={section.id}
@@ -401,17 +401,17 @@ export function SectionRow({
       </div>
 
       {deleteState.message ? (
-        <p className="text-xs leading-5 text-warning">{deleteState.message}</p>
+        <p className="text-meta leading-5 text-warning">{deleteState.message}</p>
       ) : null}
       {regenState.message ? (
-        <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-2.5 text-sm leading-6 text-warning">
+        <p className="rounded-panel border border-warning/45 px-4 py-2.5 text-ui leading-6 text-warning">
           {regenState.message}
         </p>
       ) : null}
 
       {children}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
         <form action={regenAction}>
           <input type="hidden" name="projectId" value={projectId} />
           <input type="hidden" name="sectionId" value={section.id} />
@@ -428,7 +428,7 @@ export function SectionRow({
             what it will draw on is said before it spends anything, including
             when that is nothing at all. */}
         <span
-          className={`text-xs leading-5 ${grounding.structural ? "text-warning" : "text-muted"}`}
+          className={`text-meta leading-5 ${grounding.structural ? "text-warning" : "text-muted"}`}
         >
           {grounding.text}
           {briefEdited ? " This replaces your edit." : ""}
@@ -440,14 +440,14 @@ export function SectionRow({
         onClose={() => setConfirmingDelete(false)}
         title={`Delete ${section.title}?`}
       >
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           The section and its brief go. Sources stay in your library — only the
           assignment to this section is removed.
         </p>
         {/* The promise ResearchNote.sectionId being SetNull actually keeps, and
             the migration test asserts. Stated here because a student deciding
             whether to delete needs to know their own writing survives. */}
-        <p className="mt-3 rounded-2xl border border-border bg-surface/70 px-4 py-3 text-sm leading-6 text-muted">
+        <p className="mt-3 rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
           Any notes you filed under this section are kept. They return to the
           project&apos;s note list.
         </p>

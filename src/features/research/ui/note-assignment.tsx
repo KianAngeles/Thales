@@ -81,7 +81,7 @@ function NoteToggle({
           type="submit"
           disabled={pending}
           aria-pressed={here}
-          className="flex w-full items-start gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-surface-strong/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-55"
+          className="flex w-full items-start gap-2.5 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-55"
         >
           <span
             aria-hidden
@@ -95,10 +95,10 @@ function NoteToggle({
             <CheckIcon />
           </span>
           <span className="min-w-0 flex-1 space-y-0.5">
-            <span className="block text-sm leading-6 text-foreground">
+            <span className="block text-ui leading-6 text-foreground">
               {note.preview}
             </span>
-            <span className="block text-xs leading-5 text-muted">
+            <span className="block text-meta leading-5 text-muted">
               {note.kind.toLowerCase()}
               {note.sourceTitle ? ` · ${note.sourceTitle}` : ""}
               {/* Said up front, because filing it here moves it. A student who
@@ -111,7 +111,7 @@ function NoteToggle({
       </form>
 
       {state.message ? (
-        <p className="px-2 text-xs leading-5 text-warning">{state.message}</p>
+        <p className="px-2 text-meta leading-5 text-warning">{state.message}</p>
       ) : null}
     </li>
   );
@@ -151,14 +151,14 @@ export function NoteAssignment({
         onClose={() => setOpen(false)}
         title={`Notes for ${sectionTitle}`}
       >
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           Your own notes, filed under the section they belong to. A note sits
           under one section at a time, so filing it here moves it off any section
           it is under now.
         </p>
 
         {notes.length === 0 ? (
-          <p className="mt-4 text-sm leading-7 text-muted">
+          <p className="mt-4 text-ui leading-7 text-muted">
             You have not written any notes yet. Notes are made from the source
             reader, or on the Sources tab.
           </p>

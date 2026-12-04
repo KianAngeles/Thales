@@ -213,17 +213,19 @@ export function ContextPanelToggle() {
   if (!panel) return null;
 
   return (
-    <Button type="button" size="sm" variant="secondary"
+    <button type="button"
       aria-expanded={panel.open} aria-controls={panel.open ? panel.panelId : undefined}
       aria-haspopup={panel.docked ? undefined : "dialog"}
       aria-label={panel.open ? "Hide project context" : "Show project context"}
-      onClick={panel.open ? panel.closePanel : panel.openPanel}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="size-4">
-        <rect x="3" y="5" width="18" height="14" rx="2" />
-        <path d="M15 5v14" />
+      onClick={panel.open ? panel.closePanel : panel.openPanel}
+      className={"flex h-[30px] shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-meta font-medium text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
+        (panel.open ? "border-border-stronger bg-surface-2" : "border-border-strong hover:bg-surface-2")}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-[13px]">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M15 4v16" />
       </svg>
       Context
-    </Button>
+    </button>
   );
 }
 
@@ -246,7 +248,7 @@ export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
           panel.closePanel();
         }
       }}
-      className="sticky top-0 max-h-dvh w-[min(22rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-surface/60 pb-32">
+      className="sticky top-0 h-dvh w-[min(21.25rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-background pb-32">
       {content}
     </aside>
   ) : (
@@ -289,19 +291,24 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
 
   return (
     <>
-      <header className="border-b border-border">
-        <div className="flex items-center justify-between gap-2 px-4 py-2">
-          <h2 className="font-serif text-lg text-foreground">Project context</h2>
-          <Button type="button" size="sm" variant="ghost" aria-label="Close context" onClick={panel.closePanel}>Close</Button>
-        </div>
+      <header className="sticky top-0 z-10 flex min-h-[52px] items-center gap-1 border-b border-border bg-background px-3">
+        <h2 className="sr-only">Project context</h2>
+        {/* First in the DOM, last on screen: in the drawer it is where focus
+            lands, so the way out is one key away. */}
+        <button type="button" aria-label="Close context" title="Close context" onClick={panel.closePanel}
+          className="order-last flex size-[30px] shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
+            <path d="m6 6 12 12M6 18 18 6" />
+          </svg>
+        </button>
         <div ref={tabList} role="tablist" aria-label="Context views" onKeyDown={onTabKey}
-          className="grid grid-cols-4 gap-0.5 px-2">
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {tabs.map(({ id, label }) => (
             <button key={id} type="button" role="tab" id={byId(id) + "-tab"}
               tabIndex={panel.tab === id ? 0 : -1} aria-selected={panel.tab === id}
               aria-controls={byId(id)}
               onClick={() => { if (panel.tab !== id) panel.selectTab(id); }}
-              className="min-h-11 border-b-2 border-transparent px-1 text-xs font-semibold text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-selected:border-primary aria-selected:text-primary">
+              className="h-[30px] shrink-0 rounded-control px-2 text-meta font-medium text-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-selected:bg-active aria-selected:text-foreground">
               {label}
             </button>
           ))}
@@ -309,7 +316,7 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
       </header>
       {tabs.map(({ id }) => (
         <div key={id} role="tabpanel" id={byId(id)} aria-labelledby={byId(id) + "-tab"}
-          hidden={id !== panel.tab} tabIndex={0} className="wrap-anywhere px-4 py-4 focus-visible:outline-2 focus-visible:outline-ring">
+          hidden={id !== panel.tab} tabIndex={0} className="wrap-anywhere p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
           {id === panel.tab && (id === "sources" ? (
             <ContextSources data={data} panel={panel} selectedRow={selectedRow} detail={shownDetail?.content} />
           ) : data.content[id])}
@@ -336,8 +343,8 @@ function ContextSources({ data, panel, selectedRow, detail }: {
     <div className="space-y-3">
       {panel.sourceId !== null && (
         <div className="space-y-2">
-          <Button type="button" size="sm" variant="secondary" onClick={() => panel.selectTab("sources")}>All sources</Button>
-          {!selected && <p className="text-sm text-muted">Source unavailable.</p>}
+          <Button type="button" size="sm" variant="ghost" className="-ml-2" onClick={() => panel.selectTab("sources")}>All sources</Button>
+          {!selected && <p className="text-ui text-muted">Source unavailable.</p>}
         </div>
       )}
       <div className="flex flex-wrap gap-2">
@@ -350,52 +357,65 @@ function ContextSources({ data, panel, selectedRow, detail }: {
           </ContextLink>
         )}
       </div>
-      <label className="flex items-center justify-between gap-2 text-xs font-semibold text-muted">
+      <label className="flex items-center justify-between gap-2 text-label font-medium text-faint">
         Filter sources
         <select value={filter} onChange={(event) => setFilter(event.target.value)}
-          className="min-h-10 max-w-full rounded-xl border border-border bg-surface px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          className="h-8 max-w-full rounded-control border border-border-strong bg-background px-2 text-ui font-normal text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           <option value="all">All</option>
           <option value="no-card">No card</option>
           {Object.entries(SOURCE_STATE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       {visible.length ? (
-        <ul className="divide-y divide-border border-t border-border">
+        <ul className="flex flex-col gap-px">
           {visible.map((source) => {
             const status = cardStatus(source);
             const expanded = source.id === panel.sourceId;
             return (
               <li key={source.id} ref={expanded ? selectedRow : undefined}
-                className={expanded ? "border-l-2 border-l-primary bg-primary/5" : undefined}>
+                className={expanded ? "my-1.5 rounded-panel border border-border-stronger bg-surface" : undefined}>
                 <button type="button" aria-expanded={expanded}
+                  aria-label={expanded && detail ? source.title + ", open below" : undefined}
                   aria-controls={expanded ? panel.panelId + "-source-detail" : undefined}
                   onClick={() => expanded ? panel.selectTab("sources") : panel.openSourceInPanel(source.id)}
-                  className="w-full space-y-1.5 rounded-xl p-2 text-left hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring">
-                  <span className="block text-sm font-semibold leading-5">{source.title}</span>
-                  <span className="block text-xs leading-5 text-muted">{sourceByline(source)}</span>
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <AccessBadge tier={source.access} />
-                    <SourceStateBadge state={source.state} />
-                  </span>
-                  <span className={"block text-xs " + (status.tone === "warning" ? "text-warning" : status.tone === "success" ? "text-success" : "text-muted")}>
-                    {status.label}
-                  </span>
+                  className={"w-full space-y-1 p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
+                    (expanded ? "rounded-t-panel px-3.5 pt-3" : "rounded-row hover:bg-surface-2")}>
+                  {expanded ? (
+                    // The detail below carries the title, byline and badges,
+                    // so the open row only says why it is open.
+                    <span className="flex items-center justify-between gap-2 text-label text-faint">
+                      {panel.citation
+                        ? `Cited ${panel.citation.count} ${panel.citation.count === 1 ? "time" : "times"} in this answer`
+                        : "Selected source"}
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3 rotate-180">
+                        <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </span>
+                  ) : null}
+                  {!expanded || !detail ? (
+                    <>
+                      <span className="block text-ui font-medium leading-5 text-foreground">{source.title}</span>
+                      <span className="block text-meta text-faint">{sourceByline(source)}</span>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <AccessBadge tier={source.access} />
+                        <SourceStateBadge state={source.state} />
+                      </span>
+                      <span className={"block text-meta " + (status.tone === "warning" ? "text-warning" : "text-faint")}>
+                        {status.label}
+                      </span>
+                    </>
+                  ) : null}
                 </button>
                 {expanded && (
-                  <div id={panel.panelId + "-source-detail"} className="space-y-3 px-2 pb-4 pt-2">
-                    {panel.citation && (
-                      <p className="text-xs font-medium text-primary">
-                        Cited {panel.citation.count} {panel.citation.count === 1 ? "time" : "times"} in this answer
-                      </p>
-                    )}
-                    {detail ?? <p className="text-sm text-muted">Source unavailable.</p>}
+                  <div id={panel.panelId + "-source-detail"} className="space-y-3 px-3.5 pb-4 pt-2">
+                    {detail ?? <p className="text-ui text-muted">Source unavailable.</p>}
                   </div>
                 )}
               </li>
             );
           })}
         </ul>
-      ) : <p className="text-sm text-muted">{data.sources.length ? "No sources match this filter." : "No sources yet."}</p>}
+      ) : <p className="text-ui text-muted">{data.sources.length ? "No sources match this filter." : "No sources yet."}</p>}
     </div>
   );
 }

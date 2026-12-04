@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SVGProps } from "react";
 import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
 import { useRegisterAskWidgetHandler } from "@/src/features/study-partner/ui/widget/ask-widget-context";
-import { Mascot } from "@/src/features/study-partner/ui/widget/mascot";
+import { MessageIcon } from "@/src/ui/icons";
 import { DocumentIcon, SendIcon } from "@/src/features/study-partner/ui/icons";
 import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
 import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
@@ -456,19 +456,15 @@ export function ChatWidget({
 
   if (!open) {
     return (
-      <div className="fixed bottom-5 right-5 z-40 flex items-end gap-2">
-        <span className="mb-3 hidden rounded-panel rounded-br-sm border border-border-strong bg-surface px-3 py-1.5 text-ui text-muted sm:block">
-          Hello!
-        </span>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Open the study helper"
-          className="rounded-full border border-border-strong bg-surface p-1.5 transition-colors hover:border-border-stronger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Mascot className="size-14" />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Open the study helper"
+        title="Ask Thales"
+        className="fixed bottom-5 right-5 z-40 grid size-11 place-items-center rounded-full border border-border-strong bg-surface text-foreground shadow-[var(--shadow)] transition-colors hover:border-border-stronger hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <MessageIcon className="size-5" />
+      </button>
     );
   }
 
@@ -490,8 +486,7 @@ export function ChatWidget({
            pushes the top of an overgrown block out of reach, whereas a
            minimum lets the box grow and the panel scroll instead. */
         <div className="mx-auto flex min-h-full w-full max-w-xs flex-col items-center justify-center px-2 text-center">
-          {inline ? null : <Mascot className="size-12 opacity-70" />}
-          <p className="mt-3 text-balance text-sm font-medium text-foreground">
+          <p className="text-balance text-ui font-medium text-foreground">
             {documentTitle
               ? `Ask me anything about ${documentTitle}.`
               : "What can I help you study?"}
@@ -510,7 +505,7 @@ export function ChatWidget({
             ))}
           </div>
 
-          <p className="mt-4 text-[11px] leading-5 text-muted">
+          <p className="mt-4 text-label text-faint">
             Chats disappear after 24 hours and are deleted during routine cleanup.
           </p>
         </div>
@@ -525,12 +520,6 @@ export function ChatWidget({
           </div>
         ) : (
           <div key={message.id} className="text-ui leading-6 text-body">
-            <p className="mb-1.5 flex items-center gap-1.5">
-              {inline ? null : <Mascot className="size-4 shrink-0" />}
-              <span className="text-label font-medium text-faint">
-                Thales
-              </span>
-            </p>
             {message.content ? (
               <>
                 <AskAboutSelection onAsk={askAboutReply}>
@@ -574,7 +563,7 @@ export function ChatWidget({
         event.preventDefault();
         void send();
       }}
-      className="flex items-end gap-2 border-t border-border/70 px-3 py-3"
+      className="flex items-end gap-2 border-t border-border px-3 py-3"
     >
       <textarea
         ref={inputRef}
@@ -641,12 +630,11 @@ export function ChatWidget({
           : "h-[min(70vh,520px)] w-[min(380px,calc(100vw-2.5rem))]",
       ].join(" ")}
     >
-      <header className="border-b border-border/70 px-4 py-3">
+      <header className="border-b border-border px-4 py-3">
         <div className="flex items-center gap-3">
-          <Mascot className="size-8 shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-foreground">Thales</p>
-            <p className="text-xs text-muted">
+            <p className="text-ui font-medium text-foreground">Ask Thales</p>
+            <p className="text-meta text-faint">
               {documentTitle
                 ? "Answering from this page"
                 : "Ask me anything about your studies"}
@@ -656,7 +644,7 @@ export function ChatWidget({
             type="button"
             onClick={() => setExpanded((value) => !value)}
             aria-label={expanded ? "Shrink the helper" : "Expand the helper"}
-            className="rounded-full p-2 text-muted transition-colors hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-control p-2 text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {expanded ? <CollapseIcon className="size-4" /> : <ExpandIcon className="size-4" />}
           </button>
@@ -664,7 +652,7 @@ export function ChatWidget({
             type="button"
             onClick={() => setOpen(false)}
             aria-label="Close the helper"
-            className="rounded-full p-2 text-muted transition-colors hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-control p-2 text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <CloseIcon className="size-4" />
           </button>

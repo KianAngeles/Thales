@@ -49,7 +49,7 @@ function CoachHeading({
 }) {
   return (
     <section className="space-y-3">
-      <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h3 className="text-label font-medium text-faint">
         {title}
       </h3>
       {children}
@@ -187,7 +187,7 @@ export function QuestionCoach({
               {saved ? "Edit question" : "Write my own question"}
             </Button>
             {saved?.questionEditedAt ? (
-              <span className="text-xs font-medium text-muted">
+              <span className="text-meta font-medium text-muted">
                 Edited by you — saving a coach candidate replaces your version.
               </span>
             ) : null}
@@ -205,7 +205,7 @@ export function QuestionCoach({
               Process guidance only
             </Badge>
           </div>
-          <p className="text-sm leading-7 text-muted">
+          <p className="text-ui leading-7 text-muted">
             The coach has read no papers and knows nothing about your field. It
             can tell you whether a question is answerable, measurable and small
             enough to finish — not what anyone has found.
@@ -217,7 +217,7 @@ export function QuestionCoach({
           <input type="hidden" name="topic" value={topicValue} />
 
           <label className="block space-y-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+            <span className="text-label font-medium text-faint">
               Your topic, in your own words
             </span>
             <Textarea
@@ -231,11 +231,11 @@ export function QuestionCoach({
           </label>
 
           {coachState.fieldErrors?.topic ? (
-            <p className="text-sm text-error">{coachState.fieldErrors.topic}</p>
+            <p className="text-ui text-warning">{coachState.fieldErrors.topic}</p>
           ) : null}
 
           {coachState.message ? (
-            <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+            <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
               {coachState.message}
             </div>
           ) : null}
@@ -265,7 +265,7 @@ export function QuestionCoach({
             {/* Dated rather than current. These are proposals from a moment
                 that has passed, and the panel should not imply the coach is
                 standing behind them right now. */}
-            <p className="text-xs font-medium text-muted">
+            <p className="text-meta font-medium text-muted">
               {`Coach run ${formatDateTime(shown.generatedAt)}`}
             </p>
 
@@ -278,13 +278,13 @@ export function QuestionCoach({
           </div>
 
           {discardState.message ? (
-            <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+            <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
               {discardState.message}
             </p>
           ) : null}
 
           {shown.stale ? (
-            <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3.5 text-sm leading-6 text-warning">
+            <p className="rounded-panel border border-warning/45 px-4 py-3.5 text-ui leading-6 text-warning">
               {`These answer an earlier topic${
                 shown.topic ? ` — “${shown.topic}”` : ""
               }, not the one saved now. Ask again to get candidates for the current topic, or discard these.`}
@@ -292,7 +292,7 @@ export function QuestionCoach({
           ) : null}
 
           <CoachHeading title="What is wrong with the topic as stated">
-            <p className="text-sm leading-8 text-foreground">
+            <p className="text-ui leading-8 text-foreground">
               {result.critique}
             </p>
           </CoachHeading>
@@ -306,9 +306,9 @@ export function QuestionCoach({
 
           {result.warnings.length > 0 ? (
             <CoachHeading title="Data you may not be able to reach">
-              <ul className="space-y-2 rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3.5">
+              <ul className="space-y-2 rounded-panel border border-warning/45 px-4 py-3.5">
                 {result.warnings.map((warning) => (
-                  <li key={warning} className="text-sm leading-7 text-warning">
+                  <li key={warning} className="text-ui leading-7 text-warning">
                     {warning}
                   </li>
                 ))}
@@ -320,7 +320,7 @@ export function QuestionCoach({
               read back off the row — the column keeps the output, not the
               provider that produced it. The second half of the sentence is
               true of every run, so it is said either way. */}
-          <p className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-strong px-2.5 py-1 text-xs font-medium text-muted">
+          <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-meta font-medium text-muted">
             {coachState.provider
               ? `Written by ${
                   PROVIDER_LABELS[coachState.provider] ?? coachState.provider
@@ -335,14 +335,14 @@ export function QuestionCoach({
         onClose={() => setConfirmOpen(false)}
         title="Ask the coach again?"
       >
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           Your saved question stays exactly as it is until you save a new one.
           This spends one generation from today&apos;s allowance and replaces
           the candidates below.
         </p>
 
         {saved?.questionEditedAt ? (
-          <p className="mt-3 rounded-2xl border border-warning/15 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          <p className="mt-3 rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             You edited your question by hand. Saving one of the new candidates
             would replace that version.
           </p>

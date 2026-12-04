@@ -1,13 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Mascot } from "@/src/features/study-partner/ui/widget/mascot";
-import {
-  DocumentIcon,
-  PlusIcon,
-  WarningIcon,
-  XIcon,
-} from "@/src/features/study-partner/ui/icons";
+import { useRouter } from "next/navigation";
+import { WarningIcon } from "@/src/features/study-partner/ui/icons";
+import { MoreHorizontalIcon, PaperclipIcon } from "@/src/ui/icons";
+import { Menu, MenuItem, MenuSeparator } from "@/src/ui/menu";
 import type { DocumentContextResources } from "@/src/features/study-partner/domain/types";
 
 export type StudyContextDocument = {
@@ -21,9 +18,9 @@ export type StudyContextDocument = {
  * Everything here is counted from saved records — a summary row, the cards
  * in a set, the questions in a quiz, the most recent attempt. A resource
  * the student has not made yet is left out rather than shown as zero, so
- * the strip never implies Thales has material it does not have.
+ * the line never implies Thales has material it does not have.
  */
-function describeResources(document: StudyContextDocument) {
+export function describeResources(document: StudyContextDocument) {
   const { resources } = document;
   const facts: string[] = [document.sourceType === "PDF" ? "PDF" : "Notes"];
 
@@ -56,27 +53,9 @@ function describeResources(document: StudyContextDocument) {
   return facts;
 }
 
-function FactList({ items }: { items: string[] }) {
-  return (
-    <>
-      {items.map((item, index) => (
-        <span key={item} className="flex items-center gap-1.5">
-          {index > 0 ? (
-            <span aria-hidden="true" className="text-border">
-              &middot;
-            </span>
-          ) : null}
-          {item}
-        </span>
-      ))}
-    </>
-  );
-}
-
-const actionClassName =
-  "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 px-3 py-1.5 text-xs font-semibold text-muted transition-colors hover:border-primary/30 hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55";
-
 type StudyContextHeaderProps = {
+  /** The conversation's saved title; a new chat has none yet. */
+  title?: string | null;
   document: StudyContextDocument | null;
   /**
    * A document this conversation used earlier but that is no longer
@@ -88,7 +67,7 @@ type StudyContextHeaderProps = {
   /**
    * Set while a send is in flight: grounding must not change mid-turn. The
    * controls stay in place and go inert rather than disappearing, which
-   * would reflow the header on every message.
+   * would reflow the bar on every message.
    */
   disabled?: boolean;
   onDetach?: () => void;
@@ -96,7 +75,13 @@ type StudyContextHeaderProps = {
   onReattach?: (document: StudyContextDocument) => void;
 };
 
+/**
+ * The chat's top bar: its title, what the next answer will be grounded in,
+ * and the controls that change that. The pill states a fact and is never a
+ * control, so it reads the same whether or not the menu is open.
+ */
 export function StudyContextHeader({
+  title,
   document,
   previousDocument = null,
   disabled = false,
@@ -104,117 +89,84 @@ export function StudyContextHeader({
   onAttach,
   onReattach,
 }: StudyContextHeaderProps) {
+  const router = useRouter();
+  const facts = document ? describeResources(document) : [];
+
   return (
-    <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/50 px-4 py-3 lg:px-8 lg:py-4">
-      <p className="flex shrink-0 items-center gap-2.5">
-        <Mascot className="size-7 shrink-0" />
-        <span className="text-sm font-semibold text-foreground">Thales</span>
-      </p>
+    <>
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 lg:px-6">
+        <h1 className="min-w-0 flex-1 truncate text-reading font-medium text-foreground">
+          {title?.trim() || "New chat"}
+        </h1>
 
-      <span
-        aria-hidden="true"
-        className="hidden h-7 w-px shrink-0 bg-border sm:block"
-      />
-
-      {document ? (
-        <div
-          key={document.id}
-          className="study-context-swap flex min-w-0 flex-1 items-center gap-3"
-        >
-          <span className="hidden size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:flex">
-            <DocumentIcon className="size-[18px]" />
-          </span>
-
-          <div className="min-w-0 flex-1">
-            <Link
-              href={`/documents/${document.id}`}
-              title={`Open ${document.title}`}
-              className="block truncate text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {document.title}
-            </Link>
-
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-5 text-muted">
-              {/* The dot carries the colour; the words stay on the
-                  foreground token, which is the only one that clears 4.5:1
-                  at this size in both themes. */}
-              <span className="flex items-center gap-1.5 font-medium text-foreground">
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 rounded-full bg-success"
-                />
-                Answering from this document
-              </span>
-              <span aria-hidden="true" className="text-border">
-                &middot;
-              </span>
-              <FactList items={describeResources(document)} />
-            </p>
-          </div>
-
-          {onDetach ? (
-            <button
-              type="button"
-              onClick={onDetach}
-              disabled={disabled}
-              className={actionClassName}
-            >
-              <XIcon className="size-3.5" />
-              <span className="hidden sm:inline">Detach</span>
-              <span className="sr-only sm:hidden">
-                Detach {document.title}
-              </span>
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="min-w-0 flex-1 text-xs leading-5 text-muted">
-            <span className="font-semibold text-foreground">General study</span>
-            <span aria-hidden="true" className="mx-1.5 text-border">
-              &middot;
+        {document ? (
+          <Link
+            key={document.id}
+            href={`/documents/${document.id}`}
+            title={`${document.title} · ${facts.join(" · ")}`}
+            className="study-context-swap flex h-[26px] min-w-0 max-w-[45%] items-center gap-1.5 rounded-full border border-border-strong px-2.5 text-meta text-muted transition-colors hover:border-border-stronger hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-[18rem]"
+          >
+            <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-foreground" />
+            <span className="truncate">Using {document.title}</span>
+          </Link>
+        ) : (
+          <span className="flex h-[26px] min-w-0 items-center gap-1.5 rounded-full border border-border-strong px-2.5 text-meta text-muted">
+            <span
+              aria-hidden="true"
+              className="size-[7px] shrink-0 rounded-full border-[1.5px] border-faint"
+            />
+            <span className="truncate">
+              General knowledge<span className="hidden sm:inline"> · no document</span>
             </span>
-            No document attached, so answers come from general knowledge.
-          </p>
+          </span>
+        )}
 
-          {previousDocument && onReattach ? (
-            <button
-              type="button"
-              onClick={() => onReattach(previousDocument)}
-              disabled={disabled}
-              title={`Ground this conversation in ${previousDocument.title} again`}
-              className={`${actionClassName} max-w-full`}
-            >
-              <DocumentIcon className="size-3.5 shrink-0" />
-              <span className="truncate">
-                Reattach {previousDocument.title}
-              </span>
-            </button>
-          ) : null}
+        {onAttach ? (
+          <button
+            type="button"
+            onClick={onAttach}
+            disabled={disabled}
+            aria-label={document ? "Change the attached document" : "Attach document"}
+            className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-control border border-border-strong px-2.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+          >
+            <PaperclipIcon className="size-[13px]" />
+            <span className="hidden sm:inline">
+              {document ? "Change document" : "Attach document"}
+            </span>
+          </button>
+        ) : null}
 
-          {onAttach ? (
-            <button
-              type="button"
-              onClick={onAttach}
-              disabled={disabled}
-              className={actionClassName}
-            >
-              <PlusIcon className="size-3.5" />
-              {previousDocument ? "Pick another" : "Attach a document"}
-            </button>
+        <Menu
+          triggerLabel="Chat options"
+          trigger={<MoreHorizontalIcon className="size-4" />}
+          triggerClassName="flex size-[30px] items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          align="end"
+          portal
+        >
+          {document && onDetach ? (
+            <MenuItem onSelect={onDetach} disabled={disabled}>
+              Detach {document.title}
+            </MenuItem>
           ) : null}
-        </div>
-      )}
+          {!document && previousDocument && onReattach ? (
+            <MenuItem onSelect={() => onReattach(previousDocument)} disabled={disabled}>
+              Reattach {previousDocument.title}
+            </MenuItem>
+          ) : null}
+          {document || (previousDocument && onReattach) ? <MenuSeparator /> : null}
+          <MenuItem onSelect={() => router.push("/study-partner")}>New chat</MenuItem>
+        </Menu>
+      </header>
 
       {document?.resources.needsGeminiToRead ? (
-        <p className="flex w-full items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs leading-5 text-foreground">
-          <WarningIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+        <p className="flex shrink-0 items-start gap-2 border-b border-border px-4 py-2 text-meta text-warning lg:px-6">
+          <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
           <span>
             No text could be extracted from this PDF, so only Gemini can read
             it. If a backup model answers, it will say what it could not see.
           </span>
         </p>
       ) : null}
-    </header>
+    </>
   );
 }

@@ -27,7 +27,6 @@ import { RESEARCH_DRAFT_MODE_OPTIONS } from "@/src/features/settings/domain/defa
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
 import { Button } from "@/src/ui/button";
-import { Card } from "@/src/ui/card";
 import { Spinner } from "@/src/ui/spinner";
 
 // How much help one section gets, and asking for it (R5-9).
@@ -50,6 +49,12 @@ import { Spinner } from "@/src/ui/spinner";
 //   for another confirmation if the displayed hold is too low.
 
 const numberFormat = new Intl.NumberFormat("en-US");
+
+/** Coach is what a section starts on; Draft has to be turned on per section. */
+const MODE_TAGS: Partial<Record<DraftAssistMode, string>> = {
+  COACH: "Default",
+  DRAFT: "Opt-in",
+};
 
 const GENERATE_LABELS: Record<DraftAssistMode, string> = {
   COACH: "Ask the coach",
@@ -199,14 +204,14 @@ export function AssistModePicker({
   }
 
   return (
-    <div className="space-y-4">
-      <Card tone="quiet" className="space-y-5">
-        <fieldset className="space-y-3" disabled={busy}>
-          <legend className="mb-3 font-sans text-sm font-semibold text-foreground">
+    <div>
+      <div className="space-y-3 border-b border-border px-5 py-[18px]">
+        <fieldset className="space-y-2.5" disabled={busy}>
+          <legend className="mb-2.5 text-meta font-medium text-faint">
             AI help for this section
           </legend>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {assist.offered.map((entry) => {
               const checked = entry.mode === current;
               const inputId = `${ids}-${entry.mode}`;
@@ -217,12 +222,12 @@ export function AssistModePicker({
                   key={entry.mode}
                   htmlFor={inputId}
                   className={[
-                    "flex gap-3 rounded-2xl border px-3.5 py-3 transition-colors",
+                    "flex gap-2.5 rounded-panel border px-3 py-2.5 transition-colors",
                     checked
-                      ? "border-primary/40 bg-primary/[0.06]"
-                      : "border-border bg-surface",
+                      ? "border-faint bg-surface"
+                      : "border-border",
                     entry.available
-                      ? "cursor-pointer hover:border-primary/30"
+                      ? "cursor-pointer hover:border-border-stronger"
                       : "cursor-not-allowed",
                   ].join(" ")}
                 >
@@ -234,29 +239,32 @@ export function AssistModePicker({
                     checked={checked}
                     disabled={!entry.available}
                     onChange={() => pick(entry.mode)}
-                    className="mt-1 size-4 shrink-0 accent-primary"
+                    className="mt-0.5 size-3.5 shrink-0 accent-[var(--foreground)]"
                   />
-                  <span className="min-w-0 space-y-0.5">
+                  <span className="min-w-0 flex-1 space-y-0.5">
                     <span className="flex flex-wrap items-baseline gap-x-2">
                       <span
                         className={[
-                          "text-sm font-semibold",
-                          entry.available ? "text-foreground" : "text-muted",
+                          "text-ui font-medium",
+                          entry.available ? "text-foreground" : "text-faint",
                         ].join(" ")}
                       >
                         {ASSIST_MODE_LABELS[entry.mode]}
                       </span>
                       {entry.available && holdForMode !== undefined ? (
-                        <span className="text-xs tabular-nums text-muted">
+                        <span className="font-mono text-label text-faint">
                           {formatAssistCost(holdForMode)}
                         </span>
                       ) : null}
+                      {MODE_TAGS[entry.mode] ? (
+                        <span className="ml-auto text-label text-faint">{MODE_TAGS[entry.mode]}</span>
+                      ) : null}
                     </span>
-                    <span className="block text-xs leading-5 text-muted">
+                    <span className="block text-meta text-muted">
                       {ASSIST_MODE_DESCRIPTIONS[entry.mode]}
                     </span>
                     {entry.available ? null : (
-                      <span className="block text-xs leading-5 text-warning">
+                      <span className="block text-meta text-warning">
                         {unavailableReason(entry.mode, entry.reason)}
                       </span>
                     )}
@@ -267,11 +275,11 @@ export function AssistModePicker({
           </div>
 
           {hidden.length > 0 ? (
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-meta text-faint">
               {`${listed(hidden)} ${hidden.length === 1 ? "isn't" : "aren't"} offered: your AI writing help setting is “${preferenceLabel}”. `}
               <Link
                 href="/settings"
-                className="font-semibold text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground"
+                className="font-medium text-foreground underline decoration-border-stronger underline-offset-2 hover:decoration-foreground"
               >
                 Change it in Settings › Research
               </Link>
@@ -283,21 +291,21 @@ export function AssistModePicker({
           <div
             role="group"
             aria-labelledby={`${ids}-draft-title`}
-            className="space-y-3 rounded-2xl border border-primary/25 bg-primary/[0.06] px-4 py-3"
+            className="space-y-2 rounded-panel border border-border-stronger bg-surface p-3"
           >
             <p
               id={`${ids}-draft-title`}
-              className="text-sm font-semibold text-foreground"
+              className="text-ui font-medium text-foreground"
             >
               {`Turn on Draft for “${sectionTitle}”?`}
             </p>
-            <p className="text-sm leading-6 text-muted">
+            <p className="text-meta text-muted">
               Draft writes full prose for this one section, from its own
               sources, into the AI column, never into your writing. If you
               generate a draft, this section&apos;s AI-use record says Draft
               from then on, even if you switch back.
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 size="sm"
                 disabled={busy}
@@ -320,21 +328,21 @@ export function AssistModePicker({
         ) : null}
 
         {needsDraftConfirmation && draftState.message ? (
-          <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+          <p className="rounded-panel border border-warning/45 px-3 py-2.5 text-ui text-warning">
             {draftState.message}
           </p>
         ) : null}
 
         {!currentOffer ? (
-          <p className="rounded-2xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm leading-6 text-foreground">
+          <p className="rounded-panel border border-warning/45 px-3 py-2.5 text-ui text-warning">
             {`This section is set to ${ASSIST_MODE_LABELS[current]}, which your AI writing help setting no longer allows. Choose a mode above to ask for help again.`}
           </p>
         ) : null}
 
-        <div className="space-y-3 border-t border-border/60 pt-4">
+        <div className="space-y-2.5">
           {confirmingReplace ? (
-            <div className="space-y-3 rounded-2xl border border-warning/25 bg-warning/10 px-4 py-3">
-              <p className="text-sm leading-6 text-foreground">
+            <div className="space-y-3 rounded-panel border border-warning/45 px-3 py-2.5">
+              <p className="text-ui text-foreground">
                 This replaces the AI text in this section. Your writing
                 isn&apos;t touched.
               </p>
@@ -353,10 +361,7 @@ export function AssistModePicker({
             </div>
           ) : (
             <Button
-              size="sm"
-              variant={
-                current === DraftAssistMode.COACH ? "secondary" : "primary"
-              }
+              className="h-9 w-full"
               disabled={generationDisabled}
               onClick={() =>
                 current !== DraftAssistMode.COACH && hasAiText
@@ -370,9 +375,9 @@ export function AssistModePicker({
           )}
 
           {blocked ? (
-            <p className="text-xs leading-5 text-warning">{blocked}</p>
+            <p className="text-label text-warning">{blocked}</p>
           ) : hold !== undefined ? (
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-label text-faint">
               <span className="tabular-nums">
                 {`We set aside up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
               </span>{" "}
@@ -383,53 +388,53 @@ export function AssistModePicker({
           ) : null}
 
           {quoteForCurrent ? (
-            <p role="status" className="text-xs leading-5 text-foreground">
+            <p role="status" className="text-label text-foreground">
               The credit estimate changed. Review the updated amount before trying again.
             </p>
           ) : null}
 
           {current === DraftAssistMode.COACH && unsavedText ? (
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-label text-faint">
               The coach reads your saved text. Save first to include your latest
               changes.
             </p>
           ) : null}
 
           {generated.message ? (
-            <p className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm leading-6 text-error">
+            <p className="rounded-panel border border-warning/45 px-3 py-2.5 text-ui text-warning">
               {generated.message}
             </p>
           ) : null}
         </div>
-      </Card>
+      </div>
 
       {generated.coach ? (
         <section
           aria-labelledby={`${ids}-coach`}
-          className="space-y-3 rounded-2xl border border-border bg-surface px-4 py-3"
+          className="space-y-3 border-b border-border px-5 py-[18px]"
         >
           <div className="space-y-0.5">
             <h4
               id={`${ids}-coach`}
-              className="font-sans text-sm font-semibold tracking-normal text-foreground"
+              className="text-meta font-medium text-faint"
             >
               From the coach
             </h4>
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-label text-faint">
               Questions for you to answer. They aren&apos;t saved, and never go
               into your section.
             </p>
           </div>
 
           {generated.coach.points.length === 0 ? (
-            <p className="text-sm leading-6 text-muted">
+            <p className="text-ui text-muted">
               The coach had no questions this time.
             </p>
           ) : (
             <ol className="space-y-4">
               {generated.coach.points.map((point, index) => (
-                <li key={index} className="space-y-1.5 text-sm leading-6">
-                  <p className="font-semibold text-foreground">
+                <li key={index} className="space-y-1.5 text-ui">
+                  <p className="font-medium text-foreground">
                     <SectionProse
                       projectId={projectId}
                       text={point.decision}
@@ -451,7 +456,7 @@ export function AssistModePicker({
                   ) : null}
                   {point.justifyAgainst ? (
                     <p className="text-muted">
-                      <span className="font-semibold text-foreground">
+                      <span className="font-medium text-foreground">
                         Be ready for:{" "}
                       </span>
                       <SectionProse

@@ -28,10 +28,10 @@ export function ContradictionsView({
   if (contradictions.contradictions.length === 0) {
     return (
       <section className="space-y-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+        <h3 className="text-label font-medium text-faint">
           Agreements and contradictions
         </h3>
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           Nothing in your sources contradicts anything else in them. With a
           small set that often means the search has not reached the debate yet,
           rather than that there is no debate.
@@ -42,7 +42,7 @@ export function ContradictionsView({
 
   return (
     <section className="space-y-4">
-      <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+      <h3 className="text-label font-medium text-faint">
         Agreements and contradictions
       </h3>
 
@@ -50,9 +50,9 @@ export function ContradictionsView({
         {contradictions.contradictions.map((entry) => (
           <li
             key={entry.summary}
-            className="space-y-3 rounded-2xl border border-border bg-surface/70 p-[18px]"
+            className="space-y-3 rounded-panel border border-border bg-surface p-[18px]"
           >
-            <p className="text-wrap-balance text-base leading-7 text-foreground">
+            <p className="text-wrap-balance text-reading leading-7 text-foreground">
               <ProseWithChips
                 projectId={projectId}
                 text={entry.summary}
@@ -69,7 +69,7 @@ export function ContradictionsView({
             />
 
             {entry.explanation ? (
-              <p className="border-t border-border/60 pt-3 text-sm leading-7 text-muted">
+              <p className="border-t border-border pt-3 text-ui leading-7 text-muted">
                 <span className="font-semibold">One possible reason: </span>
                 <ProseWithChips
                   projectId={projectId}

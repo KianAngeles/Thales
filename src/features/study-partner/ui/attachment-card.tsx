@@ -18,17 +18,17 @@ export function AttachmentCard({
   onRemove,
 }: AttachmentCardProps) {
   return (
-    <div className="flex max-w-60 items-center gap-3 rounded-2xl border border-border/60 bg-surface px-3 py-2.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+    <div className="flex max-w-60 items-center gap-2.5 rounded-panel border border-border-strong bg-surface-2 px-2.5 py-2">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-control border border-border-strong text-muted">
         {loading ? (
-          <SpinnerIcon className="size-5 animate-spin" />
+          <SpinnerIcon className="size-4 animate-spin" />
         ) : (
-          <DocumentIcon className="size-5" />
+          <DocumentIcon className="size-4" />
         )}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-foreground">{title}</p>
-        <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+        <p className="truncate text-ui font-medium text-foreground">{title}</p>
+        <p className="text-label text-faint">
           {loading ? "Uploading..." : subtitle}
         </p>
       </div>
@@ -37,7 +37,7 @@ export function AttachmentCard({
           type="button"
           onClick={onRemove}
           aria-label={`Remove ${title} attachment`}
-          className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex size-6 shrink-0 items-center justify-center rounded-row text-muted transition-colors hover:bg-active hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <XIcon className="size-3.5" />
         </button>

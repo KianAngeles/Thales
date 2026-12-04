@@ -22,7 +22,7 @@ export function SourceRow({
   return (
     <li
       className={[
-        "rounded-2xl border border-border bg-surface/70 p-[18px] transition-colors hover:border-primary/25",
+        "rounded-panel border border-border bg-surface p-[18px] transition-colors hover:border-border-stronger",
         // Excluded sources stay in the list — the decision is part of the
         // record — but read as set aside rather than as work in progress.
         excluded ? "opacity-70" : "",
@@ -34,12 +34,12 @@ export function SourceRow({
         <div className="min-w-0 flex-[1_1_16rem] space-y-1.5">
           <Link
             href={`/research/${projectId}/sources/${source.id}`}
-            className="text-wrap-balance block wrap-anywhere text-base font-semibold leading-7 text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="text-wrap-balance block wrap-anywhere text-reading font-semibold leading-7 text-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {source.title}
           </Link>
 
-          <p className="wrap-anywhere text-sm leading-6 text-muted">
+          <p className="wrap-anywhere text-ui leading-6 text-muted">
             {sourceByline(source)}
           </p>
         </div>
@@ -61,11 +61,11 @@ export function SourceRow({
 
         <span
           className={[
-            "text-xs font-medium",
+            "text-meta font-medium",
             status.tone === "warning"
               ? "text-warning"
               : status.tone === "success"
-                ? "text-success"
+                ? "text-foreground"
                 : "text-muted",
           ].join(" ")}
         >
@@ -74,7 +74,7 @@ export function SourceRow({
       </div>
 
       {excluded && source.exclusionReason ? (
-        <p className="mt-2.5 border-t border-border/60 pt-2.5 text-sm leading-6 text-muted">
+        <p className="mt-2.5 border-t border-border pt-2.5 text-ui leading-6 text-muted">
           <span className="font-semibold">Excluded:</span> {source.exclusionReason}
         </p>
       ) : null}

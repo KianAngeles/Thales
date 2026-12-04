@@ -12,7 +12,7 @@ import { ResolveScholarUpload } from "@/src/features/research/ui/resolve-scholar
 import { maxStudyPartnerMessageCharacters, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { Button } from "@/src/ui/button";
 import { Menu, MenuItem } from "@/src/ui/menu";
-import { ComposerSendButton, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
+import { ComposerSendButton, composerControlClass, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 
 const modes = {
   ask: {
@@ -32,7 +32,7 @@ const modes = {
 
 type Mode = keyof typeof modes;
 const projectTabs = { analyze: "synthesis", review: "review" } as const;
-const control = "inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-full border border-border px-3 text-sm font-medium text-foreground hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring";
+const control = composerControlClass;
 const menuPanel = "max-h-[min(24rem,50dvh)] w-[min(17rem,calc(100vw-2rem))] overflow-y-auto";
 
 export type ComposerProject = {
@@ -45,13 +45,12 @@ export type ComposerProject = {
 };
 
 function ComposerIcon({ type, className = "size-4" }: {
-  type: "add" | "down" | "external" | "file" | "close";
+  type: "add" | "down" | "file" | "close";
   className?: string;
 }) {
   const paths = {
     add: "M12 5v14M5 12h14",
     down: "m6 9 6 6 6-6",
-    external: "M7 17 17 7M9 7h8v8",
     file: "M6 3h8l4 4v14H6zM14 3v4h4",
     close: "m6 6 12 12M6 18 18 6",
   };
@@ -219,10 +218,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
   }
 
   return (
-    <section aria-labelledby="research-landing-title" className="space-y-4">
-      <h1 id="research-landing-title" className="text-wrap-balance text-center text-3xl sm:text-4xl">
-        What are you researching?
-      </h1>
+    <section aria-label="Start from a question" className="space-y-3">
       <form onSubmit={submit} className={composerSurfaceClass}>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden
           onChange={(event) => {
@@ -240,10 +236,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           }}
         />
         {attachment ? (
-          <div className="mb-2 inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-surface-strong px-2.5 py-1 text-sm">
-            <ComposerIcon type="file" className="size-4 shrink-0 text-primary" />
+          <div className="inline-flex max-w-full items-center gap-2 self-start rounded-panel border border-border-strong bg-surface-2 py-0.5 pl-2.5 pr-1 text-ui">
+            <ComposerIcon type="file" className="size-4 shrink-0 text-muted" />
             <span className="truncate" title={attachment.name}>{attachment.name}</span>
-            <Button type="button" variant="ghost" size="sm" className="size-8 shrink-0 px-0"
+            <Button type="button" variant="ghost" size="sm" className="size-7 shrink-0 px-0"
               aria-label="Remove attached PDF" disabled={pending} onClick={() => setFile(null)}>
               <ComposerIcon type="close" />
             </Button>
@@ -269,20 +265,20 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           onKeyDown={submitComposerOnEnter}
           className={composerTextareaClass}
         /> : !(mode === "write" && (wholePaper || matchedSection)) && (
-          <label className="block space-y-1.5 py-1 text-sm font-medium">
+          <label className="block space-y-1.5 py-0.5 text-meta font-medium text-muted">
             <span>{currentMode.picker}</span>
             <select value={actionId} disabled={pending || needsProject || actions.length === 0}
               aria-describedby="research-composer-hint"
               onChange={(event) => { setActionId(event.target.value); setNotice(""); setError(""); }}
-              className="block min-h-10 w-full rounded-xl border border-border bg-surface px-3 text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:text-muted">
+              className="block h-9 w-full rounded-control border border-border-strong bg-background px-2.5 text-ui font-normal text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:text-faint">
               <option value="">{mode === "write" ? "Choose a section" : "Choose an action"}</option>
               {actions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {textMode ? <Menu trigger={<ComposerIcon type="add" />} triggerLabel="Add to research prompt"
-            triggerClassName={control + " size-9 justify-center px-0"} panelClassName={menuPanel}
+            triggerClassName={control + " w-[30px] justify-center px-0 text-muted"} panelClassName={menuPanel}
             align="start" portal open={menu === "add"} onOpenChange={(open) => setMenu(open ? "add" : null)}>
             <MenuItem onSelect={() => { setMenu(null); fileInput.current?.click(); }} disabled={pending || Boolean(merge)}>
               <ComposerIcon type="file" /> Upload a PDF
@@ -295,36 +291,36 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             triggerClassName={control} panelClassName={menuPanel} align="start" portal
             open={menu === "mode"} onOpenChange={(open) => setMenu(open ? "mode" : null)}>
             {(Object.keys(modes) as Mode[]).map((choice) => (
-              <MenuItem key={choice} className={mode === choice ? "bg-primary/10" : undefined} disabled={pending}
+              <MenuItem key={choice} className={mode === choice ? "bg-active" : undefined} disabled={pending}
                 onSelect={() => { setMenu(null); setMode(choice); setActionId(""); setIdentifierMode(false); setNotice(""); setError(""); focusInput(); }}>
                 <span className="grid gap-0.5">
                   <span>{modes[choice].label}{mode === choice ? <span className="sr-only"> (selected)</span> : null}</span>
-                  <span className="text-xs font-normal text-muted">{modes[choice].destination}</span>
+                  <span className="text-meta font-normal text-faint">{modes[choice].destination}</span>
                 </span>
               </MenuItem>
             ))}
           </Menu>
-          <Menu trigger={<><span className="size-2 shrink-0 rounded-full bg-accent" /><span className="truncate">{project?.title ?? "No project"}</span><ComposerIcon type="down" className="size-4 shrink-0" /></>}
+          <Menu trigger={<><span aria-hidden="true" className={"size-[7px] shrink-0 rounded-full " + (project ? "bg-foreground" : "border-[1.5px] border-faint")} /><span className="truncate">{project?.title ?? "No project"}</span><ComposerIcon type="down" className="size-4 shrink-0" /></>}
             triggerLabel={"Project: " + (project?.title ?? "No project")} triggerClassName={control + " max-w-[min(46vw,15rem)]"}
             wrapperClassName="min-w-0" panelClassName={menuPanel} align="start" portal
             open={menu === "project"} onOpenChange={(open) => setMenu(open ? "project" : null)}>
             {projects.map((entry) => (
-              <MenuItem key={entry.id} className={entry.id === project?.id ? "bg-primary/10" : undefined} disabled={pending}
+              <MenuItem key={entry.id} className={entry.id === project?.id ? "bg-active" : undefined} disabled={pending}
                 onSelect={() => { setMenu(null); setProjectId(entry.id); setActionId(""); setNotice(""); setError(""); focusInput(); }}>
                 <span className="grid min-w-0 gap-0.5">
                   <span className="break-words">{entry.title}{entry.id === project?.id ? <span className="sr-only"> (selected)</span> : null}</span>
-                  <span className="text-xs font-normal text-muted">{entry.sourceCount} {entry.sourceCount === 1 ? "source" : "sources"} · {entry.phaseLabel}</span>
+                  <span className="text-meta font-normal text-faint">{entry.sourceCount} {entry.sourceCount === 1 ? "source" : "sources"} · {entry.phaseLabel}</span>
                 </span>
               </MenuItem>
             ))}
-            <MenuItem disabled={pending} className={!project ? "bg-primary/10" : undefined}
+            <MenuItem disabled={pending} className={!project ? "bg-active" : undefined}
               onSelect={() => { setMenu(null); setProjectId(""); setActionId(""); setNotice(""); setError(""); focusInput(); }}>
               No project{!project ? <span className="sr-only"> (selected)</span> : null}
             </MenuItem>
           </Menu>
           <div className="ml-auto flex items-center gap-2">
             {showAskCounter ? (
-              <span id="research-composer-count" className={"whitespace-nowrap text-xs tabular-nums " + (overAskLimit ? "text-error" : "text-muted")}>
+              <span id="research-composer-count" className={"whitespace-nowrap font-mono text-label tabular-nums " + (overAskLimit ? "text-warning" : "text-faint")}>
                 {askLength.toLocaleString()} / {askLimit.toLocaleString()}
               </span>
             ) : null}
@@ -332,23 +328,23 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           </div>
         </div>
       </form>
-      <p id="research-composer-hint" role="status" className={"px-2 text-sm " + (limitError ? "text-error" : needsProject || atSourceCap ? "text-warning" : "text-muted")}>
+      <p id="research-composer-hint" role="status" className={"px-1 text-meta " + (limitError || needsProject || atSourceCap ? "text-warning" : "text-faint")}>
         {limitError || notice || hint}
       </p>
-      {error ? <p role="alert" className="px-2 text-sm text-error">{error}</p> : null}
+      {error ? <p role="alert" className="px-1 text-meta text-warning">{error}</p> : null}
       {textMode && merge ? (
-        <div className="space-y-2 px-2">
+        <div className="space-y-2 px-1">
           <ResolveScholarUpload projectId={merge.projectId} offer={merge.offer} />
           <Button variant="ghost" size="sm" onClick={() => setMerge(null)}>Return to composer</Button>
         </div>
       ) : null}
-      {"suggestions" in currentMode ? <div aria-label="Suggested prompts" className="flex flex-wrap justify-center gap-2">
+      {"suggestions" in currentMode ? <div role="group" aria-label="Suggested prompts" className="flex flex-wrap gap-1.5 pt-1">
         {currentMode.suggestions.map((text) => (
-          <Button key={text} type="button" variant="secondary" size="sm" disabled={pending}
-            className="h-auto min-h-9 gap-1.5 px-3 py-1.5 text-sm"
+          <button key={text} type="button" disabled={pending}
+            className="min-h-7 rounded-full border border-border-strong px-3 py-1 text-meta text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-55"
             onClick={() => prefill(text === "Look up a DOI" ? "doi:" : text, text === "Look up a DOI")}>
-            <ComposerIcon type="external" className="size-3.5 shrink-0 text-muted" />{text}
-          </Button>
+            {text}
+          </button>
         ))}
       </div> : null}
     </section>

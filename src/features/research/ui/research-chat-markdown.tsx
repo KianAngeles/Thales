@@ -5,12 +5,15 @@ import { segmentResearchChatCitations } from "@/src/features/research/domain/cha
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { StudyPartnerMarkdown } from "@/src/features/study-partner/ui/study-partner-markdown";
-import { Badge } from "@/src/ui/badge";
 
 const claimBlocks = new Set(["p", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "pre", "hr", "br"]);
 const sentenceEnd = /[.!?…]+["'’”)]*(?=\s|$)/gu;
 const hasProse = /[\p{L}\p{N}]/u;
 const visibleCitationsPerClaim = 3;
+
+/** A citation reads as a small dark tag, and turns primary while its source is open. */
+const tagClass = "inline-flex h-5 items-center whitespace-nowrap rounded-control border px-[7px] align-[1px] text-label font-medium leading-none";
+const idleTag = "border-border-stronger bg-surface-2 text-body";
 
 function citationChips(sourceIds: readonly string[], counts: Map<string, number>) {
   let claim: Element[] = [];
@@ -102,7 +105,14 @@ function CitationSpan({ node, children }: ComponentPropsWithoutRef<"span"> & Ext
   const answer = useContext(AnswerSourcesContext);
   const id = node?.properties.dataResearchSourceId;
   if (typeof id !== "string" || !answer) return <span>{children}</span>;
-  if (!id) return <Badge size="sm" tone="warning">No source</Badge>;
+  if (!id) return (
+    <span className={tagClass + " gap-1 border-warning/45 text-warning"}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" className="size-2.5">
+        <path d="M12 8v5M12 17h.01" /><circle cx="12" cy="12" r="9" />
+      </svg>
+      No source
+    </span>
+  );
 
   const group = node?.properties.dataResearchCitationGroup;
   if (typeof group !== "number") return <SourceChip answer={answer} id={id} occurrence={node?.properties.dataResearchCitationOccurrence} />;
@@ -112,7 +122,7 @@ function CitationSpan({ node, children }: ComponentPropsWithoutRef<"span"> & Ext
     <>
       {typeof count === "number" && (
         <button type="button" aria-expanded={expanded} onClick={() => answer.toggle(group)}
-          className="mx-0.5 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-2 align-middle text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 sm:py-1">
+          className="mx-0.5 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control px-1.5 align-middle text-label text-faint transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-5 sm:min-w-0">
           {expanded ? "Show fewer" : `+${count} more`}
         </button>
       )}
@@ -124,8 +134,8 @@ function CitationSpan({ node, children }: ComponentPropsWithoutRef<"span"> & Ext
 function SourceChip({ answer, id, occurrence }: { answer: AnswerSources; id: string; occurrence: unknown }) {
   const panel = useResearchContextPanel();
   const source = answer.sources?.get(id);
-  if (!source) return <Badge size="sm" tone="neutral">Source removed</Badge>;
-  if (!panel) return <Badge size="sm" tone="neutral">{source.label}</Badge>;
+  if (!source) return <span className={tagClass + " border-border-strong text-muted"}>Source removed</span>;
+  if (!panel) return <span className={tagClass + " " + idleTag}>{source.label}</span>;
   const active = panel.open && panel.sourceId === id;
   return (
     <button type="button"
@@ -135,9 +145,9 @@ function SourceChip({ answer, id, occurrence }: { answer: AnswerSources; id: str
       onClick={(event) => panel.openSourceInPanel(id, {
         count: answer.counts.get(id) ?? 1, trigger: event.currentTarget,
       })}
-      className="group mx-0.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center align-middle focus-visible:outline-none sm:min-h-0">
-      <span className={"rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-none text-primary group-focus-visible:ring-2 group-focus-visible:ring-ring " +
-        (active ? "border-primary bg-primary/20" : "border-primary/25 bg-primary/10 group-hover:bg-primary/20")}>
+      className="group mx-0.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center align-middle focus-visible:outline-none sm:min-h-0 sm:min-w-0">
+      <span className={tagClass + " transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring " +
+        (active ? "border-primary bg-primary text-on-primary" : idleTag + " group-hover:border-faint group-hover:text-foreground")}>
         {source.label}
       </span>
     </button>

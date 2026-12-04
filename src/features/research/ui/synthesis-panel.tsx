@@ -49,10 +49,10 @@ export function SynthesisPanel({
     <div id="synthesis-generate" className="scroll-mt-6 space-y-6">
       <Card tone="quiet" className="space-y-4">
         <div className="space-y-1.5">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <h3 className="text-label font-medium text-faint">
             Synthesis
           </h3>
-          <p className="text-sm leading-7 text-muted">
+          <p className="text-ui leading-7 text-muted">
             One run reads every qualifying source card and produces themes,
             contradictions and a gap analysis together — one generation for all
             three, because the model needs the same sources in view for each.
@@ -60,25 +60,25 @@ export function SynthesisPanel({
         </div>
 
         {belowThreshold ? (
-          <p className="rounded-2xl border border-border bg-surface/70 px-4 py-3 text-sm leading-6 text-muted">
+          <p className="rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
             {`${qualifyingCount} of your sources ${qualifyingCount === 1 ? "qualifies" : "qualify"}. A synthesis needs ${MIN_SYNTHESIS_SOURCES}: read in full, marked read, and carded. Below that there is nothing to compare.`}
           </p>
         ) : null}
 
         {state.message ? (
-          <p className="rounded-2xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             {state.message}
           </p>
         ) : null}
 
         {state.excluded && state.excluded.length > 0 ? (
-          <div className="rounded-2xl border border-border bg-surface/70 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          <div className="rounded-panel border border-border bg-surface px-4 py-3">
+            <p className="text-label font-medium text-faint">
               Not included
             </p>
             <ul className="mt-1.5 space-y-1">
               {state.excluded.map((entry) => (
-                <li key={entry.title} className="text-sm leading-6 text-muted">
+                <li key={entry.title} className="text-ui leading-6 text-muted">
                   <span className="font-semibold">{entry.title}</span> —{" "}
                   {entry.reason}
                 </li>
@@ -111,7 +111,7 @@ export function SynthesisPanel({
           )}
 
           {!belowThreshold ? (
-            <span className="text-xs font-medium text-muted">
+            <span className="text-meta font-medium text-muted">
               {`One generation. ${remainingCredits} of ${allowanceCredits} credits left today.`}
             </span>
           ) : null}
@@ -125,13 +125,13 @@ export function SynthesisPanel({
         onClose={() => setConfirming(false)}
         title="Regenerate the synthesis?"
       >
-        <p className="text-sm leading-7 text-muted">
+        <p className="text-ui leading-7 text-muted">
           This rewrites the themes, the contradictions and the gap analysis
           together, from the sources that qualify now. It spends one generation
           out of today&apos;s allowance.
         </p>
 
-        <p className="mt-3 rounded-2xl border border-warning/15 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
+        <p className="mt-3 rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           Any corrections you have made to those three are replaced.
         </p>
 

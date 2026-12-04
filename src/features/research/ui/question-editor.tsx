@@ -56,7 +56,7 @@ const emptySubQuestion: SubQuestion = { question: "", rationale: "" };
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+    <span className="text-label font-medium text-faint">
       {children}
     </span>
   );
@@ -84,7 +84,7 @@ function PhraseListField({
   return (
     <div className="space-y-2">
       <FieldLabel>{label}</FieldLabel>
-      {hint ? <p className="text-xs leading-5 text-muted">{hint}</p> : null}
+      {hint ? <p className="text-meta leading-5 text-muted">{hint}</p> : null}
 
       <div className="space-y-2">
         {values.map((value, index) => (
@@ -178,7 +178,7 @@ export function QuestionEditor({
       />
 
       {state.message ? (
-        <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
           {state.message}
         </div>
       ) : null}
@@ -196,7 +196,7 @@ export function QuestionEditor({
           placeholder="One question, narrow enough that you could describe how you would answer it."
         />
         {state.fieldErrors?.researchQuestion ? (
-          <span className="text-sm text-error">
+          <span className="text-ui text-warning">
             {state.fieldErrors.researchQuestion}
           </span>
         ) : null}
@@ -204,7 +204,7 @@ export function QuestionEditor({
 
       <div className="space-y-3">
         <FieldLabel>Sub-questions</FieldLabel>
-        <p className="text-xs leading-5 text-muted">
+        <p className="text-meta leading-5 text-muted">
           Two to {MAX_SUB_QUESTIONS} is usual — each one a piece of the main
           question you could answer on its own. Skip them for now if the shape
           is not settled.
@@ -213,7 +213,7 @@ export function QuestionEditor({
         {subQuestions.map((entry, index) => (
           <div
             key={index}
-            className="space-y-2 rounded-2xl border border-border bg-surface/70 p-[18px]"
+            className="space-y-2 rounded-panel border border-border bg-surface p-[18px]"
           >
             <Input
               value={entry.question}
@@ -309,11 +309,11 @@ export function QuestionEditor({
 
       <div className="space-y-3">
         <FieldLabel>Hypotheses</FieldLabel>
-        <p className="text-xs leading-5 text-muted">
+        <p className="text-meta leading-5 text-muted">
           For quantitative work. Leave both empty otherwise.
         </p>
         <label className="block space-y-1.5">
-          <span className="text-sm font-medium text-muted">
+          <span className="text-ui font-medium text-muted">
             Null hypothesis (H₀)
           </span>
           <Input
@@ -327,7 +327,7 @@ export function QuestionEditor({
           />
         </label>
         <label className="block space-y-1.5">
-          <span className="text-sm font-medium text-muted">
+          <span className="text-ui font-medium text-muted">
             Alternative hypothesis (H₁)
           </span>
           <Input

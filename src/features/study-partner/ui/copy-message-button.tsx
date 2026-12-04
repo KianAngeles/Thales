@@ -68,11 +68,11 @@ export function CopyMessageButton({ content }: { content: string }) {
     <button
       type="button"
       onClick={handleCopy}
-      aria-label={copied ? "Copied" : "Copy response"}
-      className="mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-semibold text-muted hover:bg-surface-strong hover:text-foreground"
+      aria-label={copied ? "Copied" : "Copy reply"}
+      title={copied ? "Copied" : "Copy reply"}
+      className="flex size-7 shrink-0 items-center justify-center rounded-row text-faint transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-      {copied ? "Copied" : "Copy"}
     </button>
   );
 }

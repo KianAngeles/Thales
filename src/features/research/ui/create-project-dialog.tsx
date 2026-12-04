@@ -52,10 +52,10 @@ const citationStyleLabels: Record<CitationStyle, string> = {
 };
 
 const selectClassName =
-  "h-12 w-full appearance-none rounded-2xl border border-border bg-surface px-4 text-sm text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring";
+  "h-12 w-full appearance-none rounded-panel border border-border bg-surface px-4 text-ui text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-ring";
 
 const fieldLabelClassName =
-  "mb-1.5 block text-sm font-semibold text-foreground";
+  "mb-1.5 block text-ui font-semibold text-foreground";
 
 function Field({
   label,
@@ -74,7 +74,7 @@ function Field({
         {label}
       </label>
       {children}
-      {hint ? <p className="mt-1.5 text-xs text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1.5 text-meta text-muted">{hint}</p> : null}
     </div>
   );
 }
@@ -137,7 +137,7 @@ export function CreateProjectDialog({
             aria-invalid={state.fieldErrors?.title ? true : undefined}
           />
           {state.fieldErrors?.title ? (
-            <p id={`${ids.title}-error`} className="mt-1.5 text-sm text-error">
+            <p id={`${ids.title}-error`} className="mt-1.5 text-ui text-warning">
               {state.fieldErrors.title}
             </p>
           ) : null}
@@ -156,7 +156,7 @@ export function CreateProjectDialog({
             aria-invalid={state.fieldErrors?.field ? true : undefined}
           />
           {state.fieldErrors?.field ? (
-            <p className="mt-1.5 text-sm text-error">
+            <p className="mt-1.5 text-ui text-warning">
               {state.fieldErrors.field}
             </p>
           ) : null}
@@ -233,11 +233,11 @@ export function CreateProjectDialog({
 
         {/* What the chosen shape actually commits to. Sections are created in
             a later phase; this is the preview, not the outline. */}
-        <div className="rounded-2xl border border-border bg-background/60 px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+        <div className="rounded-panel border border-border bg-surface px-4 py-3">
+          <p className="text-label font-medium text-faint">
             Sections in this shape
           </p>
-          <ol className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-sm text-foreground">
+          <ol className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-ui text-foreground">
             {getTemplateSlots(template).map((slot, index) => (
               <li key={slot.slot} className="flex items-center gap-2">
                 {index > 0 ? (
@@ -252,7 +252,7 @@ export function CreateProjectDialog({
         </div>
 
         {state.message ? (
-          <p role="status" className="text-sm text-error">
+          <p role="status" className="text-ui text-warning">
             {state.message}
           </p>
         ) : null}

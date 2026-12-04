@@ -270,10 +270,6 @@ body {
   background: var(--background);
 }
 
-.study-partner-stage {
-  background: var(--background);
-}
-
 /* Every authored animation below is suppressed by two independent triggers:
    the OS asking for less motion, and the Appearance preference. The preference
    only ever adds — it cannot turn motion back on for someone whose system
