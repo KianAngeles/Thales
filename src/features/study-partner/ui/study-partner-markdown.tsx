@@ -13,22 +13,22 @@ const markdownComponents: Components = {
   ),
   em: ({ children }) => <em className="italic">{children}</em>,
   h1: ({ children }) => (
-    <h3 className="mb-2 mt-5 font-serif text-xl font-semibold text-foreground first:mt-0">
+    <h3 className="mb-2 mt-5 text-[17px] font-semibold tracking-[-0.01em] text-foreground first:mt-0">
       {children}
     </h3>
   ),
   h2: ({ children }) => (
-    <h3 className="mb-2 mt-5 font-serif text-lg font-semibold text-foreground first:mt-0">
+    <h3 className="mb-2 mt-5 text-[16px] font-semibold tracking-[-0.01em] text-foreground first:mt-0">
       {children}
     </h3>
   ),
   h3: ({ children }) => (
-    <h4 className="mb-2 mt-4 font-serif text-base font-semibold text-foreground first:mt-0">
+    <h4 className="mb-2 mt-4 text-[14px] font-semibold text-foreground first:mt-0">
       {children}
     </h4>
   ),
   h4: ({ children }) => (
-    <h4 className="mb-2 mt-4 text-sm font-semibold uppercase tracking-[0.08em] text-foreground first:mt-0">
+    <h4 className="mb-2 mt-4 text-[13px] font-semibold text-foreground first:mt-0">
       {children}
     </h4>
   ),

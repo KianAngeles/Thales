@@ -1,8 +1,8 @@
 "use client";
 
 import type { KeyboardEvent, ReactNode } from "react";
-import { Badge } from "@/src/ui/badge";
-import { Kbd } from "@/src/ui/kbd";
+
+const CHOICE_LETTERS = ["A", "B", "C", "D", "E", "F"];
 
 // The one-question-at-a-time card, shared by the flashcard quiz mode and the
 // weak-spot drill so practising a question you keep missing looks exactly
@@ -32,7 +32,7 @@ type QuizQuestionCardProps = {
    *  answer key stays in stored-index space: `selectedChoice` and everything
    *  the caller submits hold stored indices, which is what the server scores. */
   choiceOrder?: number[];
-  /** Numbers each choice, for callers that bind digit keys to them. */
+  /** Letters each choice A–D, for callers that bind keys to them. */
   showChoiceKeys?: boolean;
   /** Rendered beside the verdict badge, e.g. a confidence control. */
   afterVerdict?: ReactNode;
@@ -93,10 +93,14 @@ export function QuizQuestionCard({
     } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
       nextIndex = (currentIndex - 1 + choices.length) % choices.length;
     } else if (showChoiceKeys) {
+      // 1 to 4, or A to D as the options are lettered.
       const digit = Number(event.key);
+      const letter = event.key.length === 1 ? CHOICE_LETTERS.indexOf(event.key.toUpperCase()) : -1;
 
       if (Number.isInteger(digit) && digit >= 1 && digit <= choices.length) {
         nextIndex = digit - 1;
+      } else if (letter !== -1 && letter < choices.length) {
+        nextIndex = letter;
       }
     }
 
@@ -116,17 +120,15 @@ export function QuizQuestionCard({
   }
 
   return (
-    <div className="rounded-[28px] border border-border bg-surface p-8 shadow-[var(--shadow-soft-strong)]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-          {label ?? "Multiple choice"}
-        </p>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-faint">
+        <span className="font-mono">{label ?? "Multiple choice"}</span>
         {meta}
       </div>
 
-      <p className="mt-4 text-wrap-balance font-serif text-2xl leading-snug text-foreground sm:text-[27px]">
+      <h2 className="text-[20px] leading-snug font-medium tracking-[-0.015em] text-foreground sm:text-[24px]">
         {question.prompt}
-      </p>
+      </h2>
 
       {/* Single-select from a list of options is a radiogroup; as plain buttons
           a screen reader announced unrelated controls and never said which was
@@ -135,31 +137,18 @@ export function QuizQuestionCard({
         role="radiogroup"
         aria-label={question.prompt}
         onKeyDown={handleChoiceKeyDown}
-        className="mt-6 grid gap-2.5"
+        className="flex flex-col gap-2"
       >
         {order.map((index, displayIndex) => {
           const choice = question.choices[index];
           const isSelected = selectedChoice === index;
           const isCorrectChoice = question.correctChoice === index;
-
-          // Before checking: only the user's tentative pick is highlighted.
-          // After checking: reveal styling depends on showCorrectAnswer —
-          // with it on, the correct choice is always shown; with it off,
-          // only the user's own pick is colored so the answer key stays hidden.
-          let toneClassName =
-            "border-border bg-background/60 hover:border-primary/35 hover:bg-primary/5";
-
-          if (!checked && isSelected) {
-            toneClassName = "border-primary/45 bg-primary/10";
-          } else if (checked && showCorrectAnswer && isCorrectChoice) {
-            toneClassName = "border-success/45 bg-success/10";
-          } else if (checked && isSelected) {
-            toneClassName = isCorrect
-              ? "border-success/45 bg-success/10"
-              : "border-error/45 bg-error/10";
-          } else if (checked) {
-            toneClassName = "border-border bg-background/60 opacity-60";
-          }
+          // Before checking only the pick is marked. After, the correct
+          // option is marked when answers are shown, and a wrong pick is
+          // amber either way; with answers hidden the key stays hidden.
+          const markCorrect = checked && showCorrectAnswer && isCorrectChoice;
+          const markWrong = checked && isSelected && !isCorrectChoice;
+          const markRight = checked && isSelected && isCorrectChoice;
 
           return (
             <button
@@ -179,37 +168,46 @@ export function QuizQuestionCard({
               disabled={checked}
               onClick={() => onSelect(index)}
               className={[
-                "flex w-full items-center gap-3.5 rounded-[18px] border px-5 py-4 text-left transition disabled:cursor-default",
-                toneClassName,
+                "flex min-h-[52px] w-full items-center gap-3.5 rounded-panel px-4 py-3 text-left text-reading transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default motion-reduce:transition-none",
+                markCorrect || markRight
+                  ? "border-[1.5px] border-foreground bg-surface-2"
+                  : markWrong
+                    ? "border-[1.5px] border-warning/60"
+                    : !checked && isSelected
+                      ? "border-[1.5px] border-faint bg-surface-2"
+                      : checked
+                        ? "border border-border-strong opacity-60"
+                        : "border border-border-strong hover:border-border-stronger hover:bg-surface",
               ].join(" ")}
             >
               {showChoiceKeys ? (
-                <Kbd
-                  aria-hidden
-                  className={isSelected ? "text-primary" : undefined}
+                <span
+                  aria-hidden="true"
+                  className={[
+                    "flex size-[26px] shrink-0 items-center justify-center rounded-row font-mono text-meta",
+                    markCorrect || markRight || (!checked && isSelected)
+                      ? "bg-primary text-on-primary"
+                      : markWrong
+                        ? "border border-warning/60 text-warning"
+                        : "border border-border-stronger text-muted",
+                  ].join(" ")}
                 >
-                  {displayIndex + 1}
-                </Kbd>
-              ) : null}
-              <span className="flex-1 text-[15px] font-medium leading-6 text-foreground">
-                {choice}
-              </span>
-              {checked && showCorrectAnswer && isCorrectChoice ? (
-                <span className="shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-success">
-                  Correct answer
+                  {CHOICE_LETTERS[displayIndex] ?? displayIndex + 1}
                 </span>
               ) : null}
-              {checked && isSelected && !isCorrectChoice ? (
-                <span className="shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-error">
-                  Your answer
-                </span>
+              <span className="flex-1 text-foreground">{choice}</span>
+              {markCorrect ? (
+                <span className="shrink-0 text-meta font-medium text-foreground">Correct answer</span>
+              ) : null}
+              {markWrong ? (
+                <span className="shrink-0 text-meta font-medium text-warning">Your answer</span>
               ) : null}
             </button>
           );
         })}
       </div>
 
-      {/* The verdict is otherwise carried by colour and a badge that appears
+      {/* The verdict is otherwise carried by colour and a box that appears
           silently, so it is announced. */}
       <div role="status" aria-live="polite" className="sr-only">
         {checked
@@ -222,28 +220,22 @@ export function QuizQuestionCard({
       </div>
 
       {checked ? (
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Badge size="sm" tone={isCorrect ? "success" : "error"}>
-            {isCorrect ? "Correct" : "Needs review"}
-          </Badge>
-          {afterVerdict ? (
-            <>
-              <span aria-hidden className="h-5 w-px bg-border" />
-              {afterVerdict}
-            </>
-          ) : null}
-        </div>
-      ) : null}
-
-      {checked && showCorrectAnswer ? (
-        <div className="mt-5 rounded-[18px] border border-border bg-background/60 px-5 py-4">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Explanation
-          </p>
-          <p className="mt-2.5 text-sm leading-7 text-foreground">
-            {question.explanation}
-          </p>
-          {afterExplanation}
+        <div
+          className={[
+            "flex flex-col gap-1 rounded-panel border bg-surface px-4 py-3.5",
+            isCorrect ? "border-border-stronger" : "border-warning/35",
+          ].join(" ")}
+        >
+          <span className={["font-semibold", isCorrect ? "text-foreground" : "text-warning"].join(" ")}>
+            {isCorrect ? "Correct" : "Not quite"}
+          </span>
+          {showCorrectAnswer ? (
+            <span className="leading-relaxed text-body">{question.explanation}</span>
+          ) : (
+            <span className="text-meta text-faint">The answer and explanation are on the results screen.</span>
+          )}
+          {showCorrectAnswer ? afterExplanation : null}
+          {afterVerdict ? <div className="pt-2">{afterVerdict}</div> : null}
         </div>
       ) : null}
     </div>

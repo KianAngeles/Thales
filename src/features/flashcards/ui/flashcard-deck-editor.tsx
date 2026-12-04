@@ -7,7 +7,9 @@ import {
   updateFlashcardAction,
   type FlashcardEditFormState,
 } from "@/src/features/flashcards/actions/flashcards";
+import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
+import { EmptyState } from "@/src/ui/empty-state";
 import { Textarea } from "@/src/ui/textarea";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
@@ -24,15 +26,14 @@ export type EditableFlashcard = {
   editedAt: Date | string | null;
 };
 
-const fieldLabelClassName =
-  "text-xs font-semibold uppercase tracking-[0.16em] text-muted";
+const fieldLabelClassName = "text-meta font-medium text-faint";
 
 function FieldError({ message }: { message?: string }) {
   if (!message) {
     return null;
   }
 
-  return <p className="mt-2 text-sm text-error">{message}</p>;
+  return <p className="text-meta text-warning">{message}</p>;
 }
 
 function FormError({ message }: { message?: string }) {
@@ -41,7 +42,7 @@ function FormError({ message }: { message?: string }) {
   }
 
   return (
-    <div className="rounded-2xl border border-error/15 bg-error/10 px-4 py-3 text-sm text-error">
+    <div role="alert" className="rounded-control border border-warning/45 px-3 py-2 text-meta text-warning">
       {message}
     </div>
   );
@@ -59,7 +60,7 @@ function FlashcardFields({
 }) {
   return (
     <>
-      <label className="block space-y-2">
+      <label className="flex flex-col gap-1.5">
         <span className={fieldLabelClassName}>Prompt</span>
         <Textarea
           name="prompt"
@@ -72,7 +73,7 @@ function FlashcardFields({
         <FieldError message={state.fieldErrors?.prompt} />
       </label>
 
-      <label className="block space-y-2">
+      <label className="flex flex-col gap-1.5">
         <span className={fieldLabelClassName}>Answer</span>
         <Textarea
           name="answer"
@@ -126,18 +127,16 @@ function CardRow({ card, index }: { card: EditableFlashcard; index: number }) {
   const [editing, setEditing] = useOpenUntilSaved(state);
 
   return (
-    <li className="rounded-[28px] border border-border bg-background/70 p-6">
+    <li className="border-t border-border px-4 py-4 first:border-t-0 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className={fieldLabelClassName}>Card {index + 1}</p>
+        <p className="font-mono text-meta text-faint">Card {index + 1}</p>
         {card.editedAt ? (
-          <span className="rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-            Edited by you
-          </span>
+          <Badge size="sm">Edited by you</Badge>
         ) : null}
       </div>
 
       {editing ? (
-        <form action={formAction} className="mt-5 grid gap-4">
+        <form action={formAction} className="mt-3 grid gap-4">
           <input type="hidden" name="flashcardId" value={card.id} />
 
           <FormError message={state.message} />
@@ -148,7 +147,7 @@ function CardRow({ card, index }: { card: EditableFlashcard; index: number }) {
             answer={card.answer}
           />
 
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" disabled={pending}>
               {pending ? "Saving..." : "Save card"}
             </Button>
@@ -160,17 +159,17 @@ function CardRow({ card, index }: { card: EditableFlashcard; index: number }) {
             >
               Cancel
             </Button>
-            <p className="self-center text-xs leading-6 text-muted">
+            <p className="self-center text-meta text-faint">
               Your review schedule for this card is kept.
             </p>
           </div>
         </form>
       ) : (
         <>
-          <p className="mt-4 text-lg leading-8 text-foreground">{card.prompt}</p>
-          <p className="mt-3 text-sm leading-7 text-muted">{card.answer}</p>
+          <p className="mt-2 text-reading font-medium text-foreground">{card.prompt}</p>
+          <p className="mt-1.5 leading-6 text-muted">{card.answer}</p>
 
-          <div className="mt-5 flex flex-wrap gap-3">
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button
               type="button"
               variant="secondary"
@@ -207,7 +206,7 @@ function AddCardSection({ flashcardSetId }: { flashcardSetId: string }) {
   return (
     <form
       action={formAction}
-      className="grid gap-4 rounded-[28px] border border-primary/20 bg-primary/5 p-6"
+      className="grid gap-4 rounded-panel border border-border-stronger p-4 sm:p-5"
     >
       <input type="hidden" name="flashcardSetId" value={flashcardSetId} />
 
@@ -217,7 +216,7 @@ function AddCardSection({ flashcardSetId }: { flashcardSetId: string }) {
 
       <FlashcardFields state={state} />
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? "Adding..." : "Add card"}
         </Button>
@@ -229,7 +228,7 @@ function AddCardSection({ flashcardSetId }: { flashcardSetId: string }) {
         >
           Cancel
         </Button>
-        <p className="self-center text-xs leading-6 text-muted">
+        <p className="self-center text-meta text-faint">
           It joins the deck due for review straight away.
         </p>
       </div>
@@ -249,8 +248,8 @@ export function FlashcardDeckEditor({
   const editedCount = cards.filter((card) => card.editedAt).length;
 
   return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs uppercase tracking-[0.14em] text-muted">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-meta text-faint">
         <span>
           {cards.length} card{cards.length === 1 ? "" : "s"}
         </span>
@@ -258,17 +257,12 @@ export function FlashcardDeckEditor({
       </div>
 
       {cards.length === 0 ? (
-        <div className="rounded-[28px] border border-dashed border-border bg-background/70 px-6 py-10 text-center">
-          <p className="text-base font-semibold text-foreground">
-            This deck is empty
-          </p>
-          <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-muted">
-            Add a card by hand, or regenerate the deck from the document to
-            start over.
-          </p>
-        </div>
+        <EmptyState
+          title="This deck is empty"
+          description="Add a card by hand, or regenerate the deck from the document to start over."
+        />
       ) : (
-        <ul className="grid gap-4">
+        <ul className="overflow-hidden rounded-panel border border-border">
           {cards.map((card, index) => (
             <CardRow key={card.id} card={card} index={index} />
           ))}

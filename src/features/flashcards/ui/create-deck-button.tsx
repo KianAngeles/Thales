@@ -26,8 +26,10 @@ const initialState: FlashcardDeckFormState = {};
 
 export function CreateDeckButton({
   variant = "primary",
+  size = "md",
 }: {
   variant?: "primary" | "secondary";
+  size?: "sm" | "md";
 }) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -38,7 +40,7 @@ export function CreateDeckButton({
 
   return (
     <>
-      <Button type="button" variant={variant} onClick={() => setOpen(true)}>
+      <Button type="button" variant={variant} size={size} onClick={() => setOpen(true)}>
         New deck
       </Button>
 

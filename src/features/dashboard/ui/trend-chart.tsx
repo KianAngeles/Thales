@@ -44,6 +44,15 @@ export type TrendChartProps = {
   columns: [string, string];
   /** Shown instead of a line when there are fewer than two points. */
   emptyText: string;
+  /**
+   * "line" joins the points; "bar" draws one bar per point, the first one in
+   * the text colour and the rest in gray (today against the days ahead).
+   */
+  kind?: "line" | "bar";
+  /** Shows the empty note even with enough points, e.g. a week of zeros. */
+  empty?: boolean;
+  /** Caps the table's height so a long series scrolls inside the panel. */
+  tableMaxHeight?: number;
 };
 
 /**
@@ -62,13 +71,17 @@ export function TrendChart({
   description,
   columns,
   emptyText,
+  kind = "line",
+  empty = false,
+  tableMaxHeight,
 }: TrendChartProps) {
   const [showTable, setShowTable] = useState(false);
   const [active, setActive] = useState<number | null>(null);
   const [width, setWidth] = useState(470);
   const frameRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const enough = points.length >= MIN_TREND_POINTS;
+  const enough = points.length >= MIN_TREND_POINTS && !empty;
+  const bars = kind === "bar";
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -89,7 +102,9 @@ export function TrendChart({
   const right = width - (goal === undefined ? 40 : 56);
   const max = scale === "percent" ? 100 : countAxisMax(points);
   const step = points.length > 1 ? (right - LEFT) / (points.length - 1) : 0;
-  const x = (index: number) => LEFT + index * step;
+  const band = points.length > 0 ? (right - LEFT) / points.length : 0;
+  const barWidth = Math.min(28, band * 0.6);
+  const x = (index: number) => (bars ? LEFT + band * index + band / 2 : LEFT + index * step);
   const y = (value: number) => PLOT_BOTTOM - (value / max) * (PLOT_BOTTOM - PLOT_TOP);
   const format = (value: number) => (scale === "percent" ? `${value}%` : String(value));
   const grid = [0, max / 2, max];
@@ -103,7 +118,9 @@ export function TrendChart({
     const box = event.currentTarget.getBoundingClientRect();
     const pointerX = ((event.clientX - box.left) / box.width) * width;
 
-    return Math.min(last, Math.max(0, Math.round((pointerX - LEFT) / (step || 1))));
+    const raw = bars ? Math.floor((pointerX - LEFT) / (band || 1)) : Math.round((pointerX - LEFT) / (step || 1));
+
+    return Math.min(last, Math.max(0, raw));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -166,6 +183,7 @@ export function TrendChart({
           {emptyText}
         </p>
       ) : showTable ? (
+        <div className="overflow-y-auto" style={tableMaxHeight ? { maxHeight: tableMaxHeight } : undefined}>
         <table className="w-full border-collapse text-meta">
           <caption className="sr-only">{title}</caption>
           <thead>
@@ -189,6 +207,7 @@ export function TrendChart({
             ))}
           </tbody>
         </table>
+        </div>
       ) : (
         <div
           ref={frameRef}
@@ -240,7 +259,7 @@ export function TrendChart({
               </g>
             ) : null}
 
-            {labelIndexes(points.length).map((index) => (
+            {(bars ? points.map((_, index) => index) : labelIndexes(points.length)).map((index) => (
               <text
                 key={index}
                 x={x(index)}
@@ -252,7 +271,38 @@ export function TrendChart({
               </text>
             ))}
 
-            {active !== null ? (
+            {bars
+              ? points.map((point, index) => {
+                  const top = y(point.value);
+                  const height = PLOT_BOTTOM - top;
+                  const radius = Math.min(4, height);
+                  const left = x(index) - barWidth / 2;
+
+                  return point.value > 0 ? (
+                    <path
+                      key={point.detail}
+                      // Rounded at the data end, square at the baseline.
+                      d={`M${left} ${PLOT_BOTTOM} L${left} ${top + radius} Q${left} ${top} ${left + radius} ${top} L${left + barWidth - radius} ${top} Q${left + barWidth} ${top} ${left + barWidth} ${top + radius} L${left + barWidth} ${PLOT_BOTTOM} Z`}
+                      className={
+                        index === 0 ? "fill-foreground" : active === index ? "fill-muted" : "fill-disabled"
+                      }
+                    />
+                  ) : null;
+                })
+              : null}
+
+            {bars && points[0] ? (
+              <text
+                x={x(0)}
+                y={y(points[0].value) - 6}
+                textAnchor="middle"
+                className="fill-foreground font-mono text-[11px]"
+              >
+                {points[0].valueText}
+              </text>
+            ) : null}
+
+            {!bars && active !== null ? (
               <line
                 x1={x(active)}
                 x2={x(active)}
@@ -263,31 +313,35 @@ export function TrendChart({
               />
             ) : null}
 
-            <path
-              d={path}
-              fill="none"
-              className="stroke-foreground"
-              strokeWidth={2}
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
+            {!bars ? (
+              <>
+                <path
+                  d={path}
+                  fill="none"
+                  className="stroke-foreground"
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
 
-            <circle
-              cx={x(last)}
-              cy={y(points[last].value)}
-              r={4}
-              className="fill-foreground stroke-background"
-              strokeWidth={2}
-            />
-            <text
-              x={x(last) + 9}
-              y={y(points[last].value) + 4}
-              className="fill-foreground font-mono text-[11px]"
-            >
-              {points[last].valueText}
-            </text>
+                <circle
+                  cx={x(last)}
+                  cy={y(points[last].value)}
+                  r={4}
+                  className="fill-foreground stroke-background"
+                  strokeWidth={2}
+                />
+                <text
+                  x={x(last) + 9}
+                  y={y(points[last].value) + 4}
+                  className="fill-foreground font-mono text-[11px]"
+                >
+                  {points[last].valueText}
+                </text>
+              </>
+            ) : null}
 
-            {hovered && active !== null && active !== last ? (
+            {!bars && hovered && active !== null && active !== last ? (
               <circle
                 cx={x(active)}
                 cy={y(hovered.value)}

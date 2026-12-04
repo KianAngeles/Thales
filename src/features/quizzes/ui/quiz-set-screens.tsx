@@ -6,14 +6,16 @@ import {
   type QuizAttemptFormState,
 } from "@/src/features/quizzes/actions/attempts";
 import { Button } from "@/src/ui/button";
-import { ScreenHeader } from "@/src/ui/app/screen-header";
-import { FlashcardQuizRunner } from "@/src/features/quizzes/ui/flashcard-quiz-runner";
+import { SubpageHeader } from "@/src/ui/app/subpage-header";
 import { QuizAttemptHistory } from "@/src/features/quizzes/ui/quiz-attempt-history";
 import { QuizQuestionsEditor } from "@/src/features/quizzes/ui/quiz-questions-editor";
 import { QuizResultsScreen } from "@/src/features/quizzes/ui/quiz-results-screen";
 import { QuizSetupScreen } from "@/src/features/quizzes/ui/quiz-setup-screen";
-import { QuizStandardRun } from "@/src/features/quizzes/ui/quiz-standard-run";
-import type { QuizMode } from "@/src/features/quizzes/ui/quiz-mode-chooser";
+import { QuizSession, type QuizSessionOptions } from "@/src/features/quizzes/ui/quiz-session";
+import { QuizFocusShell } from "@/src/features/quizzes/ui/quiz-focus-shell";
+import { optionsFromDefaults } from "@/src/features/quizzes/ui/quiz-mode-chooser";
+import { GenerationProvenance } from "@/src/features/documents/ui/generation-provenance";
+import { scoreChange } from "@/src/features/quizzes/domain/session";
 import { normalizeStoredAnswers } from "@/src/features/quizzes/domain/answers";
 import {
   parseQuizProgress,
@@ -32,12 +34,17 @@ type QuizSetScreensProps = {
   source: QuizSetSource | null;
   quizDefaults: QuizDefaults;
   view: QuizSetView;
+  /** Skip setup and start a run on the saved defaults (`?start=1`). */
+  autoStart?: boolean;
   activeAttemptId?: string | undefined;
-  onBackToLibrary: () => void;
-  /** Navigate within this set — `undefined` attempt means "a fresh run". */
+  /** Navigate within this set — `undefined` attempt means "the setup screen". */
   onOpenAttempt: (attemptId?: string) => void;
+  /** A fresh run on the saved defaults, without setup. */
+  onRetake: () => void;
   onOpenView: (view: QuizSetView) => void;
 };
+
+const subscribeToNothing = () => () => {};
 
 /**
  * One saved quiz, and the screens it opens into: set up, sit, score, look
@@ -52,9 +59,10 @@ export function QuizSetScreens({
   source,
   quizDefaults,
   view,
+  autoStart = false,
   activeAttemptId,
-  onBackToLibrary,
   onOpenAttempt,
+  onRetake,
   onOpenView,
 }: QuizSetScreensProps) {
   const [state, formAction, pending] = useActionState<
@@ -63,12 +71,14 @@ export function QuizSetScreens({
   >(submitQuizAttemptAction, {});
 
   // Ephemeral, per-attempt UI choice — not persisted.
-  const [started, setStarted] = useState<{
-    mode: QuizMode;
-    showCorrectAnswer: boolean;
-    shuffle: boolean;
-    questionCount: number;
-  } | null>(null);
+  const [chosen, setChosen] = useState<QuizSessionOptions | null>(null);
+  // A direct start waits for the browser: the run shuffles its questions when
+  // it mounts, and that order must never be part of a server render.
+  const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
+  const [autoOptions] = useState(() =>
+    autoStart ? optionsFromDefaults(quizDefaults, quizSet.questions.length) : null,
+  );
+  const started = chosen ?? (hydrated ? autoOptions : null);
 
   // Unscored re-run over just the questions missed on the active attempt.
   const [drilling, setDrilling] = useState(false);
@@ -97,11 +107,10 @@ export function QuizSetScreens({
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
 
-  const meta = [
-    `${quizSet.questions.length} questions`,
-    `Runs ${quizSet.generationCount}`,
-    `Model ${quizSet.model}`,
-  ];
+  const sessionTitle = source?.label ?? quizSet.title;
+  const sessionSubtitle =
+    source?.kind === "collection" ? "Collection quiz" : source ? "Document quiz" : "Quiz";
+  const questionCount = `${quizSet.questions.length} ${quizSet.questions.length === 1 ? "question" : "questions"}`;
 
   // --- Editing -------------------------------------------------------------
   // A separate screen, not controls hung off the question cards: the answer
@@ -109,24 +118,18 @@ export function QuizSetScreens({
   // progress. Reaching it needs a URL change, and a run is not one.
   if (view === "edit") {
     return (
-      <div className="grid gap-6">
-        <ScreenHeader
-          backLabel="All quizzes"
-          onBack={onBackToLibrary}
-          meta={meta}
-        >
-          <Button size="sm" variant="secondary" onClick={() => onOpenView("setup")}>
-            Done editing
-          </Button>
-        </ScreenHeader>
-        <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            Edit questions
-          </p>
-          <h1 className="text-wrap-balance text-3xl leading-tight">
-            {quizSet.title}
-          </h1>
-        </div>
+      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5">
+        <SubpageHeader
+          backLabel={sessionTitle}
+          onBack={() => onOpenView("setup")}
+          title="Edit questions"
+          description={`${sessionTitle} · ${questionCount}`}
+          actions={
+            <Button size="sm" onClick={() => onOpenView("setup")}>
+              Done editing
+            </Button>
+          }
+        />
         <QuizQuestionsEditor
           quizSetId={quizSet.id}
           questions={quizSet.questions}
@@ -139,133 +142,141 @@ export function QuizSetScreens({
   // --- Attempt history -----------------------------------------------------
   if (view === "history") {
     return (
-      <div className="grid gap-6">
-        <ScreenHeader
-          backLabel="All quizzes"
-          onBack={onBackToLibrary}
-          meta={meta}
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-5">
+        <SubpageHeader
+          backLabel={sessionTitle}
+          onBack={() => onOpenView("setup")}
+          title="Attempt history"
+          description={`${sessionTitle} · ${sessionSubtitle} · ${questionCount}`}
+          actions={
+            quizSet.attempts.length > 0 ? (
+              <Button size="sm" onClick={onRetake}>
+                Start a fresh attempt
+              </Button>
+            ) : null
+          }
         />
         <QuizAttemptHistory
           quizSet={quizSet}
           onOpenAttempt={(attemptId) => onOpenAttempt(attemptId)}
-          onStartFresh={() => onOpenAttempt()}
+          onStartFresh={onRetake}
         />
       </div>
     );
   }
 
-  // --- Drilling the questions worth another look ---------------------------
+  const provenance = (
+    <div className="flex flex-col gap-2">
+      <GenerationProvenance
+        provider={quizSet.provider}
+        degradedGrounding={quizSet.degradedGrounding}
+        kind="quiz"
+        checkedByUser={quizSet.questions.length > 0 && quizSet.questions.every((question) => question.editedAt)}
+      />
+      {quizSet.model ? (
+        <span className="font-mono text-label text-faint">Questions and answer key by {quizSet.model}</span>
+      ) : null}
+    </div>
+  );
+
+  // --- Practising the questions worth another look --------------------------
   if (activeAttempt && drilling) {
     const answerMap = normalizeStoredAnswers(activeAttempt.answers);
     const weakQuestions = quizSet.questions.filter((question) => {
       const answer = answerMap[question.id];
 
-      return (
-        answer?.choice !== question.correctChoice ||
-        answer?.confidence === "guessed"
-      );
+      return answer?.choice !== question.correctChoice || answer?.confidence === "guessed";
     });
 
     return (
-      <div className="grid gap-6">
-        <ScreenHeader
-          backLabel="All quizzes"
-          onBack={onBackToLibrary}
-          meta={meta}
-        />
-        <FlashcardQuizRunner
-          quizSetId={quizSet.id}
-          quizTitle={quizSet.title}
-          questions={weakQuestions}
-          // A drill exists to teach the answers that were missed, so the key
-          // and explanation are always shown.
-          showCorrectAnswer
-          shuffle
-          practice
-          practiceLabel="drill"
-          exitLabel="Back to results"
-          formAction={formAction}
-          pending={false}
-          onExit={() => setDrilling(false)}
-        />
-      </div>
+      <QuizSession
+        quizSetId={quizSet.id}
+        title={sessionTitle}
+        subtitle={`${sessionSubtitle} · what you missed`}
+        sourceLabel={source?.label}
+        questions={weakQuestions}
+        // A drill exists to teach the answers that were missed, so the key
+        // and explanation are always shown, and it is never scored.
+        options={{ layout: "one", showCorrectAnswer: true, shuffle: true, questionCount: weakQuestions.length }}
+        practiceOnly
+        formAction={formAction}
+        pending={false}
+        provenance={provenance}
+      />
     );
   }
 
   // --- A scored attempt ----------------------------------------------------
   if (activeAttempt) {
+    const change = scoreChange(quizSet.attempts, activeAttempt.id);
+
     return (
-      <div className="grid gap-6">
-        <ScreenHeader
-          backLabel="All quizzes"
-          onBack={onBackToLibrary}
-          meta={meta}
-        />
+      <QuizFocusShell title={sessionTitle} subtitle={sessionSubtitle}>
         <QuizResultsScreen
-          quizSet={quizSet}
-          attempt={activeAttempt}
-          source={source}
-          onRetake={() => onOpenAttempt()}
-          onDrill={() => setDrilling(true)}
+          questions={quizSet.questions}
+          answers={normalizeStoredAnswers(activeAttempt.answers)}
+          sourceLabel={source?.label ?? null}
+          previousScore={change?.previous ?? null}
+          saved
+          submittedAt={activeAttempt.createdAt}
+          attemptId={activeAttempt.id}
+          canMakeFlashcards={source?.kind === "document"}
+          provenance={provenance}
+          onRetake={onRetake}
+          onPractice={() => setDrilling(true)}
           onOpenHistory={() => onOpenView("history")}
         />
-      </div>
+      </QuizFocusShell>
     );
   }
 
   // --- A run in progress ---------------------------------------------------
   if (started) {
-    return started.mode === "flashcard" ? (
-      <FlashcardQuizRunner
+    return (
+      <QuizSession
         quizSetId={quizSet.id}
-        quizTitle={quizSet.title}
+        title={sessionTitle}
+        subtitle={sessionSubtitle}
+        sourceLabel={source?.label}
         questions={quizSet.questions}
-        showCorrectAnswer={started.showCorrectAnswer}
-        shuffle={started.shuffle}
-        limit={started.questionCount}
-        // A run over part of the set cannot be a scored attempt: the server
-        // requires every question answered, and a short run in the history
-        // would not be comparable to a full one.
-        practice={started.questionCount < quizSet.questions.length}
-        initialProgress={resumed}
+        options={started}
+        resume={resumed}
         formAction={formAction}
         pending={pending}
         submitError={state.message}
-        onExit={() => setStarted(null)}
-      />
-    ) : (
-      <QuizStandardRun
-        quizSetId={quizSet.id}
-        quizTitle={quizSet.title}
-        questions={quizSet.questions}
-        formAction={formAction}
-        pending={pending}
-        submitError={state.message}
-        onExit={() => setStarted(null)}
+        provenance={provenance}
       />
     );
   }
 
+  // --- A direct start, before the browser has taken over ------------------
+  if (autoOptions) {
+    return <QuizFocusShell title={sessionTitle} subtitle={sessionSubtitle}>{null}</QuizFocusShell>;
+  }
+
   // --- Setup ---------------------------------------------------------------
   return (
-    <div className="grid gap-6">
-      <ScreenHeader backLabel="All quizzes" onBack={onBackToLibrary} meta={meta}>
-        <Button size="sm" variant="secondary" onClick={() => onOpenView("edit")}>
-          Edit questions
-        </Button>
-      </ScreenHeader>
+    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-5">
+      <SubpageHeader
+        backLabel="Study"
+        backHref="/study"
+        title={sessionTitle}
+        description={`${sessionSubtitle} · ${questionCount}${quizSet.model ? ` · ${quizSet.model}` : ""}`}
+        actions={
+          <Button size="sm" variant="secondary" onClick={() => onOpenView("edit")}>
+            Edit questions
+          </Button>
+        }
+      />
       <QuizSetupScreen
         quizSet={quizSet}
-        source={source}
         quizDefaults={quizDefaults}
         resumable={resumable}
-        onStart={(mode, showCorrectAnswer, shuffle, questionCount) =>
-          setStarted({ mode, showCorrectAnswer, shuffle, questionCount })
-        }
+        onStart={(options) => setChosen(options)}
         onResume={(progress) => {
           setResumed(progress);
-          setStarted({
-            mode: "flashcard",
+          setChosen({
+            layout: "one",
             showCorrectAnswer: progress.showCorrectAnswer,
             shuffle: progress.shuffle,
             // Only full runs are ever saved, so a resume is always one.

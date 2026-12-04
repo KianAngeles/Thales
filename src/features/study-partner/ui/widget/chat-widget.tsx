@@ -119,7 +119,8 @@ function CollapseIcon(props: SVGProps<SVGSVGElement>) {
 
 // The helper is hidden on the full chat page, where it would just be a
 // second, smaller copy of what is already on screen.
-const hiddenOnPaths = ["/study-partner"];
+// The flashcard review runs in focus mode, with nothing else on screen.
+const hiddenOnPaths = ["/study-partner", "/flashcards/review"];
 
 /**
  * Openers for the floating helper. Unlike the full workspace these are all

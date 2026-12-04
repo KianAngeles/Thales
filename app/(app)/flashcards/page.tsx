@@ -1,9 +1,7 @@
 import { permanentRedirect, redirect } from "next/navigation";
 import { FlashcardsWorkspace } from "@/src/features/flashcards/ui/flashcards-workspace";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
-import { getStudyStreakForCurrentUser } from "@/src/features/dashboard/server/streak";
 import {
-  getDueFlashcardCountForCurrentUser,
   getFlashcardNotice,
   listFlashcardSetPageForCurrentUser,
 } from "@/src/features/flashcards/server/flashcards";
@@ -29,11 +27,7 @@ export default async function FlashcardsPage(props: {
     );
   }
 
-  const [flashcardPage, dueCount, streak] = await Promise.all([
-    listFlashcardSetPageForCurrentUser(undefined, requestedSetId),
-    getDueFlashcardCountForCurrentUser(),
-    getStudyStreakForCurrentUser(),
-  ]);
+  const flashcardPage = await listFlashcardSetPageForCurrentUser(undefined, requestedSetId);
   const notice = getFlashcardNotice(searchParams.notice);
 
   // A deck that is not there (deleted, someone else's, or signed out — the
@@ -44,14 +38,9 @@ export default async function FlashcardsPage(props: {
   }
 
   return (
-    <div className="space-y-8">
+    <>
       <NoticeToast notice={notice} />
-
-      <FlashcardsWorkspace
-        flashcardSets={flashcardPage.items}
-        dueCount={dueCount}
-        currentStreak={streak?.currentStreak ?? null}
-      />
-    </div>
+      <FlashcardsWorkspace flashcardSets={flashcardPage.items} />
+    </>
   );
 }

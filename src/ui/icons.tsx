@@ -34,15 +34,6 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
-export function ClockIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </Icon>
-  );
-}
-
 export function PencilIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -70,34 +61,6 @@ export function ArrowRightIcon(props: IconProps) {
   );
 }
 
-export function ChevronLeftIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path
-        d="M14 6l-6 6 6 6"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Icon>
-  );
-}
-
-export function ChevronRightIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path
-        d="M10 6l6 6-6 6"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Icon>
-  );
-}
-
 export function RefreshIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -107,19 +70,6 @@ export function RefreshIcon(props: IconProps) {
         stroke="currentColor"
         strokeWidth="1.7"
         strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Icon>
-  );
-}
-
-export function TargetIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path
-        d="M12 3s4 3.6 4 8a4 4 0 0 1-8 0c0-1.6.6-2.8.6-2.8S6 10.6 6 14a6 6 0 0 0 12 0c0-5-6-11-6-11Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
         strokeLinejoin="round"
       />
     </Icon>
@@ -158,16 +108,6 @@ export function AlertCircleIcon(props: IconProps) {
   );
 }
 
-export function InfoIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M12 11v5.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M12 7.6v.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </Icon>
-  );
-}
-
 export function EyeIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -178,27 +118,6 @@ export function EyeIcon(props: IconProps) {
         strokeLinejoin="round"
       />
       <circle cx="12" cy="12" r="2.6" stroke="currentColor" strokeWidth="1.6" />
-    </Icon>
-  );
-}
-
-export function FlipIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path
-        d="M4 8h11a4 4 0 0 1 0 8H9"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M11.5 4.5 8 8l3.5 3.5"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
     </Icon>
   );
 }

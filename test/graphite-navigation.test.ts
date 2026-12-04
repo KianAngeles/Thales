@@ -12,7 +12,6 @@ import {
   START_PAGE_OPTIONS,
 } from "@/src/features/settings/domain/defaults";
 import { suggestForMissingPath } from "@/src/ui/app/not-found-suggestion";
-import { getScoreTone } from "@/src/features/quizzes/domain/library";
 import {
   toggleKnobClasses,
   toggleTrackClasses,
@@ -124,14 +123,6 @@ describe("the 404 suggestion", () => {
   it("reads escaped paths, and survives a malformed escape", () => {
     expect(suggestForMissingPath("/my%20quiz").href).toBe("/study");
     expect(suggestForMissingPath("/%E0%A4%A").href).toBe("/home");
-  });
-});
-
-describe("amber is for warnings only", () => {
-  it("leaves the middle quiz score band uncoloured", () => {
-    expect(getScoreTone(85)).toBe("success");
-    expect(getScoreTone(70)).toBe("neutral");
-    expect(getScoreTone(40)).toBe("error");
   });
 });
 

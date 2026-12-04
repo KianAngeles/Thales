@@ -1,16 +1,9 @@
 import "server-only";
 
-import { cache } from "react";
 import { ProgressEventType } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
-import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import type { StreakCountsAs } from "@/src/features/settings/domain/defaults";
-import { readPreferences } from "@/src/features/settings/server/read";
-import {
-  buildStudyStreak,
-  STREAK_QUERY_DAYS,
-} from "@/src/features/dashboard/domain/streak";
-import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { STREAK_QUERY_DAYS } from "@/src/features/dashboard/domain/streak";
 
 /**
  * Which events light a square, per the user's `streakCountsAs`.
@@ -84,32 +77,3 @@ export function queryStreakDayCounts(
       GROUP BY 1
     `;
 }
-
-/**
- * The streak on its own, for surfaces that want the number without the dozen
- * other counts the dashboard snapshot gathers. Flashcard reviews already feed
- * it, so on /flashcards it is a real figure rather than decoration.
- */
-export const getStudyStreakForCurrentUser = cache(async () => {
-  const appUser = await getOptionalOnboardedAppUser();
-
-  if (!appUser) {
-    return null;
-  }
-
-  const timeZone = resolveTimeZone(appUser.timeZone);
-  const preferences = await readPreferences(appUser.id);
-  const dayCounts = await queryStreakDayCounts(
-    appUser.id,
-    timeZone,
-    preferences.streakCountsAs,
-  );
-
-  return buildStudyStreak({
-    today: getZonedDayKey(new Date(), timeZone),
-    counts: new Map(
-      dayCounts.map((row) => [row.day, Number(row.count)] as const),
-    ),
-    weekStartsOn: preferences.weekStartsOn,
-  });
-});
