@@ -153,7 +153,7 @@ export function ReviewTab({
         <section className={panel} aria-labelledby="review-references">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h2 id="review-references" className={heading}>References</h2>
-            <a href={download + "?format=bibtex"} className={rowLink + " text-ui"}>Download BibTeX</a>
+            {references.length ? <a href={download + "?format=bibtex"} className={rowLink + " text-ui"}>Download BibTeX</a> : null}
           </div>
           <p className="text-ui text-muted">{CITATION_STYLE_LABELS[style]}</p>
           {references.length ? (
@@ -172,6 +172,9 @@ export function ReviewTab({
                 </li>
               ))}
             </ul>
+          ) : sources.size ? (
+            // References are cited works only, so a project with sources can still have none.
+            <p className="text-ui text-muted">No references yet. A source appears here once you cite it in your own writing.</p>
           ) : <p className="text-ui"><Link className={link} href={root + "?tab=sources"}>Add a source</Link> to build your references.</p>}
         </section>
         <section className={panel} aria-labelledby="review-export">
