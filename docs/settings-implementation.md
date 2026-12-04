@@ -4,7 +4,7 @@ Canonical source of truth: `docs/project-roadmap.md`
 
 This file supports the roadmap with the phase plan for the settings surface.
 
-Current focus:
+Original focus (all done; see the status table below):
 
 - Turn the ten disabled settings sections shipped in `9571676` into working controls, one section per phase.
 - Build the per-user preference storage the app does not have yet.
@@ -12,24 +12,24 @@ Current focus:
 
 ## 1. Current State
 
-Commit `9571676` opened settings as an overlay and gave it a rail of ten sections in three groups. The rail, the routing, and the row vocabulary are finished. Almost none of the controls do anything.
+Commit `9571676` opened settings as an overlay and gave it a rail of ten sections in three groups; Research was added later as an eleventh. Every phase below is done. Since #173 (Graphite) settings is no longer an overlay: it is one full page with every section on it, and the table below describes that page. Paths are under `src/features/settings/ui/` unless given in full; the phase notes further down keep the `app/_components` and `app/_lib` paths they were written with.
 
 ### Surface
 
 | File | Role |
 | --- | --- |
-| `app/(app)/settings/page.tsx` | The real, gated, deep-linkable route. A pasted link or a refresh renders this. |
-| `app/(app)/@modal/(.)settings/page.tsx` | Intercepts an in-app navigation into an overlay over the current page. |
-| `app/(app)/@modal/default.tsx` | Returns `null`. Required, or a hard load of a named slot errors. |
-| `app/_components/settings/settings-content.tsx` | Server component. Reads the user and the usage snapshot, hands finished panels down as props. |
-| `app/_components/settings/settings-shell.tsx` | The only client part. Roving-tabindex vertical `tablist`, the `SettingsSectionId` union, arrow/Home/End keys. |
-| `app/_components/settings/settings-dialog.tsx` | Always-open `Dialog`; closing is `router.back()`. |
-| `app/_components/settings/settings-primitives.tsx` | `SettingsSection`, `SettingsRow`, `SettingsValue`, `SettingsToggle`, `SettingsSegmented`, `SettingsSelect`. Server-safe by design. |
-| `app/_components/settings/sections/*.tsx` | Ten section components, one per rail entry. |
+| `app/(app)/settings/page.tsx` | The only route. Passes an old `?section=` value through as `initialSection`. |
+| `settings-content.tsx` | Server component. Reads the user, preferences and usage snapshot, and renders the eleven sections in order inside the shell. |
+| `settings-shell.tsx` | The only client part of the frame. The `h1`, the sticky section nav (a chip row below `md`), anchor links with `aria-current`, the scroll-tracked highlight, and the `?section=` to `#anchor` rewrite. |
+| `settings-sections.ts` | The `SettingsSectionId` union, the three nav groups and their labels, and `isSettingsSectionId`. |
+| `settings-primitives.tsx` | `SettingsSection` (heading, description, one bordered card, optional note), `SettingsRow`, `SettingsValue`, and the disabled `SettingsSegmented` preview. Server-safe by design. |
+| `settings-controls.tsx`, `settings-control-styles.ts` | The live controls (`PreferenceToggle`, `PreferenceSwitch`, `PreferenceSegmented`, `PreferenceSelect`) and the class strings they share with the preview. |
+| `theme-tiles.tsx` | The Appearance theme picker, a radio group of three preview tiles. |
+| `sections/*.tsx` | Eleven section components, each a `SettingsSection` whose `id` is its anchor. |
 
 Two structural decisions from that commit carry into every phase below.
 
-The active section is deliberately **not** in the URL. `router.back()` is what closes the overlay, so a `?section=` or a child route would push history entries and Back would step through sections instead of closing.
+The active section is a `#hash`, not a route. When this was an overlay it was kept out of the URL, because `router.back()` closed the overlay and a section in the history would have made Back step through sections. On the full page every section is already rendered, so the nav links are plain anchors. `history.replaceState` turns an old `?section=` link into `/settings#section` without adding a history entry.
 
 The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enum from `@prisma/client`, which cannot cross into a client bundle. `settings-primitives.tsx` states the rule directly: a section becomes a client component on the day it gains state, and then only that section. Activating a section must not turn the whole panel into a client component.
 
@@ -43,6 +43,7 @@ The panels stay **server-rendered**. `UsagePanel` imports the `UsageFeature` enu
 | 4 | Studying | `study-review` | Study & review | Fully real. All seven rows live |
 | 5 | Studying | `streaks` | Streaks & goals | Day boundary, weekly goal, and what-counts live; streak freeze deferred |
 | 6 | Studying | `study-partner` | Study Partner | Four rows live; default chat mode deferred |
+| 6a | Studying | `research` | Research | Fully real. One row, AI writing help (`researchDraftMode`); added after this plan, see `docs/research/roadmap.md` |
 | 7 | Account | `account` | Account | Fully real. Display name, Google linking, and password change all live |
 | 8 | Account | `usage` | Usage | Fully real. No phase below — there is nothing to build |
 | 9 | Account | `plan` | Plan & limits | Fully real. Both dials, a derived badge, and a reset time; no billing controls |

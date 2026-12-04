@@ -128,9 +128,24 @@ One sidebar for every signed-in page: New chat, the four sections with
 counts, recent chats, and the account menu (Settings, Sign out). At `lg` and up it is
 220px, collapsible to 60px; below `lg` it is a top bar with a Menu button that
 opens it as a drawer (Escape or the button closes it and returns focus to
-Menu). Settings opens as a pop-up over the current page through the
-intercepting route `app/(app)/@modal/(.)settings`; `/settings` still works as
-a full page.
+Menu). Settings is a full page, `/settings`, in the same shell; the account
+menu's Settings item links there.
+
+### The Settings page (`src/features/settings/ui/`)
+
+All eleven sections are on one page. `settings-shell.tsx` (the only client
+part of the frame) draws the `h1`, a sticky 190px section nav grouped
+Workspace / Studying / Account, and a 700px content column; below `md` the
+nav is a sticky row of chips that scrolls sideways. Each section is an anchor
+(`/settings#appearance`); the ids and groups live in `settings-sections.ts`.
+The nav highlights the section scrolled to, or the one clicked until the
+reader scrolls again. An old `?section=` link scrolls to that section and
+the address is rewritten to the `#anchor` form. Each section is a heading,
+one line of description, then one bordered card of `SettingsRow`s
+(`settings-primitives.tsx`); Appearance puts `ThemeTiles` (a radio group)
+above its card and Usage is its own card (`usage-panel.tsx`). The pop-up and
+its `@modal` slot were removed in #173, so there is no parallel or
+intercepting route left in `app/(app)`.
 
 ### Focus-mode screens
 
