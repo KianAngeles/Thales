@@ -135,8 +135,10 @@ menu's Settings item links there.
 
 All eleven sections are on one page. `settings-shell.tsx` (the only client
 part of the frame) draws the `h1`, a sticky 190px section nav grouped
-Workspace / Studying / Account, and a 700px content column; below `md` the
-nav is a sticky row of chips that scrolls sideways. Each section is an anchor
+Workspace / Studying / Account, and a 700px content column. From `md` the
+two together are capped at 930px (190 + 40 gap + 700) and centred in the
+main column, so a wide window gets even margins. Below `md` the nav is a
+sticky row of chips that scrolls sideways. Each section is an anchor
 (`/settings#appearance`); the ids and groups live in `settings-sections.ts`.
 The nav highlights the section scrolled to, or the one clicked until the
 reader scrolls again. An old `?section=` link scrolls to that section and
