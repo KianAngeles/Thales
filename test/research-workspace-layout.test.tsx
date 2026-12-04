@@ -169,3 +169,30 @@ it("leaves Synthesis with just a link to chat, preserving the selected thread", 
   expect(screen.getByRole("link", { name: "Ask about these sources" }).getAttribute("href"))
     .toBe(state.pathname + "?chat=chat-1#research-chat");
 });
+
+it("numbers repeated section titles in the Draft tab's section list", () => {
+  state.search = "?tab=draft&section=s3";
+  render(<ProjectWorkspace project={project} panels={panels} chats={chats}
+    draft={{
+      sections: [
+        { id: "s1", title: "Introduction", words: 120, wordTarget: 300 },
+        { id: "s2", title: "Appendix", words: 0, wordTarget: null },
+        { id: "s3", title: " appendix ", words: 15, wordTarget: null },
+      ],
+      paperWords: 135,
+      paperTarget: 1000,
+    }}
+    context={{
+      userId: "owner", projectId: project.id, archived: false, sources: [], sourceDetail: null,
+      content: { outputs: null, citations: null, project: null },
+    }}
+    chat={{ sourceCount: 3 }} />);
+
+  const [nav] = screen.getAllByRole("navigation", { name: "Sections" });
+  const names = within(nav).getAllByRole("link").map((link) => link.textContent);
+  expect(names[0]).toMatch(/^Introduction120w/);
+  expect(names[1]).toMatch(/^Appendix 10w/);
+  // Matched ignoring case and spacing, and numbered by outline position.
+  expect(names[2]).toMatch(/^ appendix  215w/);
+  expect(within(nav).getByRole("link", { name: /appendix\s+2/i }).getAttribute("aria-current")).toBe("true");
+});

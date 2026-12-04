@@ -1,5 +1,6 @@
 "use client";
 
+import { sectionTitleLabels } from "@/src/features/research/domain/section-text";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -44,6 +45,9 @@ function DraftSections({ draft, sectionHref, outlineHref, activeSectionId, onNav
   onNavigate?: () => void;
 }) {
   const percent = draft.paperTarget ? Math.min(100, (draft.paperWords / draft.paperTarget) * 100) : 0;
+  // Two sections with one title read as the same link; number them by their
+  // place in the outline. Display only: the stored titles stay as written.
+  const labels = sectionTitleLabels(draft.sections);
   return (
     <>
       <nav aria-label="Sections" className="flex flex-col gap-px">
@@ -52,7 +56,7 @@ function DraftSections({ draft, sectionHref, outlineHref, activeSectionId, onNav
           <Link key={section.id} href={sectionHref(section.id)} scroll={false} onNavigate={onNavigate}
             aria-current={section.id === activeSectionId ? "true" : undefined}
             className="flex min-h-[30px] items-center gap-2 rounded-row px-1.5 py-1 text-ui text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-active aria-[current=true]:font-medium aria-[current=true]:text-foreground">
-            <span className="min-w-0 flex-1 truncate">{section.title}</span>
+            <span className="min-w-0 flex-1 truncate">{labels.get(section.id) ?? section.title}</span>
             <span className="shrink-0 font-mono text-label text-faint">
               {numberFormat.format(section.words)}w<span className="sr-only"> written</span>
             </span>

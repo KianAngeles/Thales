@@ -35,7 +35,9 @@ const valueToneClassNames: Record<NonNullable<Stat["valueTone"]>, string> = {
 const columnClassNames: Record<number, string> = {
   1: "grid-cols-1",
   2: "grid-cols-2",
-  3: "grid-cols-1 sm:grid-cols-3",
+  // Three stay in one row on a phone, where stacking turned three numbers
+  // into a column taller than the screen. The cells tighten to fit below.
+  3: "grid-cols-3",
   4: "grid-cols-2 sm:grid-cols-4",
   5: "grid-cols-2 sm:grid-cols-5",
 };
@@ -60,10 +62,10 @@ export function StatStrip({ stats, className }: StatStripProps) {
         .join(" ")}
     >
       {stats.map((stat) => (
-        <div key={stat.label} className="bg-background px-[18px] py-4">
+        <div key={stat.label} className="min-w-0 bg-background px-3 py-3 sm:px-[18px] sm:py-4">
           <dt
             className={[
-              "text-meta font-medium",
+              "text-label font-medium sm:text-meta",
               labelToneClassNames[stat.tone ?? "muted"],
             ].join(" ")}
           >
@@ -71,7 +73,7 @@ export function StatStrip({ stats, className }: StatStripProps) {
           </dt>
           <dd
             className={[
-              "mt-1 font-mono text-figure font-medium",
+              "mt-1 font-mono text-title font-medium sm:text-figure",
               valueToneClassNames[stat.valueTone ?? "foreground"],
             ].join(" ")}
           >

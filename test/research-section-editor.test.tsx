@@ -356,6 +356,22 @@ describe("the Draft tab", () => {
     expect(method.textContent).toMatch(/AI text in this section/);
   });
 
+  it("numbers sections that share a title, without changing the titles", () => {
+    const appendix = (id: string, order: number): DraftTabSection => ({
+      ...rows[0], id, order, title: "Appendix", studentContent: "", wordTarget: null,
+    });
+    renderTab("app2", [rows[0], appendix("app1", 1), appendix("app2", 2)]);
+
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(nav).getByRole("link", { name: /Appendix 1/ }).getAttribute("href"))
+      .toBe("/research/p1?tab=draft&section=app1");
+    expect(within(nav).getByRole("link", { name: /Appendix 2/ }).getAttribute("aria-current")).toBe("page");
+    // A title that appears once is left alone.
+    expect(within(nav).getByRole("link", { name: /Introduction/ }).textContent).not.toMatch(/Introduction \d/);
+    // The section's own heading keeps its stored title.
+    expect(screen.getByRole("heading", { level: 2, name: "Appendix" })).toBeTruthy();
+  });
+
   it("sends a project with no sections to the outline", () => {
     renderTab(null, []);
 

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Badge } from "@/src/ui/badge";
 import {
   segmentedGroupClasses,
   segmentedOptionClasses,
@@ -16,6 +15,17 @@ import {
 // section only becomes a client component on the day it gains state, and then
 // only that section.
 
+/** A stable heading id from the section's title, so the panel can name itself. */
+function sectionHeadingId(title: string) {
+  return `settings-heading-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+}
+
+/**
+ * A section's header and rows. The header is the top of the panel's scroll
+ * area and stays put while the rows move under it. In the overlay the close
+ * button sits over its top-right corner, which is what the right padding
+ * leaves room for.
+ */
 export function SettingsSection({
   title,
   description,
@@ -28,18 +38,28 @@ export function SettingsSection({
   comingSoon?: boolean;
   children: ReactNode;
 }) {
+  const headingId = sectionHeadingId(title);
+
   return (
-    <section className="space-y-1">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-serif text-xl text-foreground">{title}</h3>
-        {comingSoon ? <Badge tone="neutral">Coming soon</Badge> : null}
-      </div>
+    <section aria-labelledby={headingId}>
+      <header className="sticky top-0 z-10 border-b border-border bg-background py-3.5 pl-5 pr-14 md:pl-6 md:pr-16 md:pt-[18px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id={headingId} className="text-[16px] font-semibold text-foreground">
+            {title}
+          </h2>
+          {comingSoon ? (
+            <span className="rounded-[4px] border border-border-strong px-1.5 text-label text-faint">
+              Coming soon
+            </span>
+          ) : null}
+        </div>
 
-      {description ? (
-        <p className="max-w-xl text-sm leading-7 text-muted">{description}</p>
-      ) : null}
+        {description ? (
+          <p className="mt-0.5 max-w-2xl text-meta leading-normal text-faint">{description}</p>
+        ) : null}
+      </header>
 
-      <div className="pt-3">{children}</div>
+      <div className="px-5 pb-6 pt-1 md:px-6">{children}</div>
     </section>
   );
 }
@@ -54,30 +74,53 @@ export function SettingsRow({
   label,
   description,
   control,
+  tone = "default",
 }: {
   label: string;
   description?: string;
   control: ReactNode;
+  /** `danger` colours the label too, for a row whose action deletes something. */
+  tone?: "default" | "danger";
 }) {
   return (
     // `row-density` carries the padding so compact mode can change it without
     // this file knowing which density is active.
-    <div className="row-density flex flex-col gap-3 border-t border-border/60 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-      <div className="min-w-0 sm:max-w-sm">
-        <p className="text-sm font-semibold text-foreground">{label}</p>
+    <div className="row-density flex flex-col gap-2.5 border-b border-border last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="min-w-0 flex-1">
+        <p className={"text-ui font-medium " + (tone === "danger" ? "text-warning" : "text-foreground")}>
+          {label}
+        </p>
         {description ? (
-          <p className="mt-1 text-sm leading-6 text-muted">{description}</p>
+          <p className="mt-0.5 max-w-xl text-meta leading-normal text-faint">{description}</p>
         ) : null}
       </div>
-      <div className="shrink-0 sm:text-right">{control}</div>
+      <div className="flex shrink-0 items-center sm:justify-end">{control}</div>
     </div>
   );
 }
 
 /** A row that reports a fact rather than offering a choice. */
-export function SettingsValue({ children }: { children: ReactNode }) {
+export function SettingsValue({
+  children,
+  tone = "default",
+  mono = false,
+}: {
+  children: ReactNode;
+  /** `muted` for a fact that is an absence, such as "Not set". */
+  tone?: "default" | "muted";
+  /** For counts, which read better in the mono face. */
+  mono?: boolean;
+}) {
   return (
-    <span className="text-sm font-semibold text-foreground">{children}</span>
+    <span
+      className={[
+        "text-ui",
+        tone === "muted" ? "text-faint" : "text-foreground",
+        mono ? "font-mono tabular-nums" : "",
+      ].join(" ")}
+    >
+      {children}
+    </span>
   );
 }
 

@@ -74,7 +74,7 @@ export function GeneralSection({
         label="Start page"
         description="Where Thales opens when you sign in. Following a link into the app still takes you to the link."
         control={
-          <PreferenceSelect
+          <PreferenceSegmented
             field="startPage"
             label="Start page"
             value={startPage}

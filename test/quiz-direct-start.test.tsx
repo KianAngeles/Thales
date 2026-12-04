@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuizSetSnapshot } from "@/src/features/quizzes/domain/types";
 import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
@@ -99,5 +99,62 @@ describe("Retake (?start=1) starts the quiz without the setup screen", () => {
     renderWorkspace("set=quiz-1&attempt=missing&start=1", { mode: "standard", length: "all", shuffle: false, revealAnswers: false });
     // An unknown attempt falls back to setup, never to a run.
     expect(screen.getByRole("button", { name: "Start quiz" })).toBeTruthy();
+  });
+});
+
+describe("Retake over an unfinished run asks before discarding it", () => {
+  const key = "thales:quiz-progress:quiz-1";
+  const standard: QuizDefaults = { mode: "standard", length: "all", shuffle: false, revealAnswers: false };
+
+  function saveUnfinished() {
+    localStorage.setItem(key, JSON.stringify({
+      quizSetId: "quiz-1",
+      questionIds: ["q1", "q2", "q3"],
+      deck: ["q1", "q2", "q3"].map((questionId) => ({ questionId, choiceOrder: [0, 1, 2, 3] })),
+      currentIndex: 1,
+      answers: { q1: 0 },
+      showCorrectAnswer: false,
+      shuffle: false,
+      savedAt: 1_700_000_000_000,
+    }));
+  }
+
+  it("offers Resume or Start over instead of starting", () => {
+    saveUnfinished();
+    renderWorkspace("set=quiz-1&start=1", standard);
+
+    expect(screen.getByRole("heading", { name: "You have an unfinished attempt" })).toBeTruthy();
+    expect(screen.getByText(/question 2 of 3, with 1 answered/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Quiz layout" })).toBeNull();
+    // Nothing is discarded just by arriving.
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it("Resume picks the run up where it was left", () => {
+    saveUnfinished();
+    renderWorkspace("set=quiz-1&start=1", standard);
+    fireEvent.click(screen.getByRole("button", { name: "Resume quiz" }));
+
+    expect(screen.queryByRole("heading", { name: "You have an unfinished attempt" })).toBeNull();
+    expect(screen.getByText("Question number 2?")).toBeTruthy();
+    expect(screen.queryByText("Question number 1?")).toBeNull();
+  });
+
+  it("Start over clears the saved run and starts on the saved defaults", () => {
+    saveUnfinished();
+    renderWorkspace("set=quiz-1&start=1", standard);
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+
+    expect(screen.queryByRole("heading", { name: "You have an unfinished attempt" })).toBeNull();
+    const layout = screen.getByRole("group", { name: "Quiz layout" });
+    expect(layout.querySelector('[aria-pressed="true"]')?.textContent).toBe("All questions");
+    expect(screen.getByText("Question number 1?")).toBeTruthy();
+    expect(localStorage.getItem(key) ?? "").not.toContain('"q1":0');
+  });
+
+  it("starts straight away when there is nothing unfinished", () => {
+    renderWorkspace("set=quiz-1&start=1", standard);
+    expect(screen.queryByRole("heading", { name: "You have an unfinished attempt" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Quiz layout" })).toBeTruthy();
   });
 });

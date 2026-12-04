@@ -36,6 +36,13 @@ type DialogProps = {
    * meter or a grid into a column too narrow to read.
    */
   size?: "md" | "lg" | "xl";
+  /**
+   * `bare` hands the whole panel to the caller: no padding, a visually hidden
+   * title (it still names the dialog), and a fixed 960×720 frame that fills
+   * the screen on a phone. For a dialog that is a layout of its own, such as
+   * settings with its section rail.
+   */
+  layout?: "default" | "bare";
 };
 
 const panelWidths = {
@@ -63,6 +70,7 @@ export function Dialog({
   children,
   keepMounted = false,
   size = "md",
+  layout = "default",
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -70,6 +78,7 @@ export function Dialog({
   const titleId = useId();
   const descriptionId = useId();
   const endDrawer = variant === "drawer" && drawerPlacement === "end";
+  const bare = variant === "modal" && layout === "bare";
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -151,7 +160,9 @@ export function Dialog({
             ? endDrawer
               ? "fixed inset-0 z-50 flex items-end justify-end md:items-stretch"
               : "fixed inset-0 z-50 flex items-stretch"
-            : "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8"
+            : bare
+              ? "fixed inset-0 z-50 flex items-center justify-center sm:p-8"
+              : "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8"
           : "hidden"
       }
     >
@@ -184,9 +195,11 @@ export function Dialog({
           ? endDrawer
             ? "relative z-10 max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-dialog border-t border-border-strong bg-background pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow)] md:max-h-dvh md:max-w-sm md:rounded-none md:border-l md:border-t-0"
             : "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border-strong bg-sidebar p-4 shadow-[var(--shadow)]"
-          : "relative z-10 my-auto w-full rounded-dialog border border-border-strong bg-background p-6 shadow-[var(--shadow)] " + panelWidths[size]}
+          : bare
+            ? "relative z-10 flex h-dvh w-full overflow-hidden bg-background shadow-[var(--shadow)] sm:h-[min(720px,calc(100dvh_-_4rem))] sm:max-w-[960px] sm:rounded-dialog sm:border sm:border-border-strong"
+            : "relative z-10 my-auto w-full rounded-dialog border border-border-strong bg-background p-6 shadow-[var(--shadow)] " + panelWidths[size]}
       >
-        <h2 id={titleId} className={variant === "drawer" ? "sr-only" : "text-title font-semibold text-foreground"}>
+        <h2 id={titleId} className={variant === "drawer" || bare ? "sr-only" : "text-title font-semibold text-foreground"}>
           {title}
         </h2>
         {description ? (
@@ -194,7 +207,7 @@ export function Dialog({
             {description}
           </p>
         ) : null}
-        {variant === "drawer" ? children : <div className="mt-5">{children}</div>}
+        {variant === "drawer" || bare ? children : <div className="mt-5">{children}</div>}
       </div>
     </div>
   );

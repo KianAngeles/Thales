@@ -70,12 +70,12 @@ export function StudyReviewSection({
       />
 
       <SettingsRow
-        label="Default quiz mode"
-        description="Standard shows every question at once; flashcard goes one at a time. The three rows below only apply to flashcard mode."
+        label="Default quiz layout"
+        description="All questions shows every question on one page; One at a time goes question by question. The three rows below only apply to One at a time."
         control={
           <PreferenceSegmented
             field="defaultQuizMode"
-            label="Default quiz mode"
+            label="Default quiz layout"
             value={defaultQuizMode}
             options={QUIZ_MODE_OPTIONS}
           />

@@ -69,11 +69,7 @@ export function SettingsShell({
 }: {
   panels: Record<SettingsSectionId, ReactNode>;
   initialSection?: string;
-  /**
-   * In the overlay the panel gets its own scroll container, so a long section
-   * moves under a rail that stays put. On the page there is nothing to scroll
-   * against — the window already does it.
-   */
+  /** `dialog` fills the overlay; `page` draws the same frame on the page. */
   variant?: "dialog" | "page";
 }) {
   const [active, setActive] = useState<SettingsSectionId>(() => orderedIds.find((id) => id === initialSection) ?? "general");
@@ -105,63 +101,85 @@ export function SettingsShell({
     tabRefs.current.get(next)?.focus();
   }
 
+  // The same frame in both places: in the overlay it fills the dialog, and on
+  // the page it is drawn as a bordered box of the dialog's size. Below md the
+  // rail becomes a scrolling row of tabs above the panel.
+  const dialog = variant === "dialog";
+
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
-      <div
-        role="tablist"
-        aria-label="Settings sections"
-        aria-orientation="vertical"
-        onKeyDown={handleKeyDown}
-        // Below lg the rail is a single scrolling row of pills, so the group
-        // headers are dropped rather than stacked — see the hidden class on
-        // each one.
-        className="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 pb-1 lg:mx-0 lg:w-52 lg:flex-col lg:gap-0 lg:overflow-visible lg:px-0 lg:pb-0"
-      >
-        {groups.map((group) => (
-          <div
-            key={group.label}
-            // Grouping is presentational: a tablist's children should read as
-            // tabs, not as three nested containers.
-            role="presentation"
-            className="contents lg:block lg:[&:not(:first-child)]:mt-5"
-          >
-            <p className="hidden text-xs font-semibold uppercase tracking-[0.16em] text-muted lg:block lg:px-3 lg:pb-2">
-              {group.label}
-            </p>
+    <div
+      className={
+        dialog
+          ? "flex h-full min-h-0 w-full flex-col md:flex-row"
+          : "mx-auto flex w-full max-w-[960px] flex-col overflow-hidden rounded-dialog border border-border-strong bg-background md:h-[min(720px,calc(100dvh_-_4rem))] md:flex-row"
+      }
+    >
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-3 pb-2 pt-3.5 md:w-[230px] md:gap-4 md:overflow-y-auto md:border-b-0 md:border-r md:pb-4 md:pt-[18px]">
+        {/* In the overlay the dialog is already named "Settings" by its own
+            hidden heading, so this one is only the visible label. */}
+        {dialog ? (
+          <p aria-hidden="true" className="flex h-[30px] items-center px-2 text-[16px] font-semibold text-foreground md:h-auto">
+            Settings
+          </p>
+        ) : (
+          <h1 className="px-2 text-[16px] font-semibold text-foreground">Settings</h1>
+        )}
 
-            {group.sections.map((section) => {
-              const selected = section.id === active;
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          aria-orientation="vertical"
+          onKeyDown={handleKeyDown}
+          // Below md the rail is a single scrolling row, so the group headers
+          // are dropped rather than stacked — see the hidden class on each.
+          className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] md:mx-0 md:flex-col md:gap-4 md:overflow-visible md:px-0 md:pb-0"
+        >
+          {groups.map((group) => (
+            <div
+              key={group.label}
+              // Grouping is presentational: a tablist's children should read as
+              // tabs, not as three nested containers.
+              role="presentation"
+              className="contents md:flex md:flex-col md:gap-px"
+            >
+              <p className="hidden px-2 pb-1.5 text-label font-medium text-faint md:block">
+                {group.label}
+              </p>
 
-              return (
-                <button
-                  key={section.id}
-                  ref={(node) => {
-                    if (node) {
-                      tabRefs.current.set(section.id, node);
-                    } else {
-                      tabRefs.current.delete(section.id);
-                    }
-                  }}
-                  type="button"
-                  role="tab"
-                  id={tabId(section.id)}
-                  aria-selected={selected}
-                  aria-controls={panelId(section.id)}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => setActive(section.id)}
-                  className={[
-                    "shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors lg:w-full lg:text-left",
-                    selected
-                      ? "bg-active text-foreground"
-                      : "text-muted hover:bg-surface-strong hover:text-foreground",
-                  ].join(" ")}
-                >
-                  {section.label}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+              {group.sections.map((section) => {
+                const selected = section.id === active;
+
+                return (
+                  <button
+                    key={section.id}
+                    ref={(node) => {
+                      if (node) {
+                        tabRefs.current.set(section.id, node);
+                      } else {
+                        tabRefs.current.delete(section.id);
+                      }
+                    }}
+                    type="button"
+                    role="tab"
+                    id={tabId(section.id)}
+                    aria-selected={selected}
+                    aria-controls={panelId(section.id)}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => setActive(section.id)}
+                    className={[
+                      "shrink-0 whitespace-nowrap rounded-row px-2 py-1.5 text-ui transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:w-full md:text-left",
+                      selected
+                        ? "bg-active font-medium text-foreground"
+                        : "text-muted hover:bg-surface-2 hover:text-foreground",
+                    ].join(" ")}
+                  >
+                    {section.label}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       </div>
 
       <div
@@ -175,16 +193,11 @@ export function SettingsShell({
         // panel even when the panel holds nothing focusable of its own.
         tabIndex={0}
         className={[
-          "min-w-0 flex-1 outline-none",
-          // The floor matters more than the ceiling: without it the overlay
-          // resizes every time you move between a seven-row section and a
-          // three-row one.
-          variant === "dialog"
-            ? "max-h-[60vh] min-h-80 overflow-y-auto pr-1"
-            : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
+          "min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          // Its own scroll area wherever the frame has a fixed height, so the
+          // rail stays put while a long section moves.
+          dialog ? "min-h-0 overflow-y-auto" : "md:min-h-0 md:overflow-y-auto",
+        ].join(" ")}
       >
         {/* Only the active panel is mounted. Dialog's initial-focus query does
             not filter on visibility, so nine hidden panels would let it focus

@@ -47,12 +47,12 @@ export function StudyPartnerSection({
       />
 
       <SettingsRow
-        label="Floating ask widget"
-        description="The helper docked in the bottom-right corner of every page."
+        label="Floating ask button"
+        description="A small ask button docked in the bottom-right corner of every page."
         control={
           <PreferenceToggle
             field="floatingAskWidget"
-            label="Floating ask widget"
+            label="Floating ask button"
             checked={floatingAskWidget}
           />
         }

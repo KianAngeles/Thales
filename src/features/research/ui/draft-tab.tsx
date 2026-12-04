@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ResearchPhase, type DraftAssistMode } from "@prisma/client";
 import { toPhaseParam } from "@/src/features/research/domain/phases";
-import { countSectionWords } from "@/src/features/research/domain/section-text";
+import { countSectionWords, sectionTitleLabels } from "@/src/features/research/domain/section-text";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -72,11 +72,14 @@ export function DraftTab({
   const selected =
     sections.find((section) => section.id === selectedSectionId) ?? sections[0];
 
+  const sectionLabels = sectionTitleLabels(sections);
+
   return (
     <div className="space-y-5">
       {/* The project column lists the sections on a wide screen; this strip
           is the same list where that column is a drawer. */}
       <nav aria-label="Sections" className="lg:hidden">
+        {/* Same numbering for repeated titles as the project column. */}
         <ol className="flex flex-wrap gap-1.5">
           {sections.map((section, index) => {
             const current = section.id === selected.id;
@@ -96,7 +99,7 @@ export function DraftTab({
                   ].join(" ")}
                 >
                   <span className="font-mono text-label text-faint">{index + 1}</span>
-                  <span className="truncate">{section.title}</span>
+                  <span className="truncate">{sectionLabels.get(section.id) ?? section.title}</span>
                   <span className="shrink-0 font-mono text-label text-faint">
                     {section.wordTarget === null
                       ? `${numberFormat.format(words)} words`

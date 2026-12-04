@@ -67,7 +67,13 @@ describe("existing modal callers retain the centered Dialog variant", () => {
 
   it("keeps the Settings overlay centered and goes back on Escape", () => {
     render(<SettingsDialog><p>Preferences</p></SettingsDialog>);
-    const dialog = centeredDialog("Settings", "max-w-4xl");
+    // The bare frame: 960 wide from sm up, the whole screen on a phone.
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    expect(dialog.classList.contains("sm:max-w-[960px]")).toBe(true);
+    expect(dialog.classList.contains("h-dvh")).toBe(true);
+    expect(dialog.classList.contains("sm:rounded-dialog")).toBe(true);
+    expect(dialog.parentElement?.classList.contains("justify-center")).toBe(true);
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(within(dialog).getByText("Preferences")).toBeTruthy();
     const close = within(dialog).getByRole("button", { name: "Close settings" });
     expect(document.activeElement).toBe(close);

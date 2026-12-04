@@ -18,6 +18,7 @@ import { GenerationProvenance } from "@/src/features/documents/ui/generation-pro
 import { scoreChange } from "@/src/features/quizzes/domain/session";
 import { normalizeStoredAnswers } from "@/src/features/quizzes/domain/answers";
 import {
+  clearQuizProgress,
   parseQuizProgress,
   readRawQuizProgress,
   subscribeToQuizProgress,
@@ -78,7 +79,21 @@ export function QuizSetScreens({
   const [autoOptions] = useState(() =>
     autoStart ? optionsFromDefaults(quizDefaults, quizSet.questions.length) : null,
   );
-  const started = chosen ?? (hydrated ? autoOptions : null);
+  // A retake must not silently overwrite a half-finished run: a fresh run
+  // saves its own progress under the same key. Read once, when the direct
+  // start mounts, and kept — the new run's own saves must not bring the
+  // question back mid-quiz. On the server this is null, and nothing renders
+  // from it until the browser has hydrated.
+  const [unfinishedAtStart] = useState(() =>
+    autoStart
+      ? parseQuizProgress(
+          readRawQuizProgress(quizSet.id),
+          quizSet.id,
+          quizSet.questions.map((question) => question.id),
+        )
+      : null,
+  );
+  const started = chosen ?? (hydrated && !unfinishedAtStart ? autoOptions : null);
 
   // Unscored re-run over just the questions missed on the active attempt.
   const [drilling, setDrilling] = useState(false);
@@ -103,6 +118,17 @@ export function QuizSetScreens({
     () => parseQuizProgress(rawProgress, quizSet.id, questionIds),
     [rawProgress, quizSet.id, questionIds],
   );
+
+  function resumeRun(progress: SavedQuizProgress) {
+    setResumed(progress);
+    setChosen({
+      layout: "one",
+      showCorrectAnswer: progress.showCorrectAnswer,
+      shuffle: progress.shuffle,
+      // Only full runs are ever saved, so a resume is always one.
+      questionCount: quizSet.questions.length,
+    });
+  }
 
   const activeAttempt =
     quizSet.attempts.find((attempt) => attempt.id === activeAttemptId) ?? null;
@@ -249,6 +275,46 @@ export function QuizSetScreens({
     );
   }
 
+  // --- A direct start over an unfinished run: ask first --------------------
+  if (autoOptions && hydrated && unfinishedAtStart) {
+    // The live copy if there is one: another tab may have moved it on.
+    const unfinished = resumable ?? unfinishedAtStart;
+
+    return (
+      <QuizFocusShell title={sessionTitle} subtitle={sessionSubtitle}>
+        <section
+          aria-labelledby="quiz-retake-choice"
+          className="mx-auto mt-10 flex w-full max-w-[520px] flex-col gap-4 rounded-panel border border-border-stronger p-5"
+        >
+          <div className="flex flex-col gap-1">
+            <h2 id="quiz-retake-choice" className="text-title font-semibold text-foreground">
+              You have an unfinished attempt
+            </h2>
+            <p className="text-body">
+              You were on question {unfinished.currentIndex + 1} of {unfinished.deck.length}, with{" "}
+              {Object.keys(unfinished.answers).length} answered. Starting over clears those answers.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => resumeRun(unfinished)}>
+              Resume quiz
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                clearQuizProgress(quizSet.id);
+                setChosen(autoOptions);
+              }}
+            >
+              Start over
+            </Button>
+          </div>
+        </section>
+      </QuizFocusShell>
+    );
+  }
+
   // --- A direct start, before the browser has taken over ------------------
   if (autoOptions) {
     return <QuizFocusShell title={sessionTitle} subtitle={sessionSubtitle}>{null}</QuizFocusShell>;
@@ -273,16 +339,7 @@ export function QuizSetScreens({
         quizDefaults={quizDefaults}
         resumable={resumable}
         onStart={(options) => setChosen(options)}
-        onResume={(progress) => {
-          setResumed(progress);
-          setChosen({
-            layout: "one",
-            showCorrectAnswer: progress.showCorrectAnswer,
-            shuffle: progress.shuffle,
-            // Only full runs are ever saved, so a resume is always one.
-            questionCount: quizSet.questions.length,
-          });
-        }}
+        onResume={resumeRun}
         onOpenHistory={() => onOpenView("history")}
       />
     </div>
