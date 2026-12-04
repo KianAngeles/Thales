@@ -351,6 +351,17 @@ it("explains the empty state and hides copy/BibTeX when nothing is cited", () =>
   expect(screen.getByText("Lind · n.d.")).toBeTruthy();
 });
 
+it.each([
+  [2019, "2019"],
+  [null, "n.d."],
+])("shows only the year (%s) under an uncited source with no authors, not its title again", (year, shown) => {
+  render(<ContextCitations root="/research/p1" project={{ id: "p1", citationStyle: "APA7" }}
+    references={[]} uncited={[{ id: "b", title: "Untitled draft", authorLabel: null, year, issues: [] }]} />);
+  const row = screen.getByRole("heading", { name: /In project, not cited/ }).closest("section")!.querySelector("li")!;
+  expect(within(row).getAllByText("Untitled draft")).toHaveLength(1);
+  expect(within(row).getByText(shown).textContent).toBe(shown);
+});
+
 it("shows project coverage, the six phases, and the research writing preference", () => {
   mount({ search: "?panel=project" });
   expect(screen.getByText(project.researchQuestion)).toBeTruthy();

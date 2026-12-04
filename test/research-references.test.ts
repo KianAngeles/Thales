@@ -57,8 +57,15 @@ describe("buildProjectReferences", () => {
     const r = buildProjectReferences("APA7",
       [{ id: "x", title: "Untitled draft", authors: [], metadataVerified: false, state: "READ" as const }],
       [{ studentContent: "" }]);
-    expect(r.uncited[0]).toMatchObject({ id: "x", year: null, authorLabel: "Untitled draft" });
+    expect(r.uncited[0]).toMatchObject({ id: "x", year: null });
     expect(r.uncited[0].issues).toEqual(expect.arrayContaining(["Unconfirmed metadata", "No authors", "No year"]));
+  });
+
+  it("gives an uncited source with no authors no author label, rather than repeating its title", () => {
+    const r = buildProjectReferences("APA7",
+      [{ id: "x", title: "Untitled draft", authors: [], year: 2021, metadataVerified: true, state: "READ" as const }],
+      [{ studentContent: "" }]);
+    expect(r.uncited[0]).toMatchObject({ id: "x", title: "Untitled draft", authorLabel: null, year: 2021 });
   });
 
   it("puts only cited sources in BibTeX", () => {

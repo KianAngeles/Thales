@@ -230,7 +230,7 @@ export function ContextCitations({ root, project, references, uncited }: {
             {uncited.map(({ id, title, authorLabel, year, issues }) => (
               <li key={id} className="space-y-1 py-3">
                 <p className="text-meta font-medium leading-[1.45] text-foreground">{title}</p>
-                <p className="text-meta text-faint">{authorLabel} · {year ?? "n.d."}</p>
+                <p className="text-meta text-faint">{[authorLabel, year ?? "n.d."].filter(Boolean).join(" · ")}</p>
                 <ReferenceIssues root={root} id={id} issues={issues} />
                 <ContextLink href={root + "/sources/" + id} className={linkStyle}>Open source</ContextLink>
               </li>

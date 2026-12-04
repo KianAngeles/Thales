@@ -13,8 +13,11 @@ type Ranked = { source: StoredReferenceSource; authors: SourceAuthor[] };
 export type UncitedSource = {
   id: string;
   title: string;
-  /** The in-text author form: "Chen", "Chen & Okafor" (APA) or "Chen and Okafor", "Chen et al." */
-  authorLabel: string;
+  /**
+   * The in-text author form: "Chen", "Chen & Okafor" (APA) or "Chen and Okafor", "Chen et al.".
+   * Null when the source has no authors: the row already shows the title, so it is not repeated.
+   */
+  authorLabel: string | null;
   year: number | null;
   /** The same labels a reference entry carries, such as "No authors". */
   issues: string[];
@@ -101,7 +104,7 @@ export function buildProjectReferences(
     .map((item): UncitedSource => ({
       id: item.source.id,
       title: item.source.title,
-      authorLabel: displayedAuthor(style, item),
+      authorLabel: item.authors.length ? displayedAuthor(style, item) : null,
       year: item.source.year ?? null,
       issues: referenceIssues(formatReference(style, item.source)),
     }));
