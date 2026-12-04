@@ -312,8 +312,10 @@ it("formats citations, distinguishes citation use, and uses the existing export"
   mount({ search: "?panel=citations" });
   expect(screen.getByRole("heading", { name: "APA 7 references" })).toBeTruthy();
   expect(screen.getByText("Cited", { exact: true })).toBeTruthy();
-  expect(screen.getByText("Not cited", { exact: true })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Fix metadata" }).getAttribute("href")).toContain("#source-metadata");
+  // An uncited source is no longer a reference, so nothing in the list is "Not cited".
+  expect(screen.queryByText("Not cited", { exact: true })).toBeNull();
+  // The cited source's metadata is complete; the unverified one is not cited.
+  expect(screen.queryByRole("link", { name: "Fix metadata" })).toBeNull();
   expect(screen.getByRole("link", { name: "Download BibTeX" }).getAttribute("href")).toBe("/api/research/project-1/export?format=bibtex");
 });
 

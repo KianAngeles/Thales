@@ -106,11 +106,19 @@ describe("project review", () => {
   });
 
   it("orders IEEE entries by first citation and keeps missing metadata visible", () => {
-    const references = buildProjectReferences("IEEE", [sourceA, sourceB], [draft]);
+    const references = buildProjectReferences("IEEE", [sourceA, sourceB], [{ studentContent: "First [@beta], then [@alpha]." }]);
     expect(references.entries.map(({ id, citation }) => [id, citation])).toEqual([["beta", "[1]"], ["alpha", "[2]"]]);
     expect(references.entries[0].issues).toEqual(["Unconfirmed metadata", "No year"]);
     expect(references.entries[1].issues).toEqual([]);
-    expect(buildProjectReferences("APA7", [sourceB, sourceA], [draft]).entries.map(({ id }) => id)).toEqual(["alpha", "beta"]);
+    expect(buildProjectReferences("APA7", [sourceB, sourceA], [{ studentContent: "[@beta] [@alpha]" }]).entries.map(({ id }) => id))
+      .toEqual(["alpha", "beta"]);
+  });
+
+  it("lists a source the draft never cites as not cited, not as a reference", () => {
+    // `draft` cites only beta.
+    const references = buildProjectReferences("IEEE", [sourceA, sourceB], [draft]);
+    expect(references.entries.map(({ id, citation }) => [id, citation])).toEqual([["beta", "[1]"]]);
+    expect(references.uncited.map(({ id }) => id)).toEqual(["alpha"]);
   });
 
   it("gets the findings and defense questions from the same provider call", async () => {
@@ -185,7 +193,8 @@ describe("project export route", () => {
     const body = await response.text();
     expect(body).toContain("We sent reminders to volunteers \\[1\\].");
     expect(body).toContain("## References (IEEE)");
-    expect(body).toContain("T. Alvarez");
+    // Only beta is cited; alpha is in the project but never cited.
+    expect(body).not.toContain("T. Alvarez");
     expect(body).toContain("Unconfirmed metadata; No year");
     expect(body).toContain("Methods — AI drafted prose");
     expect(body.trimEnd().endsWith(AI_USE_SCOPE)).toBe(true);
@@ -194,7 +203,9 @@ describe("project export route", () => {
 
     const bibtex = await download("?format=bibtex");
     expect(bibtex.headers.get("content-disposition")).toMatch(/\.bib"$/);
-    expect(await bibtex.text()).toContain("Reminder Schedules");
+    const bib = await bibtex.text();
+    expect(bib).toContain("Reminder Schedules");
+    expect(bib).not.toContain("Retrieval Practice");
   });
 
   it("preserves literal ampersands and escapes angle brackets as Markdown punctuation", async () => {
@@ -256,6 +267,7 @@ describe("project export route", () => {
       authors: [...sourceA.authors, { given: "", family: "Study & Learning Lab" }],
       url: "https://example.org/paper?a=1&b=2",
     }]);
+    mocks.drafts.mockResolvedValueOnce([{ ...draft, studentContent: "Practice helps [@alpha]." }]);
     const response = await download("?format=bibtex");
 
     expect(await response.text()).toBe([
