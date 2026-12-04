@@ -147,7 +147,10 @@ export function SettingsShell({
     // 16px gutters on a phone: the app's main column pads 24px, so this pulls
     // 8px back on each side until md. From md the content spans both rows and
     // the second row is 1fr, so its height lands there and not under the h1.
-    <div className="-mx-2 grid grid-cols-[minmax(0,1fr)] md:mx-0 md:grid-cols-[190px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-10">
+    // From md the frame is capped at its natural width (190 nav + 40 gap + 700
+    // content) and centred, so a wide window gets even margins rather than an
+    // empty right half.
+    <div className="-mx-2 grid grid-cols-[minmax(0,1fr)] md:mx-auto md:w-full md:max-w-[930px] md:grid-cols-[190px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-10">
       <h1 className="text-title font-semibold tracking-[-0.01em] text-foreground md:col-start-1 md:row-start-1 md:px-2">
         Settings
       </h1>
