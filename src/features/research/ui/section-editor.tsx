@@ -22,6 +22,15 @@ import {
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { AiContentBlock } from "@/src/features/research/ui/ai-content-block";
 import { AssistModePicker } from "@/src/features/research/ui/assist-mode-picker";
+import { PartFormatControl } from "@/src/features/research/ui/part-format-control";
+import {
+  formatBlockedReason,
+  formatsFor,
+  isAiOutdated,
+  outdatedNote,
+  readFormatOptions,
+  resolveFormat,
+} from "@/src/features/research/domain/part-formats";
 import { CritiquePanel } from "@/src/features/research/ui/critique-panel";
 import { CitationPicker } from "@/src/features/research/ui/citation-picker";
 import { SourceChip, type ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -64,6 +73,14 @@ type SectionEditorSection = {
   aiContentMode: DraftAssistMode | null;
   /** When AI first wrote here, formatted on the server in the student's zone. */
   aiFirstUsed: string | null;
+  /** What the part is; decides whether it has formats (piece 2b). */
+  slot?: string;
+  /** The stored format key, read through resolveFormat. */
+  format?: string | null;
+  /** The stored format options, read through readFormatOptions. */
+  formatOptions?: unknown;
+  /** Which format produced the current AI text. */
+  aiContentFormat?: string | null;
 };
 
 type View = "write" | "read";
@@ -200,6 +217,23 @@ export function SectionEditor({
   // newer save from another tab.
   const [text, setText] = useState(section.studentContent);
   const [basis, setBasis] = useState(section.studentContent);
+
+  // The part's format (piece 2b), held here so the picker and the "Outdated"
+  // note follow a change at once; the control saves it.
+  const slot = section.slot ?? "";
+  const formats = formatsFor(slot);
+  const [formatChoice, setFormatChoice] = useState(() => ({
+    format: section.format ?? null,
+    beneficiaries: readFormatOptions(section.formatOptions).beneficiaries,
+  }));
+  const currentFormat = resolveFormat(slot, formatChoice.format);
+  const formatBlock = formatBlockedReason(currentFormat, formatChoice.beneficiaries);
+  const outdated = isAiOutdated({
+    slot,
+    format: formatChoice.format,
+    aiContent: section.aiContent,
+    aiContentFormat: section.aiContentFormat ?? null,
+  });
   const [view, setView] = useState<View>(
     section.studentContent.length > 0 ? "read" : "write",
   );
@@ -545,6 +579,16 @@ export function SectionEditor({
           {/* The AI's column: how much help this section gets, and what the AI
               wrote — read-only, and marked as the AI's at every turn. */}
           <aside aria-label="AI help for this section" className="min-w-0 border-t border-border @3xl:border-l @3xl:border-t-0">
+            {currentFormat && formats.length > 0 ? (
+              <PartFormatControl
+                projectId={projectId}
+                sectionId={section.id}
+                formats={formats}
+                current={currentFormat}
+                beneficiaries={formatChoice.beneficiaries}
+                onChange={setFormatChoice}
+              />
+            ) : null}
             {assist ? (
               <AssistModePicker
                 key={initialMode ?? "default"}
@@ -558,7 +602,13 @@ export function SectionEditor({
                 remainingCredits={remainingCredits}
                 allowanceCredits={allowanceCredits}
                 sources={sources}
+                blockedReason={formatBlock}
               />
+            ) : null}
+            {outdated ? (
+              <p className="mx-5 mt-[18px] rounded-panel border border-warning/45 px-3 py-2.5 text-meta text-warning">
+                {outdatedNote(outdated)}
+              </p>
             ) : null}
             <AiContentBlock
               projectId={projectId}

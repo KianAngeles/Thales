@@ -264,3 +264,75 @@ export function readFormatOptions(value: unknown): { beneficiaries: string[] } {
 
   return { beneficiaries };
 }
+
+/** What Structure and Draft are refused with while Per beneficiary names nobody. */
+export const BENEFICIARY_REQUIRED = "Pick at least one beneficiary first.";
+
+/**
+ * Why Structure and Draft cannot run for this part's format yet, or null.
+ * Coach is never held back by a format: it asks questions and writes nothing.
+ * Read by the picker before a click and by the server gate after one.
+ */
+export function formatBlockedReason(
+  format: Pick<PartFormat, "needsBeneficiaries"> | null,
+  beneficiaries: readonly string[],
+): string | null {
+  return format?.needsBeneficiaries && beneficiaries.length === 0 ? BENEFICIARY_REQUIRED : null;
+}
+
+/**
+ * The format the part's AI text was written for, when that differs from the
+ * format the part now resolves to; otherwise null. AI text from before formats
+ * were recorded (aiContentFormat null) is not called outdated: nothing says
+ * which shape it was written in.
+ */
+export function isAiOutdated(part: {
+  slot: string;
+  format: string | null;
+  aiContent: string;
+  aiContentFormat: string | null;
+}): PartFormat | null {
+  if (!part.aiContent || !part.aiContentFormat) {
+    return null;
+  }
+
+  const current = resolveFormat(part.slot, part.format);
+  const written = formatsFor(part.slot).find((format) => format.key === part.aiContentFormat);
+
+  return current && written && written.key !== current.key ? written : null;
+}
+
+/** The note shown above AI text written for another format. */
+export function outdatedNote(written: Pick<PartFormat, "label">): string {
+  return `Outdated: written for ${written.label}. Run again to match the new format.`;
+}
+
+/** A part's format as the drafting prompt and the mode gate read it. */
+export type DraftFormat = Pick<PartFormat, "key" | "label" | "instruction" | "diagram" | "needsBeneficiaries">;
+
+/**
+ * The part's resolved format and its beneficiaries, from the stored columns:
+ * what a generation is built with and what the gate checks.
+ */
+export function draftFormat(slot: string, stored: string | null, options: unknown): {
+  format: DraftFormat | null;
+  beneficiaries: string[];
+} {
+  const format = resolveFormat(slot, stored);
+
+  if (!format) {
+    return { format: null, beneficiaries: [] };
+  }
+
+  return {
+    format: {
+      key: format.key,
+      label: format.label,
+      instruction: format.instruction,
+      ...(format.diagram ? { diagram: format.diagram } : {}),
+      ...(format.needsBeneficiaries ? { needsBeneficiaries: true as const } : {}),
+    },
+    beneficiaries: format.needsBeneficiaries ? readFormatOptions(options).beneficiaries : [],
+  };
+}
+

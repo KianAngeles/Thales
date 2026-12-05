@@ -9,6 +9,7 @@ import {
   outlineBlocksAreValid,
 } from "@/src/features/research/domain/outline-tree";
 import { OPENING_PART, partContext, startingParts } from "@/src/features/research/domain/template-parts";
+import { formatsFor, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import { sectionWordTarget } from "@/src/features/research/domain/templates";
 import { renumberStatements } from "@/src/features/research/server/renumber";
 
@@ -230,6 +231,41 @@ async function insertParts(
 }
 
 /** The chapter a part would go under: the caller's, and a chapter, or null. */
+/**
+ * Sets a part's format, and with Per beneficiary its groups (piece 2b).
+ *
+ * False — writing nothing — when the row is not the caller's, is a chapter,
+ * or `format` is not one of the part's own formats. Writes `format`, and
+ * `formatOptions` only when beneficiaries are sent, so switching to Paragraphs
+ * and back keeps the groups the student picked. Never touches either text.
+ */
+export async function setPartFormat(
+  userId: string,
+  sectionId: string,
+  input: { format: string; beneficiaries?: string[] },
+): Promise<boolean> {
+  const part = await prisma.researchSection.findFirst({
+    where: { id: sectionId, userId, parentId: { not: null } },
+    select: { id: true, slot: true },
+  });
+
+  if (!part || !formatsFor(part.slot).some((format) => format.key === input.format)) {
+    return false;
+  }
+
+  const { count } = await prisma.researchSection.updateMany({
+    where: { id: sectionId, userId, parentId: { not: null } },
+    data: {
+      format: input.format,
+      ...(input.beneficiaries === undefined
+        ? {}
+        : { formatOptions: readFormatOptions({ beneficiaries: input.beneficiaries }) }),
+    },
+  });
+
+  return count === 1;
+}
+
 async function findChapter(userId: string, chapterId: string) {
   return prisma.researchSection.findFirst({
     where: { id: chapterId, userId, parentId: null },

@@ -27,6 +27,7 @@ import {
 } from "@/src/features/research/server/source-pack";
 import { PublicError } from "@/src/lib/errors";
 import { OPENING_PART } from "@/src/features/research/domain/template-parts";
+import type { DraftFormat } from "@/src/features/research/domain/part-formats";
 
 // R5-4: generating for one section of a student's paper.
 //
@@ -77,6 +78,10 @@ export type DraftSection = {
   briefFromChapter?: boolean;
   /** The part's fixed purpose and avoid text (domain/template-parts.ts). */
   guide?: { purpose: string; avoid: string } | null;
+  /** The part's resolved format (piece 2b); null for a part with none. */
+  format?: DraftFormat | null;
+  /** Per beneficiary's groups, already cleaned by readFormatOptions. */
+  beneficiaries?: string[];
 };
 
 /**

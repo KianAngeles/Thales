@@ -25,6 +25,7 @@ import { listSections } from "@/src/features/research/server/sections";
 import { listDraftSections } from "@/src/features/research/server/section-draft";
 import { groupOutline, partLabel, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
 import { chapterMenu, partContext } from "@/src/features/research/domain/template-parts";
+import { draftFormat } from "@/src/features/research/domain/part-formats";
 import { describeSectionAssist, readSectionAssist } from "@/src/features/research/server/draft-assist";
 import { readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
@@ -202,7 +203,14 @@ export default async function ResearchProjectPage(props: {
     return [{
       id: draft.id,
       title: sectionTitles.get(draft.id) ?? draft.title,
-      assist: describeSectionAssist(project, { ...draft, slot: outline.slot, brief: readSectionBrief(outline.brief) },
+      assist: describeSectionAssist(project, {
+        title: draft.title,
+        slot: outline.slot,
+        wordTarget: draft.wordTarget,
+        studentContent: draft.studentContent,
+        brief: readSectionBrief(outline.brief),
+        ...draftFormat(outline.slot, draft.format, draft.formatOptions),
+      },
         { ...packFromSources(assignedSources), assignedCount: assignedSources.length }, preferences.researchDraftMode),
     }];
   });

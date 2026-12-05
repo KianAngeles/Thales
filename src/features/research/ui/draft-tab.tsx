@@ -182,6 +182,10 @@ export function DraftTab({
             aiFirstUsed: selected.aiFirstUsedAt
               ? formatDay(selected.aiFirstUsedAt, timeZone)
               : null,
+            slot: selected.slot,
+            format: selected.format,
+            formatOptions: selected.formatOptions,
+            aiContentFormat: selected.aiContentFormat,
           }}
           sources={sourceLabels}
           assist={assist}
