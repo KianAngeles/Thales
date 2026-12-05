@@ -23,7 +23,7 @@ import { CredibilityNotes } from "@/src/features/research/ui/credibility-notes";
 import type { ResearchNoteRow } from "@/src/features/research/ui/note-list";
 import { SourceCardView } from "@/src/features/research/ui/source-card";
 import { sourceByline, SourceStateBadge } from "@/src/features/research/ui/source-row-presentation";
-import { ContextLink, CopyContextReferences } from "@/src/features/research/ui/project-context-panel";
+import { CiteSource, ContextLink, CopyContextReferences } from "@/src/features/research/ui/project-context-panel";
 import { Badge } from "@/src/ui/badge";
 import { buttonVariants } from "@/src/ui/button";
 
@@ -232,7 +232,10 @@ export function ContextCitations({ root, project, references, uncited }: {
                 <p className="text-meta font-medium leading-[1.45] text-foreground">{title}</p>
                 <p className="text-meta text-faint">{[authorLabel, year ?? "n.d."].filter(Boolean).join(" · ")}</p>
                 <ReferenceIssues root={root} id={id} issues={issues} />
-                <ContextLink href={root + "/sources/" + id} className={linkStyle}>Open source</ContextLink>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5">
+                  <CiteSource sourceId={id} title={title} />
+                  <ContextLink href={root + "/sources/" + id} className={linkStyle}>Open source</ContextLink>
+                </div>
               </li>
             ))}
           </ul>

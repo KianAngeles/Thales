@@ -13,6 +13,7 @@ import {
   CHAT_MIN, PANEL_DEFAULT, PANEL_MIN, canDock, clampPanelWidth, readStoredWidth,
 } from "@/src/features/research/domain/panel-width";
 import { PanelResizer } from "@/src/features/research/ui/panel-resizer";
+import { OpenPartProvider, useOpenPart } from "@/src/features/research/ui/open-part-context";
 import {
   cardStatus, sourceByline, SourceStateBadge, SOURCE_STATE_LABEL, type SourceRowData,
 } from "@/src/features/research/ui/source-row-presentation";
@@ -116,6 +117,8 @@ type ContextControls = {
   openPanel: () => void;
   closePanel: () => void;
   selectTab: (tab: ContextTab) => void;
+  /** A link to a tab from the current URL, keeping the open chat and part. */
+  tabHref: (tab: ContextTab, extra?: Record<string, string>, hash?: string) => string;
   followLink: (href?: string) => void;
   toggleId: string;
 };
@@ -179,13 +182,14 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
     setLocalPreference(savePreference(key, value) ? null : value);
   }
 
-  function panelLocation(nextTab?: ContextTab, nextSource?: string) {
+  function panelLocation(nextTab?: ContextTab, nextSource?: string, extra?: Record<string, string>) {
     const query = new URLSearchParams(params.toString());
     query.delete("panel");
     query.delete("tab");
     query.delete("source");
     if (nextTab) query.set("panel", nextTab);
     if (nextSource) query.set("source", nextSource);
+    for (const [name, value] of Object.entries(extra ?? {})) query.set(name, value);
     const search = query.toString();
     return path + (search ? "?" + search : "") + (nextTab ? "" : window.location.hash);
   }
@@ -225,6 +229,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
       commitWidth: (next) => { setSessionWidth(next); saveWidth(widthKey, next); },
       resetWidth: () => { setSessionWidth(PANEL_DEFAULT); saveWidth(widthKey, PANEL_DEFAULT); },
       sourceId, citation, closePanel, selectTab,
+      tabHref: (next, extra, hash) => panelLocation(next, undefined, extra) + (hash ? "#" + hash : ""),
       openPanel: () => selectTab(tab),
       openSourceInPanel: (id, fromCitation) => {
         setCitationSelection(fromCitation ? { ...fromCitation, sourceId: id, path } : null);
@@ -243,7 +248,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
         closePanel();
       },
     }}>
-      {children}
+      <OpenPartProvider>{children}</OpenPartProvider>
     </PanelContext.Provider>
   );
 }
@@ -502,6 +507,27 @@ function ContextSources({ data, panel, selectedRow, detail }: {
       ) : <p className="text-ui text-muted">{data.sources.length ? "No sources match this filter." : "No sources yet."}</p>}
       {data.sourceNotes}
     </div>
+  );
+}
+
+/**
+ * "Cite" on a source that is in the project but not cited: puts `[@id]` at the
+ * caret of the part open in Draft and shows it there. The student saves as
+ * usual; nothing is saved here. With no part open there is nowhere to put it.
+ */
+export function CiteSource({ sourceId, title }: { sourceId: string; title: string }) {
+  const panel = useResearchContextPanel();
+  const part = useOpenPart();
+  if (!part) return <p className="text-meta text-faint">Open a part in Draft to cite this.</p>;
+
+  return (
+    <Button type="button" size="sm" variant="secondary" aria-label={"Cite " + title}
+      onClick={() => {
+        part.insertCitation(sourceId);
+        panel?.selectTab("draft");
+      }}>
+      Cite
+    </Button>
   );
 }
 

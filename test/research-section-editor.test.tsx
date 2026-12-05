@@ -18,13 +18,15 @@ import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 //   exactly what was typed. Nothing is trimmed, normalized or "fixed".
 // - The word count is theirs alone, against the section's target.
 
-const mocks = vi.hoisted(() => ({ save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), push: vi.fn() }));
 
 vi.mock("@/src/features/research/actions/section-text", () => ({
   saveSectionTextAction: mocks.save,
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: mocks.push }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock("@/src/features/research/actions/critique", () => ({
   critiqueSectionAction: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock("@/src/features/research/actions/draft", () => ({
 
 import { SectionEditor } from "@/src/features/research/ui/section-editor";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
+import { CiteSource, ProjectContextProvider } from "@/src/features/research/ui/project-context-panel";
 
 type SectionEditorSection = ComponentProps<typeof SectionEditor>["section"];
 
@@ -410,5 +413,66 @@ describe("the Draft tab", () => {
     expect(
       screen.getByRole("link", { name: "Go to the outline" }).getAttribute("href"),
     ).toBe("/research/p1?panel=outline");
+  });
+});
+
+const Anchor = "a";
+
+describe("Cite from the side panel's citations list", () => {
+  function renderWithCite(withEditor = true) {
+    window.history.replaceState(null, "", "/research/p1?panel=citations&section=sec1");
+    return render(
+      <ProjectContextProvider userId="owner">
+        {withEditor ? (
+          <SectionEditor projectId={projectId} section={section({ studentContent: "AB" })} sources={sources}
+            assist={null} remainingCredits={1000} allowanceCredits={1000} />
+        ) : null}
+        <CiteSource sourceId="src-b" title="Bennett 2012" />
+      </ProjectContextProvider>,
+    );
+  }
+
+  it("inserts the citation marker at the caret of the open part and opens Draft", () => {
+    renderWithCite();
+    showWrite();
+    const box = within(yours()).getByRole("textbox") as HTMLTextAreaElement;
+    box.setSelectionRange(1, 1);
+    fireEvent.select(box);
+    fireEvent.click(screen.getByRole("button", { name: "Cite Bennett 2012" }));
+    // Spaced like the editor's own Insert citation, so words never run together.
+    expect(box.value).toBe("A [@src-b] B");
+    expect(mocks.push).toHaveBeenLastCalledWith("/research/p1?section=sec1&panel=draft", { scroll: false });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("inserts at the end when the part was never focused, switching to Write", () => {
+    renderWithCite();
+    fireEvent.click(screen.getByRole("button", { name: "Cite Bennett 2012" }));
+    expect((within(yours()).getByRole("textbox") as HTMLTextAreaElement).value).toBe("AB [@src-b]");
+  });
+
+  it("is replaced by a hint when no part is open", () => {
+    renderWithCite(false);
+    expect(screen.queryByRole("button", { name: /Cite/ })).toBeNull();
+    expect(screen.getByText("Open a part in Draft to cite this.")).toBeTruthy();
+  });
+
+  it("does not ask before a link that keeps the same part open, since the editor stays mounted", () => {
+    window.history.replaceState(null, "", "/research/p1?panel=draft&section=sec1");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<>
+      <SectionEditor projectId={projectId} section={section()} sources={sources}
+        assist={null} remainingCredits={1000} allowanceCredits={1000} />
+      {/* Plain anchors: the editor's guard watches document clicks on any link. */}
+      <Anchor href="/research/p1?panel=synthesis&section=sec1">Synthesis</Anchor>
+      <Anchor href="/research/p1?panel=draft&section=sec2">Methods</Anchor>
+    </>);
+    showWrite();
+    fireEvent.change(within(yours()).getByRole("textbox"), { target: { value: "Changed" } });
+    fireEvent.click(screen.getByRole("link", { name: "Synthesis" }));
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "Methods" }));
+    expect(confirm).toHaveBeenCalledOnce();
+    confirm.mockRestore();
   });
 });

@@ -39,6 +39,7 @@ import { SourceChip, type ClaimSourceLabel } from "@/src/features/research/ui/cl
 import { SectionProse, UnresolvedChip } from "@/src/features/research/ui/section-prose";
 import { Button } from "@/src/ui/button";
 import { Segmented } from "@/src/ui/segmented";
+import { useRegisterOpenPart } from "@/src/features/research/ui/open-part-context";
 import { Textarea } from "@/src/ui/textarea";
 import { ProgressBar } from "@/src/ui/usage-meter";
 
@@ -280,8 +281,17 @@ export function SectionEditor({
     requestAnimationFrame(() => restoreWritingFocus(nextPosition));
   }
 
+  // The side panel's Cite reaches this part while it is open.
+  useRegisterOpenPart(section.id, (sourceId) => {
+    setView("write");
+    setCiting(false);
+    insertCitation(sourceId);
+  });
+
   // Unsaved work is not lost to a stray click: leaving the page, or following
-  // any link in the app, asks first.
+  // any link in the app, asks first. A link that keeps this part open on the
+  // same page (another side-panel tab) does not leave it: the editor stays
+  // mounted, text and all.
   useEffect(() => {
     if (!dirty) {
       return;
@@ -318,6 +328,14 @@ export function SectionEditor({
 
       // Another site is a full navigation, which beforeunload already covers.
       if (destination.origin !== window.location.origin) {
+        return;
+      }
+
+      const here = new URL(window.location.href);
+      if (
+        destination.pathname === here.pathname &&
+        destination.searchParams.get("section") === here.searchParams.get("section")
+      ) {
         return;
       }
 

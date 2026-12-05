@@ -473,3 +473,14 @@ it("uses Escape to close only the confirmation when opened from the project draw
   expect(screen.getByRole("dialog", { name: "Project workspace" })).toBe(drawer);
   expect(mocks.remove).not.toHaveBeenCalled();
 });
+
+it("the chat's source links open the Sources tab beside the chat, keeping the open chat", () => {
+  window.history.replaceState(null, "", "/research/project-1?chat=saved-chat");
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat" sourceCount={0} initialTurns={[]} />
+  </ProjectContextProvider>);
+  expect(screen.getByRole("link", { name: "Add a PDF or DOI" }).getAttribute("href"))
+    .toBe("/research/project-1?chat=saved-chat&panel=sources&upload=1#source-upload");
+  expect(screen.getByRole("link", { name: "Generate a source card" }).getAttribute("href"))
+    .toBe("/research/project-1?chat=saved-chat&panel=sources");
+});

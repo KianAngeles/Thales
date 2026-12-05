@@ -323,6 +323,9 @@ it("formats citations, distinguishes citation use, and uses the existing export"
   expect(within(uncited).getByText("Classroom Notes")).toBeTruthy();
   expect(within(uncited).getByRole("link", { name: "Fix metadata" }).getAttribute("href")).toContain("#source-metadata");
   expect(within(uncited).getByRole("link", { name: "Open source" }).getAttribute("href")).toBe(root + "/sources/source-2");
+  // No part is open in Draft here, so there is nowhere to cite it yet.
+  expect(within(uncited).queryByRole("button", { name: /^Cite/ })).toBeNull();
+  expect(within(uncited).getByText("Open a part in Draft to cite this.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Download BibTeX" }).getAttribute("href")).toBe("/api/research/project-1/export?format=bibtex");
 });
 
