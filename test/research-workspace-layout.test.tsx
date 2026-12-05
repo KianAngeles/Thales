@@ -67,7 +67,7 @@ it.each(getPhases())("renders the existing $label panel for its old deep link", 
   const links = within(workspaceNav).getAllByRole("link");
   expect(links).toHaveLength(6);
   expect(links.find((link) => link.getAttribute("aria-current") === "page")?.getAttribute("href"))
-    .toBe(state.pathname + "?tab=" + tab);
+    .toBe(state.pathname + "?panel=" + tab);
   expect(within(workspaceNav).getByRole("button", { name: "Current project phase: Sources" })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: label })).getByText(label + " content")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Show project context" })).toBeTruthy();
@@ -157,7 +157,7 @@ it("links a real staleness warning to the existing synthesis controls", () => {
   const next = screen.getByRole("region", { name: "Next step" });
   expect(within(next).getByText("1 source added since this was generated.")).toBeTruthy();
   expect(within(next).getByRole("link", { name: "Review synthesis" }).getAttribute("href"))
-    .toBe(state.pathname + "?tab=synthesis#synthesis-generate");
+    .toBe(state.pathname + "?panel=synthesis#synthesis-generate");
 });
 
 it("leaves Synthesis with just a link to chat, preserving the selected thread", () => {

@@ -1,4 +1,5 @@
 import { DraftAssistMode } from "@prisma/client";
+import { panelHref } from "@/src/features/research/domain/panel-param";
 
 export type HandoffSection = { id: string; title: string };
 export type DraftRequest =
@@ -82,6 +83,5 @@ export const WRITE_HANDOFF_INTENT = "write-handoff";
 export const WRITE_HANDOFF_REPLY = "Drafting happens one section at a time in the editor. Choose a section below to get started.";
 
 export function draftHandoffHref(projectId: string, sectionId: string, mode: DraftAssistMode = DraftAssistMode.COACH) {
-  const query = new URLSearchParams({ tab: "draft", section: sectionId, mode });
-  return "/research/" + encodeURIComponent(projectId) + "?" + query + "#research-draft-section";
+  return panelHref(projectId, "draft", { section: sectionId, mode }, "research-draft-section");
 }

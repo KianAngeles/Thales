@@ -90,7 +90,7 @@ export function WriteHandoffCard({ projectId, request, sections }: {
         </div>
       ) : !missingTitle && (
         <Button variant="secondary" size="sm" className="min-h-11"
-          onClick={() => router.push("/research/" + encodeURIComponent(projectId) + "?tab=outline")}>Open outline</Button>
+          onClick={() => router.push("/research/" + encodeURIComponent(projectId) + "?panel=outline")}>Open outline</Button>
       )}
     </Card>
   );

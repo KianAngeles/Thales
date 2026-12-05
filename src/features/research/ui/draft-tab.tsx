@@ -73,7 +73,7 @@ export function DraftTab({
         description="Your writing goes into the sections of your outline, so create the outline first."
         action={
           <Link
-            href={`/research/${projectId}?tab=${toPhaseParam(ResearchPhase.OUTLINE)}`}
+            href={`/research/${projectId}?panel=${toPhaseParam(ResearchPhase.OUTLINE)}`}
             className={buttonVariants({ variant: "secondary", size: "sm" })}
           >
             Go to the outline
@@ -116,7 +116,7 @@ export function DraftTab({
             return (
               <li key={section.id}>
                 <Link
-                  href={`/research/${projectId}?tab=${draftParam}&section=${section.id}`}
+                  href={`/research/${projectId}?panel=${draftParam}&section=${section.id}`}
                   scroll={false}
                   aria-current={current ? "page" : undefined}
                   className={[

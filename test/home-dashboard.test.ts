@@ -223,7 +223,7 @@ describe("Up next", () => {
     ]);
     expect(tasks[0]).toMatchObject({ label: "Quiz questions you keep missing", href: "/quizzes/weak-spots" });
     expect(tasks[1]).toMatchObject({ detail: "OOP Part 1, OOP Part 2", href: "/documents/d1" });
-    expect(tasks[2]).toMatchObject({ detail: "Screen Time", href: "/research/p1?tab=sources" });
+    expect(tasks[2]).toMatchObject({ detail: "Screen Time", href: "/research/p1?panel=sources" });
   });
 
   it("skips a zero row between two that have work", () => {

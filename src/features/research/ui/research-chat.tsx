@@ -309,7 +309,7 @@ export function ResearchChat({
 
         {sourceCount === 0 ? (
           <p className="text-ui text-muted">
-            <Link href={projectPath + "?tab=sources"} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
+            <Link href={projectPath + "?panel=sources"} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
               Generate a source card
             </Link>{" "}before asking about this project.
           </p>
@@ -325,7 +325,7 @@ export function ResearchChat({
             placeholder="Ask about this project’s sources…"
             onKeyDown={submitComposerOnEnter} />
           <div className="flex min-w-0 items-center gap-1.5">
-            <Link href={projectPath + "?tab=sources&upload=1#source-upload"} aria-label="Add a PDF or DOI" title="Add a PDF or DOI"
+            <Link href={projectPath + "?panel=sources&upload=1#source-upload"} aria-label="Add a PDF or DOI" title="Add a PDF or DOI"
               className={composerControlClass + " w-[30px] shrink-0 justify-center px-0 text-muted"}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-3.5">
                 <path d="M12 5v14M5 12h14" />

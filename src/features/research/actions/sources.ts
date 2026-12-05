@@ -562,7 +562,7 @@ export async function deleteSourceAction(
   // at a route whose subject no longer exists. `redirect` throws, so nothing
   // below it runs and the callers that render a form state simply never see
   // one. Same shape as deleteResearchProjectAction.
-  redirect(`/research/${projectId}?tab=sources`);
+  redirect(`/research/${projectId}?panel=sources`);
 }
 
 function revalidateSourceRoutes(projectId: string, sourceId: string) {

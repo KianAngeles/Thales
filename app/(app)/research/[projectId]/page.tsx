@@ -7,6 +7,7 @@ import {
   RESEARCH_TEMPLATE_LABELS,
 } from "@/src/features/research/domain/labels";
 import { getPhases } from "@/src/features/research/domain/phases";
+import { readPanelParam } from "@/src/features/research/domain/panel-param";
 import {
   readCoachRun,
   readSavedQuestion,
@@ -65,9 +66,9 @@ export default async function ResearchProjectPage(props: {
   // Repeated section parameters arrive as an array.
   searchParams: Promise<{
     section?: string | string[]; mode?: string | string[]; scholarIntent?: string; lookup?: string;
-    tab?: string; askPreview?: string; ask?: string;
+    tab?: string | string[]; askPreview?: string; ask?: string;
     chat?: string | string[]; session?: string | string[]; view?: string;
-    panel?: string; source?: string | string[]; find?: string;
+    panel?: string | string[]; source?: string | string[]; find?: string;
   }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
@@ -86,6 +87,9 @@ export default async function ResearchProjectPage(props: {
   }
 
   const archived = project.archivedAt !== null;
+  // `?panel=`, or an old phase link (tab=) read as its alias.
+  const panel = readPanelParam(searchParams);
+  const phaseOpen = panel !== null && !["outputs", "citations", "project"].includes(panel);
 
   // The workspace keeps rendered panels mounted while the view changes.
   const saved = readSavedQuestion(project);
@@ -185,11 +189,11 @@ export default async function ResearchProjectPage(props: {
       : null;
   // Other phases keep the editor mounted for unsaved text, but end its
   // assist-mode visit by removing the picker.
-  const draftOpen = searchParams.tab === "draft";
+  const draftOpen = panel === "draft";
   const [assist, preferences, contextSource] = await Promise.all([
     draftOpen && openSection ? readSectionAssist(appUser.id, project, openSection.id) : null,
     readPreferences(appUser.id),
-    searchParams.panel === "sources"
+    panel === "sources"
       ? readProjectContextSource(appUser.id, project.id, sources, searchParams.source) : null,
   ]);
   const initialMode = readInitialAssistMode(searchParams.mode, searchParams.section, openSection?.id ?? null, assist);
@@ -198,7 +202,7 @@ export default async function ResearchProjectPage(props: {
   // section sees exactly its own assigned sources, as the editor gate does.
   const questionFields = readQuestionFields(project);
   // Parts only: a chapter holds no writing.
-  const writeSections = searchParams.tab !== undefined ? [] : draftSections.flatMap((draft) => {
+  const writeSections = phaseOpen ? [] : draftSections.flatMap((draft) => {
     const outline = outlineById.get(draft.id);
     if (!outline || outline.parentId === null) return [];
     const assigned = new Set(outline.sourceIds);
@@ -330,7 +334,7 @@ export default async function ResearchProjectPage(props: {
       ) : descriptor.phase === ResearchPhase.SOURCES ? (
 
         <div key={descriptor.phase} className="space-y-5">
-          {typeof searchParams.askPreview === "string" && searchParams.tab === "sources" ? (
+          {typeof searchParams.askPreview === "string" && panel === "sources" ? (
             <ResearchLaunchNote key={searchParams.askPreview} token={searchParams.askPreview} projectId={project.id} />
           ) : null}
           <SourceList
@@ -342,7 +346,7 @@ export default async function ResearchProjectPage(props: {
               : undefined}
             archived={archived}
             notes={notesWithSource}
-            findOnOpen={searchParams.tab === "sources" && searchParams.find === "1"}
+            findOnOpen={panel === "sources" && searchParams.find === "1"}
           />
         </div>
       ) : descriptor.phase === ResearchPhase.QUESTION ? (
@@ -387,7 +391,7 @@ export default async function ResearchProjectPage(props: {
   const targets = draftNavigation.flatMap(({ parentId, wordTarget }) =>
     parentId !== null || wordTarget === null ? [] : [wordTarget]);
 
-  const launchToken = !initialChat && searchParams.tab === undefined && typeof searchParams.ask === "string"
+  const launchToken = !initialChat && !phaseOpen && typeof searchParams.ask === "string"
     ? searchParams.ask
     : undefined;
   return (

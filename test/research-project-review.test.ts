@@ -162,7 +162,7 @@ describe("project export route", () => {
     const response = await download();
     expect(response.status).toBe(307);
     expect(mocks.requireApiUser).toHaveBeenCalledWith(expect.any(NextRequest), {
-      mode: "redirect", next: "/research/paper?tab=review",
+      mode: "redirect", next: "/research/paper?panel=review",
     });
     expect(mocks.project).not.toHaveBeenCalled();
   });

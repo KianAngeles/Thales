@@ -37,7 +37,7 @@ export function ReviewTab({
   const sectionTitles = new Map(report.sections.map(({ sectionId, title }) => [sectionId, title]));
   function sectionLink(id: string) {
     const title = sectionTitles.get(id);
-    return title ? <Link className={rowLink} href={root + "?tab=draft&section=" + id}>{title}</Link>
+    return title ? <Link className={rowLink} href={root + "?panel=draft&section=" + id}>{title}</Link>
       : <span className="text-muted">Section removed</span>;
   }
   function sourceLinks(ids: string[]) {
@@ -61,7 +61,7 @@ export function ReviewTab({
             </p>
           </div>
           {report.missingResearchQuestion ? (
-            <p className="text-ui"><Link className={link} href={root + "?tab=question"}>Save a research question</Link> to give the paper a clear focus.</p>
+            <p className="text-ui"><Link className={link} href={root + "?panel=question"}>Save a research question</Link> to give the paper a clear focus.</p>
           ) : null}
           {report.sections.length ? (
             <ul className="divide-y divide-border border-y border-border">
@@ -86,7 +86,7 @@ export function ReviewTab({
                 </li>
               ))}
             </ul>
-          ) : <p className="text-ui"><Link className={link} href={root + "?tab=outline"}>Add sections in Outline</Link> to check their coverage here.</p>}
+          ) : <p className="text-ui"><Link className={link} href={root + "?panel=outline"}>Add sections in Outline</Link> to check their coverage here.</p>}
           <div className="space-y-3 text-ui leading-6">
             {report.subQuestions.filter((item) => item.sectionIdsWithMatchingTerms?.length === 0).map(({ question }, index) => (
               <p key={index}><span className="font-semibold">Check sub-question coverage.</span> No matching terms found for “{question}”</p>
@@ -175,7 +175,7 @@ export function ReviewTab({
           ) : sources.size ? (
             // References are cited works only, so a project with sources can still have none.
             <p className="text-ui text-muted">No references yet. A source appears here once you cite it in your own writing.</p>
-          ) : <p className="text-ui"><Link className={link} href={root + "?tab=sources"}>Add a source</Link> to build your references.</p>}
+          ) : <p className="text-ui"><Link className={link} href={root + "?panel=sources"}>Add a source</Link> to build your references.</p>}
         </section>
         <section className={panel} aria-labelledby="review-export">
           <h2 id="review-export" className={heading}>Export paper</h2>

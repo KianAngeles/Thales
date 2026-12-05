@@ -142,40 +142,40 @@ export function ContextOutputs({ root, drafts, artifacts, rows, qualifyingIds, r
           <ul className="divide-y divide-border">
             {drafts.map((section) => {
               const words = wordCounts.get(section.id) ?? 0;
-              return <SummaryItem key={section.id} href={root + "?tab=draft&section=" + encodeURIComponent(section.id)}
+              return <SummaryItem key={section.id} href={root + "?panel=draft&section=" + encodeURIComponent(section.id)}
                 label={section.title}
                 status={words + (words === 1 ? " student word" : " student words") + " · " +
                   (section.aiContent.trim() ? (section.aiContentMode === "DRAFT" ? "AI draft" : "AI writing saved") : "No AI writing")} />;
             })}
           </ul>
         ) : <p className={muted}>No outline sections yet.</p>}
-        <ContextLink href={root + "?tab=outline"} className={linkStyle}>Open outline</ContextLink>
+        <ContextLink href={root + "?panel=outline"} className={linkStyle}>Open outline</ContextLink>
       </Group>
       <Group title="Synthesis">
         <ul className="divide-y divide-border">
           {synthesisItems.map(({ kind, anchor, label }) => {
             const artifact = artifacts.find((item) => item.kind === kind);
             const stale = artifact ? describeStaleness(compareSources(artifact.sourceIds, qualifyingIds)) : null;
-            return <SummaryItem key={kind} href={root + "?tab=synthesis&view=" + anchor + "#" + anchor} label={label}
+            return <SummaryItem key={kind} href={root + "?panel=synthesis&view=" + anchor + "#" + anchor} label={label}
               outdated={Boolean(stale)} status={stale ? "Out of date · " + stale : artifact ? "Saved" : "Not generated"} />;
           })}
-          <SummaryItem href={root + "?tab=synthesis#synthesis-matrix"} label="Literature matrix"
+          <SummaryItem href={root + "?panel=synthesis#synthesis-matrix"} label="Literature matrix"
             status={rows.length ? rows.length + (rows.length === 1 ? " source" : " sources") : "No sources yet"} />
         </ul>
         {!archived && hasSynthesis && qualifyingIds.length >= MIN_SYNTHESIS_SOURCES && (
           <div className="space-y-1">
-            <ContextLink href={root + "?tab=synthesis#synthesis-generate"} className={linkStyle}>Regenerate synthesis</ContextLink>
+            <ContextLink href={root + "?panel=synthesis#synthesis-generate"} className={linkStyle}>Regenerate synthesis</ContextLink>
             <p className="text-meta text-faint">One generation. {remaining} of {allowance} credits left today.</p>
           </div>
         )}
       </Group>
       <Group title="Review">
         <ul className="divide-y divide-border">
-          <SummaryItem href={root + "?tab=review#review-readiness"} label="Readiness"
+          <SummaryItem href={root + "?panel=review#review-readiness"} label="Readiness"
             status={review.report.mode === "structure-only" ? "Structure only" : "Student draft"} />
-          <SummaryItem href={root + "?tab=review#review-ai"} label="AI review" outdated={review.saved?.outdated}
+          <SummaryItem href={root + "?panel=review#review-ai"} label="AI review" outdated={review.saved?.outdated}
             status={review.saved ? review.saved.outdated ? "Out of date" : "Saved" : "Not run"} />
-          <SummaryItem href={root + "?tab=review#review-export"} label="Exports" status="Paper and references" />
+          <SummaryItem href={root + "?panel=review#review-export"} label="Exports" status="Paper and references" />
         </ul>
       </Group>
     </div>
@@ -287,7 +287,7 @@ export function ContextProject({ root, project, rows, writingMode }: {
             })}
           </ol>
         ) : <p className={muted}>No sub-questions yet.</p>}
-        <ContextLink href={root + "?tab=question"} className={linkStyle}>Open question</ContextLink>
+        <ContextLink href={root + "?panel=question"} className={linkStyle}>Open question</ContextLink>
       </Group>
       <Group title="Project details">
         <dl className="divide-y divide-border">
@@ -304,7 +304,7 @@ export function ContextProject({ root, project, rows, writingMode }: {
             <li key={phase} aria-current={project.phase === phase ? "step" : undefined}
               className="flex items-center gap-2 text-muted aria-[current=step]:font-medium aria-[current=step]:text-foreground">
               <span className="w-3.5 shrink-0 font-mono text-label text-faint">{index + 1}</span>
-              <ContextLink href={root + "?tab=" + toPhaseParam(phase)} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring">{label}</ContextLink>
+              <ContextLink href={root + "?panel=" + toPhaseParam(phase)} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring">{label}</ContextLink>
             </li>
           ))}
         </ol>

@@ -146,15 +146,15 @@ it("uses the existing source row cues, filters sources, and requests detail with
   expect(within(panel).getByText("Reyes · 2024 · Learning Journal")).toBeTruthy();
   expect(within(panel).getByText("Full text", { exact: true })).toBeTruthy();
   expect(within(panel).getByText(/Card ready.*partial read/)).toBeTruthy();
-  expect(within(panel).getByRole("link", { name: "Find papers" }).getAttribute("href")).toBe(root + "?tab=sources&find=1#scholar-search");
-  expect(within(panel).getByRole("link", { name: "Upload PDF" }).getAttribute("href")).toBe(root + "?tab=sources&upload=1#source-upload");
+  expect(within(panel).getByRole("link", { name: "Find papers" }).getAttribute("href")).toBe(root + "?panel=sources&find=1#scholar-search");
+  expect(within(panel).getByRole("link", { name: "Upload PDF" }).getAttribute("href")).toBe(root + "?panel=sources&upload=1#source-upload");
   const filter = within(panel).getByRole("combobox", { name: "Filter sources" });
   fireEvent.change(filter, { target: { value: "no-card" } });
   expect(within(panel).queryByText(paper.title)).toBeNull();
   expect(within(panel).getByText(queued.title)).toBeTruthy();
   fireEvent.change(filter, { target: { value: "READ" } });
   fireEvent.click(within(panel).getByRole("button", { name: /Retrieval Practice Trial/ }));
-  expect(push).toHaveBeenCalledWith(root + "?tab=outline&panel=sources&source=source-1", { scroll: false });
+  expect(push).toHaveBeenCalledWith(root + "?panel=sources&source=source-1", { scroll: false });
 });
 
 it("opens a linked source, places focus on its title and shows saved card anchors and notes", async () => {
@@ -297,7 +297,7 @@ it("shows saved output statuses and hands regeneration to the existing confirmat
   expect(screen.getByText(/Out of date.*2 sources added/)).toBeTruthy();
   expect(screen.getByText("One generation. 7 of 10 credits left today.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Regenerate synthesis" }).getAttribute("href"))
-    .toBe(root + "?tab=synthesis#synthesis-generate");
+    .toBe(root + "?panel=synthesis#synthesis-generate");
 
   cleanup();
   render(<SynthesisPanel projectId={project.id} qualifyingCount={3} hasResult remainingCredits={7} allowanceCredits={10}>

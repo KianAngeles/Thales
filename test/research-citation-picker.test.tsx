@@ -53,7 +53,7 @@ describe("project-only citation insertion", () => {
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "An invented paper" } });
     expect(screen.queryByRole("button", { name: /^Cite / })).toBeNull();
     expect(screen.getByText(/No project source matches/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Add a source in Sources" }).getAttribute("href")).toBe("/research/p1?tab=sources");
+    expect(screen.getByRole("link", { name: "Add a source in Sources" }).getAttribute("href")).toBe("/research/p1?panel=sources");
     expect(mocks.save).not.toHaveBeenCalled();
   });
 

@@ -113,7 +113,7 @@ it("adds a missing standard section using structural fields only and opens it in
 
   fireEvent.click(buttons[0]);
   await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    "/research/project-1?tab=draft&section=new-intro&mode=COACH#research-draft-section",
+    "/research/project-1?panel=draft&section=new-intro&mode=COACH#research-draft-section",
   ));
   expect(mocks.addSection).toHaveBeenCalledOnce();
   expect(Object.fromEntries(mocks.addSection.mock.calls[0][1])).toEqual({
@@ -141,8 +141,8 @@ it("gives duplicate section buttons distinct accessible labels and routes by id"
   fireEvent.click(card.getByRole("button", { name: "Appendix 1" }));
   fireEvent.click(card.getByRole("button", { name: "Appendix 2" }));
   expect(mocks.push.mock.calls).toEqual([
-    ["/research/project-1?tab=draft&section=sec-3&mode=COACH#research-draft-section"],
-    ["/research/project-1?tab=draft&section=sec-4&mode=COACH#research-draft-section"],
+    ["/research/project-1?panel=draft&section=sec-3&mode=COACH#research-draft-section"],
+    ["/research/project-1?panel=draft&section=sec-4&mode=COACH#research-draft-section"],
   ]);
 });
 
@@ -164,7 +164,7 @@ it("shows the real section choices under the reply and restores the card from sa
   render(chat);
   const savedCard = screen.getByRole("group", { name });
   fireEvent.click(within(savedCard).getByRole("button", { name: "Introduction" }));
-  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?tab=draft&section=introduction&mode=COACH#research-draft-section");
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?panel=draft&section=introduction&mode=COACH#research-draft-section");
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -185,7 +185,7 @@ it("keeps the ordinary chat request and offers section modes once the assistant 
   expect(within(draft).getByText("up to 202 credits")).toBeTruthy();
   fireEvent.click(draft);
   expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    `/research/project-1?tab=draft&section=introduction&mode=${DraftAssistMode.DRAFT}#research-draft-section`,
+    `/research/project-1?panel=draft&section=introduction&mode=${DraftAssistMode.DRAFT}#research-draft-section`,
   );
   expect(request).toHaveBeenCalledOnce();
 });

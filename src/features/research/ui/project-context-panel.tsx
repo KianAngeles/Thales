@@ -162,6 +162,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   function panelLocation(nextTab?: ContextTab, nextSource?: string) {
     const query = new URLSearchParams(params.toString());
     query.delete("panel");
+    query.delete("tab");
     query.delete("source");
     if (nextTab) query.set("panel", nextTab);
     if (nextSource) query.set("source", nextSource);
@@ -333,7 +334,7 @@ function ContextSources({ data, panel, selectedRow, detail }: {
   detail?: ReactNode;
 }) {
   const [filter, setFilter] = useState("all");
-  const root = "/research/" + data.projectId + "?tab=sources";
+  const root = "/research/" + data.projectId + "?panel=sources";
   const visible = data.sources.filter((source) =>
     source.id === panel.sourceId || filter === "all" || (filter === "no-card" ? !source.hasCard : source.state === filter),
   );

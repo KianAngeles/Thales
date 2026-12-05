@@ -360,7 +360,7 @@ describe("the Draft tab", () => {
     const intro = screen.getByRole("link", { name: /Introduction/ });
     const method = screen.getByRole("link", { name: /Methodology/ });
 
-    expect(intro.getAttribute("href")).toBe("/research/p1?tab=draft&section=sec1");
+    expect(intro.getAttribute("href")).toBe("/research/p1?panel=draft&section=sec1");
     expect(intro.textContent).toContain("4 / 100");
     expect(intro.textContent).not.toContain("AI");
     expect(method.textContent).toMatch(/AI text in this section/);
@@ -374,7 +374,7 @@ describe("the Draft tab", () => {
 
     const nav = screen.getByRole("navigation", { name: "Sections" });
     expect(within(nav).getByRole("link", { name: /Appendix 1/ }).getAttribute("href"))
-      .toBe("/research/p1?tab=draft&section=app1");
+      .toBe("/research/p1?panel=draft&section=app1");
     expect(within(nav).getByRole("link", { name: /Appendix 2/ }).getAttribute("aria-current")).toBe("page");
     // A title that appears once is left alone.
     expect(within(nav).getByRole("link", { name: /Introduction/ }).textContent).not.toMatch(/Introduction \d/);
@@ -387,6 +387,6 @@ describe("the Draft tab", () => {
 
     expect(
       screen.getByRole("link", { name: "Go to the outline" }).getAttribute("href"),
-    ).toBe("/research/p1?tab=outline");
+    ).toBe("/research/p1?panel=outline");
   });
 });

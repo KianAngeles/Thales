@@ -7,7 +7,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ResearchPhase } from "@prisma/client";
 import { researchChatHref, type ProjectResearchChat } from "@/src/features/research/domain/chats";
-import { getPhases, parsePhaseParam, toPhaseParam } from "@/src/features/research/domain/phases";
+import { getPhases } from "@/src/features/research/domain/phases";
+import { phaseToPanel, readPanelSearch } from "@/src/features/research/domain/panel-param";
 import { ResearchChatList } from "@/src/features/research/ui/research-chat-list";
 import { ResearchChat, type ResearchChatProps } from "@/src/features/research/ui/research-chat";
 import {
@@ -259,8 +260,8 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context,
     return () => wide?.removeEventListener("change", closeOnDesktop);
   }, [drawerOpen]);
 
-  const tabs = params.getAll("tab");
-  const phase = tabs.length ? parsePhaseParam(tabs.length === 1 ? tabs[0] : tabs) : null;
+  const panelTab = readPanelSearch(params);
+  const phase = getPhases().find((item) => phaseToPanel(item.phase) === panelTab)?.phase ?? null;
   const activeSessionId = params.get("chat") ?? localChats.createdId;
   const activeChat = localChats.rows.find(({ id }) => id === activeSessionId);
   const activeSectionId = draft
@@ -268,7 +269,7 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context,
     : null;
   const columnProps = {
     project, phase, chats: localChats.rows, nextStep, activeSessionId, draft, activeSectionId,
-    sectionHref: (id: string) => path + "?tab=" + toPhaseParam(ResearchPhase.DRAFT) + "&section=" + encodeURIComponent(id),
+    sectionHref: (id: string) => path + "?panel=draft&section=" + encodeURIComponent(id),
     onRename: (id: string, title: string) => setLocalChats((current) => ({
       ...current, rows: current.rows.map((row) => row.id === id ? { ...row, title } : row),
     })),
@@ -278,7 +279,9 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context,
     })),
     phaseHref: (next: ResearchPhase) => {
       const query = new URLSearchParams(params.toString());
-      query.set("tab", toPhaseParam(next));
+      query.delete("tab");
+      query.delete("source");
+      query.set("panel", phaseToPanel(next));
       query.delete("ask");
       query.delete("find");
       query.delete("upload");
