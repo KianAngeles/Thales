@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createSectionStore } from "./support/fake-section-store";
-import { groupOutline, outlineBlocksAreValid } from "@/src/features/research/domain/outline-tree";
 
 // Choosing a part's format, on the server (research piece 2b, Task 2).
 //

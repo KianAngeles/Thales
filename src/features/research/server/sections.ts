@@ -24,7 +24,7 @@ import { readThemeMap } from "@/src/features/research/domain/synthesis";
 import { getArtifact } from "@/src/features/research/server/artifacts";
 import { formatsFor, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import { sectionWordTarget } from "@/src/features/research/domain/templates";
-import { renumberStatements } from "@/src/features/research/server/renumber";
+import { RENUMBER_TRANSACTION, renumberStatements } from "@/src/features/research/server/renumber";
 
 // Reading and writing outline sections.
 //
@@ -258,13 +258,19 @@ async function insertParts(
           }),
         )
       : []),
-    ...renumberStatements(intended, (id, order) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId: chapter.projectId, userId },
-        data: { order },
-      }),
+    ...renumberStatements(
+      intended,
+      (id, order) =>
+        prisma.researchSection.updateMany({
+          where: { id, projectId: chapter.projectId, userId },
+          data: { order },
+        }),
+      new Map([
+        ...rows.map((row) => [row.id, row.order] as const),
+        ...newIds.map((id, index) => [id, firstFree + index] as const),
+      ]),
     ),
-  ]);
+  ], RENUMBER_TRANSACTION);
 
   return (results.slice(0, parts.length) as ResearchSectionRow[]).map((row) =>
     toOutlineSection({ ...row, order: intended.indexOf(row.id) }),
@@ -530,7 +536,7 @@ export async function deleteSection(
   const remaining = await prisma.researchSection.findMany({
     where: { projectId: section.projectId, userId, id: { not: sectionId } },
     orderBy: { order: "asc" },
-    select: { id: true, parentId: true },
+    select: { id: true, parentId: true, order: true },
   });
 
   const orderedIds = remaining
@@ -547,13 +553,16 @@ export async function deleteSection(
     prisma.researchSection.deleteMany({
       where: { id: sectionId, userId },
     }),
-    ...renumberStatements(orderedIds, (id, order) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId: section.projectId, userId },
-        data: { order },
-      }),
+    ...renumberStatements(
+      orderedIds,
+      (id, order) =>
+        prisma.researchSection.updateMany({
+          where: { id, projectId: section.projectId, userId },
+          data: { order },
+        }),
+      new Map(remaining.map((row) => [row.id, row.order])),
     ),
-  ]);
+  ], RENUMBER_TRANSACTION);
 
   return true;
 }
@@ -598,7 +607,7 @@ export async function reorderSections(
 
   const rows = await prisma.researchSection.findMany({
     where: { projectId, userId },
-    select: { id: true, parentId: true },
+    select: { id: true, parentId: true, order: true },
   });
   const parentOf = new Map(rows.map((row) => [row.id, row.parentId]));
 
@@ -612,12 +621,16 @@ export async function reorderSections(
   }
 
   await prisma.$transaction(
-    renumberStatements(orderedIds, (id, order) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId, userId },
-        data: { order },
-      }),
+    renumberStatements(
+      orderedIds,
+      (id, order) =>
+        prisma.researchSection.updateMany({
+          where: { id, projectId, userId },
+          data: { order },
+        }),
+      new Map(rows.map((row) => [row.id, row.order])),
     ),
+    RENUMBER_TRANSACTION,
   );
 
   return true;
