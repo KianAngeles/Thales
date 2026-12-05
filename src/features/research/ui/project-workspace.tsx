@@ -52,9 +52,10 @@ function DraftSections({ draft, sectionHref, outlineHref, activeSectionId, onNav
   // in the outline. Display only: the stored titles stay as written.
   const groups = groupOutline(draft.sections.map((section, order) => ({ ...section, order })));
   const shown = (title: string) => title === OPENING_TITLE ? "Opening" : title;
-  const labels = sectionTitleLabels(
-    groups.flatMap(({ parts }) => parts).map((part) => ({ id: part.id, title: shown(part.title) })),
-  );
+  // Numbered within each chapter, since the chapter heading sits above them.
+  const labels = new Map(groups.flatMap(({ parts }) => [
+    ...sectionTitleLabels(parts.map((part) => ({ id: part.id, title: shown(part.title) }))),
+  ]));
   return (
     <>
       <nav aria-label="Sections" className="flex flex-col gap-px">

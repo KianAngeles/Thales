@@ -1,11 +1,14 @@
 import type { DraftAssistMode } from "@prisma/client";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { outlineTitleLabels } from "@/src/features/research/domain/section-text";
 
 export const AI_USE_SCOPE =
   "This appendix covers only text the AI wrote into the paper; coaching — questions and prompts that produced no text — is not recorded.";
 
 type SectionProvenance = {
   id: string;
+  /** A part's chapter, so the entry can be named "Chapter — Part". */
+  parentId?: string | null;
   title: string;
   aiStrongestMode: DraftAssistMode | null;
   aiFirstUsedAt: Date | null;
@@ -13,6 +16,7 @@ type SectionProvenance = {
 
 export function buildAiUseAppendix(sections: readonly SectionProvenance[], timeZone?: string | null) {
   const zone = resolveTimeZone(timeZone);
+  const labels = outlineTitleLabels(sections);
   const entries = sections.flatMap((section) => {
     const usedAt = section.aiFirstUsedAt;
     const description = section.aiStrongestMode === "DRAFT"
@@ -23,7 +27,7 @@ export function buildAiUseAppendix(sections: readonly SectionProvenance[], timeZ
     if (!description) return [];
     return [{
       sectionId: section.id,
-      title: section.title,
+      title: labels.get(section.id) ?? section.title,
       description,
       firstUsedOn: usedAt ? getZonedDayKey(usedAt, zone) : null,
     }];

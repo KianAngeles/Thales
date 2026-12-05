@@ -12,7 +12,7 @@ const project = { title: "P", citationStyle: "APA7" as const, researchQuestion: 
 
 it("exports only cited sources under References", () => {
   const { entries } = buildProjectReferences("APA7", [s("a", "Chen", 2023), s("b", "Lind", 2022)], [{ studentContent: "[@a]" }]);
-  const md = buildProjectMarkdown({ project, sections: [{ id: "x", title: "Intro", studentContent: "[@a]" }], references: entries });
+  const md = buildProjectMarkdown({ project, sections: [{ id: "c", parentId: null, order: 0, title: "Intro", studentContent: "" }, { id: "x", parentId: "c", order: 1, title: "Chapter opening", studentContent: "[@a]" }], references: entries });
   expect(md).toContain("## References (APA7)");
   expect(md).toContain("Chen");
   expect(md).not.toContain("Lind");
@@ -20,6 +20,6 @@ it("exports only cited sources under References", () => {
 
 it("has no References heading when nothing is cited", () => {
   const { entries } = buildProjectReferences("APA7", [s("a", "Chen", 2023)], [{ studentContent: "" }]);
-  const md = buildProjectMarkdown({ project, sections: [{ id: "x", title: "Intro", studentContent: "" }], references: entries });
+  const md = buildProjectMarkdown({ project, sections: [{ id: "c", parentId: null, order: 0, title: "Intro", studentContent: "" }], references: entries });
   expect(md).not.toContain("## References");
 });

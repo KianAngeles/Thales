@@ -164,6 +164,24 @@ describe("the Outline tab, grouped by chapter", () => {
     expect((within(chapterRegion("Appendix")).getByRole("button", { name: "Move chapter Appendix down" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("counts parts, never chapters, in the coverage warnings, naming each with its chapter", () => {
+    const sections = outline.map((row) => row.id === "b1" ? { ...row, sourceIds: ["src-a"] } : row);
+    render(
+      <OutlineBoard projectId={projectId} template="FIVE_CHAPTER" partContext={{ hasHypothesis: false, subQuestions: [] }}
+        sections={sections} partWords={new Map()} notes={[]}
+        sources={[{ id: "src-a", label: "Hartwell 2011", qualifies: true }, { id: "src-b", label: "Bennett 2012", qualifies: true }]}
+        sourceLabels={new Map([["src-a", { id: "src-a", label: "Hartwell 2011" }], ["src-b", { id: "src-b", label: "Bennett 2012" }]])}
+        qualifyingSourceIds={["src-a", "src-b"]} hasResearchQuestion hasSynthesis={false} wordTarget={10000}
+        remainingCredits={100} allowanceCredits={100} />,
+    );
+    const text = document.body.textContent ?? "";
+
+    // Five parts, one with a source; the three chapters are not counted.
+    expect(text).toContain("4 of 5 parts have no source assigned.");
+    expect(text).toContain("The Problem and Its Setting — Background of the Study");
+    expect(text).toContain("1 source not assigned to any part.");
+  });
+
   it("counts chapters for the outline's briefs and its word-target strip", () => {
     renderBoard();
 
@@ -216,6 +234,23 @@ describe("the Draft tab, grouped by chapter", () => {
     expect(within(nav).getByText("Introduction")).toBeTruthy();
     expect(within(nav).getByRole("link", { name: /Opening/ }).getAttribute("aria-current")).toBe("page");
     expect(links).toEqual(["/research/p1?tab=draft&section=a1", "/research/p1?tab=draft&section=a2"]);
+  });
+
+  it("numbers repeated part titles within a chapter only, so each chapter's opening is just 'Opening'", () => {
+    render(
+      <DraftTab projectId={projectId} selectedSectionId="b1" sourceLabels={new Map()} timeZone="UTC" assist={null}
+        remainingCredits={1} allowanceCredits={1}
+        sections={[
+          draftRow("A", 0, null, "Methods"), draftRow("a1", 1, "A", "Chapter opening"),
+          draftRow("B", 2, null, "Appendix"), draftRow("b1", 3, "B", "Chapter opening"),
+          draftRow("b2", 4, "B", "Table"), draftRow("b3", 5, "B", "Table"),
+        ]} />,
+    );
+    // Each link's label, without its position number or word count.
+    const labels = within(screen.getByRole("navigation", { name: "Sections" })).getAllByRole("link")
+      .map((link) => link.querySelector(".truncate")?.textContent);
+
+    expect(labels).toEqual(["Opening", "Opening", "Table 1", "Table 2"]);
   });
 
   it("shows an empty chapter with Add part instead of an editor", () => {

@@ -306,7 +306,7 @@ describe("the coverage flags", () => {
     );
 
     expect(document.body.textContent).toContain(
-      "1 of 4 sections have no source assigned",
+      "1 of 4 parts have no source assigned",
     );
     expect(screen.getByText("Methodology")).toBeTruthy();
   });
@@ -342,7 +342,7 @@ describe("the coverage flags", () => {
     );
 
     expect(document.body.textContent).toContain(
-      "Every section has at least one source behind it",
+      "Every part has at least one source behind it",
     );
   });
 

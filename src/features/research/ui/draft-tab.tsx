@@ -89,7 +89,11 @@ export function DraftTab({
   const selected = sections.find((section) => section.id === selection.id)!;
   const shown = (part: DraftTabSection) =>
     part.title === OPENING_PART.title ? "Opening" : part.title;
-  const sectionLabels = sectionTitleLabels(parts.map((part) => ({ id: part.id, title: shown(part) })));
+  // Numbered within each chapter: the chapter heading already tells two
+  // chapters' openings apart.
+  const sectionLabels = new Map(groups.flatMap(({ parts: chapterParts }) => [
+    ...sectionTitleLabels(chapterParts.map((part) => ({ id: part.id, title: shown(part) }))),
+  ]));
 
   return (
     <div className="space-y-5">
