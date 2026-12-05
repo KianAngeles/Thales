@@ -62,7 +62,7 @@ const sourceB = {
 };
 const draft = {
   parentId: "chapter-1",
-  slot: "custom", format: null, formatOptions: null, aiContentFormat: null, 
+  slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
   id: "section-123",
   title: "Methods",
   order: 0,
@@ -337,5 +337,19 @@ describe("project export route", () => {
       "}",
       "",
     ].join("\n"));
+  });
+});
+
+describe("the Conceptual Framework diagram in the export (piece 2b)", () => {
+  it("is AI output, so the paper export leaves it out like the rest of the AI column", async () => {
+    mocks.drafts.mockResolvedValueOnce([chapter, {
+      ...draft, slot: "conceptual-framework", aiContentFormat: "ipo",
+      aiDiagram: { kind: "ipo", input: ["Daily screen time"], process: ["Survey"], output: ["Attention scores"] },
+    }]);
+    const body = await (await download("?format=markdown&appendix=1")).text();
+
+    expect(body).toContain("We sent reminders to volunteers");
+    expect(body).not.toContain("Daily screen time");
+    expect(body).not.toContain("Attention scores");
   });
 });

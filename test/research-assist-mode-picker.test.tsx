@@ -361,7 +361,7 @@ describe("the Draft tab", () => {
   const rows: DraftTabSection[] = ["sec1", "sec2", "sec3"].map((id, order) => ({
     id,
     parentId: "chapter-1",
-    slot: "custom", format: null, formatOptions: null, aiContentFormat: null, 
+    slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
     title: `Section ${order + 1}`,
     order,
     wordTarget: 1000,

@@ -284,7 +284,7 @@ describe("the Draft tab", () => {
     {
       id: "sec1",
       parentId: "chapter-1",
-      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, 
+      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
       title: "Introduction",
       order: 0,
       wordTarget: 100,
@@ -297,7 +297,7 @@ describe("the Draft tab", () => {
     {
       id: "sec2",
       parentId: "chapter-1",
-      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, 
+      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
       title: "Methodology",
       order: 1,
       wordTarget: null,

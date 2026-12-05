@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { DraftAssistMode } from "@prisma/client";
+import { Prisma, type DraftAssistMode } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
 import { menuParts } from "@/src/features/research/domain/template-parts";
@@ -119,6 +119,8 @@ export type DraftTabSection = {
   formatOptions: unknown;
   /** Which format produced the current aiContent; drives the "Outdated" note. */
   aiContentFormat: string | null;
+  /** The Conceptual Framework diagram beside aiContent, read through readFrameworkDiagram. */
+  aiDiagram: unknown;
   title: string;
   order: number;
   wordTarget: number | null;
@@ -145,6 +147,7 @@ export async function listDraftSections(
       format: true,
       formatOptions: true,
       aiContentFormat: true,
+      aiDiagram: true,
       title: true,
       order: true,
       wordTarget: true,
@@ -220,6 +223,9 @@ export async function writeGeneratedProse(
       aiContentMode: prose.mode,
       aiPackSourceIds: [...prose.packSourceIds],
       aiContentFormat: prose.formatKey,
+      // Written with aiContent and cleared with it: a run without a diagram
+      // leaves no stale one from an earlier run beside new text.
+      aiDiagram: prose.diagram ?? Prisma.DbNull,
     },
   });
 

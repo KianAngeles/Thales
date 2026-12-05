@@ -465,3 +465,59 @@ describe("a part's format and Question-phase answers in the prompt (piece 2b)", 
   });
 });
 
+describe("the Conceptual Framework diagram (piece 2b)", () => {
+  const framework = (diagram: "ipo" | "variables" = "ipo"): ProseDraftInput => ({
+    ...proseInput,
+    section: {
+      title: "Conceptual Framework", slot: "conceptual-framework", wordTarget: 300, brief: null,
+      chapter: { title: "The Problem and Its Setting", slot: "introduction" },
+      format: diagram === "ipo"
+        ? { key: "ipo", label: "Input–Process–Output paradigm", instruction: "Explain it as IPO.", diagram: "ipo" }
+        : { key: "variables", label: "Variables (independent → dependent)", instruction: "Explain the variables.", diagram: "variables" },
+    },
+  });
+
+  it("asks for the diagram with Structure and Draft, in the format's shape", () => {
+    for (const mode of ["STRUCTURE", "DRAFT"] as const) {
+      const prompt = buildProsePrompt(framework(), mode, { strict: false });
+      expect(prompt).toContain('Also return "diagram": {"kind":"ipo","input":[…],"process":[…],"output":[…]}');
+      expect(prompt).toContain("Diagram labels are short noun phrases, no citations, and use the student's variables when given.");
+    }
+    expect(buildProsePrompt(framework("variables"), "DRAFT", { strict: false }))
+      .toContain('Also return "diagram": {"kind":"variables","independent":[…],"dependent":[…],"moderating":[…]}');
+  });
+
+  it("asks for no diagram from any other part", () => {
+    expect(buildProsePrompt(proseInput, "DRAFT", { strict: false })).not.toContain('"diagram"');
+  });
+
+  it("reads the diagram alongside the prose, without the markers", () => {
+    const validated = validateProseResponse({
+      paragraphs: [{ text: "Screen time feeds attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time [S1]"], process: ["Survey"], output: ["Attention scores"] },
+    }, "DRAFT", proseInput.sectionPack, "ipo");
+
+    expect(validated?.diagram).toEqual({ kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Attention scores"] });
+  });
+
+  it("keeps the prose when the diagram is broken, and drops only the diagram", () => {
+    const validated = validateProseResponse({
+      paragraphs: [{ text: "Screen time feeds attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time"], process: [] },
+    }, "DRAFT", proseInput.sectionPack, "ipo");
+
+    expect(validated?.text).toContain("Screen time feeds attention");
+    expect(validated?.diagram).toBeNull();
+  });
+
+  it("issues the diagram with the prose from a run", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ topicSentence: "Inputs shape attention [S1].", plan: ["Then process."] }],
+      diagram: { kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] },
+    });
+    const prose = await runSectionProse(framework(), "STRUCTURE");
+
+    expect(prose.diagram).toEqual({ kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] });
+  });
+});
+

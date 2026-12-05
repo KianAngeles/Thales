@@ -56,7 +56,7 @@ const project = {
   subQuestions: [{ question: "What is the role of sleep duration?", rationale: "" }],
 } as const;
 const draft = {
-  parentId: "chapter-1", slot: "custom", format: null, formatOptions: null, aiContentFormat: null,
+  parentId: "chapter-1", slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null,
   id: "section-1", title: "Methods", order: 0, wordTarget: 500,
   studentContent: "We measured recall. [@source-1]",
   aiContent: "Generated structure", aiContentMode: "STRUCTURE" as const, aiFirstUsedAt: null, aiStrongestMode: null,

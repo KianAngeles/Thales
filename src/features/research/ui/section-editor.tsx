@@ -23,6 +23,8 @@ import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { AiContentBlock } from "@/src/features/research/ui/ai-content-block";
 import { AssistModePicker } from "@/src/features/research/ui/assist-mode-picker";
 import { PartFormatControl } from "@/src/features/research/ui/part-format-control";
+import { FrameworkDiagramView } from "@/src/features/research/ui/framework-diagram";
+import { readFrameworkDiagram } from "@/src/features/research/domain/framework-diagram";
 import {
   formatBlockedReason,
   formatsFor,
@@ -81,6 +83,8 @@ type SectionEditorSection = {
   formatOptions?: unknown;
   /** Which format produced the current AI text. */
   aiContentFormat?: string | null;
+  /** The Conceptual Framework diagram beside the AI text, as stored. */
+  aiDiagram?: unknown;
 };
 
 type View = "write" | "read";
@@ -228,6 +232,12 @@ export function SectionEditor({
   }));
   const currentFormat = resolveFormat(slot, formatChoice.format);
   const formatBlock = formatBlockedReason(currentFormat, formatChoice.beneficiaries);
+  // Read as the kind the AI text was written for, which may be a format the
+  // student has since switched away from (it is then marked outdated too).
+  const writtenFor = formats.find((entry) => entry.key === section.aiContentFormat);
+  const diagram = section.aiContent && writtenFor?.diagram
+    ? readFrameworkDiagram(section.aiDiagram, writtenFor.diagram)
+    : null;
   const outdated = isAiOutdated({
     slot,
     format: formatChoice.format,
@@ -610,6 +620,7 @@ export function SectionEditor({
                 {outdatedNote(outdated)}
               </p>
             ) : null}
+            {diagram ? <FrameworkDiagramView diagram={diagram} /> : null}
             <AiContentBlock
               projectId={projectId}
               aiContent={section.aiContent}

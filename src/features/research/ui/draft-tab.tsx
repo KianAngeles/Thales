@@ -186,6 +186,7 @@ export function DraftTab({
             format: selected.format,
             formatOptions: selected.formatOptions,
             aiContentFormat: selected.aiContentFormat,
+            aiDiagram: selected.aiDiagram,
           }}
           sources={sourceLabels}
           assist={assist}

@@ -49,7 +49,7 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
   generateGeminiResearchJson: mocks.generateGeminiResearchJson,
 }));
 
-import { DraftAssistMode } from "@prisma/client";
+import { DraftAssistMode, Prisma } from "@prisma/client";
 import {
   listDraftSections,
   readDraftSection,
@@ -82,6 +82,14 @@ const input: ProseDraftInput = {
   paperType: "THESIS",
 };
 
+const frameworkInput: ProseDraftInput = {
+  ...input,
+  section: {
+    ...input.section, slot: "conceptual-framework",
+    format: { key: "ipo", label: "Input–Process–Output paradigm", instruction: "Explain it as IPO.", diagram: "ipo" },
+  },
+};
+
 beforeEach(() => {
   mocks.isGeminiConfigured.mockReturnValue(true);
   mocks.updateMany.mockResolvedValue({ count: 1 });
@@ -104,8 +112,37 @@ describe("writing generated prose", () => {
         aiContentMode: DraftAssistMode.DRAFT,
         aiPackSourceIds: ["s1"],
         aiContentFormat: null,
+        // No diagram came with it, so any old one is cleared.
+        aiDiagram: Prisma.DbNull,
       },
     });
+  });
+
+  it("saves the prose even when the diagram is broken (piece 2b)", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ text: "Inputs shape attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time"] },
+    });
+    const prose = await runSectionProse(frameworkInput, "DRAFT");
+
+    expect(await writeGeneratedProse("u1", "p1", "sec1", prose)).toBe(true);
+    const data = mocks.updateMany.mock.calls.at(-1)![0].data;
+    expect(data.aiContent).toBe("Inputs shape attention [@s1].");
+    expect(data.aiDiagram).toBe(Prisma.DbNull);
+  });
+
+  it("writes the diagram with the prose, and clears it when the part is regenerated without one", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ text: "Inputs shape attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] },
+    });
+    await writeGeneratedProse("u1", "p1", "sec1", await runSectionProse(frameworkInput, "DRAFT"));
+    expect(mocks.updateMany.mock.calls.at(-1)![0].data.aiDiagram)
+      .toEqual({ kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] });
+
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({ paragraphs: [{ text: "Paragraphs only [S1]." }] });
+    await writeGeneratedProse("u1", "p1", "sec1", await runSectionProse(frameworkInput, "DRAFT"));
+    expect(mocks.updateMany.mock.calls.at(-1)![0].data.aiDiagram).toBe(Prisma.DbNull);
   });
 
   it("records which format produced the AI text (piece 2b)", async () => {

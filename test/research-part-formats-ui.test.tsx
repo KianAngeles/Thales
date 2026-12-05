@@ -172,3 +172,41 @@ describe("AI text written for another format", () => {
     expect(screen.queryByText(/^Outdated:/)).toBeNull();
   });
 });
+
+describe("the Conceptual Framework diagram", () => {
+  const diagram = { kind: "ipo", input: ["Daily screen time"], process: ["Survey of Grade 10 students"], output: ["Attention scores"] };
+
+  it("renders the diagram boxes above the AI text and copies it as text", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(
+      <SectionEditor
+        projectId="p1"
+        section={{
+          id: "cf", title: "Introduction — Conceptual Framework", wordTarget: 300, studentContent: "", aiContent: "The framework.",
+          aiContentMode: "DRAFT", aiFirstUsed: null, slot: "conceptual-framework", format: "ipo", formatOptions: null,
+          aiContentFormat: "ipo", aiDiagram: diagram,
+        }}
+        sources={new Map()} assist={assist} remainingCredits={1000} allowanceCredits={1000}
+      />,
+    );
+    const figure = screen.getByRole("figure", { name: "AI diagram" });
+    const boxes = within(figure).getAllByRole("listitem").filter((item) => item.querySelector("h5"));
+
+    expect(boxes.map((box) => box.querySelector("h5")?.textContent)).toEqual(["Input", "Process", "Output"]);
+    expect(figure.textContent).toContain("Survey of Grade 10 students");
+    // Above the AI's text, inside the AI's column.
+    const region = screen.getByRole("region", { name: "Written by AI" });
+    expect(figure.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(within(figure).getByRole("button", { name: "Copy as text" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("Input: Daily screen time\nProcess: Survey of Grade 10 students\nOutput: Attention scores");
+  });
+
+  it("shows no diagram for a malformed stored value or another part", () => {
+    renderPart({ slot: "conceptual-framework", format: "ipo", aiContent: "Text.", aiContentFormat: "ipo" });
+    expect(screen.queryByRole("figure", { name: "AI diagram" })).toBeNull();
+  });
+});
