@@ -4,7 +4,7 @@
 // has parentId null and holds no writing (docs/superpowers/specs/2026-12-04-
 // research-chat-workspace-design.md §2). `order` stays one contiguous,
 // project-wide sequence in which every chapter is followed directly by its
-// parts — a "block" — so `@@unique([projectId, order])`, `renumberStatements`
+// parts — a "block" — so `@@unique([projectId, order])`, the two-phase renumber
 // and every `orderBy: order` keep working unchanged.
 //
 // Pure: no I/O, no Prisma. The server uses `outlineBlocksAreValid` to refuse a
