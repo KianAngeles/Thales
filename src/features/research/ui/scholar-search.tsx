@@ -164,7 +164,8 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
   return (
     <details id="scholar-search" open={prefill || expanded ? true : undefined} className="scroll-mt-6 rounded-panel border border-border bg-surface px-4 py-3 sm:px-5">
       <summary className="cursor-pointer py-1 text-reading font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">Find scholarly sources</summary>
-      <div className="space-y-4 pt-4">
+      {/* Sized by its own width: it sits in the side panel and on the landing page. */}
+      <div className="@container space-y-4 pt-4">
         {disabled ? <p className="text-ui text-warning">{archived ? "Restore the project to add sources." : "This project has reached its source limit."}</p> : null}
         {!projectId ? <p className="text-ui text-muted">Choose a project in the composer to save search results.</p> : null}
         <Segmented label="Search method" value={mode} onChange={(next) => {
@@ -179,7 +180,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
               : <Input key="doi" name="identifier" defaultValue={prefill?.identifier ? prefill.value : undefined} placeholder="e.g. 10.7717/peerj.4375" minLength={scholarSearchLengths.identifier.min} maxLength={scholarSearchLengths.identifier.max} required className="h-10" />}
           </label>
           {mode === "search" ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-4">
               {["fromYear", "toYear"].map((name) => (
                 <label key={name} className="space-y-1.5 text-ui font-medium">
                   <span>{name === "fromYear" ? "From year" : "To year"}</span>
@@ -200,7 +201,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
                   <option value="crossref">Crossref</option><option value="arxiv">arXiv</option>
                 </select>
               </label>
-              <label className="flex items-center gap-2 text-ui sm:col-span-2">
+              <label className="flex items-center gap-2 text-ui @md:col-span-2">
                 <input name="openAccessOnly" type="checkbox" className="size-4 accent-primary" /> Open access only
               </label>
             </div>

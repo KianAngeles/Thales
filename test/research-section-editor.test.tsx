@@ -279,6 +279,21 @@ describe("the word count is theirs", () => {
   });
 });
 
+describe("inside the side panel", () => {
+  it("stacks your writing above the AI column until the panel is 720px wide", () => {
+    renderEditor();
+    const yours = screen.getByRole("region", { name: "Your writing" });
+    const ai = screen.getByRole("complementary", { name: "AI help for this section" });
+    expect(yours.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const columns = yours.closest("[data-editor-columns]");
+    // Container queries do not run in jsdom: the classes carry the rule, and
+    // they answer to the panel's width, not the editor's or the viewport's.
+    expect(columns?.className).toContain("@[720px]/panel:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]");
+    expect(columns?.className).not.toMatch(/(^|\s)@[0-9]xl:/);
+    expect(ai.className).toContain("@[720px]/panel:border-l");
+  });
+});
+
 describe("the Draft tab", () => {
   const rows: DraftTabSection[] = [
     {
@@ -328,6 +343,13 @@ describe("the Draft tab", () => {
       />,
     );
   }
+
+  it("keeps its parts strip unless the project column shows beside a wide docked panel", () => {
+    renderTab("sec2");
+    const strip = screen.getByRole("navigation", { name: "Sections" });
+    expect(strip.className).toContain("xl:group-data-docked/panel:@[720px]/panel:hidden");
+    expect(strip.className).not.toContain("lg:hidden");
+  });
 
   it("opens the section the link names, and only that section's text", () => {
     renderTab("sec2");

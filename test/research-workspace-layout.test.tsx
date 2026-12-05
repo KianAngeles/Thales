@@ -95,6 +95,17 @@ it("keeps the chat on screen while a panel tab is open", () => {
   expect(screen.getByRole("button", { name: "Hide project panel" }).textContent).toContain("Panel");
 });
 
+it("makes each tab a panel-width container, marked when docked", () => {
+  renderWorkspace("?panel=draft");
+  const draft = screen.getByRole("tabpanel", { name: "Draft" });
+  expect(draft.classList.contains("@container/panel")).toBe(true);
+  expect(draft.classList.contains("group/panel")).toBe(true);
+  expect(draft.hasAttribute("data-docked")).toBe(true);
+  cleanup();
+  renderWorkspace("?panel=draft", undefined, 800);
+  expect(screen.getByRole("tabpanel", { name: "Draft" }).hasAttribute("data-docked")).toBe(false);
+});
+
 it("lists the nine tabs in order with a divider before Outputs", () => {
   renderWorkspace("?panel=question");
   const tabs = screen.getAllByRole("tab");

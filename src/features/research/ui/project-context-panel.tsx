@@ -385,7 +385,8 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
       </header>
       {tabs.map(({ id }) => (
         <div key={id} role="tabpanel" id={byId(id)} aria-labelledby={byId(id) + "-tab"}
-          hidden={id !== panel.tab} tabIndex={0} className="@container/panel wrap-anywhere p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+          hidden={id !== panel.tab} tabIndex={0} data-docked={panel.docked ? "" : undefined}
+          className="group/panel @container/panel wrap-anywhere p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
           {visited.has(id) && (id === "sources" ? (
             <ContextSources data={data} panel={panel} selectedRow={selectedRow} detail={shownDetail?.content} />
           ) : data.content[id])}

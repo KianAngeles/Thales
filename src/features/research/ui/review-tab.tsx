@@ -50,7 +50,7 @@ export function ReviewTab({
   }
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+    <div className="grid items-start gap-5 @3xl/panel:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
       <div className="space-y-5">
         <section className={panel} aria-labelledby="review-readiness">
           <div className="space-y-2">
