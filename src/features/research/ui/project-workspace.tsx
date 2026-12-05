@@ -1,6 +1,7 @@
 "use client";
 
 import { sectionTitleLabels } from "@/src/features/research/domain/section-text";
+import { groupOutline, OPENING_TITLE, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -27,10 +28,11 @@ type ProjectNavigation = {
 
 /** The Draft tab's sections, as the project column lists them. */
 export type DraftNavigation = {
-  sections: { id: string; title: string; words: number; wordTarget: number | null }[];
+  /** Chapters and their parts, in outline order. A chapter's `words` is 0. */
+  sections: { id: string; parentId: string | null; title: string; words: number; wordTarget: number | null }[];
   /** The student's words across the paper. AI text is never counted. */
   paperWords: number;
-  /** The sum of the sections that have a target; null when none do. */
+  /** The sum of the chapters that have a target; null when none do. */
   paperTarget: number | null;
 };
 
@@ -45,29 +47,46 @@ function DraftSections({ draft, sectionHref, outlineHref, activeSectionId, onNav
   onNavigate?: () => void;
 }) {
   const percent = draft.paperTarget ? Math.min(100, (draft.paperWords / draft.paperTarget) * 100) : 0;
-  // Two sections with one title read as the same link; number them by their
-  // place in the outline. Display only: the stored titles stay as written.
-  const labels = sectionTitleLabels(draft.sections);
+  // Parts, grouped under their chapters; a chapter is a heading, not a link.
+  // Two parts with one title read as the same link; number them by their place
+  // in the outline. Display only: the stored titles stay as written.
+  const groups = groupOutline(draft.sections.map((section, order) => ({ ...section, order })));
+  const shown = (title: string) => title === OPENING_TITLE ? "Opening" : title;
+  // Numbered within each chapter, since the chapter heading sits above them.
+  const labels = new Map(groups.flatMap(({ parts }) => [
+    ...sectionTitleLabels(parts.map((part) => ({ id: part.id, title: shown(part.title) }))),
+  ]));
   return (
     <>
       <nav aria-label="Sections" className="flex flex-col gap-px">
         <h3 className={columnLabel}>Sections</h3>
-        {draft.sections.map((section) => (
-          <Link key={section.id} href={sectionHref(section.id)} scroll={false} onNavigate={onNavigate}
-            aria-current={section.id === activeSectionId ? "true" : undefined}
-            className="flex min-h-[30px] items-center gap-2 rounded-row px-1.5 py-1 text-ui text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-active aria-[current=true]:font-medium aria-[current=true]:text-foreground">
-            <span className="min-w-0 flex-1 truncate">{labels.get(section.id) ?? section.title}</span>
-            <span className="shrink-0 font-mono text-label text-faint">
-              {numberFormat.format(section.words)}w<span className="sr-only"> written</span>
-            </span>
-          </Link>
+        {groups.map(({ chapter, parts }) => (
+          <div key={chapter.id} className="flex flex-col gap-px pb-1.5">
+            <p className="truncate px-1.5 pt-1 text-meta font-medium text-foreground">{chapter.title}</p>
+            {parts.length === 0 ? (
+              <Link href={sectionHref(chapter.id)} scroll={false} onNavigate={onNavigate}
+                aria-current={chapter.id === activeSectionId ? "true" : undefined}
+                className="flex min-h-[30px] items-center rounded-row py-1 pl-4 pr-1.5 text-meta text-faint transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-active">
+                No parts yet
+              </Link>
+            ) : parts.map((section) => (
+              <Link key={section.id} href={sectionHref(section.id)} scroll={false} onNavigate={onNavigate}
+                aria-current={section.id === activeSectionId ? "true" : undefined}
+                className="flex min-h-[30px] items-center gap-2 rounded-row py-1 pl-4 pr-1.5 text-ui text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-active aria-[current=true]:font-medium aria-[current=true]:text-foreground">
+                <span className="min-w-0 flex-1 truncate">{labels.get(section.id) ?? shown(section.title)}</span>
+                <span className="shrink-0 font-mono text-label text-faint">
+                  {numberFormat.format(section.words)}w<span className="sr-only"> written</span>
+                </span>
+              </Link>
+            ))}
+          </div>
         ))}
-        <Link href={outlineHref} onNavigate={onNavigate} aria-label="Add a section in Outline"
+        <Link href={outlineHref} onNavigate={onNavigate} aria-label="Add a chapter or part in Outline"
           className="flex min-h-[30px] items-center gap-1.5 rounded-row px-1.5 text-ui text-faint transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
             <path d="M12 5v14M5 12h14" />
           </svg>
-          Add a section
+          Add a chapter or part
         </Link>
       </nav>
       <section aria-label="Paper word count" className="mt-auto space-y-1.5 rounded-panel border border-border p-3">
@@ -244,8 +263,9 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context,
   const phase = tabs.length ? parsePhaseParam(tabs.length === 1 ? tabs[0] : tabs) : null;
   const activeSessionId = params.get("chat") ?? localChats.createdId;
   const activeChat = localChats.rows.find(({ id }) => id === activeSessionId);
-  const activeSectionId = draft?.sections.some(({ id }) => id === params.get("section"))
-    ? params.get("section") : draft?.sections[0]?.id ?? null;
+  const activeSectionId = draft
+    ? resolveDraftSelection(draft.sections.map((section, order) => ({ ...section, order })), params.get("section"))?.id ?? null
+    : null;
   const columnProps = {
     project, phase, chats: localChats.rows, nextStep, activeSessionId, draft, activeSectionId,
     sectionHref: (id: string) => path + "?tab=" + toPhaseParam(ResearchPhase.DRAFT) + "&section=" + encodeURIComponent(id),

@@ -9,6 +9,8 @@
 // shown and reported as unresolved, never stripped, repaired or re-pointed.
 // Segmenting a text and joining the pieces back gives the text exactly.
 
+import { partLabel } from "@/src/features/research/domain/outline-tree";
+
 /** A citation as a section stores it: the source's own id, stable across packs. */
 export const SOURCE_MARKER_PATTERN = /\[@([A-Za-z0-9_-]+)\]/g;
 
@@ -138,4 +140,29 @@ export function sectionTitleLabels(sections: readonly { id: string; title: strin
     const position = keys.slice(0, index + 1).filter((name) => name === key).length;
     return [id, title + " " + position];
   }));
+}
+
+/**
+ * Every row's name outside the outline (piece 2a): a chapter by its title, a
+ * part as "Chapter — Part" (the chapter alone for its opening), each numbered
+ * when it repeats, in outline order. A part whose chapter is not in the list
+ * keeps its own title. Display only: the stored titles stay as written.
+ */
+export function outlineTitleLabels(
+  sections: readonly { id: string; title: string; parentId?: string | null }[],
+) {
+  const chapters = sections.filter((section) => !section.parentId);
+  const chapterLabels = sectionTitleLabels(chapters);
+  const partLabels = sectionTitleLabels(
+    sections.flatMap((section) => {
+      if (!section.parentId) return [];
+      const chapter = chapterLabels.get(section.parentId);
+      return [{ id: section.id, title: chapter === undefined ? section.title : partLabel(chapter, section.title) }];
+    }),
+  );
+
+  return new Map(sections.map((section) => [
+    section.id,
+    (section.parentId ? partLabels.get(section.id) : chapterLabels.get(section.id)) ?? section.title,
+  ]));
 }

@@ -198,7 +198,11 @@ export async function assembleSectionPack(
     where: {
       projectId,
       userId,
-      sections: { some: { id: sectionId, projectId, userId } },
+      // The section's own sources, or a chapter's: the sources of its parts
+      // (piece 2a). A part has no parts, so this is unchanged for a part.
+      sections: {
+        some: { projectId, userId, OR: [{ id: sectionId }, { parentId: sectionId }] },
+      },
     },
     orderBy: { position: "asc" },
     select: packSourceSelect,

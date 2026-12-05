@@ -205,6 +205,14 @@ export const SECTION_SLOT_MAX_LENGTH = 60;
  */
 export const MAX_SECTIONS_PER_PROJECT = 15;
 
+/**
+ * Parts in one chapter (piece 2a). The ceiling above counts **chapters**,
+ * because briefs are written per chapter and that is what bounds the outline
+ * call. Parts are not in that call, so they get their own, roomier cap: the
+ * largest starting list is nine parts, and Results gets one per sub-question.
+ */
+export const MAX_PARTS_PER_CHAPTER = 20;
+
 /** Any one prose field on a brief: the argument, a literature point. */
 export const BRIEF_TEXT_MAX_LENGTH = 800;
 

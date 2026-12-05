@@ -26,6 +26,7 @@ import {
   type SectionPackResult,
 } from "@/src/features/research/server/source-pack";
 import { PublicError } from "@/src/lib/errors";
+import { OPENING_PART } from "@/src/features/research/domain/template-parts";
 
 // R5-4: generating for one section of a student's paper.
 //
@@ -65,8 +66,34 @@ export type DraftSection = {
   title: string;
   slot: string;
   wordTarget: number | null;
+  /** The part's own brief, or its chapter's when it has none (`briefFromChapter`). */
   brief: SectionBrief | null;
+  /**
+   * The chapter this part belongs to (piece 2a). Absent only for callers that
+   * predate parts, which are described as a plain section.
+   */
+  chapter?: { title: string; slot: string } | null;
+  /** True when `brief` is the chapter's, inherited because the part has none. */
+  briefFromChapter?: boolean;
+  /** The part's fixed purpose and avoid text (domain/template-parts.ts). */
+  guide?: { purpose: string; avoid: string } | null;
 };
+
+/**
+ * One line naming what is being written: a part of a chapter, a chapter's
+ * opening, or — for callers with no chapter — a section, as before.
+ */
+export function sectionLine(section: DraftSection): string {
+  const words = section.wordTarget ? `, about ${section.wordTarget} words` : "";
+
+  if (!section.chapter) {
+    return `The section: "${section.title}" (${section.slot})${words}.`;
+  }
+
+  return section.slot === OPENING_PART.slot
+    ? `The opening of chapter "${section.chapter.title}"${words}.`
+    : `The part: "${section.title}" in chapter "${section.chapter.title}"${words}.`;
+}
 
 /** What Structure and Draft are given. Deliberately no student text. */
 export type ProseDraftInput = {
@@ -173,28 +200,54 @@ function withoutMarkers(text: string): string {
   return text.replace(/\[\s*S\d+\s*\]/gi, "").replace(/[ \t]{2,}/g, " ").trim();
 }
 
+function briefLines(section: DraftSection): string[] {
+  const { brief } = section;
+
+  if (!brief) {
+    return [];
+  }
+
+  // The brief's own [Sn] numbers resolve against the pack it was generated
+  // from, not this one, so they are stripped rather than passed on as
+  // numbers that would point at the wrong paper.
+  if (section.briefFromChapter) {
+    // Context, not this part's job: a chapter brief describes the whole
+    // chapter, and the part's own purpose is the guide line above it.
+    return [
+      `What the chapter must accomplish: ${withoutMarkers(brief.purpose)}`,
+      ...(brief.argument
+        ? [`The argument the chapter has to land: ${withoutMarkers(brief.argument)}`]
+        : []),
+    ];
+  }
+
+  const what = !section.chapter ? "section" : section.slot === OPENING_PART.slot ? "chapter opening" : "part";
+
+  return [
+    `What this ${what} must accomplish: ${withoutMarkers(brief.purpose)}`,
+    `What belongs elsewhere: ${withoutMarkers(brief.avoid)}`,
+    ...(brief.argument
+      ? [`The argument it has to land: ${withoutMarkers(brief.argument)}`]
+      : []),
+  ];
+}
+
 function contextLines(input: ProseDraftInput): string[] {
   const { section } = input;
-  const brief = section.brief;
 
   return [
     `Research question: ${input.researchQuestion ?? "(not yet saved)"}`,
     `Field: ${input.field ?? "(not given)"}. Level: ${input.level}. Paper type: ${input.paperType}.`,
-    `The section: "${section.title}" (${section.slot})${
-      section.wordTarget ? `, about ${section.wordTarget} words` : ""
-    }.`,
-    // The brief's own [Sn] numbers resolve against the pack it was generated
-    // from, not this one, so they are stripped rather than passed on as
-    // numbers that would point at the wrong paper.
-    ...(brief
+    sectionLine(section),
+    // A part's fixed purpose and avoid (ADVICE level, never model-written)
+    // when it has no brief of its own that already carries them.
+    ...(section.guide && (section.briefFromChapter || !section.brief)
       ? [
-          `What this section must accomplish: ${withoutMarkers(brief.purpose)}`,
-          `What belongs elsewhere: ${withoutMarkers(brief.avoid)}`,
-          ...(brief.argument
-            ? [`The argument it has to land: ${withoutMarkers(brief.argument)}`]
-            : []),
+          `What this part must accomplish: ${section.guide.purpose}`,
+          `What belongs elsewhere: ${section.guide.avoid}`,
         ]
       : []),
+    ...briefLines(section),
   ];
 }
 

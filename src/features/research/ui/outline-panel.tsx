@@ -69,9 +69,9 @@ export function OutlineControls({
           </h3>
           <p className="text-ui leading-7 text-muted">
             The skeleton comes from your project&apos;s template and costs
-            nothing. Writing the briefs is one generation for every section at
+            nothing. Writing the briefs is one generation for every chapter at
             once — the model needs the whole paper in view to keep them from
-            overlapping.
+            overlapping. Each chapter&apos;s parts draft with its brief.
           </p>
         </div>
 
@@ -160,13 +160,13 @@ export function OutlineControls({
               onClick={() => setAdding(true)}
               disabled={sectionCount >= MAX_SECTIONS_PER_PROJECT}
             >
-              Add a section
+              Add a chapter
             </Button>
           ) : null}
 
           {hasOutline && hasResearchQuestion ? (
             <span className="text-meta font-medium text-muted">
-              {`One generation for all ${sectionCount} sections. ${remainingCredits} of ${allowanceCredits} credits left today.`}
+              {`One generation for all ${sectionCount} chapters. ${remainingCredits} of ${allowanceCredits} credits left today.`}
             </span>
           ) : null}
         </div>
@@ -185,7 +185,7 @@ export function OutlineControls({
         title="Regenerate every brief?"
       >
         <p className="text-ui leading-7 text-muted">
-          This rewrites the brief on every section, from your question and the
+          This rewrites the brief on every chapter, from your question and the
           sources that qualify now. It spends one generation out of
           today&apos;s allowance.
         </p>
@@ -257,11 +257,11 @@ function AddSectionDialog({
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title="Add a section">
+    <Dialog open={open} onClose={onClose} title="Add a chapter">
       <p className="text-ui leading-7 text-muted">
-        For a section your template does not include — a conceptual framework, a
-        definition of terms, an appendix. It is added at the end; move it with the
-        arrows.
+        For a chapter your template does not include — an appendix, say. It is
+        added at the end with one opening part to write in; move it with the
+        arrows. To add a part to an existing chapter, use Add part under it.
       </p>
 
       <form action={formAction} className="mt-5 space-y-4">
@@ -296,7 +296,7 @@ function AddSectionDialog({
             Cancel
           </Button>
           <Button type="submit" disabled={pending}>
-            {pending ? "Adding" : "Add section"}
+            {pending ? "Adding" : "Add chapter"}
           </Button>
         </div>
       </form>

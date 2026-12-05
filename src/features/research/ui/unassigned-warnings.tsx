@@ -47,7 +47,7 @@ export function UnassignedWarnings({
 
       {clear ? (
         <p className="text-ui leading-7 text-muted">
-          Every section has at least one source behind it, and every source is
+          Every part has at least one source behind it, and every source is
           assigned somewhere.
         </p>
       ) : null}
@@ -56,12 +56,12 @@ export function UnassignedWarnings({
         <div className="rounded-panel border border-warning/45 px-4 py-3">
           <p className="text-ui font-semibold leading-6 text-warning">
             {unsupportedSections.length === totalSections
-              ? "No section has a source assigned yet."
-              : `${unsupportedSections.length} of ${totalSections} sections have no source assigned.`}
+              ? "No part has a source assigned yet."
+              : `${unsupportedSections.length} of ${totalSections} parts have no source assigned.`}
           </p>
           <p className="mt-1 text-meta leading-5 text-warning">
-            A section with nothing behind it is a section you will be writing from
-            memory. Assign at least one source, or delete the section.
+            A part with nothing behind it is a part you will be writing from
+            memory. Assign at least one source, or delete the part.
           </p>
           <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
             {unsupportedSections.map((section) => (
@@ -79,7 +79,7 @@ export function UnassignedWarnings({
       {unassignedSources.length > 0 ? (
         <div className="rounded-panel border border-border bg-surface px-4 py-3">
           <p className="text-ui font-semibold leading-6 text-foreground">
-            {`${unassignedSources.length} source${unassignedSources.length === 1 ? "" : "s"} not assigned to any section.`}
+            {`${unassignedSources.length} source${unassignedSources.length === 1 ? "" : "s"} not assigned to any part.`}
           </p>
           {/* Deliberately not phrased as a problem. Background reading is real,
               and a warning that treated every unassigned source as an omission

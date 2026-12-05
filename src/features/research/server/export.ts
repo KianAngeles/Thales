@@ -2,7 +2,8 @@ import "server-only";
 
 import type { CitationStyle } from "@prisma/client";
 import type { buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
-import { sectionTitleLabels, segmentSectionText } from "@/src/features/research/domain/section-text";
+import { groupOutline, OPENING_TITLE } from "@/src/features/research/domain/outline-tree";
+import { outlineTitleLabels, sectionTitleLabels, segmentSectionText } from "@/src/features/research/domain/section-text";
 import type { buildProjectReferences } from "./references";
 
 type References = ReturnType<typeof buildProjectReferences>["entries"];
@@ -20,26 +21,41 @@ export function projectExportSlug(title: string): string {
 
 export function buildProjectMarkdown(input: {
   project: { title: string; citationStyle: CitationStyle; researchQuestion: string | null };
-  sections: readonly { id: string; title: string; studentContent: string }[];
+  /** Chapters and parts, as `listDraftSections` returns them. */
+  sections: readonly { id: string; parentId: string | null; order: number; title: string; studentContent: string }[];
   references: References;
   appendix?: Appendix;
 }) {
   const byId = new Map(input.references.map((reference) => [reference.id, reference]));
   const ids = new Set(byId.keys());
-  const sectionLabels = sectionTitleLabels(input.sections);
+  const sectionLabels = outlineTitleLabels(input.sections);
   const lines = ["# " + markdownText(input.project.title), ""];
   if (input.project.researchQuestion) {
     lines.push("## Research question", "", markdownText(input.project.researchQuestion), "");
   }
-  for (const section of input.sections) {
-    lines.push("## " + markdownText(sectionLabels.get(section.id) ?? section.title), "");
-    const prose = segmentSectionText(section.studentContent, ids).map((segment) => {
-      if (segment.kind === "text") return markdownText(segment.text);
-      if (segment.kind === "unresolved") return markdownText(segment.raw + " [unresolved citation]");
-      const reference = byId.get(segment.sourceId);
-      return reference ? markdownText(reference.citation) : markdownText(segment.raw);
-    }).join("");
-    if (prose.trim()) lines.push(prose, "");
+  const render = (text: string) => segmentSectionText(text, ids).map((segment) => {
+    if (segment.kind === "text") return markdownText(segment.text);
+    if (segment.kind === "unresolved") return markdownText(segment.raw + " [unresolved citation]");
+    const reference = byId.get(segment.sourceId);
+    return reference ? markdownText(reference.citation) : markdownText(segment.raw);
+  }).join("");
+  // A chapter is a ## heading and each part a ###. The opening's text sits
+  // straight under its chapter, as long as no part heading came before it in
+  // the chapter (it would otherwise read as the end of that part). A part with
+  // no text prints nothing, heading included.
+  for (const { chapter, parts } of groupOutline(input.sections)) {
+    lines.push("## " + markdownText(sectionLabels.get(chapter.id) ?? chapter.title), "");
+    const partHeadings = sectionTitleLabels(parts);
+    let headed = false;
+    for (const part of parts) {
+      const prose = render(part.studentContent);
+      if (!prose.trim()) continue;
+      if (part.title !== OPENING_TITLE || headed) {
+        lines.push("### " + markdownText(partHeadings.get(part.id) ?? part.title), "");
+        headed = true;
+      }
+      lines.push(prose, "");
+    }
   }
   if (input.references.length) {
     lines.push("## References (" + input.project.citationStyle + ")", "");
@@ -57,7 +73,7 @@ export function buildProjectMarkdown(input: {
     if (input.appendix.entries.length) {
       for (const entry of input.appendix.entries) {
         const when = entry.firstUsedOn ? " (first recorded " + entry.firstUsedOn + ")" : "";
-        const title = sectionLabels.get(entry.sectionId) ?? entry.title;
+        const title = entry.title;
         lines.push("- " + markdownText(title) + " — " + entry.description + when + ".");
       }
     } else {

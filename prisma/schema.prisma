@@ -1179,6 +1179,18 @@ model ResearchSection {
   notes   ResearchNote[]
   sources ResearchSource[] @relation("SectionSources")
 
+  /// A part points at its chapter; a chapter has parentId null, holds no
+  /// writing and is followed in `order` directly by its parts. One level only
+  /// (docs/superpowers/specs/2026-12-04-research-chat-workspace-design.md §2).
+  /// Restrict: a chapter delete never cascades into student writing in the
+  /// database; the delete action removes the parts explicitly after the
+  /// student confirms.
+  parentId String?
+  parent   ResearchSection?  @relation("SectionParts", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  parts    ResearchSection[] @relation("SectionParts")
+  /// The chosen format for a part. 2b fills this; 2a only stores it.
+  format   String?
+
   /// What makes skeleton creation idempotent under a double-submit:
   /// createMany with skipDuplicates relies on this rather than on a
   /// read-then-write, which the transaction pooler cannot make safe
@@ -1186,6 +1198,7 @@ model ResearchSection {
   @@unique([projectId, order])
   @@index([projectId, order])
   @@index([userId, updatedAt])
+  @@index([projectId, parentId])
 }
 
 /// One generated cross-source analysis.

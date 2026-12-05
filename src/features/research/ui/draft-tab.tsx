@@ -2,6 +2,9 @@ import Link from "next/link";
 import { ResearchPhase, type DraftAssistMode } from "@prisma/client";
 import { toPhaseParam } from "@/src/features/research/domain/phases";
 import { countSectionWords, sectionTitleLabels } from "@/src/features/research/domain/section-text";
+import { groupOutline, partLabel, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
+import { OPENING_PART, type ChapterMenu } from "@/src/features/research/domain/template-parts";
+import { ChapterPartControls } from "@/src/features/research/ui/chapter-part-controls";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -16,6 +19,12 @@ import { EmptyState } from "@/src/ui/empty-state";
 // editor needs the width for two columns — the student's and the AI's — side
 // by side. The open section is a search param, so a reload or a shared link
 // lands on it, and only that one section's text is sent to the browser.
+//
+// **Parts, grouped under their chapters** (piece 2a). Only a part opens in the
+// editor; a chapter id opens the chapter's first part, or shows the empty
+// chapter with Add part (`resolveDraftSelection`). A part is named with its
+// chapter — "Introduction — Background of the Study", or the chapter alone for
+// its opening.
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -37,8 +46,10 @@ export function DraftTab({
   initialMode,
   remainingCredits,
   allowanceCredits,
+  chapterMenus = new Map(),
 }: {
   projectId: string;
+  /** Chapters and parts, in outline order. */
   sections: DraftTabSection[];
   /** From `?section=`, unchecked: an id not in this project opens the first. */
   selectedSectionId: string | null;
@@ -49,10 +60,13 @@ export function DraftTab({
   initialMode?: DraftAssistMode;
   remainingCredits: number;
   allowanceCredits: number;
+  /** Add-part menus per chapter id, for an empty chapter. */
+  chapterMenus?: Map<string, ChapterMenu>;
 }) {
   const draftParam = toPhaseParam(ResearchPhase.DRAFT);
+  const selection = resolveDraftSelection(sections, selectedSectionId);
 
-  if (sections.length === 0) {
+  if (!selection) {
     return (
       <EmptyState
         title="No sections to write in yet"
@@ -69,19 +83,33 @@ export function DraftTab({
     );
   }
 
-  const selected =
-    sections.find((section) => section.id === selectedSectionId) ?? sections[0];
-
-  const sectionLabels = sectionTitleLabels(sections);
+  const groups = groupOutline(sections);
+  const parts = groups.flatMap((group) => group.parts);
+  const chapterTitle = new Map(groups.map(({ chapter }) => [chapter.id, chapter.title]));
+  const selected = sections.find((section) => section.id === selection.id)!;
+  const shown = (part: DraftTabSection) =>
+    part.title === OPENING_PART.title ? "Opening" : part.title;
+  // Numbered within each chapter: the chapter heading already tells two
+  // chapters' openings apart.
+  const sectionLabels = new Map(groups.flatMap(({ parts: chapterParts }) => [
+    ...sectionTitleLabels(chapterParts.map((part) => ({ id: part.id, title: shown(part) }))),
+  ]));
 
   return (
     <div className="space-y-5">
       {/* The project column lists the sections on a wide screen; this strip
           is the same list where that column is a drawer. */}
       <nav aria-label="Sections" className="lg:hidden">
-        {/* Same numbering for repeated titles as the project column. */}
+        <ol className="space-y-2">
+          {groups.map(({ chapter, parts: chapterParts }) => (
+            <li key={chapter.id} className="space-y-1.5">
+              <p className="text-label font-medium text-faint">{chapter.title}</p>
+              {chapterParts.length === 0 ? (
+                <p className="text-meta text-faint">No parts yet</p>
+              ) : (
         <ol className="flex flex-wrap gap-1.5">
-          {sections.map((section, index) => {
+          {chapterParts.map((section) => {
+            const index = parts.indexOf(section);
             const current = section.id === selected.id;
             const words = countSectionWords(section.studentContent);
 
@@ -99,7 +127,7 @@ export function DraftTab({
                   ].join(" ")}
                 >
                   <span className="font-mono text-label text-faint">{index + 1}</span>
-                  <span className="truncate">{sectionLabels.get(section.id) ?? section.title}</span>
+                  <span className="truncate">{sectionLabels.get(section.id) ?? shown(section)}</span>
                   <span className="shrink-0 font-mono text-label text-faint">
                     {section.wordTarget === null
                       ? `${numberFormat.format(words)} words`
@@ -119,18 +147,34 @@ export function DraftTab({
             );
           })}
         </ol>
+              )}
+            </li>
+          ))}
+        </ol>
       </nav>
 
+      {selection.kind === "empty-chapter" ? (
+        <div id="research-draft-section" className="scroll-mt-16 space-y-3">
+          <h2 className="text-wrap-balance font-semibold text-reading text-foreground">{selected.title}</h2>
+          <p className="text-ui leading-6 text-muted">This chapter has no parts yet.</p>
+          <ChapterPartControls
+            projectId={projectId}
+            chapterId={selected.id}
+            chapterTitle={selected.title}
+            menu={chapterMenus.get(selected.id) ?? { menu: [], missingStandard: 0 }}
+          />
+        </div>
+      ) : (
       <div id="research-draft-section" className="scroll-mt-16">
         <SectionEditor
-          position={{ index: sections.indexOf(selected) + 1, count: sections.length }}
+          position={{ index: parts.indexOf(selected) + 1, count: parts.length }}
           // Keyed by section, so opening another one starts from its own saved
           // text rather than carrying this one's unsaved state across.
           key={selected.id}
           projectId={projectId}
           section={{
             id: selected.id,
-            title: selected.title,
+            title: selected.parentId ? partLabel(chapterTitle.get(selected.parentId) ?? "", selected.title) : selected.title,
             wordTarget: selected.wordTarget,
             studentContent: selected.studentContent,
             aiContent: selected.aiContent,
@@ -146,6 +190,7 @@ export function DraftTab({
           allowanceCredits={allowanceCredits}
         />
       </div>
+      )}
     </div>
   );
 }

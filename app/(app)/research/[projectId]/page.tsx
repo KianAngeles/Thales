@@ -23,6 +23,8 @@ import { listNotes } from "@/src/features/research/server/notes";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
 import { listSections } from "@/src/features/research/server/sections";
 import { listDraftSections } from "@/src/features/research/server/section-draft";
+import { groupOutline, partLabel, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
+import { chapterMenu, partContext } from "@/src/features/research/domain/template-parts";
 import { describeSectionAssist, readSectionAssist } from "@/src/features/research/server/draft-assist";
 import { readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
@@ -151,8 +153,15 @@ export default async function ResearchProjectPage(props: {
   // The same trick for sections: a note row carries a sectionId, and the Outline
   // tab has to be able to say which section a note is currently filed under
   // without a join.
+  // A part is named with its chapter, as everywhere outside the outline.
+  const chapterTitles = new Map(
+    sections.filter((entry) => entry.parentId === null).map((entry) => [entry.id, entry.title]),
+  );
   const sectionTitles = new Map(
-    sections.map((entry) => [entry.id, entry.title]),
+    sections.map((entry) => [
+      entry.id,
+      entry.parentId ? partLabel(chapterTitles.get(entry.parentId) ?? "", entry.title) : entry.title,
+    ]),
   );
   const notesWithSource = notes.map((note) => ({
     ...note,
@@ -164,10 +173,13 @@ export default async function ResearchProjectPage(props: {
   // request, and nothing on the tab generates for any other (D4).
   const requestedSection =
     [searchParams.section].flat().find((entry) => entry !== undefined) ?? null;
+  // Only a part opens in the editor: a chapter id opens its first part, and an
+  // empty chapter opens nothing to price (resolveDraftSelection).
+  const selection = resolveDraftSelection(draftSections, requestedSection);
   const openSection =
-    draftSections.find((section) => section.id === requestedSection) ??
-    draftSections[0] ??
-    null;
+    selection?.kind === "part"
+      ? (draftSections.find((section) => section.id === selection.id) ?? null)
+      : null;
   // Other phases keep the editor mounted for unsaved text, but end its
   // assist-mode visit by removing the picker.
   const draftOpen = searchParams.tab === "draft";
@@ -181,18 +193,33 @@ export default async function ResearchProjectPage(props: {
   const outlineById = new Map(sections.map((section) => [section.id, section]));
   // Price the handoff choices from the existing owner-scoped rows. Each
   // section sees exactly its own assigned sources, as the editor gate does.
+  // Parts only: a chapter holds no writing.
   const writeSections = searchParams.tab !== undefined ? [] : draftSections.flatMap((draft) => {
     const outline = outlineById.get(draft.id);
-    if (!outline) return [];
+    if (!outline || outline.parentId === null) return [];
     const assigned = new Set(outline.sourceIds);
     const assignedSources = sources.filter(({ id }) => assigned.has(id));
     return [{
       id: draft.id,
-      title: draft.title,
+      title: sectionTitles.get(draft.id) ?? draft.title,
       assist: describeSectionAssist(project, { ...draft, slot: outline.slot, brief: readSectionBrief(outline.brief) },
         { ...packFromSources(assignedSources), assignedCount: assignedSources.length }, preferences.researchDraftMode),
     }];
   });
+
+  // The student's own words per part, for chapter totals and delete warnings.
+  const partWords = new Map(
+    draftSections
+      .filter((section) => section.parentId !== null)
+      .map((section) => [section.id, countSectionWords(section.studentContent)]),
+  );
+  const context = partContext(project);
+  const chapterMenus = new Map(
+    groupOutline(sections).map(({ chapter, parts }) => [
+      chapter.id,
+      chapterMenu(project.template, chapter.slot, parts.map((part) => part.slot), context),
+    ]),
+  );
 
   const review = prepareProjectReview(project, sections, draftSections, sources, artifacts);
   const references = buildProjectReferences(project.citationStyle, sources, draftSections);
@@ -223,7 +250,10 @@ export default async function ResearchProjectPage(props: {
         <OutlineBoard
           key={descriptor.phase}
           projectId={project.id}
+          template={project.template}
+          partContext={partContext(project)}
           sections={sections}
+          partWords={partWords}
           // The assignment dialog lists every source, qualifying or not: a
           // student may legitimately plan around a paper they have not finished
           // reading, and the row says so rather than hiding it.
@@ -271,7 +301,8 @@ export default async function ResearchProjectPage(props: {
           key={descriptor.phase}
           projectId={project.id}
           sections={draftSections}
-          selectedSectionId={openSection?.id ?? null}
+          selectedSectionId={selection?.id ?? null}
+          chapterMenus={chapterMenus}
           sourceLabels={sourceLabels}
           timeZone={appUser.timeZone}
           assist={assist}
@@ -329,11 +360,15 @@ export default async function ResearchProjectPage(props: {
   // never reaches these numbers.
   const draftNavigation = draftSections.map((section) => ({
     id: section.id,
+    parentId: section.parentId,
     title: section.title,
-    words: countSectionWords(section.studentContent),
+    words: section.parentId === null ? 0 : countSectionWords(section.studentContent),
     wordTarget: section.wordTarget,
   }));
-  const targets = draftNavigation.flatMap(({ wordTarget }) => wordTarget === null ? [] : [wordTarget]);
+  // The paper's target is its chapters' targets: a part's target is a share of
+  // its chapter's, so summing both would count every word twice.
+  const targets = draftNavigation.flatMap(({ parentId, wordTarget }) =>
+    parentId !== null || wordTarget === null ? [] : [wordTarget]);
 
   const launchToken = !initialChat && searchParams.tab === undefined && typeof searchParams.ask === "string"
     ? searchParams.ask

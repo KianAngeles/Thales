@@ -1,8 +1,15 @@
 import "server-only";
 
-import { Prisma } from "@prisma/client";
+import { randomBytes } from "node:crypto";
+import { Prisma, type ResearchTemplate } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { assignmentRefusal } from "@/src/features/research/domain/outline";
+import {
+  insertIntoChapter,
+  outlineBlocksAreValid,
+} from "@/src/features/research/domain/outline-tree";
+import { OPENING_PART, partContext, startingParts } from "@/src/features/research/domain/template-parts";
+import { sectionWordTarget } from "@/src/features/research/domain/templates";
 import { renumberStatements } from "@/src/features/research/server/renumber";
 
 // Reading and writing outline sections.
@@ -15,6 +22,16 @@ import { renumberStatements } from "@/src/features/research/server/renumber";
 // Nothing in this file makes an AI call. Skeleton creation, renaming,
 // reordering, deleting and assigning are all free — the one metered operation
 // in R4 is brief generation, which lives in `server/outline.ts`.
+//
+// ## Chapters and parts (piece 2a)
+//
+// A part is a section whose parentId points at its chapter; a chapter has
+// parentId null and **holds no writing**. Every write of writing — student
+// text, AI text, a source or note assignment — carries `parentId: { not: null }`
+// in its owner-scoped `where`, so a chapter id updates nothing and reads as "not
+// found", race-free and without a separate check. `order` stays one flat,
+// contiguous sequence in which each chapter is followed by its parts
+// (domain/outline-tree.ts); every insert and reorder here keeps that.
 
 const sectionSelect = {
   id: true,
@@ -28,6 +45,8 @@ const sectionSelect = {
   createdAt: true,
   updatedAt: true,
   projectId: true,
+  parentId: true,
+  format: true,
   // Ids only. The board resolves titles from the sources it already holds,
   // rather than paying for a join on every read — the same thing the project
   // page already does for note source titles.
@@ -92,7 +111,17 @@ async function nextOrder(userId: string, projectId: string): Promise<number> {
   return (result._max.order ?? -1) + 1;
 }
 
-export type CreateSectionInput = {
+/**
+ * A section id, made here rather than by Prisma when a batch has to refer to a
+ * row it is still inserting (a chapter's opening points at the chapter). The
+ * same shape as a cuid, so nothing that checks ids can tell the difference.
+ */
+export function newSectionId(): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  return "c" + [...randomBytes(24)].map((byte) => alphabet[byte % alphabet.length]).join("");
+}
+
+export type CreateChapterInput = {
   projectId: string;
   slot: string;
   title: string;
@@ -100,15 +129,19 @@ export type CreateSectionInput = {
 };
 
 /**
- * A section the student added by hand.
+ * A chapter the student added by hand, with the one "Chapter opening" part it
+ * starts with — chapters never hold writing themselves, so a chapter with
+ * nowhere to write would be a dead end (spec, "Calls made during the builder
+ * check").
  *
  * `slot` is free text by design — `ResearchSection.slot` is a String precisely
  * so a student may add a section no template ever named (data-model.md §3).
+ * Both rows go in one batch, appended after everything else.
  */
-export async function createSection(
+export async function createChapter(
   userId: string,
-  input: CreateSectionInput,
-): Promise<OutlineSection | null> {
+  input: CreateChapterInput,
+): Promise<{ chapter: OutlineSection; opening: OutlineSection } | null> {
   // Ownership of the parent, established before writing a child that points at
   // it. A create cannot be scoped by a `where`, so this is the one place the
   // check has to be its own query.
@@ -121,19 +154,156 @@ export async function createSection(
     return null;
   }
 
-  const row = await prisma.researchSection.create({
-    data: {
-      projectId: input.projectId,
-      userId,
-      slot: input.slot,
-      title: input.title,
-      wordTarget: input.wordTarget,
-      order: await nextOrder(userId, input.projectId),
-    },
-    select: sectionSelect,
+  const order = await nextOrder(userId, input.projectId);
+  const chapterId = newSectionId();
+  const base = { projectId: input.projectId, userId, wordTarget: input.wordTarget };
+
+  const [chapter, opening] = await prisma.$transaction([
+    prisma.researchSection.create({
+      data: { ...base, id: chapterId, slot: input.slot, title: input.title, order },
+      select: sectionSelect,
+    }),
+    prisma.researchSection.create({
+      data: { ...base, id: newSectionId(), parentId: chapterId, slot: OPENING_PART.slot, title: OPENING_PART.title, order: order + 1 },
+      select: sectionSelect,
+    }),
+  ]);
+
+  return { chapter: toOutlineSection(chapter), opening: toOutlineSection(opening) };
+}
+
+type NewPart = { slot: string; title: string; wordTarget: number | null };
+
+/**
+ * Insert parts at the end of one chapter's block, in one batch: each new row
+ * lands past the current maximum, then the whole project is renumbered into
+ * the intended order. Renumbering everything is what keeps `order` contiguous
+ * when the chapter is not the last one, and it repairs an outline that was
+ * already holed.
+ */
+async function insertParts(
+  userId: string,
+  chapter: { id: string; projectId: string },
+  parts: NewPart[],
+): Promise<OutlineSection[]> {
+  if (parts.length === 0) {
+    return [];
+  }
+
+  const rows = await prisma.researchSection.findMany({
+    where: { projectId: chapter.projectId, userId },
+    orderBy: { order: "asc" },
+    select: { id: true, parentId: true, order: true },
   });
 
-  return toOutlineSection(row);
+  const newIds = parts.map(() => newSectionId());
+  const intended = insertIntoChapter(rows, chapter.id, newIds);
+  const firstFree = (rows.at(-1)?.order ?? -1) + 1;
+
+  const results = await prisma.$transaction([
+    ...parts.map((part, index) =>
+      prisma.researchSection.create({
+        data: {
+          id: newIds[index],
+          projectId: chapter.projectId,
+          userId,
+          parentId: chapter.id,
+          slot: part.slot,
+          title: part.title,
+          wordTarget: part.wordTarget,
+          order: firstFree + index,
+        },
+        select: sectionSelect,
+      }),
+    ),
+    ...renumberStatements(intended, (id, order) =>
+      prisma.researchSection.updateMany({
+        where: { id, projectId: chapter.projectId, userId },
+        data: { order },
+      }),
+    ),
+  ]);
+
+  return (results.slice(0, parts.length) as ResearchSectionRow[]).map((row) =>
+    toOutlineSection({ ...row, order: intended.indexOf(row.id) }),
+  );
+}
+
+/** The chapter a part would go under: the caller's, and a chapter, or null. */
+async function findChapter(userId: string, chapterId: string) {
+  return prisma.researchSection.findFirst({
+    where: { id: chapterId, userId, parentId: null },
+    select: {
+      id: true,
+      projectId: true,
+      slot: true,
+      wordTarget: true,
+      project: { select: { template: true, subQuestions: true, hypotheses: true } },
+    },
+  });
+}
+
+/**
+ * One part, appended at the end of its chapter. Null when `chapterId` is not
+ * one of the caller's chapters — a part, a stranger's row, or nothing — so
+ * there is never a second level of nesting.
+ */
+export async function createPart(
+  userId: string,
+  input: { chapterId: string } & NewPart,
+): Promise<OutlineSection | null> {
+  const chapter = await findChapter(userId, input.chapterId);
+
+  if (!chapter) {
+    return null;
+  }
+
+  const [created] = await insertParts(userId, chapter, [
+    { slot: input.slot, title: input.title, wordTarget: input.wordTarget },
+  ]);
+
+  return created ?? null;
+}
+
+/** A chapter's starting parts, with word targets split from the chapter's. */
+export function startingPartRows(
+  template: ResearchTemplate,
+  chapter: { slot: string; wordTarget: number | null },
+  project: { subQuestions: unknown; hypotheses: unknown },
+): NewPart[] {
+  return startingParts(template, chapter.slot, partContext(project)).map((part) => ({
+    slot: part.slot,
+    title: part.title,
+    wordTarget: sectionWordTarget(part.wordShare, chapter.wordTarget ?? 0),
+  }));
+}
+
+/**
+ * "Add standard parts": the chapter's starting parts whose slot it does not
+ * already have, appended in template order. Free — no AI call, no meter.
+ * Null when `chapterId` is not one of the caller's chapters.
+ */
+export async function addStandardParts(
+  userId: string,
+  chapterId: string,
+): Promise<{ created: number } | null> {
+  const chapter = await findChapter(userId, chapterId);
+
+  if (!chapter) {
+    return null;
+  }
+
+  const existing = await prisma.researchSection.findMany({
+    where: { parentId: chapter.id, userId },
+    select: { slot: true },
+  });
+  const present = new Set(existing.map((part) => part.slot));
+  const missing = startingPartRows(chapter.project.template, chapter, chapter.project)
+    .filter((part) => !present.has(part.slot));
+
+  const created = await insertParts(userId, chapter, missing);
+
+  return { created: created.length };
 }
 
 export async function renameSection(
@@ -181,6 +351,10 @@ export async function renameSection(
  * to leave behind. The extra statements are free inside a batch that is already
  * being sent.
  *
+ * **Deleting a chapter deletes its parts** in the same batch. Deleting a
+ * chapter's last part leaves the chapter in place, empty, for the student to
+ * add to again.
+ *
  * Notes filed under this section survive it: `ResearchNote.sectionId` is
  * SetNull, so they return to the project-level list. That is what the delete
  * confirmation promises, and the migration test asserts it.
@@ -198,22 +372,31 @@ export async function deleteSection(
   // found by project, and the project is only known from the row being removed.
   const section = await prisma.researchSection.findFirst({
     where: { id: sectionId, userId },
-    select: { id: true, projectId: true },
+    select: { id: true, projectId: true, parentId: true },
   });
 
   if (!section) {
     return false;
   }
 
+  const isChapterRow = section.parentId === null;
   const remaining = await prisma.researchSection.findMany({
     where: { projectId: section.projectId, userId, id: { not: sectionId } },
     orderBy: { order: "asc" },
-    select: { id: true },
+    select: { id: true, parentId: true },
   });
 
-  const orderedIds = remaining.map((row) => row.id);
+  const orderedIds = remaining
+    .filter((row) => !(isChapterRow && row.parentId === sectionId))
+    .map((row) => row.id);
 
   await prisma.$transaction([
+    // A chapter takes its parts with it, explicitly: the database refuses a
+    // chapter delete that would orphan them (onDelete: Restrict), so student
+    // writing only goes after the confirmation that counted it.
+    ...(isChapterRow
+      ? [prisma.researchSection.deleteMany({ where: { parentId: sectionId, projectId: section.projectId, userId } })]
+      : []),
     prisma.researchSection.deleteMany({
       where: { id: sectionId, userId },
     }),
@@ -252,6 +435,10 @@ export async function deleteSection(
  *
  * Every statement carries `userId` and `projectId`, so an id belonging to
  * someone else updates nothing instead of reordering a stranger's outline.
+ *
+ * **Refused, with nothing moved, unless the result is a valid outline**: the
+ * ids must be exactly this project's rows, once each, and every part must stay
+ * in its chapter's block (`outlineBlocksAreValid`). Returns false then.
  */
 export async function reorderSections(
   userId: string,
@@ -260,6 +447,21 @@ export async function reorderSections(
 ): Promise<boolean> {
   if (orderedIds.length === 0) {
     return true;
+  }
+
+  const rows = await prisma.researchSection.findMany({
+    where: { projectId, userId },
+    select: { id: true, parentId: true },
+  });
+  const parentOf = new Map(rows.map((row) => [row.id, row.parentId]));
+
+  if (
+    new Set(orderedIds).size !== orderedIds.length ||
+    orderedIds.length !== rows.length ||
+    orderedIds.some((id) => !parentOf.has(id)) ||
+    !outlineBlocksAreValid(orderedIds.map((id, order) => ({ id, parentId: parentOf.get(id) ?? null, order })))
+  ) {
+    return false;
   }
 
   await prisma.$transaction(
@@ -304,7 +506,8 @@ export async function setSourceAssignment(
 ): Promise<AssignmentOutcome> {
   const [section, source] = await Promise.all([
     prisma.researchSection.findFirst({
-      where: { id: input.sectionId, userId },
+      // Parts only: a chapter holds no sources of its own.
+      where: { id: input.sectionId, userId, parentId: { not: null } },
       select: { id: true, projectId: true, userId: true },
     }),
     prisma.researchSource.findFirst({
@@ -367,7 +570,8 @@ export async function setNoteAssignment(
     }),
     input.sectionId
       ? prisma.researchSection.findFirst({
-          where: { id: input.sectionId, userId },
+          // Parts only: a chapter holds no notes of its own.
+          where: { id: input.sectionId, userId, parentId: { not: null } },
           select: { id: true, projectId: true, userId: true },
         })
       : Promise.resolve(null),

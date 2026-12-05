@@ -12,7 +12,7 @@ import {
 import { buildSynthesisDigest, readSectionBrief } from "@/src/features/research/domain/outline";
 import { readGapAnalysis, readThemeMap } from "@/src/features/research/domain/synthesis";
 import { readSubQuestions } from "@/src/features/research/domain/project-fields";
-import { segmentSectionText } from "@/src/features/research/domain/section-text";
+import { outlineTitleLabels, segmentSectionText } from "@/src/features/research/domain/section-text";
 import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
@@ -104,12 +104,17 @@ export function prepareProjectReview(
   artifacts: readonly ResearchArtifactRow[],
 ) {
   const outlineById = new Map(outline.map((section) => [section.id, section]));
-  const sections = drafts.map((draft) => ({
+  // Parts only: a chapter holds no writing. Each is named with its chapter and
+  // judged against the chapter's brief unless it has its own (piece 2a).
+  const labels = outlineTitleLabels(drafts);
+  const sections = drafts.filter((draft) => draft.parentId !== null).map((draft) => ({
     id: draft.id,
-    title: draft.title,
+    title: labels.get(draft.id) ?? draft.title,
     wordTarget: draft.wordTarget,
     studentContent: draft.studentContent,
-    brief: outlineById.get(draft.id)?.brief ?? null,
+    brief: outlineById.get(draft.id)?.brief
+      ?? (draft.parentId ? outlineById.get(draft.parentId)?.brief : null)
+      ?? null,
     slot: outlineById.get(draft.id)?.slot ?? "",
     sourceIds: [...(outlineById.get(draft.id)?.sourceIds ?? [])].sort(),
   }));

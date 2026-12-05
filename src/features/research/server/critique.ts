@@ -27,7 +27,7 @@ import {
   renderPack,
   type SectionPackResult,
 } from "@/src/features/research/server/source-pack";
-import type { DraftSection } from "@/src/features/research/server/drafting";
+import { sectionLine, type DraftSection } from "@/src/features/research/server/drafting";
 
 // R5-6: critique — the student's text read back to them, with what is wrong.
 //
@@ -192,7 +192,8 @@ export function buildCritiquePrompt(
     ...(options.strict ? CITATION_STRICT_PREFIX : []),
     "You are reviewing one section a student wrote for their own paper. You do not rewrite it. You point out problems for them to fix themselves.",
     `Research question: ${input.researchQuestion ?? "(not yet saved)"}`,
-    `The section: "${section.title}" (${section.slot}). Level: ${input.level}. Paper type: ${input.paperType}.`,
+    // Named as a part of its chapter when it is one (piece 2a).
+    `${sectionLine({ ...section, wordTarget: null })} Level: ${input.level}. Paper type: ${input.paperType}.`,
     "Report only these kinds of problem:",
     '- "unsupported-claim": a claim about the literature with no citation, or one its cited source does not support.',
     '- "citation-mismatch": a cited source\'s notes do not say what the sentence claims.',
