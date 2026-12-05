@@ -4,6 +4,8 @@ import { startTransition, useActionState, useState } from "react";
 import {
   addPartAction,
   addStandardPartsAction,
+  refreshFindingsPartsAction,
+  refreshThemePartsAction,
   type OutlineFormState,
 } from "@/src/features/research/actions/outline";
 import type { ChapterMenu } from "@/src/features/research/domain/template-parts";
@@ -15,7 +17,10 @@ import { Menu, MenuItem, MenuSeparator } from "@/src/ui/menu";
 // Adding parts to one chapter (piece 2a): "+ Add part" offers the chapter's
 // template parts it does not have yet — Objectives among them, which is never
 // created on its own — then a custom part; "Add standard parts" adds every
-// missing starting part at once. Both are free: no AI call, so no cost line.
+// missing starting part at once and re-splits the chapter's word targets so its
+// parts add up again. Piece 2b adds "Refresh from Synthesis" on the literature
+// chapter and "Refresh from questions" on Results, shown only when they would
+// add something. All are free: no AI call, so no cost line.
 
 export function ChapterPartControls({
   projectId,
@@ -33,6 +38,10 @@ export function ChapterPartControls({
     addStandardPartsAction,
     {},
   );
+  const [refreshState, refresh, refreshing] = useActionState<OutlineFormState, FormData>(
+    menu.refresh?.kind === "questions" ? refreshFindingsPartsAction : refreshThemePartsAction,
+    {},
+  );
   const [naming, setNaming] = useState(false);
 
   function submitSlot(slot: string) {
@@ -43,7 +52,8 @@ export function ChapterPartControls({
     startTransition(() => addPart(data));
   }
 
-  const message = partState.message ?? standardState.message;
+  const message = partState.message ?? standardState.message ?? refreshState.message;
+  const notice = refreshState.notice;
 
   return (
     <div className="space-y-2">
@@ -64,17 +74,35 @@ export function ChapterPartControls({
         </Menu>
 
         {menu.missingStandard > 0 ? (
-          <form action={addStandard}>
+          <form action={addStandard} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <input type="hidden" name="projectId" value={projectId} />
             <input type="hidden" name="chapterId" value={chapterId} />
-            <Button type="submit" variant="ghost" size="sm" disabled={addingStandard}>
+            <Button type="submit" variant="ghost" size="sm" disabled={addingStandard} aria-describedby={`resplit-${chapterId}`}>
               {addingStandard ? "Adding" : "Add standard parts"}
+            </Button>
+            <span id={`resplit-${chapterId}`} className="text-meta text-faint">
+              Word targets in this chapter are re-split.
+            </span>
+          </form>
+        ) : null}
+
+        {menu.refresh ? (
+          <form action={refresh}>
+            <input type="hidden" name="projectId" value={projectId} />
+            <input type="hidden" name="chapterId" value={chapterId} />
+            <Button type="submit" variant="ghost" size="sm" disabled={refreshing}>
+              {refreshing
+                ? "Adding"
+                : menu.refresh.kind === "synthesis"
+                  ? "Refresh from Synthesis"
+                  : "Refresh from questions"}
             </Button>
           </form>
         ) : null}
       </div>
 
       {message ? <p role="alert" className="text-meta leading-5 text-warning">{message}</p> : null}
+      {notice && !message ? <p role="status" className="text-meta leading-5 text-muted">{notice}</p> : null}
 
       <Dialog open={naming} onClose={() => setNaming(false)} title={`Add a part to ${chapterTitle}`}>
         <form

@@ -1188,8 +1188,20 @@ model ResearchSection {
   parentId String?
   parent   ResearchSection?  @relation("SectionParts", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   parts    ResearchSection[] @relation("SectionParts")
-  /// The chosen format for a part. 2b fills this; 2a only stores it.
-  format   String?
+  /// The chosen format key for a part (domain/part-formats.ts). Read only
+  /// through `resolveFormat`, so a key that is not valid for the slot reads as
+  /// the slot's default.
+  format          String?
+  /// Options for the chosen format, e.g. {"beneficiaries": ["Students", "Teachers"]}.
+  /// Read only through `readFormatOptions`.
+  formatOptions   Json?
+  /// The format key that produced the current aiContent. Written only by
+  /// server/section-draft.ts, like aiContentMode; drives the "Outdated" note.
+  aiContentFormat String?
+  /// The diagram that came with the current aiContent (Conceptual Framework
+  /// only). Written with aiContent, cleared with it. Read only through
+  /// `readFrameworkDiagram`.
+  aiDiagram       Json?
 
   /// What makes skeleton creation idempotent under a double-submit:
   /// createMany with skipDuplicates relies on this rather than on a

@@ -1,16 +1,30 @@
 import "server-only";
 
 import { randomBytes } from "node:crypto";
-import { Prisma, type ResearchTemplate } from "@prisma/client";
+import { Prisma, ResearchArtifactKind, type ResearchTemplate } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { assignmentRefusal } from "@/src/features/research/domain/outline";
 import {
   insertIntoChapter,
   outlineBlocksAreValid,
 } from "@/src/features/research/domain/outline-tree";
-import { OPENING_PART, partContext, startingParts } from "@/src/features/research/domain/template-parts";
+import {
+  LITERATURE_CHAPTER,
+  OPENING_PART,
+  RESULTS_CHAPTER,
+  missingFindingsParts,
+  missingThemeParts,
+  partContext,
+  splitChapterTarget,
+  startingParts,
+  templateShares,
+} from "@/src/features/research/domain/template-parts";
+import { readSubQuestions } from "@/src/features/research/domain/project-fields";
+import { readThemeMap } from "@/src/features/research/domain/synthesis";
+import { getArtifact } from "@/src/features/research/server/artifacts";
+import { formatsFor, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import { sectionWordTarget } from "@/src/features/research/domain/templates";
-import { renumberStatements } from "@/src/features/research/server/renumber";
+import { RENUMBER_TRANSACTION, renumberStatements } from "@/src/features/research/server/renumber";
 
 // Reading and writing outline sections.
 //
@@ -181,10 +195,18 @@ type NewPart = { slot: string; title: string; wordTarget: number | null };
  * when the chapter is not the last one, and it repairs an outline that was
  * already holed.
  */
+/**
+ * With `resplit`, every part's word target in the chapter — the new ones and
+ * those already there — is set from the chapter's target by
+ * splitChapterTarget, in the same transaction as the insert (piece 2b).
+ */
+type Resplit = { template: ResearchTemplate; chapterSlot: string; chapterTarget: number | null };
+
 async function insertParts(
   userId: string,
   chapter: { id: string; projectId: string },
   parts: NewPart[],
+  resplit?: Resplit,
 ): Promise<OutlineSection[]> {
   if (parts.length === 0) {
     return [];
@@ -193,12 +215,24 @@ async function insertParts(
   const rows = await prisma.researchSection.findMany({
     where: { projectId: chapter.projectId, userId },
     orderBy: { order: "asc" },
-    select: { id: true, parentId: true, order: true },
+    select: { id: true, parentId: true, order: true, slot: true },
   });
 
   const newIds = parts.map(() => newSectionId());
   const intended = insertIntoChapter(rows, chapter.id, newIds);
   const firstFree = (rows.at(-1)?.order ?? -1) + 1;
+
+  const existingParts = rows.filter((row) => row.parentId === chapter.id);
+  const targets = resplit
+    ? splitChapterTarget(
+        resplit.chapterTarget,
+        templateShares(resplit.template, resplit.chapterSlot, [
+          ...existingParts.map(({ id, slot }) => ({ id, slot })),
+          ...parts.map((part, index) => ({ id: newIds[index], slot: part.slot })),
+        ]),
+      )
+    : null;
+  const targetOf = (id: string, fallback: number | null) => (targets ? (targets.get(id) ?? null) : fallback);
 
   const results = await prisma.$transaction([
     ...parts.map((part, index) =>
@@ -210,19 +244,33 @@ async function insertParts(
           parentId: chapter.id,
           slot: part.slot,
           title: part.title,
-          wordTarget: part.wordTarget,
+          wordTarget: targetOf(newIds[index], part.wordTarget),
           order: firstFree + index,
         },
         select: sectionSelect,
       }),
     ),
-    ...renumberStatements(intended, (id, order) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId: chapter.projectId, userId },
-        data: { order },
-      }),
+    ...(targets
+      ? existingParts.map((row) =>
+          prisma.researchSection.updateMany({
+            where: { id: row.id, projectId: chapter.projectId, userId, parentId: chapter.id },
+            data: { wordTarget: targets.get(row.id) ?? null },
+          }),
+        )
+      : []),
+    ...renumberStatements(
+      intended,
+      (id, order) =>
+        prisma.researchSection.updateMany({
+          where: { id, projectId: chapter.projectId, userId },
+          data: { order },
+        }),
+      new Map([
+        ...rows.map((row) => [row.id, row.order] as const),
+        ...newIds.map((id, index) => [id, firstFree + index] as const),
+      ]),
     ),
-  ]);
+  ], RENUMBER_TRANSACTION);
 
   return (results.slice(0, parts.length) as ResearchSectionRow[]).map((row) =>
     toOutlineSection({ ...row, order: intended.indexOf(row.id) }),
@@ -230,6 +278,41 @@ async function insertParts(
 }
 
 /** The chapter a part would go under: the caller's, and a chapter, or null. */
+/**
+ * Sets a part's format, and with Per beneficiary its groups (piece 2b).
+ *
+ * False — writing nothing — when the row is not the caller's, is a chapter,
+ * or `format` is not one of the part's own formats. Writes `format`, and
+ * `formatOptions` only when beneficiaries are sent, so switching to Paragraphs
+ * and back keeps the groups the student picked. Never touches either text.
+ */
+export async function setPartFormat(
+  userId: string,
+  sectionId: string,
+  input: { format: string; beneficiaries?: string[] },
+): Promise<boolean> {
+  const part = await prisma.researchSection.findFirst({
+    where: { id: sectionId, userId, parentId: { not: null } },
+    select: { id: true, slot: true },
+  });
+
+  if (!part || !formatsFor(part.slot).some((format) => format.key === input.format)) {
+    return false;
+  }
+
+  const { count } = await prisma.researchSection.updateMany({
+    where: { id: sectionId, userId, parentId: { not: null } },
+    data: {
+      format: input.format,
+      ...(input.beneficiaries === undefined
+        ? {}
+        : { formatOptions: readFormatOptions({ beneficiaries: input.beneficiaries }) }),
+    },
+  });
+
+  return count === 1;
+}
+
 async function findChapter(userId: string, chapterId: string) {
   return prisma.researchSection.findFirst({
     where: { id: chapterId, userId, parentId: null },
@@ -270,8 +353,9 @@ export function startingPartRows(
   template: ResearchTemplate,
   chapter: { slot: string; wordTarget: number | null },
   project: { subQuestions: unknown; hypotheses: unknown },
+  themeNames: readonly string[] = [],
 ): NewPart[] {
-  return startingParts(template, chapter.slot, partContext(project)).map((part) => ({
+  return startingParts(template, chapter.slot, partContext(project), themeNames).map((part) => ({
     slot: part.slot,
     title: part.title,
     wordTarget: sectionWordTarget(part.wordShare, chapter.wordTarget ?? 0),
@@ -301,7 +385,76 @@ export async function addStandardParts(
   const missing = startingPartRows(chapter.project.template, chapter, chapter.project)
     .filter((part) => !present.has(part.slot));
 
-  const created = await insertParts(userId, chapter, missing);
+  // The chapter's targets are re-split so its parts add up to it again.
+  const created = await insertParts(userId, chapter, missing, resplitFor(chapter));
+
+  return { created: created.length };
+}
+
+function resplitFor(chapter: { slot: string; wordTarget: number | null; project: { template: ResearchTemplate } }): Resplit {
+  return { template: chapter.project.template, chapterSlot: chapter.slot, chapterTarget: chapter.wordTarget };
+}
+
+async function chapterParts(userId: string, chapterId: string) {
+  return prisma.researchSection.findMany({
+    where: { parentId: chapterId, userId },
+    select: { slot: true, title: true },
+  });
+}
+
+/**
+ * "Refresh from Synthesis" (piece 2b): a part for each Synthesis theme the
+ * literature chapter has no part for, matched by slot so a part the student
+ * renamed still counts. Only adds — never deletes, renames or touches text —
+ * and makes no AI call. Null when `chapterId` is not the caller's literature
+ * chapter.
+ */
+export async function refreshThemeParts(
+  userId: string,
+  chapterId: string,
+): Promise<{ created: number } | null> {
+  const chapter = await findChapter(userId, chapterId);
+
+  if (!chapter || chapter.slot !== LITERATURE_CHAPTER) {
+    return null;
+  }
+
+  const artifact = await getArtifact(userId, chapter.projectId, ResearchArtifactKind.THEME_MAP);
+  const names = artifact ? readThemeMap(artifact.content).themes.map((theme) => theme.name) : [];
+  const missing = missingThemeParts(names, await chapterParts(userId, chapter.id));
+  const created = await insertParts(
+    userId,
+    chapter,
+    missing.map((part) => ({ ...part, wordTarget: null })),
+    resplitFor(chapter),
+  );
+
+  return { created: created.length };
+}
+
+/**
+ * "Refresh from questions" (piece 2b): a Findings part for each specific
+ * question the results chapter has no part for. Same rules as
+ * refreshThemeParts. Null when `chapterId` is not the caller's results chapter.
+ */
+export async function refreshFindingsParts(
+  userId: string,
+  chapterId: string,
+): Promise<{ created: number } | null> {
+  const chapter = await findChapter(userId, chapterId);
+
+  if (!chapter || chapter.slot !== RESULTS_CHAPTER) {
+    return null;
+  }
+
+  const questions = readSubQuestions(chapter.project.subQuestions).map((entry) => entry.question);
+  const missing = missingFindingsParts(questions, await chapterParts(userId, chapter.id));
+  const created = await insertParts(
+    userId,
+    chapter,
+    missing.map((part) => ({ ...part, wordTarget: null })),
+    resplitFor(chapter),
+  );
 
   return { created: created.length };
 }
@@ -383,7 +536,7 @@ export async function deleteSection(
   const remaining = await prisma.researchSection.findMany({
     where: { projectId: section.projectId, userId, id: { not: sectionId } },
     orderBy: { order: "asc" },
-    select: { id: true, parentId: true },
+    select: { id: true, parentId: true, order: true },
   });
 
   const orderedIds = remaining
@@ -400,13 +553,16 @@ export async function deleteSection(
     prisma.researchSection.deleteMany({
       where: { id: sectionId, userId },
     }),
-    ...renumberStatements(orderedIds, (id, order) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId: section.projectId, userId },
-        data: { order },
-      }),
+    ...renumberStatements(
+      orderedIds,
+      (id, order) =>
+        prisma.researchSection.updateMany({
+          where: { id, projectId: section.projectId, userId },
+          data: { order },
+        }),
+      new Map(remaining.map((row) => [row.id, row.order])),
     ),
-  ]);
+  ], RENUMBER_TRANSACTION);
 
   return true;
 }
@@ -451,7 +607,7 @@ export async function reorderSections(
 
   const rows = await prisma.researchSection.findMany({
     where: { projectId, userId },
-    select: { id: true, parentId: true },
+    select: { id: true, parentId: true, order: true },
   });
   const parentOf = new Map(rows.map((row) => [row.id, row.parentId]));
 
@@ -465,12 +621,16 @@ export async function reorderSections(
   }
 
   await prisma.$transaction(
-    renumberStatements(orderedIds, (id, order) =>
-      prisma.researchSection.updateMany({
-        where: { id, projectId, userId },
-        data: { order },
-      }),
+    renumberStatements(
+      orderedIds,
+      (id, order) =>
+        prisma.researchSection.updateMany({
+          where: { id, projectId, userId },
+          data: { order },
+        }),
+      new Map(rows.map((row) => [row.id, row.order])),
     ),
+    RENUMBER_TRANSACTION,
   );
 
   return true;

@@ -13,6 +13,8 @@ import {
   modeAvailability,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
+import { formatBlockedReason } from "@/src/features/research/domain/part-formats";
+import { setPartFormat } from "@/src/features/research/server/sections";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { assembleSectionPack } from "@/src/features/research/server/source-pack";
 import { BareCitationError } from "@/src/features/research/server/citation-validation";
@@ -108,7 +110,49 @@ async function gateMode(
     return { refusal: unavailableReason(mode, availability.reason) } as const;
   }
 
+  // Per beneficiary with nobody picked (piece 2b): the picker disables
+  // Structure and Draft with this sentence; Coach is never held back by it.
+  const formatRefusal = mode === DraftAssistMode.COACH
+    ? null
+    : formatBlockedReason(section.format ?? null, section.beneficiaries ?? []);
+
+  if (formatRefusal) {
+    return { refusal: formatRefusal } as const;
+  }
+
   return { section, sectionPack, preferences } as const;
+}
+
+export type PartFormatFormState = { message?: string; saved?: boolean };
+
+/**
+ * Saves a part's format, and with Per beneficiary the groups it covers
+ * (piece 2b). Free: no AI call, nothing metered. `setBeneficiaries` says the
+ * beneficiary list was sent at all, so an empty list can clear it.
+ */
+export async function setPartFormatAction(
+  _prevState: PartFormatFormState,
+  formData: FormData,
+): Promise<PartFormatFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const sectionId = String(formData.get("sectionId") ?? "").trim();
+  const format = String(formData.get("format") ?? "").trim();
+  const beneficiaries = formData.get("setBeneficiaries") === "1"
+    ? formData.getAll("beneficiary").map((entry) => String(entry))
+    : undefined;
+
+  if (!projectId || !sectionId || !format) {
+    return { message: "Choose a format for this part." };
+  }
+
+  if (!(await setPartFormat(appUser.id, sectionId, { format, beneficiaries }))) {
+    return { message: "That format is not available for this part." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true };
 }
 
 /** Confirms Draft for this section without saving a selection or generating. */

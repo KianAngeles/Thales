@@ -23,6 +23,9 @@ export type FakeSection = {
   title: string;
   order: number;
   format: string | null;
+  formatOptions: unknown;
+  aiContentFormat: string | null;
+  aiDiagram: unknown;
   brief: unknown;
   briefEditedAt: Date | null;
   generationCount: number;
@@ -132,6 +135,9 @@ export function createSectionStore() {
       id: data.id ?? "auto" + counter,
       parentId: null,
       format: null,
+      formatOptions: null,
+      aiContentFormat: null,
+      aiDiagram: null,
       brief: null,
       briefEditedAt: null,
       generationCount: 0,

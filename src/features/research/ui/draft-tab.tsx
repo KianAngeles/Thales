@@ -161,7 +161,7 @@ export function DraftTab({
             projectId={projectId}
             chapterId={selected.id}
             chapterTitle={selected.title}
-            menu={chapterMenus.get(selected.id) ?? { menu: [], missingStandard: 0 }}
+            menu={chapterMenus.get(selected.id) ?? { menu: [], missingStandard: 0, refresh: null }}
           />
         </div>
       ) : (
@@ -182,6 +182,11 @@ export function DraftTab({
             aiFirstUsed: selected.aiFirstUsedAt
               ? formatDay(selected.aiFirstUsedAt, timeZone)
               : null,
+            slot: selected.slot,
+            format: selected.format,
+            formatOptions: selected.formatOptions,
+            aiContentFormat: selected.aiContentFormat,
+            aiDiagram: selected.aiDiagram,
           }}
           sources={sourceLabels}
           assist={assist}

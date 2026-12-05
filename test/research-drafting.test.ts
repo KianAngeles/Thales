@@ -38,6 +38,7 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
 import {
   buildCoachPrompt,
   buildProsePrompt,
+  proseRequestSize,
   isGeneratedProse,
   runSectionCoach,
   runSectionProse,
@@ -402,3 +403,121 @@ describe("describing a part to the model", () => {
       .toContain('The section: "Introduction" (introduction), about 1200 words.');
   });
 });
+
+describe("a part's format and Question-phase answers in the prompt (piece 2b)", () => {
+  const significance = (extra: Partial<ProseDraftInput["section"]> = {}): ProseDraftInput => ({
+    ...proseInput,
+    section: {
+      title: "Significance of the Study", slot: "significance", wordTarget: 300, brief: null,
+      chapter: { title: "The Problem and Its Setting", slot: "introduction" },
+      format: { key: "per-beneficiary", label: "Per beneficiary", instruction: "One paragraph per group.", needsBeneficiaries: true },
+      beneficiaries: ["Students", "Teachers"],
+      ...extra,
+    },
+  });
+
+  it("puts the format and beneficiaries in the prompt, right after the part's line", () => {
+    const prompt = buildProsePrompt(significance(), "DRAFT", { strict: false });
+    const lines = prompt.split("\n");
+    const at = lines.indexOf('The part: "Significance of the Study" in chapter "The Problem and Its Setting", about 300 words.');
+
+    expect(lines[at + 1]).toBe("Format: Per beneficiary. One paragraph per group.");
+    expect(lines[at + 2]).toBe("Beneficiaries to cover, one paragraph each: Students, Teachers.");
+  });
+
+  it("gives Structure and Coach the same lines", () => {
+    expect(buildProsePrompt(significance(), "STRUCTURE", { strict: true })).toContain("Format: Per beneficiary. One paragraph per group.");
+    const coach = buildCoachPrompt({ ...significance(), studentText: "" }, { strict: false });
+    expect(coach).toContain("Format: Per beneficiary. One paragraph per group.");
+    expect(coach).toContain("Beneficiaries to cover, one paragraph each: Students, Teachers.");
+  });
+
+  it("names no beneficiaries for a format that does not need them", () => {
+    const prompt = buildProsePrompt(significance({
+      format: { key: "paragraphs", label: "Paragraphs", instruction: "Explain it in paragraphs." }, beneficiaries: ["Students"],
+    }), "DRAFT", { strict: false });
+
+    expect(prompt).toContain("Format: Paragraphs. Explain it in paragraphs.");
+    expect(prompt).not.toContain("Beneficiaries to cover");
+  });
+
+  it("adds the Question-phase lines after the format", () => {
+    const prompt = buildProsePrompt({
+      ...proseInput,
+      section: {
+        title: "Statement of the Problem", slot: "problem-statement", wordTarget: 200, brief: null,
+        chapter: { title: "The Problem and Its Setting", slot: "introduction" },
+        format: { key: "general-specific", label: "General problem + numbered specific questions", instruction: "State it, then list them." },
+        questionLines: ["The student's specific questions (from their Question phase): 1. How long?"],
+      },
+    }, "DRAFT", { strict: false });
+    const lines = prompt.split("\n");
+
+    expect(lines.indexOf("The student's specific questions (from their Question phase): 1. How long?"))
+      .toBe(lines.indexOf("Format: General problem + numbered specific questions. State it, then list them.") + 1);
+  });
+
+  it("prices the added lines: a part with a format costs at least as much to send", () => {
+    const plain = proseRequestSize(significance({ format: null, beneficiaries: [] }), "DRAFT").promptChars;
+    const shaped = proseRequestSize(significance(), "DRAFT").promptChars;
+
+    expect(shaped).toBeGreaterThan(plain);
+  });
+});
+
+describe("the Conceptual Framework diagram (piece 2b)", () => {
+  const framework = (diagram: "ipo" | "variables" = "ipo"): ProseDraftInput => ({
+    ...proseInput,
+    section: {
+      title: "Conceptual Framework", slot: "conceptual-framework", wordTarget: 300, brief: null,
+      chapter: { title: "The Problem and Its Setting", slot: "introduction" },
+      format: diagram === "ipo"
+        ? { key: "ipo", label: "Input–Process–Output paradigm", instruction: "Explain it as IPO.", diagram: "ipo" }
+        : { key: "variables", label: "Variables (independent → dependent)", instruction: "Explain the variables.", diagram: "variables" },
+    },
+  });
+
+  it("asks for the diagram with Structure and Draft, in the format's shape", () => {
+    for (const mode of ["STRUCTURE", "DRAFT"] as const) {
+      const prompt = buildProsePrompt(framework(), mode, { strict: false });
+      expect(prompt).toContain('Also return "diagram": {"kind":"ipo","input":[…],"process":[…],"output":[…]}');
+      expect(prompt).toContain("Diagram labels are short noun phrases, no citations, and use the student's variables when given.");
+    }
+    expect(buildProsePrompt(framework("variables"), "DRAFT", { strict: false }))
+      .toContain('Also return "diagram": {"kind":"variables","independent":[…],"dependent":[…],"moderating":[…]}');
+  });
+
+  it("asks for no diagram from any other part", () => {
+    expect(buildProsePrompt(proseInput, "DRAFT", { strict: false })).not.toContain('"diagram"');
+  });
+
+  it("reads the diagram alongside the prose, without the markers", () => {
+    const validated = validateProseResponse({
+      paragraphs: [{ text: "Screen time feeds attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time [S1]"], process: ["Survey"], output: ["Attention scores"] },
+    }, "DRAFT", proseInput.sectionPack, "ipo");
+
+    expect(validated?.diagram).toEqual({ kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Attention scores"] });
+  });
+
+  it("keeps the prose when the diagram is broken, and drops only the diagram", () => {
+    const validated = validateProseResponse({
+      paragraphs: [{ text: "Screen time feeds attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time"], process: [] },
+    }, "DRAFT", proseInput.sectionPack, "ipo");
+
+    expect(validated?.text).toContain("Screen time feeds attention");
+    expect(validated?.diagram).toBeNull();
+  });
+
+  it("issues the diagram with the prose from a run", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ topicSentence: "Inputs shape attention [S1].", plan: ["Then process."] }],
+      diagram: { kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] },
+    });
+    const prose = await runSectionProse(framework(), "STRUCTURE");
+
+    expect(prose.diagram).toEqual({ kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] });
+  });
+});
+

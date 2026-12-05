@@ -45,7 +45,7 @@ import {
   sectionWordTarget,
 } from "@/src/features/research/domain/templates";
 import { readOwnedProject } from "@/src/features/research/server/projects";
-import { listArtifacts } from "@/src/features/research/server/artifacts";
+import { getArtifact, listArtifacts } from "@/src/features/research/server/artifacts";
 import {
   assembleSectionPack,
   assembleSourcePack,
@@ -59,6 +59,8 @@ import {
 } from "@/src/features/research/server/outline";
 import {
   addStandardParts,
+  refreshFindingsParts,
+  refreshThemeParts,
   createChapter,
   createPart,
   deleteSection,
@@ -94,6 +96,8 @@ export type OutlineFormState = {
   alreadyPresent?: boolean;
   /** Briefs skipped because the student had edited them. */
   preservedEdits?: number;
+  /** A neutral outcome to show, e.g. "Added 2 parts." or "Already up to date." */
+  notice?: string;
 };
 
 /**
@@ -119,10 +123,13 @@ export async function createOutlineAction(
     return { message: "That project could not be found." };
   }
 
+  // After Synthesis, the literature chapter starts with a part per theme.
+  const themeArtifact = await getArtifact(appUser.id, projectId, ResearchArtifactKind.THEME_MAP);
   const result = await createSkeleton(appUser.id, {
     projectId,
     template: project.template,
     wordTarget: defaultWordTarget(project.level, project.paperType),
+    themeNames: themeArtifact ? readThemeMap(themeArtifact.content).themes.map((theme) => theme.name) : [],
   });
 
   if (!result) {
@@ -683,6 +690,56 @@ export async function addStandardPartsAction(
   revalidatePath(`/research/${projectId}`);
 
   return { saved: true };
+}
+
+/** "Added 1 part." / "Added 3 parts." */
+function addedNotice(count: number): string {
+  return `Added ${count} ${count === 1 ? "part" : "parts"}.`;
+}
+
+async function refreshAction(
+  formData: FormData,
+  refresh: (userId: string, chapterId: string) => Promise<{ created: number } | null>,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const chapterId = String(formData.get("chapterId") ?? "").trim();
+
+  if (!projectId || !chapterId) {
+    return { message: "Chapter reference is missing." };
+  }
+
+  const sections = await listSections(appUser.id, projectId);
+  const chapter = sections.find((section) => section.id === chapterId && isChapter(section));
+  const result = chapter ? await refresh(appUser.id, chapter.id) : null;
+
+  if (!result) {
+    return { message: "That chapter could not be refreshed." };
+  }
+
+  if (result.created === 0) {
+    return { notice: "Already up to date." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true, notice: addedNotice(result.created) };
+}
+
+/** "Refresh from Synthesis": free, adds parts only (piece 2b). */
+export async function refreshThemePartsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  return refreshAction(formData, refreshThemeParts);
+}
+
+/** "Refresh from questions": free, adds parts only (piece 2b). */
+export async function refreshFindingsPartsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  return refreshAction(formData, refreshFindingsParts);
 }
 
 export async function renameSectionAction(

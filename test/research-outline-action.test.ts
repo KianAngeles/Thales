@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   assembleSourcePack: vi.fn(),
   assembleSectionPack: vi.fn(),
   listArtifacts: vi.fn(),
+  getArtifact: vi.fn(async () => null),
   createSkeleton: vi.fn(),
   runOutlineBriefs: vi.fn(),
   runSingleBrief: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("@/src/features/research/server/source-pack", () => ({
 }));
 vi.mock("@/src/features/research/server/artifacts", () => ({
   listArtifacts: mocks.listArtifacts,
+  getArtifact: mocks.getArtifact,
 }));
 vi.mock("@/src/features/research/server/outline", () => ({
   createSkeleton: mocks.createSkeleton,
@@ -240,6 +242,14 @@ describe("creating the outline is free", () => {
       "u1",
       expect.objectContaining({ projectId: "p1", template: ResearchTemplate.IMRAD }),
     );
+  });
+
+  it("gives the literature chapter the Synthesis themes when there is a theme map (piece 2b)", async () => {
+    mocks.getArtifact.mockResolvedValueOnce({ content: { themes: [{ name: "Sleep", claims: [] }, { name: "Mediation", claims: [] }] } } as never);
+    await createOutlineAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.getArtifact).toHaveBeenCalledWith("u1", "p1", "THEME_MAP");
+    expect(mocks.createSkeleton).toHaveBeenCalledWith("u1", expect.objectContaining({ themeNames: ["Sleep", "Mediation"] }));
   });
 
   it("works before a question is saved", async () => {

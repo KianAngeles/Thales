@@ -292,7 +292,7 @@ export function OutlineBoard({
                         projectId={projectId}
                         chapterId={chapter.id}
                         chapterTitle={chapter.title}
-                        menu={chapterMenu(template, chapter.slot, chapterParts.map((part) => part.slot), partContext)}
+                        menu={chapterMenu(template, chapter.slot, chapterParts, partContext)}
                       />
                     </div>
                   </section>

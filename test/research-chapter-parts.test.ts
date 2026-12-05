@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   completeStructured: vi.fn(),
   generateGeminiResearchJson: vi.fn(),
   revalidatePath: vi.fn(),
+  getArtifact: vi.fn(),
 }));
 
 vi.mock("@/src/lib/db/client", () => ({
@@ -51,9 +52,15 @@ vi.mock("@/src/features/research/server/source-pack", () => ({
   renderPack: () => "",
 }));
 vi.mock("@/src/features/research/server/sources", () => ({ listSources: async () => [] }));
+vi.mock("@/src/features/research/server/artifacts", () => ({
+  getArtifact: mocks.getArtifact,
+  listArtifacts: async () => [],
+}));
 
 import {
   addStandardParts,
+  refreshFindingsParts,
+  refreshThemeParts,
   createChapter,
   createPart,
   deleteSection,
@@ -65,6 +72,8 @@ import {
   addPartAction,
   addSectionAction,
   addStandardPartsAction,
+  refreshFindingsPartsAction,
+  refreshThemePartsAction,
   assignNoteAction,
   assignSourceAction,
   reorderSectionsAction,
@@ -374,3 +383,104 @@ describe("a chapter holds no writing", () => {
     expect(await assignNoteAction({}, form({ projectId, sectionId: "a2", noteId: "n1" }))).toEqual({ saved: true });
   });
 });
+
+describe("chapter targets add up, and parts refresh from Synthesis and questions (piece 2b)", () => {
+  const themeMap = (...names: string[]) => ({ content: { themes: names.map((name) => ({ name, claims: [] })), unthemedSourceIds: [] } });
+  const partsOf = (chapterId: string) => db().outline(projectId).filter((row) => row.parentId === chapterId);
+  const noAi = () => {
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.completeStructured).not.toHaveBeenCalled();
+    expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
+  };
+
+  it("after Add standard parts on a migrated chapter, parts sum to the chapter target", async () => {
+    seedTwoChapters();
+    db().state.sections.find((row) => row.id === "a1")!.wordTarget = 1000;
+    await addStandardParts(userId, "A");
+    const parts = partsOf("A");
+    const sum = parts.reduce((total, part) => total + (part.wordTarget ?? 0), 0);
+
+    expect(Math.abs(sum - 1000)).toBeLessThanOrEqual(parts.length);
+    expect(parts.find((part) => part.id === "a1")?.wordTarget).toBe(100);
+    expect(outlineBlocksAreValid(db().outline(projectId))).toBe(true);
+    noAi();
+  });
+
+  it("leaves targets alone when Add standard parts has nothing to add", async () => {
+    seedTwoChapters();
+    await addStandardParts(userId, "A");
+    db().state.sections.find((row) => row.id === "a2")!.wordTarget = 777;
+    await addStandardParts(userId, "A");
+
+    expect(partsOf("A").find((part) => part.id === "a2")?.wordTarget).toBe(777);
+  });
+
+  it("Refresh from Synthesis adds one part per new theme, twice is a no-op, a renamed part is untouched", async () => {
+    seedTwoChapters();
+    mocks.getArtifact.mockResolvedValue(themeMap("Sleep and attention", "Parental mediation"));
+    db().addSection({ id: "b2", projectId, userId, order: 5, parentId: "B", slot: "theme-sleep-and-attention", title: "Sleep, my words", studentContent: "Mine." });
+
+    expect(await refreshThemeParts(userId, "B")).toEqual({ created: 1 });
+    expect(partsOf("B").map((part) => part.title)).toEqual(["Chapter opening", "Sleep, my words", "Parental mediation"]);
+    expect(partsOf("B").find((part) => part.id === "b2")).toMatchObject({ title: "Sleep, my words", studentContent: "Mine." });
+    expect(await refreshThemeParts(userId, "B")).toEqual({ created: 0 });
+    expect(partsOf("B")).toHaveLength(3);
+    expect(outlineBlocksAreValid(db().outline(projectId))).toBe(true);
+    noAi();
+  });
+
+  it("Refresh from Synthesis adds nothing without a theme map", async () => {
+    seedTwoChapters();
+    mocks.getArtifact.mockResolvedValue(null);
+
+    expect(await refreshThemeParts(userId, "B")).toEqual({ created: 0 });
+  });
+
+  it("Refresh from questions adds Findings parts for new sub-questions only", async () => {
+    db().state.projects[0].subQuestions = [{ question: "Is A related to B?", rationale: "" }];
+    await createSkeleton(userId, { projectId, template: "FIVE_CHAPTER", wordTarget: 10000 });
+    const results = groupOutline(db().outline(projectId))[3].chapter.id;
+
+    expect(await refreshFindingsParts(userId, results)).toEqual({ created: 0 });
+    db().state.projects[0].subQuestions = [{ question: "Is A related to B?", rationale: "" }, { question: "Does C differ?", rationale: "" }];
+    expect(await refreshFindingsParts(userId, results)).toEqual({ created: 1 });
+    expect(partsOf(results).map((part) => [part.slot, part.title])).toEqual([
+      ["findings-1", "Findings: Is A related to B?"],
+      ["findings-2", "Findings: Does C differ?"],
+    ]);
+    noAi();
+  });
+
+  it("refreshes only the matching chapter, and only the caller's", async () => {
+    seedTwoChapters();
+    mocks.getArtifact.mockResolvedValue(themeMap("Sleep"));
+
+    expect(await refreshThemeParts(userId, "A")).toBeNull();
+    expect(await refreshThemeParts(userId, "b1")).toBeNull();
+    expect(await refreshThemeParts("u2", "B")).toBeNull();
+    expect(await refreshFindingsParts(userId, "B")).toBeNull();
+    expect(ids()).toEqual(["A", "a1", "a2", "B", "b1"]);
+  });
+
+  it("createSkeleton makes theme parts when the project has a theme map", async () => {
+    await createSkeleton(userId, { projectId, template: "FIVE_CHAPTER", wordTarget: 10000, themeNames: ["Sleep", "Mediation"] });
+    const { chapter, parts } = groupOutline(db().outline(projectId))[1];
+
+    expect(parts.map((part) => part.title)).toEqual(["Sleep", "Mediation", "Synthesis", "Research Gap"]);
+    expect(parts.map((part) => part.slot)).toEqual(["theme-sleep", "theme-mediation", "synthesis", "research-gap"]);
+    const sum = parts.reduce((total, part) => total + (part.wordTarget ?? 0), 0);
+    expect(Math.abs(sum - chapter.wordTarget!)).toBeLessThanOrEqual(50 * parts.length);
+  });
+
+  it("refresh actions refuse other chapters and make no AI call", async () => {
+    seedTwoChapters();
+    mocks.getArtifact.mockResolvedValue(themeMap("Sleep"));
+
+    expect((await refreshThemePartsAction({}, form({ projectId, chapterId: "A" }))).message).toBe("That chapter could not be refreshed.");
+    expect((await refreshFindingsPartsAction({}, form({ projectId, chapterId: "B" }))).message).toBe("That chapter could not be refreshed.");
+    expect(await refreshThemePartsAction({}, form({ projectId, chapterId: "B" }))).toEqual({ saved: true, notice: "Added 1 part." });
+    expect(await refreshThemePartsAction({}, form({ projectId, chapterId: "B" }))).toEqual({ notice: "Already up to date." });
+    noAi();
+  });
+});
+

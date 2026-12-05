@@ -359,10 +359,22 @@ export function startingParts(
   template: ResearchTemplate,
   chapterSlot: string,
   project: { hasHypothesis: boolean; subQuestions: readonly string[] },
+  /**
+   * The Synthesis theme names, when a new outline is made after Synthesis: the
+   * literature chapter's "Themes" part becomes one part per theme (piece 2b).
+   * Left out everywhere else, so "Add standard parts" never adds theme parts;
+   * that is "Refresh from Synthesis".
+   */
+  themeNames: readonly string[] = [],
 ): { slot: string; title: string; wordShare: number }[] {
   const questions = project.subQuestions.map((question) => question.trim()).filter(Boolean);
+  const themes = themeParts(themeNames);
 
   const created = (TEMPLATE_PARTS[template][chapterSlot] ?? []).flatMap((part) => {
+    if (part.slot === THEMES_SLOT && themes.length > 0) {
+      return themes.map((theme) => ({ ...theme, wordShare: part.wordShare / themes.length }));
+    }
+
     switch (part.when) {
       case "always":
         return [{ slot: part.slot, title: part.title, wordShare: part.wordShare }];
@@ -391,7 +403,12 @@ export function menuParts(template: ResearchTemplate, chapterSlot: string): Temp
   return (TEMPLATE_PARTS[template][chapterSlot] ?? []).map((part) => ({ ...part }));
 }
 
-export type PartContext = { hasHypothesis: boolean; subQuestions: string[] };
+export type PartContext = {
+  hasHypothesis: boolean;
+  subQuestions: string[];
+  /** The Synthesis theme names, for "Refresh from Synthesis"; absent without a theme map. */
+  themeNames?: string[];
+};
 
 /** What `startingParts` needs to know about the project, from its stored Question phase. */
 export function partContext(project: { subQuestions: unknown; hypotheses: unknown }): PartContext {
@@ -408,21 +425,197 @@ export type ChapterMenu = {
   menu: { slot: string; title: string }[];
   /** How many starting parts "Add standard parts" would add; 0 hides it. */
   missingStandard: number;
+  /**
+   * "Refresh from Synthesis" (literature chapter) or "Refresh from questions"
+   * (results chapter) and how many parts it would add; null hides it.
+   */
+  refresh: { kind: "synthesis" | "questions"; adds: number } | null;
 };
 
 /** The Add-part menu and the Add-standard-parts count for one chapter. */
 export function chapterMenu(
   template: ResearchTemplate,
   chapterSlot: string,
-  partSlots: readonly string[],
+  parts: readonly { slot: string; title: string }[],
   context: PartContext,
 ): ChapterMenu {
-  const present = new Set(partSlots);
+  const present = new Set(parts.map((part) => part.slot));
 
   return {
     menu: menuParts(template, chapterSlot)
       .filter((part) => !present.has(part.slot))
       .map(({ slot, title }) => ({ slot, title })),
     missingStandard: startingParts(template, chapterSlot, context).filter((part) => !present.has(part.slot)).length,
+    refresh: refreshFor(chapterSlot, parts, context),
   };
+}
+
+function refreshFor(
+  chapterSlot: string,
+  parts: readonly { slot: string; title: string }[],
+  context: PartContext,
+): ChapterMenu["refresh"] {
+  const adds =
+    chapterSlot === LITERATURE_CHAPTER
+      ? missingThemeParts(context.themeNames ?? [], parts).length
+      : chapterSlot === RESULTS_CHAPTER
+        ? missingFindingsParts(context.subQuestions, parts).length
+        : 0;
+
+  if (adds === 0) {
+    return null;
+  }
+
+  return { kind: chapterSlot === LITERATURE_CHAPTER ? "synthesis" : "questions", adds };
+}
+
+// --- Piece 2b: chapter targets that add up; theme and findings parts --------
+
+export const LITERATURE_CHAPTER = "rrl";
+export const RESULTS_CHAPTER = "results";
+const THEMES_SLOT = "themes";
+const THEME_PREFIX = "theme-";
+const THEME_SLUG_MAX = 40;
+
+/** An Opening's share of its chapter once the chapter has other parts. */
+export const OPENING_SHARE = 0.1;
+
+/**
+ * Every part's word target from its chapter's (piece 2b): a lone Opening gets
+ * all of it; with other parts it gets OPENING_SHARE and the rest is split by
+ * the parts' template shares, re-normalised over the parts that exist. A part
+ * with no template share (custom) takes the mean of the others', or an even
+ * split when none has one. Rounded per part, so the sum is within 1 word per
+ * part of the chapter's target. Null targets throughout when the chapter has
+ * none.
+ */
+export function splitChapterTarget(
+  chapterTarget: number | null,
+  parts: readonly { id: string; slot: string; templateShare: number | null }[],
+): Map<string, number | null> {
+  if (chapterTarget === null) {
+    return new Map(parts.map((part) => [part.id, null]));
+  }
+
+  const openings = parts.filter((part) => part.slot === OPENING_PART.slot);
+  const others = parts.filter((part) => part.slot !== OPENING_PART.slot);
+  const openingTotal = others.length === 0 ? 1 : openings.length === 0 ? 0 : OPENING_SHARE;
+  const known = others.flatMap((part) => (part.templateShare !== null && part.templateShare > 0 ? [part.templateShare] : []));
+  const mean = known.length > 0 ? known.reduce((sum, share) => sum + share, 0) / known.length : 1;
+  const weight = (part: { templateShare: number | null }) =>
+    part.templateShare !== null && part.templateShare > 0 ? part.templateShare : mean;
+  const totalWeight = others.reduce((sum, part) => sum + weight(part), 0);
+
+  return new Map(
+    parts.map((part) => {
+      const share =
+        part.slot === OPENING_PART.slot
+          ? openingTotal / openings.length
+          : ((1 - openingTotal) * weight(part)) / totalWeight;
+
+      return [part.id, Math.round(chapterTarget * share)];
+    }),
+  );
+}
+
+/**
+ * Each existing part's template share, for splitChapterTarget: its own entry
+ * in the template; a Findings part splits the Findings share with the others;
+ * a theme part splits the Themes share with the other theme parts; null for
+ * an Opening or a custom part.
+ */
+export function templateShares(
+  template: ResearchTemplate,
+  chapterSlot: string,
+  parts: readonly { id: string; slot: string }[],
+): { id: string; slot: string; templateShare: number | null }[] {
+  const entries = TEMPLATE_PARTS[template][chapterSlot] ?? [];
+  const share = (slot: string) => entries.find((entry) => entry.slot === slot)?.wordShare ?? null;
+  const isFindings = (slot: string) => slot === findings.slot || /^findings-\d+$/.test(slot);
+  const isTheme = (slot: string) => slot.startsWith(THEME_PREFIX);
+  const findingsCount = parts.filter((part) => isFindings(part.slot)).length;
+  const themeCount = parts.filter((part) => isTheme(part.slot)).length;
+
+  return parts.map((part) => {
+    const own = share(part.slot);
+    const templateShare =
+      own !== null
+        ? own / (isFindings(part.slot) ? findingsCount : 1)
+        : isFindings(part.slot) && share(findings.slot) !== null
+          ? share(findings.slot)! / findingsCount
+          : isTheme(part.slot) && share(THEMES_SLOT) !== null
+            ? share(THEMES_SLOT)! / themeCount
+            : null;
+
+    return { id: part.id, slot: part.slot, templateShare };
+  });
+}
+
+/** A short, stable hash for a theme name with no Latin letters or digits. */
+function nameHash(name: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of name) {
+    hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/** One part per Synthesis theme: slot "theme-" + its kebab-cased name, deduped. */
+export function themeParts(themeNames: readonly string[]): { slot: string; title: string }[] {
+  const seen = new Set<string>();
+
+  return themeNames.flatMap((name) => {
+    const title = name.trim().replace(/\s+/g, " ");
+
+    if (!title) {
+      return [];
+    }
+
+    const kebab = title
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+/, "")
+      .slice(0, THEME_SLUG_MAX)
+      .replace(/-+$/, "");
+    const slot = THEME_PREFIX + (kebab || nameHash(title));
+
+    if (seen.has(slot)) {
+      return [];
+    }
+
+    seen.add(slot);
+    return [{ slot, title }];
+  });
+}
+
+/** Theme parts the chapter does not have yet, matched by slot so a renamed part still counts. */
+export function missingThemeParts(
+  themeNames: readonly string[],
+  existingParts: readonly { slot: string }[],
+): { slot: string; title: string }[] {
+  const present = new Set(existingParts.map((part) => part.slot));
+
+  return themeParts(themeNames).filter((part) => !present.has(part.slot));
+}
+
+/**
+ * Findings parts for specific questions that have none yet, matched by title;
+ * new slots continue after the highest "findings-<n>" in the chapter.
+ */
+export function missingFindingsParts(
+  subQuestions: readonly string[],
+  existingParts: readonly { slot: string; title: string }[],
+): { slot: string; title: string }[] {
+  const titles = new Set(existingParts.map((part) => part.title));
+  let next =
+    Math.max(0, ...existingParts.map((part) => Number(/^findings-(\d+)$/.exec(part.slot)?.[1] ?? 0))) + 1;
+
+  return subQuestions
+    .map((question) => question.trim())
+    .filter(Boolean)
+    .map(findingsTitle)
+    .filter((title, index, all) => !titles.has(title) && all.indexOf(title) === index)
+    .map((title) => ({ slot: `findings-${next++}`, title }));
 }

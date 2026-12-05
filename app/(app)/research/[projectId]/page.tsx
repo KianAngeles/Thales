@@ -25,6 +25,9 @@ import { listSections } from "@/src/features/research/server/sections";
 import { listDraftSections } from "@/src/features/research/server/section-draft";
 import { groupOutline, partLabel, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
 import { chapterMenu, partContext } from "@/src/features/research/domain/template-parts";
+import { readThemeMap } from "@/src/features/research/domain/synthesis";
+import { draftFormat } from "@/src/features/research/domain/part-formats";
+import { questionLines } from "@/src/features/research/domain/question-feed";
 import { describeSectionAssist, readSectionAssist } from "@/src/features/research/server/draft-assist";
 import { readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
@@ -193,6 +196,7 @@ export default async function ResearchProjectPage(props: {
   const outlineById = new Map(sections.map((section) => [section.id, section]));
   // Price the handoff choices from the existing owner-scoped rows. Each
   // section sees exactly its own assigned sources, as the editor gate does.
+  const questionFields = readQuestionFields(project);
   // Parts only: a chapter holds no writing.
   const writeSections = searchParams.tab !== undefined ? [] : draftSections.flatMap((draft) => {
     const outline = outlineById.get(draft.id);
@@ -202,7 +206,15 @@ export default async function ResearchProjectPage(props: {
     return [{
       id: draft.id,
       title: sectionTitles.get(draft.id) ?? draft.title,
-      assist: describeSectionAssist(project, { ...draft, slot: outline.slot, brief: readSectionBrief(outline.brief) },
+      assist: describeSectionAssist(project, {
+        title: draft.title,
+        slot: outline.slot,
+        wordTarget: draft.wordTarget,
+        studentContent: draft.studentContent,
+        brief: readSectionBrief(outline.brief),
+        ...draftFormat(outline.slot, draft.format, draft.formatOptions),
+        questionLines: questionLines(outline.slot, questionFields),
+      },
         { ...packFromSources(assignedSources), assignedCount: assignedSources.length }, preferences.researchDraftMode),
     }];
   });
@@ -213,11 +225,16 @@ export default async function ResearchProjectPage(props: {
       .filter((section) => section.parentId !== null)
       .map((section) => [section.id, countSectionWords(section.studentContent)]),
   );
-  const context = partContext(project);
+  // With the Synthesis themes, so the literature chapter can offer "Refresh from Synthesis".
+  const themeArtifact = artifacts.find(({ kind }) => kind === ResearchArtifactKind.THEME_MAP);
+  const context = {
+    ...partContext(project),
+    themeNames: themeArtifact ? readThemeMap(themeArtifact.content).themes.map((theme) => theme.name) : [],
+  };
   const chapterMenus = new Map(
     groupOutline(sections).map(({ chapter, parts }) => [
       chapter.id,
-      chapterMenu(project.template, chapter.slot, parts.map((part) => part.slot), context),
+      chapterMenu(project.template, chapter.slot, parts, context),
     ]),
   );
 
@@ -251,7 +268,7 @@ export default async function ResearchProjectPage(props: {
           key={descriptor.phase}
           projectId={project.id}
           template={project.template}
-          partContext={partContext(project)}
+          partContext={context}
           sections={sections}
           partWords={partWords}
           // The assignment dialog lists every source, qualifying or not: a
