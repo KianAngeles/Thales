@@ -36,6 +36,8 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
 }));
 
 import {
+  buildCoachPrompt,
+  buildProsePrompt,
   isGeneratedProse,
   runSectionCoach,
   runSectionProse,
@@ -359,5 +361,44 @@ describe("running a generation", () => {
     });
 
     await expect(runSectionCoach(coachInput)).rejects.toThrow(/Coach/);
+  });
+});
+
+// Piece 2a: a part drafts as a part of its chapter, with the chapter's brief
+// as context when it has none of its own.
+describe("describing a part to the model", () => {
+  const chapterBrief = {
+    purpose: "Set out the problem.", avoid: "Methods.", argument: "The problem is worth studying.",
+    literaturePoints: [], methodology: null, generic: true, genericReason: "no-synthesis" as const,
+    scope: "project" as const, packSourceIds: [],
+  };
+  const part = (title: string, slot: string, extra: Partial<ProseDraftInput["section"]> = {}): ProseDraftInput => ({
+    ...proseInput,
+    section: { title, slot, wordTarget: 300, brief: null, chapter: { title: "The Problem and Its Setting", slot: "introduction" }, ...extra },
+  });
+
+  it("a part with no brief drafts with its chapter's brief", () => {
+    const lines = buildProsePrompt(part("Significance of the Study", "significance", {
+      brief: chapterBrief, briefFromChapter: true,
+      guide: { purpose: "Explain who benefits.", avoid: "Benefits that fit any study." },
+    }), "DRAFT", { strict: false });
+
+    expect(lines).toContain('The part: "Significance of the Study" in chapter "The Problem and Its Setting", about 300 words.');
+    expect(lines).toContain("What this part must accomplish: Explain who benefits.");
+    expect(lines).toContain("What the chapter must accomplish: Set out the problem.");
+    expect(lines).toContain("The argument the chapter has to land: The problem is worth studying.");
+    expect(lines).not.toContain("What this section must accomplish");
+  });
+
+  it("a Chapter opening is described as the opening of its chapter", () => {
+    const lines = buildCoachPrompt({ ...part("Chapter opening", "opening"), studentText: "" }, { strict: false });
+
+    expect(lines).toContain('The opening of chapter "The Problem and Its Setting", about 300 words.');
+    expect(lines).not.toContain("Chapter opening");
+  });
+
+  it("describes a section with no chapter exactly as before", () => {
+    expect(buildProsePrompt(proseInput, "DRAFT", { strict: false }))
+      .toContain('The section: "Introduction" (introduction), about 1200 words.');
   });
 });

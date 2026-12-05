@@ -916,3 +916,37 @@ describe("which pack each button grounds on — #108", () => {
     );
   });
 });
+
+// Piece 2a: one brief per chapter, so the outline call does not grow with parts.
+describe("briefs for chapters and parts", () => {
+  const chapter = { ...section, id: "chap-m", slot: "methodology", title: "Methods" };
+  const part = { ...section, id: "part-d", slot: "design", title: "Design", parentId: "chap-m", order: 1 };
+
+  it("outline brief generation targets chapters only", async () => {
+    mocks.listSections.mockResolvedValue([chapter, part]);
+
+    await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.runOutlineBriefs.mock.calls[0][0].sections.map((target: { id: string }) => target.id)).toEqual(["chap-m"]);
+  });
+
+  it("says there is nothing to write briefs for when the outline has no chapters", async () => {
+    mocks.listSections.mockResolvedValue([]);
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toMatch(/Create the outline first/);
+    expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+  });
+
+  it("writes a part's brief, on request, with the part's own purpose and avoid", async () => {
+    mocks.listSections.mockResolvedValue([chapter, part]);
+
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "part-d" }));
+
+    const [target] = mocks.runSingleBrief.mock.calls[0][0].sections;
+    expect(target).toMatchObject({ id: "part-d", title: "Design" });
+    expect(target.purpose).toMatch(/study design/);
+    expect(mocks.assembleSectionPack).toHaveBeenCalledWith("u1", "p1", "part-d");
+  });
+});

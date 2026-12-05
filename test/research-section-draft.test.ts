@@ -227,3 +227,54 @@ describe("reading the Draft tab's sections", () => {
     });
   });
 });
+
+// Piece 2a: a part is read with its chapter, and drafts with the chapter's
+// brief when it has none of its own.
+describe("reading a part to draft", () => {
+  const guidance = { decision: "Which design fits?", considerations: ["What the question asks"], justifyAgainst: "A reader asking why." };
+  const methodologyBrief = {
+    purpose: "Justify the design.", avoid: "Findings.", argument: "", literaturePoints: [],
+    methodology: { design: guidance, sampling: null, instrument: null, analysis: null, ethics: null },
+    generic: true, genericReason: "no-synthesis", scope: "project", packSourceIds: [],
+  };
+  const row = (overrides: Record<string, unknown> = {}) => ({
+    id: "part1", projectId: "p1", title: "Research Design", slot: "research-design", wordTarget: 400,
+    brief: null, studentContent: "",
+    parent: { title: "Research Methodology", slot: "methodology", brief: methodologyBrief },
+    project: { template: "FIVE_CHAPTER" },
+    ...overrides,
+  });
+
+  it("carries the chapter, and the chapter's brief when the part has none", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row());
+    const section = await readDraftSection("u1", "p1", "part1");
+
+    expect(section?.chapter).toEqual({ title: "Research Methodology", slot: "methodology" });
+    expect(section?.briefFromChapter).toBe(true);
+    expect(section?.brief?.purpose).toBe("Justify the design.");
+    expect(section?.guide?.purpose).toMatch(/Name the design/);
+  });
+
+  it("methodology guidance reaches parts of the methodology chapter", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row());
+    const section = await readDraftSection("u1", "p1", "part1");
+
+    expect(section?.brief?.methodology?.design?.decision).toBe("Which design fits?");
+  });
+
+  it("prefers the part's own brief", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row({ brief: { ...methodologyBrief, purpose: "The part's own.", methodology: null } }));
+    const section = await readDraftSection("u1", "p1", "part1");
+
+    expect(section?.brief?.purpose).toBe("The part's own.");
+    expect(section?.briefFromChapter).toBe(false);
+  });
+
+  it("reads the chapter in the same owner-scoped query", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row());
+    await readDraftSection("u1", "p1", "part1");
+
+    expect(mocks.findFirst.mock.calls[0][0].select.parent).toEqual({ select: { title: true, slot: true, brief: true } });
+  });
+});
+

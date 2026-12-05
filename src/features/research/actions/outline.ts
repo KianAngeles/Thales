@@ -18,7 +18,7 @@ import {
   MAX_SECTIONS_PER_PROJECT,
 } from "@/src/features/research/domain/limits";
 import { isChapter } from "@/src/features/research/domain/outline-tree";
-import { menuParts } from "@/src/features/research/domain/template-parts";
+import { menuParts, OPENING_PART } from "@/src/features/research/domain/template-parts";
 import {
   buildSynthesisDigest,
   readSectionBrief,
@@ -214,15 +214,46 @@ async function buildBriefInput(
   };
 }
 
+type TargetRow = { id: string; slot: string; title: string; order: number; parentId: string | null };
+
+/**
+ * What a brief generator is told each target must accomplish.
+ *
+ * A chapter takes its template slot's purpose. A part (piece 2a — only ever
+ * one at a time, on request) takes its template part's, and the opening of a
+ * chapter a fixed sentence; a part the student named gets the generic one.
+ */
 function toTargets(
-  sections: Array<{ id: string; slot: string; title: string; order: number }>,
+  sections: TargetRow[],
   template: Parameters<typeof getTemplateSlots>[0],
+  outline: readonly TargetRow[] = sections,
 ): BriefTarget[] {
   const bySlot = new Map(
     getTemplateSlots(template).map((slot) => [slot.slot, slot]),
   );
 
   return sections.map((section) => {
+    if (section.parentId !== null) {
+      const chapter = outline.find((row) => row.id === section.parentId);
+      const part = chapter
+        ? menuParts(template, chapter.slot).find((entry) => entry.slot === section.slot)
+        : undefined;
+      const opening = section.slot === OPENING_PART.slot;
+
+      return {
+        id: section.id,
+        slot: section.slot,
+        title: opening && chapter ? `${chapter.title} (opening)` : section.title,
+        order: section.order,
+        purpose:
+          part?.purpose ??
+          (opening
+            ? "Open the chapter: say what it covers and how its parts lead into each other."
+            : "A part the student added themselves. Infer what it has to accomplish from its title and its chapter."),
+        avoid: part?.avoid ?? "Anything another part of this chapter already covers.",
+      };
+    }
+
     const slot = bySlot.get(section.slot);
 
     return {
@@ -285,9 +316,11 @@ export async function generateBriefsAction(
     };
   }
 
-  const sections = await listSections(appUser.id, projectId);
+  // One brief per chapter (piece 2a): parts inherit their chapter's brief, so
+  // the call does not grow with the number of parts.
+  const chapters = (await listSections(appUser.id, projectId)).filter(isChapter);
 
-  if (sections.length === 0) {
+  if (chapters.length === 0) {
     return {
       message:
         "Create the outline first. There are no sections to write briefs for, so nothing was generated.",
@@ -297,7 +330,7 @@ export async function generateBriefsAction(
   const prepared = await buildBriefInput(
     appUser.id,
     projectId,
-    toTargets(sections, project.template),
+    toTargets(chapters, project.template),
   );
 
   if (!prepared) {
@@ -408,7 +441,7 @@ export async function regenerateBriefAction(
   const prepared = await buildBriefInput(
     appUser.id,
     projectId,
-    toTargets([section], project.template),
+    toTargets([section], project.template, sections),
     section.id,
   );
 

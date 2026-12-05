@@ -3,6 +3,7 @@ import "server-only";
 import type { DraftAssistMode } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
+import { menuParts } from "@/src/features/research/domain/template-parts";
 import {
   isGeneratedProse,
   type DraftSection,
@@ -47,7 +48,14 @@ export type DraftSectionRow = DraftSection & {
   studentContent: string;
 };
 
-/** The section a draft is for, owner- and project-scoped, or null. */
+/**
+ * The part a draft is for, owner- and project-scoped, or null — null for a
+ * chapter too, which holds no writing.
+ *
+ * Read with its chapter in the same query (piece 2a): the prompt names the
+ * part as a part of that chapter, the part's fixed purpose and avoid come from
+ * the template, and a part with no brief of its own drafts with the chapter's.
+ */
 export async function readDraftSection(
   userId: string,
   projectId: string,
@@ -63,10 +71,29 @@ export async function readDraftSection(
       wordTarget: true,
       brief: true,
       studentContent: true,
+      parent: { select: { title: true, slot: true, brief: true } },
+      project: { select: { template: true } },
     },
   });
 
-  return row ? { ...row, brief: readSectionBrief(row.brief) } : null;
+  if (!row) {
+    return null;
+  }
+
+  const { parent, project, ...section } = row;
+  const own = readSectionBrief(section.brief);
+  const inherited = !own && parent ? readSectionBrief(parent.brief) : null;
+  const guide = parent
+    ? menuParts(project.template, parent.slot).find((part) => part.slot === section.slot)
+    : undefined;
+
+  return {
+    ...section,
+    brief: own ?? inherited,
+    briefFromChapter: Boolean(inherited),
+    chapter: parent ? { title: parent.title, slot: parent.slot } : null,
+    guide: guide ? { purpose: guide.purpose, avoid: guide.avoid } : null,
+  };
 }
 
 /** One section as the Draft tab shows it: both columns, kept apart. */

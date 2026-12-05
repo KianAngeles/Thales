@@ -221,7 +221,9 @@ describe("assembleSectionPack — #108", () => {
     expect(where).toEqual({
       projectId: "p1",
       userId: "user-1",
-      sections: { some: { id: "sec-1", projectId: "p1", userId: "user-1" } },
+      // A chapter's pack is its parts' sources (piece 2a); for a part the OR
+      // matches the part alone.
+      sections: { some: { projectId: "p1", userId: "user-1", OR: [{ id: "sec-1" }, { parentId: "sec-1" }] } },
     });
   });
 
@@ -265,5 +267,16 @@ describe("assembleSectionPack — #108", () => {
 
     expect(result.packed).toEqual([]);
     expect(result.assignedCount).toBe(0);
+  });
+});
+
+describe("assembleSectionPack for a chapter (piece 2a)", () => {
+  it("reads the sources assigned to the section or to any of its parts", async () => {
+    await assembleSectionPack("user-1", "p1", "chap-1");
+
+    const { where } = mocks.findMany.mock.calls[0][0];
+
+    expect(where.sections.some.OR).toEqual([{ id: "chap-1" }, { parentId: "chap-1" }]);
+    expect(where.sections.some).toMatchObject({ projectId: "p1", userId: "user-1" });
   });
 });
