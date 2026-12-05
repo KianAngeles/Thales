@@ -515,3 +515,28 @@ it("opens as a sheet when the chat and panel minimums do not fit", () => {
   expect(screen.queryByRole("separator", { name: "Resize panel" })).toBeNull();
   expect(screen.getByRole("dialog")).toBeTruthy();
 });
+
+it("renders no panel on the server, so a docked page never first paints as a sheet", async () => {
+  const { renderToString } = await import("react-dom/server");
+  window.history.replaceState({}, "", root + "?panel=citations");
+  const html = renderToString(<ProjectContextProvider userId="owner">
+    <ContextPanelToggle /><ProjectContextPanel data={fixtures()} />
+  </ProjectContextProvider>);
+  expect(html).not.toContain('role="dialog"');
+  expect(html).not.toContain('aria-label="Project panel"');
+  expect(html).toContain("Show project panel".replace("Show", "Hide"));
+});
+
+it("scrolls a hash target inside the opened tab into view below the tab header", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=citations#context-uncited-heading");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  render(<ProjectContextProvider userId="owner"><MeasuredContextPanel data={fixtures()} /></ProjectContextProvider>);
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  // Target 900px down, the sticky header 40px tall, 8px of breathing room.
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+  expect(aside.style.scrollPaddingTop).toBe("48px");
+  rect.mockRestore();
+});

@@ -89,6 +89,7 @@ function savePreference(key: string, value: Preference) {
 }
 
 const emptyPreference = () => null;
+const noSubscription = () => () => {};
 
 function subscribePreferences(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -196,7 +197,8 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
 
   function closePanel() {
     // Focus inside a docked panel would fall to the page once it hides.
-    const focusInside = document.getElementById(panelId)?.contains(document.activeElement) ?? false;
+    const focusInside = (document.getElementById(panelId)?.contains(document.activeElement) ?? false) ||
+      Boolean(document.activeElement?.closest("[data-panel-resizer]"));
     setPending({ location, open: false, tab });
     if (urlTab) window.history.replaceState(null, "", panelLocation());
     remember({ open: false, tab });
@@ -281,11 +283,15 @@ export function ContextLink({ href, children, className }: { href: string; child
 
 export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
   const panel = useResearchContextPanel();
+  // Docked or sheet depends on the measured row, which the server cannot know:
+  // render nothing there and during hydration, so a docked page never first
+  // paints as a full-screen sheet.
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   // Mounted from the first open, then only hidden: the Draft editor's unsaved
   // text and each tab's scroll survive closing the panel.
   const [mounted, setMounted] = useState(false);
   if (panel?.open && !mounted) setMounted(true);
-  if (!panel || !mounted) return null;
+  if (!panel || !mounted || !hydrated) return null;
 
   const content = <ContextTabs data={data} panel={panel} />;
 
@@ -293,7 +299,7 @@ export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
     <>
       {panel.open && (
         <PanelResizer width={panel.width} min={PANEL_MIN} max={panel.maxWidth}
-          onChange={panel.resize} onCommit={panel.commitWidth} onReset={panel.resetWidth} />
+          onChange={panel.resize} onCommit={panel.commitWidth} onReset={panel.resetWidth} onEscape={panel.closePanel} />
       )}
       <aside id={panel.panelId} aria-label="Project panel" hidden={!panel.open} style={{ width: panel.width }}
         onKeyDown={(event) => {
@@ -337,6 +343,25 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
     return () => window.cancelAnimationFrame(frame);
   }, [panel.tab, panel.panelId, panel.citation, shownDetail]);
 
+  // A link into a tab (`?panel=synthesis#synthesis-themes`) lands on its
+  // target: the panel is its own scroll area, which the browser's hash scroll
+  // reached before the panel existed.
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (!hash) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(decodeURIComponent(hash));
+      const scrollArea = document.getElementById(panel.panelId);
+      if (!target || !scrollArea || !scrollArea.contains(target) || target.closest("[hidden]")) return;
+      const offset = (header.current?.getBoundingClientRect().height ?? 0) + 8;
+      // Any later hash scroll (the browser's, the router's) clears the sticky tabs too.
+      scrollArea.style.scrollPaddingTop = offset + "px";
+      scrollArea.scrollTop += target.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - offset;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [panel.tab, panel.panelId]);
+
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     const next = event.key === "ArrowRight" ? (active + 1) % tabs.length
       : event.key === "ArrowLeft" ? (active + tabs.length - 1) % tabs.length
@@ -349,7 +374,7 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
 
   return (
     <>
-      <header className={"sticky top-0 z-10 flex min-h-[52px] items-center gap-1 border-b border-border bg-background px-3" +
+      <header ref={header} className={"sticky top-0 z-10 flex min-h-[52px] items-center gap-1 border-b border-border bg-background px-3" +
         (panel.docked ? "" : " flex-wrap py-2")}>
         <h2 className="sr-only">Project panel</h2>
         {panel.docked ? (
@@ -371,7 +396,9 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
           </button>
         )}
         <div ref={tabList} role="tablist" aria-label="Panel views" onKeyDown={onTabKey}
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+          // Wraps rather than scrolls: at the panel's narrower widths a
+          // scrolled row hid Citations and Project with no sign they were there.
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 py-1.5">
           {tabs.map(({ id, label }) => (
             <Fragment key={id}>
               {id === DIVIDER_BEFORE && (

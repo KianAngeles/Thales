@@ -307,3 +307,12 @@ it("numbers repeated section titles in the Draft tab's section list", () => {
   expect(names[2]).toMatch(/^ appendix  215w/);
   expect(within(nav).getByRole("link", { name: /appendix\s+2/i }).getAttribute("aria-current")).toBe("true");
 });
+
+it("Escape on the resize handle closes the panel too and returns focus to the Panel button", async () => {
+  renderWorkspace("?panel=citations");
+  const handle = screen.getByRole("separator", { name: "Resize panel" });
+  handle.focus();
+  fireEvent.keyDown(handle, { key: "Escape" });
+  expect(screen.queryByRole("complementary", { name: "Project panel" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show project panel" })));
+});

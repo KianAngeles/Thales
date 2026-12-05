@@ -9,18 +9,25 @@ import { PANEL_STEP } from "@/src/features/research/domain/panel-width";
 // does both. It takes no width of its own: the handle overhangs the panel's
 // border so the chat keeps every pixel it was promised.
 
-export function PanelResizer({ width, min, max, onChange, onCommit, onReset }: {
+export function PanelResizer({ width, min, max, onChange, onCommit, onReset, onEscape }: {
   width: number;
   min: number;
   max: number;
   onChange: (width: number) => void;
   onCommit?: (width: number) => void;
   onReset: () => void;
+  /** Escape here closes the panel, as it does anywhere inside it. */
+  onEscape?: () => void;
 }) {
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number; last: number } | null>(null);
   const clamp = (value: number) => Math.min(max, Math.max(min, Math.round(value)));
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape" && onEscape) {
+      event.preventDefault();
+      onEscape();
+      return;
+    }
     const next = event.key === "ArrowLeft" ? width + PANEL_STEP
       : event.key === "ArrowRight" ? width - PANEL_STEP
       : event.key === "Home" ? min
@@ -56,7 +63,7 @@ export function PanelResizer({ width, min, max, onChange, onCommit, onReset }: {
   }
 
   return (
-    <div className="relative z-20 w-0 shrink-0">
+    <div data-panel-resizer="" className="relative z-20 w-0 shrink-0">
       <div role="separator" tabIndex={0} aria-label="Resize panel" aria-orientation="vertical"
         aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
         title="Drag to resize. Double-click to reset."
