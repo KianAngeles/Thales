@@ -135,6 +135,8 @@ export async function createSkeleton(
     projectId: string;
     template: ResearchTemplate;
     wordTarget: number;
+    /** The Synthesis theme names, if any: the literature chapter gets a part per theme. */
+    themeNames?: readonly string[];
   },
 ): Promise<SkeletonResult | null> {
   // Ownership of the parent, before writing children that point at it. A
@@ -173,7 +175,7 @@ export async function createSkeleton(
       wordTarget,
     });
 
-    for (const part of startingPartRows(input.template, { slot: slot.slot, wordTarget }, project)) {
+    for (const part of startingPartRows(input.template, { slot: slot.slot, wordTarget }, project, input.themeNames)) {
       parts.push({
         id: skeletonId(input.projectId, order),
         projectId: input.projectId,

@@ -15,6 +15,8 @@ vi.mock("@/src/features/research/actions/outline", () => ({
   addPartAction: vi.fn(async () => ({})),
   addSectionAction: vi.fn(async () => ({})),
   addStandardPartsAction: vi.fn(async () => ({})),
+  refreshThemePartsAction: vi.fn(async () => ({})),
+  refreshFindingsPartsAction: vi.fn(async () => ({})),
   assignNoteAction: vi.fn(),
   assignSourceAction: vi.fn(),
   createOutlineAction: vi.fn(),
@@ -60,12 +62,12 @@ const outline = [
   outlineRow("E", 7, null, "Appendix", "custom-appendix-x"),
 ];
 
-function renderBoard(sections = outline, words = new Map([["a1", 120]])) {
+function renderBoard(sections = outline, words = new Map([["a1", 120]]), context: { hasHypothesis: boolean; subQuestions: string[]; themeNames?: string[] } = { hasHypothesis: false, subQuestions: [] }) {
   return render(
     <OutlineBoard
       projectId={projectId}
       template="FIVE_CHAPTER"
-      partContext={{ hasHypothesis: false, subQuestions: [] }}
+      partContext={context}
       sections={sections}
       partWords={words}
       sources={[]}
@@ -208,7 +210,7 @@ function renderDraft(selected: string | null) {
   return render(
     <DraftTab projectId={projectId} sections={drafts} selectedSectionId={selected} sourceLabels={new Map()}
       timeZone="UTC" assist={null} remainingCredits={1} allowanceCredits={1}
-      chapterMenus={new Map([["E", { menu: [], missingStandard: 0 }], ["A", { menu: [], missingStandard: 0 }]])} />,
+      chapterMenus={new Map([["E", { menu: [], missingStandard: 0, refresh: null }], ["A", { menu: [], missingStandard: 0, refresh: null }]])} />,
   );
 }
 
@@ -262,3 +264,35 @@ describe("the Draft tab, grouped by chapter", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
+
+describe("re-split and refresh controls (piece 2b)", () => {
+  it("says Add standard parts re-splits the chapter's targets", () => {
+    renderBoard();
+
+    expect(within(chapterRegion("The Problem and Its Setting")).getByText("Word targets in this chapter are re-split.")).toBeTruthy();
+  });
+
+  it("offers Refresh from Synthesis on the literature chapter only, and only with a new theme", () => {
+    renderBoard(outline, new Map(), { hasHypothesis: false, subQuestions: [], themeNames: ["Sleep"] });
+
+    expect(within(chapterRegion("Review of Related Literature")).getByRole("button", { name: "Refresh from Synthesis" })).toBeTruthy();
+    expect(within(chapterRegion("The Problem and Its Setting")).queryByRole("button", { name: /Refresh from/ })).toBeNull();
+    cleanup();
+
+    renderBoard();
+    expect(screen.queryByRole("button", { name: "Refresh from Synthesis" })).toBeNull();
+  });
+
+  it("offers Refresh from questions on Results when a question has no part yet", () => {
+    const withResults = [
+      ...outline.slice(0, 7),
+      outlineRow("R", 7, null, "Results and Discussion", "results"),
+      outlineRow("r1", 8, "R", "Findings", "findings"),
+    ];
+    renderBoard(withResults, new Map(), { hasHypothesis: false, subQuestions: ["Q1?"] });
+
+    expect(within(chapterRegion("Results and Discussion")).getByRole("button", { name: "Refresh from questions" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Refresh from Synthesis" })).toBeNull();
+  });
+});
+

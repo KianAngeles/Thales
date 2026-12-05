@@ -25,6 +25,7 @@ import { listSections } from "@/src/features/research/server/sections";
 import { listDraftSections } from "@/src/features/research/server/section-draft";
 import { groupOutline, partLabel, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
 import { chapterMenu, partContext } from "@/src/features/research/domain/template-parts";
+import { readThemeMap } from "@/src/features/research/domain/synthesis";
 import { draftFormat } from "@/src/features/research/domain/part-formats";
 import { questionLines } from "@/src/features/research/domain/question-feed";
 import { describeSectionAssist, readSectionAssist } from "@/src/features/research/server/draft-assist";
@@ -224,11 +225,16 @@ export default async function ResearchProjectPage(props: {
       .filter((section) => section.parentId !== null)
       .map((section) => [section.id, countSectionWords(section.studentContent)]),
   );
-  const context = partContext(project);
+  // With the Synthesis themes, so the literature chapter can offer "Refresh from Synthesis".
+  const themeArtifact = artifacts.find(({ kind }) => kind === ResearchArtifactKind.THEME_MAP);
+  const context = {
+    ...partContext(project),
+    themeNames: themeArtifact ? readThemeMap(themeArtifact.content).themes.map((theme) => theme.name) : [],
+  };
   const chapterMenus = new Map(
     groupOutline(sections).map(({ chapter, parts }) => [
       chapter.id,
-      chapterMenu(project.template, chapter.slot, parts.map((part) => part.slot), context),
+      chapterMenu(project.template, chapter.slot, parts, context),
     ]),
   );
 
@@ -262,7 +268,7 @@ export default async function ResearchProjectPage(props: {
           key={descriptor.phase}
           projectId={project.id}
           template={project.template}
-          partContext={partContext(project)}
+          partContext={context}
           sections={sections}
           partWords={partWords}
           // The assignment dialog lists every source, qualifying or not: a
