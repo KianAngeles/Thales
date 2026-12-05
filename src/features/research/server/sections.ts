@@ -24,7 +24,7 @@ import { readThemeMap } from "@/src/features/research/domain/synthesis";
 import { getArtifact } from "@/src/features/research/server/artifacts";
 import { formatsFor, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import { sectionWordTarget } from "@/src/features/research/domain/templates";
-import { RENUMBER_TRANSACTION, renumberStatements } from "@/src/features/research/server/renumber";
+import { sectionColumnUpdate, sectionRenumberSql, type SectionScope } from "@/src/features/research/server/renumber";
 
 // Reading and writing outline sections.
 //
@@ -66,6 +66,31 @@ const sectionSelect = {
   // page already does for note source titles.
   sources: { select: { id: true } },
 } as const;
+
+/**
+ * sectionSelect without the many-to-many sources, which createManyAndReturn
+ * cannot select. A new part has no sources yet.
+ */
+const createdSelect = {
+  id: true,
+  slot: true,
+  title: true,
+  order: true,
+  brief: true,
+  wordTarget: true,
+  generationCount: true,
+  briefEditedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  projectId: true,
+  parentId: true,
+  format: true,
+} as const satisfies Omit<typeof sectionSelect, "sources">;
+
+/** The renumber and word-target writes as lazy statements for a batched $transaction. */
+function renumberWrites(scope: SectionScope, orderedIds: readonly string[], current: ReadonlyMap<string, number>) {
+  return sectionRenumberSql(scope, orderedIds, current).map((sql) => prisma.$executeRaw(sql));
+}
 
 export type ResearchSectionRow = Prisma.ResearchSectionGetPayload<{
   select: typeof sectionSelect;
@@ -234,47 +259,49 @@ async function insertParts(
     : null;
   const targetOf = (id: string, fallback: number | null) => (targets ? (targets.get(id) ?? null) : fallback);
 
-  const results = await prisma.$transaction([
-    ...parts.map((part, index) =>
-      prisma.researchSection.create({
-        data: {
-          id: newIds[index],
-          projectId: chapter.projectId,
-          userId,
-          parentId: chapter.id,
-          slot: part.slot,
-          title: part.title,
-          wordTarget: targetOf(newIds[index], part.wordTarget),
-          order: firstFree + index,
-        },
-        select: sectionSelect,
-      }),
-    ),
-    ...(targets
-      ? existingParts.map((row) =>
-          prisma.researchSection.updateMany({
-            where: { id: row.id, projectId: chapter.projectId, userId, parentId: chapter.id },
-            data: { wordTarget: targets.get(row.id) ?? null },
-          }),
-        )
+  // A constant number of statements whatever the outline's length (follow-up
+  // to PR #185): one insert, the re-split as one write, the renumber as two.
+  const [created] = await prisma.$transaction([
+    prisma.researchSection.createManyAndReturn({
+      data: parts.map((part, index) => ({
+        id: newIds[index],
+        projectId: chapter.projectId,
+        userId,
+        parentId: chapter.id,
+        slot: part.slot,
+        title: part.title,
+        wordTarget: targetOf(newIds[index], part.wordTarget),
+        order: firstFree + index,
+      })),
+      select: createdSelect,
+    }),
+    ...(targets && existingParts.length > 0
+      ? [
+          prisma.$executeRaw(
+            sectionColumnUpdate(
+              { projectId: chapter.projectId, userId, parentId: chapter.id },
+              "wordTarget",
+              existingParts.map((row) => row.id),
+              existingParts.map((row) => targets.get(row.id) ?? null),
+            ),
+          ),
+        ]
       : []),
-    ...renumberStatements(
+    ...renumberWrites(
+      { projectId: chapter.projectId, userId },
       intended,
-      (id, order) =>
-        prisma.researchSection.updateMany({
-          where: { id, projectId: chapter.projectId, userId },
-          data: { order },
-        }),
       new Map([
         ...rows.map((row) => [row.id, row.order] as const),
         ...newIds.map((id, index) => [id, firstFree + index] as const),
       ]),
     ),
-  ], RENUMBER_TRANSACTION);
+  ]);
 
-  return (results.slice(0, parts.length) as ResearchSectionRow[]).map((row) =>
-    toOutlineSection({ ...row, order: intended.indexOf(row.id) }),
-  );
+  // In the order they were asked for, as the callers expect.
+  return newIds.flatMap((id) => {
+    const row = created.find((entry) => entry.id === id);
+    return row ? [{ ...row, sourceIds: [], order: intended.indexOf(id) }] : [];
+  });
 }
 
 /** The chapter a part would go under: the caller's, and a chapter, or null. */
@@ -497,12 +524,13 @@ export async function renameSection(
  * `test/research-section-sql.test.ts` demonstrates that directly. The collision
  * hazard belongs to *permutations*, which is `reorderSections`.
  *
- * This still goes through `renumberStatements` for two reasons: one renumber
- * implementation cannot diverge from the other, and that helper is safe for any
- * target ordering rather than only a monotonic one — including a project whose
- * orders are *already* holed, which is exactly the state the bug this fixes used
- * to leave behind. The extra statements are free inside a batch that is already
- * being sent.
+ * This still goes through the shared two-phase renumber (`sectionRenumberSql`)
+ * for two reasons: one renumber implementation cannot diverge from the other,
+ * and it is safe for any target ordering rather than only a monotonic one —
+ * including a project whose orders are *already* holed, which is exactly the
+ * state the bug this fixes used to leave behind. It is two set-based statements
+ * whatever the outline's length; the per-row form it replaced was not free on
+ * a remote database (a 27-row delete took ~5.6 s — see server/renumber.ts).
  *
  * **Deleting a chapter deletes its parts** in the same batch. Deleting a
  * chapter's last part leaves the chapter in place, empty, for the student to
@@ -553,16 +581,12 @@ export async function deleteSection(
     prisma.researchSection.deleteMany({
       where: { id: sectionId, userId },
     }),
-    ...renumberStatements(
+    ...renumberWrites(
+      { projectId: section.projectId, userId },
       orderedIds,
-      (id, order) =>
-        prisma.researchSection.updateMany({
-          where: { id, projectId: section.projectId, userId },
-          data: { order },
-        }),
       new Map(remaining.map((row) => [row.id, row.order])),
     ),
-  ], RENUMBER_TRANSACTION);
+  ]);
 
   return true;
 }
@@ -621,16 +645,7 @@ export async function reorderSections(
   }
 
   await prisma.$transaction(
-    renumberStatements(
-      orderedIds,
-      (id, order) =>
-        prisma.researchSection.updateMany({
-          where: { id, projectId, userId },
-          data: { order },
-        }),
-      new Map(rows.map((row) => [row.id, row.order])),
-    ),
-    RENUMBER_TRANSACTION,
+    renumberWrites({ projectId, userId }, orderedIds, new Map(rows.map((row) => [row.id, row.order]))),
   );
 
   return true;

@@ -13,6 +13,13 @@
 //
 // Statements are lazy, like Prisma's: nothing runs until awaited or batched.
 // The SQL itself is covered by the *-sql.test.ts suites.
+//
+// $executeRaw understands one shape only, the set-based section write from
+// server/renumber.ts (sectionColumnUpdate): values are [ids, values, projectId,
+// userId, parentId?], and the column is "order" or "wordTarget". It applies the
+// rows one at a time and checks the unique index after each, as Postgres checks
+// a non-deferrable index row by row — so a renumber that skipped its parking
+// statement fails here too.
 
 export type FakeSection = {
   id: string;
@@ -219,6 +226,15 @@ export function createSectionStore() {
       }
       return { count };
     }),
+    createManyAndReturn: (args: Args) => new Lazy(() => {
+      const created = (args.data as Partial<FakeSection>[]).map((data) => {
+        const row = build(data);
+        state.sections.push(row);
+        checkUnique();
+        return row;
+      });
+      return created.map((row) => project(row, args.select));
+    }),
     update: (args: Args) => new Lazy(() => {
       const row = state.sections.find((r) => matches(r, args.where));
       if (!row) throw Object.assign(new Error("Record to update not found."), { code: "P2025" });
@@ -241,7 +257,27 @@ export function createSectionStore() {
     }),
   };
 
+  /** The set-based write from server/renumber.ts; see the header. */
+  function executeRaw(query: { text: string; values: unknown[] }) {
+    return new Lazy(() => {
+      const column = query.text.includes('"wordTarget"') ? "wordTarget" : query.text.includes('"order"') ? "order" : null;
+      if (!column || !query.text.includes("unnest(")) throw new Error("fake store: unsupported raw SQL: " + query.text);
+      const [ids, values, projectId, userId, parentId] = query.values as [string[], (number | null)[], string, string, string | undefined];
+      let count = 0;
+      ids.forEach((id, index) => {
+        const row = state.sections.find((r) =>
+          r.id === id && r.projectId === projectId && r.userId === userId && (parentId === undefined || r.parentId === parentId));
+        if (!row) return;
+        (row as Record<string, unknown>)[column] = values[index];
+        checkUnique();
+        count += 1;
+      });
+      return count;
+    });
+  }
+
   const prisma = {
+    $executeRaw: executeRaw,
     researchSection,
     researchProject: {
       findFirst: (args: Args = {}) => new Lazy(() => {

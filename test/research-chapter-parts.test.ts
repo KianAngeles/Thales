@@ -484,3 +484,74 @@ describe("chapter targets add up, and parts refresh from Synthesis and questions
   });
 });
 
+describe("outline writes cost a constant number of statements (follow-up to PR #185)", () => {
+  /** A project with `chapters` chapters of `perChapter` parts each, orders 0..n-1. */
+  function seedOutline(chapters: number, perChapter: number) {
+    let order = 0;
+    for (let c = 0; c < chapters; c++) {
+      db().addSection({ id: `C${c}`, projectId, userId, order: order++, slot: c === 0 ? "introduction" : `custom-${c}`, title: `Chapter ${c}`, wordTarget: 1000 });
+      for (let p = 0; p < perChapter; p++) {
+        db().addSection({ id: `C${c}p${p}`, projectId, userId, order: order++, parentId: `C${c}`, slot: `custom-part-${p}`, title: `Part ${p}` });
+      }
+    }
+  }
+
+  /** How many statements each $transaction batch was given. */
+  function countBatches() {
+    const real = db().prisma.$transaction;
+    const sizes: number[] = [];
+    db().prisma.$transaction = async (statements: Parameters<typeof real>[0]) => {
+      sizes.push(statements.length);
+      return real(statements);
+    };
+    return sizes;
+  }
+
+  it("a 30-row reorder issues the same number of statements as a 6-row one", async () => {
+    seedOutline(3, 9);
+    expect(db().outline(projectId)).toHaveLength(30);
+    const big = countBatches();
+    const moved = flattenOutlineMovingFirstChapterDown();
+    expect(await reorderSections(userId, projectId, moved)).toBe(true);
+    expect(outlineBlocksAreValid(db().outline(projectId))).toBe(true);
+    expect(groupOutline(db().outline(projectId))[1].chapter.id).toBe("C0");
+
+    store.current = createSectionStore();
+    db().addProject({ id: projectId, userId, template: "FIVE_CHAPTER" });
+    seedOutline(2, 2);
+    const small = countBatches();
+    expect(await reorderSections(userId, projectId, flattenOutlineMovingFirstChapterDown())).toBe(true);
+
+    expect(big).toEqual([2]);
+    expect(small).toEqual(big);
+  });
+
+  it("deleting a part and adding standard parts cost the same on a long outline as on a short one", async () => {
+    const run = async (perChapter: number) => {
+      store.current = createSectionStore();
+      db().addProject({ id: projectId, userId, template: "FIVE_CHAPTER" });
+      seedOutline(3, perChapter);
+      const sizes = countBatches();
+      expect(await deleteSection(userId, "C0p0")).toBe(true);
+      expect(await addStandardParts(userId, "C0")).toEqual({ created: 7 });
+      expect(outlineBlocksAreValid(db().outline(projectId))).toBe(true);
+      return sizes;
+    };
+
+    const long = await run(9);
+    // Two per chapter, so chapter 0 still has a part to re-split after the delete.
+    const short = await run(2);
+
+    // Delete: the delete and the two renumber statements. Add standard parts:
+    // one insert, two renumber statements and one word-target write.
+    expect(long).toEqual([3, 4]);
+    expect(short).toEqual(long);
+  });
+
+  function flattenOutlineMovingFirstChapterDown() {
+    const groups = groupOutline(db().outline(projectId));
+    [groups[0], groups[1]] = [groups[1], groups[0]];
+    return groups.flatMap(({ chapter, parts }) => [chapter.id, ...parts.map((part) => part.id)]);
+  }
+});
+
