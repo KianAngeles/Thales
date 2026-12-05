@@ -43,7 +43,7 @@ import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { readSynthesisStatus } from "@/src/features/research/server/synthesis-status";
 import { SynthesisTab } from "@/src/features/research/ui/synthesis-tab";
 import { DraftTab } from "@/src/features/research/ui/draft-tab";
-import { SourceList } from "@/src/features/research/ui/source-list";
+import { ProjectNotes, SourceTools } from "@/src/features/research/ui/source-list";
 import { buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
 import { prepareProjectReview } from "@/src/features/research/server/readiness";
 import { buildProjectReferences } from "@/src/features/research/server/references";
@@ -89,7 +89,6 @@ export default async function ResearchProjectPage(props: {
   const archived = project.archivedAt !== null;
   // `?panel=`, or an old phase link (tab=) read as its alias.
   const panel = readPanelParam(searchParams);
-  const phaseOpen = panel !== null && !["outputs", "citations", "project"].includes(panel);
 
   // The workspace keeps rendered panels mounted while the view changes.
   const saved = readSavedQuestion(project);
@@ -187,7 +186,7 @@ export default async function ResearchProjectPage(props: {
     selection?.kind === "part"
       ? (draftSections.find((section) => section.id === selection.id) ?? null)
       : null;
-  // Other phases keep the editor mounted for unsaved text, but end its
+  // Other tabs keep the editor mounted for unsaved text, but end its
   // assist-mode visit by removing the picker.
   const draftOpen = panel === "draft";
   const [assist, preferences, contextSource] = await Promise.all([
@@ -202,7 +201,8 @@ export default async function ResearchProjectPage(props: {
   // section sees exactly its own assigned sources, as the editor gate does.
   const questionFields = readQuestionFields(project);
   // Parts only: a chapter holds no writing.
-  const writeSections = phaseOpen ? [] : draftSections.flatMap((draft) => {
+  // The chat is on every project URL, so its write handoff always is too.
+  const writeSections = draftSections.flatMap((draft) => {
     const outline = outlineById.get(draft.id);
     if (!outline || outline.parentId === null) return [];
     const assigned = new Set(outline.sourceIds);
@@ -246,8 +246,9 @@ export default async function ResearchProjectPage(props: {
   const references = buildProjectReferences(project.citationStyle, sources, draftSections);
   const root = "/research/" + project.id;
 
-  const panels = Object.fromEntries(
-    getPhases().map((descriptor) => [
+  // The phase views, moved as they are into the side panel's tabs.
+  const phasePanels = Object.fromEntries(
+    getPhases().filter(({ phase }) => phase !== ResearchPhase.SOURCES).map((descriptor) => [
       descriptor.phase,
       descriptor.phase === ResearchPhase.SYNTHESIS ? (
         <SynthesisTab
@@ -331,24 +332,6 @@ export default async function ResearchProjectPage(props: {
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
-      ) : descriptor.phase === ResearchPhase.SOURCES ? (
-
-        <div key={descriptor.phase} className="space-y-5">
-          {typeof searchParams.askPreview === "string" && panel === "sources" ? (
-            <ResearchLaunchNote key={searchParams.askPreview} token={searchParams.askPreview} projectId={project.id} />
-          ) : null}
-          <SourceList
-            projectId={project.id}
-            sources={sources}
-            missingCardCount={needingCards.length}
-            scholarIntent={typeof searchParams.scholarIntent === "string" && searchParams.scholarIntent
-              ? { token: searchParams.scholarIntent, identifier: searchParams.lookup === "1" }
-              : undefined}
-            archived={archived}
-            notes={notesWithSource}
-            findOnOpen={panel === "sources" && searchParams.find === "1"}
-          />
-        </div>
       ) : descriptor.phase === ResearchPhase.QUESTION ? (
         <QuestionCoach
           key={descriptor.phase}
@@ -375,7 +358,26 @@ export default async function ResearchProjectPage(props: {
         />
       ),
     ]),
-  ) as Record<ResearchPhase, ReactNode>;
+  ) as Record<Exclude<ResearchPhase, "SOURCES">, ReactNode>;
+
+  // The Sources tab keeps its own list; the phase's tools sit above it.
+  const sourceTools = (
+    <div className="space-y-5">
+      {typeof searchParams.askPreview === "string" && panel === "sources" ? (
+        <ResearchLaunchNote key={searchParams.askPreview} token={searchParams.askPreview} projectId={project.id} />
+      ) : null}
+      <SourceTools
+        projectId={project.id}
+        sources={sources}
+        missingCardCount={needingCards.length}
+        scholarIntent={typeof searchParams.scholarIntent === "string" && searchParams.scholarIntent
+          ? { token: searchParams.scholarIntent, identifier: searchParams.lookup === "1" }
+          : undefined}
+        archived={archived}
+        findOnOpen={panel === "sources" && searchParams.find === "1"}
+      />
+    </div>
+  );
 
   // Counted from the student's text only: aiContent is a separate column and
   // never reaches these numbers.
@@ -391,7 +393,7 @@ export default async function ResearchProjectPage(props: {
   const targets = draftNavigation.flatMap(({ parentId, wordTarget }) =>
     parentId !== null || wordTarget === null ? [] : [wordTarget]);
 
-  const launchToken = !initialChat && !phaseOpen && typeof searchParams.ask === "string"
+  const launchToken = !initialChat && typeof searchParams.ask === "string"
     ? searchParams.ask
     : undefined;
   return (
@@ -419,7 +421,6 @@ export default async function ResearchProjectPage(props: {
         paperWords: draftNavigation.reduce((total, { words }) => total + words, 0),
         paperTarget: targets.length ? targets.reduce((total, target) => total + target, 0) : null,
       }}
-      panels={panels}
       context={{
         userId: appUser.id,
         projectId: project.id,
@@ -432,11 +433,18 @@ export default async function ResearchProjectPage(props: {
           cardDegradedGrounding: source.cardDegradedGrounding, cardPartialRead: source.cardPartialRead,
           hasCard: Boolean(source.sourceCard),
         })),
+        sourceTools,
+        sourceNotes: <ProjectNotes projectId={project.id} notes={notesWithSource} />,
         sourceDetail: contextSource ? {
           id: contextSource.id,
           content: <ContextSourceDetail source={contextSource} notes={notes.filter(({ sourceId }) => sourceId === contextSource.id)} />,
         } : null,
         content: {
+          question: phasePanels.QUESTION,
+          synthesis: phasePanels.SYNTHESIS,
+          outline: phasePanels.OUTLINE,
+          draft: phasePanels.DRAFT,
+          review: phasePanels.REVIEW,
           outputs: <ContextOutputs root={root} drafts={draftSections} artifacts={artifacts} rows={matrixRows}
             qualifyingIds={qualifyingSourceIds} review={review} remaining={usage.remainingCredits}
             allowance={usage.allowanceCredits} archived={archived} />,

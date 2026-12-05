@@ -4,9 +4,9 @@ import { sectionTitleLabels } from "@/src/features/research/domain/section-text"
 import { groupOutline, OPENING_TITLE, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import { ResearchPhase } from "@prisma/client";
-import { researchChatHref, type ProjectResearchChat } from "@/src/features/research/domain/chats";
+import { type ProjectResearchChat } from "@/src/features/research/domain/chats";
 import { getPhases } from "@/src/features/research/domain/phases";
 import { phaseToPanel, readPanelSearch } from "@/src/features/research/domain/panel-param";
 import { ResearchChatList } from "@/src/features/research/ui/research-chat-list";
@@ -148,12 +148,6 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
             <p className="mt-1 wrap-anywhere">{project.details.join(" · ")}</p>
           </details>
         ) : null}
-        {phase ? (
-          <Link href={researchChatHref(project.id, activeSessionId)} onNavigate={onNavigate}
-            className="inline-block pt-1 text-meta text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground">
-            Back to chat
-          </Link>
-        ) : null}
       </header>
 
       <nav aria-label="Project phases" className="flex flex-col gap-px">
@@ -222,7 +216,6 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
 
 type ProjectWorkspaceProps = {
   project: ProjectNavigation;
-  panels: Record<ResearchPhase, ReactNode>;
   chat: Omit<ResearchChatProps, "projectId" | "projectTitle" | "title" | "onChatCreated">;
   chats: ProjectResearchChat[];
   nextStep?: { message: string; href: string; label: string } | null;
@@ -237,7 +230,7 @@ export function ProjectWorkspace(props: ProjectWorkspaceProps) {
   ) : workspace;
 }
 
-function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context, draft }: ProjectWorkspaceProps) {
+function ProjectWorkspaceBody({ project, chat, chats, nextStep, context, draft }: ProjectWorkspaceProps) {
   const params = useSearchParams();
   const path = usePathname();
   const contextPanel = useResearchContextPanel();
@@ -252,7 +245,7 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context,
 
   useEffect(() => {
     if (!drawerOpen) return;
-    const wide = window.matchMedia?.("(min-width: 64rem)");
+    const wide = window.matchMedia?.("(min-width: 80rem)");
     const closeOnDesktop = () => {
       if (wide?.matches) setDrawerLocation(null);
     };
@@ -260,7 +253,8 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context,
     return () => wide?.removeEventListener("change", closeOnDesktop);
   }, [drawerOpen]);
 
-  const panelTab = readPanelSearch(params);
+  // The phase whose tab is open in the side panel, if any. The chat stays.
+  const panelTab = contextPanel ? (contextPanel.open ? contextPanel.tab : null) : readPanelSearch(params);
   const phase = getPhases().find((item) => phaseToPanel(item.phase) === panelTab)?.phase ?? null;
   const activeSessionId = params.get("chat") ?? localChats.createdId;
   const activeChat = localChats.rows.find(({ id }) => id === activeSessionId);
@@ -292,60 +286,40 @@ function ProjectWorkspaceBody({ project, panels, chat, chats, nextStep, context,
   const closeDrawer = () => setDrawerLocation(null);
 
   const chatTitle = activeChat?.title ?? "New chat";
-  const phaseLabel = phase ? getPhases().find((item) => item.phase === phase)?.label : null;
 
   return (
-    <div className="min-w-0 lg:-mx-8 lg:-my-8 lg:grid lg:min-h-dvh lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside aria-label="Project" className="hidden w-60 shrink-0 self-start border-r border-border px-3 py-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:overflow-y-auto">
+    <div className="min-w-0 lg:-mx-8 lg:-my-8 lg:grid lg:min-h-dvh lg:grid-cols-[minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside aria-label="Project" className="hidden w-60 shrink-0 self-start border-r border-border px-3 py-4 xl:sticky xl:top-0 xl:flex xl:h-dvh xl:flex-col xl:overflow-y-auto">
         <ProjectColumn {...columnProps} />
       </aside>
 
       <div ref={contextPanel?.measureDock} className="flex min-w-0">
-        {/* The dock leaves 36rem for this column, including two 0.5rem gutters. */}
+        {/* The chat keeps at least 420px beside a docked panel (panel-width.ts). */}
         <div className="flex min-w-0 flex-1 flex-col">
           <header className={"sticky top-0 z-10 -mx-6 mb-4 flex min-h-[52px] min-w-0 items-center gap-2.5 border-b border-border bg-background px-6 lg:mx-0 lg:mb-0" +
             (contextDocked ? " lg:px-4" : " lg:px-5")}>
-            <Button size="sm" variant="secondary" className="lg:hidden" aria-haspopup="dialog" aria-expanded={drawerOpen}
+            <Button size="sm" variant="secondary" className="xl:hidden" aria-haspopup="dialog" aria-expanded={drawerOpen}
               aria-controls={drawerOpen ? drawerId : undefined} onClick={() => setDrawerLocation(location)}>
               Project menu
             </Button>
-            {phase === null ? (
-              <h1 className="min-w-0 flex-1 truncate text-reading font-medium text-foreground">{chatTitle}</h1>
-            ) : (
-              <p className="min-w-0 flex-1 truncate text-reading font-medium text-foreground">
-                {phaseLabel}
-                <Link href={researchChatHref(project.id, activeSessionId)}
-                  className="ml-3 text-meta font-normal text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground lg:hidden">
-                  Back to chat
-                </Link>
-              </p>
-            )}
-            {phase === null ? (
-              <span className="hidden h-[26px] shrink-0 items-center gap-1.5 rounded-full border border-border-strong px-2.5 text-meta text-muted sm:flex">
-                <span aria-hidden="true" className={"size-[7px] rounded-full " + (chat.sourceCount ? "bg-foreground" : "border-[1.5px] border-faint")} />
-                {chat.sourceCount
-                  ? `Using your ${chat.sourceCount} ${chat.sourceCount === 1 ? "source" : "sources"}`
-                  : "No source cards yet"}
-              </span>
-            ) : null}
+            <h1 className="min-w-0 flex-1 truncate text-reading font-medium text-foreground">{chatTitle}</h1>
+            <span className="hidden h-[26px] shrink-0 items-center gap-1.5 rounded-full border border-border-strong px-2.5 text-meta text-muted sm:flex">
+              <span aria-hidden="true" className={"size-[7px] rounded-full " + (chat.sourceCount ? "bg-foreground" : "border-[1.5px] border-faint")} />
+              {chat.sourceCount
+                ? `Using your ${chat.sourceCount} ${chat.sourceCount === 1 ? "source" : "sources"}`
+                : "No source cards yet"}
+            </span>
             {context && <ContextPanelToggle />}
           </header>
 
           <div className={"min-w-0 flex-1" + (contextDocked ? " lg:px-4" : " lg:px-7")}>
-            <div id="research-chat" hidden={phase !== null} className="min-w-0 scroll-mt-16">
+            <div id="research-chat" className="min-w-0 scroll-mt-16">
               <ResearchChat key={chat.sessionId ?? chat.launchToken ?? "new"} {...chat}
                 projectId={project.id} projectTitle={project.title} title={activeChat?.title}
                 onChatCreated={(row) => setLocalChats((current) => ({
                   ...current, createdId: row.id, rows: [row, ...current.rows.filter(({ id }) => id !== row.id)],
                 }))} />
             </div>
-            {/* Keep editors mounted when switching views so local drafts survive. */}
-            {getPhases().map((item) => (
-              <section key={item.phase} aria-label={item.label} hidden={item.phase !== phase} className="min-w-0 py-6">
-                <h1 className="sr-only">{item.label} · {project.title}</h1>
-                {panels[item.phase]}
-              </section>
-            ))}
           </div>
         </div>
         {context && <ProjectContextPanel data={context} />}

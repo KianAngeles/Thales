@@ -101,6 +101,8 @@ function fixtures(empty = false, withDetail = false): ProjectContextData {
       }]} />,
     } : null,
     content: {
+      question: <p>Question content</p>, synthesis: <p>Synthesis content</p>, outline: <p>Outline content</p>,
+      draft: <p>Draft content</p>, review: <p>Review content</p>,
       outputs: <ContextOutputs root={root} drafts={drafts} rows={rows} artifacts={artifacts}
         qualifyingIds={empty ? [] : ["source-1", "new-1", "new-2"]} review={review}
         remaining={7} allowance={10} archived={false} />,
@@ -140,9 +142,9 @@ function mount({ width = 1440, rowWidth = width - 288 - 240, search = "", data =
   return view;
 }
 
-it("uses the existing source row cues, filters sources, and requests detail without leaving the phase", () => {
-  mount({ search: "?tab=outline" });
-  const panel = screen.getByRole("complementary", { name: "Project context" });
+it("uses the existing source row cues, filters sources, and requests detail in place", () => {
+  mount({ search: "?panel=sources" });
+  const panel = screen.getByRole("complementary", { name: "Project panel" });
   expect(within(panel).getByText("Reyes · 2024 · Learning Journal")).toBeTruthy();
   expect(within(panel).getByText("Full text", { exact: true })).toBeTruthy();
   expect(within(panel).getByText(/Card ready.*partial read/)).toBeTruthy();
@@ -155,6 +157,7 @@ it("uses the existing source row cues, filters sources, and requests detail with
   fireEvent.change(filter, { target: { value: "READ" } });
   fireEvent.click(within(panel).getByRole("button", { name: /Retrieval Practice Trial/ }));
   expect(push).toHaveBeenCalledWith(root + "?panel=sources&source=source-1", { scroll: false });
+  expect(within(panel).queryByRole("button", { name: /Move .* up/ })).toBeNull();
 });
 
 it("opens a linked source, places focus on its title and shows saved card anchors and notes", async () => {
@@ -210,7 +213,7 @@ it("clicks a visible chip and counts and highlights the collapsed occurrences to
   const name = "Open source 1: " + paper.title;
   const [visible] = screen.getAllByRole("button", { name });
   fireEvent.click(visible);
-  const panel = screen.getByRole("complementary", { name: "Project context" });
+  const panel = screen.getByRole("complementary", { name: "Project panel" });
   expect(within(panel).getByText("Cited 3 times in this answer")).toBeTruthy();
   expect(visible.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: paper.title })));
@@ -225,7 +228,7 @@ it("opens the cited row, highlights matching chips, and switches source in place
   expect(screen.queryByRole("complementary")).toBeNull();
   fireEvent.click(first);
   expect(push).toHaveBeenCalledWith(root + "?panel=sources&source=source-1", { scroll: false });
-  const panel = screen.getByRole("complementary", { name: "Project context" });
+  const panel = screen.getByRole("complementary", { name: "Project panel" });
   const firstRow = within(panel).getByRole("button", { name: /Retrieval Practice Trial/, expanded: true });
   expect(firstRow.closest("li")?.classList.contains("border-border-stronger")).toBe(true);
   expect(firstRow.closest("li")?.classList.contains("bg-surface")).toBe(true);
@@ -267,8 +270,8 @@ it.each(["Enter", " "])("keeps native %s activation and restores chip focus afte
   expect(fireEvent.keyDown(chip, { key })).toBe(true);
   // JSDOM does not synthesize the click that a browser dispatches for a native button.
   fireEvent.click(chip, { detail: 0 });
-  const sheet = screen.getByRole("dialog", { name: "Project context" });
-  expect(sheet.classList.contains("rounded-t-dialog")).toBe(true);
+  const sheet = screen.getByRole("dialog", { name: "Project panel" });
+  expect(sheet.classList.contains("h-dvh")).toBe(true);
   const heading = within(sheet).getByRole("heading", { name: paper.title });
   await waitFor(() => expect(document.activeElement).toBe(heading));
   fireEvent.keyDown(heading, { key: "Escape" });
@@ -380,21 +383,24 @@ it.each([
   expect(screen.getByText(message)).toBeTruthy();
 });
 
-it("persists the tab and closed state per user and supports keyboard tabs", () => {
-  const first = mount();
+it("remembers the last tab per user, starts closed, and supports keyboard tabs", () => {
+  const first = mount({ search: "?panel=sources" });
   const tab = screen.getByRole("tab", { name: "Sources" });
   tab.focus();
   fireEvent.keyDown(tab, { key: "End" });
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Project", selected: true }));
-  fireEvent.click(screen.getByRole("button", { name: "Close context" }));
+  expect(push).toHaveBeenLastCalledWith(root + "?panel=project", { scroll: false });
+  fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+  expect(window.location.search).toBe("");
   first.unmount();
 
   const second = mount();
   expect(screen.queryByRole("tablist")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show project panel" }));
   expect(screen.getByRole("tab", { name: "Project", selected: true })).toBeTruthy();
   second.unmount();
   mount({ data: { ...fixtures(), userId: "different-owner" } });
+  fireEvent.click(screen.getByRole("button", { name: "Show project panel" }));
   expect(screen.getByRole("tab", { name: "Sources", selected: true })).toBeTruthy();
 });
 
@@ -404,10 +410,10 @@ it("still opens, switches tabs and closes when storage is inaccessible", () => {
   render(<ProjectContextProvider userId="owner">
     <ContextPanelToggle /><ProjectContextPanel data={fixtures()} />
   </ProjectContextProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show project panel" }));
   fireEvent.click(screen.getByRole("tab", { name: "Outputs" }));
   expect(screen.getByRole("heading", { name: "Outline" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Close context" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   storage.mockRestore();
 });
@@ -415,40 +421,40 @@ it("still opens, switches tabs and closes when storage is inaccessible", () => {
 it.each([[1348, "400px"], [1439, "491px"]])("starts closed at %ipx and docks at %s when there is room", (width, docked) => {
   mount({ width });
   expect(screen.queryByRole("complementary")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show project panel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect((screen.getByRole("complementary") as HTMLElement).style.width).toBe(docked);
   expect(screen.getByRole("complementary").classList.contains("pb-32")).toBe(true);
-  expect(push).not.toHaveBeenCalled();
+  expect(push).toHaveBeenCalledExactlyOnceWith(root + "?panel=sources", { scroll: false });
 
+  // Only the URL opens it: a fresh visit starts with the chat alone.
   cleanup();
   mount({ width });
-  expect(screen.getByRole("complementary")).toBeTruthy();
+  expect(screen.queryByRole("complementary")).toBeNull();
 });
 
 it("opens a sheet at 1328px, where chat 420px + panel 400px do not fit", () => {
   mount({ width: 1328 });
-  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show project panel" }));
   expect(screen.getByRole("dialog")).toBeTruthy();
 });
 
 it("uses the available row width when the global sidebar is collapsed", () => {
   mount({ width: 1280, rowWidth: 1280 - 88 - 240 });
-  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
-  expect(screen.getByRole("complementary", { name: "Project context" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show project panel" }));
+  expect(screen.getByRole("complementary", { name: "Project panel" })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it.each([1280, 1024, 360])("opens the responsive drawer at %ipx and traps and restores focus", (width) => {
+it.each([1280, 1024, 360])("opens the full-screen sheet at %ipx and traps and restores focus", (width) => {
   mount({ width });
-  const trigger = screen.getByRole("button", { name: "Show project context" });
+  const trigger = screen.getByRole("button", { name: "Show project panel" });
   act(() => trigger.focus());
   fireEvent.click(trigger);
-  const drawer = screen.getByRole("dialog", { name: "Project context" });
-  expect(drawer.classList.contains("rounded-t-dialog")).toBe(true);
-  expect(drawer.classList.contains("md:rounded-none")).toBe(true);
-  expect(drawer.parentElement?.classList.contains("md:items-stretch")).toBe(true);
-  const first = within(drawer).getByRole("button", { name: "Close context" });
+  const drawer = screen.getByRole("dialog", { name: "Project panel" });
+  expect(drawer.classList.contains("h-dvh")).toBe(true);
+  expect(drawer.parentElement?.classList.contains("inset-0")).toBe(true);
+  const first = within(drawer).getByRole("button", { name: "Back to chat" });
   const last = within(drawer).getByRole("button", { name: /Classroom Notes/ });
   expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
@@ -461,7 +467,7 @@ it.each([1280, 1024, 360])("opens the responsive drawer at %ipx and traps and re
 });
 
 const widthKey = "thales:research-panel-width:owner";
-const asideWidth = () => (screen.getByRole("complementary", { name: "Project context" }) as HTMLElement).style.width;
+const asideWidth = () => (screen.getByRole("complementary", { name: "Project panel" }) as HTMLElement).style.width;
 
 it("docks at the default width with a resize handle bounded by the chat's 420px", () => {
   mount({ search: "?panel=citations", rowWidth: 1100 });

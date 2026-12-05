@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { DraftAssistMode, type ResearchPhase } from "@prisma/client";
-import type { ReactNode } from "react";
+import { DraftAssistMode } from "@prisma/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -411,7 +410,7 @@ function renderWorkspace(active = true) {
   ];
   return render(<ProjectWorkspace
     project={{ id: "project-1", title: "Papers", phase: "SOURCES", meta: "2 sources", details: [], archived: false }}
-    chats={chats} panels={{} as Record<ResearchPhase, ReactNode>} chat={{ sourceCount: 2, sessionId: active ? "saved-chat" : undefined }} />);
+    chats={chats} chat={{ sourceCount: 2, sessionId: active ? "saved-chat" : undefined }} />);
 }
 
 it("updates the active heading and list row from the saved rename before refreshing", async () => {

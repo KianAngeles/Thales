@@ -12,7 +12,8 @@ const openDialogs: HTMLElement[] = [];
 
 type DialogProps = {
   id?: string;
-  variant?: "modal" | "drawer";
+  /** `sheet` covers the whole viewport, for a panel that replaces the page on a narrow screen. */
+  variant?: "modal" | "drawer" | "sheet";
   /** End-aligned drawers become bottom sheets below md. */
   drawerPlacement?: "start" | "end";
   open: boolean;
@@ -147,7 +148,9 @@ export function Dialog({
         : {})}
       className={
         open
-          ? variant === "drawer"
+          ? variant === "sheet"
+            ? "fixed inset-0 z-50 flex"
+            : variant === "drawer"
             ? endDrawer
               ? "fixed inset-0 z-50 flex items-end justify-end md:items-stretch"
               : "fixed inset-0 z-50 flex items-stretch"
@@ -180,13 +183,15 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className={variant === "drawer"
+        className={variant === "sheet"
+          ? "relative z-10 h-dvh w-full overflow-y-auto overscroll-contain bg-background pb-[env(safe-area-inset-bottom)]"
+          : variant === "drawer"
           ? endDrawer
             ? "relative z-10 max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-dialog border-t border-border-strong bg-background pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow)] md:max-h-dvh md:max-w-sm md:rounded-none md:border-l md:border-t-0"
             : "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border-strong bg-sidebar p-4 shadow-[var(--shadow)]"
           : "relative z-10 my-auto w-full rounded-dialog border border-border-strong bg-background p-6 shadow-[var(--shadow)] " + panelWidths[size]}
       >
-        <h2 id={titleId} className={variant === "drawer" ? "sr-only" : "text-title font-semibold text-foreground"}>
+        <h2 id={titleId} className={variant !== "modal" ? "sr-only" : "text-title font-semibold text-foreground"}>
           {title}
         </h2>
         {description ? (
@@ -194,7 +199,7 @@ export function Dialog({
             {description}
           </p>
         ) : null}
-        {variant === "drawer" ? children : <div className="mt-5">{children}</div>}
+        {variant !== "modal" ? children : <div className="mt-5">{children}</div>}
       </div>
     </div>
   );
