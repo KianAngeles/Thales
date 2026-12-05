@@ -8,6 +8,10 @@ import {
 } from "react";
 import { AccessBadge } from "@/src/features/research/ui/access-badge";
 import {
+  CHAT_MIN, PANEL_DEFAULT, PANEL_MIN, canDock, clampPanelWidth, readStoredWidth,
+} from "@/src/features/research/domain/panel-width";
+import { PanelResizer } from "@/src/features/research/ui/panel-resizer";
+import {
   cardStatus, sourceByline, SourceStateBadge, SOURCE_STATE_LABEL, type SourceRowData,
 } from "@/src/features/research/ui/source-row-presentation";
 import { Button, buttonVariants } from "@/src/ui/button";
@@ -55,6 +59,15 @@ function readPreference(raw: string | null): Preference | null {
   }
 }
 
+function saveWidth(key: string, width: number) {
+  try {
+    window.localStorage.setItem(key, String(width));
+    window.dispatchEvent(new Event("research-context-preference"));
+  } catch {
+    // The session keeps the width in memory when storage is blocked.
+  }
+}
+
 function savePreference(key: string, value: Preference) {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
@@ -66,23 +79,14 @@ function savePreference(key: string, value: Preference) {
   }
 }
 
-const wideScreen = "(min-width: 80rem)";
 const defaultOpenScreen = "(min-width: 1440px)";
 function subscribeViewport(onChange: () => void) {
-  const docked = window.matchMedia?.(wideScreen);
   const defaultOpen = window.matchMedia?.(defaultOpenScreen);
-  docked?.addEventListener("change", onChange);
   defaultOpen?.addEventListener("change", onChange);
-  return () => {
-    docked?.removeEventListener("change", onChange);
-    defaultOpen?.removeEventListener("change", onChange);
-  };
+  return () => defaultOpen?.removeEventListener("change", onChange);
 }
-function readViewport() {
-  if (window.matchMedia?.(defaultOpenScreen).matches) return "default-open";
-  return window.matchMedia?.(wideScreen).matches ? "docked" : "drawer";
-}
-const serverViewport = () => "drawer" as const;
+const readViewport = () => Boolean(window.matchMedia?.(defaultOpenScreen).matches);
+const serverViewport = () => false;
 const emptyPreference = () => null;
 
 function subscribePreferences(onChange: () => void) {
@@ -99,6 +103,12 @@ type ContextControls = {
   open: boolean;
   docked: boolean;
   measureDock: (node: HTMLDivElement | null) => void | (() => void);
+  /** The docked panel's width, already clamped to the room beside the chat. */
+  width: number;
+  maxWidth: number;
+  resize: (width: number) => void;
+  commitWidth: (width: number) => void;
+  resetWidth: () => void;
   tab: ContextTab;
   sourceId: string | null;
   citation: Omit<CitationSelection, "trigger"> | null;
@@ -122,22 +132,25 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   const router = useRouter();
   const key = "thales:research-context:" + userId;
   const panelId = useId();
-  const viewport = useSyncExternalStore(subscribeViewport, readViewport, serverViewport);
-  const [dockFits, setDockFits] = useState(false);
+  const defaultOpen = useSyncExternalStore(subscribeViewport, readViewport, serverViewport);
+  const widthKey = "thales:research-panel-width:" + userId;
+  // The room right of the project column, chat and panel together. Zero until
+  // measured, so the server render and the first paint never dock.
+  const [dockWidth, setDockWidth] = useState(0);
+  const storedWidth = useSyncExternalStore(subscribePreferences, () => readPreferenceValue(widthKey), emptyPreference);
+  // What this tab dragged to; wins over storage, which may be blocked.
+  const [sessionWidth, setSessionWidth] = useState<number | null>(null);
+  const width = clampPanelWidth(sessionWidth ?? readStoredWidth(storedWidth), dockWidth);
   const measureDock = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const update = () => {
-      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      // The row must fit 35rem of content, its two 0.5rem gutters, and a 14rem panel.
-      setDockFits(node.getBoundingClientRect().width >= 50 * rem);
-    };
+    const update = () => setDockWidth(node.getBoundingClientRect().width);
     update();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const docked = viewport !== "drawer" && dockFits;
+  const docked = canDock(dockWidth);
   const [localPreference, setLocalPreference] = useState<Preference | null>(null);
   const [citationSelection, setCitationSelection] = useState<(CitationSelection & { sourceId: string; path: string }) | null>(null);
   const opener = useRef<{ trigger: HTMLButtonElement; path: string } | null>(null);
@@ -147,7 +160,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   const tab = urlTab ?? preference?.tab ?? "sources";
   const requestedSources = urlTab === "sources" ? params.getAll("source") : [];
   const sourceId = requestedSources.length === 1 ? requestedSources[0] : null;
-  const open = Boolean(urlTab) || (preference?.open ?? (viewport === "default-open" && docked));
+  const open = Boolean(urlTab) || (preference?.open ?? (defaultOpen && docked));
   const citation = open && citationSelection?.path === path && citationSelection.sourceId === sourceId
     ? citationSelection : null;
 
@@ -193,7 +206,11 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
 
   return (
     <PanelContext.Provider value={{
-      panelId, open, docked, measureDock, tab, sourceId, citation, closePanel, selectTab,
+      panelId, open, docked, measureDock, tab, width,
+      maxWidth: Math.max(PANEL_MIN, dockWidth - CHAT_MIN),
+      resize: setSessionWidth,
+      commitWidth: (next) => { setSessionWidth(next); saveWidth(widthKey, next); },
+      resetWidth: () => { setSessionWidth(PANEL_DEFAULT); saveWidth(widthKey, PANEL_DEFAULT); }, sourceId, citation, closePanel, selectTab,
       openPanel: () => remember({ open: true, tab }),
       openSourceInPanel: (id, fromCitation) => {
         setCitationSelection(fromCitation ? { ...fromCitation, sourceId: id, path } : null);
@@ -242,16 +259,20 @@ export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
   const content = <ContextTabs data={data} panel={panel} />;
 
   return panel.docked ? (
-    <aside id={panel.panelId} aria-label="Project context"
+    <>
+    <PanelResizer width={panel.width} min={PANEL_MIN} max={panel.maxWidth}
+      onChange={panel.resize} onCommit={panel.commitWidth} onReset={panel.resetWidth} />
+    <aside id={panel.panelId} aria-label="Project context" style={{ width: panel.width }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
           panel.closePanel();
         }
       }}
-      className="sticky top-0 h-dvh w-[min(21.25rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-background pb-32">
+      className="sticky top-0 h-dvh shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-background pb-32">
       {content}
     </aside>
+    </>
   ) : (
     <Dialog id={panel.panelId} variant="drawer" drawerPlacement="end"
       open title="Project context" onClose={panel.closePanel}>

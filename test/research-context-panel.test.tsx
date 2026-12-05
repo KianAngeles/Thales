@@ -412,18 +412,24 @@ it("still opens, switches tabs and closes when storage is inaccessible", () => {
   storage.mockRestore();
 });
 
-it.each([1328, 1439])("starts closed at %ipx and docks when there is room", (width) => {
+it.each([[1348, "400px"], [1439, "491px"]])("starts closed at %ipx and docks at %s when there is room", (width, docked) => {
   mount({ width });
   expect(screen.queryByRole("complementary")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("complementary").className).toContain("calc(100%_-_36rem)");
+  expect((screen.getByRole("complementary") as HTMLElement).style.width).toBe(docked);
   expect(screen.getByRole("complementary").classList.contains("pb-32")).toBe(true);
   expect(push).not.toHaveBeenCalled();
 
   cleanup();
   mount({ width });
   expect(screen.getByRole("complementary")).toBeTruthy();
+});
+
+it("opens a sheet at 1328px, where chat 420px + panel 400px do not fit", () => {
+  mount({ width: 1328 });
+  fireEvent.click(screen.getByRole("button", { name: "Show project context" }));
+  expect(screen.getByRole("dialog")).toBeTruthy();
 });
 
 it("uses the available row width when the global sidebar is collapsed", () => {
@@ -452,4 +458,51 @@ it.each([1280, 1024, 360])("opens the responsive drawer at %ipx and traps and re
   fireEvent.keyDown(first, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(trigger);
+});
+
+const widthKey = "thales:research-panel-width:owner";
+const asideWidth = () => (screen.getByRole("complementary", { name: "Project context" }) as HTMLElement).style.width;
+
+it("docks at the default width with a resize handle bounded by the chat's 420px", () => {
+  mount({ search: "?panel=citations", rowWidth: 1100 });
+  expect(asideWidth()).toBe("560px");
+  const handle = screen.getByRole("separator", { name: "Resize panel" });
+  expect(handle.getAttribute("aria-valuemax")).toBe("680");
+  fireEvent.keyDown(handle, { key: "ArrowLeft" });
+  expect(asideWidth()).toBe("584px");
+  expect(window.localStorage.getItem(widthKey)).toBe("584");
+  fireEvent.doubleClick(handle);
+  expect(asideWidth()).toBe("560px");
+  expect(window.localStorage.getItem(widthKey)).toBe("560");
+});
+
+it("re-clamps a width saved on a wide screen when the window is narrower", () => {
+  window.localStorage.setItem(widthKey, "900");
+  mount({ search: "?panel=citations", rowWidth: 1100 });
+  expect(asideWidth()).toBe("680px");
+});
+
+it("ignores an unreadable saved width", () => {
+  window.localStorage.setItem(widthKey, "wide");
+  mount({ search: "?panel=citations", rowWidth: 1100 });
+  expect(asideWidth()).toBe("560px");
+});
+
+it("survives localStorage throwing: default width, and resizing still works for the session", () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+  try {
+    mount({ search: "?panel=citations", rowWidth: 1100 });
+    expect(asideWidth()).toBe("560px");
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize panel" }), { key: "ArrowLeft" });
+    expect(asideWidth()).toBe("584px");
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it("opens as a sheet when the chat and panel minimums do not fit", () => {
+  mount({ search: "?panel=citations", rowWidth: 819 });
+  expect(screen.queryByRole("separator", { name: "Resize panel" })).toBeNull();
+  expect(screen.getByRole("dialog")).toBeTruthy();
 });
