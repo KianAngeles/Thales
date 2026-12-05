@@ -82,6 +82,8 @@ export type DraftSection = {
   format?: DraftFormat | null;
   /** Per beneficiary's groups, already cleaned by readFormatOptions. */
   beneficiaries?: string[];
+  /** The project's Question-phase answers this part restates (domain/question-feed.ts). */
+  questionLines?: string[];
 };
 
 /**
@@ -124,6 +126,8 @@ export type GeneratedProse = {
   readonly text: string;
   /** The sources this generation was given, in the order they were numbered. */
   readonly packSourceIds: readonly string[];
+  /** The format key the part had when this was generated; null for none (piece 2b). */
+  readonly formatKey: string | null;
   readonly provider: AiProvider;
   readonly model: string;
 };
@@ -153,6 +157,7 @@ function issueProse(prose: Omit<GeneratedProse, "kind">): GeneratedProse {
     mode: prose.mode,
     text: prose.text,
     packSourceIds: Object.freeze([...prose.packSourceIds]),
+    formatKey: prose.formatKey,
     provider: prose.provider,
     model: prose.model,
   });
@@ -244,6 +249,12 @@ function contextLines(input: ProseDraftInput): string[] {
     `Research question: ${input.researchQuestion ?? "(not yet saved)"}`,
     `Field: ${input.field ?? "(not given)"}. Level: ${input.level}. Paper type: ${input.paperType}.`,
     sectionLine(section),
+    // The part's shape (piece 2b), then the Question-phase answers it restates.
+    ...(section.format ? [`Format: ${section.format.label}. ${section.format.instruction}`] : []),
+    ...(section.format?.needsBeneficiaries && section.beneficiaries?.length
+      ? [`Beneficiaries to cover, one paragraph each: ${section.beneficiaries.join(", ")}.`]
+      : []),
+    ...(section.questionLines ?? []),
     // A part's fixed purpose and avoid (ADVICE level, never model-written)
     // when it has no brief of its own that already carries them.
     ...(section.guide && (section.briefFromChapter || !section.brief)
@@ -604,6 +615,7 @@ export async function runSectionProse(
     mode: result.value.mode,
     text: result.value.text,
     packSourceIds: result.value.packSourceIds,
+    formatKey: input.section.format?.key ?? null,
     provider: result.provider,
     model: result.model,
   });

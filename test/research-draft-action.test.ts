@@ -311,6 +311,22 @@ describe("a generation that passes the gate", () => {
     expect(mocks.runSectionProse.mock.calls[0][0].sectionPack).toBe(sectionPack);
   });
 
+  it("still never hands the student's text to a prose generation when the part has a format (piece 2b)", async () => {
+    mocks.readDraftSection.mockResolvedValue({
+      ...section(DraftAssistMode.DRAFT),
+      slot: "problem-statement",
+      format: { key: "general-specific", label: "General problem + numbered specific questions", instruction: "State it, then list them." },
+      beneficiaries: [],
+      questionLines: ["The student's specific questions (from their Question phase): 1. How long?"],
+    });
+    await generateSectionDraftAction({}, form("DRAFT"));
+    const sent = mocks.runSectionProse.mock.calls[0][0];
+
+    expect(sent.section.format.key).toBe("general-specific");
+    expect(sent.section.questionLines).toEqual(["The student's specific questions (from their Question phase): 1. How long?"]);
+    expect(JSON.stringify(sent)).not.toContain(STUDENT_TEXT);
+  });
+
   it("never hands the student's text to a prose generation", async () => {
     await generateSectionDraftAction({}, form("DRAFT"));
 

@@ -5,6 +5,8 @@ import { prisma } from "@/src/lib/db/client";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
 import { menuParts } from "@/src/features/research/domain/template-parts";
 import { draftFormat } from "@/src/features/research/domain/part-formats";
+import { readQuestionFields } from "@/src/features/research/domain/project-fields";
+import { questionLines } from "@/src/features/research/domain/question-feed";
 import {
   isGeneratedProse,
   type DraftSection,
@@ -75,7 +77,9 @@ export async function readDraftSection(
       format: true,
       formatOptions: true,
       parent: { select: { title: true, slot: true, brief: true } },
-      project: { select: { template: true } },
+      project: {
+        select: { template: true, subQuestions: true, scope: true, variables: true, hypotheses: true },
+      },
     },
   });
 
@@ -98,6 +102,7 @@ export async function readDraftSection(
     chapter: parent ? { title: parent.title, slot: parent.slot } : null,
     guide: guide ? { purpose: guide.purpose, avoid: guide.avoid } : null,
     ...draftFormat(section.slot, storedFormat, formatOptions),
+    questionLines: questionLines(section.slot, readQuestionFields(project)),
   };
 }
 
@@ -214,6 +219,7 @@ export async function writeGeneratedProse(
       aiContent: prose.text,
       aiContentMode: prose.mode,
       aiPackSourceIds: [...prose.packSourceIds],
+      aiContentFormat: prose.formatKey,
     },
   });
 

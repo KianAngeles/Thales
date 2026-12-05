@@ -26,6 +26,7 @@ import { listDraftSections } from "@/src/features/research/server/section-draft"
 import { groupOutline, partLabel, resolveDraftSelection } from "@/src/features/research/domain/outline-tree";
 import { chapterMenu, partContext } from "@/src/features/research/domain/template-parts";
 import { draftFormat } from "@/src/features/research/domain/part-formats";
+import { questionLines } from "@/src/features/research/domain/question-feed";
 import { describeSectionAssist, readSectionAssist } from "@/src/features/research/server/draft-assist";
 import { readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
@@ -194,6 +195,7 @@ export default async function ResearchProjectPage(props: {
   const outlineById = new Map(sections.map((section) => [section.id, section]));
   // Price the handoff choices from the existing owner-scoped rows. Each
   // section sees exactly its own assigned sources, as the editor gate does.
+  const questionFields = readQuestionFields(project);
   // Parts only: a chapter holds no writing.
   const writeSections = searchParams.tab !== undefined ? [] : draftSections.flatMap((draft) => {
     const outline = outlineById.get(draft.id);
@@ -210,6 +212,7 @@ export default async function ResearchProjectPage(props: {
         studentContent: draft.studentContent,
         brief: readSectionBrief(outline.brief),
         ...draftFormat(outline.slot, draft.format, draft.formatOptions),
+        questionLines: questionLines(outline.slot, questionFields),
       },
         { ...packFromSources(assignedSources), assignedCount: assignedSources.length }, preferences.researchDraftMode),
     }];

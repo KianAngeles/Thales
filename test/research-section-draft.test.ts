@@ -103,8 +103,26 @@ describe("writing generated prose", () => {
         aiContent: "A relates to B [@s1].",
         aiContentMode: DraftAssistMode.DRAFT,
         aiPackSourceIds: ["s1"],
+        aiContentFormat: null,
       },
     });
+  });
+
+  it("records which format produced the AI text (piece 2b)", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ text: "Students gain [S1]." }],
+    });
+    const prose = await runSectionProse({
+      ...input,
+      section: {
+        ...input.section, slot: "significance",
+        format: { key: "paragraphs", label: "Paragraphs", instruction: "Explain it in paragraphs." },
+      },
+    }, "DRAFT");
+
+    await writeGeneratedProse("u1", "p1", "sec1", prose);
+
+    expect(mocks.updateMany.mock.calls.at(-1)![0].data.aiContentFormat).toBe("paragraphs");
   });
 
   it("reports a section that is not the caller's, or not in this project", async () => {
@@ -268,6 +286,31 @@ describe("reading a part to draft", () => {
 
     expect(section?.brief?.purpose).toBe("The part's own.");
     expect(section?.briefFromChapter).toBe(false);
+  });
+
+  it("carries the part's resolved format, its beneficiaries and its Question-phase lines (piece 2b)", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row({
+      title: "Significance of the Study", slot: "significance", format: "per-beneficiary",
+      formatOptions: { beneficiaries: [" Students ", "students", "Teachers"] },
+      parent: { title: "The Problem and Its Setting", slot: "introduction", brief: null },
+      project: { template: "FIVE_CHAPTER", subQuestions: [], scope: null, variables: null, hypotheses: null },
+    }));
+    const significance = await readDraftSection("u1", "p1", "part1");
+
+    expect(significance?.format?.key).toBe("per-beneficiary");
+    expect(significance?.beneficiaries).toEqual(["Students", "Teachers"]);
+    expect(significance?.questionLines).toEqual([]);
+
+    mocks.findFirst.mockResolvedValueOnce(row({
+      title: "Statement of the Problem", slot: "problem-statement", format: "per-beneficiary", formatOptions: null,
+      parent: { title: "The Problem and Its Setting", slot: "introduction", brief: null },
+      project: { template: "FIVE_CHAPTER", subQuestions: [{ question: "How long?", rationale: "" }], scope: null, variables: null, hypotheses: null },
+    }));
+    const problem = await readDraftSection("u1", "p1", "part1");
+
+    // A key from another part reads as this part's default.
+    expect(problem?.format?.key).toBe("general-specific");
+    expect(problem?.questionLines).toEqual(["The student's specific questions (from their Question phase): 1. How long?"]);
   });
 
   it("reads the chapter in the same owner-scoped query", async () => {
