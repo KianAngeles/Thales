@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   chapterOf,
+  moveChapter,
+  movePart,
+  resolveDraftSelection,
   flattenOutline,
   groupOutline,
   isChapter,
@@ -63,3 +66,49 @@ describe("outline tree", () => {
     expect(partLabel("Introduction", "Significance of the Study")).toBe("Introduction — Significance of the Study");
   });
 });
+
+describe("moving", () => {
+  const rows = [c("A", 0), p("a1", "A", 1), p("a2", "A", 2), c("B", 3), p("b1", "B", 4)];
+
+  it("moves a chapter with its whole block, and not past either end", () => {
+    expect(moveChapter(rows, "B", -1)).toEqual(["B", "b1", "A", "a1", "a2"]);
+    expect(moveChapter(rows, "A", 1)).toEqual(["B", "b1", "A", "a1", "a2"]);
+    expect(moveChapter(rows, "A", -1)).toBeNull();
+    expect(moveChapter(rows, "B", 1)).toBeNull();
+  });
+
+  it("moves a part within its chapter only", () => {
+    expect(movePart(rows, "a2", -1)).toEqual(["A", "a2", "a1", "B", "b1"]);
+    expect(movePart(rows, "a1", -1)).toBeNull();
+    expect(movePart(rows, "a2", 1)).toBeNull();
+    expect(movePart(rows, "b1", -1)).toBeNull();
+  });
+
+  it("never produces an invalid outline", () => {
+    for (const id of ["A", "B"]) for (const offset of [-1, 1] as const) {
+      const order = moveChapter(rows, id, offset);
+      if (order) expect(outlineBlocksAreValid(order.map((x, i) => ({ ...rows.find((r) => r.id === x)!, order: i })))).toBe(true);
+    }
+  });
+});
+
+describe("which part ?section= opens", () => {
+  const rows = [c("A", 0), p("a1", "A", 1), p("a2", "A", 2), c("E", 3), c("B", 4), p("b1", "B", 5)];
+
+  it("opens a part by its id", () => {
+    expect(resolveDraftSelection(rows, "a2")).toEqual({ kind: "part", id: "a2" });
+  });
+
+  it("opens a chapter's first part, or the empty chapter", () => {
+    expect(resolveDraftSelection(rows, "B")).toEqual({ kind: "part", id: "b1" });
+    expect(resolveDraftSelection(rows, "E")).toEqual({ kind: "empty-chapter", id: "E" });
+  });
+
+  it("opens the first part for a missing or unknown id, and nothing for an empty outline", () => {
+    expect(resolveDraftSelection(rows, null)).toEqual({ kind: "part", id: "a1" });
+    expect(resolveDraftSelection(rows, "elsewhere")).toEqual({ kind: "part", id: "a1" });
+    expect(resolveDraftSelection([c("E", 0)], null)).toEqual({ kind: "empty-chapter", id: "E" });
+    expect(resolveDraftSelection([], "x")).toBeNull();
+  });
+});
+

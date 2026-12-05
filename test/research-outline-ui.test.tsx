@@ -713,7 +713,9 @@ describe("what a single-section brief will draw on, said before spending — #10
           wordTarget: 1200,
           sourceIds: overrides.sourceIds ?? [],
         }}
-        orderedIds={["sec-1"]}
+        number="1.1"
+        moveUp={null}
+        moveDown={null}
         sources={
           overrides.sources ?? [
             { id: "src-a", label: "Hartwell 2011", qualifies: true },

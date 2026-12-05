@@ -1,4 +1,5 @@
 import { ResearchTemplate } from "@prisma/client";
+import { readHypotheses, readSubQuestions } from "@/src/features/research/domain/project-fields";
 
 // The parts each chapter of each template starts with, as data
 // (docs/superpowers/specs/2026-12-04-research-chat-workspace-design.md §2).
@@ -388,4 +389,40 @@ export function startingParts(
 /** Every part the Add-part menu can offer for a chapter, menu-only ones included. */
 export function menuParts(template: ResearchTemplate, chapterSlot: string): TemplatePart[] {
   return (TEMPLATE_PARTS[template][chapterSlot] ?? []).map((part) => ({ ...part }));
+}
+
+export type PartContext = { hasHypothesis: boolean; subQuestions: string[] };
+
+/** What `startingParts` needs to know about the project, from its stored Question phase. */
+export function partContext(project: { subQuestions: unknown; hypotheses: unknown }): PartContext {
+  const hypotheses = readHypotheses(project.hypotheses);
+
+  return {
+    hasHypothesis: Boolean(hypotheses.nullHypothesis.trim() || hypotheses.alternativeHypothesis.trim()),
+    subQuestions: readSubQuestions(project.subQuestions).map((entry) => entry.question),
+  };
+}
+
+export type ChapterMenu = {
+  /** Template parts the chapter does not have yet, for the Add-part menu. */
+  menu: { slot: string; title: string }[];
+  /** How many starting parts "Add standard parts" would add; 0 hides it. */
+  missingStandard: number;
+};
+
+/** The Add-part menu and the Add-standard-parts count for one chapter. */
+export function chapterMenu(
+  template: ResearchTemplate,
+  chapterSlot: string,
+  partSlots: readonly string[],
+  context: PartContext,
+): ChapterMenu {
+  const present = new Set(partSlots);
+
+  return {
+    menu: menuParts(template, chapterSlot)
+      .filter((part) => !present.has(part.slot))
+      .map(({ slot, title }) => ({ slot, title })),
+    missingStandard: startingParts(template, chapterSlot, context).filter((part) => !present.has(part.slot)).length,
+  };
 }

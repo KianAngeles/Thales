@@ -307,11 +307,16 @@ describe("the Draft tab", () => {
     },
   ];
 
+  // Parts need their chapter to be listed; it holds no writing of its own.
+  const chapter: DraftTabSection = {
+    ...rows[0], id: "chapter-1", parentId: null, title: "Chapter One", order: -1, studentContent: "", wordTarget: null,
+  };
+
   function renderTab(selectedSectionId: string | null, sections = rows) {
     return render(
       <DraftTab
         projectId={projectId}
-        sections={sections}
+        sections={sections.length ? [chapter, ...sections] : sections}
         selectedSectionId={selectedSectionId}
         sourceLabels={sources}
         timeZone="Asia/Manila"
@@ -325,7 +330,8 @@ describe("the Draft tab", () => {
   it("opens the section the link names, and only that section's text", () => {
     renderTab("sec2");
 
-    expect(screen.getByRole("heading", { level: 2, name: "Methodology" })).toBeTruthy();
+    // Named with its chapter (piece 2a).
+    expect(screen.getByRole("heading", { level: 2, name: "Chapter One — Methodology" })).toBeTruthy();
     expect(document.body.textContent).toContain("Second section's AI words.");
     expect(document.body.textContent).not.toContain("First section's own words.");
     expect(
@@ -343,7 +349,7 @@ describe("the Draft tab", () => {
   it("opens the first section for an id that is not in this project", () => {
     renderTab("someone-elses-section");
 
-    expect(screen.getByRole("heading", { level: 2, name: "Introduction" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Chapter One — Introduction" })).toBeTruthy();
   });
 
   it("links every section, with its own word count and its AI text marked", () => {
@@ -370,8 +376,8 @@ describe("the Draft tab", () => {
     expect(within(nav).getByRole("link", { name: /Appendix 2/ }).getAttribute("aria-current")).toBe("page");
     // A title that appears once is left alone.
     expect(within(nav).getByRole("link", { name: /Introduction/ }).textContent).not.toMatch(/Introduction \d/);
-    // The section's own heading keeps its stored title.
-    expect(screen.getByRole("heading", { level: 2, name: "Appendix" })).toBeTruthy();
+    // The part's own heading keeps its stored title.
+    expect(screen.getByRole("heading", { level: 2, name: "Chapter One — Appendix" })).toBeTruthy();
   });
 
   it("sends a project with no sections to the outline", () => {

@@ -8,8 +8,7 @@ import {
   insertIntoChapter,
   outlineBlocksAreValid,
 } from "@/src/features/research/domain/outline-tree";
-import { readHypotheses, readSubQuestions } from "@/src/features/research/domain/project-fields";
-import { OPENING_PART, startingParts } from "@/src/features/research/domain/template-parts";
+import { OPENING_PART, partContext, startingParts } from "@/src/features/research/domain/template-parts";
 import { sectionWordTarget } from "@/src/features/research/domain/templates";
 import { renumberStatements } from "@/src/features/research/server/renumber";
 
@@ -264,16 +263,6 @@ export async function createPart(
   ]);
 
   return created ?? null;
-}
-
-/** What `startingParts` needs to know about the project. */
-export function partContext(project: { subQuestions: unknown; hypotheses: unknown }) {
-  const hypotheses = readHypotheses(project.hypotheses);
-
-  return {
-    hasHypothesis: Boolean(hypotheses.nullHypothesis.trim() || hypotheses.alternativeHypothesis.trim()),
-    subQuestions: readSubQuestions(project.subQuestions).map((entry) => entry.question),
-  };
 }
 
 /** A chapter's starting parts, with word targets split from the chapter's. */

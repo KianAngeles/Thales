@@ -175,9 +175,10 @@ it("numbers repeated section titles in the Draft tab's section list", () => {
   render(<ProjectWorkspace project={project} panels={panels} chats={chats}
     draft={{
       sections: [
-        { id: "s1", title: "Introduction", words: 120, wordTarget: 300 },
-        { id: "s2", title: "Appendix", words: 0, wordTarget: null },
-        { id: "s3", title: " appendix ", words: 15, wordTarget: null },
+        { id: "c1", parentId: null, title: "Chapter One", words: 0, wordTarget: 1000 },
+        { id: "s1", parentId: "c1", title: "Introduction", words: 120, wordTarget: 300 },
+        { id: "s2", parentId: "c1", title: "Appendix", words: 0, wordTarget: null },
+        { id: "s3", parentId: "c1", title: " appendix ", words: 15, wordTarget: null },
       ],
       paperWords: 135,
       paperTarget: 1000,

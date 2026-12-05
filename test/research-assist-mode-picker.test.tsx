@@ -373,7 +373,8 @@ describe("the Draft tab", () => {
   const tab = (sections: DraftTabSection[], selectedSectionId: string, options: SectionAssist | null = assist()) => (
     <DraftTab
       projectId="p1"
-      sections={sections}
+      // Parts are listed under their chapter, which holds no writing.
+      sections={[{ ...sections[0], id: "chapter-1", parentId: null, title: "Chapter One", order: -1, studentContent: "", aiContent: "" }, ...sections]}
       selectedSectionId={selectedSectionId}
       sourceLabels={sources}
       timeZone="UTC"

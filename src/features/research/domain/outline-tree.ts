@@ -86,6 +86,92 @@ export function insertIntoChapter<S extends Node>(
   ]);
 }
 
+/**
+ * The id sequence after moving a chapter's whole block up (-1) or down (+1)
+ * past its neighbour, or null at either end. A chapter never moves without its
+ * parts.
+ */
+export function moveChapter<S extends Node>(
+  sections: readonly S[],
+  chapterId: string,
+  offset: -1 | 1,
+): string[] | null {
+  const groups = groupOutline(sections);
+  const index = groups.findIndex(({ chapter }) => chapter.id === chapterId);
+  const target = index + offset;
+
+  if (index < 0 || target < 0 || target >= groups.length) {
+    return null;
+  }
+
+  [groups[index], groups[target]] = [groups[target], groups[index]];
+
+  return flattenOutline(groups);
+}
+
+/**
+ * The id sequence after moving a part up or down inside its own chapter, or
+ * null when it is already first or last there. A part never leaves its chapter
+ * this way.
+ */
+export function movePart<S extends Node>(
+  sections: readonly S[],
+  partId: string,
+  offset: -1 | 1,
+): string[] | null {
+  const groups = groupOutline(sections);
+  const group = groups.find(({ parts }) => parts.some((part) => part.id === partId));
+
+  if (!group) {
+    return null;
+  }
+
+  const index = group.parts.findIndex((part) => part.id === partId);
+  const target = index + offset;
+
+  if (target < 0 || target >= group.parts.length) {
+    return null;
+  }
+
+  [group.parts[index], group.parts[target]] = [group.parts[target], group.parts[index]];
+
+  return flattenOutline(groups);
+}
+
+/**
+ * What the Draft tab opens for `?section=<id>`: that part; for a chapter id its
+ * first part, or the chapter itself when it has none (so the student sees it is
+ * empty rather than being sent elsewhere); otherwise the first part in the
+ * paper. Old links to a section keep working because a migrated section kept
+ * its id as its chapter's opening.
+ */
+export function resolveDraftSelection<S extends Node>(
+  sections: readonly S[],
+  requestedId: string | null,
+): { kind: "part" | "empty-chapter"; id: string } | null {
+  const groups = groupOutline(sections);
+  const open = (group: { chapter: S; parts: S[] }) =>
+    group.parts[0]
+      ? { kind: "part" as const, id: group.parts[0].id }
+      : { kind: "empty-chapter" as const, id: group.chapter.id };
+
+  if (requestedId) {
+    for (const group of groups) {
+      if (group.parts.some((part) => part.id === requestedId)) {
+        return { kind: "part", id: requestedId };
+      }
+
+      if (group.chapter.id === requestedId) {
+        return open(group);
+      }
+    }
+  }
+
+  const first = groups.find((group) => group.parts.length > 0) ?? groups[0];
+
+  return first ? open(first) : null;
+}
+
 /** The chapter a part belongs to, or null for a chapter or an unknown id. */
 export function chapterOf<S extends Node>(sections: readonly S[], partId: string): S | null {
   const part = sections.find((section) => section.id === partId);
