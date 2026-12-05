@@ -374,6 +374,24 @@ export const createSectionSchema = z.object({
 
 export type CreateSectionInputShape = z.infer<typeof createSectionSchema>;
 
+/**
+ * Adding a part to a chapter: either a template part from the chapter's
+ * Add-part menu (`slot`), or a custom part (`title`). The server checks the
+ * slot against that chapter's menu; nothing here trusts it.
+ */
+export const addPartSchema = z.union([
+  z.object({
+    projectId: z.string().min(1),
+    chapterId: z.string().min(1),
+    slot: z.string().trim().min(1).max(64),
+  }),
+  z.object({
+    projectId: z.string().min(1),
+    chapterId: z.string().min(1),
+    title: sectionTitle,
+  }),
+]);
+
 export const renameSectionSchema = z.object({
   projectId: z.string().min(1),
   sectionId: z.string().min(1),

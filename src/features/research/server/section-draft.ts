@@ -34,6 +34,12 @@ import {
 //
 // Every query filters `userId` directly and the project too, for
 // server/sections.ts's reason (roadmap.md §12 risk 9).
+//
+// **Parts only** (piece 2a). A chapter holds no writing, so every read a
+// generation starts from and every write here carries `parentId: { not: null }`:
+// a chapter id reads as "not found" and updates nothing. Draft, Coach,
+// Structure and critique all start from `readDraftSection`, so they refuse a
+// chapter before anything is priced or held.
 
 export type DraftSectionRow = DraftSection & {
   id: string;
@@ -48,7 +54,7 @@ export async function readDraftSection(
   sectionId: string,
 ): Promise<DraftSectionRow | null> {
   const row = await prisma.researchSection.findFirst({
-    where: { id: sectionId, projectId, userId },
+    where: { id: sectionId, projectId, userId, parentId: { not: null } },
     select: {
       id: true,
       projectId: true,
@@ -66,6 +72,8 @@ export async function readDraftSection(
 /** One section as the Draft tab shows it: both columns, kept apart. */
 export type DraftTabSection = {
   id: string;
+  /** The chapter this part belongs to; null for a chapter row. */
+  parentId: string | null;
   title: string;
   order: number;
   wordTarget: number | null;
@@ -87,6 +95,7 @@ export async function listDraftSections(
     orderBy: { order: "asc" },
     select: {
       id: true,
+      parentId: true,
       title: true,
       order: true,
       wordTarget: true,
@@ -121,7 +130,7 @@ export async function writeStudentText(
   basis: string,
 ): Promise<StudentTextWrite> {
   const { count } = await prisma.researchSection.updateMany({
-    where: { id: sectionId, projectId, userId, studentContent: basis },
+    where: { id: sectionId, projectId, userId, parentId: { not: null }, studentContent: basis },
     data: { studentContent: text },
   });
 
@@ -130,7 +139,7 @@ export async function writeStudentText(
   }
 
   const row = await prisma.researchSection.findFirst({
-    where: { id: sectionId, projectId, userId },
+    where: { id: sectionId, projectId, userId, parentId: { not: null } },
     select: { studentContent: true },
   });
 
@@ -156,7 +165,7 @@ export async function writeGeneratedProse(
   }
 
   const { count } = await prisma.researchSection.updateMany({
-    where: { id: sectionId, projectId, userId },
+    where: { id: sectionId, projectId, userId, parentId: { not: null } },
     data: {
       aiContent: prose.text,
       aiContentMode: prose.mode,

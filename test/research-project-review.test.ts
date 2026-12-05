@@ -61,6 +61,7 @@ const sourceB = {
   state: "READ" as const,
 };
 const draft = {
+  parentId: "chapter-1",
   id: "section-123",
   title: "Methods",
   order: 0,

@@ -13,7 +13,12 @@ import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server
 import { readPreferences } from "@/src/features/settings/server/read";
 import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
-import { MAX_SECTIONS_PER_PROJECT } from "@/src/features/research/domain/limits";
+import {
+  MAX_PARTS_PER_CHAPTER,
+  MAX_SECTIONS_PER_PROJECT,
+} from "@/src/features/research/domain/limits";
+import { isChapter } from "@/src/features/research/domain/outline-tree";
+import { menuParts } from "@/src/features/research/domain/template-parts";
 import {
   buildSynthesisDigest,
   readSectionBrief,
@@ -24,6 +29,7 @@ import {
   readThemeMap,
 } from "@/src/features/research/domain/synthesis";
 import {
+  addPartSchema,
   assignNoteSchema,
   assignSourceSchema,
   createSectionSchema,
@@ -36,6 +42,7 @@ import {
   defaultWordTarget,
   deriveSlot,
   getTemplateSlots,
+  sectionWordTarget,
 } from "@/src/features/research/domain/templates";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
@@ -51,7 +58,9 @@ import {
   type BriefTarget,
 } from "@/src/features/research/server/outline";
 import {
-  createSection,
+  addStandardParts,
+  createChapter,
+  createPart,
   deleteSection,
   listSections,
   renameSection,
@@ -469,7 +478,7 @@ export async function addSectionAction(
     };
   }
 
-  const [existing, project] = await Promise.all([
+  const [sections, project] = await Promise.all([
     listSections(appUser.id, parsed.data.projectId),
     readOwnedProject(appUser.id, parsed.data.projectId),
   ]);
@@ -478,16 +487,20 @@ export async function addSectionAction(
     return { message: "That project could not be found." };
   }
 
-  // A ceiling on what one generation has to write briefs for. Named rather than
-  // silent: a student at the cap is told, not left with a button that does
-  // nothing.
+  // Chapters: briefs are written one per chapter, so chapters are what bound
+  // the outline call (piece 2a). Named rather than silent: a student at the
+  // cap is told, not left with a button that does nothing.
+  const existing = sections.filter(isChapter);
+
   if (existing.length >= MAX_SECTIONS_PER_PROJECT) {
     return {
-      message: `An outline holds up to ${MAX_SECTIONS_PER_PROJECT} sections. Delete one before adding another.`,
+      message: `An outline holds up to ${MAX_SECTIONS_PER_PROJECT} chapters. Delete one before adding another.`,
     };
   }
 
-  const created = await createSection(appUser.id, {
+  // A section added by hand is a chapter with one "Chapter opening" part, so
+  // there is somewhere to write straight away.
+  const created = await createChapter(appUser.id, {
     projectId: parsed.data.projectId,
     // Derived, never typed: `slot` is a key, and a custom section must not
     // silently acquire a template slot's meaning by being named after it.
@@ -517,7 +530,126 @@ export async function addSectionAction(
 
   revalidatePath(`/research/${parsed.data.projectId}`);
 
+  // The opening, not the chapter: callers open what they get back for writing.
+  return { saved: true, createdSectionId: created.opening.id };
+}
+
+/**
+ * Add one part to a chapter: a template part from the chapter's Add-part menu
+ * (Objectives, say), or a custom part with a title. Free.
+ */
+export async function addPartAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = addPartSchema.safeParse({
+    projectId: formData.get("projectId"),
+    chapterId: formData.get("chapterId"),
+    slot: formData.get("slot") || undefined,
+    title: formData.get("title") || undefined,
+  });
+
+  if (!parsed.success) {
+    return {
+      message: parsed.error.issues[0]?.message ?? "That part could not be added.",
+    };
+  }
+
+  const { projectId, chapterId } = parsed.data;
+  const [sections, project] = await Promise.all([
+    listSections(appUser.id, projectId),
+    readOwnedProject(appUser.id, projectId),
+  ]);
+  const chapter = sections.find((section) => section.id === chapterId && isChapter(section));
+
+  if (!project || !chapter) {
+    return { message: "That chapter could not be found." };
+  }
+
+  const parts = sections.filter((section) => section.parentId === chapter.id);
+
+  if (parts.length >= MAX_PARTS_PER_CHAPTER) {
+    return {
+      message: `A chapter holds up to ${MAX_PARTS_PER_CHAPTER} parts. Delete one before adding another.`,
+    };
+  }
+
+  let part: { slot: string; title: string; wordTarget: number | null };
+
+  if ("slot" in parsed.data) {
+    const slot = parsed.data.slot;
+    const offered = menuParts(project.template, chapter.slot).find((entry) => entry.slot === slot);
+
+    if (!offered) {
+      return { message: "That part is not one this chapter offers." };
+    }
+
+    if (parts.some((existing) => existing.slot === offered.slot)) {
+      return { message: `This chapter already has ${offered.title}.` };
+    }
+
+    part = {
+      slot: offered.slot,
+      title: offered.title,
+      wordTarget: chapter.wordTarget ? sectionWordTarget(offered.wordShare, chapter.wordTarget) : null,
+    };
+  } else {
+    // Derived, never typed, for the same reason as a hand-added section.
+    part = {
+      slot: deriveSlot(parsed.data.title, randomUUID().slice(0, 8)),
+      title: parsed.data.title,
+      wordTarget: null,
+    };
+  }
+
+  const created = await createPart(appUser.id, { chapterId: chapter.id, ...part });
+
+  if (!created) {
+    return { message: "That chapter could not be found." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
   return { saved: true, createdSectionId: created.id };
+}
+
+/**
+ * "Add standard parts": the chapter's template parts it does not have yet.
+ * Free — no AI call — so the button carries no cost line.
+ */
+export async function addStandardPartsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const chapterId = String(formData.get("chapterId") ?? "").trim();
+
+  if (!projectId || !chapterId) {
+    return { message: "Chapter reference is missing." };
+  }
+
+  const sections = await listSections(appUser.id, projectId);
+  const chapter = sections.find((section) => section.id === chapterId && isChapter(section));
+
+  if (!chapter) {
+    return { message: "That chapter could not be found." };
+  }
+
+  const result = await addStandardParts(appUser.id, chapter.id);
+
+  if (!result) {
+    return { message: "That chapter could not be found." };
+  }
+
+  if (result.created === 0) {
+    return { message: "This chapter already has its standard parts." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true };
 }
 
 export async function renameSectionAction(
@@ -593,7 +725,14 @@ export async function reorderSectionsAction(
 
   const orderedIds = rawOrder.split(",").filter((id) => id.length > 0);
 
-  await reorderSections(appUser.id, projectId, orderedIds);
+  // Refused when the order would split a chapter from its parts, or does not
+  // name exactly this outline's rows (piece 2a).
+  if (!(await reorderSections(appUser.id, projectId, orderedIds))) {
+    return {
+      message: "That order would separate a part from its chapter, so nothing moved.",
+    };
+  }
+
   revalidatePath(`/research/${projectId}`);
 
   return { saved: true };

@@ -98,7 +98,7 @@ describe("writing generated prose", () => {
 
     expect(written).toBe(true);
     expect(mocks.updateMany).toHaveBeenCalledWith({
-      where: { id: "sec1", projectId: "p1", userId: "u1" },
+      where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null } },
       data: {
         aiContent: "A relates to B [@s1].",
         aiContentMode: DraftAssistMode.DRAFT,
@@ -157,7 +157,7 @@ describe("reading a section to draft", () => {
     expect(await readDraftSection("u1", "p1", "sec1")).toBeNull();
     expect(mocks.findFirst.mock.calls[0][0].select).not.toHaveProperty("assistMode");
     expect(mocks.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "sec1", projectId: "p1", userId: "u1" } }),
+      expect.objectContaining({ where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null } } }),
     );
   });
 });
@@ -170,7 +170,7 @@ describe("saving the student's own text", () => {
       status: "saved",
     });
     expect(mocks.updateMany).toHaveBeenCalledWith({
-      where: { id: "sec1", projectId: "p1", userId: "u1", studentContent: "Before." },
+      where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null }, studentContent: "Before." },
       data: { studentContent: typed },
     });
     expect(mocks.findFirst).not.toHaveBeenCalled();
@@ -185,7 +185,7 @@ describe("saving the student's own text", () => {
       current: "Saved from another tab.",
     });
     expect(mocks.findFirst).toHaveBeenCalledWith({
-      where: { id: "sec1", projectId: "p1", userId: "u1" },
+      where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null } },
       select: { studentContent: true },
     });
   });

@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   outlineRequestSize: vi.fn(),
   listSections: vi.fn(),
   saveBriefs: vi.fn(),
-  createSection: vi.fn(),
+  createChapter: vi.fn(),
   renameSection: vi.fn(),
   deleteSection: vi.fn(),
   reorderSections: vi.fn(),
@@ -66,7 +66,7 @@ vi.mock("@/src/features/research/server/outline", () => ({
 vi.mock("@/src/features/research/server/sections", () => ({
   listSections: mocks.listSections,
   saveBriefs: mocks.saveBriefs,
-  createSection: mocks.createSection,
+  createChapter: mocks.createChapter,
   renameSection: mocks.renameSection,
   deleteSection: mocks.deleteSection,
   reorderSections: mocks.reorderSections,
@@ -126,6 +126,10 @@ const section = {
   generationCount: 0,
   briefEditedAt: null,
   projectId: "p1",
+  // A chapter row: briefs, the section cap and word-target averaging all
+  // count chapters (piece 2a).
+  parentId: null,
+  format: null,
   sourceIds: [],
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -206,7 +210,9 @@ beforeEach(() => {
   mocks.runMetered.mockImplementation(async (_config: unknown, run: () => unknown) => ({
     value: await run(),
   }));
-  mocks.createSection.mockResolvedValue(section);
+  // A hand-added section is a chapter plus its opening part (piece 2a); the
+  // action hands back the opening, which is where the student writes.
+  mocks.createChapter.mockResolvedValue({ chapter: { ...section, id: "chap1" }, opening: section });
   mocks.renameSection.mockResolvedValue(true);
   mocks.deleteSection.mockResolvedValue(true);
   mocks.reorderSections.mockResolvedValue(true);
@@ -593,7 +599,7 @@ describe("the free operations never meter", () => {
       form({ projectId: "p1", title: "Definition of Terms" }),
     );
 
-    const input = mocks.createSection.mock.calls[0][1];
+    const input = mocks.createChapter.mock.calls[0][1];
 
     expect(input.title).toBe("Definition of Terms");
     // Prefixed, so naming a section "Methodology" cannot acquire the methodology
@@ -607,7 +613,7 @@ describe("the free operations never meter", () => {
     }));
 
     expect(action).toEqual({ saved: true, createdSectionId: "sec1" });
-    expect(mocks.createSection).toHaveBeenCalledExactlyOnceWith("u1", {
+    expect(mocks.createChapter).toHaveBeenCalledExactlyOnceWith("u1", {
       projectId: "p1", title: "Introduction", slot: expect.stringMatching(/^custom-introduction-/), wordTarget: 2400,
     });
     expect(mocks.runMetered).not.toHaveBeenCalled();
@@ -630,7 +636,7 @@ describe("the free operations never meter", () => {
       form({ projectId: "p1", title: "Definition of Terms" }),
     );
 
-    expect(mocks.createSection.mock.calls[0][1].wordTarget).toBe(2_000);
+    expect(mocks.createChapter.mock.calls[0][1].wordTarget).toBe(2_000);
   });
 
   it("keeps a word target the caller did supply", async () => {
@@ -639,7 +645,7 @@ describe("the free operations never meter", () => {
       form({ projectId: "p1", title: "Appendix", wordTarget: "800" }),
     );
 
-    expect(mocks.createSection.mock.calls[0][1].wordTarget).toBe(800);
+    expect(mocks.createChapter.mock.calls[0][1].wordTarget).toBe(800);
   });
 
   it("gives distinct slots across add, delete, add", async () => {
@@ -657,13 +663,13 @@ describe("the free operations never meter", () => {
 
     mocks.listSections.mockResolvedValue(four);
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const first = mocks.createSection.mock.calls[0][1].slot;
+    const first = mocks.createChapter.mock.calls[0][1].slot;
 
     // A section is deleted, so the count returns to what it was.
-    mocks.createSection.mockClear();
+    mocks.createChapter.mockClear();
     mocks.listSections.mockResolvedValue(four);
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const second = mocks.createSection.mock.calls[0][1].slot;
+    const second = mocks.createChapter.mock.calls[0][1].slot;
 
     expect(first).not.toBe(second);
     expect(first).toMatch(/^custom-appendix-/);
@@ -675,11 +681,11 @@ describe("the free operations never meter", () => {
     // `slot` in the database, so nothing but the suffix keeps these apart.
     mocks.listSections.mockResolvedValue([section]);
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const first = mocks.createSection.mock.calls[0][1].slot;
+    const first = mocks.createChapter.mock.calls[0][1].slot;
 
-    mocks.createSection.mockClear();
+    mocks.createChapter.mockClear();
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const second = mocks.createSection.mock.calls[0][1].slot;
+    const second = mocks.createChapter.mock.calls[0][1].slot;
 
     expect(first).not.toBe(second);
   });
@@ -692,7 +698,7 @@ describe("the free operations never meter", () => {
     const state = await addSectionAction({}, form({ projectId: "p1", title: "X" }));
 
     expect(state.message).toContain("holds up to");
-    expect(mocks.createSection).not.toHaveBeenCalled();
+    expect(mocks.createChapter).not.toHaveBeenCalled();
   });
 });
 

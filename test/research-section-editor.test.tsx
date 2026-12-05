@@ -283,6 +283,7 @@ describe("the Draft tab", () => {
   const rows: DraftTabSection[] = [
     {
       id: "sec1",
+      parentId: "chapter-1",
       title: "Introduction",
       order: 0,
       wordTarget: 100,
@@ -294,6 +295,7 @@ describe("the Draft tab", () => {
     },
     {
       id: "sec2",
+      parentId: "chapter-1",
       title: "Methodology",
       order: 1,
       wordTarget: null,

@@ -70,6 +70,22 @@ export function flattenOutline<S extends Node>(
   return groups.flatMap(({ chapter, parts }) => [chapter.id, ...parts.map((part) => part.id)]);
 }
 
+/**
+ * The id sequence after inserting `newIds` at the end of one chapter's block,
+ * for the renumber that follows an insert.
+ */
+export function insertIntoChapter<S extends Node>(
+  sections: readonly S[],
+  chapterId: string,
+  newIds: readonly string[],
+): string[] {
+  return groupOutline(sections).flatMap(({ chapter, parts }) => [
+    chapter.id,
+    ...parts.map((part) => part.id),
+    ...(chapter.id === chapterId ? newIds : []),
+  ]);
+}
+
 /** The chapter a part belongs to, or null for a chapter or an unknown id. */
 export function chapterOf<S extends Node>(sections: readonly S[], partId: string): S | null {
   const part = sections.find((section) => section.id === partId);

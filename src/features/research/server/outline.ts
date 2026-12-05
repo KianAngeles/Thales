@@ -1,6 +1,7 @@
 import "server-only";
 
-import { AiProvider, type ResearchTemplate } from "@prisma/client";
+import { createHash } from "node:crypto";
+import { AiProvider, type Prisma, type ResearchTemplate } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import {
   completeStructured,
@@ -49,6 +50,7 @@ import {
   type PackTooLarge,
 } from "@/src/features/research/server/source-pack";
 import { toMessage } from "@/src/lib/errors";
+import { startingPartRows } from "@/src/features/research/server/sections";
 
 // Creating the outline skeleton, and generating the briefs that hang off it.
 //
@@ -88,6 +90,16 @@ import { toMessage } from "@/src/lib/errors";
 
 // --- R4-4: the skeleton ----------------------------------------------------
 
+/**
+ * A skeleton row's id, derived from the project and the row's position rather
+ * than random, so a double-submitted skeleton writes the *same* ids: the
+ * second batch's chapters and parts are all skipped as duplicates, and its
+ * parts never point at a chapter that was not inserted. Cuid-shaped.
+ */
+function skeletonId(projectId: string, order: number): string {
+  return "c" + createHash("sha256").update("research-skeleton:" + projectId + ":" + order).digest("hex").slice(0, 24);
+}
+
 export type SkeletonResult = {
   /** How many rows this call actually inserted. Zero means it was already there. */
   created: number;
@@ -108,6 +120,14 @@ export type SkeletonResult = {
  * The count `createMany` returns is what tells the caller whether anything was
  * inserted, so "you already have an outline" is a fact read off the write rather
  * than a guess from a preceding count that could have been stale.
+ *
+ * **Chapters, each followed by its starting parts** (piece 2a): one flat,
+ * contiguous order, chapters first in the batch so every part's parent exists
+ * when it lands. Ids are derived (`skeletonId`), which is what keeps a
+ * double-submit to one outline now that rows refer to each other. A project
+ * that already has rows is left alone rather than topped up: positions are
+ * fixed by the template, and filling gaps around a student's own outline
+ * would interleave two shapes.
  */
 export async function createSkeleton(
   userId: string,
@@ -121,30 +141,61 @@ export async function createSkeleton(
   // `createMany` cannot be scoped by a `where`, so this check is its own query.
   const project = await prisma.researchProject.findFirst({
     where: { id: input.projectId, userId },
-    select: { id: true },
+    select: { id: true, subQuestions: true, hypotheses: true },
   });
 
   if (!project) {
     return null;
   }
 
-  const slots = getTemplateSlots(input.template);
+  const existing = await prisma.researchSection.count({
+    where: { projectId: input.projectId, userId },
+  });
 
-  const result = await prisma.researchSection.createMany({
-    data: slots.map((slot) => ({
+  if (existing > 0) {
+    return { created: 0, alreadyPresent: true };
+  }
+
+  const chapters: Prisma.ResearchSectionCreateManyInput[] = [];
+  const parts: Prisma.ResearchSectionCreateManyInput[] = [];
+  let order = 0;
+
+  for (const slot of getTemplateSlots(input.template)) {
+    const wordTarget = sectionWordTarget(slot.wordShare, input.wordTarget);
+    const chapterId = skeletonId(input.projectId, order);
+    chapters.push({
+      id: chapterId,
       projectId: input.projectId,
       userId,
       slot: slot.slot,
       title: slot.title,
-      order: slot.order,
-      wordTarget: sectionWordTarget(slot.wordShare, input.wordTarget),
-    })),
-    skipDuplicates: true,
-  });
+      order: order++,
+      wordTarget,
+    });
+
+    for (const part of startingPartRows(input.template, { slot: slot.slot, wordTarget }, project)) {
+      parts.push({
+        id: skeletonId(input.projectId, order),
+        projectId: input.projectId,
+        userId,
+        parentId: chapterId,
+        slot: part.slot,
+        title: part.title,
+        order: order++,
+        wordTarget: part.wordTarget,
+      });
+    }
+  }
+
+  const [chapterResult, partResult] = await prisma.$transaction([
+    prisma.researchSection.createMany({ data: chapters, skipDuplicates: true }),
+    prisma.researchSection.createMany({ data: parts, skipDuplicates: true }),
+  ]);
+  const created = chapterResult.count + partResult.count;
 
   return {
-    created: result.count,
-    alreadyPresent: result.count < slots.length,
+    created,
+    alreadyPresent: created < chapters.length + parts.length,
   };
 }
 
