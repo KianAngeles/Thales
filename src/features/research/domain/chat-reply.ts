@@ -65,10 +65,37 @@ const cardSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("no-sources"), suggestQuery: z.string().max(300) }),
 ]);
 
+const rowStringCaps: Record<string, number> = {
+  key: 600, externalId: 600, doi: 600, title: 2000, publication: 1000, publisher: 2000, volume: 2000,
+  issue: 2000, pages: 2000, type: 200, abstract: 20000, pdfUrl: 2000, pdfReuseLicense: 2000, landingUrl: 2000,
+};
+
+// Repair a live row so one long author list or abstract cannot lose the card.
+function sanitizeRow(row: unknown) {
+  if (!row || typeof row !== "object") return null;
+  const copy: Record<string, unknown> = { ...(row as Record<string, unknown>) };
+  for (const [field, cap] of Object.entries(rowStringCaps)) {
+    if (typeof copy[field] === "string") copy[field] = (copy[field] as string).slice(0, cap);
+  }
+  if (Array.isArray(copy.authors)) {
+    copy.authors = copy.authors.slice(0, 100).map((author) => {
+      if (!author || typeof author !== "object") return author;
+      const { family, given } = author as Record<string, unknown>;
+      return {
+        family: typeof family === "string" ? family.slice(0, 300) : family,
+        given: typeof given === "string" ? given.slice(0, 300) : given,
+      };
+    });
+  }
+  const parsed = scholarResultSchema.safeParse(copy);
+  return parsed.success ? parsed.data : null;
+}
+
 // Only ScholarResult fields are written: no projectMatch, ticket or user id.
+// Rows are repaired or dropped, never thrown on; card-level fields still throw.
 export function storeResearchCard(card: ResearchChatCard) {
   if (card.kind === "papers") {
-    const results = card.results.map((row) => scholarResultSchema.parse(row));
+    const results = card.results.map(sanitizeRow).filter((row) => row !== null);
     return cardPrefix + JSON.stringify({ ...card, results });
   }
   return cardPrefix + JSON.stringify(card);

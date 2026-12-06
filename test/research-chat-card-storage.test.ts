@@ -64,6 +64,19 @@ describe("research chat cards", () => {
     expect(readResearchCard(storeResearchCard(card(Array.from({ length: 26 }, () => row()))))).toBeNull();
   });
 
+  it("repairs long rows instead of throwing", () => {
+    const authors = Array.from({ length: 300 }, (_, i) => ({ family: "F" + i, given: null }));
+    const read = readResearchCard(storeResearchCard(card([row({ authors, abstract: "a".repeat(30000) })]))) as PapersCard;
+    expect(read.results[0].authors).toHaveLength(100);
+    expect(read.results[0].abstract).toHaveLength(20000);
+  });
+
+  it("drops a row that cannot be repaired and keeps the rest", () => {
+    const bad = { ...row({ key: "bad" }), provider: "nope" } as unknown as ScholarResult;
+    const read = readResearchCard(storeResearchCard(card([row(), bad, row({ key: "k2" })]))) as PapersCard;
+    expect(read.results.map((r) => r.key)).toEqual(["openalex:W1", "k2"]);
+  });
+
   it("readResearchReply returns the card, or a message for a corrupt one", () => {
     expect(readResearchReply(storeResearchCard(card()))).toEqual({ text: "", card: card() });
     const stored = storeResearchCard(card());
