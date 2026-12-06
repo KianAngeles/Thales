@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, type FormEvent } from "react";
 import { addManualSourceAction } from "@/src/features/research/actions/sources";
+import { scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { SCHOLAR_PROVIDER_LABELS as labels, scholarSearchLengths, type ScholarAuthor, type ScholarProvider } from "@/src/features/research/domain/scholar";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
@@ -240,7 +241,10 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
                   {projectId && !row.ticket ? <p className="text-meta text-muted">This record is too large for automatic import. Add it by hand.</p> : null}
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge size="sm" tone={row.pdfAvailable ? "primary" : "neutral"}>
-                      {row.pdfAvailable ? "Full text available" : row.hasAbstract ? "Abstract only" : "Metadata only"}
+                      {scholarAccessLabel({
+                        isOpenAccess: false, pdfReuseLicense: null,
+                        pdfUrl: row.pdfAvailable ? "pdf" : null, abstract: row.hasAbstract ? "abstract" : null,
+                      })}
                     </Badge>
                     <span className="text-meta text-muted">{row.pdfAvailable ? "Synthesis requires a readable PDF in the project."
                       : row.hasAbstract ? "Use for screening or citation." : "Available for citation."}</span>
