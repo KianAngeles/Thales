@@ -223,6 +223,41 @@ it("counts progress while adding and saving PDFs", async () => {
   expect(mocks.refresh).toHaveBeenCalledTimes(1);
 });
 
+it("offers the reading quote only once every key is done, planning it once", async () => {
+  const gates: Array<() => void> = [];
+  answer();
+  const answered = mocks.fetch.getMockImplementation()!;
+  mocks.fetch.mockImplementation(async (url: string, init: RequestInit) => {
+    await new Promise<void>((resolve) => gates.push(resolve));
+    return answered(url, init);
+  });
+  mocks.plan.mockResolvedValue(plan(3));
+  addAll(3);
+  await waitFor(() => expect(gates.length).toBe(1));
+  gates[0]();
+  await waitFor(() => expect(gates.length).toBe(2));
+  expect(screen.queryByRole("button", { name: "Read papers" })).toBeNull();
+  expect(screen.queryByText(/Checking what reading costs/)).toBeNull();
+  gates[1]();
+  await waitFor(() => expect(gates.length).toBe(3));
+  gates[2]();
+  expect(await screen.findByRole("button", { name: "Read papers" })).toBeTruthy();
+  expect(mocks.plan).toHaveBeenCalledTimes(1);
+  expect((mocks.plan.mock.calls[0][1] as FormData).getAll("onlySourceIds")).toEqual(["src-k1", "src-k2", "src-k3"]);
+});
+
+it("drops the future-tense label once a row has an outcome", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "added", sourceId: "src-1", pdf: "failed" } });
+  render(<ChatPapersCard card={card([allowedPdf(1)])} {...ids} />);
+  expect(screen.getByText("PDF will be saved")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Paper 1/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  expect(await screen.findByText("Added: PDF couldn't be saved.")).toBeTruthy();
+  expect(screen.queryByText("PDF will be saved")).toBeNull();
+  expect(screen.getByText("Full text available")).toBeTruthy();
+});
+
 it("keeps what was added and says why when a request fails partway", async () => {
   mocks.plan.mockResolvedValue({ message: "x" });
   answer();

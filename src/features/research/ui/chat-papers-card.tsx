@@ -184,7 +184,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
                   <span className="wrap-anywhere text-ui font-medium text-foreground">{row.title}</span>
                   <span className="wrap-anywhere text-meta text-muted">{metaLine(row)}</span>
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-muted">
-                    <span>{kind === "same" ? scholarAccessLabel(row) : chatCardAccessLabel(row)}</span>
+                    <span>{kind === "same" || outcomes.has(row.key) ? scholarAccessLabel(row) : chatCardAccessLabel(row)}</span>
                     <span className="text-faint">{SCHOLAR_PROVIDER_LABELS[row.provider] ?? row.provider}</span>
                     {kind === "same" ? <span className="font-medium text-foreground">In project</span> : null}
                     {kind === "similar" ? <span className="font-medium text-warning">Similar title in project</span> : null}
@@ -239,7 +239,8 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       </footer>
       {error ? <p role="alert" className="px-3.5 py-2 text-meta text-warning">{error}</p> : null}
       {outcomes.size > 0 ? <p role="status" className="px-3.5 pt-2 text-meta text-muted">{summaryLine(outcomes)}</p> : null}
-      {readIds.length > 0 ? (
+      {/* Not while adding: each added key would remount it and fetch a fresh quote. */}
+      {readIds.length > 0 && !adding ? (
         <ChatPapersReading key={readIds.join(",")} projectId={projectId} sourceIds={readIds}
           startOpen={addedIds.length > 0} onRunningChange={setReading} />
       ) : null}
