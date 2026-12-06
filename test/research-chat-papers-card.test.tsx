@@ -328,3 +328,10 @@ it("offers Add anyway on a row that came back similar from an import", async () 
   await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
   expect(importedBody(1)).toMatchObject({ keys: ["k1"], acceptSimilar: ["k1"] });
 });
+
+it("sticks the footer above the chat composer", () => {
+  const { container } = render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  const footer = container.querySelector("footer");
+  expect(footer?.className).toContain("sticky");
+  expect(footer?.className).toContain("bottom-[var(--chat-composer-height,0px)]");
+});

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties } from "react";
 import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-handoff";
 import { continueResearchReply, researchReplyFailure, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ResearchChatCard } from "@/src/features/research/domain/chat-reply";
@@ -63,6 +63,8 @@ export function ResearchChat({
   const sessionRef = useRef<string | null>(sessionId ?? null);
   const [createdSessionId, setCreatedSessionId] = useState<string>();
   const mounted = useRef(false);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [composerHeight, setComposerHeight] = useState(0);
   const projectPath = "/research/" + encodeURIComponent(projectId);
   const panel = useResearchContextPanel();
   const sourcesHref = panel ? panel.tabHref("sources") : projectPath + "?panel=sources";
@@ -70,6 +72,19 @@ export function ResearchChat({
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
+  }, []);
+
+  // The composer is sticky at the bottom of the same scroll area as the turns.
+  // Cards with their own sticky footer need its height to stop above it.
+  useEffect(() => {
+    const element = composerRef.current;
+    if (!element) return;
+    const measure = () => setComposerHeight(Math.round(element.getBoundingClientRect().height));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
 
   async function send(text = draft, intent?: typeof WRITE_HANDOFF_INTENT | typeof PAPER_SEARCH_INTENT, continuing = false) {
@@ -259,7 +274,8 @@ export function ResearchChat({
 
   return (
     <article aria-label="Project chat" className="mx-auto flex min-h-[calc(100dvh-52px)] w-full min-w-0 max-w-[620px] flex-col">
-      <div className="min-w-0 flex-1 space-y-5 pt-6">
+      <div className="min-w-0 flex-1 space-y-5 pt-6"
+        style={{ "--chat-composer-height": composerHeight + "px" } as CSSProperties}>
         {turns.length > 0 ? (
           <ul aria-label="Conversation" className="flex flex-col gap-5">
             {turns.map((turn, index) => {
@@ -340,7 +356,7 @@ export function ResearchChat({
           </p>
         ) : null}
       </div>
-      <div className="sticky bottom-0 bg-background pb-4 pt-3.5">
+      <div ref={composerRef} className="sticky bottom-0 bg-background pb-4 pt-3.5">
         <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(draft, findPapers ? PAPER_SEARCH_INTENT : undefined); }}>
           <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}
             disabled={sending}

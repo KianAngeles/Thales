@@ -166,7 +166,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           );
         })}
       </ul>
-      <footer className="sticky bottom-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-b-panel border-t border-border bg-surface px-3.5 py-2.5">
+      <footer className="sticky bottom-[var(--chat-composer-height,0px)] flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-b-panel border-t border-border bg-surface px-3.5 py-2.5">
         <Button type="button" variant="ghost" size="sm" className="min-h-11"
           onClick={() => setSelected(new Set(card.results.filter(selectable).map((row) => row.key)))}>
           Select all new

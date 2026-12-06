@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DraftAssistMode } from "@prisma/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -581,4 +581,22 @@ it("restores the Find papers chip with the draft when a send fails", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(sentBody(1).intent).toBe("paper-search");
+});
+
+it("exposes the composer height so a card footer can stick above it", () => {
+  let notify: () => void = () => {};
+  class FakeObserver {
+    constructor(callback: () => void) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", FakeObserver);
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue({ height: 138 } as DOMRect);
+  const { container } = render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const holder = container.querySelector<HTMLElement>("div.flex-1");
+  expect(holder?.style.getPropertyValue("--chat-composer-height")).toBe("138px");
+  rect.mockReturnValue({ height: 160 } as DOMRect);
+  act(() => notify());
+  expect(holder?.style.getPropertyValue("--chat-composer-height")).toBe("160px");
 });
