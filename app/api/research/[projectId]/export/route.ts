@@ -16,7 +16,7 @@ export async function GET(
   const { projectId } = await params;
   const auth = await requireApiUser(request, {
     mode: "redirect",
-    next: "/research/" + encodeURIComponent(projectId) + "?tab=review",
+    next: "/research/" + encodeURIComponent(projectId) + "?panel=review",
   });
   if (!auth.ok) return auth.response;
   const { appUser, finalizeResponse } = auth;

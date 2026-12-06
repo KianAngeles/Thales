@@ -73,7 +73,7 @@ export function DraftTab({
         description="Your writing goes into the sections of your outline, so create the outline first."
         action={
           <Link
-            href={`/research/${projectId}?tab=${toPhaseParam(ResearchPhase.OUTLINE)}`}
+            href={`/research/${projectId}?panel=${toPhaseParam(ResearchPhase.OUTLINE)}`}
             className={buttonVariants({ variant: "secondary", size: "sm" })}
           >
             Go to the outline
@@ -97,9 +97,10 @@ export function DraftTab({
 
   return (
     <div className="space-y-5">
-      {/* The project column lists the sections on a wide screen; this strip
-          is the same list where that column is a drawer. */}
-      <nav aria-label="Sections" className="lg:hidden">
+      {/* The project column lists the parts on a wide screen; this strip is
+          the same list wherever that column is a drawer, the panel is a
+          sheet over it, or the panel is too narrow to sit beside it. */}
+      <nav aria-label="Sections" className="xl:group-data-docked/panel:@[720px]/panel:hidden">
         <ol className="space-y-2">
           {groups.map(({ chapter, parts: chapterParts }) => (
             <li key={chapter.id} className="space-y-1.5">
@@ -116,7 +117,7 @@ export function DraftTab({
             return (
               <li key={section.id}>
                 <Link
-                  href={`/research/${projectId}?tab=${draftParam}&section=${section.id}`}
+                  href={`/research/${projectId}?panel=${draftParam}&section=${section.id}`}
                   scroll={false}
                   aria-current={current ? "page" : undefined}
                   className={[

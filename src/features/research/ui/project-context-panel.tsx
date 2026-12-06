@@ -3,24 +3,33 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore,
+  createContext, Fragment, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore,
   type KeyboardEvent, type ReactNode,
 } from "react";
-import { AccessBadge } from "@/src/features/research/ui/access-badge";
+import { AccessBadge, UnverifiedMetadataBadge } from "@/src/features/research/ui/access-badge";
+import { PANEL_TABS, readPanelSearch, type PanelTab } from "@/src/features/research/domain/panel-param";
+import { SourceOrderControls } from "@/src/features/research/ui/source-order-controls";
+import {
+  CHAT_MIN, PANEL_DEFAULT, PANEL_MIN, canDock, clampPanelWidth, readStoredWidth,
+} from "@/src/features/research/domain/panel-width";
+import { PanelResizer } from "@/src/features/research/ui/panel-resizer";
+import { OpenPartProvider, useOpenPart } from "@/src/features/research/ui/open-part-context";
 import {
   cardStatus, sourceByline, SourceStateBadge, SOURCE_STATE_LABEL, type SourceRowData,
 } from "@/src/features/research/ui/source-row-presentation";
 import { Button, buttonVariants } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 
-const tabs = [
-  { id: "sources", label: "Sources" },
-  { id: "outputs", label: "Outputs" },
-  { id: "citations", label: "Citations" },
-  { id: "project", label: "Project" },
-] as const;
+// One panel beside the chat (research piece 3): the six phases, then a
+// divider, then the project's outputs, citations and details.
+const TAB_LABELS: Record<PanelTab, string> = {
+  question: "Question", sources: "Sources", synthesis: "Synthesis", outline: "Outline", draft: "Draft",
+  review: "Review", outputs: "Outputs", citations: "Citations", project: "Project",
+};
+const tabs = PANEL_TABS.map((id) => ({ id, label: TAB_LABELS[id] }));
+const DIVIDER_BEFORE: PanelTab = "outputs";
 
-type ContextTab = (typeof tabs)[number]["id"];
+type ContextTab = PanelTab;
 type Preference = { open: boolean; tab: ContextTab };
 type CitationSelection = { count: number; trigger: HTMLButtonElement };
 
@@ -30,11 +39,15 @@ export type ProjectContextData = {
   archived: boolean;
   sources: (SourceRowData & { hasCard: boolean })[];
   sourceDetail: { id: string; content: ReactNode } | null;
+  /** The Sources phase's tools (launch note, upload, Find papers), above the list. */
+  sourceTools?: ReactNode;
+  /** Project notes, below the list. */
+  sourceNotes?: ReactNode;
   content: Record<Exclude<ContextTab, "sources">, ReactNode>;
 };
 
 function parseTab(value: unknown) {
-  return tabs.find(({ id }) => id === value)?.id ?? null;
+  return PANEL_TABS.find((id) => id === value) ?? null;
 }
 
 function readPreferenceValue(key: string) {
@@ -55,6 +68,15 @@ function readPreference(raw: string | null): Preference | null {
   }
 }
 
+function saveWidth(key: string, width: number) {
+  try {
+    window.localStorage.setItem(key, String(width));
+    window.dispatchEvent(new Event("research-context-preference"));
+  } catch {
+    // The session keeps the width in memory when storage is blocked.
+  }
+}
+
 function savePreference(key: string, value: Preference) {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
@@ -66,24 +88,8 @@ function savePreference(key: string, value: Preference) {
   }
 }
 
-const wideScreen = "(min-width: 80rem)";
-const defaultOpenScreen = "(min-width: 1440px)";
-function subscribeViewport(onChange: () => void) {
-  const docked = window.matchMedia?.(wideScreen);
-  const defaultOpen = window.matchMedia?.(defaultOpenScreen);
-  docked?.addEventListener("change", onChange);
-  defaultOpen?.addEventListener("change", onChange);
-  return () => {
-    docked?.removeEventListener("change", onChange);
-    defaultOpen?.removeEventListener("change", onChange);
-  };
-}
-function readViewport() {
-  if (window.matchMedia?.(defaultOpenScreen).matches) return "default-open";
-  return window.matchMedia?.(wideScreen).matches ? "docked" : "drawer";
-}
-const serverViewport = () => "drawer" as const;
 const emptyPreference = () => null;
+const noSubscription = () => () => {};
 
 function subscribePreferences(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -99,6 +105,12 @@ type ContextControls = {
   open: boolean;
   docked: boolean;
   measureDock: (node: HTMLDivElement | null) => void | (() => void);
+  /** The docked panel's width, already clamped to the room beside the chat. */
+  width: number;
+  maxWidth: number;
+  resize: (width: number) => void;
+  commitWidth: (width: number) => void;
+  resetWidth: () => void;
   tab: ContextTab;
   sourceId: string | null;
   citation: Omit<CitationSelection, "trigger"> | null;
@@ -106,7 +118,10 @@ type ContextControls = {
   openPanel: () => void;
   closePanel: () => void;
   selectTab: (tab: ContextTab) => void;
-  followLink: () => void;
+  /** A link to a tab from the current URL, keeping the open chat and part. */
+  tabHref: (tab: ContextTab, extra?: Record<string, string>, hash?: string) => string;
+  followLink: (href?: string) => void;
+  toggleId: string;
 };
 
 const PanelContext = createContext<ContextControls | null>(null);
@@ -122,34 +137,43 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   const router = useRouter();
   const key = "thales:research-context:" + userId;
   const panelId = useId();
-  const viewport = useSyncExternalStore(subscribeViewport, readViewport, serverViewport);
-  const [dockFits, setDockFits] = useState(false);
+  const widthKey = "thales:research-panel-width:" + userId;
+  // The room right of the project column, chat and panel together. Zero until
+  // measured, so the server render and the first paint never dock.
+  const [dockWidth, setDockWidth] = useState(0);
+  const storedWidth = useSyncExternalStore(subscribePreferences, () => readPreferenceValue(widthKey), emptyPreference);
+  // What this tab dragged to; wins over storage, which may be blocked.
+  const [sessionWidth, setSessionWidth] = useState<number | null>(null);
+  const width = clampPanelWidth(sessionWidth ?? readStoredWidth(storedWidth), dockWidth);
   const measureDock = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const update = () => {
-      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      // The row must fit 35rem of content, its two 0.5rem gutters, and a 14rem panel.
-      setDockFits(node.getBoundingClientRect().width >= 50 * rem);
-    };
+    const update = () => setDockWidth(node.getBoundingClientRect().width);
     update();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const docked = viewport !== "drawer" && dockFits;
+  const docked = canDock(dockWidth);
   const [localPreference, setLocalPreference] = useState<Preference | null>(null);
   const [citationSelection, setCitationSelection] = useState<(CitationSelection & { sourceId: string; path: string }) | null>(null);
   const opener = useRef<{ trigger: HTMLButtonElement; path: string } | null>(null);
   const stored = useSyncExternalStore(subscribePreferences, () => readPreferenceValue(key), emptyPreference);
   const preference = localPreference ?? readPreference(stored);
-  const urlTab = parseTab(params.get("panel"));
-  const tab = urlTab ?? preference?.tab ?? "sources";
-  const requestedSources = urlTab === "sources" ? params.getAll("source") : [];
+  // The URL says which tab is open (`?panel=`, or an old phase link, tab=).
+  // A click answers at once through `pending`, which lapses as soon as the
+  // URL it asked for (or any other) arrives.
+  const location = path + "?" + params.toString();
+  const [pending, setPending] = useState<{ location: string; open: boolean; tab: ContextTab } | null>(null);
+  const local = pending?.location === location ? pending : null;
+  const urlTab = readPanelSearch(params);
+  const tab = local?.tab ?? urlTab ?? preference?.tab ?? "sources";
+  const open = local ? local.open : urlTab !== null;
+  const requestedSources = open && tab === "sources" && urlTab === "sources" ? params.getAll("source") : [];
   const sourceId = requestedSources.length === 1 ? requestedSources[0] : null;
-  const open = Boolean(urlTab) || (preference?.open ?? (viewport === "default-open" && docked));
   const citation = open && citationSelection?.path === path && citationSelection.sourceId === sourceId
     ? citationSelection : null;
+  const toggleId = panelId + "-toggle";
 
   useEffect(() => {
     if (urlTab) savePreference(key, { open: true, tab: urlTab });
@@ -159,41 +183,56 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
     setLocalPreference(savePreference(key, value) ? null : value);
   }
 
-  function panelLocation(nextTab?: ContextTab, nextSource?: string) {
+  function panelLocation(nextTab?: ContextTab, nextSource?: string, extra?: Record<string, string>) {
     const query = new URLSearchParams(params.toString());
     query.delete("panel");
+    query.delete("tab");
     query.delete("source");
     if (nextTab) query.set("panel", nextTab);
     if (nextSource) query.set("source", nextSource);
+    for (const [name, value] of Object.entries(extra ?? {})) query.set(name, value);
     const search = query.toString();
-    return path + (search ? "?" + search : "") + window.location.hash;
+    return path + (search ? "?" + search : "") + (nextTab ? "" : window.location.hash);
   }
 
   function closePanel() {
+    // Focus inside a docked panel would fall to the page once it hides.
+    const focusInside = (document.getElementById(panelId)?.contains(document.activeElement) ?? false) ||
+      Boolean(document.activeElement?.closest("[data-panel-resizer]"));
+    setPending({ location, open: false, tab });
     if (urlTab) window.history.replaceState(null, "", panelLocation());
     remember({ open: false, tab });
     setCitationSelection(null);
     const target = opener.current;
     opener.current = null;
-    if (target?.path === path) {
-      // Run after the shared Dialog has restored its own opening focus.
-      window.requestAnimationFrame(() => {
-        const button = target.trigger.isConnected ? target.trigger : document.getElementById(target.trigger.id);
-        button?.focus({ preventScroll: true });
-      });
-    }
+    // Run after the shared Dialog has restored its own opening focus.
+    window.requestAnimationFrame(() => {
+      const button = target?.path === path
+        ? (target.trigger.isConnected ? target.trigger : document.getElementById(target.trigger.id))
+        : focusInside ? document.getElementById(toggleId) : null;
+      button?.focus({ preventScroll: true });
+    });
   }
 
+  // Phase tabs read the URL on the server (the open Draft part, Find papers),
+  // so every tab is a navigation; the tree stays mounted across it.
   function selectTab(next: ContextTab) {
-    if (urlTab) window.history.replaceState(null, "", panelLocation());
+    setPending({ location, open: true, tab: next });
     remember({ open: true, tab: next });
     setCitationSelection(null);
+    router.push(panelLocation(next), { scroll: false });
   }
 
   return (
     <PanelContext.Provider value={{
-      panelId, open, docked, measureDock, tab, sourceId, citation, closePanel, selectTab,
-      openPanel: () => remember({ open: true, tab }),
+      panelId, toggleId, open, docked, measureDock, tab, width,
+      maxWidth: Math.max(PANEL_MIN, dockWidth - CHAT_MIN),
+      resize: setSessionWidth,
+      commitWidth: (next) => { setSessionWidth(next); saveWidth(widthKey, next); },
+      resetWidth: () => { setSessionWidth(PANEL_DEFAULT); saveWidth(widthKey, PANEL_DEFAULT); },
+      sourceId, citation, closePanel, selectTab,
+      tabHref: (next, extra, hash) => panelLocation(next, undefined, extra) + (hash ? "#" + hash : ""),
+      openPanel: () => selectTab(tab),
       openSourceInPanel: (id, fromCitation) => {
         setCitationSelection(fromCitation ? { ...fromCitation, sourceId: id, path } : null);
         if (fromCitation) opener.current = { trigger: fromCitation.trigger, path };
@@ -201,9 +240,17 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
           router.push(panelLocation("sources", id), { scroll: false });
         }
       },
-      followLink: () => { if (!docked) closePanel(); },
+      // A link to another tab keeps the sheet; one leaving the panel closes it.
+      followLink: (href) => {
+        if (docked) return;
+        if (href) {
+          const target = new URL(href, window.location.href);
+          if (target.pathname === path && readPanelSearch(target.searchParams)) return;
+        }
+        closePanel();
+      },
     }}>
-      {children}
+      <OpenPartProvider>{children}</OpenPartProvider>
     </PanelContext.Provider>
   );
 }
@@ -213,10 +260,10 @@ export function ContextPanelToggle() {
   if (!panel) return null;
 
   return (
-    <button type="button"
+    <button type="button" id={panel.toggleId}
       aria-expanded={panel.open} aria-controls={panel.open ? panel.panelId : undefined}
       aria-haspopup={panel.docked ? undefined : "dialog"}
-      aria-label={panel.open ? "Hide project context" : "Show project context"}
+      aria-label={panel.open ? "Hide project panel" : "Show project panel"}
       onClick={panel.open ? panel.closePanel : panel.openPanel}
       className={"flex h-[30px] shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-meta font-medium text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
         (panel.open ? "border-border-stronger bg-surface-2" : "border-border-strong hover:bg-surface-2")}>
@@ -224,37 +271,51 @@ export function ContextPanelToggle() {
         <rect x="3" y="4" width="18" height="16" rx="2" />
         <path d="M15 4v16" />
       </svg>
-      Context
+      Panel
     </button>
   );
 }
 
 export function ContextLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
   const panel = useResearchContextPanel();
-  return <Link href={href} prefetch={false} className={className} onNavigate={panel?.followLink}>{children}</Link>;
+  return <Link href={href} prefetch={false} className={className} onNavigate={() => panel?.followLink(href)}>{children}</Link>;
 }
 
 export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
   const panel = useResearchContextPanel();
-  if (!panel?.open) return null;
+  // Docked or sheet depends on the measured row, which the server cannot know:
+  // render nothing there and during hydration, so a docked page never first
+  // paints as a full-screen sheet.
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
+  // Mounted from the first open, then only hidden: the Draft editor's unsaved
+  // text and each tab's scroll survive closing the panel.
+  const [mounted, setMounted] = useState(false);
+  if (panel?.open && !mounted) setMounted(true);
+  if (!panel || !mounted || !hydrated) return null;
 
   const content = <ContextTabs data={data} panel={panel} />;
 
   return panel.docked ? (
-    <aside id={panel.panelId} aria-label="Project context"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          panel.closePanel();
-        }
-      }}
-      className="sticky top-0 h-dvh w-[min(21.25rem,calc(100%_-_36rem))] shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-background pb-32">
-      {content}
-    </aside>
+    <>
+      {panel.open && (
+        <PanelResizer width={panel.width} min={PANEL_MIN} max={panel.maxWidth}
+          onChange={panel.resize} onCommit={panel.commitWidth} onReset={panel.resetWidth} onEscape={panel.closePanel} />
+      )}
+      <aside id={panel.panelId} aria-label="Project panel" hidden={!panel.open} style={{ width: panel.width }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            panel.closePanel();
+          }
+        }}
+        className="sticky top-0 h-dvh shrink-0 self-start overflow-y-auto overscroll-contain border-l border-border bg-background pb-32">
+        {content}
+      </aside>
+    </>
   ) : (
-    <Dialog id={panel.panelId} variant="drawer" drawerPlacement="end"
-      open title="Project context" onClose={panel.closePanel}>
-      <aside aria-label="Project context">{content}</aside>
+    <Dialog id={panel.panelId} variant="sheet" keepMounted
+      open={panel.open} title="Project panel" onClose={panel.closePanel}>
+      <aside aria-label="Project panel">{content}</aside>
     </Dialog>
   );
 }
@@ -265,6 +326,9 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
   const byId = (tab: ContextTab) => panel.panelId + "-" + tab;
   const shownDetail = data.sourceDetail?.id === panel.sourceId ? data.sourceDetail : null;
   const selectedRow = useRef<HTMLLIElement>(null);
+  // Tabs stay mounted once opened, hidden when inactive.
+  const [visited, setVisited] = useState<ReadonlySet<ContextTab>>(() => new Set([panel.tab]));
+  if (!visited.has(panel.tab)) setVisited(new Set([...visited, panel.tab]));
 
   useEffect(() => {
     if (panel.tab !== "sources" || !shownDetail) return;
@@ -279,6 +343,25 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
     return () => window.cancelAnimationFrame(frame);
   }, [panel.tab, panel.panelId, panel.citation, shownDetail]);
 
+  // A link into a tab (`?panel=synthesis#synthesis-themes`) lands on its
+  // target: the panel is its own scroll area, which the browser's hash scroll
+  // reached before the panel existed.
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (!hash) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(decodeURIComponent(hash));
+      const scrollArea = document.getElementById(panel.panelId);
+      if (!target || !scrollArea || !scrollArea.contains(target) || target.closest("[hidden]")) return;
+      const offset = (header.current?.getBoundingClientRect().height ?? 0) + 8;
+      // Any later hash scroll (the browser's, the router's) clears the sticky tabs too.
+      scrollArea.style.scrollPaddingTop = offset + "px";
+      scrollArea.scrollTop += target.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - offset;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [panel.tab, panel.panelId]);
+
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     const next = event.key === "ArrowRight" ? (active + 1) % tabs.length
       : event.key === "ArrowLeft" ? (active + tabs.length - 1) % tabs.length
@@ -291,33 +374,52 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
 
   return (
     <>
-      <header className="sticky top-0 z-10 flex min-h-[52px] items-center gap-1 border-b border-border bg-background px-3">
-        <h2 className="sr-only">Project context</h2>
-        {/* First in the DOM, last on screen: in the drawer it is where focus
-            lands, so the way out is one key away. */}
-        <button type="button" aria-label="Close context" title="Close context" onClick={panel.closePanel}
-          className="order-last flex size-[30px] shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
-            <path d="m6 6 12 12M6 18 18 6" />
-          </svg>
-        </button>
-        <div ref={tabList} role="tablist" aria-label="Context views" onKeyDown={onTabKey}
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+      <header ref={header} className={"sticky top-0 z-10 flex min-h-[52px] items-center gap-1 border-b border-border bg-background px-3" +
+        (panel.docked ? "" : " flex-wrap py-2")}>
+        <h2 className="sr-only">Project panel</h2>
+        {panel.docked ? (
+          // First in the DOM, last on screen.
+          <button type="button" aria-label="Close panel" title="Close panel" onClick={panel.closePanel}
+            className="order-last flex size-[30px] shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
+              <path d="m6 6 12 12M6 18 18 6" />
+            </svg>
+          </button>
+        ) : (
+          // The sheet covers the chat: the way back is where focus lands.
+          <button type="button" onClick={panel.closePanel}
+            className="flex h-[30px] w-full shrink-0 items-center gap-1 rounded-control px-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring sm:w-auto">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="size-3">
+              <path d="m15 18-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Back to chat
+          </button>
+        )}
+        <div ref={tabList} role="tablist" aria-label="Panel views" onKeyDown={onTabKey}
+          // Wraps rather than scrolls: at the panel's narrower widths a
+          // scrolled row hid Citations and Project with no sign they were there.
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 py-1.5">
           {tabs.map(({ id, label }) => (
-            <button key={id} type="button" role="tab" id={byId(id) + "-tab"}
-              tabIndex={panel.tab === id ? 0 : -1} aria-selected={panel.tab === id}
-              aria-controls={byId(id)}
-              onClick={() => { if (panel.tab !== id) panel.selectTab(id); }}
-              className="h-[30px] shrink-0 rounded-control px-2 text-meta font-medium text-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-selected:bg-active aria-selected:text-foreground">
-              {label}
-            </button>
+            <Fragment key={id}>
+              {id === DIVIDER_BEFORE && (
+                <span data-tab-divider="" aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border-strong" />
+              )}
+              <button type="button" role="tab" id={byId(id) + "-tab"}
+                tabIndex={panel.tab === id ? 0 : -1} aria-selected={panel.tab === id}
+                aria-controls={byId(id)}
+                onClick={() => { if (panel.tab !== id || panel.sourceId) panel.selectTab(id); }}
+                className="h-[30px] shrink-0 rounded-control px-2 text-meta font-medium text-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-selected:bg-active aria-selected:text-foreground">
+                {label}
+              </button>
+            </Fragment>
           ))}
         </div>
       </header>
       {tabs.map(({ id }) => (
         <div key={id} role="tabpanel" id={byId(id)} aria-labelledby={byId(id) + "-tab"}
-          hidden={id !== panel.tab} tabIndex={0} className="wrap-anywhere p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-          {id === panel.tab && (id === "sources" ? (
+          hidden={id !== panel.tab} tabIndex={0} data-docked={panel.docked ? "" : undefined}
+          className="group/panel @container/panel wrap-anywhere p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+          {visited.has(id) && (id === "sources" ? (
             <ContextSources data={data} panel={panel} selectedRow={selectedRow} detail={shownDetail?.content} />
           ) : data.content[id])}
         </div>
@@ -333,7 +435,8 @@ function ContextSources({ data, panel, selectedRow, detail }: {
   detail?: ReactNode;
 }) {
   const [filter, setFilter] = useState("all");
-  const root = "/research/" + data.projectId + "?tab=sources";
+  const root = "/research/" + data.projectId + "?panel=sources";
+  const orderedIds = data.sources.map(({ id }) => id);
   const visible = data.sources.filter((source) =>
     source.id === panel.sourceId || filter === "all" || (filter === "no-card" ? !source.hasCard : source.state === filter),
   );
@@ -347,16 +450,18 @@ function ContextSources({ data, panel, selectedRow, detail }: {
           {!selected && <p className="text-ui text-muted">Source unavailable.</p>}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <ContextLink href={root + "&find=1#scholar-search"} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-          Find papers
-        </ContextLink>
-        {!data.archived && (
-          <ContextLink href={root + "&upload=1#source-upload"} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-            Upload PDF
+      {data.sourceTools ?? (
+        <div className="flex flex-wrap gap-2">
+          <ContextLink href={root + "&find=1#scholar-search"} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+            Find papers
           </ContextLink>
-        )}
-      </div>
+          {!data.archived && (
+            <ContextLink href={root + "&upload=1#source-upload"} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+              Upload PDF
+            </ContextLink>
+          )}
+        </div>
+      )}
       <label className="flex items-center justify-between gap-2 text-label font-medium text-faint">
         Filter sources
         <select value={filter} onChange={(event) => setFilter(event.target.value)}
@@ -373,13 +478,13 @@ function ContextSources({ data, panel, selectedRow, detail }: {
             const expanded = source.id === panel.sourceId;
             return (
               <li key={source.id} ref={expanded ? selectedRow : undefined}
-                className={expanded ? "my-1.5 rounded-panel border border-border-stronger bg-surface" : undefined}>
+                className={expanded ? "my-1.5 rounded-panel border border-border-stronger bg-surface" : "flex items-start gap-1"}>
                 <button type="button" aria-expanded={expanded}
                   aria-label={expanded && detail ? source.title + ", open below" : undefined}
                   aria-controls={expanded ? panel.panelId + "-source-detail" : undefined}
                   onClick={() => expanded ? panel.selectTab("sources") : panel.openSourceInPanel(source.id)}
-                  className={"w-full space-y-1 p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
-                    (expanded ? "rounded-t-panel px-3.5 pt-3" : "rounded-row hover:bg-surface-2")}>
+                  className={"w-full min-w-0 space-y-1 p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
+                    (expanded ? "rounded-t-panel px-3.5 pt-3" : "flex-1 rounded-row hover:bg-surface-2")}>
                   {expanded ? (
                     // The detail below carries the title, byline and badges,
                     // so the open row only says why it is open.
@@ -399,13 +504,24 @@ function ContextSources({ data, panel, selectedRow, detail }: {
                       <span className="flex flex-wrap items-center gap-1.5">
                         <AccessBadge tier={source.access} />
                         <SourceStateBadge state={source.state} />
+                        {!source.metadataVerified && <UnverifiedMetadataBadge compact />}
                       </span>
                       <span className={"block text-meta " + (status.tone === "warning" ? "text-warning" : "text-faint")}>
                         {status.label}
                       </span>
+                      {source.state === "EXCLUDED" && source.exclusionReason && (
+                        <span className="block text-meta text-muted">Excluded: {source.exclusionReason}</span>
+                      )}
                     </>
                   ) : null}
                 </button>
+                {!expanded && filter === "all" && data.sourceTools !== undefined && (
+                  // Order is the student's own arrangement of the list, moved
+                  // here with the rest of the Sources phase.
+                  <div className="shrink-0 pt-2">
+                    <SourceOrderControls projectId={data.projectId} orderedIds={orderedIds} sourceId={source.id} title={source.title} />
+                  </div>
+                )}
                 {expanded && (
                   <div id={panel.panelId + "-source-detail"} className="space-y-3 px-3.5 pb-4 pt-2">
                     {detail ?? <p className="text-ui text-muted">Source unavailable.</p>}
@@ -416,7 +532,29 @@ function ContextSources({ data, panel, selectedRow, detail }: {
           })}
         </ul>
       ) : <p className="text-ui text-muted">{data.sources.length ? "No sources match this filter." : "No sources yet."}</p>}
+      {data.sourceNotes}
     </div>
+  );
+}
+
+/**
+ * "Cite" on a source that is in the project but not cited: puts `[@id]` at the
+ * caret of the part open in Draft and shows it there. The student saves as
+ * usual; nothing is saved here. With no part open there is nowhere to put it.
+ */
+export function CiteSource({ sourceId, title }: { sourceId: string; title: string }) {
+  const panel = useResearchContextPanel();
+  const part = useOpenPart();
+  if (!part) return <p className="text-meta text-faint">Open a part in Draft to cite this.</p>;
+
+  return (
+    <Button type="button" size="sm" variant="secondary" aria-label={"Cite " + title}
+      onClick={() => {
+        part.insertCitation(sourceId);
+        panel?.selectTab("draft");
+      }}>
+      Cite
+    </Button>
   );
 }
 

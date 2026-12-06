@@ -104,7 +104,7 @@ export default async function ResearchSourcePage(props: {
     <div className="mx-auto w-full max-w-[1200px] space-y-6">
       <div className="space-y-3">
         <Link
-          href={`/research/${projectId}?tab=sources`}
+          href={`/research/${projectId}?panel=sources`}
           className="inline-flex items-center gap-1 text-meta text-faint transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <BackIcon />

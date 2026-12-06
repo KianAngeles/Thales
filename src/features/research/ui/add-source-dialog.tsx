@@ -17,6 +17,7 @@ import { UploadCloudIcon } from "@/src/ui/icons";
 import { Spinner } from "@/src/ui/spinner";
 import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
+import { readPanelSearch } from "@/src/features/research/domain/panel-param";
 
 // The three ways in, one of which is not built yet.
 //
@@ -42,7 +43,7 @@ type AddSourceProps = {
 
 export function ProjectSourceUpload({ archived, ...props }: AddSourceProps & { archived: boolean }) {
   const params = useSearchParams();
-  const requested = !archived && params.get("tab") === "sources" && params.get("upload") === "1";
+  const requested = !archived && readPanelSearch(params) === "sources" && params.get("upload") === "1";
   return <AddSourceDialog key={requested ? "open-upload" : "default"} {...props} initiallyOpen={requested} />;
 }
 

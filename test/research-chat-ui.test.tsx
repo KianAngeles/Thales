@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { DraftAssistMode, type ResearchPhase } from "@prisma/client";
-import type { ReactNode } from "react";
+import { DraftAssistMode } from "@prisma/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -113,7 +112,7 @@ it("adds a missing standard section using structural fields only and opens it in
 
   fireEvent.click(buttons[0]);
   await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    "/research/project-1?tab=draft&section=new-intro&mode=COACH#research-draft-section",
+    "/research/project-1?panel=draft&section=new-intro&mode=COACH#research-draft-section",
   ));
   expect(mocks.addSection).toHaveBeenCalledOnce();
   expect(Object.fromEntries(mocks.addSection.mock.calls[0][1])).toEqual({
@@ -141,8 +140,8 @@ it("gives duplicate section buttons distinct accessible labels and routes by id"
   fireEvent.click(card.getByRole("button", { name: "Appendix 1" }));
   fireEvent.click(card.getByRole("button", { name: "Appendix 2" }));
   expect(mocks.push.mock.calls).toEqual([
-    ["/research/project-1?tab=draft&section=sec-3&mode=COACH#research-draft-section"],
-    ["/research/project-1?tab=draft&section=sec-4&mode=COACH#research-draft-section"],
+    ["/research/project-1?panel=draft&section=sec-3&mode=COACH#research-draft-section"],
+    ["/research/project-1?panel=draft&section=sec-4&mode=COACH#research-draft-section"],
   ]);
 });
 
@@ -164,7 +163,7 @@ it("shows the real section choices under the reply and restores the card from sa
   render(chat);
   const savedCard = screen.getByRole("group", { name });
   fireEvent.click(within(savedCard).getByRole("button", { name: "Introduction" }));
-  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?tab=draft&section=introduction&mode=COACH#research-draft-section");
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?panel=draft&section=introduction&mode=COACH#research-draft-section");
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -185,7 +184,7 @@ it("keeps the ordinary chat request and offers section modes once the assistant 
   expect(within(draft).getByText("up to 202 credits")).toBeTruthy();
   fireEvent.click(draft);
   expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    `/research/project-1?tab=draft&section=introduction&mode=${DraftAssistMode.DRAFT}#research-draft-section`,
+    `/research/project-1?panel=draft&section=introduction&mode=${DraftAssistMode.DRAFT}#research-draft-section`,
   );
   expect(request).toHaveBeenCalledOnce();
 });
@@ -411,7 +410,7 @@ function renderWorkspace(active = true) {
   ];
   return render(<ProjectWorkspace
     project={{ id: "project-1", title: "Papers", phase: "SOURCES", meta: "2 sources", details: [], archived: false }}
-    chats={chats} panels={{} as Record<ResearchPhase, ReactNode>} chat={{ sourceCount: 2, sessionId: active ? "saved-chat" : undefined }} />);
+    chats={chats} chat={{ sourceCount: 2, sessionId: active ? "saved-chat" : undefined }} />);
 }
 
 it("updates the active heading and list row from the saved rename before refreshing", async () => {
@@ -473,4 +472,15 @@ it("uses Escape to close only the confirmation when opened from the project draw
   expect(screen.queryByRole("dialog", { name: "Delete this chat?" })).toBeNull();
   expect(screen.getByRole("dialog", { name: "Project workspace" })).toBe(drawer);
   expect(mocks.remove).not.toHaveBeenCalled();
+});
+
+it("the chat's source links open the Sources tab beside the chat, keeping the open chat", () => {
+  window.history.replaceState(null, "", "/research/project-1?chat=saved-chat");
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat" sourceCount={0} initialTurns={[]} />
+  </ProjectContextProvider>);
+  expect(screen.getByRole("link", { name: "Add a PDF or DOI" }).getAttribute("href"))
+    .toBe("/research/project-1?chat=saved-chat&panel=sources&upload=1#source-upload");
+  expect(screen.getByRole("link", { name: "Generate a source card" }).getAttribute("href"))
+    .toBe("/research/project-1?chat=saved-chat&panel=sources");
 });

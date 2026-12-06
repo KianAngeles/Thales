@@ -39,6 +39,7 @@ import { SourceChip, type ClaimSourceLabel } from "@/src/features/research/ui/cl
 import { SectionProse, UnresolvedChip } from "@/src/features/research/ui/section-prose";
 import { Button } from "@/src/ui/button";
 import { Segmented } from "@/src/ui/segmented";
+import { useRegisterOpenPart } from "@/src/features/research/ui/open-part-context";
 import { Textarea } from "@/src/ui/textarea";
 import { ProgressBar } from "@/src/ui/usage-meter";
 
@@ -280,8 +281,17 @@ export function SectionEditor({
     requestAnimationFrame(() => restoreWritingFocus(nextPosition));
   }
 
+  // The side panel's Cite reaches this part while it is open.
+  useRegisterOpenPart(section.id, (sourceId) => {
+    setView("write");
+    setCiting(false);
+    insertCitation(sourceId);
+  });
+
   // Unsaved work is not lost to a stray click: leaving the page, or following
-  // any link in the app, asks first.
+  // any link in the app, asks first. A link that keeps this part open on the
+  // same page (another side-panel tab) does not leave it: the editor stays
+  // mounted, text and all.
   useEffect(() => {
     if (!dirty) {
       return;
@@ -318,6 +328,14 @@ export function SectionEditor({
 
       // Another site is a full navigation, which beforeunload already covers.
       if (destination.origin !== window.location.origin) {
+        return;
+      }
+
+      const here = new URL(window.location.href);
+      if (
+        destination.pathname === here.pathname &&
+        destination.searchParams.get("section") === here.searchParams.get("section")
+      ) {
         return;
       }
 
@@ -413,223 +431,223 @@ export function SectionEditor({
         <WordCount words={words} target={section.wordTarget} />
       </header>
 
-      <div className="@container">
-        <div className="grid items-start @3xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] @5xl:grid-cols-[minmax(0,1fr)_25rem]">
-          {/* The student's column: theirs to write, saved as typed. */}
-          <section aria-labelledby={`${ids}-yours`} className="min-w-0 space-y-3 py-[18px] @3xl:pr-6">
-            <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-              <h3 id={`${ids}-yours`} className="text-meta font-medium text-faint">
-                Your writing
-              </h3>
-              <div className="flex items-center gap-1.5">
-                {view === "write" ? (
-                  <button type="button" aria-expanded={citing} aria-controls={`${ids}-cite-picker`}
-                    onKeyDown={(event) => {
-                      if (citing && event.key === "Escape") {
-                        event.preventDefault();
-                        setCiting(false);
-                        restoreWritingFocus();
-                      }
-                    }}
-                    onClick={() => {
-                      if (citing) {
-                        setCiting(false);
-                        restoreWritingFocus();
-                      } else {
-                        setCiting(true);
-                      }
-                    }}
-                    className="flex h-7 items-center gap-1.5 rounded-control border border-border-strong px-2.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-3">
-                      <path d="M10 7H6a2 2 0 0 0-2 2v4h4l-2 4M20 7h-4a2 2 0 0 0-2 2v4h4l-2 4" />
-                    </svg>
-                    Insert citation
-                  </button>
-                ) : null}
-                <Segmented
-                  label="View your writing"
-                  options={VIEW_OPTIONS}
-                  value={view}
-                  onChange={(next) => {
-                    setView(next);
-                    setCiting(false);
+      {/* Side by side only once the side panel is 720px wide; narrower, the
+          student's column comes first and the AI's follows it (piece 3). */}
+      <div data-editor-columns="" className="grid items-start @[720px]/panel:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] @5xl/panel:grid-cols-[minmax(0,1fr)_25rem]">
+        {/* The student's column: theirs to write, saved as typed. */}
+        <section aria-labelledby={`${ids}-yours`} className="min-w-0 space-y-3 py-[18px] @[720px]/panel:pr-6">
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+            <h3 id={`${ids}-yours`} className="text-meta font-medium text-faint">
+              Your writing
+            </h3>
+            <div className="flex items-center gap-1.5">
+              {view === "write" ? (
+                <button type="button" aria-expanded={citing} aria-controls={`${ids}-cite-picker`}
+                  onKeyDown={(event) => {
+                    if (citing && event.key === "Escape") {
+                      event.preventDefault();
+                      setCiting(false);
+                      restoreWritingFocus();
+                    }
                   }}
-                />
-              </div>
+                  onClick={() => {
+                    if (citing) {
+                      setCiting(false);
+                      restoreWritingFocus();
+                    } else {
+                      setCiting(true);
+                    }
+                  }}
+                  className="flex h-7 items-center gap-1.5 rounded-control border border-border-strong px-2.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-3">
+                    <path d="M10 7H6a2 2 0 0 0-2 2v4h4l-2 4M20 7h-4a2 2 0 0 0-2 2v4h4l-2 4" />
+                  </svg>
+                  Insert citation
+                </button>
+              ) : null}
+              <Segmented
+                label="View your writing"
+                options={VIEW_OPTIONS}
+                value={view}
+                onChange={(next) => {
+                  setView(next);
+                  setCiting(false);
+                }}
+              />
             </div>
+          </div>
 
-            {view === "write" ? (
-              <Textarea
-                ref={textarea}
-                id={`${ids}-text`}
-                aria-labelledby={`${ids}-yours`}
-                value={text}
-                onChange={(event) => {
-                  setText(event.target.value);
-                  insertionPoint.current = event.target.selectionEnd;
-                  setInsertedCitation("");
-                }}
-                onSelect={(event) => { insertionPoint.current = event.currentTarget.selectionEnd; }}
-                onBlur={(event) => { insertionPoint.current = event.currentTarget.selectionEnd; }}
-                onKeyDown={(event) => {
-                  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-                    event.preventDefault();
-                    save();
-                  }
-                }}
-                rows={18}
-                placeholder="Write this section in your own words."
-                className="rounded-card! px-5! py-4! text-[15px]! leading-[1.8]! sm:px-6! sm:py-5!"
-              />
-            ) : (
-              <div className="min-h-[240px] rounded-card border border-border-strong bg-surface px-5 py-4 sm:px-6 sm:py-5">
-                {text.length > 0 ? (
-                  <div className="whitespace-pre-wrap break-words text-[15px] leading-[1.8] text-foreground">
-                    <SectionProse projectId={projectId} text={shownText} sources={sources} />
-                  </div>
-                ) : (
-                  <p className="text-reading text-faint">
-                    Nothing written yet. Switch to Write to start.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {view === "write" ? (
-              <CitationPicker
-                projectId={projectId}
-                sources={sources}
-                onInsert={insertCitation}
-                onClose={() => restoreWritingFocus()}
-                open={citing}
-                onOpenChange={setCiting}
-                panelId={`${ids}-cite`}
-              />
-            ) : null}
-
-            {insertedCitation ? <p role="status" className="text-meta text-faint">{insertedCitation}</p> : null}
-
-            {view === "write" ? (
-              <CitationSummary
-                projectId={projectId}
-                text={shownText}
-                sources={sources}
-                projectSourceIds={projectSourceIds}
-              />
-            ) : null}
-
-            {tooLong ? (
-              <p className="rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
-                {`This section is ${numberFormat.format(text.length)} characters, over the ${numberFormat.format(MAX_SECTION_TEXT_LENGTH)} one section can hold. Move part of it into another section to save.`}
-              </p>
-            ) : null}
-
-            {outcome?.status === "error" ? (
-              <p className="rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
-                {outcome.message}
-              </p>
-            ) : null}
-
-            {outcome?.status === "changed" ? (
-              <div className="space-y-3 rounded-panel border border-warning/45 px-3.5 py-3">
-                <p className="text-ui text-foreground">{outcome.message}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={pending}
-                    onClick={() => save(outcome.current)}
-                  >
-                    Save this version over it
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={() => loadSaved(outcome.current)}
-                  >
-                    Load the saved version
-                  </Button>
+          {view === "write" ? (
+            <Textarea
+              ref={textarea}
+              id={`${ids}-text`}
+              aria-labelledby={`${ids}-yours`}
+              value={text}
+              onChange={(event) => {
+                setText(event.target.value);
+                insertionPoint.current = event.target.selectionEnd;
+                setInsertedCitation("");
+              }}
+              onSelect={(event) => { insertionPoint.current = event.currentTarget.selectionEnd; }}
+              onBlur={(event) => { insertionPoint.current = event.currentTarget.selectionEnd; }}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+                  event.preventDefault();
+                  save();
+                }
+              }}
+              rows={18}
+              placeholder="Write this section in your own words."
+              className="rounded-card! px-5! py-4! text-[15px]! leading-[1.8]! sm:px-6! sm:py-5!"
+            />
+          ) : (
+            <div className="min-h-[240px] rounded-card border border-border-strong bg-surface px-5 py-4 sm:px-6 sm:py-5">
+              {text.length > 0 ? (
+                <div className="whitespace-pre-wrap break-words text-[15px] leading-[1.8] text-foreground">
+                  <SectionProse projectId={projectId} text={shownText} sources={sources} />
                 </div>
-              </div>
-            ) : null}
+              ) : (
+                <p className="text-reading text-faint">
+                  Nothing written yet. Switch to Write to start.
+                </p>
+              )}
+            </div>
+          )}
 
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-              <p role="status" className="flex items-center gap-1.5 text-meta text-faint">
-                {/* Graphite status dots: hollow while there is unsaved writing, filled
-                    once it is saved. Unsaved is a state, not a warning. */}
-                <span aria-hidden="true" className={"size-1.5 rounded-full " + (dirty ? "border border-faint" : "bg-faint")} />
-                {status}
-              </p>
-              <span className="text-meta text-faint">
-                {"· "}
-                {citationCount === 0
-                  ? "No citations yet"
-                  : `${citationCount} ${citationCount === 1 ? "citation" : "citations"}`}
-              </span>
-              <div className="ml-auto flex flex-wrap gap-2">
-                {dirty ? (
-                  <Button size="sm" variant="ghost" disabled={pending} onClick={discard}>
-                    Discard changes
-                  </Button>
-                ) : null}
+          {view === "write" ? (
+            <CitationPicker
+              projectId={projectId}
+              sources={sources}
+              onInsert={insertCitation}
+              onClose={() => restoreWritingFocus()}
+              open={citing}
+              onOpenChange={setCiting}
+              panelId={`${ids}-cite`}
+            />
+          ) : null}
+
+          {insertedCitation ? <p role="status" className="text-meta text-faint">{insertedCitation}</p> : null}
+
+          {view === "write" ? (
+            <CitationSummary
+              projectId={projectId}
+              text={shownText}
+              sources={sources}
+              projectSourceIds={projectSourceIds}
+            />
+          ) : null}
+
+          {tooLong ? (
+            <p className="rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
+              {`This section is ${numberFormat.format(text.length)} characters, over the ${numberFormat.format(MAX_SECTION_TEXT_LENGTH)} one section can hold. Move part of it into another section to save.`}
+            </p>
+          ) : null}
+
+          {outcome?.status === "error" ? (
+            <p className="rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
+              {outcome.message}
+            </p>
+          ) : null}
+
+          {outcome?.status === "changed" ? (
+            <div className="space-y-3 rounded-panel border border-warning/45 px-3.5 py-3">
+              <p className="text-ui text-foreground">{outcome.message}</p>
+              <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  variant={dirty ? "primary" : "secondary"}
-                  title="Save (Ctrl+S)"
-                  disabled={!dirty || pending || tooLong}
-                  onClick={() => save()}
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => save(outcome.current)}
                 >
-                  {pending ? "Saving…" : "Save"}
+                  Save this version over it
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => loadSaved(outcome.current)}
+                >
+                  Load the saved version
                 </Button>
               </div>
             </div>
-          </section>
+          ) : null}
 
-          {/* The AI's column: how much help this section gets, and what the AI
-              wrote — read-only, and marked as the AI's at every turn. */}
-          <aside aria-label="AI help for this section" className="min-w-0 border-t border-border @3xl:border-l @3xl:border-t-0">
-            {currentFormat && formats.length > 0 ? (
-              <PartFormatControl
-                projectId={projectId}
-                sectionId={section.id}
-                formats={formats}
-                current={currentFormat}
-                beneficiaries={formatChoice.beneficiaries}
-                onChange={setFormatChoice}
-              />
-            ) : null}
-            {assist ? (
-              <AssistModePicker
-                key={initialMode ?? "default"}
-                projectId={projectId}
-                sectionId={section.id}
-                sectionTitle={section.title}
-                assist={assist}
-                initialMode={initialMode}
-                hasAiText={section.aiContent.length > 0}
-                unsavedText={dirty}
-                remainingCredits={remainingCredits}
-                allowanceCredits={allowanceCredits}
-                sources={sources}
-                blockedReason={formatBlock}
-              />
-            ) : null}
-            {outdated ? (
-              <p className="mx-5 mt-[18px] rounded-panel border border-warning/45 px-3 py-2.5 text-meta text-warning">
-                {outdatedNote(outdated)}
-              </p>
-            ) : null}
-            {diagram ? <FrameworkDiagramView diagram={diagram} /> : null}
-            <AiContentBlock
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+            <p role="status" className="flex items-center gap-1.5 text-meta text-faint">
+              {/* Graphite status dots: hollow while there is unsaved writing, filled
+                  once it is saved. Unsaved is a state, not a warning. */}
+              <span aria-hidden="true" className={"size-1.5 rounded-full " + (dirty ? "border border-faint" : "bg-faint")} />
+              {status}
+            </p>
+            <span className="text-meta text-faint">
+              {"· "}
+              {citationCount === 0
+                ? "No citations yet"
+                : `${citationCount} ${citationCount === 1 ? "citation" : "citations"}`}
+            </span>
+            <div className="ml-auto flex flex-wrap gap-2">
+              {dirty ? (
+                <Button size="sm" variant="ghost" disabled={pending} onClick={discard}>
+                  Discard changes
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant={dirty ? "primary" : "secondary"}
+                title="Save (Ctrl+S)"
+                disabled={!dirty || pending || tooLong}
+                onClick={() => save()}
+              >
+                {pending ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </div>
+        </section>
+
+        {/* The AI's column: how much help this section gets, and what the AI
+            wrote — read-only, and marked as the AI's at every turn. */}
+        <aside aria-label="AI help for this section" className="min-w-0 border-t border-border @[720px]/panel:border-l @[720px]/panel:border-t-0">
+          {currentFormat && formats.length > 0 ? (
+            <PartFormatControl
               projectId={projectId}
-              aiContent={section.aiContent}
-              aiContentMode={section.aiContentMode}
-              aiFirstUsed={section.aiFirstUsed}
-              sources={sources}
+              sectionId={section.id}
+              formats={formats}
+              current={currentFormat}
+              beneficiaries={formatChoice.beneficiaries}
+              onChange={setFormatChoice}
             />
-          </aside>
-        </div>
+          ) : null}
+          {assist ? (
+            <AssistModePicker
+              key={initialMode ?? "default"}
+              projectId={projectId}
+              sectionId={section.id}
+              sectionTitle={section.title}
+              assist={assist}
+              initialMode={initialMode}
+              hasAiText={section.aiContent.length > 0}
+              unsavedText={dirty}
+              remainingCredits={remainingCredits}
+              allowanceCredits={allowanceCredits}
+              sources={sources}
+              blockedReason={formatBlock}
+            />
+          ) : null}
+          {outdated ? (
+            <p className="mx-5 mt-[18px] rounded-panel border border-warning/45 px-3 py-2.5 text-meta text-warning">
+              {outdatedNote(outdated)}
+            </p>
+          ) : null}
+          {diagram ? <FrameworkDiagramView diagram={diagram} /> : null}
+          <AiContentBlock
+            projectId={projectId}
+            aiContent={section.aiContent}
+            aiContentMode={section.aiContentMode}
+            aiFirstUsed={section.aiFirstUsed}
+            sources={sources}
+          />
+        </aside>
       </div>
       <CritiquePanel
         projectId={projectId}

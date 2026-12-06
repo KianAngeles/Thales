@@ -178,7 +178,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
         let anchor = "";
         if (mode === "search") {
           // Prefill the scholar form; it searches only when the user submits it.
-          if (project) params.set("tab", "sources");
+          if (project) {
+            params.set("panel", "sources");
+            params.set("find", "1");
+          }
           params.set("scholarIntent", saveComposerHandoff(root + "#scholar-search", search.value));
           if (search.identifier) params.set("lookup", "1");
           anchor = "#scholar-search";
@@ -190,7 +193,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             return;
           }
           if (hasNoCards) {
-            params.set("tab", "sources");
+            params.set("panel", "sources");
             params.set("askPreview", saveComposerHandoff(root, text));
           } else {
             params.set("ask", saveComposerHandoff(root, text));
@@ -198,6 +201,8 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           }
         } else if (mode === "write" && project) {
           if (wholePaper) {
+            // The chat answers with the parts to choose from; Draft opens beside it.
+            params.set("panel", "draft");
             params.set("ask", saveComposerHandoff(root, writeDraft.trim(), WRITE_HANDOFF_INTENT));
             anchor = "#research-chat";
           } else if (writeSection) {
@@ -205,7 +210,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             return;
           }
         } else if ((mode === "analyze" || mode === "review") && action) {
-          params.set("tab", projectTabs[mode]);
+          params.set("panel", projectTabs[mode]);
           if (mode === "analyze") params.set("view", action.id);
           anchor = "#" + action.id;
         }

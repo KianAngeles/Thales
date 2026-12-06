@@ -128,7 +128,7 @@ export function QuestionSummaryCard({ saved }: { saved: SavedQuestion }) {
 
       {hasVariables ? (
         <Section title="Variables">
-          <dl className="grid gap-3 sm:grid-cols-3">
+          <dl className="grid gap-3 @lg/panel:grid-cols-3">
             {(
               [
                 ["Independent", variables.independent],

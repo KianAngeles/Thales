@@ -235,7 +235,7 @@ describe("the Draft tab, grouped by chapter", () => {
 
     expect(within(nav).getByText("Introduction")).toBeTruthy();
     expect(within(nav).getByRole("link", { name: /Opening/ }).getAttribute("aria-current")).toBe("page");
-    expect(links).toEqual(["/research/p1?tab=draft&section=a1", "/research/p1?tab=draft&section=a2"]);
+    expect(links).toEqual(["/research/p1?panel=draft&section=a1", "/research/p1?panel=draft&section=a2"]);
   });
 
   it("numbers repeated part titles within a chapter only, so each chapter's opening is just 'Opening'", () => {

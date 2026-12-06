@@ -867,7 +867,7 @@ export function AppSidebar({
                   const researchProject = chat.mode === "RESEARCH" ? chat.researchProject : null;
                   const label = researchProject ? chat.title + " · " + researchProject.title : chat.title;
                   const current = researchProject
-                    ? pathname === "/research/" + encodeURIComponent(researchProject.id) && !params.has("tab") && params.get("chat") === chat.id
+                    ? pathname === "/research/" + encodeURIComponent(researchProject.id) && params.get("chat") === chat.id
                     : pathname === "/study-partner" && params.get("session") === chat.id;
 
                   return (

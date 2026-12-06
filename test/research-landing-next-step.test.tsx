@@ -40,7 +40,7 @@ it("shows the workspace's missing publication year warning instead of generic ph
   render(await ResearchPage({ searchParams: Promise.resolve({}) }));
   const next = screen.getByRole("region", { name: "Next step" });
   expect(within(next).getByRole("link", { name: "3 sources have no publication year" }).getAttribute("href"))
-    .toBe("/research/project-1?tab=sources");
+    .toBe("/research/project-1?panel=sources");
   expect(screen.queryByText("Add the literature you are working from")).toBeNull();
   expect(mocks.listSources).toHaveBeenCalledWith("owner", "project-1");
 });
