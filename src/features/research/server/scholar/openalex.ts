@@ -13,7 +13,7 @@ const MAX_CONCURRENT_REQUESTS = 4;
 const WORK_FIELDS = [
   "id", "doi", "title", "authorships", "publication_year", "type",
   "abstract_inverted_index", "cited_by_count", "open_access",
-  "primary_location", "best_oa_location",
+  "primary_location", "best_oa_location", "locations",
 ].join(",");
 
 let inFlight = 0;

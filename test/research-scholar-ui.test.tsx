@@ -51,6 +51,21 @@ it("shows a search result, distinguishes its abstract tier, and imports it", asy
   });
 });
 
+it("labels a result whose PDF Thales can try to save", async () => {
+  const row = {
+    key: "openalex:W1", provider: "openalex", title: "Sleep and memory", authors: [], year: 2020, publication: "J",
+    doi: null, citedByCount: null, hasAbstract: true, pdfAvailable: true, canFetchPdf: true,
+    landingUrl: null, duplicateOf: null, match: null, ticket: "signed-ticket",
+  };
+  mocks.fetch.mockResolvedValueOnce(Response.json({ results: [row, { ...row, key: "openalex:W2", title: "Locked", canFetchPdf: false }], pages: [], failed: [] }));
+  render(<ScholarSearch projectId="paper" archived={false} atCap={false} />);
+  fireEvent.click(screen.getByText("Find scholarly sources"));
+  fireEvent.change(screen.getByLabelText("Title or keywords"), { target: { value: "sleep memory" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search papers" }));
+  expect(await screen.findByText("Open PDF · we'll try to save it")).toBeTruthy();
+  expect(screen.getByText("Full text available")).toBeTruthy();
+});
+
 it("prefills the citation form after an identifier lookup has no match", async () => {
   mocks.fetch.mockResolvedValueOnce(Response.json({ results: [], pages: [], failed: [], missing: "10.1234/unknown" }));
   render(<ScholarSearch projectId="paper" archived={false} atCap={false} />);

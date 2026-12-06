@@ -22,6 +22,14 @@ describe("research chat cards", () => {
     expect(readResearchCard(storeResearchCard(card()))).toEqual(card());
   });
 
+  it("keeps a row's PDF links, repairing a long list rather than dropping the row", () => {
+    const links = Array.from({ length: 9 }, (_, i) => ({ url: `https://repo${i}.example/x.pdf`, license: i ? null : "cc-by", repository: i % 2 === 0 }));
+    const stored = readResearchCard(storeResearchCard(card([row({ pdfLinks: links })])));
+    expect(stored?.kind === "papers" && stored.results[0].pdfLinks).toEqual(links.slice(0, 6));
+    const bad = readResearchCard(storeResearchCard(card([row({ pdfLinks: [{ url: 5 } as never, links[0]] })])));
+    expect(bad?.kind === "papers" && bad.results[0].pdfLinks).toEqual([links[0]]);
+  });
+
   it("round-trips a no-sources card and optional fields", () => {
     const c = { kind: "no-sources", suggestQuery: "sleep" } as const;
     expect(readResearchCard(storeResearchCard(c))).toEqual(c);

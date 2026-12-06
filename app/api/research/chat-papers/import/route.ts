@@ -9,13 +9,15 @@ import { readOwnedProject } from "@/src/features/research/server/projects";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { readResearchCard } from "@/src/features/research/domain/chat-reply";
 import { attachOpenAccessPdf, importScholarSource } from "@/src/features/research/server/scholar/import-source";
-import { canStoreScholarPdf, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import { findOpenAccessPdfLinks } from "@/src/features/research/server/scholar/pdf-links";
 import type { PaperCardRow } from "@/src/features/research/domain/chat-reply";
 
 // Imports ticked rows from a stored chat card. The rows come from the saved
 // message, never from the request, so an old card imports as well as a new one.
-// Each added row then gets its open-access PDF where the licence allows, the
-// same way the Sources panel does. A PDF that can't be saved never undoes the add.
+// Each added row then gets its open-access PDF where a link's licence allows,
+// the same way the Sources panel does: up to four links, repository copies
+// first, stopping at the first that saves. A PDF that can't be saved never
+// undoes the add.
 
 const inputSchema = z.object({
   projectId: z.string().min(1).max(80),
@@ -67,11 +69,12 @@ export async function POST(request: NextRequest) {
   let capped = false;
   let pdfLimited = false;
   const projectId = project.id;
-  // One PDF at a time: each fetch takes a slot of the PDF fetch limit, and once
-  // that runs out the rest are marked "limit" without asking again.
+  // One paper at a time: each paper's links take one slot of the PDF fetch
+  // limit, and once that runs out the rest are marked "limit" without asking again.
   async function savePdf(row: PaperCardRow, sourceId: string): Promise<PdfOutcome> {
-    if (!row.pdfUrl) return "none";
-    if (!canStoreScholarPdf(row)) return "not-allowed";
+    const { links, found } = await findOpenAccessPdfLinks(row);
+    if (found === 0) return "none";
+    if (links.length === 0) return "not-allowed";
     if (pdfLimited) return "limit";
     const pdfLimit = await checkRateLimit(rateLimits.researchPdfFetch, userId);
     if (!pdfLimit.ok) {
@@ -79,9 +82,8 @@ export async function POST(request: NextRequest) {
       return "limit";
     }
     try {
-      const warning = await attachOpenAccessPdf(userId, projectId, sourceId, row);
       // A scanned PDF is stored; it simply has no text to read.
-      return warning === null || warning === PDF_SAVED_WITHOUT_TEXT ? "saved" : "failed";
+      return (await attachOpenAccessPdf(userId, projectId, sourceId, row, links)).saved ? "saved" : "failed";
     } catch {
       return "failed";
     }

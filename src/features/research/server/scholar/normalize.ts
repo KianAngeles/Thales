@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { cleanReferenceText, readReferenceDoi } from "@/src/features/research/domain/reference-fields";
-import type { ScholarAuthor, ScholarProvider, ScholarResult } from "@/src/features/research/domain/scholar";
+import type { ScholarAuthor, ScholarPdfLink, ScholarProvider, ScholarResult } from "@/src/features/research/domain/scholar";
 import { createLogger } from "@/src/lib/logger";
 
 const log = createLogger("research.scholar");
@@ -104,6 +104,11 @@ function httpUrl(value: string | null | undefined, httpsOnly = false): string | 
   }
 }
 
+/** Only set when there are links, so results without any keep their old shape. */
+function withLinks(links: ScholarPdfLink[]) {
+  return links.length ? { pdfLinks: links } : {};
+}
+
 function doiLandingUrl(doi: string | null) {
   return doi ? "https://doi.org/" + doi.split("/").map(encodeURIComponent).join("/") : null;
 }
@@ -121,8 +126,11 @@ const location = z.object({
   pdf_url: textField,
   license: textField,
   is_oa: z.boolean().nullish(),
-  source: z.object({ display_name: textField }).nullish(),
+  source: z.object({ display_name: textField, type: textField }).nullish(),
 });
+
+/** Most PDF locations kept per result: the import tries four, after adding Unpaywall's. */
+const MAX_PDF_LINKS = 6;
 
 const openAlexWork = z.object({
   id: z.string().trim().regex(/^(?:https:\/\/openalex\.org\/)?W\d+$/i),
@@ -138,8 +146,25 @@ const openAlexWork = z.object({
   abstract_inverted_index: z.unknown().optional(),
   primary_location: location.nullish(),
   best_oa_location: location.nullish(),
+  locations: z.array(z.unknown()).nullish(),
   open_access: z.object({ is_oa: z.boolean().nullish() }).nullish(),
 });
+
+/** The best open location first, then every other open one with a PDF; each keeps its own licence. */
+function openAlexPdfLinks(best: z.infer<typeof location> | null | undefined, locations: unknown[] | null | undefined) {
+  const others = (locations ?? []).flatMap((item) => {
+    const parsed = location.safeParse(item);
+    return parsed.success && parsed.data.is_oa === true ? [parsed.data] : [];
+  });
+  const links: ScholarPdfLink[] = [];
+  for (const place of [...(best && best.is_oa !== false ? [best] : []), ...others]) {
+    const url = httpUrl(place.pdf_url, true);
+    if (!url || links.some((link) => link.url === url)) continue;
+    links.push({ url, license: text(place.license), repository: text(place.source?.type) === "repository" });
+    if (links.length === MAX_PDF_LINKS) break;
+  }
+  return links;
+}
 
 function normalizeOpenAlex(payload: unknown) {
   const parsed = openAlexWork.safeParse(payload);
@@ -165,6 +190,7 @@ function normalizeOpenAlex(payload: unknown) {
       Boolean(best && best.is_oa !== false),
     pdfUrl,
     pdfReuseLicense: pdfUrl ? text(bestPdf ? best?.license : primary?.license) : null,
+    ...withLinks(openAlexPdfLinks(best, work.locations)),
     landingUrl: httpUrl(primary?.landing_page_url) ?? doiLandingUrl(doi) ??
       httpUrl(best?.landing_page_url) ?? "https://openalex.org/" + externalId,
   });

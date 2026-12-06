@@ -1,15 +1,18 @@
 import "server-only";
 
 import { DocumentExtractionStatus, DocumentOrigin, Prisma } from "@prisma/client";
-import type { ScholarResult } from "@/src/features/research/domain/scholar";
+import type { ScholarPdfLink, ScholarResult } from "@/src/features/research/domain/scholar";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { prisma } from "@/src/lib/db/client";
 import { env } from "@/src/lib/config/env";
 import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
-import { PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import { MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
 import { fetchScholarPdf, ScholarPdfError } from "./pdf-fetch";
+
+const log = createLogger("research.scholar");
 
 const matchingFields = {
   id: true, title: true, doi: true, year: true, externalSource: true, externalId: true,
@@ -93,20 +96,44 @@ export async function attachScholarDocument(userId: string, projectId: string, s
   return updated.count ? access : null;
 }
 
-export async function attachOpenAccessPdf(userId: string, projectId: string, sourceId: string, result: ScholarResult) {
-  if (!result.pdfUrl || !env.scholarContactEmail) return "Automatic PDF download is unavailable. You can still upload a copy.";
-  let bytes;
-  try {
-    bytes = await fetchScholarPdf(result.pdfUrl, env.scholarContactEmail, result.pdfReuseLicense);
-  } catch (error) {
-    return error instanceof ScholarPdfError ? error.message : "The PDF could not be obtained. You can still upload a copy.";
+export type OpenAccessPdfSave =
+  | { saved: true; host: string; message: string | null }
+  | { saved: false; message: string };
+
+/**
+ * Try each link in turn, stopping at the first PDF that saves. A refusal (a
+ * 403, a login page, too many redirects) just moves on to the next link; we
+ * never retry or dress the request up as a browser. `message` on a save is
+ * null for readable text, or says the PDF is a scan.
+ */
+export async function attachOpenAccessPdf(
+  userId: string, projectId: string, sourceId: string, result: ScholarResult, links: readonly ScholarPdfLink[],
+): Promise<OpenAccessPdfSave> {
+  if (!env.scholarContactEmail) return { saved: false, message: "Automatic PDF download is unavailable. You can still upload a copy." };
+  let message = "The PDF could not be obtained. You can still upload a copy.";
+  for (const [index, link] of links.slice(0, MAX_PDF_ATTEMPTS).entries()) {
+    const host = new URL(link.url).hostname;
+    let bytes;
+    try {
+      bytes = await fetchScholarPdf(link.url, env.scholarContactEmail, link.license);
+    } catch (error) {
+      message = error instanceof ScholarPdfError ? error.message : "The PDF could not be obtained. You can still upload a copy.";
+      log.info("open-access PDF link failed", { host, attempt: index + 1, reason: message });
+      continue;
+    }
+    const data = new FormData();
+    data.set("file", new File([bytes], "scholarly-paper.pdf", { type: "application/pdf" }));
+    data.set("title", result.title.slice(0, 120));
+    const stored = await createPdfDocumentFromUpload(data, DocumentOrigin.RESEARCH_SOURCE);
+    if (stored.status === "error" || stored.status === "invalid") {
+      message = stored.status === "error" ? stored.message : stored.fieldErrors.file ?? "The retrieved PDF could not be processed.";
+      log.info("open-access PDF link failed", { host, attempt: index + 1, reason: message });
+      continue;
+    }
+    const access = await attachScholarDocument(userId, projectId, sourceId, stored.documentId);
+    if (!access) return { saved: false, message: "The PDF could not be linked to this source." };
+    log.info("open-access PDF saved", { host, attempt: index + 1 });
+    return { saved: true, host, message: access === "FULL_TEXT" ? null : PDF_SAVED_WITHOUT_TEXT };
   }
-  const data = new FormData();
-  data.set("file", new File([bytes], "scholarly-paper.pdf", { type: "application/pdf" }));
-  data.set("title", result.title.slice(0, 120));
-  const stored = await createPdfDocumentFromUpload(data, DocumentOrigin.RESEARCH_SOURCE);
-  if (stored.status === "error") return stored.message;
-  if (stored.status === "invalid") return stored.fieldErrors.file ?? "The retrieved PDF could not be processed.";
-  const access = await attachScholarDocument(userId, projectId, sourceId, stored.documentId);
-  return access === "FULL_TEXT" ? null : access ? PDF_SAVED_WITHOUT_TEXT : "The PDF could not be linked to this source.";
+  return { saved: false, message };
 }

@@ -33,6 +33,8 @@ const cardPrefix = "\u001eresearch-chat:card\n";
 export const researchCardUnreadable = "This result could not be shown. Search again.";
 
 const optionalText = z.string().max(2000).nullish();
+const MAX_STORED_PDF_LINKS = 6;
+const pdfLinkSchema = z.object({ url: z.string().max(2000), license: z.string().max(2000).nullable(), repository: z.boolean() });
 const scholarResultSchema = z.object({
   key: z.string().max(600),
   provider: z.enum(["openalex", "crossref", "semanticscholar", "arxiv"]),
@@ -52,6 +54,7 @@ const scholarResultSchema = z.object({
   isOpenAccess: z.boolean(),
   pdfUrl: z.string().max(2000).nullable(),
   pdfReuseLicense: optionalText,
+  pdfLinks: z.array(pdfLinkSchema).max(MAX_STORED_PDF_LINKS).optional(),
   landingUrl: z.string().max(2000).nullable(),
 });
 const cardSchema = z.discriminatedUnion("kind", [
@@ -87,6 +90,12 @@ function sanitizeRow(row: unknown) {
         given: typeof given === "string" ? given.slice(0, 300) : given,
       };
     });
+  }
+  if (Array.isArray(copy.pdfLinks)) {
+    copy.pdfLinks = copy.pdfLinks.flatMap((link) => {
+      const parsed = pdfLinkSchema.safeParse(link);
+      return parsed.success ? [parsed.data] : [];
+    }).slice(0, MAX_STORED_PDF_LINKS);
   }
   const parsed = scholarResultSchema.safeParse(copy);
   return parsed.success ? parsed.data : null;

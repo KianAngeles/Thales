@@ -11,6 +11,9 @@ export const SCHOLAR_PROVIDER_LABELS: Record<string, string> = {
 
 export type ScholarAuthor = { family: string; given: string | null };
 
+/** One open-access PDF location, with that location's own reuse licence. */
+export type ScholarPdfLink = { url: string; license: string | null; repository: boolean };
+
 export type ScholarResult = {
   key: string;
   provider: ScholarProvider;
@@ -30,5 +33,7 @@ export type ScholarResult = {
   isOpenAccess: boolean;
   pdfUrl: string | null;
   pdfReuseLicense?: string | null;
+  /** Every open PDF location the provider listed, best first. */
+  pdfLinks?: ScholarPdfLink[];
   landingUrl: string | null;
 };

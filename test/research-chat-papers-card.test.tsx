@@ -57,7 +57,7 @@ it("renders the header and rows with authors, year, publication, access label an
   expect(screen.getByText("2 results")).toBeTruthy();
   expect(screen.getAllByText("Doe · 2020 · Journal of Sleep").length).toBe(2);
   expect(screen.getByText("Abstract only")).toBeTruthy();
-  expect(screen.getByText("PDF will be saved")).toBeTruthy();
+  expect(screen.getByText("Open PDF · we'll try to save it")).toBeTruthy();
   expect(screen.getAllByText("OpenAlex").length).toBe(2);
   expect(screen.queryByText("Hidden abstract text")).toBeNull();
   expect(screen.queryByRole("button", { name: /show more/i })).toBeNull();
@@ -163,7 +163,7 @@ it("labels each row by what adding will really store", () => {
   const inProject = { projectMatch: { kind: "same" as const, sourceId: "s", needsCard: false } };
   render(<ChatPapersCard card={card([allowedPdf(1), arxivPdf(2), row(3), row(4, { abstract: null }),
     row(5, { pdfUrl: "https://journals.example.org/5.pdf", ...inProject })])} {...ids} />);
-  expect(screen.getByText("PDF will be saved")).toBeTruthy();
+  expect(screen.getByText("Open PDF · we'll try to save it")).toBeTruthy();
   expect(screen.getByText("Full text available · abstract only")).toBeTruthy();
   expect(screen.getByText("Abstract only")).toBeTruthy();
   expect(screen.getByText("Metadata only")).toBeTruthy();
@@ -250,11 +250,11 @@ it("drops the future-tense label once a row has an outcome", async () => {
   mocks.plan.mockResolvedValue({ message: "x" });
   answer({ k1: { status: "added", sourceId: "src-1", pdf: "failed" } });
   render(<ChatPapersCard card={card([allowedPdf(1)])} {...ids} />);
-  expect(screen.getByText("PDF will be saved")).toBeTruthy();
+  expect(screen.getByText("Open PDF · we'll try to save it")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: /Paper 1/ }));
   fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
   expect(await screen.findByText("Added: PDF couldn't be saved.")).toBeTruthy();
-  expect(screen.queryByText("PDF will be saved")).toBeNull();
+  expect(screen.queryByText("Open PDF · we'll try to save it")).toBeNull();
   expect(screen.getByText("Full text available")).toBeTruthy();
 });
 

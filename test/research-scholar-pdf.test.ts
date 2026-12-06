@@ -84,3 +84,54 @@ it("requires documented reuse permission for arXiv, including redirects there", 
   await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("no documented license");
   expect(wire.request).toHaveBeenCalledOnce();
 });
+
+it("accepts a generic octet-stream download only when it starts with %PDF-", async () => {
+  const generic = { "content-type": "application/octet-stream", "content-length": String(bytes.length) };
+  reply(200, generic);
+  reply(200, generic, bytes);
+  expect(Buffer.from(await fetchScholarPdf(pdf, email)).toString("utf8")).toBe(bytes);
+  reply(200, { "content-type": "binary/octet-stream", "content-length": "20" });
+  reply(200, { "content-type": "binary/octet-stream", "content-length": "20" }, "<html>login</html>  ");
+  await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("returned a page");
+});
+
+it("refuses a generic download whose PDF marker is not at the start", async () => {
+  const generic = { "content-type": "application/octet-stream", "content-length": "15" };
+  reply(200, generic);
+  reply(200, generic, "junk\n%PDF-1.4\n");
+  await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("returned a page");
+});
+
+it("still refuses HTML and other named non-PDF types outright", async () => {
+  reply(200, { "content-type": "text/html; charset=utf-8", "content-length": "9" });
+  await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("returned a page");
+  reply(200, { "content-type": "image/png", "content-length": "9" });
+  await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("returned a page");
+  expect(wire.request).toHaveBeenCalledTimes(2);
+});
+
+it("follows up to 6 redirects and rejects the 7th", async () => {
+  const headers = { "content-type": "application/pdf", "content-length": String(bytes.length) };
+  for (let hop = 1; hop <= 6; hop++) reply(302, { location: `https://hop${hop}.example/paper.pdf` });
+  reply(200, headers);
+  reply(200, headers, bytes);
+  expect(Buffer.from(await fetchScholarPdf(pdf, email)).toString("utf8")).toBe(bytes);
+  expect(wire.request).toHaveBeenCalledTimes(8);
+
+  wire.request.mockReset();
+  for (let hop = 1; hop <= 7; hop++) reply(302, { location: `https://hop${hop}.example/paper.pdf` });
+  await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("exceeded the supported redirects");
+  expect(wire.request).toHaveBeenCalledTimes(7);
+});
+
+it("still blocks an unsafe host deep in a redirect chain", async () => {
+  for (let hop = 1; hop <= 4; hop++) reply(302, { location: `https://hop${hop}.example/paper.pdf` });
+  wire.lookup
+    .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
+    .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
+    .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
+    .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
+    .mockResolvedValueOnce([{ address: "169.254.169.254", family: 4 }]);
+  await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("public publisher address");
+  expect(wire.request).toHaveBeenCalledTimes(4);
+});
