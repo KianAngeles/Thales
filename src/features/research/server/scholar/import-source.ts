@@ -7,6 +7,7 @@ import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { prisma } from "@/src/lib/db/client";
 import { env } from "@/src/lib/config/env";
 import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
 import { matchScholarSource } from "./dedup";
 import { fetchScholarPdf, ScholarPdfError } from "./pdf-fetch";
 
@@ -107,5 +108,5 @@ export async function attachOpenAccessPdf(userId: string, projectId: string, sou
   if (stored.status === "error") return stored.message;
   if (stored.status === "invalid") return stored.fieldErrors.file ?? "The retrieved PDF could not be processed.";
   const access = await attachScholarDocument(userId, projectId, sourceId, stored.documentId);
-  return access === "FULL_TEXT" ? null : access ? "The PDF was saved, but its text could not be extracted." : "The PDF could not be linked to this source.";
+  return access === "FULL_TEXT" ? null : access ? PDF_SAVED_WITHOUT_TEXT : "The PDF could not be linked to this source.";
 }

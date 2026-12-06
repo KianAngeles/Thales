@@ -8,10 +8,14 @@ import { prisma } from "@/src/lib/db/client";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { readResearchCard } from "@/src/features/research/domain/chat-reply";
-import { importScholarSource } from "@/src/features/research/server/scholar/import-source";
+import { attachOpenAccessPdf, importScholarSource } from "@/src/features/research/server/scholar/import-source";
+import { canStoreScholarPdf, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import type { PaperCardRow } from "@/src/features/research/domain/chat-reply";
 
 // Imports ticked rows from a stored chat card. The rows come from the saved
 // message, never from the request, so an old card imports as well as a new one.
+// Each added row then gets its open-access PDF where the licence allows, the
+// same way the Sources panel does. A PDF that can't be saved never undoes the add.
 
 const inputSchema = z.object({
   projectId: z.string().min(1).max(80),
@@ -22,7 +26,8 @@ const inputSchema = z.object({
 });
 
 type KeyStatus = "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
-type KeyResult = { key: string; status: KeyStatus; sourceId?: string; title?: string };
+type PdfOutcome = "saved" | "not-allowed" | "none" | "failed" | "limit";
+type KeyResult = { key: string; status: KeyStatus; sourceId?: string; title?: string; pdf?: PdfOutcome };
 
 export async function POST(request: NextRequest) {
   const auth = await requireApiUser(request, { mode: "json" });
@@ -60,26 +65,51 @@ export async function POST(request: NextRequest) {
   const accept = new Set(input.data.acceptSimilar);
   const results: KeyResult[] = [];
   let capped = false;
+  let pdfLimited = false;
+  const projectId = project.id;
+  // One PDF at a time: each fetch takes a slot of the PDF fetch limit, and once
+  // that runs out the rest are marked "limit" without asking again.
+  async function savePdf(row: PaperCardRow, sourceId: string): Promise<PdfOutcome> {
+    if (!row.pdfUrl) return "none";
+    if (!canStoreScholarPdf(row)) return "not-allowed";
+    if (pdfLimited) return "limit";
+    const pdfLimit = await checkRateLimit(rateLimits.researchPdfFetch, userId);
+    if (!pdfLimit.ok) {
+      pdfLimited = true;
+      return "limit";
+    }
+    try {
+      const warning = await attachOpenAccessPdf(userId, projectId, sourceId, row);
+      // A scanned PDF is stored; it simply has no text to read.
+      return warning === null || warning === PDF_SAVED_WITHOUT_TEXT ? "saved" : "failed";
+    } catch {
+      return "failed";
+    }
+  }
   for (const key of new Set(input.data.keys)) {
     const row = rows.get(key);
     if (!row) { results.push({ key, status: "unknown" }); continue; }
     if (capped) { results.push({ key, status: "not-tried" }); continue; }
+    let imported: Awaited<ReturnType<typeof importScholarSource>>;
     try {
-      const imported = await importScholarSource(userId, project.id, row, accept.has(key));
-      if (imported.status === "cap") {
-        capped = true;
-        results.push({ key, status: "cap" });
-      } else {
-        results.push({
-          key,
-          status: imported.status === "duplicate" ? "already" : imported.status,
-          sourceId: imported.source.id,
-          title: "title" in imported.source ? imported.source.title : row.title,
-        });
-      }
+      imported = await importScholarSource(userId, project.id, row, accept.has(key));
     } catch {
       results.push({ key, status: "failed" });
+      continue;
     }
+    if (imported.status === "cap") {
+      capped = true;
+      results.push({ key, status: "cap" });
+      continue;
+    }
+    const result: KeyResult = {
+      key,
+      status: imported.status === "duplicate" ? "already" : imported.status,
+      sourceId: imported.source.id,
+      title: "title" in imported.source ? imported.source.title : row.title,
+    };
+    if (imported.status === "added") result.pdf = await savePdf(row, imported.source.id);
+    results.push(result);
   }
   revalidatePath("/research/" + project.id);
   return json({ results });

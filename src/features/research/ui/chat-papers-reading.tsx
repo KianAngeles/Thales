@@ -84,12 +84,14 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
 
   const finished = progress?.phase === "finished";
   const count = sourceIds.length;
+  // Once the plan is known, only papers with readable full text count, so say how many.
+  const unreadLine = plan && plan.count !== count ? `${plan.count} ready to read.` : `${count} not read yet.`;
 
   if (view === "collapsed") {
     return (
       <p className="flex flex-wrap items-center gap-x-2 px-3.5 py-2 text-meta text-muted">
         {startOpen
-          ? `Added ${count} ${count === 1 ? "paper" : "papers"}. ${count} not read yet.`
+          ? `Added ${count} ${count === 1 ? "paper" : "papers"}. ${unreadLine}`
           : `${count} ${count === 1 ? "paper" : "papers"} in this list not read yet.`}
         <Button type="button" variant="ghost" size="sm" className="min-h-11 underline" onClick={openQuote}>Read them</Button>
       </p>

@@ -1,11 +1,14 @@
 "use client";
 
 import { useId, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
-import { scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
+import { chatCardAccessLabel, scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
+import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
+import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { Button } from "@/src/ui/button";
 
 // Search results as a chat turn. Titles are React text nodes only; nothing here
@@ -18,7 +21,24 @@ export type ChatPapersCardProps = {
   messageId: string;
 };
 
-type Outcome = { status: "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed"; sourceId?: string };
+type PdfOutcome = "saved" | "not-allowed" | "none" | "failed" | "limit";
+type Outcome = {
+  status: "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
+  sourceId?: string;
+  pdf?: PdfOutcome;
+};
+
+const linkStyle = "font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** What an added row says about its PDF; the upload link opens that source in Sources. */
+function AddedLine({ pdf, href }: { pdf?: PdfOutcome; href?: string }) {
+  const upload = (label: string) => (href ? <Link href={href} className={linkStyle}>{label}</Link> : label);
+  if (pdf === "saved") return <>Added with PDF</>;
+  if (pdf === "none" || pdf === "not-allowed") return <>Added: abstract only. {upload("Upload the PDF to read it")}</>;
+  if (pdf === "failed") return <>Added: PDF couldn&apos;t be saved. {upload("Upload a copy")}</>;
+  if (pdf === "limit") return <>Added: PDF limit reached. {upload("Upload a copy")} or try later</>;
+  return <>Added</>;
+}
 
 const OUTCOME_TEXT: Record<Outcome["status"], string> = {
   added: "Added",
@@ -53,10 +73,15 @@ function metaLine(row: PaperCardRow) {
 
 export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId }: ChatPapersCardProps) {
   const router = useRouter();
+  const panel = useResearchContextPanel();
+  const sourceHref = (sourceId: string) => panel
+    ? panel.tabHref("sources", { source: sourceId })
+    : `/research/${encodeURIComponent(projectId)}?panel=sources&source=${encodeURIComponent(sourceId)}`;
   const groupId = useId();
   const [card, setCard] = useState(initialCard);
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, Outcome>>(new Map());
   const [adding, setAdding] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number; pdfs: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,20 +110,43 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   const readIds = addedIds.length > 0 ? addedIds : unreadIds;
   const showMore = canAct && card.pages.length > 0 && card.results.length < 25;
 
+  // One key per request, so each row's PDF fetch shows as progress and no
+  // single request has to wait on many PDFs.
   async function add(keys: string[], acceptSimilar: string[]) {
     if (!canAct || adding) return;
     setAdding(true);
     setError(null);
+    const rowsByKey = new Map(card.results.map((row) => [row.key, row]));
+    const pdfs = keys.some((key) => {
+      const row = rowsByKey.get(key);
+      return row ? canStoreScholarPdf(row) : false;
+    });
+    const next = new Map(outcomes);
+    const accept = new Set(acceptSimilar);
+    let anyAdded = false;
     try {
-      const data = await postJson("/api/research/chat-papers/import", { projectId, sessionId, messageId, keys, acceptSimilar });
-      const next = new Map(outcomes);
-      for (const result of data.results as Array<Outcome & { key: string }>) next.set(result.key, { status: result.status, sourceId: result.sourceId });
-      setOutcomes(next);
-      if ((data.results as Array<{ status: string }>).some((result) => result.status === "added")) router.refresh();
-      setSelected((current) => new Set([...current].filter((key) => !["added", "already", "similar"].includes(next.get(key)?.status ?? ""))));
+      for (const [index, key] of keys.entries()) {
+        setProgress({ done: index, total: keys.length, pdfs });
+        const data = await postJson("/api/research/chat-papers/import", {
+          projectId, sessionId, messageId, keys: [key], acceptSimilar: accept.has(key) ? [key] : [],
+        });
+        for (const result of data.results as Array<Outcome & { key: string }>) {
+          next.set(result.key, { status: result.status, sourceId: result.sourceId, pdf: result.pdf });
+          if (result.status === "added") anyAdded = true;
+        }
+        setOutcomes(new Map(next));
+        if (next.get(key)?.status === "cap") {
+          for (const rest of keys.slice(index + 1)) next.set(rest, { status: "not-tried" });
+          setOutcomes(new Map(next));
+          break;
+        }
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Something went wrong. Try again.");
     } finally {
+      if (anyAdded) router.refresh();
+      setSelected((current) => new Set([...current].filter((key) => !["added", "already", "similar"].includes(next.get(key)?.status ?? ""))));
+      setProgress(null);
       setAdding(false);
     }
   }
@@ -136,7 +184,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
                   <span className="wrap-anywhere text-ui font-medium text-foreground">{row.title}</span>
                   <span className="wrap-anywhere text-meta text-muted">{metaLine(row)}</span>
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-muted">
-                    <span>{scholarAccessLabel(row)}</span>
+                    <span>{kind === "same" || outcomes.has(row.key) ? scholarAccessLabel(row) : chatCardAccessLabel(row)}</span>
                     <span className="text-faint">{SCHOLAR_PROVIDER_LABELS[row.provider] ?? row.provider}</span>
                     {kind === "same" ? <span className="font-medium text-foreground">In project</span> : null}
                     {kind === "similar" ? <span className="font-medium text-warning">Similar title in project</span> : null}
@@ -155,7 +203,9 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
               ) : null}
               {outcomes.has(row.key) ? (
                 <p className="pb-2.5 pl-7 text-meta font-medium text-foreground">
-                  {OUTCOME_TEXT[outcomes.get(row.key)!.status]}
+                  {outcomes.get(row.key)!.status === "added"
+                    ? <AddedLine pdf={outcomes.get(row.key)!.pdf} href={outcomes.get(row.key)!.sourceId ? sourceHref(outcomes.get(row.key)!.sourceId!) : undefined} />
+                    : OUTCOME_TEXT[outcomes.get(row.key)!.status]}
                   {outcomes.get(row.key)!.status === "failed" ? (
                     <Button type="button" variant="ghost" size="sm" className="ml-2 min-h-11 underline" disabled={adding || reading}
                       onClick={() => void add(failedKeys, failedKeys.filter((key) => anyway.has(key)))}>Try again</Button>
@@ -171,7 +221,11 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           onClick={() => setSelected(new Set(card.results.filter(selectable).map((row) => row.key)))}>
           Select all new
         </Button>
-        <p role="status" className="text-meta text-muted">{`${chosen.length} selected`}</p>
+        <p role="status" className="text-meta text-muted">
+          {progress
+            ? `${progress.pdfs ? "Adding and saving PDFs…" : "Adding…"} ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`
+            : `${chosen.length} selected`}
+        </p>
         {showMore ? (
           <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={loadingMore || reading} onClick={() => void loadMore()}>
             {loadingMore ? "Loading…" : "Show more"}
@@ -185,7 +239,8 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       </footer>
       {error ? <p role="alert" className="px-3.5 py-2 text-meta text-warning">{error}</p> : null}
       {outcomes.size > 0 ? <p role="status" className="px-3.5 pt-2 text-meta text-muted">{summaryLine(outcomes)}</p> : null}
-      {readIds.length > 0 ? (
+      {/* Not while adding: each added key would remount it and fetch a fresh quote. */}
+      {readIds.length > 0 && !adding ? (
         <ChatPapersReading key={readIds.join(",")} projectId={projectId} sourceIds={readIds}
           startOpen={addedIds.length > 0} onRunningChange={setReading} />
       ) : null}
