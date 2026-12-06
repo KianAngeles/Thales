@@ -1,3 +1,6 @@
+import { z } from "zod";
+import type { ScholarResult } from "./scholar";
+
 export const continueResearchReply = "Continue from where you stopped, without repeating the previous points.";
 export const researchReplyFailure = "The reply could not be finished. Your message is saved — try asking again.";
 
@@ -10,7 +13,84 @@ export function storeResearchReply(text: string, interrupted: boolean) {
   return interrupted ? interruptedPrefix + content : content;
 }
 
-export function readResearchReply(content: string) {
+export type ProjectMatch = { kind: "same" | "similar"; sourceId: string; needsCard: boolean };
+/** projectMatch is filled live and is never stored. */
+export type PaperCardRow = ScholarResult & { projectMatch?: ProjectMatch | null };
+export type PapersCard = {
+  kind: "papers";
+  query: string;
+  filters: { fromYear?: number; openAccessOnly?: boolean };
+  results: PaperCardRow[];
+  /** Opaque next-page cursors from discovery, so "Show more" can continue. */
+  pages: unknown[];
+  failedProviders: string[];
+};
+export type NoSourcesCard = { kind: "no-sources"; suggestQuery: string };
+export type ResearchChatCard = PapersCard | NoSourcesCard;
+
+const cardPrefix = "\u001eresearch-chat:card\n";
+export const researchCardUnreadable = "This result could not be shown. Search again.";
+
+const optionalText = z.string().max(2000).nullish();
+const scholarResultSchema = z.object({
+  key: z.string().max(600),
+  provider: z.enum(["openalex", "crossref", "semanticscholar", "arxiv"]),
+  externalId: z.string().max(600),
+  doi: z.string().max(600).nullable(),
+  title: z.string().max(2000),
+  authors: z.array(z.object({ family: z.string().max(300), given: z.string().max(300).nullable() })).max(100),
+  year: z.number().int().nullable(),
+  publication: z.string().max(1000).nullable(),
+  publisher: optionalText,
+  volume: optionalText,
+  issue: optionalText,
+  pages: optionalText,
+  type: z.string().max(200).nullable(),
+  abstract: z.string().max(20000).nullable(),
+  citedByCount: z.number().nullable(),
+  isOpenAccess: z.boolean(),
+  pdfUrl: z.string().max(2000).nullable(),
+  pdfReuseLicense: optionalText,
+  landingUrl: z.string().max(2000).nullable(),
+});
+const cardSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("papers"),
+    query: z.string().max(300),
+    filters: z.object({ fromYear: z.number().int().optional(), openAccessOnly: z.boolean().optional() }),
+    results: z.array(scholarResultSchema).max(25),
+    pages: z.array(z.unknown()).max(10),
+    failedProviders: z.array(z.string().max(100)).max(10),
+  }),
+  z.object({ kind: z.literal("no-sources"), suggestQuery: z.string().max(300) }),
+]);
+
+// Only ScholarResult fields are written: no projectMatch, ticket or user id.
+export function storeResearchCard(card: ResearchChatCard) {
+  if (card.kind === "papers") {
+    const results = card.results.map((row) => scholarResultSchema.parse(row));
+    return cardPrefix + JSON.stringify({ ...card, results });
+  }
+  return cardPrefix + JSON.stringify(card);
+}
+
+export function readResearchCard(content: string): ResearchChatCard | null {
+  if (!content.startsWith(cardPrefix)) return null;
+  try {
+    const parsed = cardSchema.safeParse(JSON.parse(content.slice(cardPrefix.length)));
+    return parsed.success ? (parsed.data as ResearchChatCard) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readResearchReply(content: string):
+  | { text: string; interrupted: true }
+  | { text: string; card?: ResearchChatCard } {
+  if (content.startsWith(cardPrefix)) {
+    const card = readResearchCard(content);
+    return card ? { text: "", card } : { text: researchCardUnreadable };
+  }
   return content.startsWith(interruptedPrefix)
     ? { text: content.slice(interruptedPrefix.length), interrupted: true as const }
     : { text: content };

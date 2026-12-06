@@ -1,3 +1,5 @@
+import type { ResearchChatCard } from "./chat-reply";
+
 export type ResearchChatTurn = {
   role: "user" | "assistant";
   text: string;
@@ -5,6 +7,7 @@ export type ResearchChatTurn = {
   model?: string;
   sourceIds?: string[];
   interrupted?: boolean;
+  card?: ResearchChatCard;
 };
 
 export type ResearchChatThread = { id: string; title: string; turns: ResearchChatTurn[] };
