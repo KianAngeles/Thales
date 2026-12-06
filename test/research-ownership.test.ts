@@ -16,8 +16,8 @@ const mocks = vi.hoisted(() => ({
   deleteMany: vi.fn(),
 }));
 
-vi.mock("@/src/lib/db/client", () => ({
-  prisma: {
+vi.mock("@/src/lib/db/client", () => {
+  const prisma = {
     researchProject: {
       findMany: mocks.findMany,
       findFirst: mocks.findFirst,
@@ -26,8 +26,14 @@ vi.mock("@/src/lib/db/client", () => ({
       updateMany: mocks.updateMany,
       deleteMany: mocks.deleteMany,
     },
-  },
-}));
+    // deleteProject looks for PDFs only the project used; none here.
+    document: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    chatMessage: { findMany: async () => [] },
+    $transaction: async (run: (tx: unknown) => unknown) => run(prisma),
+  };
+  return { prisma };
+});
+vi.mock("@/src/features/documents/server/remove-stored-files", () => ({ removeStoredDocumentFiles: async () => undefined }));
 
 import { MAX_ACTIVE_RESEARCH_PROJECTS } from "@/src/features/research/domain/limits";
 import {
