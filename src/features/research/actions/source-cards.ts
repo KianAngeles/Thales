@@ -12,6 +12,7 @@ import { buildDocumentGroundingContext } from "@/src/features/documents/server/g
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
+  listOwnedSourceCardState,
   listSourcesNeedingCards,
   readOwnedSource,
   saveSourceCard,
@@ -266,6 +267,8 @@ export type BatchCardFormState = {
     /** Credits left in the current period, read live rather than estimated. */
     remainingCredits: number;
     allowanceCredits: number;
+    /** ISO time the allowance renews. */
+    resetsAt: string;
   };
 };
 
@@ -301,10 +304,24 @@ export async function planMissingCardsAction(
     return { message: "That project could not be found." };
   }
 
-  const pending = await listSourcesNeedingCards(appUser.id, projectId);
+  const onlySourceIds = readOnlySourceIds(formData.getAll("onlySourceIds"));
+  const pending = (await listSourcesNeedingCards(appUser.id, projectId)).filter(
+    (source) => !onlySourceIds || onlySourceIds.has(source.id),
+  );
 
   if (pending.length === 0) {
-    return { message: "Every source that can have a card already has one." };
+    if (!onlySourceIds) {
+      return { message: "Every source that can have a card already has one." };
+    }
+
+    const chosen = await listOwnedSourceCardState(appUser.id, projectId, [...onlySourceIds]);
+
+    return {
+      message:
+        chosen.length > 0 && chosen.every((source) => source.hasCard)
+          ? "These papers are already read."
+          : "There is no full text to read for these papers yet. Add their PDFs in Sources to read them.",
+    };
   }
 
   const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
@@ -314,6 +331,7 @@ export async function planMissingCardsAction(
       count: pending.length,
       remainingCredits: usage.remainingCredits,
       allowanceCredits: usage.allowanceCredits,
+      resetsAt: usage.resetsAt,
     },
   };
 }
@@ -323,6 +341,18 @@ const DEFAULT_BATCH_WAIT_SECONDS = 30;
 
 /** Most source ids a page may ask the batch to skip. The project cap is 50. */
 const MAX_SKIPPED_SOURCES = 50;
+
+/**
+ * Ids a caller wants reading limited to. Untrusted: strings only, at most 50.
+ * Null when absent or empty, which means no limit.
+ */
+function readOnlySourceIds(value: unknown): Set<string> | null {
+  const ids = (Array.isArray(value) ? value : [])
+    .filter((id): id is string => typeof id === "string" && id.length > 0)
+    .slice(0, MAX_SKIPPED_SOURCES);
+
+  return ids.length > 0 ? new Set(ids) : null;
+}
 
 export type NextCardResult =
   /** One card written. */
@@ -354,7 +384,7 @@ export type NextCardResult =
       remaining: number;
     }
   /** Every remaining source would fail the same way. Stop the batch. */
-  | { status: "stopped"; message: string };
+  | { status: "stopped"; message: string; reason?: "out-of-credits" };
 
 /**
  * One card of a batch: the next source still missing one.
@@ -373,6 +403,7 @@ export type NextCardResult =
 export async function generateNextMissingCardAction(
   projectId: string,
   skipSourceIds: string[] = [],
+  onlySourceIds?: string[],
 ): Promise<NextCardResult> {
   const appUser = await requireOnboardedAppUser();
 
@@ -386,6 +417,8 @@ export async function generateNextMissingCardAction(
       .filter((id): id is string => typeof id === "string")
       .slice(0, MAX_SKIPPED_SOURCES),
   );
+
+  const only = readOnlySourceIds(onlySourceIds);
 
   if (!isAnyChatProviderConfigured()) {
     return {
@@ -404,7 +437,7 @@ export async function generateNextMissingCardAction(
   // Owner-scoped, so a skip list naming another user's source changes nothing:
   // it can only remove ids from a list that was already the caller's own.
   const pending = (await listSourcesNeedingCards(appUser.id, project.id)).filter(
-    (source) => !skip.has(source.id),
+    (source) => !skip.has(source.id) && (!only || only.has(source.id)),
   );
 
   const source = pending[0];
@@ -448,7 +481,7 @@ export async function generateNextMissingCardAction(
     // The allowance is the student's, not the source's: every remaining card
     // would be refused the same way.
     if (isUsageLimitError(error)) {
-      return { status: "stopped", message: error.message };
+      return { status: "stopped", message: error.message, reason: "out-of-credits" };
     }
 
     if (error instanceof ProviderChainError) {
