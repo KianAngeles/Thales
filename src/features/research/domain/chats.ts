@@ -8,6 +8,8 @@ export type ResearchChatTurn = {
   sourceIds?: string[];
   interrupted?: boolean;
   card?: ResearchChatCard;
+  /** Id of the stored assistant message; set on card turns. */
+  messageId?: string;
 };
 
 export type ResearchChatThread = { id: string; title: string; turns: ResearchChatTurn[] };

@@ -38,3 +38,6 @@ export function parsePaperSearchRequest(text: string): PaperSearchRequest | null
   result.query = query;
   return result;
 }
+
+/** Body `intent` that makes a chat message an explicit paper search. */
+export const PAPER_SEARCH_INTENT = "paper-search";

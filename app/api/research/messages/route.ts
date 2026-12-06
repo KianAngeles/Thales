@@ -29,7 +29,7 @@ import {
   saveChatExchange,
   suggestQueryFor,
 } from "@/src/features/research/server/chat-search";
-import { parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
+import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { readResearchCard, readResearchReply, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
@@ -57,7 +57,6 @@ import {
 // to make honest.
 
 const HISTORY_WINDOW = 12;
-const PAPER_SEARCH_INTENT = "paper-search";
 
 function ndjsonResponse(events: Record<string, unknown>[]) {
   return new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
@@ -91,7 +90,7 @@ async function replyWithoutModel(input: {
   revalidatePath("/research");
   revalidatePath(`/research/${input.projectId}`);
   const card = await readAnnotatedCard(input.userId, input.projectId, input.assistantContent);
-  const reply = card ? { type: "card", card } : { type: "chunk", text: readResearchReply(input.assistantContent).text };
+  const reply = card ? { type: "card", card, messageId: session.assistantMessageId } : { type: "chunk", text: readResearchReply(input.assistantContent).text };
   return ndjsonResponse([
     {
       type: "session", sessionId: session.id,

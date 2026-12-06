@@ -112,7 +112,11 @@ export async function saveChatExchange(input: {
     { role: ChatMessageRole.USER, content: input.userText, createdAt: askedAt },
     { role: ChatMessageRole.ASSISTANT, content: input.assistantContent, createdAt: new Date(askedAt.getTime() + 1) },
   ];
-  const select = { id: true, title: true, updatedAt: true, _count: { select: { messages: true } } } as const;
+  const select = {
+    id: true, title: true, updatedAt: true, _count: { select: { messages: true } },
+    // The newest message is the assistant reply just saved; cards post its id back.
+    messages: { select: { id: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
+  } satisfies Prisma.ChatSessionSelect;
   try {
     const session = input.existingSessionId
       ? await prisma.chatSession.update({
@@ -129,6 +133,7 @@ export async function saveChatExchange(input: {
       title: session.title,
       updatedAt: session.updatedAt,
       messageCount: session._count?.messages ?? messages.length,
+      assistantMessageId: session.messages?.[0]?.id,
       isNew: !input.existingSessionId,
     };
   } catch (error) {

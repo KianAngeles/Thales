@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-handoff";
 import { continueResearchReply, researchReplyFailure, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
+import type { ResearchChatCard } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatTurn } from "@/src/features/research/domain/chats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
@@ -12,6 +13,9 @@ import { maxResearchChatMessageCharacters } from "@/src/features/research/domain
 import { detectDraftRequest, WRITE_HANDOFF_INTENT } from "@/src/features/research/domain/write-handoff";
 import { ComposerSendButton, composerControlClass, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 import { WriteHandoffCard, type WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
+import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
+import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
+import { PAPER_SEARCH_INTENT } from "@/src/features/research/domain/paper-search-intent";
 import { Button } from "@/src/ui/button";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { ReplyProviderLabel } from "@/src/features/study-partner/ui/reply-provider-badge";
@@ -48,6 +52,7 @@ export function ResearchChat({
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [findPapers, setFindPapers] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const composerId = useId();
   const length = draft.trim().length;
@@ -64,15 +69,15 @@ export function ResearchChat({
     return () => { mounted.current = false; };
   }, []);
 
-  async function send(text = draft, intent?: typeof WRITE_HANDOFF_INTENT, continuing = false) {
+  async function send(text = draft, intent?: typeof WRITE_HANDOFF_INTENT | typeof PAPER_SEARCH_INTENT, continuing = false) {
     const message = text.trim();
 
-    if (!message || message.length > maxResearchChatMessageCharacters || sending ||
-      (sourceCount === 0 && intent !== WRITE_HANDOFF_INTENT)) {
+    if (!message || message.length > maxResearchChatMessageCharacters || sending) {
       return;
     }
 
     if (!continuing) setDraft("");
+    if (intent === PAPER_SEARCH_INTENT) setFindPapers(false);
     setError(null);
     setSending(true);
     setTurns((current) => [
@@ -175,6 +180,14 @@ export function ResearchChat({
             continue;
           }
 
+          if (event.type === "card" && event.card && typeof event.card === "object") {
+            const card = event.card as ResearchChatCard;
+            const messageId = typeof event.messageId === "string" ? event.messageId : undefined;
+            setTurns((current) => current.map((turn, i) =>
+              i === current.length - 1 && turn.role === "assistant" ? { ...turn, card, messageId } : turn));
+            continue;
+          }
+
           if (event.type === "error") {
             setError(String(event.message));
           }
@@ -270,7 +283,13 @@ export function ResearchChat({
                       <p className="wrap-anywhere whitespace-pre-wrap text-reading text-foreground">{turn.text}</p>
                     ) : (
                       <div className="wrap-anywhere text-reading leading-[1.7] text-body">
-                        {turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
+                        {turn.card?.kind === "papers" ? (
+                          <ChatPapersCard card={turn.card} projectId={projectId}
+                            sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
+                        ) : turn.card?.kind === "no-sources" ? (
+                          <ChatNoSourcesCard card={turn.card} disabled={sending}
+                            onSearch={(query) => { void send(query, PAPER_SEARCH_INTENT); }} />
+                        ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
                           sourceIds={turn.sourceIds} sources={sources} />
                           : sending && index === turns.length - 1 ? <span className="text-faint">Thinking…</span> : null}
                       </div>
@@ -313,18 +332,18 @@ export function ResearchChat({
           <p className="text-ui text-muted">
             <Link href={panel ? panel.tabHref("sources") : projectPath + "?panel=sources"} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
               Generate a source card
-            </Link>{" "}before asking about this project.
+            </Link>{" "}or find papers to get started.
           </p>
         ) : null}
       </div>
       <div className="sticky bottom-0 bg-background pb-4 pt-3.5">
-        <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(); }}>
+        <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(draft, findPapers ? PAPER_SEARCH_INTENT : undefined); }}>
           <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}
-            disabled={sourceCount === 0 || sending}
+            disabled={sending}
             className={composerTextareaClass} aria-label="Ask about your sources"
             aria-describedby={composerId + "-hint" + (showCounter ? " " + composerId + "-count" : "")}
             aria-invalid={overLimit || undefined}
-            placeholder="Ask about this project’s sources…"
+            placeholder="Ask about this project’s sources, or say “find papers on …”"
             onKeyDown={submitComposerOnEnter} />
           <div className="flex min-w-0 items-center gap-1.5">
             <Link href={panel ? panel.tabHref("sources", { upload: "1" }, "source-upload") : projectPath + "?panel=sources&upload=1#source-upload"} aria-label="Add a PDF or DOI" title="Add a PDF or DOI"
@@ -333,8 +352,14 @@ export function ResearchChat({
                 <path d="M12 5v14M5 12h14" />
               </svg>
             </Link>
+            <button type="button" aria-pressed={findPapers} onClick={() => setFindPapers((on) => !on)}
+              className={composerControlClass + " shrink-0" + (findPapers ? " border-foreground bg-surface-2" : "")}>
+              Find papers
+            </button>
             <span id={composerId + "-hint"} className="min-w-0 truncate text-meta text-faint">
-              {`Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
+              {sourceCount === 0
+                ? "No sources yet. Say “find papers on …” to start."
+                : `Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2">
               {showCounter && (
@@ -343,7 +368,7 @@ export function ResearchChat({
                 </span>
               )}
               <ComposerSendButton label="Send (Ask)" pending={sending}
-                disabled={sending || sourceCount === 0 || !length || overLimit} />
+                disabled={sending || !length || overLimit} />
             </span>
           </div>
         </form>

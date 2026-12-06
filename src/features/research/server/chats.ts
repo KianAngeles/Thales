@@ -42,7 +42,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
       title: true,
       messages: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { role: true, content: true, provider: true, model: true, researchSourceIds: true },
+        select: { id: true, role: true, content: true, provider: true, model: true, researchSourceIds: true },
       },
     },
   });
@@ -59,7 +59,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
       const card = cards[index];
       return {
         role: message.role === ChatMessageRole.USER ? "user" : "assistant",
-        ...(reply ? { ...reply, ...(card ? { card } : {}) } : { text: message.content }),
+        ...(reply ? { ...reply, ...(card ? { card, messageId: message.id } : {}) } : { text: message.content }),
         provider: message.provider ?? undefined,
         model: message.model ?? undefined,
         sourceIds: message.researchSourceIds?.length ? message.researchSourceIds : undefined,

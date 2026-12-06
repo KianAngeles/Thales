@@ -250,7 +250,7 @@ it("keeps Shift+Enter and IME composition in the textarea and sends on Enter", a
   request.mockResolvedValue(reply("saved-chat"));
   render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
   const input = screen.getByRole("textbox", { name: "Ask about your sources" });
-  expect(input.getAttribute("placeholder")).toBe("Ask about this project’s sources…");
+  expect(input.getAttribute("placeholder")).toBe("Ask about this project’s sources, or say “find papers on …”");
   expect(screen.getByText("Grounded on 2 sources")).toBeTruthy();
   fireEvent.change(input, { target: { value: "Compare\nthese sources" } });
   expect(fireEvent.keyDown(input, { key: "Enter", shiftKey: true })).toBe(true);
@@ -483,4 +483,67 @@ it("the chat's source links open the Sources tab beside the chat, keeping the op
     .toBe("/research/project-1?chat=saved-chat&panel=sources&upload=1#source-upload");
   expect(screen.getByRole("link", { name: "Generate a source card" }).getAttribute("href"))
     .toBe("/research/project-1?chat=saved-chat&panel=sources");
+});
+
+function ndjson(...events: Record<string, unknown>[]) {
+  return new Response(events.map((event) => JSON.stringify(event) + "\n").join(""));
+}
+const sentBody = (call: number) => JSON.parse(String(request.mock.calls[call][1]?.body));
+
+it("lets the composer send at zero sources", async () => {
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" }) as HTMLTextAreaElement;
+  expect(input.disabled).toBe(false);
+  expect(input.getAttribute("placeholder")).toBe("Ask about this project’s sources, or say “find papers on …”");
+  expect(screen.getByText("No sources yet. Say “find papers on …” to start.")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "hello there" } });
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+  expect(await screen.findByText("An answer from your sources.")).toBeTruthy();
+  expect(sentBody(0).message).toBe("hello there");
+});
+
+it("the Find papers chip sends paper-search intent once, then clears", async () => {
+  request.mockResolvedValue(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" });
+  const chip = screen.getByRole("button", { name: "Find papers" });
+  expect(chip.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(chip);
+  expect(chip.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(input, { target: { value: "sleep and memory" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(sentBody(0).intent).toBe("paper-search");
+  expect(chip.getAttribute("aria-pressed")).toBe("false");
+  await screen.findByText("An answer from your sources.");
+  fireEvent.change(input, { target: { value: "second" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(sentBody(1).intent).toBeUndefined();
+});
+
+it("shows a papers card from the stream and keeps its message id", async () => {
+  const card = { kind: "papers", query: "sleep", filters: {}, pages: [], failedProviders: [], results: [{
+    key: "k1", provider: "openalex", externalId: "W1", doi: null, title: "Sleep paper", authors: [], year: 2020,
+    publication: null, type: null, abstract: null, citedByCount: null, isOpenAccess: false, pdfUrl: null, landingUrl: null,
+  }] };
+  request.mockResolvedValueOnce(ndjson({ type: "session", sessionId: "saved-chat" }, { type: "card", card, messageId: "msg-9" }, { type: "saved" }));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "find papers on sleep" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText("Sleep paper")).toBeTruthy();
+  expect(screen.getByText('Papers for "sleep"')).toBeTruthy();
+});
+
+it("the no-sources card button sends its query as a paper search", async () => {
+  request.mockResolvedValueOnce(ndjson({ type: "session", sessionId: "saved-chat" },
+    { type: "card", card: { kind: "no-sources", suggestQuery: "Sleep and memory" }, messageId: "m" }, { type: "saved" }));
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "explain my methodology" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  fireEvent.click(await screen.findByRole("button", { name: 'Find papers on "Sleep and memory"' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(sentBody(1)).toMatchObject({ message: "Sleep and memory", intent: "paper-search" });
 });
