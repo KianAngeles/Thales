@@ -23,6 +23,16 @@ const resetsAt = "2026-12-07T12:00:00.000Z";
 const resetDate = new Date(resetsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const plan = (count: number, extra = {}) => ({ plan: { count, cardCredits: 40, remainingCredits: 640, allowanceCredits: 1000, resetsAt, ...extra } });
 const added = (keys: string[]) => ({ results: keys.map((key) => ({ key, status: "added", sourceId: "src-" + key, title: "T" })) });
+/** The card sends one key per request. Answer each from this table; a key not in it is added. */
+function answer(outcomes: Record<string, object> = {}) {
+  mocks.fetch.mockImplementation(async (_url: string, init: RequestInit) => {
+    const { keys } = JSON.parse(String(init.body)) as { keys: string[] };
+    return new Response(JSON.stringify({ results: keys.map((key) =>
+      ({ key, ...(outcomes[key] ?? { status: "added", sourceId: "src-" + key, title: "T" }) })) }));
+  });
+}
+const sentKeys = () => mocks.fetch.mock.calls.filter(([url]) => url === "/api/research/chat-papers/import")
+  .map(([, init]) => JSON.parse(init.body).keys);
 const importedBody = (call = 0) => JSON.parse(mocks.fetch.mock.calls[call][1].body);
 
 async function addAll(count = 2) {
@@ -47,7 +57,7 @@ it("renders the header and rows with authors, year, publication, access label an
   expect(screen.getByText("2 results")).toBeTruthy();
   expect(screen.getAllByText("Doe · 2020 · Journal of Sleep").length).toBe(2);
   expect(screen.getByText("Abstract only")).toBeTruthy();
-  expect(screen.getByText("Full text available")).toBeTruthy();
+  expect(screen.getByText("PDF will be saved")).toBeTruthy();
   expect(screen.getAllByText("OpenAlex").length).toBe(2);
   expect(screen.queryByText("Hidden abstract text")).toBeNull();
   expect(screen.queryByRole("button", { name: /show more/i })).toBeNull();
@@ -107,43 +117,127 @@ it("the no-sources card sends the suggested query as a search in one click", () 
 });
 
 it("shows each outcome in place and retries only failed rows", async () => {
-  let release: (value: Response) => void = () => {};
-  mocks.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }));
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const outcomes: Record<string, object> = {
+    k1: { status: "added", sourceId: "s1", pdf: "none" }, k2: { status: "already", sourceId: "s2" },
+    k3: { status: "similar", sourceId: "s3" }, k4: { status: "failed" }, k5: { status: "unknown" },
+  };
+  answer(outcomes);
+  const answered = mocks.fetch.getMockImplementation()!;
+  mocks.fetch.mockImplementationOnce(async (url: string, init: RequestInit) => { await gate; return answered(url, init); });
   mocks.plan.mockResolvedValue({ message: "No full text to read." });
   render(<ChatPapersCard card={card([1, 2, 3, 4, 5].map((n) => row(n)))} {...ids} />);
   fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
   fireEvent.click(screen.getByRole("button", { name: "Add 5 to project" }));
   expect(screen.getByRole("button", { name: "Adding…" })).toBeTruthy();
+  expect(screen.getByText("Adding… 1 of 5")).toBeTruthy();
   expect(mocks.fetch.mock.calls[0][0]).toBe("/api/research/chat-papers/import");
-  expect(importedBody()).toEqual({ ...ids, keys: ["k1", "k2", "k3", "k4", "k5"], acceptSimilar: [] });
-  release(new Response(JSON.stringify({ results: [
-    { key: "k1", status: "added", sourceId: "s1" }, { key: "k2", status: "already", sourceId: "s2" },
-    { key: "k3", status: "similar", sourceId: "s3" }, { key: "k4", status: "failed" }, { key: "k5", status: "unknown" },
-  ] })));
-  expect(await screen.findByText("Added")).toBeTruthy();
+  expect(importedBody()).toEqual({ ...ids, keys: ["k1"], acceptSimilar: [] });
+  release();
+  expect(await screen.findByText("1 added, 4 not added")).toBeTruthy();
+  expect(sentKeys()).toEqual([["k1"], ["k2"], ["k3"], ["k4"], ["k5"]]);
   expect(screen.getByText("Already in project")).toBeTruthy();
   expect(screen.getByText("Similar title: not added")).toBeTruthy();
   expect(screen.getAllByText("Couldn't add this one").length).toBe(2);
   expect(screen.getAllByRole("button", { name: "Try again" }).length).toBe(1);
-  expect(screen.getByText("1 added, 4 not added")).toBeTruthy();
-  mocks.fetch.mockReturnValueOnce(reply({ results: [{ key: "k4", status: "added", sourceId: "s4" }] }));
+  answer({ k4: { status: "added", sourceId: "s4", pdf: "none" } });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.getByText("2 added, 3 not added")).toBeTruthy());
-  expect(importedBody(1).keys).toEqual(["k4"]);
+  expect(sentKeys().at(-1)).toEqual(["k4"]);
 });
 
-it("says 5 added, 5 not added when the project is at 50 sources", async () => {
+it("says 5 added, 5 not added when the project is at 50 sources, and stops sending at the cap", async () => {
   mocks.plan.mockResolvedValue({ message: "x" });
-  const keys = Array.from({ length: 10 }, (_, i) => "k" + (i + 1));
-  mocks.fetch.mockReturnValueOnce(reply({ results: keys.map((key, i) =>
-    i < 5 ? { key, status: "added", sourceId: "s" + i } : { key, status: i === 5 ? "cap" : "not-tried" }) }));
+  answer({ k6: { status: "cap" } });
   addAll(10);
   expect(await screen.findByText("5 added, 5 not added: project is at 50 sources")).toBeTruthy();
   expect(screen.getAllByText("Not added: project is at 50 sources").length).toBe(5);
+  expect(mocks.fetch).toHaveBeenCalledTimes(6);
 });
 
-it("quotes the plan's numbers and runs nothing until Read papers is pressed", async () => {
-  mocks.fetch.mockReturnValueOnce(reply(added(["k1", "k2", "k3"])));
+const allowedPdf = (n: number) => row(n, { pdfUrl: `https://journals.example.org/${n}.pdf`, isOpenAccess: true });
+const arxivPdf = (n: number) => row(n, { pdfUrl: `https://arxiv.org/pdf/2101.0000${n}`, isOpenAccess: true });
+
+it("labels each row by what adding will really store", () => {
+  const inProject = { projectMatch: { kind: "same" as const, sourceId: "s", needsCard: false } };
+  render(<ChatPapersCard card={card([allowedPdf(1), arxivPdf(2), row(3), row(4, { abstract: null }),
+    row(5, { pdfUrl: "https://journals.example.org/5.pdf", ...inProject })])} {...ids} />);
+  expect(screen.getByText("PDF will be saved")).toBeTruthy();
+  expect(screen.getByText("Full text available · abstract only")).toBeTruthy();
+  expect(screen.getByText("Abstract only")).toBeTruthy();
+  expect(screen.getByText("Metadata only")).toBeTruthy();
+  // A row already in the project keeps the plain label: adding it saves nothing.
+  expect(screen.getByText("Full text available")).toBeTruthy();
+});
+
+it("shows the PDF outcome on each added row, linking the abstract-only and failed ones to that source", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({
+    k1: { status: "added", sourceId: "src-1", pdf: "saved" },
+    k2: { status: "added", sourceId: "src-2", pdf: "none" },
+    k3: { status: "added", sourceId: "src-3", pdf: "not-allowed" },
+    k4: { status: "added", sourceId: "src-4", pdf: "failed" },
+    k5: { status: "added", sourceId: "src-5", pdf: "limit" },
+  });
+  render(<ChatPapersCard card={card([allowedPdf(1), row(2), arxivPdf(3), allowedPdf(4), allowedPdf(5)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 5 to project" }));
+  expect(await screen.findByText("Added with PDF")).toBeTruthy();
+  await screen.findByText("5 added");
+  const upload = screen.getAllByRole("link", { name: "Upload the PDF to read it" });
+  expect(upload.map((link) => link.getAttribute("href"))).toEqual([
+    "/research/p1?panel=sources&source=src-2", "/research/p1?panel=sources&source=src-3",
+  ]);
+  expect(screen.getAllByText("Added: abstract only.").length).toBe(2);
+  expect(screen.getByText("Added: PDF couldn't be saved.")).toBeTruthy();
+  expect(document.body.textContent).toContain("Added: PDF limit reached. Upload a copy or try later");
+  expect(screen.getAllByRole("link", { name: "Upload a copy" }).map((link) => link.getAttribute("href"))).toEqual([
+    "/research/p1?panel=sources&source=src-4", "/research/p1?panel=sources&source=src-5",
+  ]);
+});
+
+it("counts progress while adding and saving PDFs", async () => {
+  const gates: Array<() => void> = [];
+  answer();
+  const answered = mocks.fetch.getMockImplementation()!;
+  mocks.fetch.mockImplementation(async (url: string, init: RequestInit) => {
+    await new Promise<void>((resolve) => gates.push(resolve));
+    return answered(url, init);
+  });
+  mocks.plan.mockResolvedValue({ message: "x" });
+  render(<ChatPapersCard card={card([allowedPdf(1), row(2), allowedPdf(3)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 3 to project" }));
+  expect(screen.getByText("Adding and saving PDFs… 1 of 3")).toBeTruthy();
+  await waitFor(() => expect(gates.length).toBe(1));
+  gates[0]();
+  expect(await screen.findByText("Adding and saving PDFs… 2 of 3")).toBeTruthy();
+  await waitFor(() => expect(gates.length).toBe(2));
+  gates[1]();
+  expect(await screen.findByText("Adding and saving PDFs… 3 of 3")).toBeTruthy();
+  await waitFor(() => expect(gates.length).toBe(3));
+  gates[2]();
+  expect(await screen.findByText("3 added")).toBeTruthy();
+  expect(screen.queryByText(/Adding and saving PDFs/)).toBeNull();
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("keeps what was added and says why when a request fails partway", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer();
+  const answered = mocks.fetch.getMockImplementation()!;
+  mocks.fetch.mockImplementationOnce(answered)
+    .mockImplementationOnce(async () => new Response(JSON.stringify({ message: "Too many imports. Try again later." }), { status: 429 }));
+  addAll(3);
+  expect(await screen.findByText("Too many imports. Try again later.")).toBeTruthy();
+  expect(screen.getByText("1 added")).toBeTruthy();
+  expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("2 selected")).toBeTruthy();
+});
+
+it("quotes only the papers the plan can read, though all added are offered", async () => {
+  answer();
   mocks.plan.mockResolvedValue(plan(2));
   addAll(3);
   expect(await screen.findByText("Read the 2 new papers so I can answer from them? Uses up to 80 credits. You have 640 left.")).toBeTruthy();
@@ -152,10 +246,12 @@ it("quotes the plan's numbers and runs nothing until Read papers is pressed", as
   expect(formData.getAll("onlySourceIds")).toEqual(["src-k1", "src-k2", "src-k3"]);
   expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
   expect(mocks.next).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(screen.getByText("Added 3 papers. 2 ready to read.")).toBeTruthy();
 });
 
 it("shows only the plan's message, with nothing to press, when nothing can be read", async () => {
-  mocks.fetch.mockReturnValueOnce(reply(added(["k1", "k2"])));
+  answer();
   mocks.plan.mockResolvedValue({ message: "There is no full text to read for these papers yet. Add their PDFs in Sources to read them." });
   addAll(2);
   expect(await screen.findByText(/There is no full text to read/)).toBeTruthy();
@@ -164,7 +260,7 @@ it("shows only the plan's message, with nothing to press, when nothing can be re
 });
 
 it("reads with onlySourceIds, shows progress, and finishes", async () => {
-  mocks.fetch.mockReturnValueOnce(reply(added(["k1", "k2"])));
+  answer();
   mocks.plan.mockResolvedValue(plan(2));
   mocks.next
     .mockResolvedValueOnce({ status: "saved", sourceId: "src-k1", title: "T", partialRead: false, remaining: 1 })
@@ -178,7 +274,7 @@ it("reads with onlySourceIds, shows progress, and finishes", async () => {
 });
 
 it("Stop ends the loop after the card in flight", async () => {
-  mocks.fetch.mockReturnValueOnce(reply(added(["k1", "k2", "k3"])));
+  answer();
   mocks.plan.mockResolvedValue(plan(3));
   let finishFirst: (value: unknown) => void = () => {};
   mocks.next.mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve; }));
@@ -192,7 +288,7 @@ it("Stop ends the loop after the card in flight", async () => {
 });
 
 it("stops on out of credits with the counts and the return date, and does not retry", async () => {
-  mocks.fetch.mockReturnValueOnce(reply(added(["k1", "k2", "k3", "k4", "k5"])));
+  answer();
   mocks.plan.mockResolvedValue(plan(5));
   mocks.next
     .mockResolvedValueOnce({ status: "saved", sourceId: "a", title: "T", partialRead: false, remaining: 4 })
@@ -206,7 +302,7 @@ it("stops on out of credits with the counts and the return date, and does not re
 });
 
 it("Not now collapses to a line whose Read them reopens the quote", async () => {
-  mocks.fetch.mockReturnValueOnce(reply(added(["k1", "k2"])));
+  answer();
   mocks.plan.mockResolvedValue(plan(2));
   addAll(2);
   fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
@@ -251,9 +347,7 @@ it("hides Show more and disables Add without a session or message id", () => {
 const pagesCard = (results: PaperCardRow[]) => ({ ...card(results), pages: [{ provider: "openalex", limit: 15, cursor: "c" }] });
 
 it("disables Show more and Try again while a read is running", async () => {
-  mocks.fetch.mockReturnValueOnce(reply({ results: [
-    { key: "k1", status: "added", sourceId: "src-k1" }, { key: "k2", status: "failed" },
-  ] }));
+  answer({ k2: { status: "failed" } });
   mocks.plan.mockResolvedValue(plan(1));
   mocks.next.mockReturnValueOnce(new Promise(() => {}));
   render(<ChatPapersCard card={pagesCard([row(1), row(2)])} {...ids} />);
@@ -267,11 +361,11 @@ it("disables Show more and Try again while a read is running", async () => {
 
 it("refreshes the router after an import that added something, not after one that added nothing", async () => {
   mocks.plan.mockResolvedValue({ message: "x" });
-  mocks.fetch.mockReturnValueOnce(reply({ results: [{ key: "k1", status: "failed" }] }));
-  mocks.fetch.mockReturnValueOnce(reply(added(["k1"])));
+  answer({ k1: { status: "failed" } });
   addAll(1);
   await screen.findByText("Couldn't add this one");
   expect(mocks.refresh).not.toHaveBeenCalled();
+  answer();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
 });
