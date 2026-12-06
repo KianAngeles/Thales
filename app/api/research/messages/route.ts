@@ -22,7 +22,17 @@ import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
-import { readResearchReply, researchReplyFailure, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
+import {
+  countProjectSources,
+  historyTextForCard,
+  readAnnotatedCard,
+  runChatPaperSearch,
+  saveChatExchange,
+  suggestQueryFor,
+} from "@/src/features/research/server/chat-search";
+import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
+import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
+import { readResearchCard, readResearchReply, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { detectDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -49,8 +59,56 @@ import {
 
 const HISTORY_WINDOW = 12;
 
+function ndjsonResponse(events: Record<string, unknown>[]) {
+  return new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
+    headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform" },
+  });
+}
+
+function historyText(content: string) {
+  const card = readResearchCard(content);
+  return card ? historyTextForCard(card) : readResearchReply(content).text;
+}
+
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
+}
+
+// Saves a student message and an app-authored assistant reply together, then
+// answers in the same NDJSON shape as the write handoff, plus one `card` event.
+async function replyWithoutModel(input: {
+  userId: string;
+  projectId: string;
+  scope: ReturnType<typeof projectChatScope>;
+  sessionId: string | null;
+  newSessionData: Prisma.ChatSessionUncheckedCreateInput;
+  message: string;
+  assistantContent: string;
+}) {
+  const session = await saveChatExchange({
+    scope: input.scope,
+    existingSessionId: input.sessionId,
+    newSessionData: input.newSessionData,
+    userText: input.message,
+    assistantContent: input.assistantContent,
+  });
+  if (!session) return NextResponse.json({ message: "Conversation not found." }, { status: 404 });
+  revalidatePath("/research");
+  revalidatePath(`/research/${input.projectId}`);
+  // The exchange is saved, so a failed live annotation must not fail the
+  // response: a retry would save it twice. Fall back to the card as stored.
+  const card = await readAnnotatedCard(input.userId, input.projectId, input.assistantContent)
+    .catch(() => readResearchCard(input.assistantContent));
+  const reply = card ? { type: "card", card, messageId: session.assistantMessageId } : { type: "chunk", text: readResearchReply(input.assistantContent).text };
+  return ndjsonResponse([
+    {
+      type: "session", sessionId: session.id,
+      ...(session.isNew ? { title: session.title } : {}),
+      updatedAt: session.updatedAt, messageCount: session.messageCount,
+    },
+    reply,
+    { type: "saved" },
+  ]);
 }
 
 export async function POST(request: NextRequest) {
@@ -133,6 +191,41 @@ export async function POST(request: NextRequest) {
   };
   const selectSession = { id: true, title: true, updatedAt: true } as const;
 
+  const scope = projectChatScope(appUser.id, projectId);
+
+  // Paper search: free, no model, no credits. The search runs before anything
+  // is saved so a rate limit leaves no trace in the chat.
+  const explicitSearch = body.intent === PAPER_SEARCH_INTENT;
+  const implicitSearch = explicitSearch || body.intent === WRITE_HANDOFF_INTENT ? null : parsePaperSearchRequest(message);
+  if (explicitSearch || implicitSearch) {
+    const { min, max } = scholarSearchLengths.query;
+    if (explicitSearch && (message.length < min || message.length > max)) {
+      return finalizeResponse(NextResponse.json({ message: `Enter ${min} to ${max} characters to search.` }, { status: 400 }));
+    }
+    if (project.archivedAt) {
+      return finalizeResponse(NextResponse.json({ message: "Restore this project before searching for sources." }, { status: 409 }));
+    }
+    if (sessionId && !(await prisma.chatSession.findFirst({ where: { ...scope, id: sessionId }, select: { id: true } }))) {
+      return finalizeResponse(NextResponse.json({ message: "Conversation not found." }, { status: 404 }));
+    }
+    const request = implicitSearch ?? { query: message };
+    const outcome = await runChatPaperSearch({
+      userId: appUser.id,
+      project: { id: project.id, field: project.field },
+      ...request,
+    });
+    if (outcome.kind === "rate-limited") {
+      return finalizeResponse(NextResponse.json(
+        { message: "You are searching too quickly. Wait a moment." },
+        { status: 429, headers: { "retry-after": String(outcome.retryAfterSeconds ?? 60) } },
+      ));
+    }
+    return finalizeResponse(await replyWithoutModel({
+      userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
+      assistantContent: outcome.kind === "card" ? outcome.content : outcome.text,
+    }));
+  }
+
   // Landing Write creates a navigation-only conversation. The assistant text
   // is app-authored and the nested write saves both turns together.
   if (body.intent === WRITE_HANDOFF_INTENT) {
@@ -162,7 +255,6 @@ export async function POST(request: NextRequest) {
     }));
   }
 
-  const scope = projectChatScope(appUser.id, projectId);
   const existingSession = sessionId
     ? await prisma.chatSession.findFirst({
         where: { ...scope, id: sessionId },
@@ -184,6 +276,27 @@ export async function POST(request: NextRequest) {
     ));
   }
 
+  // Decided before the provider check, so a project with nothing to read gets
+  // its answer even when no AI key is set. The context is built once.
+  const context = await buildResearchChatContext(
+    appUser.id,
+    projectId,
+    project.title,
+  );
+
+  if (!context) {
+    if (project.archivedAt) {
+      return finalizeResponse(NextResponse.json({ message: "Restore this project to keep chatting." }, { status: 409 }));
+    }
+    return finalizeResponse(await replyWithoutModel({
+      userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
+      assistantContent: storeResearchCard({
+        kind: "no-sources", suggestQuery: suggestQueryFor(project),
+        sourceCount: await countProjectSources(appUser.id, projectId),
+      }),
+    }));
+  }
+
   if (!isAnyChatProviderConfigured()) {
     return finalizeResponse(
       NextResponse.json(
@@ -196,31 +309,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const context = await buildResearchChatContext(
-    appUser.id,
-    projectId,
-    project.title,
-  );
-
-  if (!context) {
-    return finalizeResponse(
-      NextResponse.json(
-        {
-          message:
-            "This project has no sources with readable text yet, so there is nothing to ground a conversation on. Add a source and generate its card first.",
-        },
-        { status: 409 },
-      ),
-    );
-  }
-
   const history = existingSession
     ? [...existingSession.messages].reverse().map((entry) => ({
         role:
           entry.role === ChatMessageRole.USER
             ? ("USER" as const)
             : ("ASSISTANT" as const),
-        content: entry.role === ChatMessageRole.USER ? entry.content : readResearchReply(entry.content).text,
+        content: entry.role === ChatMessageRole.USER
+          ? entry.content
+          : historyText(entry.content),
       }))
     : [];
 

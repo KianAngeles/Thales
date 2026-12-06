@@ -582,6 +582,20 @@ export async function listSourcesNeedingCards(
   });
 }
 
+/** Whether each of these sources (the caller's own, in this project) has a card. */
+export async function listOwnedSourceCardState(
+  userId: string,
+  projectId: string,
+  sourceIds: string[],
+) {
+  const rows = await prisma.researchSource.findMany({
+    where: { userId, projectId, id: { in: sourceIds } },
+    select: { id: true, sourceCard: true },
+  });
+
+  return rows.map((row) => ({ id: row.id, hasCard: row.sourceCard !== null }));
+}
+
 /**
  * A hand-corrected card.
  *

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   readPreferences: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
   getUsageSnapshotForUser: vi.fn(),
+  listOwnedSourceCardState: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -30,6 +31,7 @@ vi.mock("@/src/server/auth/session", () => ({
 }));
 vi.mock("@/src/features/research/server/sources", () => ({
   listSourcesNeedingCards: mocks.listSourcesNeedingCards,
+  listOwnedSourceCardState: mocks.listOwnedSourceCardState,
   saveSourceCard: mocks.saveSourceCard,
 }));
 vi.mock("@/src/features/research/server/projects", () => ({
@@ -142,6 +144,7 @@ beforeEach(() => {
   mocks.getUsageSnapshotForUser.mockResolvedValue({
     remainingCredits: 640,
     allowanceCredits: 1000,
+    resetsAt: "2026-12-07T00:00:00.000Z",
   });
 });
 
@@ -152,9 +155,63 @@ describe("the plan", () => {
 
     const state = await planMissingCardsAction({}, formData);
 
-    expect(state.plan).toEqual({ count: 3, remainingCredits: 640, allowanceCredits: 1000 });
+    expect(state.plan).toEqual({
+      count: 3,
+      cardCredits: expect.any(Number),
+      remainingCredits: 640,
+      allowanceCredits: 1000,
+      resetsAt: "2026-12-07T00:00:00.000Z",
+    });
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.generateSourceCardFromText).not.toHaveBeenCalled();
+  });
+
+  it("counts only the chosen sources, leaving out one with no readable text", async () => {
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+    formData.append("onlySourceIds", "s1");
+    formData.append("onlySourceIds", "s3");
+    formData.append("onlySourceIds", "scanned");
+
+    const state = await planMissingCardsAction({}, formData);
+
+    expect(state.plan?.count).toBe(2);
+    expect(mocks.listSourcesNeedingCards).toHaveBeenCalledWith("user-1", "p1");
+  });
+
+  it("says the chosen papers are already read when each has a card", async () => {
+    mocks.listOwnedSourceCardState.mockResolvedValue([{ id: "x", hasCard: true }]);
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+    formData.append("onlySourceIds", "x");
+
+    const state = await planMissingCardsAction({}, formData);
+
+    expect(state).toEqual({ message: "These papers are already read." });
+    expect(mocks.listOwnedSourceCardState).toHaveBeenCalledWith("user-1", "p1", ["x"]);
+  });
+
+  it("says there is no full text when chosen papers have no card and nothing to read", async () => {
+    mocks.listOwnedSourceCardState.mockResolvedValue([{ id: "x", hasCard: false }]);
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+    formData.append("onlySourceIds", "x");
+
+    const state = await planMissingCardsAction({}, formData);
+
+    expect(state).toEqual({
+      message:
+        "There is no full text to read for these papers yet. Add their PDFs in Sources to read them.",
+    });
+    expect(state.plan).toBeUndefined();
+  });
+
+  it("behaves as before when onlySourceIds is empty", async () => {
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+
+    expect((await planMissingCardsAction({}, formData)).plan?.count).toBe(3);
+    expect(mocks.listOwnedSourceCardState).not.toHaveBeenCalled();
   });
 });
 
@@ -194,6 +251,24 @@ describe("one step of the batch", () => {
 
     expect(mocks.readOwnedProject).toHaveBeenCalledWith("user-1", "p1");
     expect(mocks.listSourcesNeedingCards).toHaveBeenCalledWith("user-1", "p1");
+  });
+
+  it("reads only the chosen sources when onlySourceIds is given", async () => {
+    const result = await generateNextMissingCardAction("p1", [], ["s3", "elsewhere"]);
+
+    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s3", run);
+    expect(result).toMatchObject({ status: "saved", sourceId: "s3", remaining: 0 });
+  });
+
+  it("is done when none of the chosen sources is pending", async () => {
+    expect(await generateNextMissingCardAction("p1", [], ["nope"])).toEqual({ status: "done" });
+  });
+
+  it("treats an empty or malformed onlySourceIds as absent", async () => {
+    await generateNextMissingCardAction("p1", [], []);
+    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
+    await generateNextMissingCardAction("p1", [], "s3" as unknown as string[]);
+    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
   });
 
   it("refuses a project that is not the caller's, before any provider", async () => {
@@ -282,6 +357,13 @@ describe("what a step tells the page to do after a refusal", () => {
 
     expect(result.status).toBe("stopped");
     expect((result as { message: string }).message).toMatch(/daily AI allowance/);
+    expect(result).toMatchObject({ reason: "out-of-credits" });
+  });
+
+  it("gives no reason for other stops", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    expect(await generateNextMissingCardAction("p1")).not.toHaveProperty("reason");
   });
 });
 
@@ -382,6 +464,18 @@ describe("the batch loop", () => {
 
     expect(result.completed).toBe(1);
     expect(result.stoppedReason).toMatch(/daily AI allowance/);
+  });
+
+  it("carries an out-of-credits stop into the progress, and no kind otherwise", async () => {
+    const out = await harness([
+      saved("s1"),
+      { status: "stopped", message: "Out.", reason: "out-of-credits" },
+    ]).run();
+    expect(out.stoppedKind).toBe("out-of-credits");
+    expect(out.completed).toBe(1);
+
+    const other = await harness([{ status: "stopped", message: "Broken." }]).run();
+    expect(other.stoppedKind).toBeUndefined();
   });
 
   it("gives up on a limit that keeps not reopening", async () => {

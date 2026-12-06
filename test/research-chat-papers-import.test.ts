@@ -1,0 +1,164 @@
+import { NextRequest, NextResponse } from "next/server";
+import { beforeEach, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/research/chat-papers/import/route";
+import { storeResearchCard } from "@/src/features/research/domain/chat-reply";
+import type { ScholarResult } from "@/src/features/research/domain/scholar";
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(), limit: vi.fn(), project: vi.fn(), message: vi.fn(), insert: vi.fn(), revalidate: vi.fn(),
+}));
+vi.mock("@/src/lib/config/env", () => ({ env: { rateLimitHmacKey: "fixture-key" } }));
+vi.mock("@/src/lib/db/client", () => ({ prisma: { chatMessage: { findFirst: mocks.message } } }));
+vi.mock("@/src/server/guards/require-api-user", () => ({ requireApiUser: mocks.auth }));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: mocks.limit,
+  rateLimits: { researchImport: "import" },
+  retryAfterSeconds: () => 10,
+}));
+vi.mock("@/src/features/research/server/projects", () => ({ readOwnedProject: mocks.project }));
+vi.mock("@/src/features/research/server/chat-search", () => ({ annotateResearchCards: vi.fn() }));
+vi.mock("@/src/features/research/server/scholar/import-source", () => ({ importScholarSource: mocks.insert }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
+
+function paper(key: string, doi: string | null = null, title = "Paper " + key): ScholarResult {
+  return {
+    key, externalId: key, doi, provider: "crossref", title, authors: [], year: 2018, publication: "PeerJ",
+    type: "journal-article", abstract: "An abstract.", citedByCount: 1, isOpenAccess: false, pdfUrl: null,
+    landingUrl: null,
+  };
+}
+
+function storeCard(results: ScholarResult[]) {
+  return storeResearchCard({ kind: "papers", query: "q", filters: {}, results, pages: [], failedProviders: [] });
+}
+
+function request(body: object) {
+  return new NextRequest("http://localhost/api/research/chat-papers/import", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+}
+
+const base = { projectId: "paper", sessionId: "chat", messageId: "msg" };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.auth.mockResolvedValue({ ok: true, appUser: { id: "owner" }, finalizeResponse: (value: Response) => value });
+  mocks.limit.mockResolvedValue({ ok: true });
+  mocks.project.mockResolvedValue({ id: "paper", archivedAt: null });
+  mocks.message.mockResolvedValue({ content: storeCard([paper("a"), paper("b")]) });
+  mocks.insert.mockImplementation(async (_u: string, _p: string, result: ScholarResult) => ({
+    status: "added", source: { id: "src-" + result.key, title: result.title },
+  }));
+});
+
+it("imports from a stored card with no ticket, however old", async () => {
+  const response = await POST(request({ ...base, keys: ["a"] }));
+  expect(response.status).toBe(200);
+  expect((await response.json()).results).toEqual([
+    { key: "a", status: "added", sourceId: "src-a", title: "Paper a" },
+  ]);
+  expect(mocks.insert).toHaveBeenCalledWith("owner", "paper", expect.objectContaining({ key: "a" }), false);
+  expect(mocks.limit).toHaveBeenCalledTimes(1);
+  expect(mocks.revalidate).toHaveBeenCalledWith("/research/paper");
+});
+
+it("marks a key that is not in the card unknown and imports the rest", async () => {
+  const { results } = await (await POST(request({ ...base, keys: ["zzz", "a"] }))).json();
+  expect(results).toEqual([
+    { key: "zzz", status: "unknown" },
+    expect.objectContaining({ key: "a", status: "added" }),
+  ]);
+  expect(mocks.insert).toHaveBeenCalledTimes(1);
+});
+
+it("looks the message up inside the caller's project chat and 404s otherwise", async () => {
+  mocks.message.mockResolvedValue(null);
+  const response = await POST(request({ ...base, keys: ["a"] }));
+  expect(response.status).toBe(404);
+  expect((await response.json()).message).toBe("That result could not be found.");
+  expect(mocks.insert).not.toHaveBeenCalled();
+  const where = mocks.message.mock.calls[0][0].where;
+  expect(where).toMatchObject({
+    id: "msg", sessionId: "chat", role: "ASSISTANT",
+    session: { id: "chat", userId: "owner", researchProjectId: "paper", researchProject: { userId: "owner" } },
+  });
+});
+
+it("404s when the message is not a papers card", async () => {
+  mocks.message.mockResolvedValue({ content: "just some words" });
+  expect((await POST(request({ ...base, keys: ["a"] }))).status).toBe(404);
+  mocks.message.mockResolvedValue({ content: storeResearchCard({ kind: "no-sources", suggestQuery: "x" }) });
+  expect((await POST(request({ ...base, keys: ["a"] }))).status).toBe(404);
+  expect(mocks.insert).not.toHaveBeenCalled();
+});
+
+it("adds 5 of 10 at 45 sources, then cap, then not-tried, without throwing", async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => paper("k" + i));
+  mocks.message.mockResolvedValue({ content: storeCard(rows) });
+  let count = 45;
+  mocks.insert.mockImplementation(async (_u: string, _p: string, result: ScholarResult) => {
+    if (count >= 50) return { status: "cap" };
+    count += 1;
+    return { status: "added", source: { id: "src-" + result.key, title: result.title } };
+  });
+  const { results } = await (await POST(request({ ...base, keys: rows.map((row) => row.key) }))).json();
+  const statuses = results.map((row: { status: string }) => row.status);
+  expect(statuses).toEqual([...Array(5).fill("added"), "cap", ...Array(4).fill("not-tried")]);
+  expect(mocks.insert).toHaveBeenCalledTimes(6);
+});
+
+it("reports a duplicate DOI as already, and imports a repeated key once", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([paper("a", "10.1/x"), paper("b", "10.1/x")]) });
+  mocks.insert
+    .mockResolvedValueOnce({ status: "added", source: { id: "s1", title: "Paper a" } })
+    .mockResolvedValueOnce({ status: "duplicate", source: { id: "s1", title: "Paper a" } });
+  const { results } = await (await POST(request({ ...base, keys: ["a", "b", "a"] }))).json();
+  expect(results.map((row: { status: string }) => row.status)).toEqual(["added", "already"]);
+  expect(results[1]).toMatchObject({ sourceId: "s1", title: "Paper a" });
+  expect(mocks.insert).toHaveBeenCalledTimes(2);
+});
+
+it("asks first on a similar title, and accepts only for keys that were ticked", async () => {
+  mocks.insert.mockImplementation(async (_u: string, _p: string, result: ScholarResult, accept: boolean) =>
+    accept
+      ? { status: "added", source: { id: "n", title: result.title } }
+      : { status: "similar", source: { id: "old", title: "Old" } });
+  const first = await (await POST(request({ ...base, keys: ["a"] }))).json();
+  expect(first.results[0]).toMatchObject({ key: "a", status: "similar", sourceId: "old" });
+  const second = await (await POST(request({ ...base, keys: ["a"], acceptSimilar: ["a", "b"] }))).json();
+  expect(second.results[0]).toMatchObject({ key: "a", status: "added" });
+  expect(mocks.insert).toHaveBeenLastCalledWith("owner", "paper", expect.anything(), true);
+  expect(second.results).toHaveLength(1);
+});
+
+it("fails one key without failing the request", async () => {
+  mocks.insert.mockRejectedValueOnce(new Error("db down"));
+  const response = await POST(request({ ...base, keys: ["a", "b"] }));
+  expect(response.status).toBe(200);
+  const { results } = await response.json();
+  expect(results.map((row: { status: string }) => row.status)).toEqual(["failed", "added"]);
+});
+
+it("refuses an archived project with 409 and a missing one with 404", async () => {
+  mocks.project.mockResolvedValueOnce({ id: "paper", archivedAt: new Date() });
+  const archived = await POST(request({ ...base, keys: ["a"] }));
+  expect(archived.status).toBe(409);
+  expect((await archived.json()).message).toBe("Restore this project before adding sources.");
+  mocks.project.mockResolvedValueOnce(null);
+  expect((await POST(request({ ...base, keys: ["a"] }))).status).toBe(404);
+  expect(mocks.insert).not.toHaveBeenCalled();
+});
+
+it("checks auth, content type, body and the rate limit", async () => {
+  mocks.auth.mockResolvedValueOnce({ ok: false, response: NextResponse.json({}, { status: 401 }) });
+  expect((await POST(request({ ...base, keys: ["a"] }))).status).toBe(401);
+  expect((await POST(request({ ...base, keys: [] }))).status).toBe(400);
+  expect((await POST(request({ ...base, keys: Array(26).fill("a") }))).status).toBe(400);
+  const text = new NextRequest("http://localhost/x", { method: "POST", headers: { "content-type": "text/plain" }, body: "x" });
+  expect((await POST(text)).status).toBe(415);
+  mocks.limit.mockResolvedValueOnce({ ok: false });
+  const limited = await POST(request({ ...base, keys: ["a"] }));
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("retry-after")).toBe("10");
+  expect(mocks.insert).not.toHaveBeenCalled();
+});

@@ -1,3 +1,6 @@
+import { z } from "zod";
+import type { ScholarResult } from "./scholar";
+
 export const continueResearchReply = "Continue from where you stopped, without repeating the previous points.";
 export const researchReplyFailure = "The reply could not be finished. Your message is saved — try asking again.";
 
@@ -10,7 +13,112 @@ export function storeResearchReply(text: string, interrupted: boolean) {
   return interrupted ? interruptedPrefix + content : content;
 }
 
-export function readResearchReply(content: string) {
+export type ProjectMatch = { kind: "same" | "similar"; sourceId: string; needsCard: boolean };
+/** projectMatch is filled live and is never stored. */
+export type PaperCardRow = ScholarResult & { projectMatch?: ProjectMatch | null };
+export type PapersCard = {
+  kind: "papers";
+  query: string;
+  filters: { fromYear?: number; openAccessOnly?: boolean };
+  results: PaperCardRow[];
+  /** Opaque next-page cursors from discovery, so "Show more" can continue. */
+  pages: unknown[];
+  failedProviders: string[];
+};
+/** sourceCount: sources in the project (any state), when none can be read yet. */
+export type NoSourcesCard = { kind: "no-sources"; suggestQuery: string; sourceCount?: number };
+export type ResearchChatCard = PapersCard | NoSourcesCard;
+
+const cardPrefix = "\u001eresearch-chat:card\n";
+export const researchCardUnreadable = "This result could not be shown. Search again.";
+
+const optionalText = z.string().max(2000).nullish();
+const scholarResultSchema = z.object({
+  key: z.string().max(600),
+  provider: z.enum(["openalex", "crossref", "semanticscholar", "arxiv"]),
+  externalId: z.string().max(600),
+  doi: z.string().max(600).nullable(),
+  title: z.string().max(2000),
+  authors: z.array(z.object({ family: z.string().max(300), given: z.string().max(300).nullable() })).max(100),
+  year: z.number().int().nullable(),
+  publication: z.string().max(1000).nullable(),
+  publisher: optionalText,
+  volume: optionalText,
+  issue: optionalText,
+  pages: optionalText,
+  type: z.string().max(200).nullable(),
+  abstract: z.string().max(20000).nullable(),
+  citedByCount: z.number().nullable(),
+  isOpenAccess: z.boolean(),
+  pdfUrl: z.string().max(2000).nullable(),
+  pdfReuseLicense: optionalText,
+  landingUrl: z.string().max(2000).nullable(),
+});
+const cardSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("papers"),
+    query: z.string().max(300),
+    filters: z.object({ fromYear: z.number().int().optional(), openAccessOnly: z.boolean().optional() }),
+    results: z.array(scholarResultSchema).max(25),
+    pages: z.array(z.unknown()).max(10),
+    failedProviders: z.array(z.string().max(100)).max(10),
+  }),
+  z.object({ kind: z.literal("no-sources"), suggestQuery: z.string().max(300), sourceCount: z.number().int().min(0).optional() }),
+]);
+
+const rowStringCaps: Record<string, number> = {
+  key: 600, externalId: 600, doi: 600, title: 2000, publication: 1000, publisher: 2000, volume: 2000,
+  issue: 2000, pages: 2000, type: 200, abstract: 20000, pdfUrl: 2000, pdfReuseLicense: 2000, landingUrl: 2000,
+};
+
+// Repair a live row so one long author list or abstract cannot lose the card.
+function sanitizeRow(row: unknown) {
+  if (!row || typeof row !== "object") return null;
+  const copy: Record<string, unknown> = { ...(row as Record<string, unknown>) };
+  for (const [field, cap] of Object.entries(rowStringCaps)) {
+    if (typeof copy[field] === "string") copy[field] = (copy[field] as string).slice(0, cap);
+  }
+  if (Array.isArray(copy.authors)) {
+    copy.authors = copy.authors.slice(0, 100).map((author) => {
+      if (!author || typeof author !== "object") return author;
+      const { family, given } = author as Record<string, unknown>;
+      return {
+        family: typeof family === "string" ? family.slice(0, 300) : family,
+        given: typeof given === "string" ? given.slice(0, 300) : given,
+      };
+    });
+  }
+  const parsed = scholarResultSchema.safeParse(copy);
+  return parsed.success ? parsed.data : null;
+}
+
+// Only ScholarResult fields are written: no projectMatch, ticket or user id.
+// Rows are repaired or dropped, never thrown on; card-level fields still throw.
+export function storeResearchCard(card: ResearchChatCard) {
+  if (card.kind === "papers") {
+    const results = card.results.map(sanitizeRow).filter((row) => row !== null);
+    return cardPrefix + JSON.stringify({ ...card, results });
+  }
+  return cardPrefix + JSON.stringify(card);
+}
+
+export function readResearchCard(content: string): ResearchChatCard | null {
+  if (!content.startsWith(cardPrefix)) return null;
+  try {
+    const parsed = cardSchema.safeParse(JSON.parse(content.slice(cardPrefix.length)));
+    return parsed.success ? (parsed.data as ResearchChatCard) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readResearchReply(content: string):
+  | { text: string; interrupted: true }
+  | { text: string; card?: ResearchChatCard } {
+  if (content.startsWith(cardPrefix)) {
+    const card = readResearchCard(content);
+    return card ? { text: "", card } : { text: researchCardUnreadable };
+  }
   return content.startsWith(interruptedPrefix)
     ? { text: content.slice(interruptedPrefix.length), interrupted: true as const }
     : { text: content };

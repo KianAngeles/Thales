@@ -36,6 +36,8 @@ export type BatchProgress = {
   waitReason?: string;
   /** Why the batch ended early. Absent when it simply finished. */
   stoppedReason?: string;
+  /** Set when the stop was the credit allowance running out. */
+  stoppedKind?: "out-of-credits";
   /** True when the student pressed Stop. */
   cancelled?: boolean;
 };
@@ -100,7 +102,10 @@ export async function runCardBatch(deps: {
         return finish();
 
       case "stopped":
-        return finish({ stoppedReason: result.message });
+        return finish({
+          stoppedReason: result.message,
+          ...(result.reason ? { stoppedKind: result.reason } : {}),
+        });
 
       case "saved":
         waitingOn = null;

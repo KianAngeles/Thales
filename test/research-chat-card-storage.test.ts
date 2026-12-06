@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import {
+  readResearchCard,
+  readResearchReply,
+  storeResearchCard,
+  storeResearchReply,
+  type PapersCard,
+} from "@/src/features/research/domain/chat-reply";
+import type { ScholarResult } from "@/src/features/research/domain/scholar";
+
+const row = (over: Partial<ScholarResult> = {}): ScholarResult => ({
+  key: "openalex:W1", provider: "openalex", externalId: "W1", doi: "10.1/x", title: "Sleep and memory",
+  authors: [{ family: "Lee", given: "A" }], year: 2020, publication: "J", type: "article", abstract: "a",
+  citedByCount: 3, isOpenAccess: true, pdfUrl: null, landingUrl: "https://x.org", ...over,
+});
+const card = (results = [row()]): PapersCard => ({
+  kind: "papers", query: "sleep", filters: { fromYear: 2019 }, results, pages: [{ cursor: "abc" }], failedProviders: ["arxiv"],
+});
+
+describe("research chat cards", () => {
+  it("round-trips a papers card", () => {
+    expect(readResearchCard(storeResearchCard(card()))).toEqual(card());
+  });
+
+  it("round-trips a no-sources card and optional fields", () => {
+    const c = { kind: "no-sources", suggestQuery: "sleep" } as const;
+    expect(readResearchCard(storeResearchCard(c))).toEqual(c);
+    const counted = { ...c, sourceCount: 3 };
+    expect(readResearchCard(storeResearchCard(counted))).toEqual(counted);
+    expect(readResearchCard(storeResearchCard({ ...c, sourceCount: -1 }))).toBeNull();
+    const full = card([row({ publisher: "P", volume: "1", issue: "2", pages: "3-4", pdfReuseLicense: "cc-by" })]);
+    expect(readResearchCard(storeResearchCard(full))).toEqual(full);
+  });
+
+  it("reads null for truncated or non-card content", () => {
+    const stored = storeResearchCard(card());
+    expect(readResearchCard(stored.slice(0, stored.length - 10))).toBeNull();
+    expect(readResearchCard("plain text")).toBeNull();
+    expect(readResearchCard("\u001eresearch-chat:card\n" + JSON.stringify({ kind: "papers" }))).toBeNull();
+  });
+
+  it("strips unknown fields on read", () => {
+    const stored = storeResearchCard(card());
+    const json = JSON.parse(stored.slice(stored.indexOf("\n") + 1));
+    json.ticket = "t"; json.results[0].ticket = "t"; json.results[0].userId = "u";
+    const read = readResearchCard(stored.slice(0, stored.indexOf("\n") + 1) + JSON.stringify(json)) as PapersCard;
+    expect(read.results[0]).not.toHaveProperty("ticket");
+    expect(read.results[0]).not.toHaveProperty("userId");
+    expect(read).not.toHaveProperty("ticket");
+  });
+
+  it("never stores projectMatch or ticket", () => {
+    const withExtras = { ...row(), projectMatch: { kind: "same", sourceId: "s", needsCard: true }, ticket: "tk" };
+    const stored = storeResearchCard(card([withExtras as ScholarResult]));
+    expect(stored).not.toContain("projectMatch");
+    expect(stored).not.toContain("ticket");
+    expect(stored).not.toContain("tk");
+  });
+
+  it("keeps script titles as plain strings", () => {
+    const read = readResearchCard(storeResearchCard(card([row({ title: "<script>alert(1)</script>" })]))) as PapersCard;
+    expect(read.results[0].title).toBe("<script>alert(1)</script>");
+  });
+
+  it("rejects over-long queries and too many rows", () => {
+    expect(readResearchCard(storeResearchCard({ ...card(), query: "x".repeat(301) }))).toBeNull();
+    expect(readResearchCard(storeResearchCard(card(Array.from({ length: 26 }, () => row()))))).toBeNull();
+  });
+
+  it("repairs long rows instead of throwing", () => {
+    const authors = Array.from({ length: 300 }, (_, i) => ({ family: "F" + i, given: null }));
+    const read = readResearchCard(storeResearchCard(card([row({ authors, abstract: "a".repeat(30000) })]))) as PapersCard;
+    expect(read.results[0].authors).toHaveLength(100);
+    expect(read.results[0].abstract).toHaveLength(20000);
+  });
+
+  it("drops a row that cannot be repaired and keeps the rest", () => {
+    const bad = { ...row({ key: "bad" }), provider: "nope" } as unknown as ScholarResult;
+    const read = readResearchCard(storeResearchCard(card([row(), bad, row({ key: "k2" })]))) as PapersCard;
+    expect(read.results.map((r) => r.key)).toEqual(["openalex:W1", "k2"]);
+  });
+
+  it("readResearchReply returns the card, or a message for a corrupt one", () => {
+    expect(readResearchReply(storeResearchCard(card()))).toEqual({ text: "", card: card() });
+    const stored = storeResearchCard(card());
+    expect(readResearchReply(stored.slice(0, -5))).toEqual({ text: "This result could not be shown. Search again." });
+  });
+
+  it("a model reply starting with the card prefix is not read as a card", () => {
+    const forged = storeResearchCard({ kind: "no-sources", suggestQuery: "x" });
+    const read = readResearchReply(storeResearchReply(forged, false));
+    expect(read).not.toHaveProperty("card");
+    expect(readResearchCard(storeResearchReply(forged, false))).toBeNull();
+  });
+});

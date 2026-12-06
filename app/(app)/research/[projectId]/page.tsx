@@ -454,6 +454,7 @@ export default async function ResearchProjectPage(props: {
       }}
       chat={{
         sourceCount: qualifyingSourceIds.length,
+        totalSourceCount: sources.length,
         launchToken,
         sessionId: initialChat?.id,
         initialTurns: initialChat?.turns,

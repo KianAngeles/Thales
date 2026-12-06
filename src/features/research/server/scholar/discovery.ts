@@ -69,7 +69,7 @@ function includesPreprints(field: string | null, input: Pick<Search, "type">) {
   return /\b(?:comput(?:er|ing|ational)|physics|mathematics|maths?|statistics|quantitative|machine learning|artificial intelligence|electrical engineering)\b/i.test(field ?? "");
 }
 
-export async function discoverScholarWorks(search: Search, field: string | null) {
+export async function discoverScholarWorks(search: Search, field: string | null, options: { limit?: number } = {}) {
   const failed: ScholarProvider[] = [];
   const answered: ActiveProvider[] = [];
   const retryPages: NextPage[] = [];
@@ -90,10 +90,12 @@ export async function discoverScholarWorks(search: Search, field: string | null)
     pages = await Promise.all(search.pages.map((page) =>
       attempt(page.provider, page.limit, page)));
   } else if (search.provider !== "auto") {
-    pages = [await attempt(search.provider, 25)];
+    pages = [await attempt(search.provider, options.limit ?? 25)];
   } else {
     const includeArxiv = includesPreprints(field, search);
-    const limit = includeArxiv ? 20 : 25;
+    const total = options.limit ?? 25;
+    const preprintLimit = includeArxiv ? Math.max(1, Math.round(total / 5)) : 0;
+    const limit = total - preprintLimit;
     const [primary, preprints] = await Promise.all([
       (async () => {
         const openAlex = await attempt("openalex", limit);
@@ -101,7 +103,7 @@ export async function discoverScholarWorks(search: Search, field: string | null)
         if (search.openAccessOnly || search.type === "review") return openAlex;
         return (await attempt("crossref", limit)) ?? openAlex;
       })(),
-      includeArxiv ? attempt("arxiv", 5) : null,
+      includeArxiv ? attempt("arxiv", preprintLimit) : null,
     ]);
     pages = [primary, preprints];
   }

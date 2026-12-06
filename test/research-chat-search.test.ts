@@ -1,0 +1,257 @@
+import { NextRequest } from "next/server";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  createMessage: vi.fn(),
+  buildContext: vi.fn(),
+  beginTurn: vi.fn(),
+  readProject: vi.fn(),
+  streamReply: vi.fn(),
+  search: vi.fn(),
+  matches: vi.fn(),
+  needing: vi.fn(),
+  configured: vi.fn(),
+  count: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    chatSession: { findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
+    chatMessage: { create: mocks.createMessage },
+    researchSource: { count: mocks.count },
+  },
+}));
+vi.mock("@/src/server/guards/require-api-user", () => ({
+  requireApiUser: async () => ({
+    ok: true,
+    appUser: { id: "owner", timeZone: "UTC" },
+    finalizeResponse: (response: Response) => response,
+  }),
+}));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: async () => ({ ok: true }),
+  rateLimits: { chat: {} },
+  retryAfterSeconds: vi.fn(),
+}));
+vi.mock("@/src/features/research/server/projects", () => ({ readOwnedProject: mocks.readProject }));
+vi.mock("@/src/features/research/server/research-chat", () => ({ buildResearchChatContext: mocks.buildContext }));
+vi.mock("@/src/features/study-partner/server/chain", () => ({
+  isAnyChatProviderConfigured: mocks.configured,
+  streamStudyPartnerReply: mocks.streamReply,
+}));
+vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: async () => ({}) }));
+vi.mock("@/src/features/usage/domain/estimates", () => ({ estimateChatTurn: vi.fn() }));
+vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.beginTurn, isUsageLimitError: vi.fn() }));
+vi.mock("@/src/features/research/server/scholar/search-for-project", () => ({ searchScholarForProject: mocks.search }));
+vi.mock("@/src/features/research/server/scholar/import-source", async () => {
+  const { matchScholarSource } = await import("@/src/features/research/server/scholar/dedup");
+  return {
+    listScholarMatches: mocks.matches,
+    existingScholarMatch: (result: { doi: string | null; title: string; year: number | null; provider: string; externalId: string }, existing: never[]) =>
+      matchScholarSource({ ...result, externalSource: result.provider }, existing),
+  };
+});
+vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCards: mocks.needing }));
+
+import { POST } from "@/app/api/research/messages/route";
+import { readProjectResearchChat } from "@/src/features/research/server/chats";
+import { readResearchCard, storeResearchCard } from "@/src/features/research/domain/chat-reply";
+
+const project = "project-one";
+const paper = (n: number, doi: string | null = null) => ({
+  key: `k${n}`, provider: "openalex" as const, externalId: `W${n}`, doi, title: `Paper number ${n} about sleep`,
+  authors: [{ family: "Doe", given: "J" }], year: 2020, publication: null, type: null, abstract: "Abstract",
+  citedByCount: 1, isOpenAccess: false, pdfUrl: null, landingUrl: null,
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.configured.mockReturnValue(true);
+  mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: "psychology", researchQuestion: "Does sleep help memory?", archivedAt: null });
+  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["s1"] });
+  mocks.matches.mockResolvedValue([]);
+  mocks.needing.mockResolvedValue([]);
+  mocks.count.mockResolvedValue(0);
+  mocks.search.mockResolvedValue({ ok: true, results: [paper(1), paper(2)], pages: [], failed: [] });
+  mocks.create.mockImplementation(async () => ({ id: "chat-1", title: "t", updatedAt: new Date("2026-01-02"), _count: { messages: 2 } }));
+  mocks.update.mockImplementation(async () => ({ id: "chat-1", title: "t", updatedAt: new Date("2026-01-03"), _count: { messages: 6 } }));
+  mocks.streamReply.mockImplementation(async function* () { yield { type: "chunk", text: "Model reply" }; });
+  mocks.beginTurn.mockResolvedValue({ run: (work: () => Promise<void>) => work(), settle: async () => ({}) });
+});
+
+function post(message: string, extra: Record<string, unknown> = {}) {
+  return POST(new NextRequest("http://localhost/api/research/messages", {
+    method: "POST",
+    body: JSON.stringify({ projectId: project, message, ...extra }),
+  }));
+}
+async function events(response: Response) {
+  return (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+}
+function savedMessages() {
+  return mocks.create.mock.lastCall![0].data.messages.create as { role: string; content: string; createdAt: Date }[];
+}
+
+it("stores a papers card for 'find papers on X' and never touches the provider", async () => {
+  const response = await post("find papers on sleep and memory since 2018");
+  expect(response.status).toBe(200);
+  const [session, card, saved] = await events(response);
+  expect(session).toMatchObject({ type: "session", sessionId: "chat-1", messageCount: 2 });
+  expect(card.type).toBe("card");
+  expect(card.card.results[0].projectMatch).toBeNull();
+  expect(saved).toEqual({ type: "saved" });
+  expect(mocks.search).toHaveBeenCalledWith(expect.objectContaining({ query: "sleep and memory", fromYear: 2018, userId: "owner" }));
+  const [asked, answered] = savedMessages();
+  expect(asked.role).toBe("USER");
+  expect(answered.createdAt.getTime()).toBe(asked.createdAt.getTime() + 1);
+  const stored = readResearchCard(answered.content);
+  expect(stored).toMatchObject({ kind: "papers", query: "sleep and memory", filters: { fromYear: 2018 } });
+  expect(JSON.stringify(stored)).not.toContain("projectMatch");
+  expect(mocks.streamReply).not.toHaveBeenCalled();
+  expect(mocks.beginTurn).not.toHaveBeenCalled();
+});
+
+it("treats explicit paper-search intent text as the query", async () => {
+  const response = await post("sleep and memory", { intent: "paper-search" });
+  expect((await events(response))[1].type).toBe("card");
+  expect(mocks.search).toHaveBeenCalledWith(expect.objectContaining({ query: "sleep and memory" }));
+  expect(mocks.streamReply).not.toHaveBeenCalled();
+});
+
+it("rejects explicit searches with too few or too many characters", async () => {
+  for (const text of ["ab", "x".repeat(301)]) {
+    const response = await post(text, { intent: "paper-search" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ message: "Enter 3 to 300 characters to search." });
+  }
+  expect(mocks.search).not.toHaveBeenCalled();
+});
+
+it("continues an existing session with the right count, and 404s a foreign one", async () => {
+  mocks.findFirst.mockResolvedValue({ id: "chat-1" });
+  const [session] = await events(await post("find papers on sleep", { sessionId: "chat-1" }));
+  expect(session).toMatchObject({ sessionId: "chat-1", messageCount: 6 });
+  expect(mocks.update.mock.calls[0][0].data.messages.create).toHaveLength(2);
+  mocks.findFirst.mockResolvedValue(null);
+  expect((await post("find papers on sleep", { sessionId: "nope" })).status).toBe(404);
+  expect(mocks.search).toHaveBeenCalledOnce();
+});
+
+it("answers with plain text when the search is unavailable or finds nothing", async () => {
+  mocks.search.mockResolvedValueOnce({ ok: false, reason: "unavailable" });
+  expect((await events(await post("find papers on sleep")))[1]).toEqual({
+    type: "chunk",
+    text: "The paper search is unavailable right now. Try again in a minute, or add a source by hand in Sources.",
+  });
+  mocks.search.mockResolvedValueOnce({ ok: true, results: [], pages: [], failed: [] });
+  expect((await events(await post("find papers on zzzz")))[1]).toEqual({
+    type: "chunk", text: 'I found nothing for "zzzz". Try fewer or broader words.',
+  });
+  expect(savedMessages()[1].content).toBe('I found nothing for "zzzz". Try fewer or broader words.');
+});
+
+it("returns 429 with retry-after and persists nothing when the search is rate limited", async () => {
+  mocks.search.mockResolvedValue({ ok: false, reason: "rate-limited", retryAfterSeconds: 42 });
+  const response = await post("find papers on sleep");
+  expect(response.status).toBe(429);
+  expect(response.headers.get("retry-after")).toBe("42");
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.createMessage).not.toHaveBeenCalled();
+});
+
+it("refuses to search or chat at zero sources in an archived project", async () => {
+  mocks.readProject.mockResolvedValue({ id: project, title: "T", field: null, researchQuestion: null, archivedAt: new Date() });
+  const searched = await post("find papers on sleep");
+  expect(searched.status).toBe(409);
+  expect(await searched.json()).toEqual({ message: "Restore this project before searching for sources." });
+  mocks.buildContext.mockResolvedValue(null);
+  const chatted = await post("explain my methodology");
+  expect(chatted.status).toBe(409);
+  expect(await chatted.json()).toEqual({ message: "Restore this project to keep chatting." });
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("answers a non-search message at zero sources with the no-sources card, without a model or an AI key", async () => {
+  mocks.buildContext.mockResolvedValue(null);
+  mocks.configured.mockReturnValue(false);
+  const response = await post("explain my methodology");
+  expect(response.status).toBe(200);
+  const [, card] = await events(response);
+  expect(card).toEqual({ type: "card", card: { kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 0 } });
+  expect(readResearchCard(savedMessages()[1].content)).toEqual({ kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 0 });
+  expect(mocks.count).toHaveBeenCalledWith({ where: { userId: "owner", projectId: project } });
+  expect(mocks.streamReply).not.toHaveBeenCalled();
+  expect(mocks.beginTurn).not.toHaveBeenCalled();
+});
+
+it("tells the no-sources card how many sources exist when none can be read", async () => {
+  mocks.buildContext.mockResolvedValue(null);
+  mocks.count.mockResolvedValue(5);
+  const [, card] = await events(await post("explain my methodology"));
+  expect(card.card).toEqual({ kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 5 });
+});
+
+it("falls back to the plain card when live annotation fails after the exchange is saved", async () => {
+  mocks.matches.mockRejectedValue(new Error("db down"));
+  const response = await post("find papers on sleep");
+  expect(response.status).toBe(200);
+  const [, card, saved] = await events(response);
+  expect(card.type).toBe("card");
+  expect(card.card.kind).toBe("papers");
+  expect(card.card.results.length).toBe(2);
+  expect(saved).toEqual({ type: "saved" });
+  expect(mocks.create).toHaveBeenCalledTimes(1);
+});
+
+it("suggests the title when there is no question, and still searches at zero sources", async () => {
+  mocks.buildContext.mockResolvedValue(null);
+  mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: null, researchQuestion: null, archivedAt: null });
+  const [, card] = await events(await post("hello"));
+  expect(card.card.suggestQuery).toBe("Sleep and memory");
+  expect((await events(await post("find papers on sleep")))[1].card.kind).toBe("papers");
+});
+
+it("sends a stored card turn to the provider as fixed text, never its titles", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat-1",
+    messages: [
+      { role: "ASSISTANT", content: storeResearchCard({ kind: "no-sources", suggestQuery: "q" }) },
+      { role: "ASSISTANT", content: storeResearchCard({ kind: "papers", query: "q", filters: {}, results: [paper(1)], pages: [], failedProviders: [] }) },
+      { role: "USER", content: "earlier" },
+    ],
+  });
+  await (await post("Compare these", { sessionId: "chat-1" })).text();
+  const history = mocks.streamReply.mock.calls[0][0].history;
+  expect(history).toEqual([
+    { role: "USER", content: "earlier" },
+    { role: "ASSISTANT", content: "I showed a list of paper search results." },
+    { role: "ASSISTANT", content: "I asked for papers to be added first." },
+  ]);
+});
+
+it("annotates reloaded cards: same match with needsCard until its card exists", async () => {
+  const card = { kind: "papers" as const, query: "q", filters: {}, results: [paper(1, "10.1234/a"), paper(2, "10.1234/b")], pages: [], failedProviders: [] };
+  mocks.findFirst.mockResolvedValue({
+    id: "chat-1", title: "t", messages: [
+      { role: "ASSISTANT", content: storeResearchCard(card) },
+      { role: "ASSISTANT", content: storeResearchCard(card) },
+    ],
+  });
+  mocks.matches.mockResolvedValue([{ id: "src-1", title: "Other", doi: "10.1234/a", year: 2020, externalSource: null, externalId: null }]);
+  mocks.needing.mockResolvedValueOnce([{ id: "src-1" }]);
+  const thread = await readProjectResearchChat("owner", project, "chat-1");
+  const rows = thread!.turns.map((turn) => (turn.card as { results: { projectMatch: unknown }[] }).results);
+  expect(rows[0][0].projectMatch).toEqual({ kind: "same", sourceId: "src-1", needsCard: true });
+  expect(rows[0][1].projectMatch).toBeNull();
+  expect(mocks.matches).toHaveBeenCalledOnce();
+  expect(mocks.needing).toHaveBeenCalledOnce();
+
+  mocks.needing.mockResolvedValue([]);
+  const later = await readProjectResearchChat("owner", project, "chat-1");
+  expect((later!.turns[0].card as { results: { projectMatch: { needsCard: boolean } }[] }).results[0].projectMatch.needsCard).toBe(false);
+});
