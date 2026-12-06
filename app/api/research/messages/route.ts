@@ -23,7 +23,8 @@ import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import {
-  cardHistoryText,
+  countProjectSources,
+  historyTextForCard,
   readAnnotatedCard,
   runChatPaperSearch,
   saveChatExchange,
@@ -64,6 +65,11 @@ function ndjsonResponse(events: Record<string, unknown>[]) {
   });
 }
 
+function historyText(content: string) {
+  const card = readResearchCard(content);
+  return card ? historyTextForCard(card) : readResearchReply(content).text;
+}
+
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
 }
@@ -89,7 +95,10 @@ async function replyWithoutModel(input: {
   if (!session) return NextResponse.json({ message: "Conversation not found." }, { status: 404 });
   revalidatePath("/research");
   revalidatePath(`/research/${input.projectId}`);
-  const card = await readAnnotatedCard(input.userId, input.projectId, input.assistantContent);
+  // The exchange is saved, so a failed live annotation must not fail the
+  // response: a retry would save it twice. Fall back to the card as stored.
+  const card = await readAnnotatedCard(input.userId, input.projectId, input.assistantContent)
+    .catch(() => readResearchCard(input.assistantContent));
   const reply = card ? { type: "card", card, messageId: session.assistantMessageId } : { type: "chunk", text: readResearchReply(input.assistantContent).text };
   return ndjsonResponse([
     {
@@ -281,7 +290,10 @@ export async function POST(request: NextRequest) {
     }
     return finalizeResponse(await replyWithoutModel({
       userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
-      assistantContent: storeResearchCard({ kind: "no-sources", suggestQuery: suggestQueryFor(project) }),
+      assistantContent: storeResearchCard({
+        kind: "no-sources", suggestQuery: suggestQueryFor(project),
+        sourceCount: await countProjectSources(appUser.id, projectId),
+      }),
     }));
   }
 
@@ -305,7 +317,7 @@ export async function POST(request: NextRequest) {
             : ("ASSISTANT" as const),
         content: entry.role === ChatMessageRole.USER
           ? entry.content
-          : readResearchCard(entry.content) ? cardHistoryText : readResearchReply(entry.content).text,
+          : historyText(entry.content),
       }))
     : [];
 

@@ -88,7 +88,9 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
   if (view === "collapsed") {
     return (
       <p className="flex flex-wrap items-center gap-x-2 px-3.5 py-2 text-meta text-muted">
-        {`Added ${count} papers. ${count} not read yet.`}
+        {startOpen
+          ? `Added ${count} ${count === 1 ? "paper" : "papers"}. ${count} not read yet.`
+          : `${count} ${count === 1 ? "paper" : "papers"} in this list not read yet.`}
         <Button type="button" variant="ghost" size="sm" className="min-h-11 underline" onClick={openQuote}>Read them</Button>
       </p>
     );
@@ -101,7 +103,7 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
           <p className="flex items-center gap-2"><Spinner className="size-4 animate-spin" />Checking what reading costs…</p>
         ) : plan ? (
           <>
-            <p>{`Read the ${plan.count} new papers so I can answer from them? Uses ${formatAssistCost(plan.count * plan.cardCredits)}. You have ${plan.remainingCredits} left.`}</p>
+            <p>{`Read the ${plan.count} new ${plan.count === 1 ? "paper" : "papers"} so I can answer from ${plan.count === 1 ? "it" : "them"}? Uses ${formatAssistCost(plan.count * plan.cardCredits)}. You have ${plan.remainingCredits} left.`}</p>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="primary" size="sm" className="min-h-11" onClick={() => void start(plan.count)}>Read papers</Button>
               <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={() => setView("collapsed")}>Not now</Button>

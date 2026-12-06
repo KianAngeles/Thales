@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
 import { scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
@@ -8,15 +9,13 @@ import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-readin
 import { Button } from "@/src/ui/button";
 
 // Search results as a chat turn. Titles are React text nodes only; nothing here
-// is ever HTML. Adding and reading are wired by the parent through onAdd.
+// is ever HTML.
 
 export type ChatPapersCardProps = {
   card: PapersCard;
   projectId: string;
   sessionId: string;
   messageId: string;
-  onAdd?: (keys: string[], acceptSimilar: string[]) => void;
-  busy?: boolean;
 };
 
 type Outcome = { status: "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed"; sourceId?: string };
@@ -52,7 +51,8 @@ function metaLine(row: PaperCardRow) {
   return [authors, row.year, row.publication].filter((part) => part !== null && part !== undefined && part !== "").join(" · ");
 }
 
-export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId, onAdd, busy }: ChatPapersCardProps) {
+export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId }: ChatPapersCardProps) {
+  const router = useRouter();
   const groupId = useId();
   const [card, setCard] = useState(initialCard);
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, Outcome>>(new Map());
@@ -67,6 +67,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   const selectable = (row: PaperCardRow) => {
     const done = outcomes.get(row.key)?.status;
     if (done === "added" || done === "already") return false;
+    if (done === "similar") return anyway.has(row.key);
     const kind = row.projectMatch?.kind;
     return !kind || (kind === "similar" && anyway.has(row.key));
   };
@@ -85,7 +86,6 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   const showMore = canAct && card.pages.length > 0 && card.results.length < 25;
 
   async function add(keys: string[], acceptSimilar: string[]) {
-    if (onAdd) { onAdd(keys, acceptSimilar); return; }
     if (!canAct || adding) return;
     setAdding(true);
     setError(null);
@@ -94,7 +94,8 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       const next = new Map(outcomes);
       for (const result of data.results as Array<Outcome & { key: string }>) next.set(result.key, { status: result.status, sourceId: result.sourceId });
       setOutcomes(next);
-      setSelected((current) => new Set([...current].filter((key) => next.get(key)?.status !== "added" && next.get(key)?.status !== "already")));
+      if ((data.results as Array<{ status: string }>).some((result) => result.status === "added")) router.refresh();
+      setSelected((current) => new Set([...current].filter((key) => !["added", "already", "similar"].includes(next.get(key)?.status ?? ""))));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Something went wrong. Try again.");
     } finally {
@@ -142,7 +143,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
                   </span>
                 </span>
               </label>
-              {kind === "similar" ? (
+              {(kind === "similar" || outcomes.get(row.key)?.status === "similar") ? (
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 pb-2 pl-7 text-meta text-muted">
                   <input type="checkbox" className="size-4 accent-primary" checked={anyway.has(row.key)} aria-label={"Add anyway: " + row.title}
                     onChange={(event) => {
@@ -156,7 +157,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
                 <p className="pb-2.5 pl-7 text-meta font-medium text-foreground">
                   {OUTCOME_TEXT[outcomes.get(row.key)!.status]}
                   {outcomes.get(row.key)!.status === "failed" ? (
-                    <Button type="button" variant="ghost" size="sm" className="ml-2 min-h-11 underline" disabled={adding}
+                    <Button type="button" variant="ghost" size="sm" className="ml-2 min-h-11 underline" disabled={adding || reading}
                       onClick={() => void add(failedKeys, failedKeys.filter((key) => anyway.has(key)))}>Try again</Button>
                   ) : null}
                 </p>
@@ -172,13 +173,13 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
         </Button>
         <p role="status" className="text-meta text-muted">{`${chosen.length} selected`}</p>
         {showMore ? (
-          <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={loadingMore} onClick={() => void loadMore()}>
+          <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={loadingMore || reading} onClick={() => void loadMore()}>
             {loadingMore ? "Loading…" : "Show more"}
           </Button>
         ) : null}
         <Button type="button" variant="primary" size="sm" className="ml-auto min-h-11"
-          disabled={chosen.length === 0 || busy || adding || reading || (!canAct && !onAdd)}
-          onClick={() => void add(chosen.map((row) => row.key), chosen.filter((row) => row.projectMatch?.kind === "similar").map((row) => row.key))}>
+          disabled={chosen.length === 0 || adding || reading || !canAct}
+          onClick={() => void add(chosen.map((row) => row.key), chosen.filter((row) => anyway.has(row.key)).map((row) => row.key))}>
           {adding ? "Adding…" : `Add ${chosen.length} to project`}
         </Button>
       </footer>

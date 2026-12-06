@@ -25,6 +25,9 @@ describe("research chat cards", () => {
   it("round-trips a no-sources card and optional fields", () => {
     const c = { kind: "no-sources", suggestQuery: "sleep" } as const;
     expect(readResearchCard(storeResearchCard(c))).toEqual(c);
+    const counted = { ...c, sourceCount: 3 };
+    expect(readResearchCard(storeResearchCard(counted))).toEqual(counted);
+    expect(readResearchCard(storeResearchCard({ ...c, sourceCount: -1 }))).toBeNull();
     const full = card([row({ publisher: "P", volume: "1", issue: "2", pages: "3-4", pdfReuseLicense: "cc-by" })]);
     expect(readResearchCard(storeResearchCard(full))).toEqual(full);
   });

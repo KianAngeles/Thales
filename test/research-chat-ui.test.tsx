@@ -547,3 +547,38 @@ it("the no-sources card button sends its query as a paper search", async () => {
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(sentBody(1)).toMatchObject({ message: "Sleep and memory", intent: "paper-search" });
 });
+
+it("says the sources are not read yet when the project has sources but none can be read", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} totalSourceCount={5} />);
+  expect(screen.getByText("None of your sources is read yet. Read them in Sources, or say “find papers on …”.")).toBeTruthy();
+  expect(screen.queryByText(/No sources yet/)).toBeNull();
+  expect(screen.queryByRole("link", { name: "Generate a source card" })).toBeNull();
+});
+
+it("opens Sources from a no-sources card that knows the project has unread sources", async () => {
+  request.mockResolvedValueOnce(ndjson({ type: "session", sessionId: "saved-chat" },
+    { type: "card", card: { kind: "no-sources", suggestQuery: "Sleep and memory", sourceCount: 5 }, messageId: "m" }, { type: "saved" }));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} totalSourceCount={5} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "explain" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText(/None of your 5 sources has been read yet/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Sources" }).getAttribute("href")).toContain("panel=sources");
+  expect(screen.getByRole("button", { name: 'Find papers on "Sleep and memory"' })).toBeTruthy();
+});
+
+it("restores the Find papers chip with the draft when a send fails", async () => {
+  request.mockResolvedValueOnce(Response.json({ message: "Too fast." }, { status: 429 }));
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" }) as HTMLTextAreaElement;
+  const chip = screen.getByRole("button", { name: "Find papers" });
+  fireEvent.click(chip);
+  fireEvent.change(input, { target: { value: "sleep and memory" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText("Too fast.")).toBeTruthy();
+  expect(input.value).toBe("sleep and memory");
+  expect(chip.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(sentBody(1).intent).toBe("paper-search");
+});

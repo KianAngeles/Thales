@@ -18,6 +18,17 @@ export const searchUnavailableReply =
   "The paper search is unavailable right now. Try again in a minute, or add a source by hand in Sources.";
 /** What a provider is told in place of a stored card: never its titles or JSON. */
 export const cardHistoryText = "I showed a list of paper search results.";
+export const noSourcesHistoryText = "I asked for papers to be added first.";
+
+/** What a provider is told in place of any stored card. */
+export function historyTextForCard(card: ResearchChatCard) {
+  return card.kind === "no-sources" ? noSourcesHistoryText : cardHistoryText;
+}
+
+/** Sources in the project in any state: cheap and owner-scoped. */
+export function countProjectSources(userId: string, projectId: string) {
+  return prisma.researchSource.count({ where: { userId, projectId } });
+}
 
 export function noResultsReply(query: string) {
   return `I found nothing for "${query}". Try fewer or broader words.`;

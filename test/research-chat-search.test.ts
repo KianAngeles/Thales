@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   matches: vi.fn(),
   needing: vi.fn(),
   configured: vi.fn(),
+  count: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -21,6 +22,7 @@ vi.mock("@/src/lib/db/client", () => ({
   prisma: {
     chatSession: { findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
     chatMessage: { create: mocks.createMessage },
+    researchSource: { count: mocks.count },
   },
 }));
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -73,6 +75,7 @@ beforeEach(() => {
   mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["s1"] });
   mocks.matches.mockResolvedValue([]);
   mocks.needing.mockResolvedValue([]);
+  mocks.count.mockResolvedValue(0);
   mocks.search.mockResolvedValue({ ok: true, results: [paper(1), paper(2)], pages: [], failed: [] });
   mocks.create.mockImplementation(async () => ({ id: "chat-1", title: "t", updatedAt: new Date("2026-01-02"), _count: { messages: 2 } }));
   mocks.update.mockImplementation(async () => ({ id: "chat-1", title: "t", updatedAt: new Date("2026-01-03"), _count: { messages: 6 } }));
@@ -179,10 +182,30 @@ it("answers a non-search message at zero sources with the no-sources card, witho
   const response = await post("explain my methodology");
   expect(response.status).toBe(200);
   const [, card] = await events(response);
-  expect(card).toEqual({ type: "card", card: { kind: "no-sources", suggestQuery: "Does sleep help memory?" } });
-  expect(readResearchCard(savedMessages()[1].content)).toEqual({ kind: "no-sources", suggestQuery: "Does sleep help memory?" });
+  expect(card).toEqual({ type: "card", card: { kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 0 } });
+  expect(readResearchCard(savedMessages()[1].content)).toEqual({ kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 0 });
+  expect(mocks.count).toHaveBeenCalledWith({ where: { userId: "owner", projectId: project } });
   expect(mocks.streamReply).not.toHaveBeenCalled();
   expect(mocks.beginTurn).not.toHaveBeenCalled();
+});
+
+it("tells the no-sources card how many sources exist when none can be read", async () => {
+  mocks.buildContext.mockResolvedValue(null);
+  mocks.count.mockResolvedValue(5);
+  const [, card] = await events(await post("explain my methodology"));
+  expect(card.card).toEqual({ kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 5 });
+});
+
+it("falls back to the plain card when live annotation fails after the exchange is saved", async () => {
+  mocks.matches.mockRejectedValue(new Error("db down"));
+  const response = await post("find papers on sleep");
+  expect(response.status).toBe(200);
+  const [, card, saved] = await events(response);
+  expect(card.type).toBe("card");
+  expect(card.card.kind).toBe("papers");
+  expect(card.card.results.length).toBe(2);
+  expect(saved).toEqual({ type: "saved" });
+  expect(mocks.create).toHaveBeenCalledTimes(1);
 });
 
 it("suggests the title when there is no question, and still searches at zero sources", async () => {
@@ -207,7 +230,7 @@ it("sends a stored card turn to the provider as fixed text, never its titles", a
   expect(history).toEqual([
     { role: "USER", content: "earlier" },
     { role: "ASSISTANT", content: "I showed a list of paper search results." },
-    { role: "ASSISTANT", content: "I showed a list of paper search results." },
+    { role: "ASSISTANT", content: "I asked for papers to be added first." },
   ]);
 });
 

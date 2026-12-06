@@ -25,7 +25,8 @@ export type PapersCard = {
   pages: unknown[];
   failedProviders: string[];
 };
-export type NoSourcesCard = { kind: "no-sources"; suggestQuery: string };
+/** sourceCount: sources in the project (any state), when none can be read yet. */
+export type NoSourcesCard = { kind: "no-sources"; suggestQuery: string; sourceCount?: number };
 export type ResearchChatCard = PapersCard | NoSourcesCard;
 
 const cardPrefix = "\u001eresearch-chat:card\n";
@@ -62,7 +63,7 @@ const cardSchema = z.discriminatedUnion("kind", [
     pages: z.array(z.unknown()).max(10),
     failedProviders: z.array(z.string().max(100)).max(10),
   }),
-  z.object({ kind: z.literal("no-sources"), suggestQuery: z.string().max(300) }),
+  z.object({ kind: z.literal("no-sources"), suggestQuery: z.string().max(300), sourceCount: z.number().int().min(0).optional() }),
 ]);
 
 const rowStringCaps: Record<string, number> = {

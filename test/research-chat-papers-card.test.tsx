@@ -6,7 +6,8 @@ import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
 
-const mocks = vi.hoisted(() => ({ plan: vi.fn(), next: vi.fn(), fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ plan: vi.fn(), next: vi.fn(), fetch: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/src/features/research/actions/source-cards", () => ({
   planMissingCardsAction: mocks.plan, generateNextMissingCardAction: mocks.next,
 }));
@@ -62,9 +63,10 @@ it("locks an In project row and leaves it out of the count", () => {
   expect(screen.getByRole("button", { name: "Add 1 to project" })).toBeTruthy();
 });
 
-it("Add anyway enables a similar row and passes it as acceptSimilar", () => {
-  const onAdd = vi.fn();
-  render(<ChatPapersCard card={card([row(1, { projectMatch: { kind: "similar", sourceId: "s", needsCard: false } })])} {...ids} onAdd={onAdd} />);
+it("Add anyway enables a similar row and passes it as acceptSimilar", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  mocks.fetch.mockReturnValueOnce(reply(added(["k1"])));
+  render(<ChatPapersCard card={card([row(1, { projectMatch: { kind: "similar", sourceId: "s", needsCard: false } })])} {...ids} />);
   const box = screen.getByRole("checkbox", { name: /^Paper 1/ }) as HTMLInputElement;
   expect(box.disabled).toBe(true);
   expect(screen.getByText("Similar title in project")).toBeTruthy();
@@ -74,7 +76,8 @@ it("Add anyway enables a similar row and passes it as acceptSimilar", () => {
   expect(box.disabled).toBe(false);
   fireEvent.click(box);
   fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
-  expect(onAdd).toHaveBeenCalledWith(["k1"], ["k1"]);
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalled());
+  expect(importedBody()).toMatchObject({ keys: ["k1"], acceptSimilar: ["k1"] });
 });
 
 it("shows the selected count on the add button and disables it at 0", () => {
@@ -218,10 +221,10 @@ it("after a reload, shows the unread line for rows whose needsCard is true", asy
   mocks.plan.mockResolvedValue(plan(1));
   const match = (needsCard: boolean, id: string) => ({ projectMatch: { kind: "same" as const, sourceId: id, needsCard } });
   render(<ChatPapersCard card={card([row(1, match(true, "u1")), row(2, match(false, "r2")), row(3)])} {...ids} />);
-  expect(screen.getByText("Added 1 papers. 1 not read yet.")).toBeTruthy();
+  expect(screen.getByText("1 paper in this list not read yet.")).toBeTruthy();
   expect(mocks.plan).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Read them" }));
-  expect(await screen.findByText(/Read the 1 new papers/)).toBeTruthy();
+  expect(await screen.findByText(/Read the 1 new paper so I can answer from it\?/)).toBeTruthy();
   expect((mocks.plan.mock.calls[0][1] as FormData).getAll("onlySourceIds")).toEqual(["u1"]);
 });
 
@@ -243,4 +246,85 @@ it("hides Show more and disables Add without a session or message id", () => {
   fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
   expect((screen.getByRole("button", { name: "Add 1 to project" }) as HTMLButtonElement).disabled).toBe(true);
   expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+const pagesCard = (results: PaperCardRow[]) => ({ ...card(results), pages: [{ provider: "openalex", limit: 15, cursor: "c" }] });
+
+it("disables Show more and Try again while a read is running", async () => {
+  mocks.fetch.mockReturnValueOnce(reply({ results: [
+    { key: "k1", status: "added", sourceId: "src-k1" }, { key: "k2", status: "failed" },
+  ] }));
+  mocks.plan.mockResolvedValue(plan(1));
+  mocks.next.mockReturnValueOnce(new Promise(() => {}));
+  render(<ChatPapersCard card={pagesCard([row(1), row(2)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 2 to project" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Read papers" }));
+  expect(await screen.findByText("Reading 1 of 1…")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("refreshes the router after an import that added something, not after one that added nothing", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  mocks.fetch.mockReturnValueOnce(reply({ results: [{ key: "k1", status: "failed" }] }));
+  mocks.fetch.mockReturnValueOnce(reply(added(["k1"])));
+  addAll(1);
+  await screen.findByText("Couldn't add this one");
+  expect(mocks.refresh).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+});
+
+it("does not render a Find papers button for a one- or two-character suggestion", () => {
+  render(<ChatNoSourcesCard card={{ kind: "no-sources", suggestQuery: " ab " }} onSearch={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: /Find papers/ })).toBeNull();
+});
+
+it("the no-sources card with sources says none have been read and opens Sources", () => {
+  const onSearch = vi.fn();
+  const { rerender } = render(<ChatNoSourcesCard card={{ kind: "no-sources", suggestQuery: "Sleep", sourceCount: 5 }} onSearch={onSearch} sourcesHref="/x?panel=sources" />);
+  expect(screen.getByText("None of your 5 sources has been read yet, so I can't answer from them. Add their PDFs and read them in Sources, then ask again.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Sources" }).getAttribute("href")).toBe("/x?panel=sources");
+  fireEvent.click(screen.getByRole("button", { name: 'Find papers on "Sleep"' }));
+  expect(onSearch).toHaveBeenCalledWith("Sleep");
+  rerender(<ChatNoSourcesCard card={{ kind: "no-sources", suggestQuery: "Sleep", sourceCount: 1 }} onSearch={onSearch} sourcesHref="/x?panel=sources" />);
+  expect(screen.getByText("Your 1 source hasn't been read yet, so I can't answer from it. Add its PDF and read it in Sources, then ask again.")).toBeTruthy();
+  rerender(<ChatNoSourcesCard card={{ kind: "no-sources", suggestQuery: "Sleep", sourceCount: 0 }} onSearch={onSearch} sourcesHref="/x?panel=sources" />);
+  expect(screen.getByText("Add a few papers first so I can answer from them.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open Sources" })).toBeNull();
+});
+
+it("uses singular wording for one result, one added paper and one unread paper", async () => {
+  mocks.plan.mockResolvedValue(plan(1));
+  mocks.fetch.mockReturnValueOnce(reply(added(["k1"])));
+  addAll(1);
+  expect(screen.getByText("1 result")).toBeTruthy();
+  expect(await screen.findByText("Read the 1 new paper so I can answer from it? Uses up to 40 credits. You have 640 left.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(screen.getByText("Added 1 paper. 1 not read yet.")).toBeTruthy();
+});
+
+it("after a reload, the unread line does not claim the papers were just added", () => {
+  const match = (id: string) => ({ projectMatch: { kind: "same" as const, sourceId: id, needsCard: true } });
+  const { unmount } = render(<ChatPapersCard card={card([row(1, match("u1"))])} {...ids} />);
+  expect(screen.getByText("1 paper in this list not read yet.")).toBeTruthy();
+  unmount();
+  render(<ChatPapersCard card={card([row(1, match("u1")), row(2, match("u2"))])} {...ids} />);
+  expect(screen.getByText("2 papers in this list not read yet.")).toBeTruthy();
+});
+
+it("offers Add anyway on a row that came back similar from an import", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  mocks.fetch.mockReturnValueOnce(reply({ results: [{ key: "k1", status: "similar", sourceId: "s9" }] }));
+  addAll(1);
+  expect(await screen.findByText("Similar title: not added")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Add anyway: Paper 1" }));
+  const box = screen.getByRole("checkbox", { name: /^Paper 1/ }) as HTMLInputElement;
+  expect(box.disabled).toBe(false);
+  fireEvent.click(box);
+  mocks.fetch.mockReturnValueOnce(reply(added(["k1"])));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+  expect(importedBody(1)).toMatchObject({ keys: ["k1"], acceptSimilar: ["k1"] });
 });

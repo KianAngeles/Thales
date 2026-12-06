@@ -35,6 +35,8 @@ export type ResearchChatProps = {
   projectTitle: string;
   /** Sources in the pack, so the label can say what "grounded" means here. */
   sourceCount: number;
+  /** Every source in the project, readable or not. Defaults to sourceCount. */
+  totalSourceCount?: number;
   launchToken?: string;
   sessionId?: string;
   /** Shown by the workspace's top bar, not by the chat itself. */
@@ -46,7 +48,7 @@ export type ResearchChatProps = {
 };
 
 export function ResearchChat({
-  projectId, sourceCount, launchToken, sessionId, initialTurns = [], sources, writeSections = [], onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = [], sources, writeSections = [], onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -63,6 +65,7 @@ export function ResearchChat({
   const mounted = useRef(false);
   const projectPath = "/research/" + encodeURIComponent(projectId);
   const panel = useResearchContextPanel();
+  const sourcesHref = panel ? panel.tabHref("sources") : projectPath + "?panel=sources";
 
   useEffect(() => {
     mounted.current = true;
@@ -121,6 +124,7 @@ export function ResearchChat({
         );
         setTurns((current) => current.slice(0, -2));
         if (!continuing) setDraft(message);
+        if (intent === PAPER_SEARCH_INTENT) setFindPapers(true);
         return;
       }
 
@@ -287,7 +291,7 @@ export function ResearchChat({
                           <ChatPapersCard card={turn.card} projectId={projectId}
                             sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
                         ) : turn.card?.kind === "no-sources" ? (
-                          <ChatNoSourcesCard card={turn.card} disabled={sending}
+                          <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref}
                             onSearch={(query) => { void send(query, PAPER_SEARCH_INTENT); }} />
                         ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
                           sourceIds={turn.sourceIds} sources={sources} />
@@ -328,9 +332,9 @@ export function ResearchChat({
           </p>
         ) : null}
 
-        {sourceCount === 0 ? (
+        {totalSourceCount === 0 ? (
           <p className="text-ui text-muted">
-            <Link href={panel ? panel.tabHref("sources") : projectPath + "?panel=sources"} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
+            <Link href={sourcesHref} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
               Generate a source card
             </Link>{" "}or find papers to get started.
           </p>
@@ -358,7 +362,9 @@ export function ResearchChat({
             </button>
             <span id={composerId + "-hint"} className="min-w-0 truncate text-meta text-faint">
               {sourceCount === 0
-                ? "No sources yet. Say “find papers on …” to start."
+                ? totalSourceCount === 0
+                  ? "No sources yet. Say “find papers on …” to start."
+                  : "None of your sources is read yet. Read them in Sources, or say “find papers on …”."
                 : `Grounded on ${sourceCount} source${sourceCount === 1 ? "" : "s"}`}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2">
