@@ -3,6 +3,7 @@ import "server-only";
 import { ChatMessageRole, ChatSessionMode, ChatSessionSurface } from "@prisma/client";
 import { readResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
+import { annotateResearchCards } from "@/src/features/research/server/chat-search";
 import { prisma } from "@/src/lib/db/client";
 
 const recentFirst = [{ updatedAt: "desc" }, { id: "desc" }] as const;
@@ -46,15 +47,23 @@ export async function readProjectResearchChat(userId: string, projectId: string,
     },
   });
   if (!chat) return null;
+  const replies = chat.messages.map((message) =>
+    message.role === ChatMessageRole.USER ? null : readResearchReply(message.content));
+  // One load of matches for the whole chat, not one per card.
+  const cards = await annotateResearchCards(userId, projectId, replies.map((reply) => (reply && "card" in reply ? reply.card : undefined)));
   return {
     id: chat.id,
     title: chat.title,
-    turns: chat.messages.map((message) => ({
-      role: message.role === ChatMessageRole.USER ? "user" : "assistant",
-      ...(message.role === ChatMessageRole.USER ? { text: message.content } : readResearchReply(message.content)),
-      provider: message.provider ?? undefined,
-      model: message.model ?? undefined,
-      sourceIds: message.researchSourceIds?.length ? message.researchSourceIds : undefined,
-    })),
+    turns: chat.messages.map((message, index) => {
+      const reply = replies[index];
+      const card = cards[index];
+      return {
+        role: message.role === ChatMessageRole.USER ? "user" : "assistant",
+        ...(reply ? { ...reply, ...(card ? { card } : {}) } : { text: message.content }),
+        provider: message.provider ?? undefined,
+        model: message.model ?? undefined,
+        sourceIds: message.researchSourceIds?.length ? message.researchSourceIds : undefined,
+      };
+    }),
   };
 }
