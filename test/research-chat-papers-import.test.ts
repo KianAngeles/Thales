@@ -5,28 +5,33 @@ import { storeResearchCard } from "@/src/features/research/domain/chat-reply";
 import type { ScholarResult } from "@/src/features/research/domain/scholar";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), limit: vi.fn(), project: vi.fn(), message: vi.fn(), insert: vi.fn(), revalidate: vi.fn(),
+  auth: vi.fn(), limit: vi.fn(), project: vi.fn(), message: vi.fn(), insert: vi.fn(), revalidate: vi.fn(), attach: vi.fn(),
 }));
 vi.mock("@/src/lib/config/env", () => ({ env: { rateLimitHmacKey: "fixture-key" } }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { chatMessage: { findFirst: mocks.message } } }));
 vi.mock("@/src/server/guards/require-api-user", () => ({ requireApiUser: mocks.auth }));
 vi.mock("@/src/server/guards/rate-limit", () => ({
   checkRateLimit: mocks.limit,
-  rateLimits: { researchImport: "import" },
+  rateLimits: { researchImport: "import", researchPdfFetch: "pdf" },
   retryAfterSeconds: () => 10,
 }));
 vi.mock("@/src/features/research/server/projects", () => ({ readOwnedProject: mocks.project }));
 vi.mock("@/src/features/research/server/chat-search", () => ({ annotateResearchCards: vi.fn() }));
-vi.mock("@/src/features/research/server/scholar/import-source", () => ({ importScholarSource: mocks.insert }));
+vi.mock("@/src/features/research/server/scholar/import-source", () => ({
+  importScholarSource: mocks.insert, attachOpenAccessPdf: mocks.attach,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
-function paper(key: string, doi: string | null = null, title = "Paper " + key): ScholarResult {
+function paper(key: string, doi: string | null = null, title = "Paper " + key, extra: Partial<ScholarResult> = {}): ScholarResult {
   return {
     key, externalId: key, doi, provider: "crossref", title, authors: [], year: 2018, publication: "PeerJ",
     type: "journal-article", abstract: "An abstract.", citedByCount: 1, isOpenAccess: false, pdfUrl: null,
-    landingUrl: null,
+    landingUrl: null, ...extra,
   };
 }
+
+const withPdf = (key: string, pdfUrl = "https://journals.example.org/" + key + ".pdf", license?: string) =>
+  paper(key, null, "Paper " + key, { pdfUrl, isOpenAccess: true, ...(license ? { pdfReuseLicense: license } : {}) });
 
 function storeCard(results: ScholarResult[]) {
   return storeResearchCard({ kind: "papers", query: "q", filters: {}, results, pages: [], failedProviders: [] });
@@ -49,13 +54,95 @@ beforeEach(() => {
   mocks.insert.mockImplementation(async (_u: string, _p: string, result: ScholarResult) => ({
     status: "added", source: { id: "src-" + result.key, title: result.title },
   }));
+  mocks.attach.mockResolvedValue(null);
+});
+
+const pdfLimitCalls = () => mocks.limit.mock.calls.filter(([rule]) => rule === "pdf").length;
+
+it("saves an allowed open-access PDF after adding, through the PDF fetch limit", async () => {
+  const row = withPdf("a");
+  mocks.message.mockResolvedValue({ content: storeCard([row]) });
+  const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
+  expect(results).toEqual([{ key: "a", status: "added", sourceId: "src-a", title: "Paper a", pdf: "saved" }]);
+  expect(mocks.attach).toHaveBeenCalledWith("owner", "paper", "src-a", expect.objectContaining({ key: "a", pdfUrl: row.pdfUrl }));
+  expect(mocks.limit).toHaveBeenCalledWith("pdf", "owner");
+});
+
+it("counts a PDF whose text could not be extracted as saved", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([withPdf("a")]) });
+  mocks.attach.mockResolvedValue("The PDF was saved, but its text could not be extracted.");
+  const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
+  expect(results[0]).toMatchObject({ status: "added", pdf: "saved" });
+});
+
+it("skips a PDF its licence does not allow storing, and a result with no PDF", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([withPdf("a", "https://arxiv.org/pdf/2101.00001"), paper("b")]) });
+  const { results } = await (await POST(request({ ...base, keys: ["a", "b"] }))).json();
+  expect(results.map((row: { pdf?: string }) => row.pdf)).toEqual(["not-allowed", "none"]);
+  expect(results.map((row: { status: string }) => row.status)).toEqual(["added", "added"]);
+  expect(mocks.attach).not.toHaveBeenCalled();
+  expect(pdfLimitCalls()).toBe(0);
+});
+
+it("saves an arXiv PDF that carries a reuse licence", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([withPdf("a", "https://arxiv.org/pdf/2101.00001", "cc-by-4.0")]) });
+  const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
+  expect(results[0].pdf).toBe("saved");
+});
+
+it("keeps the add when the PDF fetch throws or reports a problem", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([withPdf("a"), withPdf("b")]) });
+  mocks.attach
+    .mockRejectedValueOnce(new Error("network down"))
+    .mockResolvedValueOnce("The PDF could not be obtained. You can still upload a copy.");
+  const response = await POST(request({ ...base, keys: ["a", "b"] }));
+  expect(response.status).toBe(200);
+  const { results } = await response.json();
+  expect(results).toEqual([
+    { key: "a", status: "added", sourceId: "src-a", title: "Paper a", pdf: "failed" },
+    { key: "b", status: "added", sourceId: "src-b", title: "Paper b", pdf: "failed" },
+  ]);
+});
+
+it("marks the rest limit once the PDF fetch limit is hit mid-batch, still adding them", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([withPdf("a"), withPdf("b"), paper("c"), withPdf("d")]) });
+  mocks.limit.mockImplementation(async (rule: string) => ({ ok: rule !== "pdf" || pdfLimitCalls() <= 1 }));
+  const { results } = await (await POST(request({ ...base, keys: ["a", "b", "c", "d"] }))).json();
+  expect(results.map((row: { status: string }) => row.status)).toEqual(["added", "added", "added", "added"]);
+  expect(results.map((row: { pdf?: string }) => row.pdf)).toEqual(["saved", "limit", "none", "limit"]);
+  expect(mocks.attach).toHaveBeenCalledTimes(1);
+  expect(pdfLimitCalls()).toBe(2);
+});
+
+it("fetches the PDFs one after another", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([withPdf("a"), withPdf("b")]) });
+  let active = 0;
+  let most = 0;
+  mocks.attach.mockImplementation(async () => {
+    active += 1;
+    most = Math.max(most, active);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    active -= 1;
+    return null;
+  });
+  await POST(request({ ...base, keys: ["a", "b"] }));
+  expect(most).toBe(1);
+  expect(mocks.attach).toHaveBeenCalledTimes(2);
+});
+
+it("tries no PDF for a row that was not added", async () => {
+  mocks.message.mockResolvedValue({ content: storeCard([withPdf("a")]) });
+  mocks.insert.mockResolvedValue({ status: "duplicate", source: { id: "old", title: "Old" } });
+  const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
+  expect(results[0]).toEqual({ key: "a", status: "already", sourceId: "old", title: "Old" });
+  expect(mocks.attach).not.toHaveBeenCalled();
 });
 
 it("imports from a stored card with no ticket, however old", async () => {
   const response = await POST(request({ ...base, keys: ["a"] }));
   expect(response.status).toBe(200);
   expect((await response.json()).results).toEqual([
-    { key: "a", status: "added", sourceId: "src-a", title: "Paper a" },
+    { key: "a", status: "added", sourceId: "src-a", title: "Paper a", pdf: "none" },
   ]);
   expect(mocks.insert).toHaveBeenCalledWith("owner", "paper", expect.objectContaining({ key: "a" }), false);
   expect(mocks.limit).toHaveBeenCalledTimes(1);
