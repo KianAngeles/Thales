@@ -135,3 +135,19 @@ it("still blocks an unsafe host deep in a redirect chain", async () => {
   await expect(fetchScholarPdf(pdf, email)).rejects.toThrow("public publisher address");
   expect(wire.request).toHaveBeenCalledTimes(4);
 });
+
+it("downloads when HEAD gives no size, still capping the streamed body", async () => {
+  reply(200, { "content-type": "application/pdf" });
+  reply(200, { "content-type": "application/pdf" }, bytes);
+  expect(Buffer.from(await fetchScholarPdf(pdf, email)).toString("utf8")).toBe(bytes);
+});
+
+it("uses the time it is given for one link", async () => {
+  const headers = { "content-type": "application/pdf", "content-length": String(bytes.length) };
+  reply(200, headers);
+  reply(200, headers, bytes);
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  await fetchScholarPdf(pdf, email, null, 5_000);
+  expect(timeout).toHaveBeenCalledWith(5_000);
+  timeout.mockRestore();
+});

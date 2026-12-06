@@ -92,7 +92,8 @@ it("adds Unpaywall's locations by DOI with their own licence and host type", asy
   const found = await findOpenAccessPdfLinks(paper({ pdfUrl: "https://journal.example/x.pdf", pdfReuseLicense: "cc-by" }));
   expect(found.links.map((item) => item.url)).toEqual(["https://repo.example.org/x.pdf", "https://journal.example/x.pdf"]);
   const [url, init] = vi.mocked(fetch).mock.calls[0] as [URL, RequestInit];
-  expect(String(url)).toBe("https://api.unpaywall.org/v2/10.1234%2Fabc?email=scholar%40example.org");
+  // Unpaywall takes the DOI as a path with its slash intact: /v2/10.1234/abc.
+  expect(String(url)).toBe("https://api.unpaywall.org/v2/10.1234/abc?email=scholar%40example.org");
   expect(init).toMatchObject({ redirect: "error" });
 });
 
@@ -104,6 +105,12 @@ it("orders the search's OpenAlex locations best first, then the others", async (
   expect(found.links.map((item) => item.url)).toEqual([
     "https://best.example/x.pdf", "https://other.example/x.pdf", "https://third.example/x.pdf",
   ]);
+});
+
+it("encodes DOI characters inside each path segment but keeps the slash", async () => {
+  await findOpenAccessPdfLinks(paper({ doi: "10.1002/(sici)1097-4571(199806)49:8<693::aid-asi4>3.0.co;2-o" }));
+  const [url] = vi.mocked(fetch).mock.calls[0] as [URL];
+  expect(new URL(String(url)).pathname).toBe("/v2/10.1002/(sici)1097-4571(199806)49%3A8%3C693%3A%3Aaid-asi4%3E3.0.co%3B2-o");
 });
 
 it("skips Unpaywall without a contact email or a DOI, and survives an Unpaywall failure", async () => {
@@ -138,7 +145,9 @@ it("tries the next link when the first is refused, and stops at the first PDF th
   expect(mocks.fetchPdf.mock.calls.map(([url, , license]) => [url, license])).toEqual([
     ["https://refuses.example/x.pdf", null], ["https://works.example/x.pdf", "cc-by"],
   ]);
-  expect(mocks.info).toHaveBeenCalledWith("open-access PDF saved", { host: "works.example", attempt: 2 });
+  // Host and reason go in the message text: the dev log drops context objects.
+  expect(mocks.info).toHaveBeenCalledWith("open-access PDF link failed: refuses.example (try 1 of 3): The publisher did not provide a downloadable PDF.");
+  expect(mocks.info).toHaveBeenCalledWith("open-access PDF saved: works.example (try 2 of 3)");
 });
 
 it("reports the last failure when every link fails, trying each once in order", async () => {
@@ -156,4 +165,40 @@ it("counts a scanned PDF as saved and says its text could not be extracted", asy
   mocks.fetchPdf.mockResolvedValueOnce(new TextEncoder().encode("%PDF-1.4"));
   const saved = await attachOpenAccessPdf("owner", "project", "source", paper(), [link("https://a.example/x.pdf")]);
   expect(saved).toEqual({ saved: true, host: "a.example", message: "The PDF was saved, but its text could not be extracted." });
+});
+
+it("stops at an upload or storage error instead of downloading more copies", async () => {
+  mocks.fetchPdf.mockResolvedValue(new TextEncoder().encode("%PDF-1.4"));
+  mocks.upload.mockResolvedValueOnce({ status: "error", message: "Too many uploads at once. Try again shortly." });
+  const saved = await attachOpenAccessPdf("owner", "project", "source", paper(), [link("https://a.example/x.pdf"), link("https://b.example/x.pdf")]);
+  expect(saved).toEqual({ saved: false, message: "Too many uploads at once. Try again shortly." });
+  expect(mocks.fetchPdf).toHaveBeenCalledTimes(1);
+});
+
+it("moves on when a downloaded file is not a usable PDF", async () => {
+  storesFine();
+  mocks.fetchPdf.mockResolvedValue(new TextEncoder().encode("%PDF-1.4"));
+  mocks.upload.mockReset();
+  mocks.upload
+    .mockResolvedValueOnce({ status: "invalid", fieldErrors: { file: "That file is not a readable PDF." } })
+    .mockResolvedValueOnce({ status: "success", documentId: "doc-1" });
+  const saved = await attachOpenAccessPdf("owner", "project", "source", paper(), [link("https://a.example/x.pdf"), link("https://b.example/x.pdf")]);
+  expect(saved).toMatchObject({ saved: true, host: "b.example" });
+});
+
+it("shares one 30 second budget across a paper's links", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(0);
+    mocks.fetchPdf.mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 20_000);
+      throw new ScholarPdfError("The PDF download timed out.");
+    });
+    const links = [link("https://a.example/x.pdf"), link("https://b.example/x.pdf"), link("https://c.example/x.pdf")];
+    const saved = await attachOpenAccessPdf("owner", "project", "source", paper(), links);
+    expect(saved).toEqual({ saved: false, message: "The PDF download timed out." });
+    expect(mocks.fetchPdf.mock.calls.map((call) => call[3])).toEqual([12_000, 10_000]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

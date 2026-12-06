@@ -10,7 +10,10 @@ import { createPdfDocumentFromUpload } from "@/src/features/documents/server/upl
 import { MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
 import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
-import { fetchScholarPdf, ScholarPdfError } from "./pdf-fetch";
+import { fetchScholarPdf, PDF_FETCH_TIMEOUT_MS, ScholarPdfError } from "./pdf-fetch";
+
+/** One paper's links share this much download time, so one add can't stall for a minute. */
+const PDF_PAPER_BUDGET_MS = 30_000;
 
 const log = createLogger("research.scholar");
 
@@ -111,28 +114,41 @@ export async function attachOpenAccessPdf(
 ): Promise<OpenAccessPdfSave> {
   if (!env.scholarContactEmail) return { saved: false, message: "Automatic PDF download is unavailable. You can still upload a copy." };
   let message = "The PDF could not be obtained. You can still upload a copy.";
-  for (const [index, link] of links.slice(0, MAX_PDF_ATTEMPTS).entries()) {
+  const tries = links.slice(0, MAX_PDF_ATTEMPTS);
+  const deadline = Date.now() + PDF_PAPER_BUDGET_MS;
+  // Host, try and our own error text go in the message: the dev log drops context objects.
+  const failed = (host: string, index: number, reason: string) =>
+    log.info(`open-access PDF link failed: ${host} (try ${index + 1} of ${tries.length}): ${reason}`);
+  for (const [index, link] of tries.entries()) {
     const host = new URL(link.url).hostname;
+    const left = deadline - Date.now();
+    if (left <= 1_000) break;
     let bytes;
     try {
-      bytes = await fetchScholarPdf(link.url, env.scholarContactEmail, link.license);
+      bytes = await fetchScholarPdf(link.url, env.scholarContactEmail, link.license, Math.min(PDF_FETCH_TIMEOUT_MS, left));
     } catch (error) {
       message = error instanceof ScholarPdfError ? error.message : "The PDF could not be obtained. You can still upload a copy.";
-      log.info("open-access PDF link failed", { host, attempt: index + 1, reason: message });
+      failed(host, index, message);
       continue;
     }
     const data = new FormData();
     data.set("file", new File([bytes], "scholarly-paper.pdf", { type: "application/pdf" }));
     data.set("title", result.title.slice(0, 120));
     const stored = await createPdfDocumentFromUpload(data, DocumentOrigin.RESEARCH_SOURCE);
-    if (stored.status === "error" || stored.status === "invalid") {
-      message = stored.status === "error" ? stored.message : stored.fieldErrors.file ?? "The retrieved PDF could not be processed.";
-      log.info("open-access PDF link failed", { host, attempt: index + 1, reason: message });
+    // An upload or storage error (rate limit, storage down) would fail for every
+    // copy, so stop; a file that is not a usable PDF may have a better copy elsewhere.
+    if (stored.status === "error") {
+      failed(host, index, stored.message);
+      return { saved: false, message: stored.message };
+    }
+    if (stored.status === "invalid") {
+      message = stored.fieldErrors.file ?? "The retrieved PDF could not be processed.";
+      failed(host, index, message);
       continue;
     }
     const access = await attachScholarDocument(userId, projectId, sourceId, stored.documentId);
     if (!access) return { saved: false, message: "The PDF could not be linked to this source." };
-    log.info("open-access PDF saved", { host, attempt: index + 1 });
+    log.info(`open-access PDF saved: ${host} (try ${index + 1} of ${tries.length})`);
     return { saved: true, host, message: access === "FULL_TEXT" ? null : PDF_SAVED_WITHOUT_TEXT };
   }
   return { saved: false, message };

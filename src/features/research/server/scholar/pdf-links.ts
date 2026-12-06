@@ -4,7 +4,10 @@ import { z } from "zod";
 import type { ScholarPdfLink, ScholarResult } from "@/src/features/research/domain/scholar";
 import { rankPdfLinks } from "@/src/features/research/domain/scholar-pdf";
 import { env } from "@/src/lib/config/env";
+import { createLogger } from "@/src/lib/logger";
 import { normalizeDoi } from "./normalize";
+
+const log = createLogger("research.scholar");
 
 const UNPAYWALL_ORIGIN = "https://api.unpaywall.org";
 const UNPAYWALL_TIMEOUT_MS = 6_000;
@@ -19,7 +22,8 @@ const unpaywallRecord = z.object({
 
 /** Unpaywall's open PDF locations for a DOI. Any failure means no extra links, never an error. */
 async function lookupUnpaywallLinks(doi: string, email: string): Promise<ScholarPdfLink[]> {
-  const url = new URL("/v2/" + encodeURIComponent(doi), UNPAYWALL_ORIGIN);
+  // The DOI is a path with its slash intact (/v2/10.1234/abc); only each segment is encoded.
+  const url = new URL("/v2/" + doi.split("/").map(encodeURIComponent).join("/"), UNPAYWALL_ORIGIN);
   url.searchParams.set("email", email);
   try {
     const response = await fetch(url, {
@@ -30,6 +34,7 @@ async function lookupUnpaywallLinks(doi: string, email: string): Promise<Scholar
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
+      log.info(`unpaywall lookup returned ${response.status}`);
       return [];
     }
     const parsed = unpaywallRecord.safeParse(await response.json());
@@ -38,6 +43,7 @@ async function lookupUnpaywallLinks(doi: string, email: string): Promise<Scholar
       ? [{ url: place.url_for_pdf, license: place.license ?? null, repository: place.host_type === "repository" }]
       : []);
   } catch {
+    log.info("unpaywall lookup failed");
     return [];
   }
 }
