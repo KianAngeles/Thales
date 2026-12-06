@@ -38,7 +38,10 @@ async function lookupUnpaywallLinks(doi: string, email: string): Promise<Scholar
       return [];
     }
     const parsed = unpaywallRecord.safeParse(await response.json());
-    if (!parsed.success) return [];
+    if (!parsed.success) {
+      log.info("unpaywall response not understood");
+      return [];
+    }
     return (parsed.data.oa_locations ?? []).flatMap((place) => place.url_for_pdf
       ? [{ url: place.url_for_pdf, license: place.license ?? null, repository: place.host_type === "repository" }]
       : []);
