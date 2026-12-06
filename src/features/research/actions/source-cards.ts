@@ -264,6 +264,8 @@ export type BatchCardFormState = {
   plan?: {
     /** How many cards will actually be generated, not attempted. */
     count: number;
+    /** What one card may use, from the same hold a generation reserves. */
+    cardCredits: number;
     /** Credits left in the current period, read live rather than estimated. */
     remainingCredits: number;
     allowanceCredits: number;
@@ -329,6 +331,7 @@ export async function planMissingCardsAction(
   return {
     plan: {
       count: pending.length,
+      cardCredits: cardEstimate().credits,
       remainingCredits: usage.remainingCredits,
       allowanceCredits: usage.allowanceCredits,
       resetsAt: usage.resetsAt,
