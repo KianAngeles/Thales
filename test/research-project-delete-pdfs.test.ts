@@ -31,18 +31,18 @@ vi.mock("@/src/features/documents/server/remove-stored-files", () => ({ removeSt
 const { deleteProject } = await import("@/src/features/research/server/projects");
 
 type Row = {
-  id: string; origin: string; storageBucket: string | null; storagePath: string | null;
+  id: string; origin: string; collectionId: string | null; storageBucket: string | null; storagePath: string | null;
   summary: { id: string } | null; flashcardSet: { id: string } | null; quizSet: { id: string } | null;
   _count: { researchSources: number; chatSessions: number; progressEvents: number };
 };
 const doc = (id: string, extra: Partial<Row> = {}, counts: Partial<Row["_count"]> = {}): Row => ({
-  id, origin: "RESEARCH_SOURCE", storageBucket: "documents", storagePath: `user-1/${id}.pdf`,
+  id, origin: "RESEARCH_SOURCE", collectionId: null, storageBucket: "documents", storagePath: `user-1/${id}.pdf`,
   summary: null, flashcardSet: null, quizSet: null,
   ...extra, _count: { researchSources: 0, chatSessions: 0, progressEvents: 0, ...counts },
 });
 
 const use = (extra = {}) => ({
-  origin: "RESEARCH_SOURCE", otherSources: 0, chatSessions: 0, progressEvents: 0,
+  origin: "RESEARCH_SOURCE", inCollection: false, otherSources: 0, chatSessions: 0, progressEvents: 0,
   summary: false, flashcardSet: false, quizSet: false, attachedToMessage: false, ...extra,
 });
 
@@ -65,7 +65,7 @@ describe("the orphan rule", () => {
     expect(isOrphanedDocument(use({ origin: "CHAT_ATTACHMENT" }))).toBe(true);
     expect(isOrphanedDocument(use({ origin: "LIBRARY" }))).toBe(false);
     for (const used of [
-      { otherSources: 1 }, { chatSessions: 1 }, { progressEvents: 1 }, { summary: true },
+      { inCollection: true }, { otherSources: 1 }, { chatSessions: 1 }, { progressEvents: 1 }, { summary: true },
       { flashcardSet: true }, { quizSet: true }, { attachedToMessage: true },
     ]) expect(isOrphanedDocument(use(used)), JSON.stringify(used)).toBe(false);
   });
@@ -89,6 +89,29 @@ describe("deleting a project", () => {
     await deleteProject("user-1", { projectId: "p1" });
     expect(mocks.documentDelete).not.toHaveBeenCalled();
     expect(mocks.removeFiles).not.toHaveBeenCalled();
+  });
+
+  it("keeps a hidden PDF that sits in a Library collection", async () => {
+    mocks.documentFind.mockReset();
+    mocks.documentFind.mockResolvedValueOnce([doc("filed", { collectionId: "c1" })]);
+    await deleteProject("user-1", { projectId: "p1" });
+    expect(mocks.documentDelete).not.toHaveBeenCalled();
+  });
+
+  it("keeps a PDF a chat attached while the project was being deleted", async () => {
+    mocks.documentFind.mockReset();
+    mocks.documentFind.mockResolvedValueOnce([doc("a"), doc("b")]).mockResolvedValueOnce([]);
+    mocks.messageFind.mockResolvedValueOnce([]).mockResolvedValueOnce([{ attachedDocumentId: "b" }]);
+    mocks.documentDelete.mockImplementationOnce(async () => {
+      mocks.events.push("delete documents");
+      return { count: 1 };
+    });
+    await deleteProject("user-1", { projectId: "p1" });
+    const recheck = mocks.messageFind.mock.calls[1][0];
+    expect(recheck.where).toMatchObject({ attachedDocumentId: { in: ["a", "b"] }, session: { userId: "user-1" } });
+    expect(mocks.documentDelete.mock.calls[0][0].where.id).toEqual({ in: ["a"] });
+    expect(mocks.events.indexOf("delete project")).toBeLessThan(mocks.events.indexOf("delete documents"));
+    expect(mocks.removeFiles).toHaveBeenCalledWith([{ storageBucket: "documents", storagePath: "user-1/a.pdf" }]);
   });
 
   it("keeps a PDF another project also uses", async () => {
@@ -117,7 +140,7 @@ describe("deleting a project", () => {
     mocks.documentDelete.mockResolvedValueOnce({ count: 1 });
     await deleteProject("user-1", { projectId: "p1" });
     expect(mocks.documentDelete.mock.calls[0][0].where).toMatchObject({
-      id: { in: ["a", "b"] }, userId: "user-1", origin: { not: "LIBRARY" },
+      id: { in: ["a", "b"] }, userId: "user-1", origin: { not: "LIBRARY" }, collectionId: null,
       researchSources: { none: {} }, chatSessions: { none: {} }, progressEvents: { none: {} },
       summary: { is: null }, flashcardSet: { is: null }, quizSet: { is: null },
     });

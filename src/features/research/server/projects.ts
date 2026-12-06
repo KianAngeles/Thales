@@ -4,7 +4,7 @@ import { DocumentOrigin, Prisma, ResearchPhase } from "@prisma/client";
 
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
-import { documentUseSelect, keepOrphaned, orphanedDocumentWhere } from "@/src/features/documents/domain/orphan-documents.mjs";
+import { attachedDocumentIds, documentUseSelect, keepOrphaned, orphanedDocumentWhere } from "@/src/features/documents/domain/orphan-documents.mjs";
 import { removeStoredDocumentFiles } from "@/src/features/documents/server/remove-stored-files";
 import { MAX_ACTIVE_RESEARCH_PROJECTS } from "@/src/features/research/domain/limits";
 import type {
@@ -201,29 +201,31 @@ export async function deleteProject(
       where: { userId, researchSources: { some: { projectId, userId } } },
       select: documentUseSelect(projectId),
     });
-    const attached = candidates.length === 0 ? [] : await tx.chatMessage.findMany({
-      where: {
-        attachedDocumentId: { in: candidates.map((row) => row.id) },
-        session: { userId, OR: [{ researchProjectId: null }, { researchProjectId: { not: projectId } }] },
-      },
-      select: { attachedDocumentId: true },
+    const attached = await attachedDocumentIds(tx, candidates.map((row) => row.id), {
+      userId,
+      OR: [{ researchProjectId: null }, { researchProjectId: { not: projectId } }],
     });
-    const doomed = keepOrphaned(candidates, new Set(attached.map((message) => message.attachedDocumentId ?? "")));
+    const doomed = keepOrphaned(candidates, attached);
 
     const result = await tx.researchProject.deleteMany({ where: { id: projectId, userId } });
     if (result.count === 0) return null;
     if (doomed.length === 0) return [];
 
-    // The rule again, now that the project's sources are gone, so a document
-    // something else started using in the meantime survives.
-    const ids = doomed.map((row) => row.id);
+    // The rule again, now that the project's sources and chats are gone, so a
+    // document something started using in the meantime survives. Message
+    // attachments have no foreign key, so they are read again here.
+    const attachedNow = await attachedDocumentIds(tx, doomed.map((row) => row.id), { userId });
+    const still = doomed.filter((row) => !attachedNow.has(row.id));
+    if (still.length === 0) return [];
+    const ids = still.map((row) => row.id);
     const deleted = await tx.document.deleteMany({
+      // `origin` repeats the shared rule with the Prisma enum, for typing only.
       where: { id: { in: ids }, userId, ...orphanedDocumentWhere, origin: { not: DocumentOrigin.LIBRARY } },
     });
-    if (deleted.count === ids.length) return doomed;
+    if (deleted.count === ids.length) return still;
     const survivors = new Set((await tx.document.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row) => row.id));
-    return doomed.filter((row) => !survivors.has(row.id));
-  });
+    return still.filter((row) => !survivors.has(row.id));
+  }, { timeout: 10_000 });
   if (removed === null) return false;
   if (removed.length > 0) {
     await removeStoredDocumentFiles(removed.map(({ storageBucket, storagePath }) => ({ storageBucket, storagePath })))

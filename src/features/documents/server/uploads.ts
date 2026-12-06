@@ -58,8 +58,8 @@ export type PdfUploadResult =
  * Re-uploading a file the user already has should reuse that document
  * rather than create a second copy — the same PDF re-attached in chat is
  * the same study material, along with any summary or cards already made
- * from it. A chat attachment is promoted to a library document if the
- * user later uploads it deliberately.
+ * from it. A hidden copy (chat attachment or research source) is promoted
+ * to a library document if the user later uploads it deliberately.
  */
 async function findReusableDocument(input: {
   userId: string;
@@ -86,9 +86,12 @@ async function findReusableDocument(input: {
     return null;
   }
 
+  // Any hidden copy (a chat attachment or a research source PDF) joins the
+  // Library when the user uploads it there, so it shows and is never treated
+  // as removable when the chat or project that brought it in is deleted.
   if (
     input.origin === DocumentOrigin.LIBRARY &&
-    existing.origin === DocumentOrigin.CHAT_ATTACHMENT
+    existing.origin !== DocumentOrigin.LIBRARY
   ) {
     await prisma.document.update({
       where: { id: existing.id },

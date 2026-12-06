@@ -4,7 +4,8 @@
 // script (`npm run cleanup:orphan-documents`, plain node) share one rule.
 //
 // A document is removable only when the Library does not show it (its origin
-// is not LIBRARY) and nothing else refers to it: no research source (in a
+// is not LIBRARY and it is not filed in a Library collection) and nothing else
+// refers to it: no research source (in a
 // project being deleted, those are left out), no document chat, no summary,
 // flashcard set or quiz, no progress event, and no chat message attachment.
 // Anything visible in the Library, or used elsewhere, stays.
@@ -15,6 +16,7 @@ export const LIBRARY_ORIGIN = /** @type {const} */ ("LIBRARY");
 /**
  * @typedef {object} DocumentUse
  * @property {string} origin
+ * @property {boolean} inCollection Filed in a Library collection.
  * @property {number} otherSources Research sources outside the project being deleted (or all, for the script).
  * @property {number} chatSessions
  * @property {number} progressEvents
@@ -26,7 +28,7 @@ export const LIBRARY_ORIGIN = /** @type {const} */ ("LIBRARY");
 
 /** @param {DocumentUse} use */
 export function isOrphanedDocument(use) {
-  return use.origin !== LIBRARY_ORIGIN &&
+  return use.origin !== LIBRARY_ORIGIN && !use.inCollection &&
     use.otherSources === 0 && use.chatSessions === 0 && use.progressEvents === 0 &&
     !use.summary && !use.flashcardSet && !use.quizSet && !use.attachedToMessage;
 }
@@ -40,6 +42,7 @@ export function documentUseSelect(exceptProjectId) {
   return {
     id: true,
     origin: true,
+    collectionId: true,
     storageBucket: true,
     storagePath: true,
     summary: { select: { id: true } },
@@ -61,6 +64,7 @@ export function documentUseSelect(exceptProjectId) {
  */
 export const orphanedDocumentWhere = /** @type {const} */ ({
   origin: { not: LIBRARY_ORIGIN },
+  collectionId: null,
   researchSources: { none: {} },
   chatSessions: { none: {} },
   progressEvents: { none: {} },
@@ -70,7 +74,7 @@ export const orphanedDocumentWhere = /** @type {const} */ ({
 });
 
 /**
- * @template {{ id: string, origin: string, summary: unknown, flashcardSet: unknown, quizSet: unknown,
+ * @template {{ id: string, origin: string, collectionId: string | null, summary: unknown, flashcardSet: unknown, quizSet: unknown,
  *   _count: { researchSources: number, chatSessions: number, progressEvents: number } }} Row
  * @param {Row[]} rows
  * @param {Set<string>} attachedIds ids some chat message attaches
@@ -79,6 +83,7 @@ export const orphanedDocumentWhere = /** @type {const} */ ({
 export function keepOrphaned(rows, attachedIds) {
   return rows.filter((row) => isOrphanedDocument({
     origin: row.origin,
+    inCollection: row.collectionId !== null,
     otherSources: row._count.researchSources,
     chatSessions: row._count.chatSessions,
     progressEvents: row._count.progressEvents,
@@ -87,6 +92,24 @@ export function keepOrphaned(rows, attachedIds) {
     quizSet: Boolean(row.quizSet),
     attachedToMessage: attachedIds.has(row.id),
   }));
+}
+
+/**
+ * Ids among `ids` that some chat message attaches. ChatMessage.attachedDocumentId
+ * is a plain id with no foreign key, so the delete's `where` can't see it and
+ * callers check it again right before deleting.
+ * @param {{ chatMessage: { findMany: Function } }} db
+ * @param {string[]} ids
+ * @param {object} [sessionWhere] limit to some chats (project delete leaves out the project's own)
+ * @returns {Promise<Set<string>>}
+ */
+export async function attachedDocumentIds(db, ids, sessionWhere) {
+  if (ids.length === 0) return new Set();
+  const messages = await db.chatMessage.findMany({
+    where: { attachedDocumentId: { in: ids }, ...(sessionWhere ? { session: sessionWhere } : {}) },
+    select: { attachedDocumentId: true },
+  });
+  return new Set(messages.map((message) => message.attachedDocumentId));
 }
 
 /**
@@ -101,9 +124,5 @@ export async function findOrphanedDocuments(db) {
     select: { ...documentUseSelect(null), userId: true, title: true, createdAt: true, fileSizeBytes: true },
   });
   if (rows.length === 0) return [];
-  const attached = await db.chatMessage.findMany({
-    where: { attachedDocumentId: { in: rows.map((row) => row.id) } },
-    select: { attachedDocumentId: true },
-  });
-  return keepOrphaned(rows, new Set(attached.map((message) => message.attachedDocumentId)));
+  return keepOrphaned(rows, await attachedDocumentIds(db, rows.map((row) => row.id)));
 }

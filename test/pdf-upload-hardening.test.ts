@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   resolveOwnedCollectionId: vi.fn(),
   checkRateLimit: vi.fn(),
   findUnique: vi.fn(),
+  update: vi.fn(),
   extractPdfMarkdown: vi.fn(),
   createSupabase: vi.fn(),
   upload: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   rateLimits: { upload: {} },
 }));
 vi.mock("@/src/lib/db/client", () => ({
-  prisma: { document: { findUnique: mocks.findUnique } },
+  prisma: { document: { findUnique: mocks.findUnique, update: mocks.update } },
 }));
 vi.mock("@/src/lib/pdf/extraction", () => ({
   extractPdfMarkdown: mocks.extractPdfMarkdown,
@@ -95,5 +96,28 @@ describe("PDF upload hardening", () => {
     });
     expect(mocks.createSupabase).not.toHaveBeenCalled();
     expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  describe("re-uploading a PDF the user already has", () => {
+    const parsed = { status: "READY", markdown: "text", charCount: 4, pageCount: 1, failureReason: null };
+
+    it.each(["CHAT_ATTACHMENT", "RESEARCH_SOURCE"])(
+      "moves a hidden %s copy into the Library when uploaded there",
+      async (origin) => {
+        mocks.extractPdfMarkdown.mockResolvedValue(parsed);
+        mocks.findUnique.mockResolvedValue({ id: "doc-1", title: "Paper", origin, collectionId: null });
+        await expect(createPdfDocumentFromUpload(uploadForm("%PDF-1.7\n%%EOF"))).resolves.toMatchObject({
+          status: "success", documentId: "doc-1", reused: true,
+        });
+        expect(mocks.update).toHaveBeenCalledWith({ where: { id: "doc-1" }, data: { origin: "LIBRARY" } });
+      },
+    );
+
+    it("leaves the origin alone for an upload that is not to the Library", async () => {
+      mocks.extractPdfMarkdown.mockResolvedValue(parsed);
+      mocks.findUnique.mockResolvedValue({ id: "doc-1", title: "Paper", origin: "RESEARCH_SOURCE", collectionId: "c1" });
+      await createPdfDocumentFromUpload(uploadForm("%PDF-1.7\n%%EOF"), "CHAT_ATTACHMENT" as never);
+      expect(mocks.update).not.toHaveBeenCalled();
+    });
   });
 });
