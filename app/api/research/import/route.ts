@@ -6,7 +6,7 @@ import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guar
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { readScholarTicket } from "@/src/features/research/server/scholar/import-token";
 import { attachOpenAccessPdf, importScholarSource } from "@/src/features/research/server/scholar/import-source";
-import { mayStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
+import { findOpenAccessPdfLinks } from "@/src/features/research/server/scholar/pdf-links";
 
 const inputSchema = z.object({
   projectId: z.string().min(1).max(80),
@@ -46,12 +46,14 @@ export async function POST(request: NextRequest) {
 
   let warning: string | null = null;
   if (input.data.fetchPdf) {
-    if (!result.pdfUrl || !mayStoreScholarPdf(result.pdfUrl, result.pdfReuseLicense)) {
+    const { links } = await findOpenAccessPdfLinks(result);
+    if (links.length === 0) {
       warning = "This result does not offer a PDF that Thales can store automatically. You can upload a copy.";
     } else {
       const pdfLimit = await checkRateLimit(rateLimits.researchPdfFetch, userId);
       warning = pdfLimit.ok
-        ? await attachOpenAccessPdf(userId, project.id, imported.source.id, result)
+        ? await attachOpenAccessPdf(userId, project.id, imported.source.id, result, links)
+            .then((saved) => saved.message)
             .catch(() => "The PDF could not be saved. You can still upload a copy.")
         : "The PDF fetch limit was reached. The source was saved and you can still upload a copy.";
     }

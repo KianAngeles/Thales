@@ -8,7 +8,7 @@ import { findScholarIdentifier, searchScholarSchema } from "@/src/features/resea
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
 import { issueScholarTicket } from "@/src/features/research/server/scholar/import-token";
-import { mayStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
+import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { scholarSearchLengths, type ScholarResult } from "@/src/features/research/domain/scholar";
 
 const doiSchema = z.object({
@@ -91,8 +91,8 @@ export async function POST(request: NextRequest) {
       return {
         key: result.key, title: result.title, authors: result.authors, doi: result.doi, year: result.year,
         publication: result.publication, type: result.type, citedByCount: result.citedByCount, provider: result.provider,
-        hasAbstract: Boolean(result.abstract), pdfAvailable: Boolean(result.pdfUrl),
-        canFetchPdf: Boolean(result.pdfUrl && mayStoreScholarPdf(result.pdfUrl, result.pdfReuseLicense)),
+        hasAbstract: Boolean(result.abstract), pdfAvailable: Boolean(result.pdfUrl || result.pdfLinks?.length),
+        canFetchPdf: canStoreScholarPdf(result),
         landingUrl: result.landingUrl,
         duplicateOf, match: match ? { kind: match.kind, id: match.source.id, title: match.source.title } : null,
         ticket: project ? issueScholarTicket(userId, project.id, result) : null,

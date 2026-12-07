@@ -6,6 +6,14 @@ const result = (pdfUrl: string | null, extra: { pdfReuseLicense?: string; abstra
   pdfUrl, isOpenAccess: Boolean(pdfUrl), abstract: "An abstract.", ...extra,
 });
 
+it("can store a PDF when any known link's own licence allows it", () => {
+  expect(canStoreScholarPdf({ ...result("https://arxiv.org/pdf/2101.00001"),
+    pdfLinks: [{ url: "https://arxiv.org/pdf/2101.00001", license: null, repository: true },
+      { url: "https://europepmc.org/x.pdf", license: null, repository: true }] })).toBe(true);
+  expect(canStoreScholarPdf({ ...result(null),
+    pdfLinks: [{ url: "https://arxiv.org/pdf/2101.00001", license: null, repository: true }] })).toBe(false);
+});
+
 it("can store a PDF only when there is a link its licence allows", () => {
   expect(canStoreScholarPdf(result("https://journals.example.org/a.pdf"))).toBe(true);
   expect(canStoreScholarPdf(result(null))).toBe(false);
@@ -18,7 +26,9 @@ it("treats a malformed PDF link as one it cannot store, without throwing", () =>
 });
 
 it("labels a row by what adding it will really store", () => {
-  expect(chatCardAccessLabel(result("https://journals.example.org/a.pdf"))).toBe("PDF will be saved");
+  expect(chatCardAccessLabel(result("https://journals.example.org/a.pdf"))).toBe("Open PDF · we'll try to save it");
+  expect(chatCardAccessLabel({ ...result(null), pdfLinks: [{ url: "https://europepmc.org/x.pdf", license: null, repository: true }] }))
+    .toBe("Open PDF · we'll try to save it");
   expect(chatCardAccessLabel(result("https://arxiv.org/pdf/2101.00001"))).toBe("Full text available · abstract only");
   expect(chatCardAccessLabel(result(null))).toBe("Abstract only");
   expect(chatCardAccessLabel(result(null, { abstract: null }))).toBe("Metadata only");

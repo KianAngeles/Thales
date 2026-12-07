@@ -69,19 +69,37 @@ function send(url: URL, target: {address: string; family: number}, method: "HEAD
   });
 }
 
-function requirePdfHeaders(response: IncomingMessage, lengthRequired: boolean) {
-  const type = response.headers["content-type"]?.split(";")[0].trim().toLowerCase();
-  if (type !== "application/pdf") throw new ScholarPdfError("The publisher's link returned a page rather than a PDF.");
+/** Most redirects followed for one link; every hop is still checked like the first. */
+const MAX_REDIRECTS = 6;
+const PDF_MAGIC = Buffer.from("%PDF-");
+// Download types that say nothing about the content. Accepted only when the
+// file itself starts with "%PDF-"; HTML and other named types never are.
+const GENERIC_TYPES = new Set([
+  "", "application/octet-stream", "binary/octet-stream", "application/download",
+  "application/x-download", "application/force-download", "application/unknown",
+]);
+const pageError = () => new ScholarPdfError("The publisher's link returned a page rather than a PDF.");
+
+/** Returns true when the type is generic, so the bytes must prove it is a PDF. */
+// A declared size over the cap is refused up front; an undeclared one (chunked,
+// as many repositories answer HEAD) is capped while streaming the GET.
+function requirePdfHeaders(response: IncomingMessage) {
+  const type = response.headers["content-type"]?.split(";")[0].trim().toLowerCase() ?? "";
+  const generic = GENERIC_TYPES.has(type);
+  if (type !== "application/pdf" && type !== "application/x-pdf" && !generic) throw pageError();
   const raw = response.headers["content-length"];
   const size = raw && /^\d+$/.test(raw) ? Number(raw) : null;
-  if (size === null && lengthRequired) throw new ScholarPdfError("The publisher did not report the PDF size before downloading.");
   if (size !== null && (size === 0 || size > maxPdfUploadBytes)) {
     throw new ScholarPdfError("The PDF is empty or exceeds the 20 MB upload limit.");
   }
+  return generic;
 }
 
-export async function fetchScholarPdf(input: string, email: string, license?: string | null) {
-  const signal = AbortSignal.timeout(12_000);
+/** Time allowed for one link, unless the caller has less left. */
+export const PDF_FETCH_TIMEOUT_MS = 12_000;
+
+export async function fetchScholarPdf(input: string, email: string, license?: string | null, timeoutMs = PDF_FETCH_TIMEOUT_MS) {
+  const signal = AbortSignal.timeout(timeoutMs);
   let redirects = 0;
 
   async function follow(start: URL, method: "HEAD" | "GET") {
@@ -95,7 +113,7 @@ export async function fetchScholarPdf(input: string, email: string, license?: st
       const status = response.statusCode ?? 0;
       if ([301, 302, 303, 307, 308].includes(status)) {
         response.destroy();
-        if (!response.headers.location || redirects >= 3) {
+        if (!response.headers.location || redirects >= MAX_REDIRECTS) {
           throw new ScholarPdfError("The PDF link exceeded the supported redirects.");
         }
         redirects += 1;
@@ -113,7 +131,7 @@ export async function fetchScholarPdf(input: string, email: string, license?: st
   try {
     const head = await follow(safePdfUrl(input), "HEAD");
     try {
-      requirePdfHeaders(head.response, true);
+      requirePdfHeaders(head.response);
     } finally {
       head.response.destroy();
     }
@@ -121,13 +139,20 @@ export async function fetchScholarPdf(input: string, email: string, license?: st
     const chunks: Buffer[] = [];
     let size = 0;
     try {
-      requirePdfHeaders(response, false);
+      const generic = requirePdfHeaders(response);
+      let checked = !generic;
       for await (const part of response) {
         const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
         size += chunk.length;
         if (size > maxPdfUploadBytes) throw new ScholarPdfError("The PDF exceeds the 20 MB upload limit.");
         chunks.push(chunk);
+        // Stop a generic download as soon as its first bytes show it is not a PDF.
+        if (!checked && size >= PDF_MAGIC.length) {
+          if (!Buffer.concat(chunks, size).subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC)) throw pageError();
+          checked = true;
+        }
       }
+      if (!checked) throw pageError();
     } finally {
       response.destroy();
     }

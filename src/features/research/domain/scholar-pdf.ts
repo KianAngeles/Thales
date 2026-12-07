@@ -1,3 +1,5 @@
+import type { ScholarPdfLink } from "./scholar";
+
 /** arXiv hosting requires a redistribution licence. Its Atom feed does not supply one. */
 export function mayStoreScholarPdf(url: string, license?: string | null) {
   const host = new URL(url).hostname.replace(/\.$/, "").toLowerCase();
@@ -9,12 +11,59 @@ export function mayStoreScholarPdf(url: string, license?: string | null) {
 /** What attachOpenAccessPdf says when the PDF is stored but is a scan with no readable text. */
 export const PDF_SAVED_WITHOUT_TEXT = "The PDF was saved, but its text could not be extracted.";
 
-/** True when adding this result will save its PDF. A malformed link counts as no PDF. */
-export function canStoreScholarPdf(result: { pdfUrl: string | null; pdfReuseLicense?: string | null }) {
-  if (!result.pdfUrl) return false;
+/** Most links tried for one paper. */
+export const MAX_PDF_ATTEMPTS = 4;
+
+function mayStoreLink(url: string, license?: string | null) {
   try {
-    return mayStoreScholarPdf(result.pdfUrl, result.pdfReuseLicense);
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password && mayStoreScholarPdf(url, license);
   } catch {
     return false;
   }
+}
+
+/** True when adding this result will try to save a PDF: some known link's own licence allows it. */
+export function canStoreScholarPdf(result: {
+  pdfUrl: string | null; pdfReuseLicense?: string | null; pdfLinks?: readonly ScholarPdfLink[];
+}) {
+  if (result.pdfUrl && mayStoreLink(result.pdfUrl, result.pdfReuseLicense)) return true;
+  return (result.pdfLinks ?? []).some((link) => mayStoreLink(link.url, link.license));
+}
+
+const repositoryHosts = ["europepmc.org", "pmc.ncbi.nlm.nih.gov", "arxiv.org", "biorxiv.org", "medrxiv.org", "zenodo.org", "osf.io", "hal.science"];
+// University repositories: .edu and .ac.xx domains, and the usual repository host names.
+const universityHost = /(?:\.edu|\.edu\.[a-z]{2}|\.ac\.[a-z]{2})$|^(?:repository|repositorio|repositori|eprints?|dspace|scholarworks|scholarship|digitalcommons|orbi|ir|pure|research-repository|kb|hdl|opus|edoc)\./;
+
+/** A repository copy (Europe PMC, PMC, arXiv, a university repository) rather than a publisher site. */
+export function isRepositoryPdfLink(link: ScholarPdfLink) {
+  if (link.repository) return true;
+  let url: URL;
+  try {
+    url = new URL(link.url);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "www.ncbi.nlm.nih.gov") return url.pathname.startsWith("/pmc/");
+  return repositoryHosts.some((name) => host === name || host.endsWith("." + name)) || universityHost.test(host);
+}
+
+/**
+ * The links to try, in order: unique, each allowed by its own licence,
+ * repository copies first (otherwise in the order given), at most four.
+ * `found` counts the unique links before the licence check, so a caller can
+ * tell "no PDF anywhere" from "PDFs we may not store".
+ */
+export function rankPdfLinks(links: readonly ScholarPdfLink[]) {
+  const unique = new Map<string, ScholarPdfLink>();
+  for (const link of links) {
+    if (!link.url) continue;
+    const known = unique.get(link.url);
+    if (!known) unique.set(link.url, { ...link });
+    else unique.set(link.url, { url: link.url, license: known.license ?? link.license, repository: known.repository || link.repository });
+  }
+  const allowed = [...unique.values()].filter((link) => mayStoreLink(link.url, link.license));
+  const ranked = [...allowed.filter(isRepositoryPdfLink), ...allowed.filter((link) => !isRepositoryPdfLink(link))];
+  return { links: ranked.slice(0, MAX_PDF_ATTEMPTS), found: unique.size };
 }

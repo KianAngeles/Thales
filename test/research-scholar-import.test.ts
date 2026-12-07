@@ -9,7 +9,7 @@ import type { ScholarResult } from "@/src/features/research/domain/scholar";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), limit: vi.fn(), project: vi.fn(), discover: vi.fn(), find: vi.fn(), existing: vi.fn(),
-  insert: vi.fn(), attach: vi.fn(), sweep: vi.fn(), revalidate: vi.fn(),
+  insert: vi.fn(), attach: vi.fn(), sweep: vi.fn(), revalidate: vi.fn(), links: vi.fn(),
 }));
 vi.mock("@/src/lib/config/env", () => ({ env: { rateLimitHmacKey: "fixture-key" } }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
@@ -30,6 +30,7 @@ vi.mock("@/src/features/research/server/scholar/import-source", () => ({
   importScholarSource: mocks.insert, attachOpenAccessPdf: mocks.attach,
 }));
 vi.mock("@/src/features/research/server/scholar/cache", () => ({ sweepExpiredScholarCache: mocks.sweep }));
+vi.mock("@/src/features/research/server/scholar/pdf-links", () => ({ findOpenAccessPdfLinks: mocks.links }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
 const result: ScholarResult = {
@@ -47,6 +48,7 @@ beforeEach(() => {
   mocks.existing.mockResolvedValue([]);
   mocks.discover.mockResolvedValue({ results: [result], failed: [], pages: [], unavailable: false });
   mocks.insert.mockResolvedValue({ status: "added", source: { id: "source", access: "ABSTRACT_ONLY" } });
+  mocks.links.mockResolvedValue({ links: [], found: 0 });
 });
 
 function request(path: string, payload: object) {
@@ -87,8 +89,40 @@ it("issues owner-scoped tickets and imports the signed metadata only", async () 
   expect(mocks.revalidate).toHaveBeenCalledWith("/research/paper");
 });
 
+it("tries the ranked PDF links after adding and reports a saved PDF without a warning", async () => {
+  const pdf = { ...result, isOpenAccess: true, pdfUrl: "https://example.org/paper.pdf" };
+  const links = [{ url: "https://europepmc.org/x.pdf", license: null, repository: true }];
+  mocks.links.mockResolvedValueOnce({ links, found: 2 });
+  mocks.attach.mockResolvedValueOnce({ saved: true, host: "europepmc.org", message: null });
+  const response = await importPaper(request("import", {
+    projectId: "paper", ticket: issueScholarTicket("owner", "paper", pdf)!, fetchPdf: true,
+  }));
+  expect(response.status).toBe(201);
+  expect((await response.json()).warning).toBeNull();
+  expect(mocks.links).toHaveBeenCalledWith(pdf);
+  expect(mocks.attach).toHaveBeenCalledWith("owner", "paper", "source", pdf, links);
+});
+
+it("warns without spending the PDF limit when no link may be stored", async () => {
+  mocks.links.mockResolvedValueOnce({ links: [], found: 1 });
+  const response = await importPaper(request("import", {
+    projectId: "paper", ticket: issueScholarTicket("owner", "paper", result)!, fetchPdf: true,
+  }));
+  expect((await response.json()).warning).toContain("does not offer a PDF that Thales can store");
+  expect(mocks.limit).not.toHaveBeenCalledWith("pdf", "owner");
+  expect(mocks.attach).not.toHaveBeenCalled();
+});
+
+it("marks a result fetchable when any of its PDF links may be stored", async () => {
+  mocks.discover.mockResolvedValueOnce({ results: [{ ...result, pdfUrl: "https://arxiv.org/pdf/2101.00001",
+    pdfLinks: [{ url: "https://europepmc.org/x.pdf", license: null, repository: true }] }], failed: [], pages: [], unavailable: false });
+  const { results } = await (await search(request("search", { projectId: "paper", query: "open access" }))).json();
+  expect(results[0]).toMatchObject({ pdfAvailable: true, canFetchPdf: true });
+});
+
 it("keeps the source when a PDF fails and charges the separate PDF limit", async () => {
   const pdf = { ...result, isOpenAccess: true, pdfUrl: "https://example.org/paper.pdf" };
+  mocks.links.mockResolvedValueOnce({ links: [{ url: pdf.pdfUrl, license: null, repository: false }], found: 1 });
   mocks.attach.mockRejectedValueOnce(new Error("network"));
   const response = await importPaper(request("import", {
     projectId: "paper", ticket: issueScholarTicket("owner", "paper", pdf)!, fetchPdf: true,
