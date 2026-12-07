@@ -19,6 +19,7 @@ import {
   ASSIST_MODE_LABELS,
   ASSIST_MODE_DESCRIPTIONS,
   ASSIST_MODE_ORDER,
+  DRAFT_CONFIRM_BODY,
   formatAssistCost,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
@@ -311,12 +312,7 @@ export function AssistModePicker({
             >
               {`Turn on Draft for “${sectionTitle}”?`}
             </p>
-            <p className="text-meta text-muted">
-              Draft writes full prose for this one section, from its own
-              sources, into the AI column, never into your writing. If you
-              generate a draft, this section&apos;s AI-use record says Draft
-              from then on, even if you switch back.
-            </p>
+            <p className="text-meta text-muted">{DRAFT_CONFIRM_BODY}</p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 size="sm"

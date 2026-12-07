@@ -1,4 +1,8 @@
-import type { ResearchChatCard } from "./chat-reply";
+import type { NoSourcesCard, PapersCard } from "./chat-reply";
+import type { ChatTurnSectionCard } from "./chat-section-card";
+
+/** A card in a turn: as stored, and a section card with its live view. */
+export type ResearchChatTurnCard = PapersCard | NoSourcesCard | ChatTurnSectionCard;
 
 export type ResearchChatTurn = {
   role: "user" | "assistant";
@@ -7,7 +11,7 @@ export type ResearchChatTurn = {
   model?: string;
   sourceIds?: string[];
   interrupted?: boolean;
-  card?: ResearchChatCard;
+  card?: ResearchChatTurnCard;
   /** Id of the stored assistant message; set on card turns. */
   messageId?: string;
 };

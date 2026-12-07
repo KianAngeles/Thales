@@ -1,14 +1,14 @@
 import "server-only";
 
-import type { DraftAssistMode } from "@prisma/client";
 import { ChatSessionMode, ChatSessionSurface } from "@prisma/client";
-import type { OfferedMode, SectionAssist } from "@/src/features/research/domain/assist-mode";
+import type { OfferedMode } from "@/src/features/research/domain/assist-mode";
 import {
   readResearchCard,
   SECTION_CARD_MAX_PICKED,
   waitingForPapers,
   type SectionCard,
 } from "@/src/features/research/domain/chat-reply";
+import type { LiveSectionCard } from "@/src/features/research/domain/chat-section-card";
 import { exclusionReason, type MatrixSource } from "@/src/features/research/domain/matrix";
 import { formatsFor, resolveFormat, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
@@ -19,25 +19,7 @@ import { packFromSources } from "@/src/features/research/server/source-pack";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 
-export type LiveSectionCard = SectionCard & {
-  live:
-    | { state: "removed" }
-    | { state: "choose"; candidates: { id: string; title: string; chapterTitle: string }[] }
-    | { state: "missing"; chapterId: string | null; chapterTitle: string | null }
-    | {
-        state: "ready";
-        part: {
-          id: string; title: string; chapterTitle: string; slot: string;
-          formats: { key: string; label: string; needsBeneficiaries: boolean }[];
-          format: string | null; beneficiaries: string[]; assistMode: DraftAssistMode;
-        };
-        picked: { id: string; title: string; state: "read" | "reading" | "unmarked" | "no-text" | "removed" }[];
-        /** read: the source counts toward Structure and Draft, the editor's own rule. */
-        assigned: { id: string; title: string; read: boolean }[];
-        /** Only on the newest card with no outcome; null on older cards. */
-        assist: (SectionAssist & { waitingCount: number; waitingReason: string | null }) | null;
-      };
-};
+export type { LiveSectionCard };
 
 const LAST_MESSAGES = 10;
 
@@ -129,14 +111,15 @@ export async function annotateSectionCards(
   if (sectionCards.length === 0) return [...cards] as (LiveSectionCard | undefined)[];
 
   const sectionIds = [...new Set(sectionCards.flatMap((card) => [...(card.sectionId ? [card.sectionId] : []), ...card.candidateIds]))];
-  const chapterSlots = [...new Set(sectionCards.flatMap((card) => (card.missingPart ? [card.missingPart.chapterSlot] : [])))];
+  // A missing part needs its chapter, and every chapter in case that one is gone.
+  const hasMissing = sectionCards.some((card) => card.missingPart !== null);
   const pickedIds = [...new Set(sectionCards.flatMap((card) => card.pickedSourceIds))];
 
   const [sections, pickedRows] = await Promise.all([
     prisma.researchSection.findMany({
       where: {
         userId, projectId,
-        OR: [...(sectionIds.length ? [{ id: { in: sectionIds } }] : []), ...(chapterSlots.length ? [{ parentId: null, slot: { in: chapterSlots } }] : [])],
+        OR: [...(sectionIds.length ? [{ id: { in: sectionIds } }] : []), ...(hasMissing ? [{ parentId: null }] : [])],
       },
       select: {
         id: true, projectId: true, parentId: true, slot: true, title: true, format: true, formatOptions: true, assistMode: true,
@@ -164,7 +147,8 @@ export async function annotateSectionCards(
       if (candidates.length > 0) return { ...card, live: { state: "choose", candidates } };
       if (card.missingPart) {
         const chapter = sections.find((section) => section.parentId === null && section.slot === card.missingPart!.chapterSlot);
-        return { ...card, live: { state: "missing", chapterId: chapter?.id ?? null, chapterTitle: chapter?.title ?? null } };
+        const chapters = sections.filter((section) => section.parentId === null).map(({ id, title }) => ({ id, title }));
+        return { ...card, live: { state: "missing", chapterId: chapter?.id ?? null, chapterTitle: chapter?.title ?? null, chapters } };
       }
       return { ...card, live: { state: "removed" } };
     }

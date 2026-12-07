@@ -1,0 +1,400 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), setTarget: vi.fn(), run: vi.fn(), addPart: vi.fn(), addSection: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push, refresh: mocks.refresh, replace: mocks.replace }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+vi.mock("@/src/features/research/actions/chat-section-card", () => ({
+  setSectionCardTargetAction: mocks.setTarget, runSectionCardAction: mocks.run,
+}));
+vi.mock("@/src/features/research/actions/outline", () => ({ addPartAction: mocks.addPart, addSectionAction: mocks.addSection }));
+
+import { ChatSectionCard } from "@/src/features/research/ui/chat-section-card";
+import { ResearchChat } from "@/src/features/research/ui/research-chat";
+import { DRAFT_CONFIRM_BODY, offeredModes } from "@/src/features/research/domain/assist-mode";
+import type { SectionCard } from "@/src/features/research/domain/chat-reply";
+import type { ChatTurnSectionCard, SectionCardLive } from "@/src/features/research/domain/chat-section-card";
+import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
+import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param";
+import { BENEFICIARY_REQUIRED } from "@/src/features/research/domain/part-formats";
+import type { WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
+
+beforeEach(() => { vi.resetAllMocks(); });
+afterEach(() => { cleanup(); });
+
+type Ready = Extract<SectionCardLive, { state: "ready" }>;
+type Assist = NonNullable<Ready["assist"]>;
+
+const stored = (over: Partial<SectionCard> = {}): SectionCard => ({
+  kind: "section", sectionId: "p1", candidateIds: [], missingPart: null, pickedSourceIds: [], format: null, outcome: null, ...over,
+});
+const assist = (over: Partial<Assist> = {}): Assist => ({
+  offered: offeredModes({ preference: "up_to_draft", hasAssignedSources: true }),
+  preference: "up_to_draft",
+  holds: { COACH: 12, STRUCTURE: 40, DRAFT: 75 },
+  hasResearchQuestion: true,
+  waitingCount: 0,
+  waitingReason: null,
+  ...over,
+});
+const ready = (over: Partial<Ready> = {}, part: Partial<Ready["part"]> = {}): Ready => ({
+  state: "ready",
+  part: {
+    id: "p1", title: "Background of the Study", chapterTitle: "Introduction", slot: "custom-x",
+    formats: [], format: null, beneficiaries: [], assistMode: "COACH", ...part,
+  },
+  picked: [],
+  assigned: [{ id: "a1", title: "Assigned paper", read: true }],
+  assist: assist(),
+  ...over,
+});
+const ids = { projectId: "proj", sessionId: "s1", messageId: "m1" };
+const show = (live: SectionCardLive | undefined, over: Partial<SectionCard> = {}, extra: Partial<Parameters<typeof ChatSectionCard>[0]> = {}) =>
+  render(<ChatSectionCard card={{ ...stored(over), ...(live ? { live } : {}) } as ChatTurnSectionCard} {...ids} {...extra} />);
+const form = (call: unknown[]) => call[1] as FormData;
+const runButton = (name: RegExp | string = /^(Get coaching|Write structure|Write draft)$/) =>
+  screen.getByRole("button", { name }) as HTMLButtonElement;
+const radio = (name: string) => screen.getByRole("radio", { name: new RegExp("^" + name) }) as HTMLInputElement;
+const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+
+describe("states", () => {
+  it("removed: one line and nothing to press", () => {
+    show({ state: "removed" });
+    expect(screen.getByText("Part removed.")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("choose: Which part? posts the picked part, then refreshes", async () => {
+    mocks.setTarget.mockResolvedValue({ saved: true });
+    show({ state: "choose", candidates: [
+      { id: "a", title: "Scope", chapterTitle: "Introduction" }, { id: "b", title: "Scope", chapterTitle: "Methods" },
+    ] }, { sectionId: null, candidateIds: ["a", "b"] });
+    expect(screen.getByText("Which part?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Scope · Methods" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    const data = form(mocks.setTarget.mock.calls[0]);
+    expect(Object.fromEntries(data)).toEqual({ projectId: "proj", sessionId: "s1", messageId: "m1", sectionId: "b" });
+  });
+
+  it("choose: a refused pick says why and does not refresh", async () => {
+    mocks.setTarget.mockResolvedValue({ message: "That section could not be found." });
+    show({ state: "choose", candidates: [{ id: "a", title: "Scope", chapterTitle: "Introduction" }] }, { sectionId: null });
+    fireEvent.click(screen.getByRole("button", { name: "Scope · Introduction" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That section could not be found.");
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("missing: adds the part to its chapter, points the card at it, then refreshes", async () => {
+    mocks.addPart.mockResolvedValue({ saved: true, createdSectionId: "new-part" });
+    mocks.setTarget.mockResolvedValue({ saved: true });
+    const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+    show({ state: "missing", chapterId: "ch1", chapterTitle: "Introduction", chapters: [{ id: "ch1", title: "Introduction" }] },
+      { sectionId: null, missingPart });
+    expect(screen.getByText("Introduction has no Significance of the Study yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Significance of the Study to Introduction" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    expect(Object.fromEntries(form(mocks.addPart.mock.calls[0]))).toEqual({ projectId: "proj", chapterId: "ch1", slot: "significance" });
+    expect(Object.fromEntries(form(mocks.setTarget.mock.calls[0]))).toMatchObject({ messageId: "m1", sectionId: "new-part" });
+  });
+
+  it("missing with the template chapter gone: a chapter select, posting the part by title", async () => {
+    mocks.addPart.mockResolvedValue({ saved: true, createdSectionId: "new-part" });
+    mocks.setTarget.mockResolvedValue({ saved: true });
+    const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+    show({ state: "missing", chapterId: null, chapterTitle: null, chapters: [{ id: "c1", title: "Opening" }, { id: "c2", title: "Methods" }] },
+      { sectionId: null, missingPart });
+    fireEvent.change(screen.getByRole("combobox", { name: "Chapter" }), { target: { value: "c2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Significance of the Study to Methods" }));
+    await waitFor(() => expect(mocks.setTarget).toHaveBeenCalled());
+    expect(Object.fromEntries(form(mocks.addPart.mock.calls[0]))).toEqual({ projectId: "proj", chapterId: "c2", title: "Significance of the Study" });
+  });
+
+  it("ready: title, chapter, papers with their states, and the assigned list without checkboxes", () => {
+    show(ready({ picked: [
+      { id: "r", title: "Read paper", state: "read" },
+      { id: "g", title: "Reading paper", state: "reading" },
+      { id: "u", title: "Unmarked paper", state: "unmarked" },
+      { id: "n", title: "No text paper", state: "no-text" },
+      { id: "x", title: "Gone paper", state: "removed" },
+    ] }));
+    expect(screen.getByRole("heading", { name: "Background of the Study" })).toBeTruthy();
+    expect(screen.getByText("in Introduction")).toBeTruthy();
+    expect(screen.getByText("Using")).toBeTruthy();
+    expect(box("Read paper").checked).toBe(true);
+    expect(box("Reading paper").checked).toBe(true);
+    expect(box("Unmarked paper").checked).toBe(true);
+    expect(box("Unmarked paper").disabled).toBe(false);
+    expect(box("No text paper").checked).toBe(false);
+    expect(box("No text paper").disabled).toBe(true);
+    expect(box("Gone paper").checked).toBe(false);
+    expect(box("Gone paper").disabled).toBe(true);
+    expect(screen.getByText("Reading…")).toBeTruthy();
+    expect(screen.getByText("Not marked read yet. Mark it read in Sources.")).toBeTruthy();
+    expect(screen.getByText("No full text yet. Add the PDF in Sources.")).toBeTruthy();
+    expect(screen.getByText("Removed from project")).toBeTruthy();
+    const assigned = screen.getByRole("list", { name: "Already assigned to this part" });
+    expect(within(assigned).getByText("Assigned paper")).toBeTruthy();
+    expect(within(assigned).queryByRole("checkbox")).toBeNull();
+  });
+
+  it("renders a <script> paper title as text", () => {
+    const title = "<script>alert(1)</script>";
+    const { container } = show(ready({ picked: [{ id: "r", title, state: "read" }] }));
+    expect(box(title)).toBeTruthy();
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("an older card with an outcome shows the outcome and Open <Part> only", () => {
+    show(ready({ assist: null }), { outcome: { status: "written", mode: "DRAFT", sectionId: "p1", at: "2026-12-07T00:00:00Z" } });
+    expect(screen.getByText("Done. Draft is in the AI column of Background of the Study.")).toBeTruthy();
+    const open = screen.getByRole("link", { name: "Open Background of the Study" });
+    expect(open.getAttribute("href")).toBe("/research/proj?panel=draft&section=p1&mode=DRAFT&chat=s1#research-draft-section");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("an older card nobody ran offers only Open <Part>", () => {
+    show(ready({ assist: null }));
+    expect(screen.getByRole("link", { name: "Open Background of the Study" }).getAttribute("href"))
+      .toBe("/research/proj?panel=draft&section=p1&chat=s1#research-draft-section");
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a coached outcome shows its points, then Open <Part>", () => {
+    show(ready({ assist: null }), { outcome: { status: "coached", sectionId: "p1", at: "x", points: [
+      { decision: "Which gap does this study fill?", considerations: ["Local studies"], justifyAgainst: "Why now?" },
+    ] } });
+    expect(screen.getByText("Which gap does this study fill?")).toBeTruthy();
+    expect(screen.getByText("Local studies")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Background of the Study" })).toBeTruthy();
+  });
+});
+
+describe("running", () => {
+  it("posts only the picks still ticked, and says the price updates once one is unticked", async () => {
+    mocks.run.mockResolvedValue({ message: "nope" });
+    show(ready({ picked: [
+      { id: "r1", title: "First", state: "read" }, { id: "r2", title: "Second", state: "read" },
+      { id: "n", title: "No text", state: "no-text" },
+    ] }));
+    expect(screen.queryByText("Price updates when you run")).toBeNull();
+    fireEvent.click(box("Second"));
+    expect(screen.getByText("Price updates when you run")).toBeTruthy();
+    fireEvent.click(runButton("Get coaching"));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
+    const data = form(mocks.run.mock.calls[0]);
+    expect(data.getAll("sourceId")).toEqual(["r1"]);
+    expect(Object.fromEntries(data)).toMatchObject({ projectId: "proj", sessionId: "s1", messageId: "m1", mode: "COACH", quotedCredits: "12" });
+    expect(data.get("confirmDraft")).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toBe("nope");
+  });
+
+  it("shows the cost line for the selected mode", () => {
+    show(ready());
+    expect(screen.getByText("Up to 12 credits · Coach asks questions and writes nothing into your part")).toBeTruthy();
+    fireEvent.click(radio("Structure"));
+    expect(screen.getByText("Up to 40 credits · Goes to the AI column of Background of the Study, never into your text")).toBeTruthy();
+    expect(runButton("Write structure")).toBeTruthy();
+  });
+
+  it("preselects the part's mode, falling back to Coach when it is unavailable", () => {
+    show(ready({}, { assistMode: "STRUCTURE" }));
+    expect(radio("Structure").checked).toBe(true);
+    cleanup();
+    show(ready({ assigned: [] }, { assistMode: "STRUCTURE" }));
+    expect(radio("Coach").checked).toBe(true);
+  });
+
+  it("holds Structure and Draft while a paper is reading, and lets them go when it is read", () => {
+    const reading = ready({ assigned: [], picked: [{ id: "g", title: "Reading paper", state: "reading" }] });
+    const { rerender } = show(reading);
+    expect(radio("Coach").disabled).toBe(false);
+    expect(radio("Structure").disabled).toBe(true);
+    expect(radio("Draft").disabled).toBe(true);
+    expect(screen.getAllByText("Waiting for 1 paper to finish reading.")).toHaveLength(2);
+    rerender(<ChatSectionCard card={{ ...stored(), live: { ...reading, picked: [{ id: "g", title: "Reading paper", state: "read" }] } }} {...ids} />);
+    expect(radio("Structure").disabled).toBe(false);
+    expect(screen.queryByText("Waiting for 1 paper to finish reading.")).toBeNull();
+  });
+
+  it("says papers in the plural", () => {
+    show(ready({ picked: [{ id: "g1", title: "One", state: "reading" }, { id: "g2", title: "Two", state: "reading" }] }));
+    expect(screen.getAllByText("Waiting for 2 papers to finish reading.")).toHaveLength(2);
+  });
+
+  it("unticking the reading paper enables Structure when another read source remains (Review Focus 4)", () => {
+    show(ready({ assigned: [], picked: [{ id: "r", title: "Read one", state: "read" }, { id: "g", title: "Reading one", state: "reading" }] }));
+    expect(radio("Structure").disabled).toBe(true);
+    fireEvent.click(box("Reading one"));
+    expect(radio("Structure").disabled).toBe(false);
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
+  });
+
+  it("unticking the only reading paper with no read source leaves the no-sources reason", () => {
+    show(ready({ assigned: [], picked: [{ id: "g", title: "Reading one", state: "reading" }] }));
+    fireEvent.click(box("Reading one"));
+    expect(radio("Structure").disabled).toBe(true);
+    expect(screen.getByText(/Structure writes from this section's own sources/)).toBeTruthy();
+  });
+
+  it("without a research question disables all three and links to the Question tab", () => {
+    show(ready({ assist: assist({ hasResearchQuestion: false }) }));
+    expect(screen.getByText("Save a research question first.")).toBeTruthy();
+    for (const mode of ["Coach", "Structure", "Draft"]) expect(radio(mode).disabled).toBe(true);
+    expect(runButton().disabled).toBe(true);
+    expect(screen.getByRole("link", { name: "Open Question" }).getAttribute("href")).toBe("/research/proj?panel=question&chat=s1");
+  });
+
+  it("Draft asks to be turned on in the card before the run button works", async () => {
+    mocks.run.mockResolvedValue({});
+    show(ready());
+    fireEvent.click(radio("Draft"));
+    const confirm = screen.getByRole("group", { name: 'Turn on Draft for "Background of the Study"?' });
+    expect(within(confirm).getByText(DRAFT_CONFIRM_BODY)).toBeTruthy();
+    expect(runButton("Write draft").disabled).toBe(true);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Turn on Draft" }));
+    expect(screen.queryByRole("group", { name: /Turn on Draft/ })).toBeNull();
+    expect(runButton("Write draft").disabled).toBe(false);
+    fireEvent.click(runButton("Write draft"));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalled());
+    expect(Object.fromEntries(form(mocks.run.mock.calls[0]))).toMatchObject({ mode: "DRAFT", confirmDraft: "1", quotedCredits: "75" });
+  });
+
+  it("is busy and disabled while running, so it cannot be sent twice", async () => {
+    let finish!: (value: object) => void;
+    mocks.run.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    show(ready());
+    fireEvent.click(runButton("Get coaching"));
+    const busy = await screen.findByRole("button", { name: "Working…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(busy);
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ message: "x" }); });
+  });
+
+  it("after Structure, says where it went and opens the Draft panel keeping the chat", async () => {
+    const href = panelHrefKeepingChat("proj", "s1", "draft", { section: "p1", mode: "STRUCTURE" }, "research-draft-section");
+    expect(href).toBe("/research/proj?panel=draft&section=p1&mode=STRUCTURE&chat=s1#research-draft-section");
+    mocks.run.mockResolvedValue({ saved: true, done: { href } });
+    show(ready());
+    fireEvent.click(radio("Structure"));
+    fireEvent.click(runButton("Write structure"));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(href));
+    expect(screen.getByRole("status").textContent).toContain("Done. Structure is in the AI column of Background of the Study.");
+    expect(screen.queryByRole("button", { name: "Write structure" })).toBeNull();
+  });
+
+  it("after Coach, shows the points then Open <Part>, and stays in the chat", async () => {
+    const href = panelHrefKeepingChat("proj", "s1", "draft", { section: "p1", mode: "COACH" }, "research-draft-section");
+    mocks.run.mockResolvedValue({ coach: { points: [{ decision: "What is new here?", considerations: [], justifyAgainst: "" }] }, done: { href } });
+    show(ready());
+    fireEvent.click(runButton("Get coaching"));
+    expect(await screen.findByText("What is new here?")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Background of the Study" }).getAttribute("href")).toBe(href);
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("shows a higher price from the server and asks for another press", async () => {
+    mocks.run.mockResolvedValueOnce({ message: "The estimate went up.", updatedQuote: { sectionId: "p1", mode: "COACH", credits: 90 } });
+    mocks.run.mockResolvedValueOnce({ message: "x" });
+    show(ready());
+    fireEvent.click(runButton("Get coaching"));
+    expect(await screen.findByText("Up to 90 credits · Coach asks questions and writes nothing into your part")).toBeTruthy();
+    expect(screen.getByText("The credit estimate changed. Review the updated amount before trying again.")).toBeTruthy();
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+    fireEvent.click(runButton("Get coaching"));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(2));
+    expect(form(mocks.run.mock.calls[1]).get("quotedCredits")).toBe("90");
+  });
+
+  it("Cancel collapses the card without posting", () => {
+    show(ready());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Cancelled.")).toBeTruthy();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+
+  it("posts the chosen format, and with Per beneficiary its groups; none picked holds Structure back", async () => {
+    mocks.run.mockResolvedValue({ message: "x" });
+    const formats = [
+      { key: "per-beneficiary", label: "Per beneficiary", needsBeneficiaries: true },
+      { key: "paragraphs", label: "Paragraphs", needsBeneficiaries: false },
+    ];
+    show(ready({}, { slot: "significance", title: "Significance", formats, format: "per-beneficiary", beneficiaries: [] }), { format: "paragraphs" });
+    // The request's named format wins over the part's.
+    expect(radio("Paragraphs").checked).toBe(true);
+    fireEvent.click(radio("Per beneficiary"));
+    fireEvent.click(radio("Structure"));
+    expect(screen.getAllByText(BENEFICIARY_REQUIRED).length).toBeGreaterThan(0);
+    expect(runButton("Write structure").disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Students" }));
+    expect(runButton("Write structure").disabled).toBe(false);
+    fireEvent.click(runButton("Write structure"));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalled());
+    const data = form(mocks.run.mock.calls[0]);
+    expect(data.get("format")).toBe("per-beneficiary");
+    expect(data.get("setBeneficiaries")).toBe("1");
+    expect(data.getAll("beneficiary")).toEqual(["Students"]);
+  });
+
+  it("Change part lists every part and points the card at the one picked", async () => {
+    mocks.setTarget.mockResolvedValue({ saved: true });
+    show(ready(), {}, { parts: [{ id: "p1", title: "Introduction — Background" }, { id: "p2", title: "Methods — Sample" }] });
+    const toggle = screen.getByRole("button", { name: "Change part" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Methods — Sample" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    expect(form(mocks.setTarget.mock.calls[0]).get("sectionId")).toBe("p2");
+  });
+});
+
+describe("in the project chat", () => {
+  const sections: WriteHandoffSection[] = [{
+    id: "p1", title: "Background of the Study",
+    assist: { offered: offeredModes({ preference: "up_to_draft", hasAssignedSources: true }), preference: "up_to_draft", holds: { COACH: 12 }, hasResearchQuestion: true },
+  }];
+
+  it("a turn with no card still gets the write handoff card", () => {
+    const turns: ResearchChatTurn[] = [
+      { role: "user", text: "Write my Background of the Study" },
+      { role: "assistant", text: "Here is how to start." },
+    ];
+    render(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turns} writeSections={sections} />);
+    expect(screen.getByRole("group", { name: "Background of the Study" })).toBeTruthy();
+  });
+
+  it("a section card renders the section card and no handoff card", () => {
+    const turns: ResearchChatTurn[] = [
+      { role: "user", text: "Write my Background of the Study" },
+      { role: "assistant", text: "", messageId: "m1", card: { ...stored(), live: ready() } },
+    ];
+    render(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turns} writeSections={sections} />);
+    expect(screen.getByRole("heading", { name: "Background of the Study" })).toBeTruthy();
+    expect(runButton("Get coaching")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Background of the Study" })).toBeNull();
+  });
+
+  it("re-renders a card from the refreshed live state", () => {
+    const turn = (state: "reading" | "read"): ResearchChatTurn[] => [
+      { role: "user", text: "Write my Background of the Study" },
+      { role: "assistant", text: "", messageId: "m1", card: { ...stored({ pickedSourceIds: ["g"] }), live: ready({ assigned: [], picked: [{ id: "g", title: "Paper G", state }] }) } },
+    ];
+    const { rerender } = render(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turn("reading")} writeSections={sections} />);
+    expect(screen.getByText("Reading…")).toBeTruthy();
+    rerender(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turn("read")} writeSections={sections} />);
+    expect(screen.queryByText("Reading…")).toBeNull();
+    expect(radio("Structure").disabled).toBe(false);
+  });
+});

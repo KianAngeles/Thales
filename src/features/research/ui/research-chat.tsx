@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties } from "react";
 import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-handoff";
 import { continueResearchReply, researchReplyFailure, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
-import type { ResearchChatCard } from "@/src/features/research/domain/chat-reply";
-import type { ProjectResearchChat, ResearchChatTurn } from "@/src/features/research/domain/chats";
+import type { ProjectResearchChat, ResearchChatTurn, ResearchChatTurnCard } from "@/src/features/research/domain/chats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
@@ -14,6 +13,7 @@ import { detectDraftRequest, WRITE_HANDOFF_INTENT } from "@/src/features/researc
 import { ComposerSendButton, composerControlClass, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
 import { WriteHandoffCard, type WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
 import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
+import { ChatSectionCard } from "@/src/features/research/ui/chat-section-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
 import { PAPER_SEARCH_INTENT } from "@/src/features/research/domain/paper-search-intent";
 import { Button } from "@/src/ui/button";
@@ -47,11 +47,26 @@ export type ResearchChatProps = {
   onChatCreated?: (chat: ProjectResearchChat) => void;
 };
 
+const NO_TURNS: ResearchChatTurn[] = [];
+
 export function ResearchChat({
-  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = [], sources, writeSections = [], onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, writeSections = [], onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
+  // A refresh brings each card's live view again (a paper finished reading, a
+  // part was picked): take the new cards, keep the turns this visit added.
+  const [seenTurns, setSeenTurns] = useState(initialTurns);
+  if (seenTurns !== initialTurns) {
+    setSeenTurns(initialTurns);
+    const fresh = new Map(initialTurns.flatMap((turn) => (turn.messageId && turn.card ? [[turn.messageId, turn.card] as const] : [])));
+    if (fresh.size > 0) {
+      setTurns((current) => current.map((turn) => {
+        const card = turn.messageId ? fresh.get(turn.messageId) : undefined;
+        return card ? { ...turn, card } : turn;
+      }));
+    }
+  }
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [findPapers, setFindPapers] = useState(false);
@@ -200,7 +215,7 @@ export function ResearchChat({
           }
 
           if (event.type === "card" && event.card && typeof event.card === "object") {
-            const card = event.card as ResearchChatCard;
+            const card = event.card as ResearchChatTurnCard;
             const messageId = typeof event.messageId === "string" ? event.messageId : undefined;
             setTurns((current) => current.map((turn, i) =>
               i === current.length - 1 && turn.role === "assistant" ? { ...turn, card, messageId } : turn));
@@ -286,7 +301,8 @@ export function ResearchChat({
                 ? previous
                 : turn.role === "user" && turns[index + 1]?.role !== "assistant" ? turn : undefined;
               const request = draftingTurn ? detectDraftRequest(draftingTurn.text, writeSections) : null;
-              const showHandoff = request && request.kind !== "none" &&
+              // A turn with a card answers for itself; old chats keep the handoff.
+              const showHandoff = request && request.kind !== "none" && !turn.card &&
                 (turn.role === "user" || turn.text || !sending || index !== turns.length - 1);
               const handoff = showHandoff
                 ? <WriteHandoffCard projectId={projectId} request={request} sections={writeSections} />
@@ -305,6 +321,9 @@ export function ResearchChat({
                       <div className="wrap-anywhere text-reading leading-[1.7] text-body">
                         {turn.card?.kind === "papers" ? (
                           <ChatPapersCard card={turn.card} projectId={projectId}
+                            sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
+                        ) : turn.card?.kind === "section" ? (
+                          <ChatSectionCard card={turn.card} projectId={projectId} parts={writeSections} sources={sources}
                             sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
                         ) : turn.card?.kind === "no-sources" ? (
                           <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref}

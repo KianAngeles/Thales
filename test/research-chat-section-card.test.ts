@@ -131,9 +131,15 @@ describe("annotateSectionCards", () => {
   it("names the chapter a missing part would go in", async () => {
     mocks.sections.mockResolvedValue([part("ch", { parentId: null, slot: "introduction", title: "Introduction", parent: null })]);
     const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
-    expect(live(await annotateSectionCards("u", "proj", [card({ sectionId: null, missingPart })]))).toEqual({ state: "missing", chapterId: "ch", chapterTitle: "Introduction" });
-    mocks.sections.mockResolvedValue([]);
-    expect(live(await annotateSectionCards("u", "proj", [card({ sectionId: null, missingPart })]))).toEqual({ state: "missing", chapterId: null, chapterTitle: null });
+    expect(live(await annotateSectionCards("u", "proj", [card({ sectionId: null, missingPart })]))).toEqual({
+      state: "missing", chapterId: "ch", chapterTitle: "Introduction", chapters: [{ id: "ch", title: "Introduction" }],
+    });
+    expect(mocks.sections.mock.calls[0][0].where.OR).toContainEqual({ parentId: null });
+    // The template's chapter is gone: the card offers the project's other chapters.
+    mocks.sections.mockResolvedValue([part("m", { parentId: null, slot: "methods", title: "Methods", parent: null })]);
+    expect(live(await annotateSectionCards("u", "proj", [card({ sectionId: null, missingPart })]))).toEqual({
+      state: "missing", chapterId: null, chapterTitle: null, chapters: [{ id: "m", title: "Methods" }],
+    });
   });
 
   it("lists the part, its formats and its assigned sources, with read marked", async () => {
