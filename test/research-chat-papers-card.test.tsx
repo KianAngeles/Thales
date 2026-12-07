@@ -209,7 +209,7 @@ it("shows each added row's outcome, with Open paper and Add PDF on every row wit
 it("uploads a PDF on a row through the source upload path, updates that row and refreshes the quote", async () => {
   mocks.plan.mockResolvedValueOnce(plan(0)).mockResolvedValueOnce(plan(1));
   answer({ k1: { status: "added", sourceId: "src-1", pdf: "none" } });
-  mocks.attach.mockResolvedValue({ saved: true, message: "PDF attached." });
+  mocks.attach.mockResolvedValue({ saved: true, textExtracted: true, message: "PDF attached." });
   render(<ChatPapersCard card={card([row(1)])} {...ids} />);
   fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
   fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
@@ -232,7 +232,7 @@ it("uploads a PDF on a row through the source upload path, updates that row and 
 it("accepts a PDF dropped on the row", async () => {
   mocks.plan.mockResolvedValue({ message: "x" });
   answer({ k1: { status: "added", sourceId: "src-1", pdf: "failed" } });
-  mocks.attach.mockResolvedValue({ saved: true, message: "PDF attached. Its text could not be extracted." });
+  mocks.attach.mockResolvedValue({ saved: true, textExtracted: false, message: "PDF attached. Its text could not be extracted." });
   render(<ChatPapersCard card={card([row(1)])} {...ids} />);
   fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
   fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));

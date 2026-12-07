@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
   }
   async function savePdf(row: PaperCardRow, sourceId: string): Promise<PdfOutcome> {
     try {
-      const copy = await saveOpenAccessCopy(userId, projectId, sourceId, row, takeSlot);
+      const copy = await saveOpenAccessCopy(userId, projectId, sourceId, row, takeSlot, () => pdfLimited);
       // A scanned PDF is stored; it simply has no text to read.
       return copy.kind === "pdf" ? "saved" : copy.kind;
     } catch {

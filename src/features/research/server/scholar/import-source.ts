@@ -168,10 +168,18 @@ export async function attachOpenAccessPdf(
 export async function attachEuropePmcText(
   userId: string, projectId: string, sourceId: string, result: ScholarResult, pmcid: string, license: string,
 ): Promise<{ saved: true } | { saved: false; message: string }> {
-  const body = await fetchEuropePmcText(pmcid);
-  if (!body) return { saved: false, message: "The full text could not be obtained." };
-  // Attribution and licence travel with the text, as Creative Commons asks.
-  const credit = `_Full text from Europe PMC (${pmcid}), licence: ${license.toUpperCase()}._`;
+  const fetched = await fetchEuropePmcText(pmcid);
+  if (!fetched) return { saved: false, message: "The full text could not be obtained." };
+  const body = fetched.text;
+  // Attribution travels with the text, as Creative Commons asks: source,
+  // authors, the licence (linked where the article gives its URL), and that
+  // this copy was converted.
+  const escape = (value: string) => value.replace(/[\\`*_[\]]/g, "\\$&");
+  const names = result.authors.map((author) => [author.given, author.family].filter(Boolean).join(" ")).filter(Boolean);
+  const by = names.length ? `By ${escape(names.slice(0, 3).join(", "))}${names.length > 3 ? " et al." : "."} ` : "";
+  const licenceName = escape(license.toUpperCase());
+  const licence = fetched.licenseUrl ? `[${licenceName}](${fetched.licenseUrl})` : licenceName;
+  const credit = `_Full text from Europe PMC (${pmcid}). ${by}Licence: ${licence}. Converted to text; reference list and figures omitted._`;
   const lines = body.split("\n");
   const text = lines[0]?.startsWith("# ") ? [lines[0], "", credit, ...lines.slice(1)].join("\n") : credit + "\n\n" + body;
   const contentHash = "europepmc:" + createHash("sha256").update(text).digest("hex");

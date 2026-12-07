@@ -27,15 +27,20 @@ export type OpenAccessCopy =
  */
 export async function saveOpenAccessCopy(
   userId: string, projectId: string, sourceId: string, result: ScholarResult, takeSlot: () => Promise<boolean>,
+  /** True once the caller knows no slot is left: skips the Europe PMC check, which could only end in "limit". */
+  limited: () => boolean = () => false,
 ): Promise<OpenAccessCopy> {
   const { links, found, pmcid } = await findOpenAccessPdfLinks(result);
+  if (limited()) return links.length > 0 || pmcid ? { kind: "limit" } : { kind: found === 0 ? "none" : "not-allowed" };
   const europePmc = pmcid ? await checkEuropePmcOpenAccess(pmcid) : null;
   if (!europePmc && links.length === 0) return { kind: found === 0 ? "none" : "not-allowed" };
   if (!(await takeSlot())) return { kind: "limit" };
 
   let message = "The full text could not be obtained. You can still upload a copy.";
   if (europePmc) {
-    const text = await attachEuropePmcText(userId, projectId, sourceId, result, europePmc.pmcid, europePmc.license);
+    // A database hiccup saving the text still leaves the PDF links to try.
+    const text = await attachEuropePmcText(userId, projectId, sourceId, result, europePmc.pmcid, europePmc.license)
+      .catch(() => ({ saved: false as const, message: "The full text could not be saved." }));
     if (text.saved) return { kind: "text" };
     message = text.message + " You can still upload a copy.";
   }

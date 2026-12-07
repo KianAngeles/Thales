@@ -10,7 +10,7 @@ import { findDiscoveredUploadMatch } from "@/src/features/research/server/schola
 import { createSourceFromDocument, readOwnedSource } from "@/src/features/research/server/sources";
 import { attachScholarDocument } from "@/src/features/research/server/scholar/import-source";
 
-type ScholarUploadState = { message?: string; saved?: boolean };
+type ScholarUploadState = { message?: string; saved?: boolean; /** On a save: whether the PDF had readable text. */ textExtracted?: boolean };
 
 export async function attachScholarPdfAction(_previous: ScholarUploadState, form: FormData): Promise<ScholarUploadState> {
   const user = await requireOnboardedAppUser();
@@ -36,7 +36,7 @@ export async function attachScholarPdfAction(_previous: ScholarUploadState, form
   if (!access) return { message: "This PDF could not be linked. It may already belong to another source." };
   revalidatePath("/research/" + projectId);
   revalidatePath("/research/" + projectId + "/sources/" + sourceId);
-  return { saved: true, message: access === "FULL_TEXT" ? "PDF attached." : "PDF attached. Its text could not be extracted." };
+  return { saved: true, textExtracted: access === "FULL_TEXT", message: access === "FULL_TEXT" ? "PDF attached." : "PDF attached. Its text could not be extracted." };
 }
 
 export async function resolveScholarUploadAction(_previous: ScholarUploadState, form: FormData): Promise<ScholarUploadState> {

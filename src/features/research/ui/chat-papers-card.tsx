@@ -66,7 +66,7 @@ function RowPdfActions({ row, upload, disabled, onFile }: {
           className={"inline-flex min-h-11 items-center text-meta " + linkStyle}>Open paper</a>
       ) : null}
       <Button type="button" variant="secondary" size="sm" className="min-h-11" aria-label={"Add PDF: " + row.title}
-        disabled={disabled || upload?.busy} onClick={() => input.current?.click()}>
+        disabled={disabled || upload?.busy} aria-busy={upload?.busy || undefined} onClick={() => input.current?.click()}>
         {upload?.busy ? "Adding PDF…" : "Add PDF"}
       </Button>
       <input ref={input} type="file" accept="application/pdf,.pdf" hidden aria-label={"Choose a PDF for " + row.title}
@@ -212,7 +212,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       setOutcomes((current) => {
         const next = new Map(current);
         const outcome = next.get(key);
-        if (outcome) next.set(key, { ...outcome, pdf: "saved", noText: /could not be extracted/i.test(result.message ?? "") });
+        if (outcome) next.set(key, { ...outcome, pdf: "saved", noText: result.textExtracted === false });
         return next;
       });
       setUpload(key, { busy: false, error: null });
@@ -238,7 +238,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
         event.preventDefault();
         setDropTarget(null);
         const file = event.dataTransfer?.files?.[0];
-        if (file && !uploads.get(key)?.busy && !reading) void uploadPdf(key, sourceId, file);
+        if (file && !uploads.get(key)?.busy && !reading && !adding) void uploadPdf(key, sourceId, file);
       },
     };
   }
@@ -297,7 +297,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
                 </label>
               ) : null}
               {outcomes.has(row.key) ? (
-                <p className="pb-2.5 pl-7 text-meta font-medium text-foreground">
+                <p aria-live="polite" className="pb-2.5 pl-7 text-meta font-medium text-foreground">
                   {outcomes.get(row.key)!.status === "added" ? addedText(outcomes.get(row.key)!) : OUTCOME_TEXT[outcomes.get(row.key)!.status]}
                   {outcomes.get(row.key)!.status === "failed" ? (
                     <Button type="button" variant="ghost" size="sm" className="ml-2 min-h-11 underline" disabled={adding || reading}

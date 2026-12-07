@@ -62,7 +62,6 @@ describe("turning JATS into readable text", () => {
     expect(text).toContain("## §2 Methods");
     expect(text).toContain("(Smith, 2001).");
     expect(text).toContain("[Figure 1: A schematic of the model.]");
-    expect(text).toContain("[Table 1: Participants.]\n\nGroup | n\nYoung | 20");
     expect(text).toContain("Inline [formula] formula.");
     expect(text).not.toMatch(/References|Smith J\. A cited paper|Thanks to funders|x\.jpg/);
   });
@@ -70,6 +69,37 @@ describe("turning JATS into readable text", () => {
   it("drops a reference list wrapped in a body section, without leaving its heading or using its number", () => {
     const text = europePmcTextFromJats(jats(longBody + '<sec id="r" sec-type="ref-list"><title>References</title><ref-list><ref><mixed-citation>Jones 1999.</mixed-citation></ref></ref-list></sec>'))!;
     expect(text).not.toMatch(/References|Jones 1999|§3/);
+  });
+
+  it("accepts an external DOCTYPE without an internal subset, as PMC's own JATS files carry", () => {
+    const xml = jats(longBody).replace('<?xml version="1.0" encoding="UTF-8"?>',
+      '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD v1.2 20190208//EN" "JATS-archivearticle1.dtd">');
+    expect(europePmcTextFromJats(xml)).toContain("## §1 Introduction");
+  });
+
+  it("escapes markdown in the paper's own text so it can't become links, images or emphasis", () => {
+    const text = europePmcTextFromJats(jats(longBody + "<sec><title>Odd [x](/settings)</title><p>See ![a](/api/x) and p_1 * 2, `code` \\ end.</p></sec>"))!;
+    expect(text).toContain("Odd \\[x\\](/settings)");
+    expect(text).toContain("See !\\[a\\](/api/x) and p\\_1 \\* 2, \\`code\\` \\\\ end.");
+  });
+
+  it("keeps a paragraph's text after a figure nested inside it", () => {
+    const text = europePmcTextFromJats(jats(longBody + "<sec><title>Nested</title><p>Before the figure <fig><label>Figure 2</label><caption><p>Cap.</p></caption></fig> after the figure.</p></sec>"))!;
+    expect(text).toContain("Before the figure");
+    expect(text).toContain("[Figure 2: Cap.]");
+    expect(text).toContain("after the figure.");
+  });
+
+  it("writes tables as markdown tables, escaping pipes in cells", () => {
+    const text = europePmcTextFromJats(jats(longBody))!;
+    expect(text).toContain("[Table 1: Participants.]\n\n| Group | n |\n| --- | --- |\n| Young | 20 |");
+    const piped = europePmcTextFromJats(jats(longBody + "<sec><title>T</title><table-wrap><table><tr><td>a|b</td></tr></table></table-wrap></sec>"))!;
+    expect(piped).toContain("| a\\|b |");
+  });
+
+  it("leaves out sub-articles such as peer review reports", () => {
+    const text = europePmcTextFromJats(jats(longBody, '<sub-article><front-stub><title-group><article-title>Decision letter</article-title></title-group></front-stub><body><sec><title>Review</title><p>Reviewer text.</p></sec></body></sub-article>'))!;
+    expect(text).not.toMatch(/Decision letter|Reviewer text|§3/);
   });
 
   it("refuses a document with a DOCTYPE, and returns null for an article with too little body text", () => {
@@ -122,9 +152,14 @@ describe("Europe PMC requests", () => {
   });
 
   it("fetches the full text XML from the REST API and converts it", async () => {
+    const licensed = jats(longBody).replace("<license-p>CC BY</license-p>",
+      '<license-p>This is an open-access article under <ext-link xlink:href="http://creativecommons.org/licenses/by-nc/3.0/">CC BY-NC</ext-link>.</license-p>');
+    fetchMock.mockResolvedValueOnce(new Response(licensed, { status: 200, headers: { "content-type": "application/xml" } }));
+    const fetched = await fetchEuropePmcText("PMC3270392");
+    expect(fetched?.text).toContain("## §1 Introduction");
+    expect(fetched?.licenseUrl).toBe("https://creativecommons.org/licenses/by-nc/3.0/");
     fetchMock.mockResolvedValueOnce(new Response(jats(longBody), { status: 200, headers: { "content-type": "application/xml" } }));
-    const text = await fetchEuropePmcText("PMC3270392");
-    expect(text).toContain("## §1 Introduction");
+    expect((await fetchEuropePmcText("PMC3270392"))?.licenseUrl).toBeNull();
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe("https://www.ebi.ac.uk/europepmc/webservices/rest/PMC3270392/fullTextXML");
     expect(init.redirect).toBe("error");

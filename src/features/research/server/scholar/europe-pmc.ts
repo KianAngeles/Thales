@@ -21,9 +21,11 @@ export { pmcidFrom } from "@/src/features/research/domain/pmcid";
 const log = createLogger("research.scholar");
 
 const API = "https://www.ebi.ac.uk/europepmc/webservices/rest";
-const SEARCH_TIMEOUT_MS = 8_000;
-// Full text took 15 s for a ~100 KB article in testing.
-const FULL_TEXT_TIMEOUT_MS = 20_000;
+// Measured from dev: search answered in 0.6–9 s (once past 8 s), full text in
+// 15–22 s for a ~100 KB article. Generous, because an article that passed the
+// open access check almost always arrives if given the time.
+const SEARCH_TIMEOUT_MS = 15_000;
+const FULL_TEXT_TIMEOUT_MS = 40_000;
 const MAX_XML_BYTES = 5 * 1024 * 1024;
 /** Below this much body text (abstract aside) a PDF is still worth trying. */
 export const EUROPE_PMC_MIN_BODY_CHARS = 2_000;
@@ -103,7 +105,7 @@ async function readCapped(response: Response): Promise<string | null> {
 }
 
 /** The article's full text as readable markdown, or null when it can't be had or is too thin. */
-export async function fetchEuropePmcText(pmcid: string): Promise<string | null> {
+export async function fetchEuropePmcText(pmcid: string): Promise<{ text: string; licenseUrl: string | null } | null> {
   if (!PMCID.test(pmcid)) return null;
   try {
     const response = await fetch(`${API}/${pmcid}/fullTextXML`, {
@@ -121,16 +123,32 @@ export async function fetchEuropePmcText(pmcid: string): Promise<string | null> 
       return null;
     }
     const text = europePmcTextFromJats(xml);
-    if (!text) log.info("europe pmc full text had too little body text");
-    return text;
+    if (!text) {
+      log.info("europe pmc full text had too little body text");
+      return null;
+    }
+    return { text, licenseUrl: jatsLicenseUrl(xml) };
   } catch {
     log.info("europe pmc full text failed");
     return null;
   }
 }
 
+const CC_URL = /https?:\/\/(?:www\.)?creativecommons\.org\/(?:licenses|publicdomain)\/[a-z0-9.\-/]{1,40}/i;
+
+/**
+ * The Creative Commons URL in the article's own licence statement, made https,
+ * for the credit line to link. Null when it names none.
+ */
+export function jatsLicenseUrl(xml: string): string | null {
+  const statement = /<license\b[\s\S]{0,4000}?<\/license>/i.exec(xml)?.[0];
+  const url = statement ? CC_URL.exec(statement)?.[0] : undefined;
+  if (!url) return null;
+  return url.replace(/^http:/i, "https:").replace("://www.", "://").replace(/\/?$/, "/");
+}
+
 // Elements whose text never belongs in the reading copy.
-const SKIPPED = new Set(["ref-list", "back", "graphic", "inline-graphic", "media", "supplementary-material", "alternatives", "object-id", "fn-group"]);
+const SKIPPED = new Set(["ref-list", "back", "sub-article", "response", "graphic", "inline-graphic", "media", "supplementary-material", "alternatives", "object-id", "fn-group"]);
 const FORMULAS = new Set(["inline-formula", "disp-formula"]);
 
 type Block = { kind: "title" | "heading" | "para" | "caption" | "table"; text: string; level?: number };
@@ -146,7 +164,6 @@ export function europePmcTextFromJats(xml: string): string | null {
   const blocks: Block[] = [];
   const path: string[] = [];
   const sectionCounts: number[] = [0];
-  const sectionLabels: string[] = [];
   let skipDepth = 0;
   let buffer: string | null = null;
   let bufferKind: Block["kind"] = "para";
@@ -160,12 +177,16 @@ export function europePmcTextFromJats(xml: string): string | null {
   let tableRow: string[] | null = null;
   let cell: string | null = null;
   let titleDone = false;
+  // A figure or table nested inside a paragraph: the paragraph carries on after it.
+  let resumePara = false;
 
   const flush = () => {
     if (buffer === null) return;
     const text = buffer.replace(/\s+/g, " ").trim();
     if (text) {
-      blocks.push({ kind: bufferKind, text, level: bufferLevel });
+      // A paragraph that opens like a list item, heading or quote must stay a paragraph.
+      const safe = bufferKind === "para" && /^(?:#{1,6}\s|[-+>]\s|\d+[.)]\s)/.test(text) ? "\\" + text : text;
+      blocks.push({ kind: bufferKind, text: safe, level: bufferLevel });
       if (inBody && bufferKind === "para") bodyChars += text.length;
     }
     buffer = null;
@@ -179,7 +200,9 @@ export function europePmcTextFromJats(xml: string): string | null {
   const within = (name: string) => path.includes(name);
 
   const parser = new SaxesParser({ xmlns: true });
-  parser.on("doctype", () => { throw new Error("doctype"); });
+  // An external DOCTYPE (PMC's JATS files name their DTD) is fine: saxes never
+  // fetches it. An internal subset could declare entities, so it is refused.
+  parser.on("doctype", (doctype: string) => { if (doctype.includes("[")) throw new Error("doctype"); });
   parser.on("opentag", (tag: SaxesTagNS) => {
     const name = tag.local;
     path.push(name);
@@ -208,7 +231,6 @@ export function europePmcTextFromJats(xml: string): string | null {
       const depth = path.filter((part) => part === "sec").length;
       sectionCounts.length = depth;
       sectionCounts[depth - 1] = (sectionCounts[depth - 1] ?? 0) + 1;
-      sectionLabels.length = depth - 1;
     }
     if (name === "label" && path.at(-2) === "sec" && inBody) start("heading");
     if (name === "title" && path.at(-2) === "sec" && (inBody || inAbstract)) {
@@ -217,7 +239,6 @@ export function europePmcTextFromJats(xml: string): string | null {
       buffer = null;
       if (inBody) {
         const number = pending && /^[\dA-Z.]+$/i.test(pending) ? pending : sectionCounts.slice(0, depth).join(".");
-        sectionLabels[depth - 1] = number;
         start("heading", Math.min(depth + 1, 6));
         buffer = "§" + number + " ";
       } else {
@@ -225,7 +246,8 @@ export function europePmcTextFromJats(xml: string): string | null {
       }
     }
     if (name === "p" && (inBody || inAbstract) && cell === null && !captionFor) start("para");
-    if ((name === "fig" || name === "table-wrap") && inBody) {
+    if ((name === "fig" || name === "table-wrap") && inBody && !captionFor) {
+      resumePara = buffer !== null && bufferKind === "para";
       flush();
       captionFor = name;
       captionLabel = "";
@@ -244,10 +266,12 @@ export function europePmcTextFromJats(xml: string): string | null {
     if (name === "tr" && tableRows) tableRow = [];
     if ((name === "td" || name === "th") && tableRow) cell = "";
   });
+  // The paper's own text is escaped so the reader shows it as written: no
+  // links, images, code or emphasis can come out of it. Table cells escape pipes too.
   const append = (text: string) => {
     if (skipDepth > 0) return;
-    if (cell !== null) cell += text;
-    else if (buffer !== null) buffer += text;
+    if (cell !== null) cell += text.replace(/[\\`*_[\]|]/g, "\\$&");
+    else if (buffer !== null) buffer += text.replace(/[\\`*_[\]]/g, "\\$&");
   };
   parser.on("text", append);
   parser.on("cdata", append);
@@ -280,12 +304,19 @@ export function europePmcTextFromJats(xml: string): string | null {
       blocks.push({ kind: "caption", text: `[${label}${text ? ": " + text : ""}]` });
     }
     if (name === "table" && tableRows) {
-      if (tableRows.length) blocks.push({ kind: "table", text: tableRows.map((cells) => cells.join(" | ")).join("\n") });
+      if (tableRows.length) {
+        const width = Math.max(...tableRows.map((cells) => cells.length));
+        const line = (cells: string[]) => "| " + Array.from({ length: width }, (_, i) => cells[i] ?? "").join(" | ") + " |";
+        const [header, ...rest] = tableRows;
+        blocks.push({ kind: "table", text: [line(header), line(Array(width).fill("---")), ...rest.map(line)].join("\n") });
+      }
       tableRows = null;
     }
     if (name === captionFor) {
       buffer = null;
       captionFor = null;
+      if (resumePara) start("para");
+      resumePara = false;
     }
     if (name === "abstract") {
       flush();
