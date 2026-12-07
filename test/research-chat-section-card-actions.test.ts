@@ -384,6 +384,26 @@ describe("runSectionCardAction", () => {
     expect(mocks.core).toHaveBeenCalledOnce();
   });
 
+  it("a Coach run posting the saved Per beneficiary groups saves nothing", async () => {
+    mocks.sectionFindFirst.mockResolvedValue(partRow({ format: "per-beneficiary", formatOptions: { beneficiaries: ["Teachers", "Parents"] } }));
+    await runSectionCardAction({}, runForm({ mode: "COACH", format: "per-beneficiary", setBeneficiaries: "1", beneficiary: ["Teachers", "Parents"] }));
+
+    expect(mocks.setPartFormat).not.toHaveBeenCalled();
+    expect(mocks.core).toHaveBeenCalledOnce();
+  });
+
+  it("refuses when the format cannot be saved, before the core runs", async () => {
+    mocks.setPartFormat.mockResolvedValue(false);
+    const result = await runSectionCardAction({}, runForm({ format: "paragraphs" }));
+
+    expect(result.message).toBe("That format is not available for this part.");
+    expect(mocks.setPartFormat).toHaveBeenCalledOnce();
+    expect(mocks.core).not.toHaveBeenCalled();
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.messageUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.setPartAssistMode).not.toHaveBeenCalled();
+  });
+
   it("saves changed beneficiaries with the format", async () => {
     mocks.sectionFindFirst.mockResolvedValue(partRow({ format: "per-beneficiary", formatOptions: { beneficiaries: ["Teachers"] } }));
     await runSectionCardAction({}, runForm({ format: "per-beneficiary", setBeneficiaries: "1", beneficiary: ["Teachers", "Parents"] }));
@@ -426,6 +446,17 @@ describe("setSectionCardTargetAction", () => {
     expect(storedWrite()).toMatchObject({ sectionId: "part1", candidateIds: [], missingPart: null, pickedSourceIds: ["s1", "s2"] });
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
+  });
+
+  it("retargeting clears the request's format and any outcome, which belonged to the old part", async () => {
+    storedCard = baseCard({
+      sectionId: "part2", format: "per-beneficiary",
+      outcome: { status: "written", mode: "STRUCTURE", sectionId: "part2", at: "2026-12-07T00:00:00.000Z" },
+    });
+    const result = await setSectionCardTargetAction({}, targetForm("part1"));
+
+    expect(result.saved).toBe(true);
+    expect(storedWrite()).toMatchObject({ sectionId: "part1", format: null, outcome: null, pickedSourceIds: ["s1", "s2"] });
   });
 
   it.each([

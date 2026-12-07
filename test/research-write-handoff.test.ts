@@ -1,7 +1,7 @@
 import { DraftAssistMode, ResearchTemplate } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { offeredModes, readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
-import { detectDraftRequest } from "@/src/features/research/domain/write-handoff";
+import { detectDraftRequest, looksLikeDraftRequest } from "@/src/features/research/domain/write-handoff";
 
 const sections = [
   { id: "intro", title: "Introduction" },
@@ -122,5 +122,28 @@ describe("part requests", () => {
 
   it("still sees the whole paper", () => {
     expect(detectDraftRequest("write my whole paper", fiveChapter, ResearchTemplate.FIVE_CHAPTER)).toEqual({ kind: "whole-paper" });
+  });
+});
+
+describe("looksLikeDraftRequest", () => {
+  it.each([
+    ["make the significance of the study", true],
+    ["  Could you please   write my introduction", true],
+    ["write chapter 2", true],
+    ["what does a good research question look like?", false],
+    ["find papers on sleep", false],
+    ["", false],
+  ])("%j → %s", (message, expected) => {
+    expect(looksLikeDraftRequest(message)).toBe(expected);
+  });
+
+  it("is true for every message detectDraftRequest sees as a request", () => {
+    for (const message of ["write my whole paper", "make the significance of the study", "write the significance of the study outline", "draft section 3"]) {
+      expect(looksLikeDraftRequest(message)).toBe(true);
+    }
+    for (const message of ["how do I write?", "tell me about sampling"]) {
+      expect(looksLikeDraftRequest(message)).toBe(false);
+      expect(detectDraftRequest(message, [], ResearchTemplate.FIVE_CHAPTER)).toEqual({ kind: "none" });
+    }
   });
 });

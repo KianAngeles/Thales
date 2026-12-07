@@ -22,7 +22,7 @@ import {
 import { readSubQuestions } from "@/src/features/research/domain/project-fields";
 import { readThemeMap } from "@/src/features/research/domain/synthesis";
 import { getArtifact } from "@/src/features/research/server/artifacts";
-import { formatsFor, readFormatOptions } from "@/src/features/research/domain/part-formats";
+import { isPartFormat, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import { sectionWordTarget } from "@/src/features/research/domain/templates";
 import { sectionColumnUpdate, sectionRenumberSql, type SectionScope } from "@/src/features/research/server/renumber";
 
@@ -323,7 +323,7 @@ export async function setPartFormat(
     select: { id: true, slot: true },
   });
 
-  if (!part || !formatsFor(part.slot).some((format) => format.key === input.format)) {
+  if (!part || !isPartFormat(part.slot, input.format)) {
     return false;
   }
 

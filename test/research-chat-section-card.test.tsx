@@ -349,6 +349,40 @@ describe("running", () => {
     expect(data.getAll("beneficiary")).toEqual(["Students"]);
   });
 
+  it("switching to Per beneficiary shows the part's saved groups, and Coach posts them unchanged", async () => {
+    mocks.run.mockResolvedValue({ message: "x" });
+    const formats = [
+      { key: "per-beneficiary", label: "Per beneficiary", needsBeneficiaries: true },
+      { key: "paragraphs", label: "Paragraphs", needsBeneficiaries: false },
+    ];
+    show(ready({}, { slot: "significance", title: "Significance", formats, format: "per-beneficiary", beneficiaries: ["Teachers", "Parents"] }), { format: "paragraphs" });
+    expect(radio("Paragraphs").checked).toBe(true);
+    fireEvent.click(radio("Per beneficiary"));
+    expect(screen.getByRole("button", { name: "Teachers" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Parents" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(runButton("Get coaching"));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalled());
+    const data = form(mocks.run.mock.calls[0]);
+    expect(data.get("format")).toBe("per-beneficiary");
+    expect(data.getAll("beneficiary")).toEqual(["Teachers", "Parents"]);
+  });
+
+  it("posts no groups for a format that needs none, and ignores a request format the part does not offer", async () => {
+    mocks.run.mockResolvedValue({ message: "x" });
+    const formats = [
+      { key: "per-beneficiary", label: "Per beneficiary", needsBeneficiaries: true },
+      { key: "paragraphs", label: "Paragraphs", needsBeneficiaries: false },
+    ];
+    show(ready({}, { slot: "significance", title: "Significance", formats, format: "paragraphs", beneficiaries: ["Teachers"] }), { format: "funnel" });
+    expect(radio("Paragraphs").checked).toBe(true);
+    fireEvent.click(runButton("Get coaching"));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalled());
+    const data = form(mocks.run.mock.calls[0]);
+    expect(data.get("format")).toBe("paragraphs");
+    expect(data.get("setBeneficiaries")).toBeNull();
+    expect(data.getAll("beneficiary")).toEqual([]);
+  });
+
   it("Change part lists every part and points the card at the one picked", async () => {
     mocks.setTarget.mockResolvedValue({ saved: true });
     show(ready(), {}, { parts: [

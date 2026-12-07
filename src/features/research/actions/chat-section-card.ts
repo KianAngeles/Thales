@@ -8,9 +8,14 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferences } from "@/src/features/settings/server/read";
 import type { GuidancePoint } from "@/src/features/research/domain/advice-mood";
 import { modeAvailability, unavailableReason } from "@/src/features/research/domain/assist-mode";
-import type { SectionCardOutcome } from "@/src/features/research/domain/chat-reply";
+import {
+  SECTION_CARD_MAX_CONSIDERATIONS,
+  SECTION_CARD_MAX_POINT_TEXT,
+  SECTION_CARD_MAX_POINTS,
+  type SectionCardOutcome,
+} from "@/src/features/research/domain/chat-reply";
 import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param";
-import { formatsFor, readFormatOptions } from "@/src/features/research/domain/part-formats";
+import { isPartFormat, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import type { DraftFormState } from "@/src/features/research/actions/draft";
 import { readOwnedChatCard, writeChatCard } from "@/src/features/research/server/chat-card-message";
 import { isUsablePart } from "@/src/features/research/server/chat-section-card";
@@ -36,18 +41,15 @@ import {
 // every editor rule again (sources, format, the price shown).
 //
 // Every refusal of our own (steps 1–4 below) comes before anything is written:
-// no source is assigned, no format saved, nothing metered.
+// no source is assigned, no format saved, nothing metered. A format the save
+// itself refuses (step 6) stops the run before the core, keeping the free
+// assignments, as a refusal from the core would.
 
 export type SectionCardFormState = DraftFormState & { done?: { href: string } };
 
 const CARD_NOT_FOUND = "That card could not be found.";
 const SECTION_NOT_FOUND = "That section could not be found.";
-
-// The stored card's caps (domain/chat-reply.ts): a longer answer is trimmed so
-// the card stays readable, never dropped.
-const MAX_STORED_POINTS = 12;
-const MAX_STORED_ITEMS = 12;
-const MAX_STORED_TEXT = 1000;
+const FORMAT_NOT_AVAILABLE = "That format is not available for this part.";
 
 function field(formData: FormData, name: string) {
   return String(formData.get(name) ?? "").trim();
@@ -63,11 +65,13 @@ async function readCardPart(userId: string, projectId: string, sectionId: string
   return isUsablePart(part, projectId) ? part : null;
 }
 
+// The stored card's caps: a longer answer is trimmed so the card stays
+// readable, never dropped.
 function storablePoints(points: GuidancePoint[]): GuidancePoint[] {
-  return points.slice(0, MAX_STORED_POINTS).map((point) => ({
-    decision: point.decision.slice(0, MAX_STORED_TEXT),
-    considerations: point.considerations.slice(0, MAX_STORED_ITEMS).map((item) => item.slice(0, MAX_STORED_TEXT)),
-    justifyAgainst: point.justifyAgainst.slice(0, MAX_STORED_TEXT),
+  return points.slice(0, SECTION_CARD_MAX_POINTS).map((point) => ({
+    decision: point.decision.slice(0, SECTION_CARD_MAX_POINT_TEXT),
+    considerations: point.considerations.slice(0, SECTION_CARD_MAX_CONSIDERATIONS).map((item) => item.slice(0, SECTION_CARD_MAX_POINT_TEXT)),
+    justifyAgainst: point.justifyAgainst.slice(0, SECTION_CARD_MAX_POINT_TEXT),
   }));
 }
 
@@ -99,7 +103,10 @@ export async function setSectionCardTargetAction(
     return { message: SECTION_NOT_FOUND };
   }
 
-  await writeChatCard(appUser.id, owned.messageId, { ...owned.card, sectionId: part.id, candidateIds: [], missingPart: null });
+  // A named format and any outcome belonged to the old target.
+  await writeChatCard(appUser.id, owned.messageId, {
+    ...owned.card, sectionId: part.id, candidateIds: [], missingPart: null, format: null, outcome: null,
+  });
   revalidatePath(`/research/${projectId}`);
 
   return { saved: true };
@@ -175,8 +182,8 @@ export async function runSectionCardAction(
     : undefined;
 
   // Checked before anything is written, so a refused run saves nothing.
-  if (format && !formatsFor(part.slot).some((option) => option.key === format)) {
-    return { message: "That format is not available for this part." };
+  if (format && !isPartFormat(part.slot, format)) {
+    return { message: FORMAT_NOT_AVAILABLE };
   }
 
   // (5) Only the card's own picks, each once. Unticked picks and ids the card
@@ -197,8 +204,9 @@ export async function runSectionCardAction(
     ))
   );
 
-  if (formatChanged) {
-    await setPartFormat(appUser.id, sectionId, { format, beneficiaries });
+  if (formatChanged && !await setPartFormat(appUser.id, sectionId, { format, beneficiaries })) {
+    revalidatePath(`/research/${projectId}`);
+    return { message: FORMAT_NOT_AVAILABLE };
   }
 
   // (7) The editor's core, with every one of its rules. Assignments and the

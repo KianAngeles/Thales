@@ -83,13 +83,26 @@ function chapterRequest(chapter: HandoffSection, sections: readonly HandoffSecti
   return parts.length > 0 ? { kind: "section", section: null, candidates: parts } : { kind: "section", section: chapter };
 }
 
+function requestPrefix(message: string) {
+  const text = message.trim().replace(/\s+/g, " ");
+  return { text, prefix: request.exec(text) };
+}
+
+/**
+ * Whether a message opens like a request to write something: the same prefix
+ * `detectDraftRequest` starts from, and nothing more. A cheap check that lets
+ * the chat skip reading the outline for every other message.
+ */
+export function looksLikeDraftRequest(message: string) {
+  return requestPrefix(message).prefix !== null;
+}
+
 export function detectDraftRequest(
   message: string,
   sections: readonly HandoffSection[] = [],
   template?: ResearchTemplate,
 ): DraftRequest {
-  const text = message.trim().replace(/\s+/g, " ");
-  const prefix = request.exec(text);
+  const { text, prefix } = requestPrefix(message);
   if (!prefix) return { kind: "none" };
   const target = text.slice(prefix[0].length).toLowerCase();
   if (questionOrAdvice.test(target)) return { kind: "none" };

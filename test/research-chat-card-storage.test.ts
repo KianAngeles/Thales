@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   readResearchCard,
+  SECTION_CARD_MAX_CONSIDERATIONS,
+  SECTION_CARD_MAX_POINT_TEXT,
+  SECTION_CARD_MAX_POINTS,
   readResearchReply,
   storeResearchCard,
   storeResearchReply,
@@ -141,5 +144,23 @@ describe("section cards", () => {
     expect(readResearchCard(storeResearchCard(section({ pickedSourceIds: ids(25) })))).not.toBeNull();
     expect(readResearchCard(storeResearchCard(section({ pickedSourceIds: ids(26) })))).toBeNull();
     expect(readResearchCard(storeResearchCard(section({ candidateIds: ids(31) })))).toBeNull();
+  });
+});
+
+describe("section card Coach points", () => {
+  const coached = (points: unknown[]) => ({
+    kind: "section" as const, sectionId: "p1", candidateIds: [], missingPart: null, pickedSourceIds: [], format: null,
+    outcome: { status: "coached" as const, sectionId: "p1", at: "t", points },
+  });
+  const point = (over: Record<string, unknown> = {}) => ({ decision: "Which?", considerations: ["x"], justifyAgainst: "y", ...over });
+
+  it("stores up to the exported caps and refuses past them", () => {
+    const longest = "x".repeat(SECTION_CARD_MAX_POINT_TEXT);
+    const full = coached(Array.from({ length: SECTION_CARD_MAX_POINTS }, () =>
+      point({ decision: longest, justifyAgainst: longest, considerations: Array(SECTION_CARD_MAX_CONSIDERATIONS).fill(longest) })));
+    expect(readResearchCard(storeResearchCard(full as never))).not.toBeNull();
+    expect(readResearchCard(storeResearchCard(coached(Array(SECTION_CARD_MAX_POINTS + 1).fill(point())) as never))).toBeNull();
+    expect(readResearchCard(storeResearchCard(coached([point({ considerations: Array(SECTION_CARD_MAX_CONSIDERATIONS + 1).fill("c") })]) as never))).toBeNull();
+    expect(readResearchCard(storeResearchCard(coached([point({ decision: longest + "x" })]) as never))).toBeNull();
   });
 });

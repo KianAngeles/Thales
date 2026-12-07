@@ -34,7 +34,7 @@ import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/res
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
-import { detectDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
+import { detectDraftRequest, looksLikeDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
 import { formatFromRequest } from "@/src/features/research/domain/format-request";
 import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/research/server/chat-section-card";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -237,8 +237,9 @@ export async function POST(request: NextRequest) {
   }
 
   // Section requests: a card, no model, no credits. Requests with nothing
-  // usable (no part, no candidates, no missing part) keep the model path.
-  if (body.intent !== WRITE_HANDOFF_INTENT) {
+  // usable (no part, no candidates, no missing part) keep the model path. The
+  // outline is read only for a message that opens like a request.
+  if (body.intent !== WRITE_HANDOFF_INTENT && looksLikeDraftRequest(message)) {
     const sections = await prisma.researchSection.findMany({
       where: { userId: appUser.id, projectId },
       select: { id: true, title: true, parentId: true, slot: true },

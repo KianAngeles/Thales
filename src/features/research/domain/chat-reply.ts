@@ -50,6 +50,10 @@ export type ResearchChatCard = PapersCard | NoSourcesCard | SectionCard;
 
 export const SECTION_CARD_MAX_CANDIDATES = 30;
 export const SECTION_CARD_MAX_PICKED = 25;
+/** Coach's points as a card stores them: at most this many, each this long. */
+export const SECTION_CARD_MAX_POINTS = 12;
+export const SECTION_CARD_MAX_CONSIDERATIONS = 12;
+export const SECTION_CARD_MAX_POINT_TEXT = 1000;
 
 /** The reason Structure and Draft wait while picked papers are still being read. */
 export function waitingForPapers(count: number) {
@@ -88,9 +92,9 @@ const scholarResultSchema = z.object({
 });
 const missingPartSchema = z.object({ slot: z.string().max(200), title: z.string().max(200), chapterSlot: z.string().max(200) });
 const guidancePointSchema = z.object({
-  decision: z.string().max(1000),
-  considerations: z.array(z.string().max(1000)).max(12),
-  justifyAgainst: z.string().max(1000),
+  decision: z.string().max(SECTION_CARD_MAX_POINT_TEXT),
+  considerations: z.array(z.string().max(SECTION_CARD_MAX_POINT_TEXT)).max(SECTION_CARD_MAX_CONSIDERATIONS),
+  justifyAgainst: z.string().max(SECTION_CARD_MAX_POINT_TEXT),
 });
 const cardSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -120,7 +124,7 @@ const cardSchema = z.discriminatedUnion("kind", [
         status: z.literal("coached"),
         sectionId: z.string().max(100),
         at: z.string().max(40),
-        points: z.array(guidancePointSchema).max(12),
+        points: z.array(guidancePointSchema).max(SECTION_CARD_MAX_POINTS),
       }),
     ]).nullable(),
   }),

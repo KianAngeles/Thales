@@ -3,6 +3,7 @@ import {
   BENEFICIARY_SUGGESTIONS,
   PART_FORMATS,
   formatsFor,
+  isPartFormat,
   readFormatOptions,
   resolveFormat,
 } from "@/src/features/research/domain/part-formats";
@@ -92,5 +93,17 @@ describe("reading a stored format", () => {
 
   it("suggests the common beneficiaries", () => {
     expect(BENEFICIARY_SUGGESTIONS).toEqual(["Students", "Teachers", "Parents", "School administrators", "Future researchers"]);
+  });
+});
+
+describe("isPartFormat", () => {
+  it("is true only for one of the slot's own formats", () => {
+    expect(isPartFormat("significance", "paragraphs")).toBe(true);
+    expect(isPartFormat("theme-sleep", "chronological")).toBe(true);
+    expect(isPartFormat("significance", "funnel")).toBe(false);
+    expect(isPartFormat("custom-part", "paragraphs")).toBe(false);
+    expect(isPartFormat("significance", "")).toBe(false);
+    expect(isPartFormat("significance", null)).toBe(false);
+    expect(isPartFormat("significance", undefined)).toBe(false);
   });
 });

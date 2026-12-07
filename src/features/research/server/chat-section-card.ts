@@ -10,7 +10,13 @@ import {
 } from "@/src/features/research/domain/chat-reply";
 import type { LiveSectionCard } from "@/src/features/research/domain/chat-section-card";
 import { exclusionReason, type MatrixSource } from "@/src/features/research/domain/matrix";
-import { formatsFor, resolveFormat, readFormatOptions } from "@/src/features/research/domain/part-formats";
+import {
+  draftFormat,
+  formatsFor,
+  isPartFormat,
+  readFormatOptions,
+  resolveFormat,
+} from "@/src/features/research/domain/part-formats";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
 import { annotateResearchCards } from "@/src/features/research/server/chat-search";
 import { describeSectionAssist } from "@/src/features/research/server/draft-assist";
@@ -121,6 +127,8 @@ export async function annotateSectionCards(
         userId, projectId,
         OR: [...(sectionIds.length ? [{ id: { in: sectionIds } }] : []), ...(hasMissing ? [{ parentId: null }] : [])],
       },
+      // Chapters in outline order: a missing part's chapter list starts with the first.
+      orderBy: [{ order: "asc" }, { id: "asc" }],
       select: {
         id: true, projectId: true, parentId: true, slot: true, title: true, format: true, formatOptions: true, assistMode: true,
         parent: { select: { title: true } },
@@ -165,14 +173,15 @@ export async function annotateSectionCards(
     const assigned = assignedRows.map((source) => ({ id: source.id, title: source.title, read: readState(source) === "read" }));
 
     const slot = row.slot;
-    const resolved = resolveFormat(slot, card.format ?? row.format);
+    // The part's own saved format and groups; the card preselects its request's
+    // format over them, and shows the saved groups if Per beneficiary is chosen.
     const ready: Extract<LiveSectionCard["live"], { state: "ready" }> = {
       state: "ready",
       part: {
         id: row.id, title: row.title, chapterTitle: row.parent?.title ?? "", slot,
         formats: formatsFor(slot).map((format) => ({ key: format.key, label: format.label, needsBeneficiaries: Boolean(format.needsBeneficiaries) })),
-        format: resolved?.key ?? null,
-        beneficiaries: resolved?.needsBeneficiaries ? readFormatOptions(row.formatOptions).beneficiaries : [],
+        format: resolveFormat(slot, row.format)?.key ?? null,
+        beneficiaries: readFormatOptions(row.formatOptions).beneficiaries,
         assistMode: row.assistMode,
       },
       picked: picked.map(({ id, title, state }) => ({ id, title, state })),
@@ -182,7 +191,10 @@ export async function annotateSectionCards(
     if (card === newestUnrun) {
       const readPicked = picked.flatMap(({ state, source }) => (state === "read" && source ? [source] : []));
       const pack = packFromSources([...assignedRows, ...readPicked] as never);
-      ready.assist = await priceCard(userId, projectId, row.id, pack, picked.filter(({ state }) => state === "reading").length);
+      // Priced in the format the card will run: its request's when this part
+      // offers it, else the saved one.
+      const runFormat = draftFormat(slot, isPartFormat(slot, card.format) ? card.format : row.format, row.formatOptions);
+      ready.assist = await priceCard(userId, projectId, row.id, runFormat, pack, picked.filter(({ state }) => state === "reading").length);
     }
     return { ...card, live: ready };
   }));
@@ -192,6 +204,7 @@ async function priceCard(
   userId: string,
   projectId: string,
   sectionId: string,
+  runFormat: ReturnType<typeof draftFormat>,
   pack: ReturnType<typeof packFromSources>,
   waitingCount: number,
 ) {
@@ -205,7 +218,7 @@ async function priceCard(
   ]);
   if (!section || !project) return null;
   const sectionPack = { ...pack, assignedCount: pack.packed.length };
-  const assist = describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode);
+  const assist = describeSectionAssist(project, { ...section, ...runFormat }, sectionPack, preferences.researchDraftMode);
   const waitingReason = waitingCount > 0 ? waitingForPapers(waitingCount) : null;
   // Papers still being read keep Structure and Draft off; Coach needs no source.
   const offered: OfferedMode[] = waitingCount > 0

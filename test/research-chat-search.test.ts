@@ -347,3 +347,9 @@ it("falls back to the stored section card when live annotation fails", async () 
   expect(card.card.live).toBeUndefined();
   expect(saved).toEqual({ type: "saved" });
 });
+
+it("reads no sections for a plain question, which keeps the model path", async () => {
+  await (await post("what does a good research question look like?")).text();
+  expect(mocks.sections).not.toHaveBeenCalled();
+  expect(mocks.streamReply).toHaveBeenCalledOnce();
+});

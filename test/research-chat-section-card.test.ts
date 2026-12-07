@@ -21,9 +21,17 @@ vi.mock("@/src/lib/db/client", () => ({
 vi.mock("@/src/features/research/server/section-draft", () => ({ readDraftSection: mocks.draftSection }));
 vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: mocks.preferences }));
 vi.mock("@/src/features/research/server/chat-search", () => ({ annotateResearchCards: mocks.annotate }));
+// The real pricing, watched: what the card is priced with.
+vi.mock("@/src/features/research/server/draft-assist", async () => {
+  const actual = await vi.importActual<typeof import("@/src/features/research/server/draft-assist")>(
+    "@/src/features/research/server/draft-assist",
+  );
+  return { ...actual, describeSectionAssist: vi.fn(actual.describeSectionAssist) };
+});
 
 import { storeResearchCard, type SectionCard } from "@/src/features/research/domain/chat-reply";
 import { EMPTY_SOURCE_CARD } from "@/src/features/research/domain/source-card";
+import { describeSectionAssist } from "@/src/features/research/server/draft-assist";
 import {
   annotateSectionCards,
   isUsablePart,
@@ -225,6 +233,52 @@ describe("annotateSectionCards", () => {
     expect(mocks.preferences).toHaveBeenCalledTimes(1);
     expect(mocks.sections.mock.calls[0][0].where).toMatchObject({ userId: "u", projectId: "proj" });
     expect(mocks.sources.mock.calls[0][0].where).toMatchObject({ userId: "u", projectId: "proj", id: { in: ["a"] } });
+  });
+
+  it("shows the part's own saved format, not the format the request named", async () => {
+    mocks.sections.mockResolvedValue([part("p1", { format: "per-beneficiary" })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ format: "paragraphs" })]));
+    expect(view.part.format).toBe("per-beneficiary");
+    // Nothing saved: the slot's default.
+    mocks.sections.mockResolvedValue([part("p1")]);
+    expect(ready(await annotateSectionCards("u", "proj", [card({ format: "paragraphs" })])).part.format).toBe("per-beneficiary");
+  });
+
+  it("keeps the saved beneficiaries even when the card's format names nobody", async () => {
+    mocks.sections.mockResolvedValue([part("p1", { format: "per-beneficiary", formatOptions: { beneficiaries: ["Teachers", "Parents"] } })]);
+    expect(ready(await annotateSectionCards("u", "proj", [card({ format: "paragraphs" })])).part.beneficiaries).toEqual(["Teachers", "Parents"]);
+    mocks.sections.mockResolvedValue([part("p1", { format: "paragraphs", formatOptions: { beneficiaries: ["Teachers"] } })]);
+    expect(ready(await annotateSectionCards("u", "proj", [card()])).part.beneficiaries).toEqual(["Teachers"]);
+  });
+
+  it("prices the card with the format it will run: the request's when the part offers it, else the saved one", async () => {
+    const pricedFormat = () => vi.mocked(describeSectionAssist).mock.lastCall![1].format?.key;
+    mocks.sections.mockResolvedValue([part("p1", { format: "per-beneficiary", formatOptions: { beneficiaries: ["Teachers"] } })]);
+    mocks.draftSection.mockResolvedValue({
+      id: "p1", projectId: "proj", title: "Significance of the Study", slot: "significance", wordTarget: null, brief: null,
+      studentContent: "", chapter: { title: "Introduction", slot: "introduction" },
+      format: { key: "per-beneficiary", label: "Per beneficiary", instruction: "x", needsBeneficiaries: true }, beneficiaries: ["Teachers"],
+    });
+    await annotateSectionCards("u", "proj", [card({ format: "paragraphs" })]);
+    expect(pricedFormat()).toBe("paragraphs");
+    expect(vi.mocked(describeSectionAssist).mock.lastCall![1].beneficiaries).toEqual([]);
+    // A format from another slot is not offered: the saved one, with its groups.
+    await annotateSectionCards("u", "proj", [card({ format: "funnel" })]);
+    expect(pricedFormat()).toBe("per-beneficiary");
+    expect(vi.mocked(describeSectionAssist).mock.lastCall![1].beneficiaries).toEqual(["Teachers"]);
+  });
+
+  it("lists a missing part's chapters in outline order, so the first chapter is preselected", async () => {
+    const chapter = (id: string, slot: string, title: string, order: number) =>
+      ({ ...part(id, { parentId: null, slot, title, parent: null }), order });
+    const rows = [chapter("c3", "results", "Results", 2), chapter("c1", "introduction-x", "Opening", 0), chapter("c2", "methods", "Methods", 1)];
+    // Honours orderBy the way the database would.
+    mocks.sections.mockImplementation(async ({ orderBy }: { orderBy?: unknown }) =>
+      orderBy ? [...rows].sort((a, b) => a.order - b.order) : rows);
+    const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+    const view = live(await annotateSectionCards("u", "proj", [card({ sectionId: null, missingPart })]));
+    expect(view).toMatchObject({ state: "missing", chapterId: null });
+    expect(view.state === "missing" && view.chapters.map(({ id }) => id)).toEqual(["c1", "c2", "c3"]);
   });
 
   it("stores nothing from the live view", () => {
