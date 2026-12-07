@@ -427,6 +427,15 @@ describe("in the project chat", () => {
     expect(screen.getByRole("group", { name: "Background of the Study" })).toBeTruthy();
   });
 
+  it("a no-sources card after a whole-paper request keeps the write handoff card", () => {
+    const turns: ResearchChatTurn[] = [
+      { role: "user", text: "write my whole paper" },
+      { role: "assistant", text: "", messageId: "m1", card: { kind: "no-sources", suggestQuery: "sleep" } },
+    ];
+    render(<ResearchChat projectId="proj" projectTitle="P" sourceCount={0} sessionId="s1" initialTurns={turns} writeSections={sections} />);
+    expect(screen.getByRole("group", { name: "Thales drafts one section at a time" })).toBeTruthy();
+  });
+
   it("a section card renders the section card and no handoff card", () => {
     const turns: ResearchChatTurn[] = [
       { role: "user", text: "Write my Background of the Study" },

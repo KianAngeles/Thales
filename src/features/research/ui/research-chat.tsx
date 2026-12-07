@@ -303,8 +303,8 @@ export function ResearchChat({
                 ? previous
                 : turn.role === "user" && turns[index + 1]?.role !== "assistant" ? turn : undefined;
               const request = draftingTurn ? detectDraftRequest(draftingTurn.text, writeSections) : null;
-              // A turn with a card answers for itself; old chats keep the handoff.
-              const showHandoff = request && request.kind !== "none" && !turn.card &&
+              // Only a section card answers for itself; other cards and old chats keep the handoff.
+              const showHandoff = request && request.kind !== "none" && turn.card?.kind !== "section" &&
                 (turn.role === "user" || turn.text || !sending || index !== turns.length - 1);
               const handoff = showHandoff
                 ? <WriteHandoffCard projectId={projectId} request={request} sections={writeSections} />
