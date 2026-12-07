@@ -32,9 +32,11 @@ import {
 } from "@/src/features/research/server/chat-search";
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
-import { readResearchCard, readResearchReply, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
+import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { detectDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
+import { formatFromRequest } from "@/src/features/research/domain/format-request";
+import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/research/server/chat-section-card";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
@@ -74,6 +76,14 @@ function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
 }
 
+// The card the client puts straight into the turn: papers and no-sources cards
+// are annotated by the search module, section cards by their own.
+async function readLiveCard(userId: string, projectId: string, content: string) {
+  const card = readResearchCard(content);
+  if (card?.kind !== "section") return readAnnotatedCard(userId, projectId, content);
+  return (await annotateSectionCards(userId, projectId, [card]))[0] ?? null;
+}
+
 // Saves a student message and an app-authored assistant reply together, then
 // answers in the same NDJSON shape as the write handoff, plus one `card` event.
 async function replyWithoutModel(input: {
@@ -97,7 +107,7 @@ async function replyWithoutModel(input: {
   revalidatePath(`/research/${input.projectId}`);
   // The exchange is saved, so a failed live annotation must not fail the
   // response: a retry would save it twice. Fall back to the card as stored.
-  const card = await readAnnotatedCard(input.userId, input.projectId, input.assistantContent)
+  const card = await readLiveCard(input.userId, input.projectId, input.assistantContent)
     .catch(() => readResearchCard(input.assistantContent));
   const reply = card ? { type: "card", card, messageId: session.assistantMessageId } : { type: "chunk", text: readResearchReply(input.assistantContent).text };
   return ndjsonResponse([
@@ -224,6 +234,40 @@ export async function POST(request: NextRequest) {
       userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
       assistantContent: outcome.kind === "card" ? outcome.content : outcome.text,
     }));
+  }
+
+  // Section requests: a card, no model, no credits. Requests with nothing
+  // usable (no part, no candidates, no missing part) keep the model path.
+  if (body.intent !== WRITE_HANDOFF_INTENT) {
+    const sections = await prisma.researchSection.findMany({
+      where: { userId: appUser.id, projectId },
+      select: { id: true, title: true, parentId: true, slot: true },
+    });
+    const draft = detectDraftRequest(message, sections, project.template);
+    if (draft.kind === "section") {
+      const part = draft.section && draft.section.parentId ? draft.section : null;
+      const candidateIds = (draft.candidates ?? []).filter(({ parentId }) => parentId).map(({ id }) => id).slice(0, SECTION_CARD_MAX_CANDIDATES);
+      const missingPart = draft.missingPart ?? null;
+      if (part || candidateIds.length > 0 || missingPart) {
+        if (project.archivedAt) {
+          return finalizeResponse(NextResponse.json({ message: "Restore this project before writing." }, { status: 409 }));
+        }
+        // A brand-new chat has no earlier papers card to pick from.
+        const pickedSourceIds = sessionId ? await pickSourcesForSectionCard(appUser.id, projectId, sessionId, new Date()) : [];
+        return finalizeResponse(await replyWithoutModel({
+          userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
+          assistantContent: storeResearchCard({
+            kind: "section",
+            sectionId: part?.id ?? null,
+            candidateIds: part ? [] : candidateIds,
+            missingPart: part ? null : missingPart,
+            pickedSourceIds,
+            format: part?.slot ? formatFromRequest(message, part.slot) : null,
+            outcome: null,
+          }),
+        }));
+      }
+    }
   }
 
   // Landing Write creates a navigation-only conversation. The assistant text

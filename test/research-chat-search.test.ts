@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   needing: vi.fn(),
   configured: vi.fn(),
   count: vi.fn(),
+  sections: vi.fn(),
+  pick: vi.fn(),
+  annotate: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -23,6 +26,7 @@ vi.mock("@/src/lib/db/client", () => ({
     chatSession: { findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
     chatMessage: { create: mocks.createMessage },
     researchSource: { count: mocks.count },
+    researchSection: { findMany: mocks.sections },
   },
 }));
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -55,6 +59,7 @@ vi.mock("@/src/features/research/server/scholar/import-source", async () => {
       matchScholarSource({ ...result, externalSource: result.provider }, existing),
   };
 });
+vi.mock("@/src/features/research/server/chat-section-card", () => ({ pickSourcesForSectionCard: mocks.pick, annotateSectionCards: mocks.annotate }));
 vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCards: mocks.needing }));
 
 import { POST } from "@/app/api/research/messages/route";
@@ -68,10 +73,19 @@ const paper = (n: number, doi: string | null = null) => ({
   citedByCount: 1, isOpenAccess: false, pdfUrl: null, landingUrl: null,
 });
 
+const chapters = [
+  { id: "ch1", title: "Introduction", parentId: null, slot: "introduction" },
+  { id: "p-sig", title: "Significance of the Study", parentId: "ch1", slot: "significance" },
+  { id: "p-bg", title: "Background of the Study", parentId: "ch1", slot: "background" },
+];
+
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.configured.mockReturnValue(true);
-  mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: "psychology", researchQuestion: "Does sleep help memory?", archivedAt: null });
+  mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: "psychology", researchQuestion: "Does sleep help memory?", archivedAt: null, template: "FIVE_CHAPTER" });
+  mocks.sections.mockResolvedValue(chapters);
+  mocks.pick.mockResolvedValue([]);
+  mocks.annotate.mockImplementation(async (_u: string, _p: string, cards: unknown[]) => cards.map((card) => (card ? { ...(card as object), live: { state: "ready" } } : undefined)));
   mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["s1"] });
   mocks.matches.mockResolvedValue([]);
   mocks.needing.mockResolvedValue([]);
@@ -254,4 +268,82 @@ it("annotates reloaded cards: same match with needsCard until its card exists", 
   mocks.needing.mockResolvedValue([]);
   const later = await readProjectResearchChat("owner", project, "chat-1");
   expect((later!.turns[0].card as { results: { projectMatch: { needsCard: boolean } }[] }).results[0].projectMatch.needsCard).toBe(false);
+});
+
+it("answers a section request with a stored section card, no model and no usage", async () => {
+  const response = await post("make the significance of the study");
+  expect(response.status).toBe(200);
+  const [session, card, saved] = await events(response);
+  expect(session).toMatchObject({ type: "session", sessionId: "chat-1" });
+  expect(card.type).toBe("card");
+  expect(card.card).toMatchObject({ kind: "section", sectionId: "p-sig", live: { state: "ready" } });
+  expect(saved).toEqual({ type: "saved" });
+  expect(readResearchCard(savedMessages()[1].content)).toEqual({
+    kind: "section", sectionId: "p-sig", candidateIds: [], missingPart: null, pickedSourceIds: [], format: null, outcome: null,
+  });
+  expect(mocks.sections).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "owner", projectId: project } }));
+  expect(mocks.pick).not.toHaveBeenCalled();
+  expect(mocks.streamReply).not.toHaveBeenCalled();
+  expect(mocks.beginTurn).not.toHaveBeenCalled();
+});
+
+it("picks the papers added from the papers card above, in an existing chat", async () => {
+  mocks.findFirst.mockResolvedValue({ id: "chat-1" });
+  mocks.pick.mockResolvedValue(["s1", "s2"]);
+  await (await post("make the significance of the study", { sessionId: "chat-1" })).text();
+  expect(mocks.pick).toHaveBeenCalledWith("owner", project, "chat-1", expect.any(Date));
+  expect(readResearchCard((mocks.update.mock.lastCall![0].data.messages.create as { content: string }[])[1].content)).toMatchObject({ pickedSourceIds: ["s1", "s2"] });
+});
+
+it("stores the named format when exactly one part is known", async () => {
+  mocks.sections.mockResolvedValue([
+    ...chapters,
+  ]);
+  await (await post("make the significance of the study per beneficiary")).text();
+  expect(readResearchCard(savedMessages()[1].content)).toMatchObject({ sectionId: "p-sig", format: "per-beneficiary" });
+});
+
+it("still gives the card with zero readable sources and no AI key", async () => {
+  mocks.buildContext.mockResolvedValue(null);
+  mocks.configured.mockReturnValue(false);
+  const [, card] = await events(await post("write the significance of the study"));
+  expect(card.card.kind).toBe("section");
+  expect(mocks.streamReply).not.toHaveBeenCalled();
+});
+
+it("shows a chapter's parts to choose from and a missing part", async () => {
+  await (await post("write my introduction")).text();
+  expect(readResearchCard(savedMessages()[1].content)).toMatchObject({ sectionId: null, candidateIds: ["p-sig", "p-bg"], missingPart: null, format: null });
+  mocks.sections.mockResolvedValue([chapters[0], chapters[2]]);
+  await (await post("make the significance of the study")).text();
+  expect(readResearchCard(savedMessages()[1].content)).toMatchObject({ sectionId: null, candidateIds: [], missingPart: { slot: "significance", chapterSlot: "introduction" } });
+});
+
+it("keeps the model path for a whole paper and for a section request with nothing usable", async () => {
+  await (await post("write my whole paper")).text();
+  await (await post("write chapter 2")).text();
+  expect(mocks.streamReply).toHaveBeenCalledTimes(2);
+  expect(mocks.pick).not.toHaveBeenCalled();
+});
+
+it("leaves write-handoff intent on its own path", async () => {
+  const response = await post("make the significance of the study", { intent: "write-handoff" });
+  expect(response.status).toBe(400);
+  expect(mocks.sections).not.toHaveBeenCalled();
+});
+
+it("refuses a section request in an archived project", async () => {
+  mocks.readProject.mockResolvedValue({ id: project, title: "T", field: null, researchQuestion: null, archivedAt: new Date(), template: "FIVE_CHAPTER" });
+  const response = await post("make the significance of the study");
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ message: "Restore this project before writing." });
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("falls back to the stored section card when live annotation fails", async () => {
+  mocks.annotate.mockRejectedValue(new Error("db down"));
+  const [, card, saved] = await events(await post("make the significance of the study"));
+  expect(card.card).toMatchObject({ kind: "section", sectionId: "p-sig" });
+  expect(card.card.live).toBeUndefined();
+  expect(saved).toEqual({ type: "saved" });
 });
