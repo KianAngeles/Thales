@@ -82,6 +82,8 @@ export function ResearchChat({
   const [composerHeight, setComposerHeight] = useState(0);
   const projectPath = "/research/" + encodeURIComponent(projectId);
   const panel = useResearchContextPanel();
+  const cardParts = writeSections.map(({ id, title, partTitle, chapterTitle }) =>
+    ({ id, title: partTitle ?? title, chapterTitle: chapterTitle ?? "" }));
   const sourcesHref = panel ? panel.tabHref("sources") : projectPath + "?panel=sources";
 
   useEffect(() => {
@@ -323,7 +325,7 @@ export function ResearchChat({
                           <ChatPapersCard card={turn.card} projectId={projectId}
                             sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
                         ) : turn.card?.kind === "section" ? (
-                          <ChatSectionCard card={turn.card} projectId={projectId} parts={writeSections} sources={sources}
+                          <ChatSectionCard card={turn.card} projectId={projectId} parts={cardParts} sources={sources}
                             sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
                         ) : turn.card?.kind === "no-sources" ? (
                           <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref}

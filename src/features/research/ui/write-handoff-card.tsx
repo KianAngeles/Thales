@@ -14,7 +14,12 @@ import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
 
-export type WriteHandoffSection = HandoffSection & { assist: SectionAssist };
+export type WriteHandoffSection = HandoffSection & {
+  assist: SectionAssist;
+  /** The part's own title and its chapter's, for the chat's section card lists. */
+  partTitle?: string;
+  chapterTitle?: string;
+};
 
 export function WriteHandoffCard({ projectId, request, sections }: {
   projectId: string;

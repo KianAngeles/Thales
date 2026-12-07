@@ -14,6 +14,7 @@ import { DRAFT_CONFIRM_BODY } from "@/src/features/research/domain/assist-mode";
 import type { MissingPart } from "@/src/features/research/domain/write-handoff";
 import {
   isTickable,
+  partChoiceLabel,
   SAVE_QUESTION_FIRST,
   sectionCardCostLine,
   sectionCardDoneLine,
@@ -40,8 +41,8 @@ type Ready = Extract<SectionCardLive, { state: "ready" }>;
 
 export type ChatSectionCardProps = Ids & {
   card: ChatTurnSectionCard;
-  /** Every part of the project, labelled with its chapter, for `Change part`. */
-  parts?: readonly { id: string; title: string }[];
+  /** Every part of the project with its chapter, for `Change part`. */
+  parts?: readonly { id: string; title: string; chapterTitle: string }[];
   /** Every source in the project, for citations in Coach's points. */
   sources?: Map<string, ClaimSourceLabel>;
 };
@@ -105,7 +106,7 @@ export function ChatSectionCard(props: ChatSectionCardProps) {
   if (live.state === "removed") return <CardShell><p className="text-ui text-muted">Part removed.</p></CardShell>;
   if (live.state === "choose") {
     return <ChooseCard ids={props} options={live.candidates.map(({ id, title, chapterTitle }) =>
-      ({ id, label: chapterTitle ? `${title} · ${chapterTitle}` : title }))} />;
+      ({ id, label: partChoiceLabel(title, chapterTitle) }))} />;
   }
   if (live.state === "missing") {
     return card.missingPart ? <MissingCard ids={props} live={live} missingPart={card.missingPart} />
@@ -206,10 +207,10 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
     async (_previous, { data, mode: ranMode, renderedHold }) => ({ ...await runSectionCardAction({}, data), mode: ranMode, renderedHold }),
     {},
   );
-  const written = result.done && result.mode !== DraftAssistMode.COACH;
+  // Every finished run opens the Draft panel on the part, the chat kept beside it.
   useEffect(() => {
-    if (written && result.done) router.push(result.done.href);
-  }, [written, result.done, router]);
+    if (result.done) router.push(result.done.href);
+  }, [result.done, router]);
 
   // A stored outcome, or the run that just finished: what happened, and the way in.
   const outcome = card.outcome;
@@ -264,7 +265,8 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
     startTransition(() => run({ data, mode, renderedHold }));
   }
 
-  const otherParts = parts.filter(({ id }) => id !== part.id).map(({ id, title }) => ({ id, label: title }));
+  const otherParts = parts.filter(({ id }) => id !== part.id)
+    .map(({ id, title, chapterTitle }) => ({ id, label: partChoiceLabel(title, chapterTitle) }));
 
   return (
     <CardShell title={part.title} subtitle={`in ${part.chapterTitle}`}>

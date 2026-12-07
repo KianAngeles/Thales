@@ -45,6 +45,11 @@ export type LiveSectionCard = SectionCard & { live: SectionCardLive };
 /** A section card in a chat turn: `live` is missing only when the server could not read it. */
 export type ChatTurnSectionCard = SectionCard & { live?: SectionCardLive };
 
+/** How a part is named in the card's part lists (`Which part?`, `Change part`). */
+export function partChoiceLabel(title: string, chapterTitle: string) {
+  return chapterTitle ? `${title} · ${chapterTitle}` : title;
+}
+
 export const SAVE_QUESTION_FIRST = "Save a research question first.";
 
 /** The line under a picked paper that is not ready to write from. */

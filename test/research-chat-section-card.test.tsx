@@ -294,14 +294,15 @@ describe("running", () => {
     expect(screen.queryByRole("button", { name: "Write structure" })).toBeNull();
   });
 
-  it("after Coach, shows the points then Open <Part>, and stays in the chat", async () => {
+  it("after Coach, shows the points then Open <Part>, and opens the Draft panel keeping the chat", async () => {
     const href = panelHrefKeepingChat("proj", "s1", "draft", { section: "p1", mode: "COACH" }, "research-draft-section");
     mocks.run.mockResolvedValue({ coach: { points: [{ decision: "What is new here?", considerations: [], justifyAgainst: "" }] }, done: { href } });
     show(ready());
     fireEvent.click(runButton("Get coaching"));
     expect(await screen.findByText("What is new here?")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Background of the Study" }).getAttribute("href")).toBe(href);
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(href).toBe("/research/proj?panel=draft&section=p1&mode=COACH&chat=s1#research-draft-section");
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(href));
   });
 
   it("shows a higher price from the server and asks for another press", async () => {
@@ -350,11 +351,14 @@ describe("running", () => {
 
   it("Change part lists every part and points the card at the one picked", async () => {
     mocks.setTarget.mockResolvedValue({ saved: true });
-    show(ready(), {}, { parts: [{ id: "p1", title: "Introduction — Background" }, { id: "p2", title: "Methods — Sample" }] });
+    show(ready(), {}, { parts: [
+      { id: "p1", title: "Background of the Study", chapterTitle: "Introduction" }, { id: "p2", title: "Sample", chapterTitle: "Methods" },
+    ] });
     const toggle = screen.getByRole("button", { name: "Change part" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
-    fireEvent.click(screen.getByRole("button", { name: "Methods — Sample" }));
+    // The same label as the Which part? list.
+    fireEvent.click(screen.getByRole("button", { name: "Sample · Methods" }));
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
     expect(form(mocks.setTarget.mock.calls[0]).get("sectionId")).toBe("p2");
   });
@@ -365,6 +369,20 @@ describe("in the project chat", () => {
     id: "p1", title: "Background of the Study",
     assist: { offered: offeredModes({ preference: "up_to_draft", hasAssignedSources: true }), preference: "up_to_draft", holds: { COACH: 12 }, hasResearchQuestion: true },
   }];
+
+  it("Change part names each part as <Part> · <Chapter> from the page's parts", () => {
+    const parts: WriteHandoffSection[] = [
+      { ...sections[0], partTitle: "Background of the Study", chapterTitle: "Introduction" },
+      { ...sections[0], id: "p2", title: "Methods — Sample", partTitle: "Sample", chapterTitle: "Methods" },
+    ];
+    const turns: ResearchChatTurn[] = [
+      { role: "user", text: "Write my Background of the Study" },
+      { role: "assistant", text: "", messageId: "m1", card: { ...stored(), live: ready() } },
+    ];
+    render(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turns} writeSections={parts} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change part" }));
+    expect(screen.getByRole("button", { name: "Sample · Methods" })).toBeTruthy();
+  });
 
   it("a turn with no card still gets the write handoff card", () => {
     const turns: ResearchChatTurn[] = [
