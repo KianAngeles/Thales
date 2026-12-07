@@ -122,7 +122,17 @@ it("skips Unpaywall without a contact email or a DOI, and survives an Unpaywall 
   vi.mocked(fetch).mockRejectedValueOnce(new Error("down"));
   expect((await findOpenAccessPdfLinks(paper({ pdfUrl: "https://a.example/x.pdf" }))).links).toHaveLength(1);
   vi.mocked(fetch).mockResolvedValueOnce(unpaywall(null, 404));
-  expect(await findOpenAccessPdfLinks(paper())).toEqual({ links: [], found: 0 });
+  expect(await findOpenAccessPdfLinks(paper())).toEqual({ links: [], found: 0, pmcid: null });
+});
+
+it("finds a PMCID from the search result first, else from Unpaywall's PMC location", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ oa_locations: [
+    { url: "https://doi.org/10.1234/abc", url_for_pdf: null, host_type: "publisher" },
+    { url: "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC129381", url_for_pdf: null, pmh_id: "oai:pubmedcentral.nih.gov:129381", host_type: "repository" },
+  ] }), { status: 200, headers: { "content-type": "application/json" } }));
+  expect((await findOpenAccessPdfLinks(paper())).pmcid).toBe("PMC129381");
+  vi.mocked(fetch).mockResolvedValueOnce(unpaywall(null, 404));
+  expect((await findOpenAccessPdfLinks(paper({ pmcid: "PMC3270392" }))).pmcid).toBe("PMC3270392");
 });
 
 function storesFine() {
