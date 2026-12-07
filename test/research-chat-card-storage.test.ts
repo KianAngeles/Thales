@@ -109,3 +109,37 @@ describe("research chat cards", () => {
     expect(readResearchCard(storeResearchReply(forged, false))).toBeNull();
   });
 });
+
+describe("section cards", () => {
+  const section = (over: Record<string, unknown> = {}) => ({
+    kind: "section" as const, sectionId: "p1", candidateIds: [], missingPart: null, pickedSourceIds: ["a", "b"], format: null, outcome: null, ...over,
+  });
+
+  it("round-trips a section card, with and without an outcome", () => {
+    expect(readResearchCard(storeResearchCard(section()))).toEqual(section());
+    const written = section({ outcome: { status: "written", mode: "DRAFT", sectionId: "p1", at: "2026-12-07T00:00:00.000Z" } });
+    expect(readResearchCard(storeResearchCard(written))).toEqual(written);
+    const coached = section({ outcome: { status: "coached", sectionId: "p1", at: "t", points: [{ decision: "Which?", considerations: ["x"], justifyAgainst: "y" }] } });
+    expect(readResearchCard(storeResearchCard(coached))).toEqual(coached);
+    const missing = section({ sectionId: null, missingPart: { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" } });
+    expect(readResearchCard(storeResearchCard(missing))).toEqual(missing);
+  });
+
+  it("never stores aiContent or part text, on write or on read", () => {
+    const tampered = { ...section({ outcome: { status: "written", mode: "DRAFT", sectionId: "p1", at: "t", aiContent: "secret prose" } }), aiContent: "secret prose", studentContent: "mine" };
+    const stored = storeResearchCard(tampered as never);
+    expect(stored).not.toContain("secret prose");
+    expect(stored).not.toContain("mine");
+    const json = JSON.parse(stored.slice(stored.indexOf("\n") + 1));
+    json.aiContent = "x"; json.outcome.aiContent = "x";
+    const read = readResearchCard(stored.slice(0, stored.indexOf("\n") + 1) + JSON.stringify(json));
+    expect(JSON.stringify(read)).not.toContain("aiContent");
+  });
+
+  it("rejects 26 picked ids and 31 candidates", () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => "s" + i);
+    expect(readResearchCard(storeResearchCard(section({ pickedSourceIds: ids(25) })))).not.toBeNull();
+    expect(readResearchCard(storeResearchCard(section({ pickedSourceIds: ids(26) })))).toBeNull();
+    expect(readResearchCard(storeResearchCard(section({ candidateIds: ids(31) })))).toBeNull();
+  });
+});

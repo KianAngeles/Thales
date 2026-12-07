@@ -1,0 +1,209 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  sections: vi.fn(),
+  sources: vi.fn(),
+  messages: vi.fn(),
+  project: vi.fn(),
+  draftSection: vi.fn(),
+  preferences: vi.fn(),
+  annotate: vi.fn(),
+}));
+
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    researchSection: { findMany: mocks.sections },
+    researchSource: { findMany: mocks.sources },
+    chatMessage: { findMany: mocks.messages },
+    researchProject: { findFirst: mocks.project },
+  },
+}));
+vi.mock("@/src/features/research/server/section-draft", () => ({ readDraftSection: mocks.draftSection }));
+vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: mocks.preferences }));
+vi.mock("@/src/features/research/server/chat-search", () => ({ annotateResearchCards: mocks.annotate }));
+
+import { storeResearchCard, type SectionCard } from "@/src/features/research/domain/chat-reply";
+import { EMPTY_SOURCE_CARD } from "@/src/features/research/domain/source-card";
+import {
+  annotateSectionCards,
+  isUsablePart,
+  pickSourcesForSectionCard,
+  type LiveSectionCard,
+} from "@/src/features/research/server/chat-section-card";
+
+const card = (over: Partial<SectionCard> = {}): SectionCard => ({
+  kind: "section", sectionId: "p1", candidateIds: [], missingPart: null, pickedSourceIds: [], format: null, outcome: null, ...over,
+});
+const source = (id: string, over: Record<string, unknown> = {}) => ({
+  id, title: "Paper " + id, authors: null, year: 2020, publication: null, access: "FULL_TEXT", state: "READ",
+  sourceCard: { ...EMPTY_SOURCE_CARD, objective: "o", findings: [{ claim: "c", pageRef: null }] }, cardPartialRead: false,
+  position: 0, cardEditedAt: null, document: { extractionStatus: "READY" }, ...over,
+});
+const part = (id: string, over: Record<string, unknown> = {}) => ({
+  id, projectId: "proj", parentId: "ch1", slot: "significance", title: "Significance of the Study", format: null, formatOptions: null,
+  assistMode: "COACH", parent: { title: "Introduction" }, sources: [] as unknown[], ...over,
+});
+const live = (result: (LiveSectionCard | undefined)[], index = 0) => result[index]!.live;
+const ready = (result: (LiveSectionCard | undefined)[], index = 0) => {
+  const view = live(result, index);
+  if (view.state !== "ready") throw new Error("expected ready, got " + view.state);
+  return view;
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.sections.mockResolvedValue([part("p1")]);
+  mocks.sources.mockResolvedValue([]);
+  mocks.preferences.mockResolvedValue({ researchDraftMode: "up_to_draft" });
+  mocks.project.mockResolvedValue({ researchQuestion: "Does sleep help memory?", field: null, level: "UNDERGRADUATE", paperType: "IMRAD" });
+  mocks.draftSection.mockResolvedValue({
+    id: "p1", projectId: "proj", title: "Significance of the Study", slot: "significance", wordTarget: null, brief: null,
+    studentContent: "", chapter: { title: "Introduction", slot: "introduction" }, format: null, beneficiaries: [],
+  });
+});
+
+describe("pickSourcesForSectionCard", () => {
+  const papersCard = "\u001eresearch-chat:card\n" + JSON.stringify({ kind: "papers", query: "q", filters: {}, results: [], pages: [], failedProviders: [] });
+  const at = (minutes: number) => new Date(Date.UTC(2026, 11, 7, 12, minutes));
+  let all: { id: string; content: string; createdAt: Date }[] = [];
+  beforeEach(() => {
+    // Newest first, honouring `take` the way the database would.
+    mocks.messages.mockImplementation(async ({ take }: { take: number }) => all.slice(0, take));
+    mocks.annotate.mockResolvedValue([{
+      kind: "papers",
+      results: ["a", "b", "c", "old"].map((id) => ({ projectMatch: { kind: "same", sourceId: id, needsCard: false } })).concat([{ projectMatch: { kind: "similar", sourceId: "sim", needsCard: false } }]),
+    }]);
+    mocks.sources.mockResolvedValue([
+      { id: "a", createdAt: at(11) }, { id: "b", createdAt: at(12) }, { id: "c", createdAt: at(13) }, { id: "old", createdAt: at(1) },
+    ]);
+  });
+
+  it("returns the papers added after the newest papers card two messages back, not ones already in the project", async () => {
+    all = [{ id: "n2", content: "x", createdAt: at(15) }, { id: "n1", content: "y", createdAt: at(14) }, { id: "papers", content: papersCard, createdAt: at(10) }];
+    expect(await pickSourcesForSectionCard("u", "proj", "s", at(20))).toEqual(["a", "b", "c"]);
+  });
+
+  it("finds nothing when the papers card is more than ten messages back", async () => {
+    all = [...Array.from({ length: 11 }, (_, i) => ({ id: "m" + i, content: "t", createdAt: at(30 - i) })), { id: "papers", content: papersCard, createdAt: at(10) }];
+    expect(await pickSourcesForSectionCard("u", "proj", "s", at(40))).toEqual([]);
+    expect(mocks.messages).toHaveBeenCalledWith(expect.objectContaining({ take: 10 }));
+    expect(mocks.sources).not.toHaveBeenCalled();
+  });
+
+  it("is scoped to the owner's session in this project", async () => {
+    all = [];
+    await pickSourcesForSectionCard("u", "proj", "s", at(20));
+    expect(mocks.messages.mock.calls[0][0].where).toMatchObject({ sessionId: "s", session: { userId: "u", researchProjectId: "proj" } });
+  });
+});
+
+describe("annotateSectionCards", () => {
+  it("passes non-section cards and gaps through untouched", async () => {
+    const result = await annotateSectionCards("u", "proj", [undefined]);
+    expect(result).toEqual([undefined]);
+    expect(mocks.sections).not.toHaveBeenCalled();
+  });
+
+  it("reads a deleted part as removed", async () => {
+    mocks.sections.mockResolvedValue([]);
+    expect(live(await annotateSectionCards("u", "proj", [card()]))).toEqual({ state: "removed" });
+  });
+
+  it("reads a part from another project, or a chapter, as removed", async () => {
+    mocks.sections.mockResolvedValue([part("p1", { projectId: "other" })]);
+    expect(live(await annotateSectionCards("u", "proj", [card()]))).toEqual({ state: "removed" });
+    mocks.sections.mockResolvedValue([part("p1", { parentId: null })]);
+    expect(live(await annotateSectionCards("u", "proj", [card()]))).toEqual({ state: "removed" });
+    expect(isUsablePart(part("p1"), "proj")).toBe(true);
+    expect(isUsablePart(null, "proj")).toBe(false);
+    expect(isUsablePart(part("p1", { projectId: "x" }), "proj")).toBe(false);
+    expect(isUsablePart(part("p1", { parentId: null }), "proj")).toBe(false);
+  });
+
+  it("shows the parts to choose from, with chapter titles, when the request was ambiguous", async () => {
+    mocks.sections.mockResolvedValue([part("a", { title: "Scope", parent: { title: "Introduction" } }), part("b", { title: "Scope", parent: { title: "Methods" } })]);
+    const view = live(await annotateSectionCards("u", "proj", [card({ sectionId: null, candidateIds: ["a", "b", "gone"] })]));
+    expect(view).toEqual({ state: "choose", candidates: [
+      { id: "a", title: "Scope", chapterTitle: "Introduction" }, { id: "b", title: "Scope", chapterTitle: "Methods" },
+    ] });
+  });
+
+  it("names the chapter a missing part would go in", async () => {
+    mocks.sections.mockResolvedValue([part("ch", { parentId: null, slot: "introduction", title: "Introduction", parent: null })]);
+    const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+    expect(live(await annotateSectionCards("u", "proj", [card({ sectionId: null, missingPart })]))).toEqual({ state: "missing", chapterId: "ch", chapterTitle: "Introduction" });
+    mocks.sections.mockResolvedValue([]);
+    expect(live(await annotateSectionCards("u", "proj", [card({ sectionId: null, missingPart })]))).toEqual({ state: "missing", chapterId: null, chapterTitle: null });
+  });
+
+  it("lists the part, its formats and its assigned sources, with read marked", async () => {
+    mocks.sections.mockResolvedValue([part("p1", { sources: [source("r"), source("n", { sourceCard: null, access: "METADATA_ONLY", document: null })] })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card()]));
+    expect(view.part).toMatchObject({ id: "p1", title: "Significance of the Study", chapterTitle: "Introduction", slot: "significance", assistMode: "COACH" });
+    expect(view.part.formats.length).toBeGreaterThan(0);
+    expect(view.assigned).toEqual([{ id: "r", title: "Paper r", read: true }, { id: "n", title: "Paper n", read: false }]);
+    expect(view.assist?.waitingCount).toBe(0);
+    expect(view.assist?.offered.every((mode) => mode.available)).toBe(true);
+  });
+
+  it("marks a picked paper without a card as reading, and waits Structure and Draft with the sentence", async () => {
+    mocks.sources.mockResolvedValue([source("done"), source("wait", { sourceCard: null })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["done", "wait"] })]));
+    expect(view.picked.map(({ id, state }) => [id, state])).toEqual([["done", "read"], ["wait", "reading"]]);
+    expect(view.assist?.waitingCount).toBe(1);
+    expect(view.assist?.waitingReason).toBe("Waiting for 1 paper to finish reading.");
+    const byMode = Object.fromEntries(view.assist!.offered.map((mode) => [mode.mode, mode.available]));
+    expect(byMode).toEqual({ COACH: true, STRUCTURE: false, DRAFT: false });
+  });
+
+  it("uses the plural for several waiting papers", async () => {
+    mocks.sources.mockResolvedValue([source("w1", { sourceCard: null }), source("w2", { sourceCard: null })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["w1", "w2"] })]));
+    expect(view.assist?.waitingReason).toBe("Waiting for 2 papers to finish reading.");
+  });
+
+  it("marks a picked paper with no text, and one deleted since, and prices neither", async () => {
+    mocks.sources.mockResolvedValue([source("bare", { sourceCard: null, access: "METADATA_ONLY", document: null })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["bare", "gone"] })]));
+    expect(view.picked.map(({ id, state }) => [id, state])).toEqual([["bare", "no-text"], ["gone", "removed"]]);
+    expect(view.assist?.waitingCount).toBe(0);
+    expect(view.assist?.offered.find((mode) => mode.mode === "STRUCTURE")).toMatchObject({ available: false, reason: "no-sources" });
+  });
+
+  it("prices the pack after assignment: assigned plus read picks", async () => {
+    mocks.sections.mockResolvedValue([part("p1")]);
+    mocks.sources.mockResolvedValue([source("done")]);
+    const withPick = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["done"] })]));
+    expect(withPick.assist?.offered.find((mode) => mode.mode === "STRUCTURE")?.available).toBe(true);
+    expect(withPick.assist?.holds.DRAFT).toBeGreaterThan(0);
+    const without = ready(await annotateSectionCards("u", "proj", [card()]));
+    expect(without.assist?.offered.find((mode) => mode.mode === "STRUCTURE")?.available).toBe(false);
+  });
+
+  it("prices only the newest card with no outcome", async () => {
+    const run = card({ outcome: { status: "written", mode: "DRAFT", sectionId: "p1", at: "t" } });
+    const result = await annotateSectionCards("u", "proj", [card(), run, card()]);
+    expect(ready(result, 0).assist).toBeNull();
+    expect(ready(result, 1).assist).toBeNull();
+    expect(ready(result, 2).assist).not.toBeNull();
+    expect(mocks.draftSection).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes one batch of reads for many cards", async () => {
+    mocks.sections.mockResolvedValue([part("p1"), part("p2"), part("p3")]);
+    mocks.sources.mockResolvedValue([source("a")]);
+    const cards = [card({ sectionId: "p1", pickedSourceIds: ["a"] }), card({ sectionId: "p2", pickedSourceIds: ["a"] }), card({ sectionId: "p3" }), undefined];
+    const result = await annotateSectionCards("u", "proj", cards);
+    expect(result).toHaveLength(4);
+    expect(mocks.sections).toHaveBeenCalledTimes(1);
+    expect(mocks.sources).toHaveBeenCalledTimes(1);
+    expect(mocks.project).toHaveBeenCalledTimes(1);
+    expect(mocks.preferences).toHaveBeenCalledTimes(1);
+    expect(mocks.sections.mock.calls[0][0].where).toMatchObject({ userId: "u", projectId: "proj" });
+    expect(mocks.sources.mock.calls[0][0].where).toMatchObject({ userId: "u", projectId: "proj", id: { in: ["a"] } });
+  });
+
+  it("stores nothing from the live view", () => {
+    expect(storeResearchCard({ ...card(), live: { state: "removed" } } as never)).not.toContain("live");
+  });
+});
