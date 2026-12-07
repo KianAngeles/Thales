@@ -1,5 +1,6 @@
 import "server-only";
 
+import { PDF_SIZE_MESSAGE, PDF_TYPE_MESSAGE } from "@/src/lib/storage/pdf-rules";
 import {
   DocumentIngestionStatus,
   DocumentOrigin,
@@ -145,9 +146,9 @@ export async function createPdfDocumentFromUpload(
   if (!(fileEntry instanceof File) || fileEntry.size === 0) {
     fieldErrors.file = "Choose a PDF file to upload.";
   } else if (!isPdfFile(fileEntry)) {
-    fieldErrors.file = "Only PDF uploads are supported in this phase.";
+    fieldErrors.file = PDF_TYPE_MESSAGE;
   } else if (fileEntry.size > maxPdfUploadBytes) {
-    fieldErrors.file = "Keep the PDF under 20 MB for the current upload pipeline.";
+    fieldErrors.file = PDF_SIZE_MESSAGE;
   }
 
   if (Object.keys(fieldErrors).length > 0 || !(fileEntry instanceof File)) {

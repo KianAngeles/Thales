@@ -79,6 +79,13 @@ describe("scholarly provider normalization", () => {
     });
   });
 
+  it("keeps OpenAlex's PMCID for Europe PMC, and leaves it out when there is none", () => {
+    expect(normalizeScholarResult("openalex", {
+      ...records.openalex.record, ids: { pmcid: "https://www.ncbi.nlm.nih.gov/pmc/articles/3270392" },
+    })?.pmcid).toBe("PMC3270392");
+    expect(normalizeScholarResult("openalex", { ...records.openalex.record, ids: { pmid: "x" } })).not.toHaveProperty("pmcid");
+  });
+
   it("keeps every open OpenAlex PDF location, best first, with each location's own licence", () => {
     const normalized = normalizeScholarResult("openalex", {
       ...records.openalex.record,

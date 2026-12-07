@@ -5,8 +5,8 @@ import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { readScholarTicket } from "@/src/features/research/server/scholar/import-token";
-import { attachOpenAccessPdf, importScholarSource } from "@/src/features/research/server/scholar/import-source";
-import { findOpenAccessPdfLinks } from "@/src/features/research/server/scholar/pdf-links";
+import { importScholarSource } from "@/src/features/research/server/scholar/import-source";
+import { saveOpenAccessCopy } from "@/src/features/research/server/scholar/open-access-copy";
 
 const inputSchema = z.object({
   projectId: z.string().min(1).max(80),
@@ -46,16 +46,15 @@ export async function POST(request: NextRequest) {
 
   let warning: string | null = null;
   if (input.data.fetchPdf) {
-    const { links } = await findOpenAccessPdfLinks(result);
-    if (links.length === 0) {
+    const copy = await saveOpenAccessCopy(userId, project.id, imported.source.id, result,
+      async () => (await checkRateLimit(rateLimits.researchPdfFetch, userId)).ok)
+      .catch(() => ({ kind: "failed" as const, message: "The PDF could not be saved. You can still upload a copy." }));
+    if (copy.kind === "none" || copy.kind === "not-allowed") {
       warning = "This result does not offer a PDF that Thales can store automatically. You can upload a copy.";
-    } else {
-      const pdfLimit = await checkRateLimit(rateLimits.researchPdfFetch, userId);
-      warning = pdfLimit.ok
-        ? await attachOpenAccessPdf(userId, project.id, imported.source.id, result, links)
-            .then((saved) => saved.message)
-            .catch(() => "The PDF could not be saved. You can still upload a copy.")
-        : "The PDF fetch limit was reached. The source was saved and you can still upload a copy.";
+    } else if (copy.kind === "limit") {
+      warning = "The PDF fetch limit was reached. The source was saved and you can still upload a copy.";
+    } else if (copy.kind !== "text") {
+      warning = copy.message;
     }
   }
   revalidatePath("/research/" + project.id);

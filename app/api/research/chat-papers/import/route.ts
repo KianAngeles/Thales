@@ -8,16 +8,16 @@ import { prisma } from "@/src/lib/db/client";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { readResearchCard } from "@/src/features/research/domain/chat-reply";
-import { attachOpenAccessPdf, importScholarSource } from "@/src/features/research/server/scholar/import-source";
-import { findOpenAccessPdfLinks } from "@/src/features/research/server/scholar/pdf-links";
+import { importScholarSource } from "@/src/features/research/server/scholar/import-source";
+import { saveOpenAccessCopy } from "@/src/features/research/server/scholar/open-access-copy";
 import type { PaperCardRow } from "@/src/features/research/domain/chat-reply";
 
 // Imports ticked rows from a stored chat card. The rows come from the saved
 // message, never from the request, so an old card imports as well as a new one.
-// Each added row then gets its open-access PDF where a link's licence allows,
-// the same way the Sources panel does: up to four links, repository copies
-// first, stopping at the first that saves. A PDF that can't be saved never
-// undoes the add.
+// Each added row then gets a readable copy the same way the Sources panel does:
+// Europe PMC full text for an open access PMCID paper, otherwise its open-access
+// PDF where a link's licence allows (up to four links, repository copies first).
+// A copy that can't be saved never undoes the add.
 
 const inputSchema = z.object({
   projectId: z.string().min(1).max(80),
@@ -28,7 +28,7 @@ const inputSchema = z.object({
 });
 
 type KeyStatus = "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
-type PdfOutcome = "saved" | "not-allowed" | "none" | "failed" | "limit";
+type PdfOutcome = "saved" | "text" | "not-allowed" | "none" | "failed" | "limit";
 type KeyResult = { key: string; status: KeyStatus; sourceId?: string; title?: string; pdf?: PdfOutcome };
 
 export async function POST(request: NextRequest) {
@@ -69,21 +69,18 @@ export async function POST(request: NextRequest) {
   let capped = false;
   let pdfLimited = false;
   const projectId = project.id;
-  // One paper at a time: each paper's links take one slot of the PDF fetch
-  // limit, and once that runs out the rest are marked "limit" without asking again.
+  // One paper at a time: each paper takes one slot of the PDF fetch limit, and
+  // once that runs out the rest are marked "limit" without asking again.
+  async function takeSlot() {
+    if (pdfLimited) return false;
+    pdfLimited = !(await checkRateLimit(rateLimits.researchPdfFetch, userId)).ok;
+    return !pdfLimited;
+  }
   async function savePdf(row: PaperCardRow, sourceId: string): Promise<PdfOutcome> {
-    const { links, found } = await findOpenAccessPdfLinks(row);
-    if (found === 0) return "none";
-    if (links.length === 0) return "not-allowed";
-    if (pdfLimited) return "limit";
-    const pdfLimit = await checkRateLimit(rateLimits.researchPdfFetch, userId);
-    if (!pdfLimit.ok) {
-      pdfLimited = true;
-      return "limit";
-    }
     try {
+      const copy = await saveOpenAccessCopy(userId, projectId, sourceId, row, takeSlot);
       // A scanned PDF is stored; it simply has no text to read.
-      return (await attachOpenAccessPdf(userId, projectId, sourceId, row, links)).saved ? "saved" : "failed";
+      return copy.kind === "pdf" ? "saved" : copy.kind;
     } catch {
       return "failed";
     }
