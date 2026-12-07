@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ResearchPhase } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { PANEL_TABS, panelHref, phaseToPanel, readPanelParam } from "@/src/features/research/domain/panel-param";
+import { PANEL_TABS, panelHref, panelHrefKeepingChat, phaseToPanel, readPanelParam } from "@/src/features/research/domain/panel-param";
 import { draftHandoffHref } from "@/src/features/research/domain/write-handoff";
 
 // Research piece 3: `?panel=` is the one URL key for the side panel. Old
@@ -38,6 +38,18 @@ describe("panel links", () => {
 
   it("maps every phase to its tab", () => {
     expect(Object.values(ResearchPhase).map(phaseToPanel)).toEqual(["question", "sources", "synthesis", "outline", "draft", "review"]);
+  });
+
+  it("keeps the open chat in a panel link, before the hash (piece 5)", () => {
+    expect(panelHrefKeepingChat("p1", "chat 1", "draft", { section: "s1", mode: "STRUCTURE" }, "research-draft-section"))
+      .toBe("/research/p1?panel=draft&section=s1&mode=STRUCTURE&chat=chat+1#research-draft-section");
+    expect(panelHrefKeepingChat("p1", "c1", "sources")).toBe("/research/p1?panel=sources&chat=c1");
+  });
+
+  it("is the plain panel link without a chat session", () => {
+    expect(panelHrefKeepingChat("p 1", null, "draft", { section: "s1" }, "research-draft-section"))
+      .toBe(panelHref("p 1", "draft", { section: "s1" }, "research-draft-section"));
+    expect(panelHrefKeepingChat("p1", "", "outline")).toBe(panelHref("p1", "outline"));
   });
 
   it("the write handoff opens the Draft panel", () => {

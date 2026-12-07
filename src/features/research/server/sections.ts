@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomBytes } from "node:crypto";
-import { Prisma, ResearchArtifactKind, type ResearchTemplate } from "@prisma/client";
+import { Prisma, ResearchArtifactKind, type DraftAssistMode, type ResearchTemplate } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { assignmentRefusal } from "@/src/features/research/domain/outline";
 import {
@@ -335,6 +335,26 @@ export async function setPartFormat(
         ? {}
         : { formatOptions: readFormatOptions({ beneficiaries: input.beneficiaries }) }),
     },
+  });
+
+  return count === 1;
+}
+
+/**
+ * Remembers the mode a part was last generated in from the chat's section card
+ * (piece 5), so the editor opens it there. Parts only, owner- and
+ * project-scoped. Free: it chooses nothing on the student's behalf beyond the
+ * mode they just ran.
+ */
+export async function setPartAssistMode(
+  userId: string,
+  projectId: string,
+  sectionId: string,
+  mode: DraftAssistMode,
+): Promise<boolean> {
+  const { count } = await prisma.researchSection.updateMany({
+    where: { id: sectionId, userId, projectId, parentId: { not: null } },
+    data: { assistMode: mode },
   });
 
   return count === 1;
