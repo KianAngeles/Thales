@@ -1,5 +1,5 @@
-import { DraftAssistMode } from "@prisma/client";
-import { expect, it } from "vitest";
+import { DraftAssistMode, ResearchTemplate } from "@prisma/client";
+import { describe, expect, it } from "vitest";
 import { offeredModes, readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { detectDraftRequest } from "@/src/features/research/domain/write-handoff";
 
@@ -61,4 +61,66 @@ it("only preselects an available enum for the open section", () => {
   expect(readInitialAssistMode(DraftAssistMode.STRUCTURE, ["intro", "other"], "intro", available)).toBeUndefined();
   expect(readInitialAssistMode("student text", "intro", "intro", available)).toBeUndefined();
   expect(readInitialAssistMode(DraftAssistMode.DRAFT, "intro", "intro", available)).toBeUndefined();
+});
+
+describe("part requests", () => {
+  const chapter = (id: string, title: string, slot: string) => ({ id, title, parentId: null, slot });
+  const part = (id: string, title: string, parentId: string, slot: string) => ({ id, title, parentId, slot });
+  const fiveChapter = [
+    chapter("c1", "Chapter 1", "introduction"),
+    part("p-bg", "Background of the Study", "c1", "background"),
+    part("p-sp", "Statement of the Problem", "c1", "problem-statement"),
+    part("p-sig", "Significance of the Study", "c1", "significance"),
+    chapter("c2", "Review of Related Literature", "rrl"),
+    part("p-syn-a", "Synthesis", "c2", "synthesis"),
+    part("p-syn-b", "Synthesis", "c2", "synthesis-2"),
+  ];
+  const ids = (list?: readonly { id: string }[]) => list?.map((entry) => entry.id);
+
+  it.each([
+    "make the significance of the study",
+    "create my statement of the problem",
+    "make the significance",
+  ])("finds the part for %j", (phrase) => {
+    const result = detectDraftRequest(phrase, fiveChapter, ResearchTemplate.FIVE_CHAPTER);
+    const expected = phrase.includes("problem") ? "p-sp" : "p-sig";
+    expect(result).toMatchObject({ kind: "section", section: { id: expected } });
+  });
+
+  it("names the template part a project does not have yet", () => {
+    const without = fiveChapter.filter((entry) => entry.id !== "p-sig");
+    expect(detectDraftRequest("make the significance", without, ResearchTemplate.FIVE_CHAPTER)).toEqual({
+      kind: "section",
+      section: null,
+      missingPart: { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" },
+    });
+  });
+
+  it("offers every part that shares the title", () => {
+    const result = detectDraftRequest("write the synthesis", fiveChapter, ResearchTemplate.FIVE_CHAPTER);
+    expect(result.kind === "section" && ids(result.candidates)).toEqual(["p-syn-a", "p-syn-b"]);
+  });
+
+  it("offers a chapter's parts when the target is the chapter", () => {
+    const imrad = [
+      chapter("i", "Introduction", "introduction"),
+      part("i1", "Background", "i", "background"),
+      part("i2", "Problem and Aim", "i", "problem-and-aim"),
+    ];
+    const result = detectDraftRequest("write my introduction", imrad, ResearchTemplate.IMRAD);
+    expect(result).toMatchObject({ kind: "section", section: null });
+    expect(result.kind === "section" && ids(result.candidates)).toEqual(["i1", "i2"]);
+  });
+
+  it.each([
+    "how do I make the significance of the study?",
+    "make a list of papers on sleep",
+    "write the significance of the study outline",
+  ])("never treats %j as a section request", (phrase) => {
+    expect(detectDraftRequest(phrase, fiveChapter, ResearchTemplate.FIVE_CHAPTER)).toEqual({ kind: "none" });
+  });
+
+  it("still sees the whole paper", () => {
+    expect(detectDraftRequest("write my whole paper", fiveChapter, ResearchTemplate.FIVE_CHAPTER)).toEqual({ kind: "whole-paper" });
+  });
 });
