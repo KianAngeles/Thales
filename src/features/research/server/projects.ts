@@ -1,9 +1,11 @@
 import "server-only";
 
-import { Prisma, ResearchPhase } from "@prisma/client";
+import { DocumentOrigin, Prisma, ResearchPhase } from "@prisma/client";
 
 import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
+import { attachedDocumentIds, documentUseSelect, keepOrphaned, orphanedDocumentWhere } from "@/src/features/documents/domain/orphan-documents.mjs";
+import { removeStoredDocumentFiles } from "@/src/features/documents/server/remove-stored-files";
 import { MAX_ACTIVE_RESEARCH_PROJECTS } from "@/src/features/research/domain/limits";
 import type {
   ArchiveProjectInput,
@@ -181,16 +183,55 @@ export async function setArchived(
  * Permanent, and everything the project owns cascades with it. In R0 that is
  * nothing; from R2 it is the student's sources, notes, sections and artifacts,
  * which is why the UI puts this behind a typed confirmation.
+ *
+ * PDFs only this project used go with it: a document hidden from the Library
+ * (a fetched or uploaded source PDF) that no other project, source, chat,
+ * study item or Library item uses. Their rows are deleted in the same
+ * transaction; their stored files after commit, best effort, so a storage
+ * failure can never undo the delete.
  */
 export async function deleteProject(
   userId: string,
   input: DeleteProjectInput,
 ): Promise<boolean> {
-  const result = await prisma.researchProject.deleteMany({
-    where: { id: input.projectId, userId },
-  });
+  const { projectId } = input;
+  const removed = await prisma.$transaction(async (tx) => {
+    // Read before the cascade, while the project's sources still point at them.
+    const candidates = await tx.document.findMany({
+      where: { userId, researchSources: { some: { projectId, userId } } },
+      select: documentUseSelect(projectId),
+    });
+    const attached = await attachedDocumentIds(tx, candidates.map((row) => row.id), {
+      userId,
+      OR: [{ researchProjectId: null }, { researchProjectId: { not: projectId } }],
+    });
+    const doomed = keepOrphaned(candidates, attached);
 
-  return result.count > 0;
+    const result = await tx.researchProject.deleteMany({ where: { id: projectId, userId } });
+    if (result.count === 0) return null;
+    if (doomed.length === 0) return [];
+
+    // The rule again, now that the project's sources and chats are gone, so a
+    // document something started using in the meantime survives. Message
+    // attachments have no foreign key, so they are read again here.
+    const attachedNow = await attachedDocumentIds(tx, doomed.map((row) => row.id), { userId });
+    const still = doomed.filter((row) => !attachedNow.has(row.id));
+    if (still.length === 0) return [];
+    const ids = still.map((row) => row.id);
+    const deleted = await tx.document.deleteMany({
+      // `origin` repeats the shared rule with the Prisma enum, for typing only.
+      where: { id: { in: ids }, userId, ...orphanedDocumentWhere, origin: { not: DocumentOrigin.LIBRARY } },
+    });
+    if (deleted.count === ids.length) return still;
+    const survivors = new Set((await tx.document.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row) => row.id));
+    return still.filter((row) => !survivors.has(row.id));
+  }, { timeout: 10_000 });
+  if (removed === null) return false;
+  if (removed.length > 0) {
+    await removeStoredDocumentFiles(removed.map(({ storageBucket, storagePath }) => ({ storageBucket, storagePath })))
+      .catch(() => undefined);
+  }
+  return true;
 }
 
 /**
