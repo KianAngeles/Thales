@@ -156,6 +156,24 @@ describe("annotateSectionCards", () => {
     expect(byMode).toEqual({ COACH: true, STRUCTURE: false, DRAFT: false });
   });
 
+  it("marks a picked paper with a card but not marked read as unmarked: not priced, not waiting, still offered Coach", async () => {
+    mocks.sources.mockResolvedValue([source("tbd", { state: "TO_READ" })]);
+    mocks.sections.mockResolvedValue([part("p1", { sources: [source("tbd2", { state: "TO_READ" })] })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["tbd"] })]));
+    expect(view.picked.map(({ id, state }) => [id, state])).toEqual([["tbd", "unmarked"]]);
+    expect(view.assigned).toEqual([{ id: "tbd2", title: "Paper tbd2", read: false }]);
+    expect(view.assist?.waitingCount).toBe(0);
+    expect(view.assist?.waitingReason).toBeNull();
+    expect(view.assist?.offered.find((mode) => mode.mode === "STRUCTURE")).toMatchObject({ available: false, reason: "no-sources" });
+  });
+
+  it("shows a picked paper whose extraction is still pending as reading", async () => {
+    mocks.sources.mockResolvedValue([source("pend", { sourceCard: null, document: { extractionStatus: "PENDING" } }), source("fail", { sourceCard: null, document: { extractionStatus: "FAILED" } })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["pend", "fail"] })]));
+    expect(view.picked.map(({ id, state }) => [id, state])).toEqual([["pend", "reading"], ["fail", "no-text"]]);
+    expect(view.assist?.waitingCount).toBe(1);
+  });
+
   it("uses the plural for several waiting papers", async () => {
     mocks.sources.mockResolvedValue([source("w1", { sourceCard: null }), source("w2", { sourceCard: null })]);
     const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["w1", "w2"] })]));

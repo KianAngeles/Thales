@@ -31,7 +31,7 @@ export type LiveSectionCard = SectionCard & {
           formats: { key: string; label: string; needsBeneficiaries: boolean }[];
           format: string | null; beneficiaries: string[]; assistMode: DraftAssistMode;
         };
-        picked: { id: string; title: string; state: "read" | "reading" | "no-text" | "removed" }[];
+        picked: { id: string; title: string; state: "read" | "reading" | "unmarked" | "no-text" | "removed" }[];
         /** read: the source counts toward Structure and Draft, the editor's own rule. */
         assigned: { id: string; title: string; read: boolean }[];
         /** Only on the newest card with no outcome; null on older cards. */
@@ -65,12 +65,15 @@ type SourceRow = {
   position: number; cardEditedAt: Date | null; document: { extractionStatus: string } | null;
 };
 
-// Same rules as the editor: a source counts when it would enter the section's
-// pack. Without a card yet but with extracted text it is still being read, as
-// the papers card's own "needs a card" rule has it (listSourcesNeedingCards).
-function readState(source: SourceRow): "read" | "reading" | "no-text" {
+// "read" is the editor's own pack rule (FULL_TEXT + state READ + a card), so the
+// card cannot disagree with the server gate. A card the student has not marked
+// read is "unmarked"; no card yet with text extracted or being extracted is
+// still "reading" (the needsCard rule, plus PENDING); the rest has no text.
+function readState(source: SourceRow): "read" | "reading" | "unmarked" | "no-text" {
   if (exclusionReason(source as MatrixSource) === "") return "read";
-  return !readSourceCard(source.sourceCard) && source.document?.extractionStatus === "READY" ? "reading" : "no-text";
+  if (readSourceCard(source.sourceCard)) return "unmarked";
+  const extraction = source.document?.extractionStatus;
+  return extraction === "READY" || extraction === "PENDING" ? "reading" : "no-text";
 }
 
 /**
