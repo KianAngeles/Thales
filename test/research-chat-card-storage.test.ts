@@ -30,6 +30,14 @@ describe("research chat cards", () => {
     expect(bad?.kind === "papers" && bad.results[0].pdfLinks).toEqual([links[0]]);
   });
 
+  it("keeps a row's PMCID, dropping a malformed one rather than the row", () => {
+    const stored = readResearchCard(storeResearchCard(card([row({ pmcid: "PMC3270392" })])));
+    expect(stored?.kind === "papers" && stored.results[0].pmcid).toBe("PMC3270392");
+    const bad = readResearchCard(storeResearchCard(card([row({ pmcid: "javascript:x" })])));
+    expect(bad?.kind === "papers" && bad.results.length).toBe(1);
+    expect(bad?.kind === "papers" && bad.results[0].pmcid).toBeUndefined();
+  });
+
   it("round-trips a no-sources card and optional fields", () => {
     const c = { kind: "no-sources", suggestQuery: "sleep" } as const;
     expect(readResearchCard(storeResearchCard(c))).toEqual(c);

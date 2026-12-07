@@ -6,6 +6,7 @@ import type { ScholarResult } from "@/src/features/research/domain/scholar";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), limit: vi.fn(), project: vi.fn(), message: vi.fn(), insert: vi.fn(), revalidate: vi.fn(), attach: vi.fn(), links: vi.fn(),
+  attachText: vi.fn(), checkPmc: vi.fn(),
 }));
 vi.mock("@/src/lib/config/env", () => ({ env: { rateLimitHmacKey: "fixture-key" } }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { chatMessage: { findFirst: mocks.message } } }));
@@ -18,8 +19,9 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
 vi.mock("@/src/features/research/server/projects", () => ({ readOwnedProject: mocks.project }));
 vi.mock("@/src/features/research/server/chat-search", () => ({ annotateResearchCards: vi.fn() }));
 vi.mock("@/src/features/research/server/scholar/import-source", () => ({
-  importScholarSource: mocks.insert, attachOpenAccessPdf: mocks.attach,
+  importScholarSource: mocks.insert, attachOpenAccessPdf: mocks.attach, attachEuropePmcText: mocks.attachText,
 }));
+vi.mock("@/src/features/research/server/scholar/europe-pmc", () => ({ checkEuropePmcOpenAccess: mocks.checkPmc }));
 vi.mock("@/src/features/research/server/scholar/pdf-links", () => ({ findOpenAccessPdfLinks: mocks.links }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
@@ -60,6 +62,31 @@ beforeEach(() => {
     ? { links: [{ url: result.pdfUrl, license: result.pdfReuseLicense ?? null, repository: false }], found: 1 }
     : { links: [], found: 0 });
   mocks.attach.mockResolvedValue({ saved: true, host: "journals.example.org", message: null });
+  mocks.checkPmc.mockResolvedValue(null);
+  mocks.attachText.mockResolvedValue({ saved: true });
+});
+
+it("saves Europe PMC full text for an open access PMCID paper, without trying its PDF links", async () => {
+  const row = withPdf("a", undefined, undefined);
+  mocks.message.mockResolvedValue({ content: storeCard([{ ...row, pmcid: "PMC3270392" }]) });
+  mocks.links.mockResolvedValueOnce({ links: [{ url: row.pdfUrl, license: null, repository: false }], found: 1, pmcid: "PMC3270392" });
+  mocks.checkPmc.mockResolvedValueOnce({ pmcid: "PMC3270392", license: "cc by" });
+  const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
+  expect(results[0]).toMatchObject({ status: "added", pdf: "text" });
+  expect(mocks.attachText).toHaveBeenCalledWith("owner", "paper", "src-a", expect.objectContaining({ key: "a" }), "PMC3270392", "cc by");
+  expect(mocks.attach).not.toHaveBeenCalled();
+  expect(pdfLimitCalls()).toBe(1);
+});
+
+it("falls back to PDF links for a PMCID paper outside the open access subset", async () => {
+  const row = withPdf("a");
+  mocks.message.mockResolvedValue({ content: storeCard([row]) });
+  mocks.links.mockResolvedValueOnce({ links: [{ url: row.pdfUrl, license: null, repository: false }], found: 1, pmcid: "PMC129381" });
+  const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
+  expect(results[0].pdf).toBe("saved");
+  expect(mocks.checkPmc).toHaveBeenCalledWith("PMC129381");
+  expect(mocks.attachText).not.toHaveBeenCalled();
+  expect(mocks.attach).toHaveBeenCalledTimes(1);
 });
 
 const pdfLimitCalls = () => mocks.limit.mock.calls.filter(([rule]) => rule === "pdf").length;

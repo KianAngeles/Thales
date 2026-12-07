@@ -9,7 +9,7 @@ import type { ScholarResult } from "@/src/features/research/domain/scholar";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), limit: vi.fn(), project: vi.fn(), discover: vi.fn(), find: vi.fn(), existing: vi.fn(),
-  insert: vi.fn(), attach: vi.fn(), sweep: vi.fn(), revalidate: vi.fn(), links: vi.fn(),
+  insert: vi.fn(), attach: vi.fn(), sweep: vi.fn(), revalidate: vi.fn(), links: vi.fn(), attachText: vi.fn(), checkPmc: vi.fn(),
 }));
 vi.mock("@/src/lib/config/env", () => ({ env: { rateLimitHmacKey: "fixture-key" } }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
@@ -27,10 +27,11 @@ vi.mock("@/src/features/research/server/scholar/discovery", async (original) => 
 }));
 vi.mock("@/src/features/research/server/scholar/import-source", () => ({
   listScholarMatches: mocks.existing, existingScholarMatch: () => null,
-  importScholarSource: mocks.insert, attachOpenAccessPdf: mocks.attach,
+  importScholarSource: mocks.insert, attachOpenAccessPdf: mocks.attach, attachEuropePmcText: mocks.attachText,
 }));
 vi.mock("@/src/features/research/server/scholar/cache", () => ({ sweepExpiredScholarCache: mocks.sweep }));
 vi.mock("@/src/features/research/server/scholar/pdf-links", () => ({ findOpenAccessPdfLinks: mocks.links }));
+vi.mock("@/src/features/research/server/scholar/europe-pmc", () => ({ checkEuropePmcOpenAccess: mocks.checkPmc }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
 const result: ScholarResult = {
@@ -101,6 +102,19 @@ it("tries the ranked PDF links after adding and reports a saved PDF without a wa
   expect((await response.json()).warning).toBeNull();
   expect(mocks.links).toHaveBeenCalledWith(pdf);
   expect(mocks.attach).toHaveBeenCalledWith("owner", "paper", "source", pdf, links);
+});
+
+it("saves Europe PMC full text first for an open access PMCID paper, without a warning", async () => {
+  const links = [{ url: "https://example.org/paper.pdf", license: null, repository: false }];
+  mocks.links.mockResolvedValueOnce({ links, found: 1, pmcid: "PMC3270392" });
+  mocks.checkPmc.mockResolvedValueOnce({ pmcid: "PMC3270392", license: "cc by" });
+  mocks.attachText.mockResolvedValueOnce({ saved: true });
+  const response = await importPaper(request("import", {
+    projectId: "paper", ticket: issueScholarTicket("owner", "paper", result)!, fetchPdf: true,
+  }));
+  expect((await response.json()).warning).toBeNull();
+  expect(mocks.attachText).toHaveBeenCalledWith("owner", "paper", "source", result, "PMC3270392", "cc by");
+  expect(mocks.attach).not.toHaveBeenCalled();
 });
 
 it("warns without spending the PDF limit when no link may be stored", async () => {

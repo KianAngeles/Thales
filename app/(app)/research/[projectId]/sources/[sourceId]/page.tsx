@@ -32,6 +32,7 @@ import { SourceMetadataForm } from "@/src/features/research/ui/source-metadata-f
 import { TriageControls } from "@/src/features/research/ui/triage-controls";
 import { AttachScholarPdf } from "@/src/features/research/ui/attach-scholar-pdf";
 import { SourceReader } from "@/src/features/research/ui/source-reader";
+import { SourceTextReader } from "@/src/features/research/ui/source-text-reader";
 import { Card } from "@/src/ui/card";
 
 // One source: the PDF on the left, what we know about it on the right.
@@ -86,8 +87,13 @@ export default async function ResearchSourcePage(props: {
     (extraction === DocumentExtractionStatus.INSUFFICIENT ||
       extraction === DocumentExtractionStatus.FAILED);
 
-  const fileUrl = source.documentId
+  // Europe PMC full text is stored as text with no file: show it as text.
+  const hasFile = Boolean(source.document?.storagePath);
+  const fileUrl = source.documentId && hasFile
     ? `/api/uploads/documents/${source.documentId}/file`
+    : null;
+  const readableText = source.documentId && !hasFile && extraction === DocumentExtractionStatus.READY
+    ? source.document?.extractedText ?? null
     : null;
 
   const observations = readCredibility({
@@ -145,6 +151,10 @@ export default async function ResearchSourcePage(props: {
                 title={source.title}
                 askAboutSelection={preferences.askAboutSelection}
               />
+            </Card>
+          ) : readableText ? (
+            <Card id="source-reader" tone="quiet" className="scroll-mt-6 overflow-hidden p-0">
+              <SourceTextReader projectId={projectId} sourceId={sourceId} text={readableText} />
             </Card>
           ) : (
             <Card tone="quiet">

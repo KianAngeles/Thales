@@ -6,7 +6,8 @@ import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
 
-const mocks = vi.hoisted(() => ({ plan: vi.fn(), next: vi.fn(), fetch: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ plan: vi.fn(), next: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), attach: vi.fn() }));
+vi.mock("@/src/features/research/actions/scholar", () => ({ attachScholarPdfAction: mocks.attach }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/src/features/research/actions/source-cards", () => ({
   planMissingCardsAction: mocks.plan, generateNextMissingCardAction: mocks.next,
@@ -171,7 +172,7 @@ it("labels each row by what adding will really store", () => {
   expect(screen.getByText("Full text available")).toBeTruthy();
 });
 
-it("shows the PDF outcome on each added row, linking the abstract-only and failed ones to that source", async () => {
+it("shows each added row's outcome, with Open paper and Add PDF on every row without a readable copy", async () => {
   mocks.plan.mockResolvedValue({ message: "x" });
   answer({
     k1: { status: "added", sourceId: "src-1", pdf: "saved" },
@@ -179,22 +180,96 @@ it("shows the PDF outcome on each added row, linking the abstract-only and faile
     k3: { status: "added", sourceId: "src-3", pdf: "not-allowed" },
     k4: { status: "added", sourceId: "src-4", pdf: "failed" },
     k5: { status: "added", sourceId: "src-5", pdf: "limit" },
+    k6: { status: "added", sourceId: "src-6", pdf: "text" },
   });
-  render(<ChatPapersCard card={card([allowedPdf(1), row(2), arxivPdf(3), allowedPdf(4), allowedPdf(5)])} {...ids} />);
+  render(<ChatPapersCard card={card([allowedPdf(1), row(2, { landingUrl: "https://journal.example/paper-2" }),
+    arxivPdf(3), allowedPdf(4), row(5, { doi: "10.1/five" }), row(6)])} {...ids} />);
   fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add 5 to project" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 6 to project" }));
   expect(await screen.findByText("Added with PDF")).toBeTruthy();
-  await screen.findByText("5 added");
-  const upload = screen.getAllByRole("link", { name: "Upload the PDF to read it" });
-  expect(upload.map((link) => link.getAttribute("href"))).toEqual([
-    "/research/p1?panel=sources&source=src-2", "/research/p1?panel=sources&source=src-3",
-  ]);
+  await screen.findByText("6 added");
+  expect(screen.getByText("Added with full text")).toBeTruthy();
   expect(screen.getAllByText("Added: abstract only.").length).toBe(2);
   expect(screen.getByText("Added: PDF couldn't be saved.")).toBeTruthy();
-  expect(document.body.textContent).toContain("Added: PDF limit reached. Upload a copy or try later");
-  expect(screen.getAllByRole("link", { name: "Upload a copy" }).map((link) => link.getAttribute("href"))).toEqual([
-    "/research/p1?panel=sources&source=src-4", "/research/p1?panel=sources&source=src-5",
+  expect(screen.getByText("Added: PDF limit reached. Add a PDF or try later.")).toBeTruthy();
+  // Rows 2–5 get both actions; the PDF and full-text rows get neither.
+  expect(screen.getAllByRole("button", { name: /^Add PDF: / }).map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Add PDF: Paper 2", "Add PDF: Paper 3", "Add PDF: Paper 4", "Add PDF: Paper 5",
   ]);
+  const open = screen.getAllByRole("link", { name: /^Open paper/ });
+  expect(open.map((link) => link.getAttribute("href"))).toEqual([
+    "https://journal.example/paper-2", "https://doi.org/10.1/five",
+  ]);
+  for (const link of open) {
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+  }
+});
+
+it("uploads a PDF on a row through the source upload path, updates that row and refreshes the quote", async () => {
+  mocks.plan.mockResolvedValueOnce(plan(0)).mockResolvedValueOnce(plan(1));
+  answer({ k1: { status: "added", sourceId: "src-1", pdf: "none" } });
+  mocks.attach.mockResolvedValue({ saved: true, textExtracted: true, message: "PDF attached." });
+  render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await screen.findByText("Added: abstract only.");
+  await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(1));
+  const file = new File(["%PDF-1.7"], "paper.pdf", { type: "application/pdf" });
+  fireEvent.change(screen.getByLabelText("Choose a PDF for Paper 1"), { target: { files: [file] } });
+  expect(await screen.findByText("Added with PDF")).toBeTruthy();
+  const form = mocks.attach.mock.calls[0][1] as FormData;
+  expect(mocks.attach.mock.calls[0][0]).toEqual({});
+  expect(form.get("projectId")).toBe("p1");
+  expect(form.get("sourceId")).toBe("src-1");
+  expect(form.get("file")).toBe(file);
+  expect(screen.queryByRole("button", { name: "Add PDF: Paper 1" })).toBeNull();
+  await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
+  expect((mocks.plan.mock.calls[1][1] as FormData).getAll("onlySourceIds")).toEqual(["src-1"]);
+  expect(mocks.refresh).toHaveBeenCalled();
+});
+
+it("accepts a PDF dropped on the row", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "added", sourceId: "src-1", pdf: "failed" } });
+  mocks.attach.mockResolvedValue({ saved: true, textExtracted: false, message: "PDF attached. Its text could not be extracted." });
+  render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await screen.findByText("Added: PDF couldn't be saved.");
+  const file = new File(["%PDF-1.7"], "paper.pdf", { type: "application/pdf" });
+  fireEvent.drop(screen.getByTestId("pdf-drop-k1"), { dataTransfer: { files: [file], types: ["Files"] } });
+  expect(await screen.findByText("Added with PDF. Its text could not be extracted.")).toBeTruthy();
+  expect(mocks.attach).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a file that isn't a PDF with the upload's own message, before sending it", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "added", sourceId: "src-1", pdf: "none" } });
+  render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await screen.findByText("Added: abstract only.");
+  const notes = new File(["hello"], "notes.txt", { type: "text/plain" });
+  fireEvent.drop(screen.getByTestId("pdf-drop-k1"), { dataTransfer: { files: [notes], types: ["Files"] } });
+  expect((await screen.findByRole("alert")).textContent).toBe("Only PDF uploads are supported in this phase.");
+  expect(mocks.attach).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Add PDF: Paper 1" })).toBeTruthy();
+});
+
+it("shows the server's message when an upload is refused, keeping the row's actions", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "added", sourceId: "src-1", pdf: "none" } });
+  mocks.attach.mockResolvedValue({ message: "This file is not a valid PDF." });
+  render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await screen.findByText("Added: abstract only.");
+  fireEvent.change(screen.getByLabelText("Choose a PDF for Paper 1"), {
+    target: { files: [new File(["x"], "fake.pdf", { type: "application/pdf" })] },
+  });
+  expect((await screen.findByRole("alert")).textContent).toBe("This file is not a valid PDF.");
+  expect(screen.getByText("Added: abstract only.")).toBeTruthy();
 });
 
 it("counts progress while adding and saving PDFs", async () => {

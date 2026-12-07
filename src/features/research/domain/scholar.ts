@@ -35,5 +35,7 @@ export type ScholarResult = {
   pdfReuseLicense?: string | null;
   /** Every open PDF location the provider listed, best first. */
   pdfLinks?: ScholarPdfLink[];
+  /** PubMed Central id ("PMC123"), from OpenAlex ids, for Europe PMC full text. */
+  pmcid?: string | null;
   landingUrl: string | null;
 };

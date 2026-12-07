@@ -1,6 +1,7 @@
 import "server-only";
 
-import { DocumentExtractionStatus, DocumentOrigin, Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
+import { DocumentExtractionStatus, DocumentIngestionStatus, DocumentOrigin, DocumentSourceType, Prisma } from "@prisma/client";
 import type { ScholarPdfLink, ScholarResult } from "@/src/features/research/domain/scholar";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
@@ -11,6 +12,7 @@ import { MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/researc
 import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
 import { fetchScholarPdf, PDF_FETCH_TIMEOUT_MS, ScholarPdfError } from "./pdf-fetch";
+import { fetchEuropePmcText } from "./europe-pmc";
 
 /** One paper's links share this much download time, so one add can't stall for a minute. */
 const PDF_PAPER_BUDGET_MS = 30_000;
@@ -152,4 +154,67 @@ export async function attachOpenAccessPdf(
     return { saved: true, host, message: access === "FULL_TEXT" ? null : PDF_SAVED_WITHOUT_TEXT };
   }
   return { saved: false, message };
+}
+
+/**
+ * Europe PMC's full text for an open access article, stored as the source's
+ * full text the way an extracted PDF is: a hidden RESEARCH_SOURCE document with
+ * READY extracted text, linked through attachScholarDocument, so reading,
+ * section references and the reading quote treat it the same. There is no file;
+ * the source page shows the text instead of a PDF viewer. The caller has
+ * already checked that the article is in the open access subset under a
+ * licence that allows a copy.
+ */
+export async function attachEuropePmcText(
+  userId: string, projectId: string, sourceId: string, result: ScholarResult, pmcid: string, license: string,
+): Promise<{ saved: true } | { saved: false; message: string }> {
+  const fetched = await fetchEuropePmcText(pmcid);
+  if (!fetched) return { saved: false, message: "The full text could not be obtained." };
+  const body = fetched.text;
+  // Attribution travels with the text, as Creative Commons asks: source,
+  // authors, the licence (linked where the article gives its URL), and that
+  // this copy was converted.
+  const escape = (value: string) => value.replace(/[\\`*_[\]]/g, "\\$&");
+  const names = result.authors.map((author) => [author.given, author.family].filter(Boolean).join(" ")).filter(Boolean);
+  const by = names.length ? `By ${escape(names.slice(0, 3).join(", "))}${names.length > 3 ? " et al." : "."} ` : "";
+  const licenceName = escape(license.toUpperCase());
+  const licence = fetched.licenseUrl ? `[${licenceName}](${fetched.licenseUrl})` : licenceName;
+  const credit = `_Full text from Europe PMC (${pmcid}). ${by}Licence: ${licence}. Converted to text; reference list and figures omitted._`;
+  const lines = body.split("\n");
+  const text = lines[0]?.startsWith("# ") ? [lines[0], "", credit, ...lines.slice(1)].join("\n") : credit + "\n\n" + body;
+  const contentHash = "europepmc:" + createHash("sha256").update(text).digest("hex");
+  const find = () => prisma.document.findUnique({
+    where: { userId_contentHash: { userId, contentHash } }, select: { id: true },
+  });
+  let document = await find();
+  if (!document) {
+    try {
+      document = await prisma.document.create({
+        data: {
+          userId,
+          title: result.title.slice(0, 120),
+          content: "",
+          sourceType: DocumentSourceType.MANUAL,
+          ingestionStatus: DocumentIngestionStatus.READY,
+          origin: DocumentOrigin.RESEARCH_SOURCE,
+          contentHash,
+          extractedText: text,
+          extractionStatus: DocumentExtractionStatus.READY,
+          extractionCharCount: text.length,
+          extractedAt: new Date(),
+          originalFileName: `${pmcid} (Europe PMC)`,
+        },
+        select: { id: true },
+      });
+    } catch (error) {
+      // The same article saved at the same moment for another source: use that row.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+      document = await find();
+      if (!document) throw error;
+    }
+  }
+  const access = await attachScholarDocument(userId, projectId, sourceId, document.id);
+  if (!access) return { saved: false, message: "The full text could not be linked to this source." };
+  log.info(`europe pmc full text saved: ${pmcid}`);
+  return { saved: true };
 }

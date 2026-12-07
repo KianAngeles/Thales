@@ -34,6 +34,7 @@ export const researchCardUnreadable = "This result could not be shown. Search ag
 
 const optionalText = z.string().max(2000).nullish();
 const MAX_STORED_PDF_LINKS = 6;
+const PMCID = /^PMC\d{1,10}$/;
 const pdfLinkSchema = z.object({ url: z.string().max(2000), license: z.string().max(2000).nullable(), repository: z.boolean() });
 const scholarResultSchema = z.object({
   key: z.string().max(600),
@@ -55,6 +56,7 @@ const scholarResultSchema = z.object({
   pdfUrl: z.string().max(2000).nullable(),
   pdfReuseLicense: optionalText,
   pdfLinks: z.array(pdfLinkSchema).max(MAX_STORED_PDF_LINKS).optional(),
+  pmcid: z.string().regex(PMCID).nullish(),
   landingUrl: z.string().max(2000).nullable(),
 });
 const cardSchema = z.discriminatedUnion("kind", [
@@ -97,6 +99,8 @@ function sanitizeRow(row: unknown) {
       return parsed.success ? [parsed.data] : [];
     }).slice(0, MAX_STORED_PDF_LINKS);
   }
+  // A bad PMCID only costs the Europe PMC attempt, never the row.
+  if (copy.pmcid !== undefined && copy.pmcid !== null && !(typeof copy.pmcid === "string" && PMCID.test(copy.pmcid))) delete copy.pmcid;
   const parsed = scholarResultSchema.safeParse(copy);
   return parsed.success ? parsed.data : null;
 }

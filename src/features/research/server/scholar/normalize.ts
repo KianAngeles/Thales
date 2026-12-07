@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { pmcidFrom } from "@/src/features/research/domain/pmcid";
 import { cleanReferenceText, readReferenceDoi } from "@/src/features/research/domain/reference-fields";
 import type { ScholarAuthor, ScholarPdfLink, ScholarProvider, ScholarResult } from "@/src/features/research/domain/scholar";
 import { createLogger } from "@/src/lib/logger";
@@ -148,6 +149,7 @@ const openAlexWork = z.object({
   best_oa_location: location.nullish(),
   locations: z.array(z.unknown()).nullish(),
   open_access: z.object({ is_oa: z.boolean().nullish() }).nullish(),
+  ids: z.object({ pmcid: z.string().nullish() }).passthrough().nullish(),
 });
 
 /** The best open location first, then every other open one with a PDF; each keeps its own licence. */
@@ -191,6 +193,7 @@ function normalizeOpenAlex(payload: unknown) {
     pdfUrl,
     pdfReuseLicense: pdfUrl ? text(bestPdf ? best?.license : primary?.license) : null,
     ...withLinks(openAlexPdfLinks(best, work.locations)),
+    ...(pmcidFrom(work.ids?.pmcid) ? { pmcid: pmcidFrom(work.ids?.pmcid) } : {}),
     landingUrl: httpUrl(primary?.landing_page_url) ?? doiLandingUrl(doi) ??
       httpUrl(best?.landing_page_url) ?? "https://openalex.org/" + externalId,
   });
