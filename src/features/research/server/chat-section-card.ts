@@ -8,7 +8,7 @@ import {
   waitingForPapers,
   type SectionCard,
 } from "@/src/features/research/domain/chat-reply";
-import type { LiveSectionCard } from "@/src/features/research/domain/chat-section-card";
+import type { CardSourceRow, LiveSectionCard, SourceReadState } from "@/src/features/research/domain/chat-section-card";
 import { exclusionReason, type MatrixSource } from "@/src/features/research/domain/matrix";
 import {
   draftFormat,
@@ -43,25 +43,34 @@ export function isUsablePart(
 
 const sourceSelect = {
   id: true, title: true, authors: true, year: true, publication: true, access: true, state: true,
-  sourceCard: true, cardPartialRead: true, position: true, cardEditedAt: true,
+  sourceCard: true, cardPartialRead: true, position: true, cardEditedAt: true, relevance: true, exclusionReason: true,
   document: { select: { extractionStatus: true } },
 } as const;
 
 type SourceRow = {
   id: string; title: string; authors: unknown; year: number | null; publication: string | null;
   access: MatrixSource["access"]; state: MatrixSource["state"]; sourceCard: unknown; cardPartialRead: boolean;
-  position: number; cardEditedAt: Date | null; document: { extractionStatus: string } | null;
+  position: number; cardEditedAt: Date | null; relevance: number | null; exclusionReason: string | null;
+  document: { extractionStatus: string } | null;
 };
 
 // "read" is the editor's own pack rule (FULL_TEXT + state READ + a card), so the
 // card cannot disagree with the server gate. A card the student has not marked
 // read is "unmarked"; no card yet with text extracted or being extracted is
 // still "reading" (the needsCard rule, plus PENDING); the rest has no text.
-function readState(source: SourceRow): "read" | "reading" | "unmarked" | "no-text" {
+function readState(source: SourceRow): SourceReadState {
   if (exclusionReason(source as MatrixSource) === "") return "read";
   if (readSourceCard(source.sourceCard)) return "unmarked";
   const extraction = source.document?.extractionStatus;
   return extraction === "READY" || extraction === "PENDING" ? "reading" : "no-text";
+}
+
+/** A `Using` row; one not marked read carries its triage for the card's "Mark read". */
+function sourceRow(source: SourceRow): CardSourceRow<SourceReadState> {
+  const state = readState(source);
+  return state === "unmarked"
+    ? { id: source.id, title: source.title, state, triage: { relevance: source.relevance, exclusionReason: source.exclusionReason ?? "" } }
+    : { id: source.id, title: source.title, state };
 }
 
 /**
@@ -166,11 +175,11 @@ export async function annotateSectionCards(
 
     const picked = card.pickedSourceIds.map((id) => {
       const source = pickedById.get(id);
-      return { id, title: source?.title ?? "", state: source ? readState(source) : ("removed" as const), source };
+      return { row: source ? sourceRow(source) : { id, title: "", state: "removed" as const }, source };
     });
     const pickedIdSet = new Set(card.pickedSourceIds);
     const assignedRows = (row.sources as SourceRow[]).filter((source) => !pickedIdSet.has(source.id));
-    const assigned = assignedRows.map((source) => ({ id: source.id, title: source.title, read: readState(source) === "read" }));
+    const assigned = assignedRows.map(sourceRow);
 
     const slot = row.slot;
     // The part's own saved format and groups; the card preselects its request's
@@ -184,17 +193,17 @@ export async function annotateSectionCards(
         beneficiaries: readFormatOptions(row.formatOptions).beneficiaries,
         assistMode: row.assistMode,
       },
-      picked: picked.map(({ id, title, state }) => ({ id, title, state })),
+      picked: picked.map(({ row }) => row),
       assigned,
       assist: null,
     };
     if (card === newestUnrun) {
-      const readPicked = picked.flatMap(({ state, source }) => (state === "read" && source ? [source] : []));
+      const readPicked = picked.flatMap(({ row: { state }, source }) => (state === "read" && source ? [source] : []));
       const pack = packFromSources([...assignedRows, ...readPicked] as never);
       // Priced in the format the card will run: its request's when this part
       // offers it, else the saved one.
       const runFormat = draftFormat(slot, isPartFormat(slot, card.format) ? card.format : row.format, row.formatOptions);
-      ready.assist = await priceCard(userId, projectId, row.id, runFormat, pack, picked.filter(({ state }) => state === "reading").length);
+      ready.assist = await priceCard(userId, projectId, row.id, runFormat, pack, picked.filter(({ row: { state } }) => state === "reading").length);
     }
     return { ...card, live: ready };
   }));

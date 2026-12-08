@@ -45,7 +45,7 @@ const card = (over: Partial<SectionCard> = {}): SectionCard => ({
 const source = (id: string, over: Record<string, unknown> = {}) => ({
   id, title: "Paper " + id, authors: null, year: 2020, publication: null, access: "FULL_TEXT", state: "READ",
   sourceCard: { ...EMPTY_SOURCE_CARD, objective: "o", findings: [{ claim: "c", pageRef: null }] }, cardPartialRead: false,
-  position: 0, cardEditedAt: null, document: { extractionStatus: "READY" }, ...over,
+  position: 0, cardEditedAt: null, document: { extractionStatus: "READY" }, relevance: null, exclusionReason: null, ...over,
 });
 const part = (id: string, over: Record<string, unknown> = {}) => ({
   id, projectId: "proj", parentId: "ch1", slot: "significance", title: "Significance of the Study", format: null, formatOptions: null,
@@ -155,7 +155,7 @@ describe("annotateSectionCards", () => {
     const view = ready(await annotateSectionCards("u", "proj", [card()]));
     expect(view.part).toMatchObject({ id: "p1", title: "Significance of the Study", chapterTitle: "Introduction", slot: "significance", assistMode: "COACH" });
     expect(view.part.formats.length).toBeGreaterThan(0);
-    expect(view.assigned).toEqual([{ id: "r", title: "Paper r", read: true }, { id: "n", title: "Paper n", read: false }]);
+    expect(view.assigned).toEqual([{ id: "r", title: "Paper r", state: "read" }, { id: "n", title: "Paper n", state: "no-text" }]);
     expect(view.assist?.waitingCount).toBe(0);
     expect(view.assist?.offered.every((mode) => mode.available)).toBe(true);
   });
@@ -171,14 +171,26 @@ describe("annotateSectionCards", () => {
   });
 
   it("marks a picked paper with a card but not marked read as unmarked: not priced, not waiting, still offered Coach", async () => {
-    mocks.sources.mockResolvedValue([source("tbd", { state: "TO_READ" })]);
-    mocks.sections.mockResolvedValue([part("p1", { sources: [source("tbd2", { state: "TO_READ" })] })]);
+    mocks.sources.mockResolvedValue([source("tbd", { state: "TO_READ", relevance: 2 })]);
+    mocks.sections.mockResolvedValue([part("p1", { sources: [source("tbd2", { state: "READING", exclusionReason: "Old note" })] })]);
     const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["tbd"] })]));
-    expect(view.picked.map(({ id, state }) => [id, state])).toEqual([["tbd", "unmarked"]]);
-    expect(view.assigned).toEqual([{ id: "tbd2", title: "Paper tbd2", read: false }]);
+    // Its triage as stored, so "Mark read" posts what the Sources tab's form would.
+    expect(view.picked).toEqual([{ id: "tbd", title: "Paper tbd", state: "unmarked", triage: { relevance: 2, exclusionReason: "" } }]);
+    expect(view.assigned).toEqual([{ id: "tbd2", title: "Paper tbd2", state: "unmarked", triage: { relevance: null, exclusionReason: "Old note" } }]);
     expect(view.assist?.waitingCount).toBe(0);
     expect(view.assist?.waitingReason).toBeNull();
     expect(view.assist?.offered.find((mode) => mode.mode === "STRUCTURE")).toMatchObject({ available: false, reason: "no-sources" });
+  });
+
+  it("counts a paper the student has since marked read: Structure offered and priced, no triage carried", async () => {
+    mocks.sources.mockResolvedValue([source("tbd", { state: "TO_READ" })]);
+    const before = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["tbd"] })]));
+    expect(before.assist?.offered.find((mode) => mode.mode === "STRUCTURE")?.available).toBe(false);
+    mocks.sources.mockResolvedValue([source("tbd", { state: "READ" })]);
+    const after = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["tbd"] })]));
+    expect(after.picked).toEqual([{ id: "tbd", title: "Paper tbd", state: "read" }]);
+    expect(after.assist?.offered.find((mode) => mode.mode === "STRUCTURE")?.available).toBe(true);
+    expect(after.assist?.holds.STRUCTURE).toBeGreaterThan(0);
   });
 
   it("shows a picked paper whose extraction is still pending as reading", async () => {

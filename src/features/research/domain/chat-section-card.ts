@@ -16,6 +16,21 @@ import { waitingForPapers, type SectionCard, type SectionCardOutcome } from "./c
 
 export type PickedState = "read" | "reading" | "unmarked" | "no-text" | "removed";
 
+/** A source's own state, read from its row (a picked paper may be gone; an assigned one is not). */
+export type SourceReadState = Exclude<PickedState, "removed">;
+
+/**
+ * A source's triage as stored, carried only on a row not marked read yet. The
+ * card's "Mark read" posts it back unchanged beside state READ, exactly what
+ * the Sources tab's triage form posts, so marking read keeps the rating.
+ */
+export type SourceTriage = { relevance: number | null; exclusionReason: string };
+
+/** One source row in `Using`. */
+export type CardSourceRow<State extends PickedState = PickedState> = {
+  id: string; title: string; state: State; triage?: SourceTriage;
+};
+
 export type SectionCardLive =
   | { state: "removed" }
   | { state: "choose"; candidates: { id: string; title: string; chapterTitle: string }[] }
@@ -33,9 +48,9 @@ export type SectionCardLive =
         formats: { key: string; label: string; needsBeneficiaries: boolean }[];
         format: string | null; beneficiaries: string[]; assistMode: DraftAssistMode;
       };
-      picked: { id: string; title: string; state: PickedState }[];
-      /** read: the source counts toward Structure and Draft, the editor's own rule. */
-      assigned: { id: string; title: string; read: boolean }[];
+      picked: CardSourceRow[];
+      /** "read" counts toward Structure and Draft, the editor's own rule. */
+      assigned: CardSourceRow<SourceReadState>[];
       /** Only on the newest card with no outcome; null on older cards. */
       assist: (SectionAssist & { waitingCount: number; waitingReason: string | null }) | null;
     };
@@ -55,7 +70,7 @@ export const SAVE_QUESTION_FIRST = "Save a research question first.";
 /** The line under a picked paper that is not ready to write from. */
 export const PICKED_STATE_NOTES: Record<Exclude<PickedState, "read">, string> = {
   reading: "Reading…",
-  unmarked: "Not marked read yet. Mark it read in Sources.",
+  unmarked: "Not marked read yet.",
   "no-text": "No full text yet. Add the PDF in Sources.",
   removed: "Removed from project",
 };
@@ -75,11 +90,11 @@ export type CardModeOffer = { mode: DraftAssistMode; available: boolean; reason:
  */
 export function sectionCardModes(input: {
   assist: Pick<SectionAssist, "preference" | "hasResearchQuestion">;
-  assigned: readonly { read: boolean }[];
+  assigned: readonly { state: SourceReadState }[];
   ticked: readonly { state: PickedState }[];
   formatBlocked: string | null;
 }): CardModeOffer[] {
-  const hasSources = input.assigned.some(({ read }) => read) || input.ticked.some(({ state }) => state === "read");
+  const hasSources = [...input.assigned, ...input.ticked].some(({ state }) => state === "read");
   const waiting = input.ticked.filter(({ state }) => state === "reading").length;
   const offered = new Map(offeredModes({ preference: input.assist.preference, hasAssignedSources: hasSources })
     .map((entry) => [entry.mode, entry]));

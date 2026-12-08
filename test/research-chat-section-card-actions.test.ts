@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DraftAssistMode } from "@prisma/client";
 
 // actions/chat-section-card.ts — running a section card from the chat (piece 5,
@@ -36,6 +36,10 @@ const mocks = vi.hoisted(() => ({
   messageUpdateMany: vi.fn(),
   sectionFindFirst: vi.fn(),
   core: vi.fn(),
+  sourceUpdate: vi.fn(),
+  sourceUpdateMany: vi.fn(),
+  setTriage: vi.fn(),
+  triageAction: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -43,8 +47,17 @@ vi.mock("@/src/lib/db/client", () => ({
   prisma: {
     chatMessage: { findFirst: mocks.messageFindFirst, updateMany: mocks.messageUpdateMany },
     researchSection: { findFirst: mocks.sectionFindFirst },
+    researchSource: { update: mocks.sourceUpdate, updateMany: mocks.sourceUpdateMany },
   },
 }));
+// Watched: a source's read state is the student's own triage, never the run's.
+vi.mock("@/src/features/research/server/sources", async () => {
+  const actual = await vi.importActual<typeof import("@/src/features/research/server/sources")>(
+    "@/src/features/research/server/sources",
+  );
+  return { ...actual, setTriage: mocks.setTriage };
+});
+vi.mock("@/src/features/research/actions/sources", () => ({ setSourceTriageAction: mocks.triageAction }));
 vi.mock("@/src/server/progress", () => ({ recordProgressEvent: mocks.recordProgressEvent }));
 vi.mock("@/src/server/auth/session", () => ({ requireOnboardedAppUser: mocks.requireOnboardedAppUser }));
 vi.mock("@/src/features/study-partner/server/chain", () => ({
@@ -209,6 +222,16 @@ function expectNothingWrittenOrMetered() {
 }
 
 describe("runSectionCardAction", () => {
+  // Every run, refused or not, in any mode: no source's read state changes.
+  // Marking Read is the student's own click in Sources or on the card.
+  afterEach(() => {
+    expect(mocks.setTriage).not.toHaveBeenCalled();
+    expect(mocks.triageAction).not.toHaveBeenCalled();
+    expect(mocks.sourceUpdate).not.toHaveBeenCalled();
+    expect(mocks.sourceUpdateMany).not.toHaveBeenCalled();
+    for (const [, input] of mocks.setSourceAssignment.mock.calls) expect(Object.keys(input).sort()).toEqual(["assigned", "sectionId", "sourceId"]);
+  });
+
   it("runs Structure: assigns the kept picks, saves the format, calls the core once, stores only the outcome", async () => {
     const result = await runSectionCardAction({}, runForm({ format: "paragraphs" }));
 

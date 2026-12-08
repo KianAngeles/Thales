@@ -10,6 +10,7 @@ import {
   type SectionCardFormState,
 } from "@/src/features/research/actions/chat-section-card";
 import { addPartAction } from "@/src/features/research/actions/outline";
+import { setSourceTriageAction } from "@/src/features/research/actions/sources";
 import { DRAFT_CONFIRM_BODY } from "@/src/features/research/domain/assist-mode";
 import type { MissingPart } from "@/src/features/research/domain/write-handoff";
 import {
@@ -19,6 +20,7 @@ import {
   sectionCardCostLine,
   sectionCardDoneLine,
   sectionCardModes,
+  type CardSourceRow,
   type ChatTurnSectionCard,
   type SectionCardLive,
 } from "@/src/features/research/domain/chat-section-card";
@@ -91,6 +93,36 @@ function usePointCard(ids: Ids) {
   }
   // Still busy after success, until the refreshed card replaces this one.
   return { point, busy: pending || busyId !== null, busyId, message };
+}
+
+/**
+ * "Mark read" on a row: the student's own click, through the Sources tab's own
+ * triage action (the only thing that sets READ). It posts the row's stored
+ * triage back unchanged beside READ, as the Sources tab's form would, then
+ * refreshes so the card prices and offers modes with the paper counted.
+ */
+function useMarkRead() {
+  const router = useRouter();
+  const [, start] = useTransition();
+  const [markingId, setMarkingId] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  function markRead(row: CardSourceRow) {
+    if (!row.triage) return;
+    const data = new FormData();
+    data.set("sourceId", row.id);
+    data.set("state", "READ");
+    data.set("relevance", row.triage.relevance === null ? "" : String(row.triage.relevance));
+    data.set("exclusionReason", row.triage.exclusionReason);
+    setMarkingId(row.id);
+    setMessage(null);
+    start(async () => {
+      const result = await setSourceTriageAction({}, data);
+      if (result.saved) router.refresh();
+      else setMessage(result.message ?? "That source could not be marked read. Try again.");
+      setMarkingId(null);
+    });
+  }
+  return { markRead, markingId, message };
 }
 
 function Refusal({ message }: { message: string | null | undefined }) {
@@ -202,6 +234,7 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
   const [changing, setChanging] = useState(false);
   const changeId = useId();
   const change = usePointCard(ids);
+  const marking = useMarkRead();
 
   const [result, run, running] = useActionState<RunState, { data: FormData; mode: DraftAssistMode; renderedHold?: number }>(
     async (_previous, { data, mode: ranMode, renderedHold }) => ({ ...await runSectionCardAction({}, data), mode: ranMode, renderedHold }),
@@ -285,12 +318,18 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
       ) : null}
 
       <UsingPapers picked={picked} assigned={assigned} disabled={running}
+        unmarked={{
+          openHref: (sourceId) => panelHrefKeepingChat(projectId, sessionId || null, "sources", { source: sourceId }),
+          markRead: marking.markRead,
+          markingId: marking.markingId,
+        }}
         isTicked={(id) => ticked.some((paper) => paper.id === id)}
         onToggle={(id, on) => setUnticked((current) => {
           const next = new Set(current);
           if (on) next.delete(id); else next.add(id);
           return next;
         })} />
+      <Refusal message={marking.message} />
 
       {formats.length > 0 && format ? (
         <fieldset className="min-w-0 space-y-3" disabled={running}>

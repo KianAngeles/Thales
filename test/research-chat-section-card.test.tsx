@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), setTarget: vi.fn(), run: vi.fn(), addPart: vi.fn(), addSection: vi.fn(),
+  triage: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh, replace: mocks.replace }),
@@ -15,6 +16,8 @@ vi.mock("@/src/features/research/actions/chat-section-card", () => ({
   setSectionCardTargetAction: mocks.setTarget, runSectionCardAction: mocks.run,
 }));
 vi.mock("@/src/features/research/actions/outline", () => ({ addPartAction: mocks.addPart, addSectionAction: mocks.addSection }));
+// The Sources tab's own triage action: the only way a source becomes Read.
+vi.mock("@/src/features/research/actions/sources", () => ({ setSourceTriageAction: mocks.triage }));
 
 import { ChatSectionCard } from "@/src/features/research/ui/chat-section-card";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
@@ -51,7 +54,7 @@ const ready = (over: Partial<Ready> = {}, part: Partial<Ready["part"]> = {}): Re
     formats: [], format: null, beneficiaries: [], assistMode: "COACH", ...part,
   },
   picked: [],
-  assigned: [{ id: "a1", title: "Assigned paper", read: true }],
+  assigned: [{ id: "a1", title: "Assigned paper", state: "read" }],
   assist: assist(),
   ...over,
 });
@@ -120,7 +123,7 @@ describe("states", () => {
     show(ready({ picked: [
       { id: "r", title: "Read paper", state: "read" },
       { id: "g", title: "Reading paper", state: "reading" },
-      { id: "u", title: "Unmarked paper", state: "unmarked" },
+      { id: "u", title: "Unmarked paper", state: "unmarked", triage: { relevance: null, exclusionReason: "" } },
       { id: "n", title: "No text paper", state: "no-text" },
       { id: "x", title: "Gone paper", state: "removed" },
     ] }));
@@ -136,7 +139,7 @@ describe("states", () => {
     expect(box("Gone paper").checked).toBe(false);
     expect(box("Gone paper").disabled).toBe(true);
     expect(screen.getByText("Reading…")).toBeTruthy();
-    expect(screen.getByText("Not marked read yet. Mark it read in Sources.")).toBeTruthy();
+    expect(screen.getByText("Not marked read yet.")).toBeTruthy();
     expect(screen.getByText("No full text yet. Add the PDF in Sources.")).toBeTruthy();
     expect(screen.getByText("Removed from project")).toBeTruthy();
     const assigned = screen.getByRole("list", { name: "Already assigned to this part" });
@@ -176,6 +179,77 @@ describe("states", () => {
     expect(screen.getByText("Which gap does this study fill?")).toBeTruthy();
     expect(screen.getByText("Local studies")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Background of the Study" })).toBeTruthy();
+  });
+});
+
+describe("a paper not marked read yet", () => {
+  const unmarked = (id: string, title: string, relevance: number | null = null, exclusionReason = "") =>
+    ({ id, title, state: "unmarked" as const, triage: { relevance, exclusionReason } });
+
+  it("gets Open and Mark read on its row, picked or assigned; other rows get neither", () => {
+    show(ready({
+      picked: [unmarked("u", "Unmarked pick"), { id: "r", title: "Read pick", state: "read" }, { id: "g", title: "Reading pick", state: "reading" }],
+      assigned: [unmarked("a2", "Unmarked assigned"), { id: "a1", title: "Assigned paper", state: "read" }],
+    }));
+    expect(screen.getAllByText("Not marked read yet.")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Mark read: Unmarked pick" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mark read: Unmarked assigned" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Mark read/ })).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: /^Open (Unmarked|Read|Reading|Assigned)/ })).toHaveLength(2);
+  });
+
+  it("Open opens that source in the Sources tab, keeping chat=", () => {
+    show(ready({ picked: [unmarked("u", "Unmarked pick")], assigned: [unmarked("a2", "Unmarked assigned")] }));
+    expect(screen.getByRole("link", { name: "Open Unmarked pick" }).getAttribute("href"))
+      .toBe(panelHrefKeepingChat("proj", "s1", "sources", { source: "u" }));
+    expect(screen.getByRole("link", { name: "Open Unmarked pick" }).getAttribute("href")).toBe("/research/proj?panel=sources&source=u&chat=s1");
+    expect(screen.getByRole("link", { name: "Open Unmarked assigned" }).getAttribute("href")).toBe("/research/proj?panel=sources&source=a2&chat=s1");
+  });
+
+  it("Mark read calls the Sources tab's triage action for that source only, keeping its triage, then refreshes", async () => {
+    mocks.triage.mockResolvedValue({ saved: true });
+    show(ready({ picked: [unmarked("u", "Unmarked pick", 2), unmarked("v", "Other pick")], assigned: [unmarked("a2", "Unmarked assigned", null, "Old note")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    expect(mocks.triage).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(form(mocks.triage.mock.calls[0]))).toEqual({ sourceId: "u", state: "READ", relevance: "2", exclusionReason: "" });
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.setTarget).not.toHaveBeenCalled();
+  });
+
+  it("Mark read posts the stored exclusion note and an empty relevance as the Sources tab would", async () => {
+    mocks.triage.mockResolvedValue({ saved: true });
+    show(ready({ picked: [], assigned: [unmarked("a2", "Unmarked assigned", null, "Old note")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked assigned" }));
+    await waitFor(() => expect(mocks.triage).toHaveBeenCalledTimes(1));
+    expect(Object.fromEntries(form(mocks.triage.mock.calls[0]))).toEqual({ sourceId: "a2", state: "READ", relevance: "", exclusionReason: "Old note" });
+  });
+
+  it("a refused Mark read says why and does not refresh", async () => {
+    mocks.triage.mockResolvedValue({ message: "That source could not be found." });
+    show(ready({ picked: [unmarked("u", "Unmarked pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That source could not be found.");
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("after Mark read the refreshed row counts as read: Structure becomes available and its price shows", async () => {
+    mocks.triage.mockResolvedValue({ saved: true });
+    const before = ready({ assigned: [], picked: [unmarked("u", "Unmarked pick")],
+      assist: assist({ offered: offeredModes({ preference: "up_to_draft", hasAssignedSources: false }) }) });
+    const { rerender } = show(before, { pickedSourceIds: ["u"] });
+    expect(radio("Structure").disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    // The refreshed live view the server sends: the paper is read, the pack priced with it.
+    const after = { ...before, picked: [{ id: "u", title: "Unmarked pick", state: "read" as const }], assist: assist() };
+    rerender(<ChatSectionCard card={{ ...stored({ pickedSourceIds: ["u"] }), live: after }} {...ids} />);
+    expect(screen.queryByText("Not marked read yet.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Mark read/ })).toBeNull();
+    expect(radio("Structure").disabled).toBe(false);
+    fireEvent.click(radio("Structure"));
+    expect(screen.getByText("Up to 40 credits · Goes to the AI column of Background of the Study, never into your text")).toBeTruthy();
+    expect(mocks.run).not.toHaveBeenCalled();
   });
 });
 

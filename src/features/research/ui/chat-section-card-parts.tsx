@@ -9,6 +9,7 @@ import {
   isTickable,
   PICKED_STATE_NOTES,
   type CardModeOffer,
+  type CardSourceRow,
   type SectionCardLive,
 } from "@/src/features/research/domain/chat-section-card";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -62,13 +63,42 @@ export function PartChoices({ options, disabled, busyId, onPick }: {
   );
 }
 
+/** What a row not marked read yet can do: open the source, or mark it read. */
+export type UnmarkedActions = {
+  /** The Sources tab with this source selected, the chat kept open. */
+  openHref: (sourceId: string) => string;
+  markRead: (row: CardSourceRow) => void;
+  /** The row being marked, while it posts. */
+  markingId: string | null;
+};
+
+/** The line under a row not marked read yet: why, then Open and Mark read. */
+function UnmarkedRow({ row, noteId, actions, indent }: {
+  row: CardSourceRow; noteId: string; actions: UnmarkedActions;
+  /** Under a checkbox row: in line with the title. */
+  indent: boolean;
+}) {
+  return (
+    <div className={"flex min-w-0 flex-wrap items-center gap-x-3 pb-1" + (indent ? " pl-7" : "")}>
+      <p id={noteId} className="text-meta text-muted">{PICKED_STATE_NOTES.unmarked}</p>
+      <Link href={actions.openHref(row.id)} aria-label={`Open ${row.title}`} className={cardLinkClass + " text-meta"}>Open</Link>
+      <Button variant="ghost" size="sm" className="min-h-11 px-2 text-meta"
+        aria-label={`Mark read: ${row.title}`} aria-busy={actions.markingId === row.id || undefined}
+        disabled={actions.markingId !== null} onClick={() => actions.markRead(row)}>
+        Mark read
+      </Button>
+    </div>
+  );
+}
+
 /** `Using`: the picked papers with a checkbox each, then the part's own sources. */
-export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled }: {
+export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, unmarked }: {
   picked: Ready["picked"];
   assigned: Ready["assigned"];
   isTicked: (id: string) => boolean;
   onToggle: (id: string, on: boolean) => void;
   disabled: boolean;
+  unmarked: UnmarkedActions;
 }) {
   const ids = useId();
   if (picked.length === 0 && assigned.length === 0) return null;
@@ -89,7 +119,8 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled }: 
                     onChange={(event) => onToggle(paper.id, event.target.checked)} />
                   <span className="min-w-0 wrap-anywhere text-ui text-foreground">{paper.title}</span>
                 </label>
-                {note ? <p id={boxId + "-note"} className="pb-1 pl-7 text-meta text-muted">{note}</p> : null}
+                {paper.state === "unmarked" ? <UnmarkedRow indent row={paper} noteId={boxId + "-note"} actions={unmarked} />
+                  : note ? <p id={boxId + "-note"} className="pb-1 pl-7 text-meta text-muted">{note}</p> : null}
               </li>
             );
           })}
@@ -99,8 +130,13 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled }: 
         <div className="space-y-1 pt-1">
           <p id={ids + "-assigned"} className="text-meta text-faint">Already assigned to this part</p>
           <ul aria-labelledby={ids + "-assigned"} className="space-y-1">
-            {assigned.map((source) => (
-              <li key={source.id} className="wrap-anywhere text-ui text-muted">{source.title}</li>
+            {assigned.map((source, index) => (
+              <li key={source.id}>
+                <p className="wrap-anywhere text-ui text-muted">{source.title}</p>
+                {source.state === "unmarked" ? (
+                  <UnmarkedRow indent={false} row={source} noteId={`${ids}-assigned-${index}`} actions={unmarked} />
+                ) : null}
+              </li>
             ))}
           </ul>
         </div>
