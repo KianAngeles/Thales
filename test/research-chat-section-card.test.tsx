@@ -250,6 +250,20 @@ describe("a paper not marked read yet", () => {
     expect((screen.getByRole("button", { name: "Mark read: Other pick" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("Mark read works again if the paper later shows as not marked read (set back in Sources)", async () => {
+    mocks.triage.mockResolvedValue({ saved: true });
+    const before = ready({ picked: [unmarked("u", "Unmarked pick")] });
+    const card = (live: typeof before) => <ChatSectionCard card={{ ...stored(), live }} {...ids} />;
+    const { rerender } = show(before);
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    rerender(card({ ...before, picked: [{ id: "u", title: "Unmarked pick", state: "read" }] }));
+    rerender(card(before));
+    const button = screen.getByRole("button", { name: "Mark read: Unmarked pick" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-busy")).toBeNull();
+  });
+
   it("Mark read is described by the row's note", () => {
     show(ready({ picked: [unmarked("u", "Unmarked pick")], assigned: [unmarked("a2", "Unmarked assigned")] }));
     for (const name of ["Mark read: Unmarked pick", "Mark read: Unmarked assigned"]) {

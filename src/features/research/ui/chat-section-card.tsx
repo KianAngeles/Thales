@@ -126,7 +126,10 @@ function useMarkRead(rows: readonly CardSourceRow[]) {
       setMarkingId(null);
     });
   }
+  // Cleared the first render the refreshed card no longer shows the row
+  // unmarked, so a later "To read" set in Sources gets a working button back.
   const stillUnmarked = rows.some((row) => row.id === markingId && row.state === "unmarked");
+  if (markingId !== null && !stillUnmarked) setMarkingId(null);
   return { markRead, markingId: stillUnmarked ? markingId : null, refusal };
 }
 
