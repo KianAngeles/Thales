@@ -48,6 +48,10 @@ export const ASSIST_MODE_DESCRIPTIONS: Record<DraftAssistMode, string> = {
   DRAFT: "Full prose from this section's sources, written beside your text as an AI draft.",
 };
 
+/** The body of Draft's per-part confirmation: the editor's picker and the chat's section card. */
+export const DRAFT_CONFIRM_BODY =
+  "Draft writes full prose for this one section, from its own sources, into the AI column, never into your writing. If you generate a draft, this section's AI-use record says Draft from then on, even if you switch back.";
+
 const creditFormat = new Intl.NumberFormat("en-US");
 
 export function formatAssistCost(hold: number) {

@@ -19,6 +19,7 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/src/lib/db/client", () => ({
   prisma: {
     chatSession: { findMany: mocks.findMany, findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
+    researchSection: { findMany: async () => [] },
     chatMessage: { create: mocks.createMessage },
   },
 }));

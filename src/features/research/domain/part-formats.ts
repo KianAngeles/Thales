@@ -221,6 +221,11 @@ export function formatsFor(slot: string): readonly PartFormat[] {
   return Object.hasOwn(PART_FORMATS, slot) ? PART_FORMATS[slot] : [];
 }
 
+/** Whether `key` is one of the slot's own formats: the one rule for saving one. */
+export function isPartFormat(slot: string, key: string | null | undefined): key is string {
+  return Boolean(key) && formatsFor(slot).some((format) => format.key === key);
+}
+
 /** The stored format when it is valid for the slot, else the default, else null. */
 export function resolveFormat(slot: string, stored: string | null): PartFormat | null {
   const formats = formatsFor(slot);

@@ -4,6 +4,7 @@ import { ChatMessageRole, ChatSessionMode, ChatSessionSurface } from "@prisma/cl
 import { readResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
 import { annotateResearchCards } from "@/src/features/research/server/chat-search";
+import { annotateSectionCards } from "@/src/features/research/server/chat-section-card";
 import { prisma } from "@/src/lib/db/client";
 
 const recentFirst = [{ updatedAt: "desc" }, { id: "desc" }] as const;
@@ -50,13 +51,17 @@ export async function readProjectResearchChat(userId: string, projectId: string,
   const replies = chat.messages.map((message) =>
     message.role === ChatMessageRole.USER ? null : readResearchReply(message.content));
   // One load of matches for the whole chat, not one per card.
-  const cards = await annotateResearchCards(userId, projectId, replies.map((reply) => (reply && "card" in reply ? reply.card : undefined)));
+  const stored = replies.map((reply) => (reply && "card" in reply ? reply.card : undefined));
+  const [cards, sectionCards] = await Promise.all([
+    annotateResearchCards(userId, projectId, stored),
+    annotateSectionCards(userId, projectId, stored.map((card) => (card?.kind === "section" ? card : undefined))),
+  ]);
   return {
     id: chat.id,
     title: chat.title,
     turns: chat.messages.map((message, index) => {
       const reply = replies[index];
-      const card = cards[index];
+      const card = sectionCards[index] ?? cards[index];
       return {
         role: message.role === ChatMessageRole.USER ? "user" : "assistant",
         ...(reply ? { ...reply, ...(card ? { card, messageId: message.id } : {}) } : { text: message.content }),

@@ -210,6 +210,8 @@ export default async function ResearchProjectPage(props: {
     return [{
       id: draft.id,
       title: sectionTitles.get(draft.id) ?? draft.title,
+      partTitle: draft.title,
+      chapterTitle: chapterTitles.get(outline.parentId) ?? "",
       assist: describeSectionAssist(project, {
         title: draft.title,
         slot: outline.slot,

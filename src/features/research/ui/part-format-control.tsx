@@ -36,9 +36,7 @@ export function PartFormatControl({
   beneficiaries: readonly string[];
   onChange: (next: { format: string; beneficiaries: string[] }) => void;
 }) {
-  const ids = useId();
   const [state, save] = useActionState<PartFormatFormState, FormData>(setPartFormatAction, {});
-  const [draft, setDraft] = useState("");
 
   function commit(format: string, groups: string[], sendGroups: boolean) {
     onChange({ format, beneficiaries: groups });
@@ -52,6 +50,39 @@ export function PartFormatControl({
     }
     startTransition(() => save(data));
   }
+
+  return (
+    <div className="space-y-3 border-b border-border px-5 py-[18px]">
+      <PartFormatFields formats={formats} current={current} beneficiaries={beneficiaries} onCommit={commit} />
+
+      {state.message ? (
+        <p role="alert" className="text-meta text-warning">{state.message}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The Format choice and the beneficiary chips, without saving: the editor's
+ * control saves each change, the chat's section card posts them with its run.
+ * `sendGroups` says whether the beneficiaries changed in this commit.
+ */
+export function PartFormatFields({
+  formats,
+  current,
+  beneficiaries,
+  onCommit: commit,
+  touch = false,
+}: {
+  formats: readonly PartFormat[];
+  current: PartFormat;
+  beneficiaries: readonly string[];
+  onCommit: (format: string, groups: string[], sendGroups: boolean) => void;
+  /** 44px chips and input, for the chat card on phones. */
+  touch?: boolean;
+}) {
+  const ids = useId();
+  const [draft, setDraft] = useState("");
 
   function toggle(group: string) {
     const picked = beneficiaries.some((entry) => entry.toLowerCase() === group.toLowerCase());
@@ -81,7 +112,7 @@ export function PartFormatControl({
   const isPicked = (group: string) => beneficiaries.some((entry) => entry.toLowerCase() === group.toLowerCase());
 
   return (
-    <div className="space-y-3 border-b border-border px-5 py-[18px]">
+    <>
       <fieldset className="space-y-1.5">
         <legend className="mb-2.5 text-meta font-medium text-faint">Format</legend>
         {formats.map((format) => {
@@ -130,7 +161,8 @@ export function PartFormatControl({
                   onClick={() => toggle(group)}
                   disabled={!picked && beneficiaries.length >= MAX_BENEFICIARIES}
                   className={[
-                    "rounded-full border px-2.5 py-1 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-disabled",
+                    touch ? "min-h-11 px-3.5" : "px-2.5 py-1",
+                    "rounded-full border text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-disabled",
                     picked
                       ? "border-border-stronger bg-active font-medium text-foreground"
                       : "border-border text-muted hover:bg-surface-2 hover:text-foreground",
@@ -149,15 +181,11 @@ export function PartFormatControl({
               disabled={beneficiaries.length >= MAX_BENEFICIARIES}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={addTyped}
-              className="h-7 w-28 rounded-full border border-dashed border-border bg-transparent px-2.5 text-meta text-foreground placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={(touch ? "h-11 w-32" : "h-7 w-28") + " rounded-full border border-dashed border-border bg-transparent px-2.5 text-meta text-foreground placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"}
             />
           </div>
         </fieldset>
       ) : null}
-
-      {state.message ? (
-        <p role="alert" className="text-meta text-warning">{state.message}</p>
-      ) : null}
-    </div>
+    </>
   );
 }

@@ -20,8 +20,11 @@ export const searchUnavailableReply =
 export const cardHistoryText = "I showed a list of paper search results.";
 export const noSourcesHistoryText = "I asked for papers to be added first.";
 
+export const sectionCardHistoryText = "I showed a card for writing one part of the paper.";
+
 /** What a provider is told in place of any stored card. */
 export function historyTextForCard(card: ResearchChatCard) {
+  if (card.kind === "section") return sectionCardHistoryText;
   return card.kind === "no-sources" ? noSourcesHistoryText : cardHistoryText;
 }
 

@@ -1,13 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { ChatMessageRole } from "@prisma/client";
 import { z } from "zod";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
-import { prisma } from "@/src/lib/db/client";
 import { readOwnedProject } from "@/src/features/research/server/projects";
-import { projectChatScope } from "@/src/features/research/server/chats";
-import { readResearchCard } from "@/src/features/research/domain/chat-reply";
+import { readOwnedChatCard } from "@/src/features/research/server/chat-card-message";
 import { importScholarSource } from "@/src/features/research/server/scholar/import-source";
 import { saveOpenAccessCopy } from "@/src/features/research/server/scholar/open-access-copy";
 import type { PaperCardRow } from "@/src/features/research/domain/chat-reply";
@@ -48,17 +45,9 @@ export async function POST(request: NextRequest) {
   if (!project) return json({ message: "Project not found." }, 404);
   if (project.archivedAt) return json({ message: "Restore this project before adding sources." }, 409);
 
-  const message = await prisma.chatMessage.findFirst({
-    where: {
-      id: input.data.messageId,
-      sessionId: input.data.sessionId,
-      role: ChatMessageRole.ASSISTANT,
-      session: { ...projectChatScope(userId, project.id), id: input.data.sessionId },
-    },
-    select: { content: true },
-  });
-  const card = message ? readResearchCard(message.content) : null;
-  if (!card || card.kind !== "papers") return json({ message: "That result could not be found." }, 404);
+  const owned = await readOwnedChatCard(userId, project.id, input.data.sessionId, input.data.messageId, "papers");
+  if (!owned) return json({ message: "That result could not be found." }, 404);
+  const { card } = owned;
 
   const limit = await checkRateLimit(rateLimits.researchImport, userId);
   if (!limit.ok) return json({ message: "Too many imports. Try again later." }, 429, { "retry-after": String(retryAfterSeconds(limit)) });

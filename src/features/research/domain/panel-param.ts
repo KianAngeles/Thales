@@ -40,6 +40,20 @@ export function panelHref(projectId: string, tab: PanelTab, extra?: Record<strin
   return "/research/" + encodeURIComponent(projectId) + "?" + query + (hash ? "#" + hash : "");
 }
 
+/**
+ * A panel link that keeps the open chat (piece 5): `chat=<id>` joins the query,
+ * before any hash. Without a session it is exactly `panelHref`.
+ */
+export function panelHrefKeepingChat(
+  projectId: string,
+  chatSessionId: string | null,
+  tab: PanelTab,
+  extra?: Record<string, string>,
+  hash?: string,
+): string {
+  return panelHref(projectId, tab, chatSessionId ? { ...extra, chat: chatSessionId } : extra, hash);
+}
+
 export function phaseToPanel(phase: ResearchPhase): PanelTab {
   return phase.toLowerCase() as PanelTab;
 }

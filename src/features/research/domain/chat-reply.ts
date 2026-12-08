@@ -1,5 +1,7 @@
 import { z } from "zod";
+import type { GuidancePoint } from "./advice-mood";
 import type { ScholarResult } from "./scholar";
+import type { MissingPart } from "./write-handoff";
 
 export const continueResearchReply = "Continue from where you stopped, without repeating the previous points.";
 export const researchReplyFailure = "The reply could not be finished. Your message is saved — try asking again.";
@@ -27,7 +29,36 @@ export type PapersCard = {
 };
 /** sourceCount: sources in the project (any state), when none can be read yet. */
 export type NoSourcesCard = { kind: "no-sources"; suggestQuery: string; sourceCount?: number };
-export type ResearchChatCard = PapersCard | NoSourcesCard;
+
+/** What running a section card left behind. Never the part's text or aiContent. */
+export type SectionCardOutcome =
+  | { status: "written"; mode: "STRUCTURE" | "DRAFT"; sectionId: string; at: string }
+  | { status: "coached"; sectionId: string; at: string; points: GuidancePoint[] };
+export type SectionCard = {
+  kind: "section";
+  sectionId: string | null;
+  /** Parts to choose from when the request was ambiguous or named a chapter. */
+  candidateIds: string[];
+  missingPart: MissingPart | null;
+  /** Papers just added from the papers card above this one. */
+  pickedSourceIds: string[];
+  /** A format named in the request, if any. */
+  format: string | null;
+  outcome: SectionCardOutcome | null;
+};
+export type ResearchChatCard = PapersCard | NoSourcesCard | SectionCard;
+
+export const SECTION_CARD_MAX_CANDIDATES = 30;
+export const SECTION_CARD_MAX_PICKED = 25;
+/** Coach's points as a card stores them: at most this many, each this long. */
+export const SECTION_CARD_MAX_POINTS = 12;
+export const SECTION_CARD_MAX_CONSIDERATIONS = 12;
+export const SECTION_CARD_MAX_POINT_TEXT = 1000;
+
+/** The reason Structure and Draft wait while picked papers are still being read. */
+export function waitingForPapers(count: number) {
+  return `Waiting for ${count} ${count === 1 ? "paper" : "papers"} to finish reading.`;
+}
 
 const cardPrefix = "\u001eresearch-chat:card\n";
 export const researchCardUnreadable = "This result could not be shown. Search again.";
@@ -59,6 +90,12 @@ const scholarResultSchema = z.object({
   pmcid: z.string().regex(PMCID).nullish(),
   landingUrl: z.string().max(2000).nullable(),
 });
+const missingPartSchema = z.object({ slot: z.string().max(200), title: z.string().max(200), chapterSlot: z.string().max(200) });
+const guidancePointSchema = z.object({
+  decision: z.string().max(SECTION_CARD_MAX_POINT_TEXT),
+  considerations: z.array(z.string().max(SECTION_CARD_MAX_POINT_TEXT)).max(SECTION_CARD_MAX_CONSIDERATIONS),
+  justifyAgainst: z.string().max(SECTION_CARD_MAX_POINT_TEXT),
+});
 const cardSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("papers"),
@@ -69,6 +106,28 @@ const cardSchema = z.discriminatedUnion("kind", [
     failedProviders: z.array(z.string().max(100)).max(10),
   }),
   z.object({ kind: z.literal("no-sources"), suggestQuery: z.string().max(300), sourceCount: z.number().int().min(0).optional() }),
+  z.object({
+    kind: z.literal("section"),
+    sectionId: z.string().max(100).nullable(),
+    candidateIds: z.array(z.string().max(100)).max(SECTION_CARD_MAX_CANDIDATES),
+    missingPart: missingPartSchema.nullable(),
+    pickedSourceIds: z.array(z.string().max(100)).max(SECTION_CARD_MAX_PICKED),
+    format: z.string().max(100).nullable(),
+    outcome: z.discriminatedUnion("status", [
+      z.object({
+        status: z.literal("written"),
+        mode: z.enum(["STRUCTURE", "DRAFT"]),
+        sectionId: z.string().max(100),
+        at: z.string().max(40),
+      }),
+      z.object({
+        status: z.literal("coached"),
+        sectionId: z.string().max(100),
+        at: z.string().max(40),
+        points: z.array(guidancePointSchema).max(SECTION_CARD_MAX_POINTS),
+      }),
+    ]).nullable(),
+  }),
 ]);
 
 const rowStringCaps: Record<string, number> = {
@@ -111,6 +170,21 @@ export function storeResearchCard(card: ResearchChatCard) {
   if (card.kind === "papers") {
     const results = card.results.map(sanitizeRow).filter((row) => row !== null);
     return cardPrefix + JSON.stringify({ ...card, results });
+  }
+  if (card.kind === "section") {
+    // Named fields only: nothing from the part, no aiContent, whatever the caller passed.
+    const { outcome } = card;
+    return cardPrefix + JSON.stringify({
+      kind: "section",
+      sectionId: card.sectionId,
+      candidateIds: card.candidateIds,
+      missingPart: card.missingPart && { slot: card.missingPart.slot, title: card.missingPart.title, chapterSlot: card.missingPart.chapterSlot },
+      pickedSourceIds: card.pickedSourceIds,
+      format: card.format,
+      outcome: outcome === null ? null : outcome.status === "written"
+        ? { status: "written", mode: outcome.mode, sectionId: outcome.sectionId, at: outcome.at }
+        : { status: "coached", sectionId: outcome.sectionId, at: outcome.at, points: outcome.points },
+    });
   }
   return cardPrefix + JSON.stringify(card);
 }
