@@ -225,12 +225,48 @@ describe("a paper not marked read yet", () => {
     expect(Object.fromEntries(form(mocks.triage.mock.calls[0]))).toEqual({ sourceId: "a2", state: "READ", relevance: "", exclusionReason: "Old note" });
   });
 
-  it("a refused Mark read says why and does not refresh", async () => {
+  it("a refused Mark read says why under that paper's row and does not refresh", async () => {
     mocks.triage.mockResolvedValue({ message: "That source could not be found." });
-    show(ready({ picked: [unmarked("u", "Unmarked pick")] }));
+    show(ready({ picked: [unmarked("u", "Unmarked pick"), unmarked("v", "Other pick")] }));
     fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("That source could not be found.");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("That source could not be found.");
+    expect(alert.closest("li")?.textContent).toContain("Unmarked pick");
+    expect(alert.closest("li")?.textContent).not.toContain("Other pick");
     expect(mocks.refresh).not.toHaveBeenCalled();
+    expect((screen.getByRole("button", { name: "Mark read: Unmarked pick" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Mark read stays busy after saving until the refreshed card shows the paper read", async () => {
+    mocks.triage.mockResolvedValue({ saved: true });
+    const before = ready({ picked: [unmarked("u", "Unmarked pick"), unmarked("v", "Other pick")] });
+    const { rerender } = show(before);
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    const button = screen.getByRole("button", { name: "Mark read: Unmarked pick" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    rerender(<ChatSectionCard card={{ ...stored(), live: { ...before, picked: [{ id: "u", title: "Unmarked pick", state: "read" }, unmarked("v", "Other pick")] } }} {...ids} />);
+    expect((screen.getByRole("button", { name: "Mark read: Other pick" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Mark read is described by the row's note", () => {
+    show(ready({ picked: [unmarked("u", "Unmarked pick")], assigned: [unmarked("a2", "Unmarked assigned")] }));
+    for (const name of ["Mark read: Unmarked pick", "Mark read: Unmarked assigned"]) {
+      const id = screen.getByRole("button", { name }).getAttribute("aria-describedby");
+      expect(id && document.getElementById(id)?.textContent).toBe("Not marked read yet.");
+    }
+  });
+
+  it("an excluded paper says so, offers Open only, and cannot be ticked", () => {
+    show(ready({ picked: [{ id: "ex", title: "Excluded pick", state: "excluded" }], assigned: [{ id: "ex2", title: "Excluded assigned", state: "excluded" }] }));
+    expect(screen.getAllByText("You excluded it from the review.")).toHaveLength(2);
+    expect(screen.queryByText("Not marked read yet.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Mark read/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Excluded pick" }).getAttribute("href")).toBe("/research/proj?panel=sources&source=ex&chat=s1");
+    expect(screen.getByRole("link", { name: "Open Excluded assigned" }).getAttribute("href")).toBe("/research/proj?panel=sources&source=ex2&chat=s1");
+    expect(box("Excluded pick").disabled).toBe(true);
+    expect(box("Excluded pick").checked).toBe(false);
   });
 
   it("after Mark read the refreshed row counts as read: Structure becomes available and its price shows", async () => {

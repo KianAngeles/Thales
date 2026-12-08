@@ -11,6 +11,7 @@ import {
   type CardModeOffer,
   type CardSourceRow,
   type SectionCardLive,
+  type UnmarkedSourceRow,
 } from "@/src/features/research/domain/chat-section-card";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
@@ -67,28 +68,45 @@ export function PartChoices({ options, disabled, busyId, onPick }: {
 export type UnmarkedActions = {
   /** The Sources tab with this source selected, the chat kept open. */
   openHref: (sourceId: string) => string;
-  markRead: (row: CardSourceRow) => void;
-  /** The row being marked, while it posts. */
+  markRead: (row: UnmarkedSourceRow) => void;
+  /** The row being marked, until the refreshed card shows it read. */
   markingId: string | null;
+  /** A refused Mark read, shown under its own row. */
+  refusal: { id: string; message: string } | null;
 };
 
-/** The line under a row not marked read yet: why, then Open and Mark read. */
-function UnmarkedRow({ row, noteId, actions, indent }: {
-  row: CardSourceRow; noteId: string; actions: UnmarkedActions;
+/**
+ * The line under a row that is not ready to write from but that the student
+ * can act on: why, then Open (the source in Sources), and for a paper not
+ * marked read yet, Mark read.
+ */
+function ActionableRow({ row, noteId, actions, indent }: {
+  row: UnmarkedSourceRow | CardSourceRow<"excluded">; noteId: string; actions: UnmarkedActions;
   /** Under a checkbox row: in line with the title. */
   indent: boolean;
 }) {
+  const refusal = actions.refusal?.id === row.id ? actions.refusal.message : null;
   return (
-    <div className={"flex min-w-0 flex-wrap items-center gap-x-3 pb-1" + (indent ? " pl-7" : "")}>
-      <p id={noteId} className="text-meta text-muted">{PICKED_STATE_NOTES.unmarked}</p>
-      <Link href={actions.openHref(row.id)} aria-label={`Open ${row.title}`} className={cardLinkClass + " text-meta"}>Open</Link>
-      <Button variant="ghost" size="sm" className="min-h-11 px-2 text-meta"
-        aria-label={`Mark read: ${row.title}`} aria-busy={actions.markingId === row.id || undefined}
-        disabled={actions.markingId !== null} onClick={() => actions.markRead(row)}>
-        Mark read
-      </Button>
+    <div className={"min-w-0 pb-1" + (indent ? " pl-7" : "")}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+        <p id={noteId} className="text-meta text-muted">{PICKED_STATE_NOTES[row.state]}</p>
+        <Link href={actions.openHref(row.id)} aria-label={`Open ${row.title}`}
+          className={cardLinkClass + " min-w-11 justify-center text-meta"}>Open</Link>
+        {row.state === "unmarked" ? (
+          <Button variant="ghost" size="sm" className="min-h-11 min-w-11 px-2 text-meta"
+            aria-label={`Mark read: ${row.title}`} aria-describedby={noteId} aria-busy={actions.markingId === row.id || undefined}
+            disabled={actions.markingId !== null} onClick={() => actions.markRead(row)}>
+            Mark read
+          </Button>
+        ) : null}
+      </div>
+      {refusal ? <p role="alert" className="text-meta text-warning">{refusal}</p> : null}
     </div>
   );
+}
+
+function isActionable(row: CardSourceRow): row is UnmarkedSourceRow | CardSourceRow<"excluded"> {
+  return row.state === "unmarked" || row.state === "excluded";
 }
 
 /** `Using`: the picked papers with a checkbox each, then the part's own sources. */
@@ -119,7 +137,7 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, un
                     onChange={(event) => onToggle(paper.id, event.target.checked)} />
                   <span className="min-w-0 wrap-anywhere text-ui text-foreground">{paper.title}</span>
                 </label>
-                {paper.state === "unmarked" ? <UnmarkedRow indent row={paper} noteId={boxId + "-note"} actions={unmarked} />
+                {isActionable(paper) ? <ActionableRow indent row={paper} noteId={boxId + "-note"} actions={unmarked} />
                   : note ? <p id={boxId + "-note"} className="pb-1 pl-7 text-meta text-muted">{note}</p> : null}
               </li>
             );
@@ -133,8 +151,8 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, un
             {assigned.map((source, index) => (
               <li key={source.id}>
                 <p className="wrap-anywhere text-ui text-muted">{source.title}</p>
-                {source.state === "unmarked" ? (
-                  <UnmarkedRow indent={false} row={source} noteId={`${ids}-assigned-${index}`} actions={unmarked} />
+                {isActionable(source) ? (
+                  <ActionableRow indent={false} row={source} noteId={`${ids}-assigned-${index}`} actions={unmarked} />
                 ) : null}
               </li>
             ))}

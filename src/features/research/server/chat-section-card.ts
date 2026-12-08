@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ChatSessionMode, ChatSessionSurface } from "@prisma/client";
+import { ChatSessionMode, ChatSessionSurface, ResearchSourceAccess, ResearchSourceState } from "@prisma/client";
 import type { OfferedMode } from "@/src/features/research/domain/assist-mode";
 import {
   readResearchCard,
@@ -55,12 +55,17 @@ type SourceRow = {
 };
 
 // "read" is the editor's own pack rule (FULL_TEXT + state READ + a card), so the
-// card cannot disagree with the server gate. A card the student has not marked
-// read is "unmarked"; no card yet with text extracted or being extracted is
-// still "reading" (the needsCard rule, plus PENDING); the rest has no text.
+// card cannot disagree with the server gate. "unmarked" is a row that marking
+// Read would make count: full text and a card, not yet READ. A source the
+// student excluded says so. A card without full text has no text to write
+// from; otherwise text extracted or being extracted with no card yet is still
+// "reading" (the needsCard rule, plus PENDING), and the rest has no text.
 function readState(source: SourceRow): SourceReadState {
   if (exclusionReason(source as MatrixSource) === "") return "read";
-  if (readSourceCard(source.sourceCard)) return "unmarked";
+  if (source.state === ResearchSourceState.EXCLUDED) return "excluded";
+  if (readSourceCard(source.sourceCard)) {
+    return source.access === ResearchSourceAccess.FULL_TEXT ? "unmarked" : "no-text";
+  }
   const extraction = source.document?.extractionStatus;
   return extraction === "READY" || extraction === "PENDING" ? "reading" : "no-text";
 }

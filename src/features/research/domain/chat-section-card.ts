@@ -14,7 +14,7 @@ import { waitingForPapers, type SectionCard, type SectionCardOutcome } from "./c
 // and the chat card (ui/chat-section-card.tsx) reads it. Mode availability is
 // `offeredModes`, the editor's own rule, re-run on the papers still ticked.
 
-export type PickedState = "read" | "reading" | "unmarked" | "no-text" | "removed";
+export type PickedState = "read" | "reading" | "unmarked" | "excluded" | "no-text" | "removed";
 
 /** A source's own state, read from its row (a picked paper may be gone; an assigned one is not). */
 export type SourceReadState = Exclude<PickedState, "removed">;
@@ -26,10 +26,12 @@ export type SourceReadState = Exclude<PickedState, "removed">;
  */
 export type SourceTriage = { relevance: number | null; exclusionReason: string };
 
-/** One source row in `Using`. */
-export type CardSourceRow<State extends PickedState = PickedState> = {
-  id: string; title: string; state: State; triage?: SourceTriage;
-};
+/** One source row in `Using`. Only a row not marked read carries its triage, and it always does. */
+export type CardSourceRow<State extends PickedState = PickedState> = State extends "unmarked"
+  ? { id: string; title: string; state: State; triage: SourceTriage }
+  : { id: string; title: string; state: State };
+
+export type UnmarkedSourceRow = CardSourceRow<"unmarked">;
 
 export type SectionCardLive =
   | { state: "removed" }
@@ -71,13 +73,14 @@ export const SAVE_QUESTION_FIRST = "Save a research question first.";
 export const PICKED_STATE_NOTES: Record<Exclude<PickedState, "read">, string> = {
   reading: "Reading…",
   unmarked: "Not marked read yet.",
+  excluded: "You excluded it from the review.",
   "no-text": "No full text yet. Add the PDF in Sources.",
   removed: "Removed from project",
 };
 
-/** A paper with no text, or gone from the project, cannot be written from. */
+/** A paper with no text, one the student excluded, or one gone from the project, cannot be written from. */
 export function isTickable(state: PickedState) {
-  return state !== "no-text" && state !== "removed";
+  return state !== "no-text" && state !== "excluded" && state !== "removed";
 }
 
 export type CardModeOffer = { mode: DraftAssistMode; available: boolean; reason: string | null };

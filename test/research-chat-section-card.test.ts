@@ -182,6 +182,29 @@ describe("annotateSectionCards", () => {
     expect(view.assist?.offered.find((mode) => mode.mode === "STRUCTURE")).toMatchObject({ available: false, reason: "no-sources" });
   });
 
+  it("never calls a carded paper without full text unmarked: Mark read could not make it count", async () => {
+    mocks.sources.mockResolvedValue([
+      source("abs-tbd", { access: "ABSTRACT_ONLY", state: "TO_READ", document: { extractionStatus: "FAILED" } }),
+      source("abs-read", { access: "ABSTRACT_ONLY", state: "READ", document: null }),
+      source("gone-pdf", { access: "METADATA_ONLY", state: "READ", document: null }),
+    ]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["abs-tbd", "abs-read", "gone-pdf"] })]));
+    expect(view.picked).toEqual([
+      { id: "abs-tbd", title: "Paper abs-tbd", state: "no-text" },
+      { id: "abs-read", title: "Paper abs-read", state: "no-text" },
+      { id: "gone-pdf", title: "Paper gone-pdf", state: "no-text" },
+    ]);
+  });
+
+  it("shows a paper the student excluded as excluded, never unmarked, and carries no triage", async () => {
+    mocks.sources.mockResolvedValue([source("ex", { state: "EXCLUDED", exclusionReason: "Off topic" })]);
+    mocks.sections.mockResolvedValue([part("p1", { sources: [source("ex2", { state: "EXCLUDED", exclusionReason: "Duplicate" })] })]);
+    const view = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["ex"] })]));
+    expect(view.picked).toEqual([{ id: "ex", title: "Paper ex", state: "excluded" }]);
+    expect(view.assigned).toEqual([{ id: "ex2", title: "Paper ex2", state: "excluded" }]);
+    expect(view.assist?.offered.find((mode) => mode.mode === "STRUCTURE")?.available).toBe(false);
+  });
+
   it("counts a paper the student has since marked read: Structure offered and priced, no triage carried", async () => {
     mocks.sources.mockResolvedValue([source("tbd", { state: "TO_READ" })]);
     const before = ready(await annotateSectionCards("u", "proj", [card({ pickedSourceIds: ["tbd"] })]));
