@@ -16,9 +16,27 @@ describe("suggestSearchQuery", () => {
   it("falls back to the research question when what is left is under 3 or over 300 characters", () => {
     expect(suggestSearchQuery("Why?", project)).toBe("Does screen time shorten sleep?");
     expect(suggestSearchQuery("what is it", project)).toBe("Does screen time shorten sleep?");
-    expect(suggestSearchQuery("a".repeat(301), project)).toBe("Does screen time shorten sleep?");
-    expect(suggestSearchQuery("a".repeat(300), project)).toBe("a".repeat(300));
-    expect(suggestSearchQuery("abc", project)).toBe("abc");
+    const words = (length: number) => ("sleep ".repeat(60)).slice(0, length - 2) + "zz";
+    expect(suggestSearchQuery(words(301), project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery(words(300), project)).toBe(words(300));
+    expect(suggestSearchQuery("ab cd", project)).toBe("ab cd");
+  });
+
+  it("falls back when the message is not a topic: a greeting, small talk, or under 2 meaningful words", () => {
+    expect(suggestSearchQuery("hello", project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery("thanks!", project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery("Hi there", project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery("ok test", project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery("Can you help me?", project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery("how are you", project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery("caffeine", project)).toBe("Does screen time shorten sleep?");
+    expect(suggestSearchQuery("thanks", { title: "Short title", researchQuestion: null })).toBe("Short title");
+  });
+
+  it("keeps a message with 2 or more meaningful words as it is", () => {
+    expect(suggestSearchQuery("sleep and grades", project)).toBe("sleep and grades");
+    expect(suggestSearchQuery("How does social media use affect students' sleep quality?", project))
+      .toBe("social media use affect students' sleep quality");
   });
 
   it("falls back to the title, cut to 120 characters at a word boundary, when there is no research question", () => {
