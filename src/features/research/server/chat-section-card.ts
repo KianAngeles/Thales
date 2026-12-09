@@ -1,14 +1,17 @@
 import "server-only";
 
-import { ChatSessionMode, ChatSessionSurface, ResearchSourceAccess, ResearchSourceState } from "@prisma/client";
-import type { OfferedMode } from "@/src/features/research/domain/assist-mode";
+import {
+  ChatSessionMode, ChatSessionSurface, ResearchSourceAccess, ResearchSourceState,
+  type ResearchLevel, type ResearchPaperType,
+} from "@prisma/client";
 import {
   readResearchCard,
   SECTION_CARD_MAX_PICKED,
-  waitingForPapers,
   type SectionCard,
 } from "@/src/features/research/domain/chat-reply";
 import type { CardSourceRow, LiveSectionCard, SourceReadState } from "@/src/features/research/domain/chat-section-card";
+import type { MissingPart } from "@/src/features/research/domain/write-handoff";
+import { sourceCardEstimate } from "@/src/features/research/server/source-card-cost";
 import { exclusionReason, type MatrixSource } from "@/src/features/research/domain/matrix";
 import {
   draftFormat,
@@ -58,16 +61,50 @@ type SourceRow = {
 // card cannot disagree with the server gate. "unmarked" is a row that marking
 // Read would make count: full text and a card, not yet READ. A source the
 // student excluded says so. A card without full text has no text to write
-// from; otherwise text extracted or being extracted with no card yet is still
-// "reading" (the needsCard rule, plus PENDING), and the rest has no text.
+// from. With no card, extracted text is "unread": the batch's own rule for a
+// source still needing a card (listSourcesNeedingCards), so "Read it" can
+// always read it. Anything else (no document, extraction failed or never run)
+// has no text. Nothing here is "reading": no reading runs between requests.
 function readState(source: SourceRow): SourceReadState {
   if (exclusionReason(source as MatrixSource) === "") return "read";
   if (source.state === ResearchSourceState.EXCLUDED) return "excluded";
   if (readSourceCard(source.sourceCard)) {
     return source.access === ResearchSourceAccess.FULL_TEXT ? "unmarked" : "no-text";
   }
-  const extraction = source.document?.extractionStatus;
-  return extraction === "READY" || extraction === "PENDING" ? "reading" : "no-text";
+  return source.document?.extractionStatus === "READY" ? "unread" : "no-text";
+}
+
+type PartCandidate = { id: string; slot: string; title: string; parentId: string | null; parent: { slot: string } | null };
+
+/**
+ * The part a stored missing part now names, once the project has it: by slot,
+ * in the template's chapter first, then in any chapter; else a part added by
+ * the missing part's title (the template's chapter was gone, so it got a
+ * derived slot). Null while the project still has none.
+ */
+export function pickMissingPart<T extends PartCandidate>(missing: MissingPart, sections: readonly T[]): T | null {
+  const parts = sections.filter((section) => section.parentId !== null);
+  const bySlot = parts.filter((section) => section.slot === missing.slot);
+  return bySlot.find((section) => section.parent?.slot === missing.chapterSlot)
+    ?? bySlot[0]
+    ?? parts.find((section) => section.title === missing.title)
+    ?? null;
+}
+
+/** The project's part for a stored missing part, if it has one now (one read). */
+export async function findPartForMissing(userId: string, projectId: string, missing: MissingPart) {
+  const sections = await prisma.researchSection.findMany({
+    where: { userId, projectId, parentId: { not: null }, OR: [{ slot: missing.slot }, { title: missing.title }] },
+    orderBy: [{ order: "asc" }, { id: "asc" }],
+    select: { id: true, slot: true, title: true, parentId: true, parent: { select: { slot: true } } },
+  });
+  return pickMissingPart(missing, sections);
+}
+
+/** The part a card points at: its chosen part, else its missing part once it exists. */
+export async function resolveCardSectionId(userId: string, projectId: string, card: SectionCard) {
+  if (card.sectionId) return card.sectionId;
+  return card.missingPart ? (await findPartForMissing(userId, projectId, card.missingPart))?.id ?? null : null;
 }
 
 /** A `Using` row; one not marked read carries its triage for the card's "Mark read". */
@@ -120,7 +157,8 @@ export async function pickSourcesForSectionCard(
 /**
  * Fill each section card's `live` view. Everything is read in one batch for
  * all the cards given (parts, their assigned sources, picked papers); only the
- * newest card with no outcome is priced.
+ * newest card with no outcome is priced. A card waiting on a missing part is
+ * re-resolved here, so once the project has the part the card is that part.
  */
 export async function annotateSectionCards(
   userId: string,
@@ -131,21 +169,31 @@ export async function annotateSectionCards(
   if (sectionCards.length === 0) return [...cards] as (LiveSectionCard | undefined)[];
 
   const sectionIds = [...new Set(sectionCards.flatMap((card) => [...(card.sectionId ? [card.sectionId] : []), ...card.candidateIds]))];
-  // A missing part needs its chapter, and every chapter in case that one is gone.
-  const hasMissing = sectionCards.some((card) => card.missingPart !== null);
+  // A missing part needs every chapter (its own may be gone), and any part
+  // that now stands for it: by slot, or by title for one added by name.
+  const missing = sectionCards.flatMap((card) => (card.sectionId === null && card.missingPart ? [card.missingPart] : []));
+  const missingSlots = [...new Set(missing.map(({ slot }) => slot))];
+  const missingTitles = [...new Set(missing.map(({ title }) => title))];
   const pickedIds = [...new Set(sectionCards.flatMap((card) => card.pickedSourceIds))];
 
   const [sections, pickedRows] = await Promise.all([
     prisma.researchSection.findMany({
       where: {
         userId, projectId,
-        OR: [...(sectionIds.length ? [{ id: { in: sectionIds } }] : []), ...(hasMissing ? [{ parentId: null }] : [])],
+        OR: [
+          ...(sectionIds.length ? [{ id: { in: sectionIds } }] : []),
+          ...(missing.length ? [
+            { parentId: null },
+            { parentId: { not: null }, slot: { in: missingSlots } },
+            { parentId: { not: null }, title: { in: missingTitles } },
+          ] : []),
+        ],
       },
       // Chapters in outline order: a missing part's chapter list starts with the first.
       orderBy: [{ order: "asc" }, { id: "asc" }],
       select: {
         id: true, projectId: true, parentId: true, slot: true, title: true, format: true, formatOptions: true, assistMode: true,
-        parent: { select: { title: true } },
+        parent: { select: { title: true, slot: true } },
         sources: { orderBy: { position: "asc" }, select: sourceSelect },
       },
     }),
@@ -155,28 +203,50 @@ export async function annotateSectionCards(
   ]);
   const sectionById = new Map(sections.map((section) => [section.id, section]));
   const pickedById = new Map((pickedRows as SourceRow[]).map((row) => [row.id, row]));
+  const chapters = sections.filter((section) => section.parentId === null);
+
+  // Each card's part: its own, or the part its missing part now names.
+  const targets = new Map(sectionCards.map((card) => [card, card.sectionId
+    ?? (card.missingPart ? pickMissingPart(card.missingPart, sections)?.id ?? null : null)]));
 
   // The newest card nobody has run is the only one priced, and only when its part is usable.
   const newestUnrun = [...sectionCards].reverse().find((card) => card.outcome === null);
+  // Read once, only when some card needs it: the price, or a step naming the question.
+  let projectRead: Promise<ProjectRow | null> | null = null;
+  const readProject = () => (projectRead ??= Promise.resolve(prisma.researchProject.findFirst({
+    where: { id: projectId, userId },
+    select: { researchQuestion: true, field: true, level: true, paperType: true },
+  })));
+  const hasQuestion = async () => Boolean((await readProject())?.researchQuestion?.trim());
 
   return Promise.all(cards.map(async (card): Promise<LiveSectionCard | undefined> => {
     if (card?.kind !== "section") return card as undefined;
-    if (card.sectionId === null) {
+    const targetId = targets.get(card) ?? null;
+    if (targetId === null) {
       const candidates = card.candidateIds.flatMap((id) => {
         const part = sectionById.get(id);
         return isUsablePart(part, projectId) ? [{ id, title: part!.title, chapterTitle: part!.parent?.title ?? "" }] : [];
       });
       if (candidates.length > 0) return { ...card, live: { state: "choose", candidates } };
       if (card.missingPart) {
-        const chapter = sections.find((section) => section.parentId === null && section.slot === card.missingPart!.chapterSlot);
-        const chapters = sections.filter((section) => section.parentId === null).map(({ id, title }) => ({ id, title }));
-        return { ...card, live: { state: "missing", chapterId: chapter?.id ?? null, chapterTitle: chapter?.title ?? null, chapters } };
+        // No sections at all: the outline is what is missing, not the part.
+        if (chapters.length === 0) return { ...card, live: { state: "no-outline", hasResearchQuestion: await hasQuestion() } };
+        const chapter = chapters.find((section) => section.slot === card.missingPart!.chapterSlot);
+        return {
+          ...card,
+          live: {
+            state: "missing", chapterId: chapter?.id ?? null, chapterTitle: chapter?.title ?? null,
+            chapters: chapters.map(({ id, title }) => ({ id, title })), hasResearchQuestion: await hasQuestion(),
+          },
+        };
       }
       return { ...card, live: { state: "removed" } };
     }
-    const part = sectionById.get(card.sectionId);
+    const part = sectionById.get(targetId);
     if (!isUsablePart(part, projectId)) return { ...card, live: { state: "removed" } };
     const row = part as typeof sections[number];
+    // A re-resolved missing part reads as a card pointed at it.
+    const resolved = card.sectionId === targetId ? card : { ...card, sectionId: targetId, candidateIds: [], missingPart: null };
 
     const picked = card.pickedSourceIds.map((id) => {
       const source = pickedById.get(id);
@@ -198,9 +268,10 @@ export async function annotateSectionCards(
         beneficiaries: readFormatOptions(row.formatOptions).beneficiaries,
         assistMode: row.assistMode,
       },
-      picked: picked.map(({ row }) => row),
+      picked: picked.map(({ row: pickedRow }) => pickedRow),
       assigned,
       assist: null,
+      readCredits: sourceCardEstimate().credits,
     };
     if (card === newestUnrun) {
       const readPicked = picked.flatMap(({ row: { state }, source }) => (state === "read" && source ? [source] : []));
@@ -208,11 +279,13 @@ export async function annotateSectionCards(
       // Priced in the format the card will run: its request's when this part
       // offers it, else the saved one.
       const runFormat = draftFormat(slot, isPartFormat(slot, card.format) ? card.format : row.format, row.formatOptions);
-      ready.assist = await priceCard(userId, projectId, row.id, runFormat, pack, picked.filter(({ row: { state } }) => state === "reading").length);
+      ready.assist = await priceCard(userId, projectId, row.id, runFormat, pack, readProject);
     }
-    return { ...card, live: ready };
+    return { ...resolved, live: ready };
   }));
 }
+
+type ProjectRow = { researchQuestion: string | null; field: string | null; level: ResearchLevel; paperType: ResearchPaperType };
 
 async function priceCard(
   userId: string,
@@ -220,24 +293,14 @@ async function priceCard(
   sectionId: string,
   runFormat: ReturnType<typeof draftFormat>,
   pack: ReturnType<typeof packFromSources>,
-  waitingCount: number,
+  readProject: () => Promise<ProjectRow | null>,
 ) {
   const [section, project, preferences] = await Promise.all([
     readDraftSection(userId, projectId, sectionId),
-    prisma.researchProject.findFirst({
-      where: { id: projectId, userId },
-      select: { researchQuestion: true, field: true, level: true, paperType: true },
-    }),
+    readProject(),
     readPreferences(userId),
   ]);
   if (!section || !project) return null;
   const sectionPack = { ...pack, assignedCount: pack.packed.length };
-  const assist = describeSectionAssist(project, { ...section, ...runFormat }, sectionPack, preferences.researchDraftMode);
-  const waitingReason = waitingCount > 0 ? waitingForPapers(waitingCount) : null;
-  // Papers still being read keep Structure and Draft off; Coach needs no source.
-  const offered: OfferedMode[] = waitingCount > 0
-    ? assist.offered.map((entry) => (entry.mode === "COACH" ? entry : { mode: entry.mode, available: false as const, reason: "no-sources" as const }))
-    : assist.offered;
-  return { ...assist, offered, waitingCount, waitingReason };
+  return describeSectionAssist(project, { ...section, ...runFormat }, sectionPack, preferences.researchDraftMode);
 }
-

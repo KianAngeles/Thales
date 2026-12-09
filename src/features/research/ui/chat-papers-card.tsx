@@ -1,14 +1,15 @@
 "use client";
 
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
 import { addedAccessLabel, chatCardAccessLabel, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
-import { attachScholarPdfAction } from "@/src/features/research/actions/scholar";
-import { pdfFileProblem } from "@/src/lib/storage/pdf-rules";
+import {
+  AddPdfButton, DROP_TARGET_CLASS, uploadSourcePdf, useRowPdfDrop, type RowUpload,
+} from "@/src/features/research/ui/row-pdf-upload";
 import { Button } from "@/src/ui/button";
 
 // Search results as a chat turn. Titles are React text nodes only; nothing here
@@ -29,7 +30,6 @@ type Outcome = {
   /** Set when a PDF the student uploaded here was stored without readable text. */
   noText?: boolean;
 };
-type Upload = { busy: boolean; error: string | null };
 
 const linkStyle = "font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -62,9 +62,8 @@ function paperUrl(row: PaperCardRow) {
 
 /** "Open paper" and "Add PDF" for one row. The whole row is also a drop target. */
 function RowPdfActions({ row, upload, disabled, onFile }: {
-  row: PaperCardRow; upload: Upload | undefined; disabled: boolean; onFile: (file: File) => void;
+  row: PaperCardRow; upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const url = paperUrl(row);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-2.5 pl-7">
@@ -72,18 +71,7 @@ function RowPdfActions({ row, upload, disabled, onFile }: {
         <a href={url} target="_blank" rel="noopener noreferrer" aria-label={"Open paper: " + row.title + " (opens in a new tab)"}
           className={"inline-flex min-h-11 items-center text-meta " + linkStyle}>Open paper</a>
       ) : null}
-      <Button type="button" variant="secondary" size="sm" className="min-h-11" aria-label={"Add PDF: " + row.title}
-        disabled={disabled || upload?.busy} aria-busy={upload?.busy || undefined} onClick={() => input.current?.click()}>
-        {upload?.busy ? "Adding PDF…" : "Add PDF"}
-      </Button>
-      <input ref={input} type="file" accept="application/pdf,.pdf" hidden aria-label={"Choose a PDF for " + row.title}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file) onFile(file);
-        }} />
-      <span className="hidden text-meta text-faint sm:inline">or drop a PDF on this row</span>
-      {upload?.error ? <p role="alert" className="basis-full text-meta text-warning">{upload.error}</p> : null}
+      <AddPdfButton title={row.title} upload={upload} disabled={disabled} onFile={onFile} />
     </div>
   );
 }
@@ -132,8 +120,8 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   const canAct = Boolean(sessionId && messageId);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [anyway, setAnyway] = useState<ReadonlySet<string>>(new Set());
-  const [uploads, setUploads] = useState<ReadonlyMap<string, Upload>>(new Map());
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [uploads, setUploads] = useState<ReadonlyMap<string, RowUpload>>(new Map());
+  const { dropTarget, dropProps: rowDropProps } = useRowPdfDrop();
   // Bumped after a PDF lands on a row, so the reading quote is planned again.
   const [readVersion, setReadVersion] = useState(0);
 
@@ -199,55 +187,30 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     }
   }
 
-  function setUpload(key: string, upload: Upload) {
+  function setUpload(key: string, upload: RowUpload) {
     setUploads((current) => new Map(current).set(key, upload));
   }
 
-  // The same path as uploading on the source: the action checks the project,
-  // the file's type, size and content, and links it to this source.
+  // The same path as uploading on the source (ui/row-pdf-upload.tsx).
   async function uploadPdf(key: string, sourceId: string, file: File) {
-    const problem = pdfFileProblem(file);
-    if (problem) return setUpload(key, { busy: false, error: problem });
     setUpload(key, { busy: true, error: null });
-    const form = new FormData();
-    form.set("projectId", projectId);
-    form.set("sourceId", sourceId);
-    form.set("file", file);
-    try {
-      const result = await attachScholarPdfAction({}, form);
-      if (!result.saved) return setUpload(key, { busy: false, error: result.message ?? "The PDF could not be attached. Try again." });
-      setOutcomes((current) => {
-        const next = new Map(current);
-        const outcome = next.get(key);
-        if (outcome) next.set(key, { ...outcome, pdf: "saved", noText: result.textExtracted === false });
-        return next;
-      });
-      setUpload(key, { busy: false, error: null });
-      setReadVersion((value) => value + 1);
-      router.refresh();
-    } catch {
-      setUpload(key, { busy: false, error: "The PDF could not be attached. Try again." });
-    }
+    const result = await uploadSourcePdf(projectId, sourceId, file);
+    if (!result.saved) return setUpload(key, { busy: false, error: result.error });
+    setOutcomes((current) => {
+      const next = new Map(current);
+      const outcome = next.get(key);
+      if (outcome) next.set(key, { ...outcome, pdf: "saved", noText: !result.textExtracted });
+      return next;
+    });
+    setUpload(key, { busy: false, error: null });
+    setReadVersion((value) => value + 1);
+    router.refresh();
   }
 
   function dropProps(key: string, sourceId: string) {
-    return {
-      "data-testid": "pdf-drop-" + key,
-      onDragOver: (event: DragEvent) => {
-        if (!event.dataTransfer?.types?.includes("Files")) return;
-        event.preventDefault();
-        if (dropTarget !== key) setDropTarget(key);
-      },
-      onDragLeave: (event: DragEvent) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
-      },
-      onDrop: (event: DragEvent) => {
-        event.preventDefault();
-        setDropTarget(null);
-        const file = event.dataTransfer?.files?.[0];
-        if (file && !uploads.get(key)?.busy && !reading && !adding) void uploadPdf(key, sourceId, file);
-      },
-    };
+    return rowDropProps(key, (file) => {
+      if (!uploads.get(key)?.busy && !reading && !adding) void uploadPdf(key, sourceId, file);
+    });
   }
 
   async function loadMore() {
@@ -277,7 +240,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           const canUpload = needsCopy(outcome);
           return (
             <li key={row.key} {...(canUpload ? dropProps(row.key, outcome.sourceId) : {})}
-              className={"px-3.5" + (canUpload && dropTarget === row.key ? " bg-surface-raised outline-2 -outline-offset-2 outline-dashed outline-ring" : "")}>
+              className={"px-3.5" + (canUpload && dropTarget === row.key ? DROP_TARGET_CLASS : "")}>
               <label htmlFor={boxId} className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 py-2.5 has-disabled:cursor-default">
                 <input id={boxId} type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary"
                   checked={selected.has(row.key) && selectable(row)} disabled={!selectable(row)}

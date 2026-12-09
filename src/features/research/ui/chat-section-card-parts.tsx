@@ -8,11 +8,14 @@ import { ASSIST_MODE_DESCRIPTIONS, ASSIST_MODE_LABELS } from "@/src/features/res
 import {
   isTickable,
   PICKED_STATE_NOTES,
+  READING_NOTE,
+  readItLabel,
   type CardModeOffer,
   type CardSourceRow,
   type SectionCardLive,
   type UnmarkedSourceRow,
 } from "@/src/features/research/domain/chat-section-card";
+import { AddPdfButton, DROP_TARGET_CLASS, useRowPdfDrop, type RowUpload } from "@/src/features/research/ui/row-pdf-upload";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
 import { Button } from "@/src/ui/button";
@@ -64,34 +67,45 @@ export function PartChoices({ options, disabled, busyId, onPick }: {
   );
 }
 
-/** What a row not marked read yet can do: open the source, or mark it read. */
-export type UnmarkedActions = {
+/**
+ * What a `Using` row that is not ready to write from can do, by its state:
+ * open the source (unmarked, excluded), mark it read (unmarked), read it with
+ * Thales (unread), or give it a PDF (no full text). Each refusal shows under
+ * its own row.
+ */
+export type RowActions = {
   /** The Sources tab with this source selected, the chat kept open. */
   openHref: (sourceId: string) => string;
   markRead: (row: UnmarkedSourceRow) => void;
   /** The row being marked, until the refreshed card shows it read. */
   markingId: string | null;
-  /** A refused Mark read, shown under its own row. */
+  readIt: (row: CardSourceRow<"unread">) => void;
+  /** What reading one paper may use, said on its button. */
+  readCredits: number;
+  /** Unread papers a batch is reading now. */
+  reading: ReadonlySet<string>;
+  upload: (row: CardSourceRow<"no-text">, file: File) => void;
+  uploads: ReadonlyMap<string, RowUpload>;
   refusal: { id: string; message: string } | null;
 };
 
-/**
- * The line under a row that is not ready to write from but that the student
- * can act on: why, then Open (the source in Sources), and for a paper not
- * marked read yet, Mark read.
- */
-function ActionableRow({ row, noteId, actions, indent }: {
-  row: UnmarkedSourceRow | CardSourceRow<"excluded">; noteId: string; actions: UnmarkedActions;
+/** The note under a row, then what the student can do about it. */
+function RowNote({ row, noteId, actions, indent }: {
+  row: CardSourceRow; noteId: string; actions: RowActions;
   /** Under a checkbox row: in line with the title. */
   indent: boolean;
 }) {
+  if (row.state === "read") return null;
+  const reading = row.state === "unread" && actions.reading.has(row.id);
   const refusal = actions.refusal?.id === row.id ? actions.refusal.message : null;
   return (
     <div className={"min-w-0 pb-1" + (indent ? " pl-7" : "")}>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3">
-        <p id={noteId} className="text-meta text-muted">{PICKED_STATE_NOTES[row.state]}</p>
-        <Link href={actions.openHref(row.id)} aria-label={`Open ${row.title}`}
-          className={cardLinkClass + " min-w-11 justify-center text-meta"}>Open</Link>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <p id={noteId} className="text-meta text-muted">{reading ? READING_NOTE : PICKED_STATE_NOTES[row.state]}</p>
+        {row.state === "unmarked" || row.state === "excluded" ? (
+          <Link href={actions.openHref(row.id)} aria-label={`Open ${row.title}`}
+            className={cardLinkClass + " min-w-11 justify-center text-meta"}>Open</Link>
+        ) : null}
         {row.state === "unmarked" ? (
           <Button variant="ghost" size="sm" className="min-h-11 min-w-11 px-2 text-meta"
             aria-label={`Mark read: ${row.title}`} aria-describedby={noteId} aria-busy={actions.markingId === row.id || undefined}
@@ -99,27 +113,39 @@ function ActionableRow({ row, noteId, actions, indent }: {
             Mark read
           </Button>
         ) : null}
+        {row.state === "unread" && !reading ? (
+          <Button variant="ghost" size="sm" className="min-h-11 min-w-11 px-2 text-meta"
+            aria-label={`${readItLabel(actions.readCredits)}: ${row.title}`} aria-describedby={noteId}
+            onClick={() => actions.readIt(row)}>
+            {readItLabel(actions.readCredits)}
+          </Button>
+        ) : null}
+        {row.state === "no-text" ? (
+          <AddPdfButton title={row.title} upload={actions.uploads.get(row.id)} disabled={false}
+            onFile={(file) => actions.upload(row, file)} />
+        ) : null}
       </div>
       {refusal ? <p role="alert" className="text-meta text-warning">{refusal}</p> : null}
     </div>
   );
 }
 
-function isActionable(row: CardSourceRow): row is UnmarkedSourceRow | CardSourceRow<"excluded"> {
-  return row.state === "unmarked" || row.state === "excluded";
-}
-
 /** `Using`: the picked papers with a checkbox each, then the part's own sources. */
-export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, unmarked }: {
+export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, actions }: {
   picked: Ready["picked"];
   assigned: Ready["assigned"];
   isTicked: (id: string) => boolean;
   onToggle: (id: string, on: boolean) => void;
   disabled: boolean;
-  unmarked: UnmarkedActions;
+  actions: RowActions;
 }) {
   const ids = useId();
+  const { dropTarget, dropProps } = useRowPdfDrop();
   if (picked.length === 0 && assigned.length === 0) return null;
+  // A row with no full text takes a dropped PDF anywhere on it.
+  const rowProps = (row: CardSourceRow) => row.state === "no-text" && !disabled
+    ? { ...dropProps(row.id, (file) => actions.upload(row, file)), className: dropTarget === row.id ? DROP_TARGET_CLASS.trim() : undefined }
+    : {};
   return (
     <fieldset className="min-w-0 space-y-1" disabled={disabled}>
       <legend className="mb-1 text-meta font-medium text-faint">Using</legend>
@@ -127,18 +153,17 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, un
         <ul className="divide-y divide-border">
           {picked.map((paper, index) => {
             const boxId = `${ids}-${index}`;
-            const note = paper.state === "read" ? null : PICKED_STATE_NOTES[paper.state];
+            const { className, ...drop } = rowProps(paper) as { className?: string };
             return (
-              <li key={paper.id} className="py-1">
+              <li key={paper.id} {...drop} className={"py-1" + (className ? " " + className : "")}>
                 <label htmlFor={boxId} className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 py-1.5 has-disabled:cursor-default">
                   <input id={boxId} type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary"
                     checked={isTicked(paper.id)} disabled={!isTickable(paper.state)}
-                    aria-describedby={note ? boxId + "-note" : undefined}
+                    aria-describedby={paper.state !== "read" ? boxId + "-note" : undefined}
                     onChange={(event) => onToggle(paper.id, event.target.checked)} />
                   <span className="min-w-0 wrap-anywhere text-ui text-foreground">{paper.title}</span>
                 </label>
-                {isActionable(paper) ? <ActionableRow indent row={paper} noteId={boxId + "-note"} actions={unmarked} />
-                  : note ? <p id={boxId + "-note"} className="pb-1 pl-7 text-meta text-muted">{note}</p> : null}
+                <RowNote indent row={paper} noteId={boxId + "-note"} actions={actions} />
               </li>
             );
           })}
@@ -148,18 +173,36 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, un
         <div className="space-y-1 pt-1">
           <p id={ids + "-assigned"} className="text-meta text-faint">Already assigned to this part</p>
           <ul aria-labelledby={ids + "-assigned"} className="space-y-1">
-            {assigned.map((source, index) => (
-              <li key={source.id}>
-                <p className="wrap-anywhere text-ui text-muted">{source.title}</p>
-                {isActionable(source) ? (
-                  <ActionableRow indent={false} row={source} noteId={`${ids}-assigned-${index}`} actions={unmarked} />
-                ) : null}
-              </li>
-            ))}
+            {assigned.map((source, index) => {
+              const { className, ...drop } = rowProps(source) as { className?: string };
+              return (
+                <li key={source.id} {...drop} className={className}>
+                  <p className="wrap-anywhere text-ui text-muted">{source.title}</p>
+                  <RowNote indent={false} row={source} noteId={`${ids}-assigned-${index}`} actions={actions} />
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}
     </fieldset>
+  );
+}
+
+/** "What's missing" before a part can run: each step in order, with its action. */
+export function CardSteps({ partTitle, steps }: {
+  partTitle: string;
+  steps: readonly { key: string; text: string; action: ReactNode }[];
+}) {
+  return (
+    <ol aria-label={`To write ${partTitle}`} className="list-decimal space-y-2 pl-5 text-ui text-foreground marker:text-faint">
+      {steps.map(({ key, text, action }) => (
+        <li key={key} className="space-y-1">
+          <p className="wrap-anywhere">{text}</p>
+          {action}
+        </li>
+      ))}
+    </ol>
   );
 }
 

@@ -6,7 +6,7 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { sourceCardEstimate } from "@/src/features/research/server/source-card-cost";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
@@ -59,9 +59,7 @@ export type SourceCardFormState = {
  * the estimator's document shape describes a study document, and the paper is
  * already inside the prompt this builds.
  */
-function cardEstimate() {
-  return estimateGeneration({ documents: [], structured: true });
-}
+const cardEstimate = sourceCardEstimate;
 
 export async function generateSourceCardAction(
   _prevState: SourceCardFormState,

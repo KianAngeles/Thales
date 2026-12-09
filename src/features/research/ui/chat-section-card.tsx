@@ -5,16 +5,19 @@ import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { DraftAssistMode } from "@prisma/client";
 import {
+  addSectionCardPartAction,
   runSectionCardAction,
   setSectionCardTargetAction,
   type SectionCardFormState,
 } from "@/src/features/research/actions/chat-section-card";
-import { addPartAction } from "@/src/features/research/actions/outline";
+import { createOutlineAction } from "@/src/features/research/actions/outline";
+import { generateNextMissingCardAction, planMissingCardsAction } from "@/src/features/research/actions/source-cards";
 import { setSourceTriageAction } from "@/src/features/research/actions/sources";
 import { DRAFT_CONFIRM_BODY } from "@/src/features/research/domain/assist-mode";
 import type { MissingPart } from "@/src/features/research/domain/write-handoff";
 import {
   isTickable,
+  NO_OUTLINE_STEP,
   partChoiceLabel,
   SAVE_QUESTION_FIRST,
   sectionCardCostLine,
@@ -28,9 +31,12 @@ import {
 import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param";
 import { formatBlockedReason, formatsFor, type PartFormat } from "@/src/features/research/domain/part-formats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
+import { runCardBatch } from "@/src/features/research/ui/card-batch-runner";
+import { startReading, stopReading, useReadingSourceIds } from "@/src/features/research/ui/card-reading-store";
 import {
-  CardShell, cardLinkClass, CoachPoints, ModeChoices, OpenPart, PartChoices, UsingPapers,
+  CardShell, cardLinkClass, CardSteps, CoachPoints, ModeChoices, OpenPart, PartChoices, UsingPapers,
 } from "@/src/features/research/ui/chat-section-card-parts";
+import { uploadSourcePdf, type RowUpload } from "@/src/features/research/ui/row-pdf-upload";
 import { PartFormatFields } from "@/src/features/research/ui/part-format-control";
 import { Button } from "@/src/ui/button";
 
@@ -133,6 +139,73 @@ function useMarkRead(rows: readonly CardSourceRow[]) {
   return { markRead, markingId: stillUnmarked ? markingId : null, refusal };
 }
 
+/**
+ * "Read it" on an unread paper: the batch's own plan, limited to this one
+ * source, then the batch itself on it (both in actions/source-cards.ts). The
+ * cost is on the button before anything runs; the plan re-checks it can run.
+ * The paper shows as reading while its batch runs, and until the refreshed
+ * card no longer calls it unread.
+ */
+function useReadIt(projectId: string, rows: readonly CardSourceRow[]) {
+  const router = useRouter();
+  const running = useReadingSourceIds();
+  const [settling, setSettling] = useState<ReadonlySet<string>>(new Set());
+  const [refusal, setRefusal] = useState<{ id: string; message: string } | null>(null);
+  // A paper read and refreshed is no longer settling.
+  const stillUnread = new Set(rows.filter((row) => row.state === "unread").map((row) => row.id));
+  if ([...settling].some((id) => !stillUnread.has(id))) setSettling(new Set([...settling].filter((id) => stillUnread.has(id))));
+
+  async function readIt(row: CardSourceRow<"unread">) {
+    setRefusal(null);
+    startReading([row.id]);
+    try {
+      const data = new FormData();
+      data.set("projectId", projectId);
+      data.append("onlySourceIds", row.id);
+      const planned = await planMissingCardsAction({}, data);
+      if (!planned.plan) {
+        setRefusal({ id: row.id, message: planned.message ?? "This paper could not be read. Try again." });
+        return;
+      }
+      const progress = await runCardBatch({
+        generateNext: (skip) => generateNextMissingCardAction(projectId, skip, [row.id]),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        onProgress: () => {},
+        shouldStop: () => false,
+      });
+      const why = progress.stoppedReason ?? progress.skipped[0]?.message;
+      if (why) setRefusal({ id: row.id, message: why });
+      if (progress.completed > 0) {
+        setSettling((current) => new Set(current).add(row.id));
+        router.refresh();
+      }
+    } catch {
+      setRefusal({ id: row.id, message: "This paper could not be read. Try again." });
+    } finally {
+      stopReading([row.id]);
+    }
+  }
+
+  const reading = new Set([...running, ...[...settling].filter((id) => stillUnread.has(id))]);
+  return { readIt, reading, refusal };
+}
+
+/** "Add PDF" on a paper with no full text: the existing upload path, then a refresh. */
+function useRowUploads(projectId: string) {
+  const router = useRouter();
+  const [uploads, setUploads] = useState<ReadonlyMap<string, RowUpload>>(new Map());
+  async function upload(row: CardSourceRow, file: File) {
+    if (uploads.get(row.id)?.busy) return;
+    const set = (next: RowUpload) => setUploads((current) => new Map(current).set(row.id, next));
+    set({ busy: true, error: null });
+    const result = await uploadSourcePdf(projectId, row.id, file);
+    if (!result.saved) return set({ busy: false, error: result.error });
+    set({ busy: false, error: null });
+    router.refresh();
+  }
+  return { upload, uploads };
+}
+
 function Refusal({ message }: { message: string | null | undefined }) {
   return message ? <p role="alert" className="text-meta text-warning">{message}</p> : null;
 }
@@ -148,7 +221,7 @@ export function ChatSectionCard(props: ChatSectionCardProps) {
     return <ChooseCard ids={props} options={live.candidates.map(({ id, title, chapterTitle }) =>
       ({ id, label: partChoiceLabel(title, chapterTitle) }))} />;
   }
-  if (live.state === "missing") {
+  if (live.state === "no-outline" || live.state === "missing") {
     return card.missingPart ? <MissingCard ids={props} live={live} missingPart={card.missingPart} />
       : <CardShell><p className="text-ui text-muted">Part removed.</p></CardShell>;
   }
@@ -165,48 +238,98 @@ function ChooseCard({ ids, options }: { ids: Ids; options: { id: string; label: 
   );
 }
 
+/** "Save a research question first." with the way to the Question tab. */
+function questionStep({ projectId, sessionId }: Ids) {
+  return {
+    key: "question",
+    text: SAVE_QUESTION_FIRST,
+    action: <Link href={panelHrefKeepingChat(projectId, sessionId || null, "question")} className={cardLinkClass}>Open Question</Link>,
+  };
+}
+
+/**
+ * A part the project does not have yet: what is missing, in order. The
+ * research question first; then the outline when the project has none (the
+ * free outline action, after which the card finds its part on refresh); or
+ * the part itself, added through the card's own action, which never adds a
+ * second copy.
+ */
 function MissingCard({ ids, live, missingPart }: {
-  ids: Ids; live: Extract<SectionCardLive, { state: "missing" }>; missingPart: MissingPart;
+  ids: Ids; live: Extract<SectionCardLive, { state: "missing" | "no-outline" }>; missingPart: MissingPart;
 }) {
   const selectId = useId();
-  const [chosen, setChosen] = useState(live.chapters[0]?.id ?? "");
-  const { point, busy, message } = usePointCard(ids);
-  // The template's chapter when it is there; otherwise the student picks one,
-  // and the part is added by title (the slot belongs to the missing chapter).
-  const chapterId = live.chapterId ?? chosen;
-  const chapterTitle = live.chapterId ? live.chapterTitle : live.chapters.find(({ id }) => id === chosen)?.title;
+  const router = useRouter();
+  const chapters = live.state === "missing" ? live.chapters : [];
+  const [chosen, setChosen] = useState(chapters[0]?.id ?? "");
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+  const canAct = Boolean(ids.sessionId && ids.messageId);
 
-  function add() {
-    point(chapterId, async () => {
-      const data = new FormData();
-      data.set("projectId", ids.projectId);
-      data.set("chapterId", chapterId);
-      if (live.chapterId) data.set("slot", missingPart.slot); else data.set("title", missingPart.title);
-      const result = await addPartAction({}, data);
-      return result.createdSectionId ? { sectionId: result.createdSectionId } : { message: result.message ?? "That part could not be added." };
+  function post(run: () => Promise<{ saved?: boolean; message?: string }>, fallback: string) {
+    setMessage(null);
+    start(async () => {
+      const result = await run();
+      if (result.saved) router.refresh();
+      else setMessage(result.message ?? fallback);
     });
   }
 
-  return (
-    <CardShell>
-      {!live.chapterId && live.chapters.length > 0 ? (
-        <div className="flex min-w-0 flex-col gap-1">
-          <label htmlFor={selectId} className="text-meta font-medium text-faint">Chapter</label>
-          <select id={selectId} value={chosen} disabled={busy} onChange={(event) => setChosen(event.target.value)}
-            className="min-h-11 w-full min-w-0 rounded-control border border-border-strong bg-background px-3 text-ui text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {live.chapters.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
-          </select>
-        </div>
-      ) : null}
-      {chapterId && chapterTitle ? (
-        <>
-          <p className="wrap-anywhere text-ui text-foreground">{`${chapterTitle} has no ${missingPart.title} yet.`}</p>
-          <Button size="sm" disabled={busy || !ids.sessionId || !ids.messageId} aria-busy={busy || undefined} onClick={add}
-            className="h-auto min-h-11 max-w-full whitespace-normal text-left">
-            {`Add ${missingPart.title} to ${chapterTitle}`}
+  function createOutline() {
+    const data = new FormData();
+    data.set("projectId", ids.projectId);
+    post(() => createOutlineAction({}, data), "The outline could not be created. Try again.");
+  }
+
+  // The template's chapter when it is there; otherwise the student picks one.
+  const chapterId = live.state === "missing" ? live.chapterId ?? chosen : "";
+  const chapterTitle = live.state === "missing"
+    ? (live.chapterId ? live.chapterTitle : chapters.find(({ id }) => id === chosen)?.title) ?? null
+    : null;
+
+  function addPart() {
+    const data = idsForm(ids);
+    data.set("chapterId", chapterId);
+    post(() => addSectionCardPartAction({}, data), "That part could not be added.");
+  }
+
+  const partStep = live.state === "no-outline"
+    ? {
+        key: "outline",
+        text: NO_OUTLINE_STEP,
+        action: (
+          <Button size="sm" className="min-h-11" disabled={pending || !canAct} aria-busy={pending || undefined} onClick={createOutline}>
+            Create the outline
           </Button>
-        </>
-      ) : <p className="text-ui text-muted">Part removed.</p>}
+        ),
+      }
+    : chapterId && chapterTitle
+      ? {
+          key: "part",
+          text: `${chapterTitle} has no ${missingPart.title} yet.`,
+          action: (
+            <div className="flex min-w-0 flex-col gap-2">
+              {!live.chapterId && chapters.length > 0 ? (
+                <div className="flex min-w-0 flex-col gap-1">
+                  <label htmlFor={selectId} className="text-meta font-medium text-faint">Chapter</label>
+                  <select id={selectId} value={chosen} disabled={pending} onChange={(event) => setChosen(event.target.value)}
+                    className="min-h-11 w-full min-w-0 rounded-control border border-border-strong bg-background px-3 text-ui text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {chapters.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+                  </select>
+                </div>
+              ) : null}
+              <Button size="sm" disabled={pending || !canAct} aria-busy={pending || undefined} onClick={addPart}
+                className="h-auto min-h-11 max-w-full self-start whitespace-normal text-left">
+                {`Add ${missingPart.title} to ${chapterTitle}`}
+              </Button>
+            </div>
+          ),
+        }
+      : null;
+
+  if (!partStep) return <CardShell><p className="text-ui text-muted">Part removed.</p></CardShell>;
+  return (
+    <CardShell title={missingPart.title}>
+      <CardSteps partTitle={missingPart.title} steps={[...(live.hasResearchQuestion ? [] : [questionStep(ids)]), partStep]} />
       <Refusal message={message} />
     </CardShell>
   );
@@ -233,9 +356,14 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
   const format = formats.find(({ key }) => key === formatKey) ?? null;
   const formatBlocked = formatBlockedReason(format, beneficiaries);
 
+  const reader = useReadIt(projectId, [...picked, ...assigned]);
+  const uploads = useRowUploads(projectId);
   const tickable = picked.filter(({ state }) => isTickable(state));
   const ticked = tickable.filter(({ id }) => !unticked.has(id));
-  const offers = assist ? sectionCardModes({ assist, assigned, ticked, formatBlocked }) : [];
+  const offers = assist ? sectionCardModes({
+    assist, assigned, ticked, reading: reader.reading, formatBlocked,
+    untickable: picked.filter(({ state }) => state === "no-text"),
+  }) : [];
   const [mode, setMode] = useState<DraftAssistMode>(() =>
     offers.find((offer) => offer.mode === part.assistMode)?.available ? part.assistMode : DraftAssistMode.COACH);
   const [draftConfirmed, setDraftConfirmed] = useState(false);
@@ -326,11 +454,17 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
       ) : null}
 
       <UsingPapers picked={picked} assigned={assigned} disabled={running}
-        unmarked={{
+        actions={{
           openHref: (sourceId) => panelHrefKeepingChat(projectId, sessionId || null, "sources", { source: sourceId }),
           markRead: marking.markRead,
           markingId: marking.markingId,
-          refusal: marking.refusal,
+          readIt: (row) => { void reader.readIt(row); },
+          readCredits: live.readCredits,
+          reading: reader.reading,
+          upload: (row, file) => { void uploads.upload(row, file); },
+          uploads: uploads.uploads,
+          // One refusal at a time, under the row it is about.
+          refusal: reader.refusal ?? marking.refusal,
         }}
         isTicked={(id) => ticked.some((paper) => paper.id === id)}
         onToggle={(id, on) => setUnticked((current) => {
