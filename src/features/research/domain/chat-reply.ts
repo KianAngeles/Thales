@@ -15,7 +15,11 @@ export function storeResearchReply(text: string, interrupted: boolean) {
   return interrupted ? interruptedPrefix + content : content;
 }
 
-export type ProjectMatch = { kind: "same" | "similar"; sourceId: string; needsCard: boolean };
+export type ProjectMatch = {
+  kind: "same" | "similar"; sourceId: string; needsCard: boolean;
+  /** What the matching source holds now, so its row says so. */
+  access?: "FULL_TEXT" | "ABSTRACT_ONLY" | "METADATA_ONLY";
+};
 /** projectMatch is filled live and is never stored. */
 export type PaperCardRow = ScholarResult & { projectMatch?: ProjectMatch | null };
 export type PapersCard = {

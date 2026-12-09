@@ -23,3 +23,19 @@ export function chatCardAccessLabel(
   const label = scholarAccessLabel(result);
   return label === "Full text available" ? `${label} · abstract only` : label;
 }
+
+/** What a source in the project holds, said the way a search result is. */
+export function storedAccessLabel(access: "FULL_TEXT" | "ABSTRACT_ONLY" | "METADATA_ONLY"): string {
+  if (access === "FULL_TEXT") return "Full text available";
+  return access === "ABSTRACT_ONLY" ? "Abstract only" : "Metadata only";
+}
+
+/**
+ * An added chat card row's label: what adding actually stored. A saved PDF
+ * with readable text, or Europe PMC full text, is full text; anything else
+ * kept only the abstract (or only the citation), whatever the search offered.
+ */
+export function addedAccessLabel(result: Pick<ScholarResult, "abstract">, stored: { pdf?: string; noText?: boolean }): string {
+  if ((stored.pdf === "saved" && !stored.noText) || stored.pdf === "text") return storedAccessLabel("FULL_TEXT");
+  return storedAccessLabel(result.abstract ? "ABSTRACT_ONLY" : "METADATA_ONLY");
+}

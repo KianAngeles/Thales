@@ -10,6 +10,7 @@ import {
   runCardBatch,
   type BatchProgress,
 } from "@/src/features/research/ui/card-batch-runner";
+import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Spinner } from "@/src/ui/spinner";
@@ -67,14 +68,22 @@ export function BatchCardButton({
   async function start() {
     setDismissed(true);
     stopRequested.current = false;
+    // While it runs, a section card in the chat beside this tab shows these
+    // papers as reading rather than offering to read them again.
+    const reading = state.plan?.sourceIds ?? [];
+    startReading(reading);
 
-    await runCardBatch({
-      generateNext: (skipSourceIds) =>
-        generateNextMissingCardAction(projectId, skipSourceIds),
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      onProgress: setProgress,
-      shouldStop: () => stopRequested.current,
-    });
+    try {
+      await runCardBatch({
+        generateNext: (skipSourceIds) =>
+          generateNextMissingCardAction(projectId, skipSourceIds),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        onProgress: setProgress,
+        shouldStop: () => stopRequested.current,
+      });
+    } finally {
+      stopReading(reading);
+    }
   }
 
   if (missingCardCount === 0 && progress === null && !state.message) {

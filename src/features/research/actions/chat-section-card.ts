@@ -18,7 +18,8 @@ import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param
 import { isPartFormat, readFormatOptions } from "@/src/features/research/domain/part-formats";
 import type { DraftFormState } from "@/src/features/research/actions/draft";
 import { readOwnedChatCard, writeChatCard } from "@/src/features/research/server/chat-card-message";
-import { isUsablePart } from "@/src/features/research/server/chat-section-card";
+import { addPartAction } from "@/src/features/research/actions/outline";
+import { findPartForMissing, isUsablePart, resolveCardSectionId } from "@/src/features/research/server/chat-section-card";
 import {
   generateSectionDraft,
   readDraftMode,
@@ -113,6 +114,65 @@ export async function setSectionCardTargetAction(
 }
 
 /**
+ * "Add <Part> to <Chapter>" on a card whose part the project lacks. Free.
+ * Never a second copy: when the project already has the part (the outline
+ * was created since, or an earlier click added it) the card is pointed at
+ * that part and nothing is added. Otherwise the outline's own add-part action
+ * adds it, by slot to the template's chapter or by title to another, and the
+ * card is pointed at the new part.
+ */
+export async function addSectionCardPartAction(
+  _prevState: SectionCardFormState,
+  formData: FormData,
+): Promise<SectionCardFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = field(formData, "projectId");
+  const owned = await readOwnedChatCard(appUser.id, projectId, field(formData, "sessionId"), field(formData, "messageId"), "section");
+  const missing = owned?.card.sectionId === null ? owned.card.missingPart : null;
+
+  if (!owned || !missing) {
+    return { message: CARD_NOT_FOUND };
+  }
+
+  const point = async (sectionId: string) => {
+    await writeChatCard(appUser.id, owned.messageId, {
+      ...owned.card, sectionId, candidateIds: [], missingPart: null, format: null, outcome: null,
+    });
+    revalidatePath(`/research/${projectId}`);
+    return { saved: true };
+  };
+
+  const existing = await findPartForMissing(appUser.id, projectId, missing);
+  if (existing) {
+    return point(existing.id);
+  }
+
+  const chapterId = field(formData, "chapterId");
+  const chapter = chapterId
+    ? await prisma.researchSection.findFirst({
+        where: { id: chapterId, userId: appUser.id, projectId, parentId: null },
+        select: { id: true, projectId: true, parentId: true, slot: true },
+      })
+    : null;
+
+  if (!chapter || chapter.projectId !== projectId || chapter.parentId !== null) {
+    return { message: "That chapter could not be found." };
+  }
+
+  const add = new FormData();
+  add.set("projectId", projectId);
+  add.set("chapterId", chapter.id);
+  if (chapter.slot === missing.chapterSlot) add.set("slot", missing.slot); else add.set("title", missing.title);
+  const added = await addPartAction({}, add);
+
+  if (!added.createdSectionId) {
+    return { message: added.message ?? "That part could not be added." };
+  }
+
+  return point(added.createdSectionId);
+}
+
+/**
  * Runs a section card in one mode, for the one part it points at. Order:
  * (1) the owned card and a usable part; (2) a saved research question; (3) the
  * preference allows the mode; (4) Draft confirmed in the card; (5) the kept
@@ -140,7 +200,9 @@ export async function runSectionCardAction(
   }
 
   const { card } = owned;
-  const part = card.sectionId ? await readCardPart(appUser.id, projectId, card.sectionId) : null;
+  // A card made before its part existed runs on the part it now names.
+  const targetId = await resolveCardSectionId(appUser.id, projectId, card);
+  const part = targetId ? await readCardPart(appUser.id, projectId, targetId) : null;
 
   if (!part) {
     return { message: SECTION_NOT_FOUND };
@@ -242,7 +304,7 @@ export async function runSectionCardAction(
   // Bookkeeping cannot fail work that was generated and paid for.
   try {
     await Promise.all([
-      writeChatCard(appUser.id, owned.messageId, { ...card, outcome }),
+      writeChatCard(appUser.id, owned.messageId, { ...card, sectionId, candidateIds: [], missingPart: null, outcome }),
       setPartAssistMode(appUser.id, projectId, sectionId, mode),
     ]);
   } catch (error) {

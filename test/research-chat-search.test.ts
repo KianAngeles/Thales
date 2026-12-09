@@ -196,8 +196,9 @@ it("answers a non-search message at zero sources with the no-sources card, witho
   const response = await post("explain my methodology");
   expect(response.status).toBe(200);
   const [, card] = await events(response);
-  expect(card).toEqual({ type: "card", card: { kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 0 } });
-  expect(readResearchCard(savedMessages()[1].content)).toEqual({ kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 0 });
+  // The student's own words make the suggested search.
+  expect(card).toEqual({ type: "card", card: { kind: "no-sources", suggestQuery: "explain my methodology", sourceCount: 0 } });
+  expect(readResearchCard(savedMessages()[1].content)).toEqual({ kind: "no-sources", suggestQuery: "explain my methodology", sourceCount: 0 });
   expect(mocks.count).toHaveBeenCalledWith({ where: { userId: "owner", projectId: project } });
   expect(mocks.streamReply).not.toHaveBeenCalled();
   expect(mocks.beginTurn).not.toHaveBeenCalled();
@@ -207,7 +208,13 @@ it("tells the no-sources card how many sources exist when none can be read", asy
   mocks.buildContext.mockResolvedValue(null);
   mocks.count.mockResolvedValue(5);
   const [, card] = await events(await post("explain my methodology"));
-  expect(card.card).toEqual({ kind: "no-sources", suggestQuery: "Does sleep help memory?", sourceCount: 5 });
+  expect(card.card).toEqual({ kind: "no-sources", suggestQuery: "explain my methodology", sourceCount: 5 });
+});
+
+it("suggests the research question when the message is only question words", async () => {
+  mocks.buildContext.mockResolvedValue(null);
+  const [, card] = await events(await post("what is it?"));
+  expect(card.card).toMatchObject({ kind: "no-sources", suggestQuery: "Does sleep help memory?" });
 });
 
 it("falls back to the plain card when live annotation fails after the exchange is saved", async () => {
@@ -225,7 +232,7 @@ it("falls back to the plain card when live annotation fails after the exchange i
 it("suggests the title when there is no question, and still searches at zero sources", async () => {
   mocks.buildContext.mockResolvedValue(null);
   mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: null, researchQuestion: null, archivedAt: null });
-  const [, card] = await events(await post("hello"));
+  const [, card] = await events(await post("why?"));
   expect(card.card.suggestQuery).toBe("Sleep and memory");
   expect((await events(await post("find papers on sleep")))[1].card.kind).toBe("papers");
 });
@@ -256,11 +263,12 @@ it("annotates reloaded cards: same match with needsCard until its card exists", 
       { role: "ASSISTANT", content: storeResearchCard(card) },
     ],
   });
-  mocks.matches.mockResolvedValue([{ id: "src-1", title: "Other", doi: "10.1234/a", year: 2020, externalSource: null, externalId: null }]);
+  mocks.matches.mockResolvedValue([{ id: "src-1", title: "Other", doi: "10.1234/a", year: 2020, externalSource: null, externalId: null, access: "ABSTRACT_ONLY" }]);
   mocks.needing.mockResolvedValueOnce([{ id: "src-1" }]);
   const thread = await readProjectResearchChat("owner", project, "chat-1");
   const rows = thread!.turns.map((turn) => (turn.card as { results: { projectMatch: unknown }[] }).results);
-  expect(rows[0][0].projectMatch).toEqual({ kind: "same", sourceId: "src-1", needsCard: true });
+  // The stored access rides along, so the row says what the project holds.
+  expect(rows[0][0].projectMatch).toEqual({ kind: "same", sourceId: "src-1", needsCard: true, access: "ABSTRACT_ONLY" });
   expect(rows[0][1].projectMatch).toBeNull();
   expect(mocks.matches).toHaveBeenCalledOnce();
   expect(mocks.needing).toHaveBeenCalledOnce();

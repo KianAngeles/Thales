@@ -369,13 +369,6 @@ export function ResearchChat({
           </p>
         ) : null}
 
-        {totalSourceCount === 0 ? (
-          <p className="text-ui text-muted">
-            <Link href={sourcesHref} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
-              Generate a source card
-            </Link>{" "}or find papers to get started.
-          </p>
-        ) : null}
       </div>
       <div ref={composerRef} className="sticky bottom-0 bg-background pb-4 pt-3.5">
         <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(draft, findPapers ? PAPER_SEARCH_INTENT : undefined); }}>

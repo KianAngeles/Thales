@@ -157,6 +157,7 @@ describe("the plan", () => {
 
     expect(state.plan).toEqual({
       count: 3,
+      sourceIds: ["s1", "s2", "s3"],
       cardCredits: expect.any(Number),
       remainingCredits: 640,
       allowanceCredits: 1000,

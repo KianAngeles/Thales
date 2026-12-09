@@ -40,13 +40,15 @@ const mocks = vi.hoisted(() => ({
   sourceUpdateMany: vi.fn(),
   setTriage: vi.fn(),
   triageAction: vi.fn(),
+  sectionFindMany: vi.fn(),
+  addPart: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/src/lib/db/client", () => ({
   prisma: {
     chatMessage: { findFirst: mocks.messageFindFirst, updateMany: mocks.messageUpdateMany },
-    researchSection: { findFirst: mocks.sectionFindFirst },
+    researchSection: { findFirst: mocks.sectionFindFirst, findMany: mocks.sectionFindMany },
     researchSource: { update: mocks.sourceUpdate, updateMany: mocks.sourceUpdateMany },
   },
 }));
@@ -58,6 +60,7 @@ vi.mock("@/src/features/research/server/sources", async () => {
   return { ...actual, setTriage: mocks.setTriage };
 });
 vi.mock("@/src/features/research/actions/sources", () => ({ setSourceTriageAction: mocks.triageAction }));
+vi.mock("@/src/features/research/actions/outline", () => ({ addPartAction: mocks.addPart }));
 vi.mock("@/src/server/progress", () => ({ recordProgressEvent: mocks.recordProgressEvent }));
 vi.mock("@/src/server/auth/session", () => ({ requireOnboardedAppUser: mocks.requireOnboardedAppUser }));
 vi.mock("@/src/features/study-partner/server/chain", () => ({
@@ -107,6 +110,7 @@ vi.mock("@/src/features/research/server/generate-section-draft", async () => {
 import { readResearchCard, storeResearchCard, type SectionCard } from "@/src/features/research/domain/chat-reply";
 import { unavailableReason } from "@/src/features/research/domain/assist-mode";
 import {
+  addSectionCardPartAction,
   runSectionCardAction,
   setSectionCardTargetAction,
 } from "@/src/features/research/actions/chat-section-card";
@@ -454,6 +458,82 @@ describe("runSectionCardAction", () => {
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.messageUpdateMany).not.toHaveBeenCalled();
     expect(result.done).toBeUndefined();
+  });
+});
+
+describe("a card whose missing part now exists", () => {
+  const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+  beforeEach(() => {
+    storedCard = baseCard({ sectionId: null, missingPart });
+    mocks.sectionFindMany.mockResolvedValue([{ id: "part1", slot: "significance", title: "Significance of the Study", parent: { slot: "introduction" } }]);
+  });
+
+  it("runs on that part, found by slot, and pins the card to it with the outcome", async () => {
+    const result = await runSectionCardAction({}, runForm());
+    expect(result.done).toBeDefined();
+    expect(mocks.core).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sectionId: "part1" }));
+    expect(mocks.sectionFindMany.mock.calls[0][0].where).toMatchObject({ userId: "u1", projectId: "p1", parentId: { not: null } });
+    expect(storedWrite()).toMatchObject({ sectionId: "part1", missingPart: null, outcome: { status: "written", sectionId: "part1" } });
+  });
+
+  it("refuses when the part still does not exist, writing nothing", async () => {
+    mocks.sectionFindMany.mockResolvedValue([]);
+    expect((await runSectionCardAction({}, runForm())).message).toBe("That section could not be found.");
+    expectNothingWrittenOrMetered();
+  });
+});
+
+describe("addSectionCardPartAction", () => {
+  const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+  const addForm = (chapterId = "ch1") => targetForm("", { chapterId });
+  beforeEach(() => {
+    storedCard = baseCard({ sectionId: null, missingPart });
+    mocks.sectionFindMany.mockResolvedValue([]);
+    mocks.sectionFindFirst.mockImplementation(async ({ where }: { where: { id: string; userId: string } }) =>
+      where.userId !== "u1" ? null
+        : where.id === "ch1" ? { id: "ch1", projectId: "p1", parentId: null, slot: "introduction" }
+          : where.id === "ch2" ? { id: "ch2", projectId: "p1", parentId: null, slot: "opening" }
+            : where.id === "new-part" ? partRow({ id: "new-part" }) : null);
+    mocks.addPart.mockResolvedValue({ saved: true, createdSectionId: "new-part" });
+  });
+
+  it("points the card at the part when the project already has it, and never adds a second one", async () => {
+    mocks.sectionFindMany.mockResolvedValue([{ id: "part1", slot: "significance", title: "Significance of the Study", parent: { slot: "introduction" } }]);
+    mocks.sectionFindFirst.mockImplementation(async ({ where }: { where: { id: string } }) => (where.id === "part1" ? partRow() : null));
+    const result = await addSectionCardPartAction({}, addForm());
+    expect(result.saved).toBe(true);
+    expect(mocks.addPart).not.toHaveBeenCalled();
+    expect(storedWrite()).toMatchObject({ sectionId: "part1", missingPart: null, candidateIds: [] });
+  });
+
+  it("adds the template part to its own chapter by slot, then points the card at it", async () => {
+    const result = await addSectionCardPartAction({}, addForm("ch1"));
+    expect(result.saved).toBe(true);
+    expect(Object.fromEntries(mocks.addPart.mock.calls[0][1] as FormData)).toEqual({ projectId: "p1", chapterId: "ch1", slot: "significance" });
+    expect(storedWrite()).toMatchObject({ sectionId: "new-part", missingPart: null });
+  });
+
+  it("adds the part by its title to another chapter when the template's chapter is gone", async () => {
+    await addSectionCardPartAction({}, addForm("ch2"));
+    expect(Object.fromEntries(mocks.addPart.mock.calls[0][1] as FormData)).toEqual({ projectId: "p1", chapterId: "ch2", title: "Significance of the Study" });
+  });
+
+  it("says why when the part cannot be added, and writes nothing to the card", async () => {
+    mocks.addPart.mockResolvedValue({ message: "A chapter holds up to 12 parts. Delete one before adding another." });
+    const result = await addSectionCardPartAction({}, addForm());
+    expect(result.message).toBe("A chapter holds up to 12 parts. Delete one before adding another.");
+    expect(mocks.messageUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a chapter that is not this user's or not a chapter, and a card with no missing part", async () => {
+    expect((await addSectionCardPartAction({}, addForm("nope"))).message).toBe("That chapter could not be found.");
+    storedCard = baseCard({ sectionId: "part1" });
+    expect((await addSectionCardPartAction({}, addForm())).message).toBe("That card could not be found.");
+    mocks.requireOnboardedAppUser.mockResolvedValue({ id: "intruder", timeZone: "UTC" });
+    storedCard = baseCard({ sectionId: null, missingPart });
+    expect((await addSectionCardPartAction({}, addForm())).message).toBe("That card could not be found.");
+    expect(mocks.addPart).not.toHaveBeenCalled();
+    expect(mocks.messageUpdateMany).not.toHaveBeenCalled();
   });
 });
 

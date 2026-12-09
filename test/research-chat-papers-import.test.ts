@@ -105,7 +105,7 @@ it("counts a PDF whose text could not be extracted as saved", async () => {
   mocks.message.mockResolvedValue({ content: storeCard([withPdf("a")]) });
   mocks.attach.mockResolvedValue({ saved: true, host: "a.example", message: "The PDF was saved, but its text could not be extracted." });
   const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
-  expect(results[0]).toMatchObject({ status: "added", pdf: "saved" });
+  expect(results[0]).toMatchObject({ status: "added", pdf: "saved", noText: true });
 });
 
 it("skips a PDF no link's licence allows storing, and a result with no PDF link at all", async () => {

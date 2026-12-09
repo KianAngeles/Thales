@@ -20,7 +20,7 @@ const PDF_PAPER_BUDGET_MS = 30_000;
 const log = createLogger("research.scholar");
 
 const matchingFields = {
-  id: true, title: true, doi: true, year: true, externalSource: true, externalId: true,
+  id: true, title: true, doi: true, year: true, externalSource: true, externalId: true, access: true,
 } as const;
 
 export async function listScholarMatches(userId: string, projectId: string) {

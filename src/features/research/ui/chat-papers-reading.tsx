@@ -8,6 +8,7 @@ import {
 } from "@/src/features/research/actions/source-cards";
 import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import { runCardBatch, type BatchProgress } from "@/src/features/research/ui/card-batch-runner";
+import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
 import { Button } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
 
@@ -70,6 +71,8 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
     stopRequested.current = false;
     setView("running");
     onRunningChange?.(true);
+    // While it runs, other cards (a section card) show these papers as reading.
+    startReading(sourceIds);
     try {
       await runCardBatch({
         generateNext: (skip) => generateNextMissingCardAction(projectId, skip, sourceIds),
@@ -78,6 +81,7 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
         shouldStop: () => stopRequested.current,
       });
     } finally {
+      stopReading(sourceIds);
       onRunningChange?.(false);
     }
   }

@@ -8,7 +8,6 @@ import {
   type ProjectMatch,
   type ResearchChatCard,
 } from "@/src/features/research/domain/chat-reply";
-import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
 import { listSourcesNeedingCards } from "@/src/features/research/server/sources";
@@ -37,9 +36,6 @@ export function noResultsReply(query: string) {
   return `I found nothing for "${query}". Try fewer or broader words.`;
 }
 
-export function suggestQueryFor(project: { title: string; researchQuestion?: string | null }) {
-  return (project.researchQuestion?.trim() || project.title).trim().slice(0, scholarSearchLengths.query.max);
-}
 
 /**
  * Fill each papers-card row's `projectMatch` live. Matches and cards-needed are
@@ -68,6 +64,7 @@ export async function annotateResearchCards(
               kind: match.kind === "similar" ? "similar" : "same",
               sourceId: match.source.id,
               needsCard: needingIds.has(match.source.id),
+              access: match.source.access,
             }
           : null;
         return { ...row, projectMatch };

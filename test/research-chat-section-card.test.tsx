@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), setTarget: vi.fn(), run: vi.fn(), addPart: vi.fn(), addSection: vi.fn(),
   triage: vi.fn(),
+  addCardPart: vi.fn(), createOutline: vi.fn(), plan: vi.fn(), next: vi.fn(), attach: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh, replace: mocks.replace }),
@@ -13,9 +14,13 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock("@/src/features/research/actions/chat-section-card", () => ({
-  setSectionCardTargetAction: mocks.setTarget, runSectionCardAction: mocks.run,
+  setSectionCardTargetAction: mocks.setTarget, runSectionCardAction: mocks.run, addSectionCardPartAction: mocks.addCardPart,
 }));
-vi.mock("@/src/features/research/actions/outline", () => ({ addPartAction: mocks.addPart, addSectionAction: mocks.addSection }));
+vi.mock("@/src/features/research/actions/outline", () => ({
+  addPartAction: mocks.addPart, addSectionAction: mocks.addSection, createOutlineAction: mocks.createOutline,
+}));
+vi.mock("@/src/features/research/actions/source-cards", () => ({ planMissingCardsAction: mocks.plan, generateNextMissingCardAction: mocks.next }));
+vi.mock("@/src/features/research/actions/scholar", () => ({ attachScholarPdfAction: mocks.attach }));
 // The Sources tab's own triage action: the only way a source becomes Read.
 vi.mock("@/src/features/research/actions/sources", () => ({ setSourceTriageAction: mocks.triage }));
 
@@ -27,6 +32,7 @@ import type { ChatTurnSectionCard, SectionCardLive } from "@/src/features/resear
 import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
 import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param";
 import { BENEFICIARY_REQUIRED } from "@/src/features/research/domain/part-formats";
+import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
 import type { WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
 
 beforeEach(() => { vi.resetAllMocks(); });
@@ -43,8 +49,6 @@ const assist = (over: Partial<Assist> = {}): Assist => ({
   preference: "up_to_draft",
   holds: { COACH: 12, STRUCTURE: 40, DRAFT: 75 },
   hasResearchQuestion: true,
-  waitingCount: 0,
-  waitingReason: null,
   ...over,
 });
 const ready = (over: Partial<Ready> = {}, part: Partial<Ready["part"]> = {}): Ready => ({
@@ -56,6 +60,7 @@ const ready = (over: Partial<Ready> = {}, part: Partial<Ready["part"]> = {}): Re
   picked: [],
   assigned: [{ id: "a1", title: "Assigned paper", state: "read" }],
   assist: assist(),
+  readCredits: 40,
   ...over,
 });
 const ids = { projectId: "proj", sessionId: "s1", messageId: "m1" };
@@ -94,35 +99,86 @@ describe("states", () => {
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
-  it("missing: adds the part to its chapter, points the card at it, then refreshes", async () => {
-    mocks.addPart.mockResolvedValue({ saved: true, createdSectionId: "new-part" });
-    mocks.setTarget.mockResolvedValue({ saved: true });
+  it("missing: adds the part through the card's own action (which never duplicates), then refreshes", async () => {
+    mocks.addCardPart.mockResolvedValue({ saved: true });
     const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
-    show({ state: "missing", chapterId: "ch1", chapterTitle: "Introduction", chapters: [{ id: "ch1", title: "Introduction" }] },
+    show({ state: "missing", chapterId: "ch1", chapterTitle: "Introduction", chapters: [{ id: "ch1", title: "Introduction" }], hasResearchQuestion: true },
       { sectionId: null, missingPart });
     expect(screen.getByText("Introduction has no Significance of the Study yet.")).toBeTruthy();
+    expect(screen.queryByText("Save a research question first.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add Significance of the Study to Introduction" }));
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
-    expect(Object.fromEntries(form(mocks.addPart.mock.calls[0]))).toEqual({ projectId: "proj", chapterId: "ch1", slot: "significance" });
-    expect(Object.fromEntries(form(mocks.setTarget.mock.calls[0]))).toMatchObject({ messageId: "m1", sectionId: "new-part" });
+    expect(Object.fromEntries(form(mocks.addCardPart.mock.calls[0]))).toEqual({ projectId: "proj", sessionId: "s1", messageId: "m1", chapterId: "ch1" });
+    expect(mocks.addPart).not.toHaveBeenCalled();
+    expect(mocks.setTarget).not.toHaveBeenCalled();
   });
 
-  it("missing with the template chapter gone: a chapter select, posting the part by title", async () => {
-    mocks.addPart.mockResolvedValue({ saved: true, createdSectionId: "new-part" });
-    mocks.setTarget.mockResolvedValue({ saved: true });
+  it("missing with the template chapter gone: a chapter select, posting the chosen chapter", async () => {
+    mocks.addCardPart.mockResolvedValue({ saved: true });
     const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
-    show({ state: "missing", chapterId: null, chapterTitle: null, chapters: [{ id: "c1", title: "Opening" }, { id: "c2", title: "Methods" }] },
+    show({ state: "missing", chapterId: null, chapterTitle: null, chapters: [{ id: "c1", title: "Opening" }, { id: "c2", title: "Methods" }], hasResearchQuestion: true },
       { sectionId: null, missingPart });
     fireEvent.change(screen.getByRole("combobox", { name: "Chapter" }), { target: { value: "c2" } });
     fireEvent.click(screen.getByRole("button", { name: "Add Significance of the Study to Methods" }));
-    await waitFor(() => expect(mocks.setTarget).toHaveBeenCalled());
-    expect(Object.fromEntries(form(mocks.addPart.mock.calls[0]))).toEqual({ projectId: "proj", chapterId: "c2", title: "Significance of the Study" });
+    await waitFor(() => expect(mocks.addCardPart).toHaveBeenCalled());
+    expect(form(mocks.addCardPart.mock.calls[0]).get("chapterId")).toBe("c2");
+  });
+
+  it("missing: a refused add says why and does not refresh", async () => {
+    mocks.addCardPart.mockResolvedValue({ message: "That chapter could not be found." });
+    const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+    show({ state: "missing", chapterId: "ch1", chapterTitle: "Introduction", chapters: [{ id: "ch1", title: "Introduction" }], hasResearchQuestion: true },
+      { sectionId: null, missingPart });
+    fireEvent.click(screen.getByRole("button", { name: "Add Significance of the Study to Introduction" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That chapter could not be found.");
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("what's missing, in order", () => {
+  const missingPart = { slot: "significance", title: "Significance of the Study", chapterSlot: "introduction" };
+
+  it("no outline and no question: both steps in order, each with its action, never Part removed.", () => {
+    show({ state: "no-outline", hasResearchQuestion: false }, { sectionId: null, missingPart });
+    expect(screen.queryByText("Part removed.")).toBeNull();
+    const steps = within(screen.getByRole("list", { name: "To write Significance of the Study" })).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual([
+      "Save a research question first.Open Question",
+      "This project has no outline yet.Create the outline",
+    ]);
+    expect(within(steps[0]).getByRole("link", { name: "Open Question" }).getAttribute("href")).toBe("/research/proj?panel=question&chat=s1");
+  });
+
+  it("Create the outline runs the free outline action, then refreshes so the card finds its part", async () => {
+    mocks.createOutline.mockResolvedValue({ saved: true });
+    show({ state: "no-outline", hasResearchQuestion: true }, { sectionId: null, missingPart });
+    expect(screen.queryByText("Save a research question first.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create the outline" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    expect(Object.fromEntries(form(mocks.createOutline.mock.calls[0]))).toEqual({ projectId: "proj" });
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+
+  it("a refused outline says why and does not refresh", async () => {
+    mocks.createOutline.mockResolvedValue({ message: "That project could not be found." });
+    show({ state: "no-outline", hasResearchQuestion: true }, { sectionId: null, missingPart });
+    fireEvent.click(screen.getByRole("button", { name: "Create the outline" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That project could not be found.");
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("a missing part in a project with no question: the question step first, then Add", () => {
+    show({ state: "missing", chapterId: "ch1", chapterTitle: "Introduction", chapters: [{ id: "ch1", title: "Introduction" }], hasResearchQuestion: false },
+      { sectionId: null, missingPart });
+    const steps = within(screen.getByRole("list", { name: "To write Significance of the Study" })).getAllByRole("listitem");
+    expect(steps[0].textContent).toContain("Save a research question first.");
+    expect(steps[1].textContent).toContain("Introduction has no Significance of the Study yet.");
   });
 
   it("ready: title, chapter, papers with their states, and the assigned list without checkboxes", () => {
     show(ready({ picked: [
       { id: "r", title: "Read paper", state: "read" },
-      { id: "g", title: "Reading paper", state: "reading" },
+      { id: "g", title: "Unread paper", state: "unread" },
       { id: "u", title: "Unmarked paper", state: "unmarked", triage: { relevance: null, exclusionReason: "" } },
       { id: "n", title: "No text paper", state: "no-text" },
       { id: "x", title: "Gone paper", state: "removed" },
@@ -131,16 +187,17 @@ describe("states", () => {
     expect(screen.getByText("in Introduction")).toBeTruthy();
     expect(screen.getByText("Using")).toBeTruthy();
     expect(box("Read paper").checked).toBe(true);
-    expect(box("Reading paper").checked).toBe(true);
+    expect(box("Unread paper").checked).toBe(true);
     expect(box("Unmarked paper").checked).toBe(true);
     expect(box("Unmarked paper").disabled).toBe(false);
     expect(box("No text paper").checked).toBe(false);
     expect(box("No text paper").disabled).toBe(true);
     expect(box("Gone paper").checked).toBe(false);
     expect(box("Gone paper").disabled).toBe(true);
-    expect(screen.getByText("Reading…")).toBeTruthy();
+    expect(screen.getByText("Not read by Thales yet.")).toBeTruthy();
+    expect(screen.queryByText("Reading…")).toBeNull();
     expect(screen.getByText("Not marked read yet.")).toBeTruthy();
-    expect(screen.getByText("No full text yet. Add the PDF in Sources.")).toBeTruthy();
+    expect(screen.getByText("No full text yet.")).toBeTruthy();
     expect(screen.getByText("Removed from project")).toBeTruthy();
     const assigned = screen.getByRole("list", { name: "Already assigned to this part" });
     expect(within(assigned).getByText("Assigned paper")).toBeTruthy();
@@ -188,7 +245,7 @@ describe("a paper not marked read yet", () => {
 
   it("gets Open and Mark read on its row, picked or assigned; other rows get neither", () => {
     show(ready({
-      picked: [unmarked("u", "Unmarked pick"), { id: "r", title: "Read pick", state: "read" }, { id: "g", title: "Reading pick", state: "reading" }],
+      picked: [unmarked("u", "Unmarked pick"), { id: "r", title: "Read pick", state: "read" }, { id: "g", title: "Unread pick", state: "unread" }],
       assigned: [unmarked("a2", "Unmarked assigned"), { id: "a1", title: "Assigned paper", state: "read" }],
     }));
     expect(screen.getAllByText("Not marked read yet.")).toHaveLength(2);
@@ -303,6 +360,137 @@ describe("a paper not marked read yet", () => {
   });
 });
 
+describe("a paper Thales has not read yet", () => {
+  const unread = (id: string, title: string) => ({ id, title, state: "unread" as const });
+  const planned = { plan: { count: 1, cardCredits: 40, remainingCredits: 900, allowanceCredits: 1000, resetsAt: "2026-12-10T00:00:00.000Z" } };
+
+  it("offers Read it with the cost on its row, picked or assigned", () => {
+    show(ready({ picked: [unread("g", "Unread pick")], assigned: [unread("a", "Unread assigned")] }));
+    expect(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread assigned" })).toBeTruthy();
+    expect(screen.getAllByText("Read it · up to 40 credits")).toHaveLength(2);
+  });
+
+  it("Read it plans that paper only, runs the batch on it, shows it reading, then refreshes", async () => {
+    mocks.plan.mockResolvedValue(planned);
+    let finish!: (value: unknown) => void;
+    mocks.next.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue({ status: "done" });
+    show(ready({ assigned: [], picked: [unread("g", "Unread pick"), unread("h", "Other")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(1));
+    expect(Object.fromEntries(form(mocks.plan.mock.calls[0]))).toEqual({ projectId: "proj", onlySourceIds: "g" });
+    expect(mocks.next.mock.calls[0]).toEqual(["proj", [], ["g"]]);
+    expect(screen.getByText("Reading…")).toBeTruthy();
+    expect(screen.getAllByText("Waiting for 1 paper to finish reading.")).toHaveLength(2);
+    await act(async () => { finish({ status: "saved", sourceId: "g", title: "Unread pick", partialRead: false, remaining: 0 }); });
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+
+  it("a plan that refuses says why under the row and runs nothing", async () => {
+    mocks.plan.mockResolvedValue({ message: "There is no full text to read for these papers yet. Add their PDFs in Sources to read them." });
+    show(ready({ picked: [unread("g", "Unread pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("There is no full text to read for these papers yet. Add their PDFs in Sources to read them.");
+    expect(alert.closest("li")?.textContent).toContain("Unread pick");
+    expect(mocks.next).not.toHaveBeenCalled();
+    expect(screen.queryByText("Reading…")).toBeNull();
+  });
+
+  it("a batch that stops says why under the row", async () => {
+    mocks.plan.mockResolvedValue(planned);
+    mocks.next.mockResolvedValue({ status: "stopped", message: "You are out of credits for today.", reason: "out-of-credits" });
+    show(ready({ picked: [unread("g", "Unread pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("You are out of credits for today.");
+  });
+});
+
+describe("Read it, past the first click", () => {
+  const unread = (id: string, title: string) => ({ id, title, state: "unread" as const });
+  const planAt = (cardCredits: number) => ({ plan: { count: 1, cardCredits, remainingCredits: 900, allowanceCredits: 1000, resetsAt: "2026-12-10T00:00:00.000Z" } });
+
+  it("a cost that rose since the button was drawn is shown first, and runs only on a second press", async () => {
+    mocks.plan.mockResolvedValue(planAt(60));
+    mocks.next.mockResolvedValue({ status: "done" });
+    show(ready({ picked: [unread("g", "Unread pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Reading this paper now uses up to 60 credits. Press Read it again to go ahead.");
+    expect(mocks.next).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 60 credits: Unread pick" }));
+    await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(1));
+  });
+
+  it("refreshes when the batch ends with nothing read, so the row shows what changed", async () => {
+    mocks.plan.mockResolvedValue(planAt(40));
+    mocks.next.mockResolvedValue({ status: "done" });
+    show(ready({ picked: [unread("g", "Unread pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+  });
+
+  it("a Read it refusal does not hide a later Mark read refusal on another row", async () => {
+    mocks.plan.mockResolvedValue({ message: "No provider." });
+    mocks.triage.mockResolvedValue({ message: "That source could not be found." });
+    show(ready({ picked: [unread("g", "Unread pick"), { id: "u", title: "Unmarked pick", state: "unmarked" as const, triage: { relevance: null, exclusionReason: "" } }] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    await screen.findByText("No provider.");
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
+    expect((await screen.findByText("That source could not be found.")).closest("li")?.textContent).toContain("Unmarked pick");
+  });
+});
+
+describe("a paper with no full text yet", () => {
+  const bare = (id: string, title: string) => ({ id, title, state: "no-text" as const });
+  const pdf = () => new File(["%PDF-1.4"], "paper.pdf", { type: "application/pdf" });
+
+  it("offers Add PDF on its row, picked or assigned, with a picker", () => {
+    show(ready({ picked: [bare("n", "Bare pick")], assigned: [bare("b", "Bare assigned")] }));
+    expect(screen.getByRole("button", { name: "Add PDF: Bare pick" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add PDF: Bare assigned" })).toBeTruthy();
+    expect(screen.getByLabelText("Choose a PDF for Bare pick")).toBeTruthy();
+  });
+
+  it("uploads a picked file through the existing upload path for that source, then refreshes", async () => {
+    mocks.attach.mockResolvedValue({ saved: true, textExtracted: true });
+    show(ready({ picked: [bare("n", "Bare pick")] }));
+    fireEvent.change(screen.getByLabelText("Choose a PDF for Bare pick"), { target: { files: [pdf()] } });
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    const sent = form(mocks.attach.mock.calls[0]);
+    expect([sent.get("projectId"), sent.get("sourceId"), (sent.get("file") as File).name]).toEqual(["proj", "n", "paper.pdf"]);
+  });
+
+  it("takes a PDF dropped on the row", async () => {
+    mocks.attach.mockResolvedValue({ saved: true, textExtracted: true });
+    show(ready({ assigned: [bare("b", "Bare assigned")] }));
+    const row = screen.getByText("Bare assigned").closest("li")!;
+    fireEvent.dragOver(row, { dataTransfer: { types: ["Files"], files: [pdf()] } });
+    fireEvent.drop(row, { dataTransfer: { types: ["Files"], files: [pdf()] } });
+    await waitFor(() => expect(mocks.attach).toHaveBeenCalledTimes(1));
+    expect(form(mocks.attach.mock.calls[0]).get("sourceId")).toBe("b");
+  });
+
+  it("a PDF saved without readable text says so under the row, then refreshes", async () => {
+    mocks.attach.mockResolvedValue({ saved: true, textExtracted: false });
+    show(ready({ picked: [bare("n", "Bare pick")] }));
+    fireEvent.change(screen.getByLabelText("Choose a PDF for Bare pick"), { target: { files: [pdf()] } });
+    const note = await screen.findByText("The PDF was saved, but its text could not be read. Try another copy.");
+    expect(note.closest("li")?.textContent).toContain("Bare pick");
+    expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it("a refused upload says why under the row and does not refresh", async () => {
+    mocks.attach.mockResolvedValue({ message: "This PDF could not be linked. It may already belong to another source." });
+    show(ready({ picked: [bare("n", "Bare pick")] }));
+    fireEvent.change(screen.getByLabelText("Choose a PDF for Bare pick"), { target: { files: [pdf()] } });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("This PDF could not be linked. It may already belong to another source.");
+    expect(alert.closest("li")?.textContent).toContain("Bare pick");
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
 describe("running", () => {
   it("posts only the picks still ticked, and says the price updates once one is unticked", async () => {
     mocks.run.mockResolvedValue({ message: "nope" });
@@ -338,34 +526,53 @@ describe("running", () => {
     expect(radio("Coach").checked).toBe(true);
   });
 
-  it("holds Structure and Draft while a paper is reading, and lets them go when it is read", () => {
-    const reading = ready({ assigned: [], picked: [{ id: "g", title: "Reading paper", state: "reading" }] });
-    const { rerender } = show(reading);
-    expect(radio("Coach").disabled).toBe(false);
+  it("waits Structure and Draft only while a reading batch runs for that paper", () => {
+    const unread = ready({ assigned: [], picked: [{ id: "g", title: "Unread paper", state: "unread" }] });
+    const { rerender } = show(unread);
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
+    expect(screen.queryByText("Reading…")).toBeNull();
     expect(radio("Structure").disabled).toBe(true);
-    expect(radio("Draft").disabled).toBe(true);
+    // A batch starts for it (from the results card, say): now it is reading.
+    act(() => startReading(["g"]));
+    expect(screen.getByText("Reading…")).toBeTruthy();
     expect(screen.getAllByText("Waiting for 1 paper to finish reading.")).toHaveLength(2);
-    rerender(<ChatSectionCard card={{ ...stored(), live: { ...reading, picked: [{ id: "g", title: "Reading paper", state: "read" }] } }} {...ids} />);
+    expect(radio("Coach").disabled).toBe(false);
+    act(() => stopReading(["g"]));
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
+    rerender(<ChatSectionCard card={{ ...stored(), live: { ...unread, picked: [{ id: "g", title: "Unread paper", state: "read" }] } }} {...ids} />);
     expect(radio("Structure").disabled).toBe(false);
-    expect(screen.queryByText("Waiting for 1 paper to finish reading.")).toBeNull();
   });
 
-  it("says papers in the plural", () => {
-    show(ready({ picked: [{ id: "g1", title: "One", state: "reading" }, { id: "g2", title: "Two", state: "reading" }] }));
+  it("says papers in the plural while several are reading", () => {
+    show(ready({ picked: [{ id: "g1", title: "One", state: "unread" }, { id: "g2", title: "Two", state: "unread" }] }));
+    act(() => startReading(["g1", "g2"]));
     expect(screen.getAllByText("Waiting for 2 papers to finish reading.")).toHaveLength(2);
+    act(() => stopReading(["g1", "g2"]));
+  });
+
+  it("names what is missing instead of waiting: read, mark read, add a PDF", () => {
+    show(ready({ assigned: [{ id: "a", title: "Assigned unread", state: "unread" }], picked: [
+      { id: "u", title: "Unmarked", state: "unmarked", triage: { relevance: null, exclusionReason: "" } },
+      { id: "n", title: "No text", state: "no-text" },
+    ], assist: assist({ offered: offeredModes({ preference: "up_to_draft", hasAssignedSources: false }) }) }));
+    expect(screen.getAllByText("Needs a read paper first: read 1 paper with Thales, or mark 1 paper read, or add the PDF for 1 paper.")).toHaveLength(2);
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
   });
 
   it("unticking the reading paper enables Structure when another read source remains (Review Focus 4)", () => {
-    show(ready({ assigned: [], picked: [{ id: "r", title: "Read one", state: "read" }, { id: "g", title: "Reading one", state: "reading" }] }));
+    show(ready({ assigned: [], picked: [{ id: "r", title: "Read one", state: "read" }, { id: "g", title: "Reading one", state: "unread" }] }));
+    act(() => startReading(["g"]));
     expect(radio("Structure").disabled).toBe(true);
     fireEvent.click(box("Reading one"));
     expect(radio("Structure").disabled).toBe(false);
     expect(screen.queryByText(/Waiting for/)).toBeNull();
+    act(() => stopReading(["g"]));
   });
 
-  it("unticking the only reading paper with no read source leaves the no-sources reason", () => {
-    show(ready({ assigned: [], picked: [{ id: "g", title: "Reading one", state: "reading" }] }));
-    fireEvent.click(box("Reading one"));
+  it("unticking the only unread paper with no read source leaves the plain no-sources reason", () => {
+    show(ready({ assigned: [], picked: [{ id: "g", title: "Unread one", state: "unread" }],
+      assist: assist({ offered: offeredModes({ preference: "up_to_draft", hasAssignedSources: false }) }) }));
+    fireEvent.click(box("Unread one"));
     expect(radio("Structure").disabled).toBe(true);
     expect(screen.getByText(/Structure writes from this section's own sources/)).toBeTruthy();
   });
@@ -572,14 +779,14 @@ describe("in the project chat", () => {
   });
 
   it("re-renders a card from the refreshed live state", () => {
-    const turn = (state: "reading" | "read"): ResearchChatTurn[] => [
+    const turn = (state: "unread" | "read"): ResearchChatTurn[] => [
       { role: "user", text: "Write my Background of the Study" },
       { role: "assistant", text: "", messageId: "m1", card: { ...stored({ pickedSourceIds: ["g"] }), live: ready({ assigned: [], picked: [{ id: "g", title: "Paper G", state }] }) } },
     ];
-    const { rerender } = render(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turn("reading")} writeSections={sections} />);
-    expect(screen.getByText("Reading…")).toBeTruthy();
+    const { rerender } = render(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turn("unread")} writeSections={sections} />);
+    expect(screen.getByText("Not read by Thales yet.")).toBeTruthy();
     rerender(<ResearchChat projectId="proj" projectTitle="P" sourceCount={1} sessionId="s1" initialTurns={turn("read")} writeSections={sections} />);
-    expect(screen.queryByText("Reading…")).toBeNull();
+    expect(screen.queryByText("Not read by Thales yet.")).toBeNull();
     expect(radio("Structure").disabled).toBe(false);
   });
 });
