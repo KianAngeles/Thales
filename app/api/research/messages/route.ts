@@ -28,12 +28,12 @@ import {
   readAnnotatedCard,
   runChatPaperSearch,
   saveChatExchange,
-  suggestQueryFor,
 } from "@/src/features/research/server/chat-search";
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
+import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
 import { detectDraftRequest, looksLikeDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
 import { formatFromRequest } from "@/src/features/research/domain/format-request";
 import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/research/server/chat-section-card";
@@ -336,7 +336,7 @@ export async function POST(request: NextRequest) {
     return finalizeResponse(await replyWithoutModel({
       userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
       assistantContent: storeResearchCard({
-        kind: "no-sources", suggestQuery: suggestQueryFor(project),
+        kind: "no-sources", suggestQuery: suggestSearchQuery(message, project),
         sourceCount: await countProjectSources(appUser.id, projectId),
       }),
     }));

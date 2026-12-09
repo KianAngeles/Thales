@@ -481,8 +481,15 @@ it("the chat's source links open the Sources tab beside the chat, keeping the op
   </ProjectContextProvider>);
   expect(screen.getByRole("link", { name: "Add a PDF or DOI" }).getAttribute("href"))
     .toBe("/research/project-1?chat=saved-chat&panel=sources&upload=1#source-upload");
-  expect(screen.getByRole("link", { name: "Generate a source card" }).getAttribute("href"))
-    .toBe("/research/project-1?chat=saved-chat&panel=sources");
+  // At zero sources the composer's own line says how to start; no second line.
+  expect(screen.queryByRole("link", { name: "Generate a source card" })).toBeNull();
+  expect(screen.queryByText(/or find papers to get started/)).toBeNull();
+});
+
+it("never shows the get-started line once the chat has turns", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat" sourceCount={0}
+    initialTurns={[{ role: "user", text: "hello" }, { role: "assistant", text: "hi" }]} />);
+  expect(screen.queryByText(/or find papers to get started/)).toBeNull();
 });
 
 function ndjson(...events: Record<string, unknown>[]) {
