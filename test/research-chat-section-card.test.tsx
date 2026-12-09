@@ -407,6 +407,40 @@ describe("a paper Thales has not read yet", () => {
   });
 });
 
+describe("Read it, past the first click", () => {
+  const unread = (id: string, title: string) => ({ id, title, state: "unread" as const });
+  const planAt = (cardCredits: number) => ({ plan: { count: 1, cardCredits, remainingCredits: 900, allowanceCredits: 1000, resetsAt: "2026-12-10T00:00:00.000Z" } });
+
+  it("a cost that rose since the button was drawn is shown first, and runs only on a second press", async () => {
+    mocks.plan.mockResolvedValue(planAt(60));
+    mocks.next.mockResolvedValue({ status: "done" });
+    show(ready({ picked: [unread("g", "Unread pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Reading this paper now uses up to 60 credits. Press Read it again to go ahead.");
+    expect(mocks.next).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 60 credits: Unread pick" }));
+    await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(1));
+  });
+
+  it("refreshes when the batch ends with nothing read, so the row shows what changed", async () => {
+    mocks.plan.mockResolvedValue(planAt(40));
+    mocks.next.mockResolvedValue({ status: "done" });
+    show(ready({ picked: [unread("g", "Unread pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+  });
+
+  it("a Read it refusal does not hide a later Mark read refusal on another row", async () => {
+    mocks.plan.mockResolvedValue({ message: "No provider." });
+    mocks.triage.mockResolvedValue({ message: "That source could not be found." });
+    show(ready({ picked: [unread("g", "Unread pick"), { id: "u", title: "Unmarked pick", state: "unmarked" as const, triage: { relevance: null, exclusionReason: "" } }] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    await screen.findByText("No provider.");
+    fireEvent.click(screen.getByRole("button", { name: "Mark read: Unmarked pick" }));
+    expect((await screen.findByText("That source could not be found.")).closest("li")?.textContent).toContain("Unmarked pick");
+  });
+});
+
 describe("a paper with no full text yet", () => {
   const bare = (id: string, title: string) => ({ id, title, state: "no-text" as const });
   const pdf = () => new File(["%PDF-1.4"], "paper.pdf", { type: "application/pdf" });
@@ -435,6 +469,15 @@ describe("a paper with no full text yet", () => {
     fireEvent.drop(row, { dataTransfer: { types: ["Files"], files: [pdf()] } });
     await waitFor(() => expect(mocks.attach).toHaveBeenCalledTimes(1));
     expect(form(mocks.attach.mock.calls[0]).get("sourceId")).toBe("b");
+  });
+
+  it("a PDF saved without readable text says so under the row, then refreshes", async () => {
+    mocks.attach.mockResolvedValue({ saved: true, textExtracted: false });
+    show(ready({ picked: [bare("n", "Bare pick")] }));
+    fireEvent.change(screen.getByLabelText("Choose a PDF for Bare pick"), { target: { files: [pdf()] } });
+    const note = await screen.findByText("The PDF was saved, but its text could not be read. Try another copy.");
+    expect(note.closest("li")?.textContent).toContain("Bare pick");
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 
   it("a refused upload says why under the row and does not refresh", async () => {

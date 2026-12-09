@@ -80,13 +80,14 @@ export type RowActions = {
   /** The row being marked, until the refreshed card shows it read. */
   markingId: string | null;
   readIt: (row: CardSourceRow<"unread">) => void;
-  /** What reading one paper may use, said on its button. */
-  readCredits: number;
+  /** What reading this paper may use, said on its button. */
+  readCredits: (sourceId: string) => number;
   /** Unread papers a batch is reading now. */
   reading: ReadonlySet<string>;
   upload: (row: CardSourceRow<"no-text">, file: File) => void;
   uploads: ReadonlyMap<string, RowUpload>;
-  refusal: { id: string; message: string } | null;
+  /** Why the last action on a row was refused, each shown under its own row. */
+  refusals: readonly { id: string; message: string }[];
 };
 
 /** The note under a row, then what the student can do about it. */
@@ -97,7 +98,7 @@ function RowNote({ row, noteId, actions, indent }: {
 }) {
   if (row.state === "read") return null;
   const reading = row.state === "unread" && actions.reading.has(row.id);
-  const refusal = actions.refusal?.id === row.id ? actions.refusal.message : null;
+  const refusals = actions.refusals.filter(({ id }) => id === row.id);
   return (
     <div className={"min-w-0 pb-1" + (indent ? " pl-7" : "")}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -115,9 +116,9 @@ function RowNote({ row, noteId, actions, indent }: {
         ) : null}
         {row.state === "unread" && !reading ? (
           <Button variant="ghost" size="sm" className="min-h-11 min-w-11 px-2 text-meta"
-            aria-label={`${readItLabel(actions.readCredits)}: ${row.title}`} aria-describedby={noteId}
+            aria-label={`${readItLabel(actions.readCredits(row.id))}: ${row.title}`} aria-describedby={noteId}
             onClick={() => actions.readIt(row)}>
-            {readItLabel(actions.readCredits)}
+            {readItLabel(actions.readCredits(row.id))}
           </Button>
         ) : null}
         {row.state === "no-text" ? (
@@ -125,7 +126,7 @@ function RowNote({ row, noteId, actions, indent }: {
             onFile={(file) => actions.upload(row, file)} />
         ) : null}
       </div>
-      {refusal ? <p role="alert" className="text-meta text-warning">{refusal}</p> : null}
+      {refusals.map(({ message }) => <p key={message} role="alert" className="text-meta text-warning">{message}</p>)}
     </div>
   );
 }

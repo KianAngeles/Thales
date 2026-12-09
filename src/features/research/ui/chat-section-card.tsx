@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { DraftAssistMode } from "@prisma/client";
 import {
   addSectionCardPartAction,
@@ -13,7 +13,7 @@ import {
 import { createOutlineAction } from "@/src/features/research/actions/outline";
 import { generateNextMissingCardAction, planMissingCardsAction } from "@/src/features/research/actions/source-cards";
 import { setSourceTriageAction } from "@/src/features/research/actions/sources";
-import { DRAFT_CONFIRM_BODY } from "@/src/features/research/domain/assist-mode";
+import { DRAFT_CONFIRM_BODY, formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import type { MissingPart } from "@/src/features/research/domain/write-handoff";
 import {
   isTickable,
@@ -146,11 +146,15 @@ function useMarkRead(rows: readonly CardSourceRow[]) {
  * The paper shows as reading while its batch runs, and until the refreshed
  * card no longer calls it unread.
  */
-function useReadIt(projectId: string, rows: readonly CardSourceRow[]) {
+function useReadIt(projectId: string, rows: readonly CardSourceRow[], shownCredits: number) {
   const router = useRouter();
   const running = useReadingSourceIds();
   const [settling, setSettling] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useState<{ id: string; message: string } | null>(null);
+  // A cost that rose since the button was drawn: shown on that row's button
+  // until the student presses again at the new figure.
+  const [raised, setRaised] = useState<{ id: string; credits: number } | null>(null);
+  const creditsFor = (id: string) => (raised?.id === id ? Math.max(raised.credits, shownCredits) : shownCredits);
   // A paper read and refreshed is no longer settling.
   const stillUnread = new Set(rows.filter((row) => row.state === "unread").map((row) => row.id));
   if ([...settling].some((id) => !stillUnread.has(id))) setSettling(new Set([...settling].filter((id) => stillUnread.has(id))));
@@ -167,6 +171,15 @@ function useReadIt(projectId: string, rows: readonly CardSourceRow[]) {
         setRefusal({ id: row.id, message: planned.message ?? "This paper could not be read. Try again." });
         return;
       }
+      // Never run at more than the button said.
+      if (planned.plan.cardCredits > creditsFor(row.id)) {
+        setRaised({ id: row.id, credits: planned.plan.cardCredits });
+        setRefusal({
+          id: row.id,
+          message: `Reading this paper now uses ${formatAssistCost(planned.plan.cardCredits)}. Press Read it again to go ahead.`,
+        });
+        return;
+      }
       const progress = await runCardBatch({
         generateNext: (skip) => generateNextMissingCardAction(projectId, skip, [row.id]),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -175,10 +188,10 @@ function useReadIt(projectId: string, rows: readonly CardSourceRow[]) {
       });
       const why = progress.stoppedReason ?? progress.skipped[0]?.message;
       if (why) setRefusal({ id: row.id, message: why });
-      if (progress.completed > 0) {
-        setSettling((current) => new Set(current).add(row.id));
-        router.refresh();
-      }
+      if (progress.completed > 0) setSettling((current) => new Set(current).add(row.id));
+      // However it ended, the row should show what is true now (a card made
+      // elsewhere in the meantime included).
+      router.refresh();
     } catch {
       setRefusal({ id: row.id, message: "This paper could not be read. Try again." });
     } finally {
@@ -187,21 +200,31 @@ function useReadIt(projectId: string, rows: readonly CardSourceRow[]) {
   }
 
   const reading = new Set([...running, ...[...settling].filter((id) => stillUnread.has(id))]);
-  return { readIt, reading, refusal };
+  return { readIt, reading, refusal, creditsFor };
 }
 
 /** "Add PDF" on a paper with no full text: the existing upload path, then a refresh. */
+const SAVED_WITHOUT_TEXT = "The PDF was saved, but its text could not be read. Try another copy.";
+
 function useRowUploads(projectId: string) {
   const router = useRouter();
   const [uploads, setUploads] = useState<ReadonlyMap<string, RowUpload>>(new Map());
+  // Read synchronously, so two quick drops on one row send one upload.
+  const busy = useRef(new Set<string>());
   async function upload(row: CardSourceRow, file: File) {
-    if (uploads.get(row.id)?.busy) return;
+    if (busy.current.has(row.id)) return;
+    busy.current.add(row.id);
     const set = (next: RowUpload) => setUploads((current) => new Map(current).set(row.id, next));
     set({ busy: true, error: null });
-    const result = await uploadSourcePdf(projectId, row.id, file);
-    if (!result.saved) return set({ busy: false, error: result.error });
-    set({ busy: false, error: null });
-    router.refresh();
+    try {
+      const result = await uploadSourcePdf(projectId, row.id, file);
+      if (!result.saved) return set({ busy: false, error: result.error });
+      // A scanned PDF is stored but has no text: the row stays as it was, so say why.
+      set({ busy: false, error: result.textExtracted ? null : SAVED_WITHOUT_TEXT });
+      router.refresh();
+    } finally {
+      busy.current.delete(row.id);
+    }
   }
   return { upload, uploads };
 }
@@ -356,7 +379,7 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
   const format = formats.find(({ key }) => key === formatKey) ?? null;
   const formatBlocked = formatBlockedReason(format, beneficiaries);
 
-  const reader = useReadIt(projectId, [...picked, ...assigned]);
+  const reader = useReadIt(projectId, [...picked, ...assigned], live.readCredits);
   const uploads = useRowUploads(projectId);
   const tickable = picked.filter(({ state }) => isTickable(state));
   const ticked = tickable.filter(({ id }) => !unticked.has(id));
@@ -459,12 +482,11 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
           markRead: marking.markRead,
           markingId: marking.markingId,
           readIt: (row) => { void reader.readIt(row); },
-          readCredits: live.readCredits,
+          readCredits: reader.creditsFor,
           reading: reader.reading,
           upload: (row, file) => { void uploads.upload(row, file); },
           uploads: uploads.uploads,
-          // One refusal at a time, under the row it is about.
-          refusal: reader.refusal ?? marking.refusal,
+          refusals: [reader.refusal, marking.refusal].filter((refusal) => refusal !== null),
         }}
         isTicked={(id) => ticked.some((paper) => paper.id === id)}
         onToggle={(id, on) => setUnticked((current) => {

@@ -26,7 +26,7 @@ const inputSchema = z.object({
 
 type KeyStatus = "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
 type PdfOutcome = "saved" | "text" | "not-allowed" | "none" | "failed" | "limit";
-type KeyResult = { key: string; status: KeyStatus; sourceId?: string; title?: string; pdf?: PdfOutcome };
+type KeyResult = { key: string; status: KeyStatus; sourceId?: string; title?: string; pdf?: PdfOutcome; noText?: true };
 
 export async function POST(request: NextRequest) {
   const auth = await requireApiUser(request, { mode: "json" });
@@ -65,13 +65,14 @@ export async function POST(request: NextRequest) {
     pdfLimited = !(await checkRateLimit(rateLimits.researchPdfFetch, userId)).ok;
     return !pdfLimited;
   }
-  async function savePdf(row: PaperCardRow, sourceId: string): Promise<PdfOutcome> {
+  async function savePdf(row: PaperCardRow, sourceId: string): Promise<Pick<KeyResult, "pdf" | "noText">> {
     try {
       const copy = await saveOpenAccessCopy(userId, projectId, sourceId, row, takeSlot, () => pdfLimited);
-      // A scanned PDF is stored; it simply has no text to read.
-      return copy.kind === "pdf" ? "saved" : copy.kind;
+      // A scanned PDF is stored; it simply has no text to read, and says so.
+      if (copy.kind === "pdf") return copy.message ? { pdf: "saved", noText: true } : { pdf: "saved" };
+      return { pdf: copy.kind };
     } catch {
-      return "failed";
+      return { pdf: "failed" };
     }
   }
   for (const key of new Set(input.data.keys)) {
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
       sourceId: imported.source.id,
       title: "title" in imported.source ? imported.source.title : row.title,
     };
-    if (imported.status === "added") result.pdf = await savePdf(row, imported.source.id);
+    if (imported.status === "added") Object.assign(result, await savePdf(row, imported.source.id));
     results.push(result);
   }
   revalidatePath("/research/" + project.id);

@@ -373,6 +373,19 @@ it("relabels an added row once a PDF is uploaded to it: full text only when its 
   expect(label("Paper 2").getByText("Abstract only")).toBeTruthy();
 });
 
+it("says an automatically saved PDF with no readable text is not full text, and still offers Add PDF", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "added", sourceId: "src-1", pdf: "saved", noText: true } });
+  render(<ChatPapersCard card={card([allowedPdf(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await screen.findByText("Added with PDF. Its text could not be extracted.");
+  const item = within(screen.getByRole("checkbox", { name: /Paper 1/ }).closest("li")!);
+  expect(item.getByText("Abstract only")).toBeTruthy();
+  expect(item.queryByText("Full text available")).toBeNull();
+  expect(item.getByRole("button", { name: "Add PDF: Paper 1" })).toBeTruthy();
+});
+
 it("labels a row already in the project by the access it has there", () => {
   const stored = (access: "FULL_TEXT" | "ABSTRACT_ONLY" | "METADATA_ONLY") =>
     ({ projectMatch: { kind: "same" as const, sourceId: "s-" + access, needsCard: false, access } });

@@ -27,7 +27,7 @@ type Outcome = {
   status: "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
   sourceId?: string;
   pdf?: PdfOutcome;
-  /** Set when a PDF the student uploaded here was stored without readable text. */
+  /** Set when a PDF saved for this row (fetched or uploaded) has no readable text. */
   noText?: boolean;
 };
 
@@ -43,9 +43,10 @@ function addedText(outcome: Outcome) {
   return "Added";
 }
 
-/** An added row the student can still give a PDF: anything without a saved PDF or full text. */
+/** An added row the student can still give a PDF: anything without readable full text. */
 function needsCopy(outcome: Outcome | undefined): outcome is Outcome & { sourceId: string } {
-  return outcome?.status === "added" && Boolean(outcome.sourceId) && outcome.pdf !== "saved" && outcome.pdf !== "text";
+  return outcome?.status === "added" && Boolean(outcome.sourceId)
+    && !(outcome.pdf === "saved" && !outcome.noText) && outcome.pdf !== "text";
 }
 
 /** A row's access label: what was stored once added or in the project, else what adding would store. */
@@ -167,7 +168,9 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           projectId, sessionId, messageId, keys: [key], acceptSimilar: accept.has(key) ? [key] : [],
         });
         for (const result of data.results as Array<Outcome & { key: string }>) {
-          next.set(result.key, { status: result.status, sourceId: result.sourceId, pdf: result.pdf });
+          next.set(result.key, {
+            status: result.status, sourceId: result.sourceId, pdf: result.pdf, ...(result.noText ? { noText: true } : {}),
+          });
           if (result.status === "added") anyAdded = true;
         }
         setOutcomes(new Map(next));
