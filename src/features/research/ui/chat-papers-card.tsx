@@ -3,7 +3,7 @@
 import { useId, useRef, useState, type DragEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
-import { chatCardAccessLabel, scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
+import { addedAccessLabel, chatCardAccessLabel, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
@@ -46,6 +46,13 @@ function addedText(outcome: Outcome) {
 /** An added row the student can still give a PDF: anything without a saved PDF or full text. */
 function needsCopy(outcome: Outcome | undefined): outcome is Outcome & { sourceId: string } {
   return outcome?.status === "added" && Boolean(outcome.sourceId) && outcome.pdf !== "saved" && outcome.pdf !== "text";
+}
+
+/** A row's access label: what was stored once added or in the project, else what adding would store. */
+function rowAccessLabel(row: PaperCardRow, outcome: Outcome | undefined) {
+  if (outcome?.status === "added") return addedAccessLabel(row, outcome);
+  if (row.projectMatch?.kind === "same" && row.projectMatch.access) return storedAccessLabel(row.projectMatch.access);
+  return row.projectMatch?.kind === "same" || outcome ? scholarAccessLabel(row) : chatCardAccessLabel(row);
 }
 
 function paperUrl(row: PaperCardRow) {
@@ -279,7 +286,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
                   <span className="wrap-anywhere text-ui font-medium text-foreground">{row.title}</span>
                   <span className="wrap-anywhere text-meta text-muted">{metaLine(row)}</span>
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-muted">
-                    <span>{kind === "same" || outcomes.has(row.key) ? scholarAccessLabel(row) : chatCardAccessLabel(row)}</span>
+                    <span>{rowAccessLabel(row, outcome)}</span>
                     <span className="text-faint">{SCHOLAR_PROVIDER_LABELS[row.provider] ?? row.provider}</span>
                     {kind === "same" ? <span className="font-medium text-foreground">In project</span> : null}
                     {kind === "similar" ? <span className="font-medium text-warning">Similar title in project</span> : null}

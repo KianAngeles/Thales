@@ -263,11 +263,12 @@ it("annotates reloaded cards: same match with needsCard until its card exists", 
       { role: "ASSISTANT", content: storeResearchCard(card) },
     ],
   });
-  mocks.matches.mockResolvedValue([{ id: "src-1", title: "Other", doi: "10.1234/a", year: 2020, externalSource: null, externalId: null }]);
+  mocks.matches.mockResolvedValue([{ id: "src-1", title: "Other", doi: "10.1234/a", year: 2020, externalSource: null, externalId: null, access: "ABSTRACT_ONLY" }]);
   mocks.needing.mockResolvedValueOnce([{ id: "src-1" }]);
   const thread = await readProjectResearchChat("owner", project, "chat-1");
   const rows = thread!.turns.map((turn) => (turn.card as { results: { projectMatch: unknown }[] }).results);
-  expect(rows[0][0].projectMatch).toEqual({ kind: "same", sourceId: "src-1", needsCard: true });
+  // The stored access rides along, so the row says what the project holds.
+  expect(rows[0][0].projectMatch).toEqual({ kind: "same", sourceId: "src-1", needsCard: true, access: "ABSTRACT_ONLY" });
   expect(rows[0][1].projectMatch).toBeNull();
   expect(mocks.matches).toHaveBeenCalledOnce();
   expect(mocks.needing).toHaveBeenCalledOnce();

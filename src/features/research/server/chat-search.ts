@@ -64,6 +64,7 @@ export async function annotateResearchCards(
               kind: match.kind === "similar" ? "similar" : "same",
               sourceId: match.source.id,
               needsCard: needingIds.has(match.source.id),
+              access: match.source.access,
             }
           : null;
         return { ...row, projectMatch };

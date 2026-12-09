@@ -330,7 +330,58 @@ it("drops the future-tense label once a row has an outcome", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
   expect(await screen.findByText("Added: PDF couldn't be saved.")).toBeTruthy();
   expect(screen.queryByText("Open PDF · we'll try to save it")).toBeNull();
-  expect(screen.getByText("Full text available")).toBeTruthy();
+  // What was stored: the PDF was not, so the row holds its abstract.
+  expect(screen.getByText("Abstract only")).toBeTruthy();
+  expect(screen.queryByText(/Full text available/)).toBeNull();
+});
+
+it("labels each added row by what was stored, not what the search offered", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({
+    k1: { status: "added", sourceId: "src-1", pdf: "saved" },
+    k2: { status: "added", sourceId: "src-2", pdf: "limit" },
+    k3: { status: "added", sourceId: "src-3", pdf: "text" },
+    k4: { status: "added", sourceId: "src-4", pdf: "failed" },
+  });
+  render(<ChatPapersCard card={card([allowedPdf(1), allowedPdf(2), row(3, { pmcid: "PMC1" }), allowedPdf(4)].map((entry, index) =>
+    index === 3 ? { ...entry, abstract: null } : entry))} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 4 to project" }));
+  await screen.findByText("4 added");
+  const label = (title: string) => within(screen.getByRole("checkbox", { name: new RegExp(title) }).closest("li")!);
+  expect(label("Paper 1").getByText("Full text available")).toBeTruthy();
+  expect(label("Paper 2").getByText("Abstract only")).toBeTruthy();
+  expect(label("Paper 3").getByText("Full text available")).toBeTruthy();
+  expect(label("Paper 4").getByText("Metadata only")).toBeTruthy();
+});
+
+it("relabels an added row once a PDF is uploaded to it: full text only when its text was extracted", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "added", sourceId: "src-1", pdf: "failed" }, k2: { status: "added", sourceId: "src-2", pdf: "failed" } });
+  mocks.attach.mockResolvedValueOnce({ saved: true, textExtracted: true }).mockResolvedValueOnce({ saved: true, textExtracted: false });
+  render(<ChatPapersCard card={card([allowedPdf(1), allowedPdf(2)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 2 to project" }));
+  await screen.findByText("2 added");
+  const pdf = new File(["%PDF-1.4"], "paper.pdf", { type: "application/pdf" });
+  fireEvent.change(screen.getByLabelText("Choose a PDF for Paper 1"), { target: { files: [pdf] } });
+  await screen.findByText("Added with PDF");
+  const label = (title: string) => within(screen.getByRole("checkbox", { name: new RegExp(title) }).closest("li")!);
+  expect(label("Paper 1").getByText("Full text available")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Choose a PDF for Paper 2"), { target: { files: [pdf] } });
+  await screen.findByText("Added with PDF. Its text could not be extracted.");
+  expect(label("Paper 2").getByText("Abstract only")).toBeTruthy();
+});
+
+it("labels a row already in the project by the access it has there", () => {
+  const stored = (access: "FULL_TEXT" | "ABSTRACT_ONLY" | "METADATA_ONLY") =>
+    ({ projectMatch: { kind: "same" as const, sourceId: "s-" + access, needsCard: false, access } });
+  render(<ChatPapersCard card={card([allowedPdf(1), allowedPdf(2), allowedPdf(3)].map((entry, index) =>
+    ({ ...entry, ...stored((["FULL_TEXT", "ABSTRACT_ONLY", "METADATA_ONLY"] as const)[index]) })))} {...ids} />);
+  const label = (title: string) => within(screen.getByRole("checkbox", { name: new RegExp(title) }).closest("li")!);
+  expect(label("Paper 1").getByText("Full text available")).toBeTruthy();
+  expect(label("Paper 2").getByText("Abstract only")).toBeTruthy();
+  expect(label("Paper 3").getByText("Metadata only")).toBeTruthy();
 });
 
 it("keeps what was added and says why when a request fails partway", async () => {
