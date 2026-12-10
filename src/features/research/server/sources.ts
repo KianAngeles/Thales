@@ -20,7 +20,7 @@ import type {
   TriageInput,
 } from "@/src/features/research/domain/schemas";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
-import { renumberStatements } from "@/src/features/research/server/renumber";
+import { sourcePositionSql } from "@/src/features/research/server/renumber";
 import { findDiscoveredUploadMatch, type UploadMergeOffer } from "@/src/features/research/server/scholar/upload-match";
 
 // The source library.
@@ -443,15 +443,19 @@ export async function refreshAccessTier(
 }
 
 /**
- * Renumber the list, parking all sources below zero before assigning their
- * final positions. The unique index checks each statement, so writing final
- * positions directly would collide on a swap even inside a transaction.
+ * Renumber the list in two set-based statements (`sourcePositionSql`): every
+ * moving source parked below zero, then all final positions. The unique index
+ * checks each row, so writing final positions directly would collide on a
+ * swap even inside a transaction.
+ *
+ * Current positions are read first, so only the sources that move are written
+ * (a one-row move touches the rows between its two places, not the list).
  *
  * The array form of `$transaction`, per data-model.md §7: the transaction
  * pooler makes the interactive callback form unsafe, and this is a batched
- * statement set rather than a session. Every statement carries `userId` and
- * `projectId`, so an id belonging to someone else updates nothing instead of
- * reordering their library.
+ * statement set rather than a session. Every statement, and the read, carries
+ * `userId` and `projectId`, so an id belonging to someone else updates nothing
+ * instead of reordering their library.
  */
 export async function reorderSources(
   userId: string,
@@ -462,14 +466,19 @@ export async function reorderSources(
     return true;
   }
 
-  await prisma.$transaction(
-    renumberStatements(orderedIds, (id, position) =>
-      prisma.researchSource.updateMany({
-        where: { id, projectId, userId },
-        data: { position },
-      }),
-    ),
+  const rows = await prisma.researchSource.findMany({
+    where: { userId, projectId, id: { in: orderedIds } },
+    select: { id: true, position: true },
+  });
+  const statements = sourcePositionSql(
+    { projectId, userId },
+    orderedIds,
+    new Map(rows.map(({ id, position }) => [id, position])),
   );
+
+  if (statements.length > 0) {
+    await prisma.$transaction(statements.map((sql) => prisma.$executeRaw(sql)));
+  }
 
   return true;
 }

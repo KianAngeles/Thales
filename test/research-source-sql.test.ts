@@ -3,13 +3,15 @@ import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  updateMany: vi.fn(),
+  findMany: vi.fn(),
+  executeRaw: vi.fn(),
   transaction: vi.fn(),
 }));
 
 vi.mock("@/src/lib/db/client", () => ({
   prisma: {
-    researchSource: { updateMany: mocks.updateMany },
+    researchSource: { findMany: mocks.findMany },
+    $executeRaw: mocks.executeRaw,
     $transaction: mocks.transaction,
   },
 }));
@@ -51,10 +53,8 @@ function migrationSql() {
 
 let db: PGlite;
 
-type PositionUpdate = {
-  where: { id: string; projectId: string; userId: string };
-  data: { position: number };
-};
+type SourceQuery = { where: { projectId: string; userId: string; id: { in: string[] } } };
+type Statement = { text: string; values: unknown[] };
 
 beforeAll(async () => {
   db = new PGlite();
@@ -79,15 +79,21 @@ beforeEach(async () => {
   // Keep Prisma's statements lazy, then execute the server's entire batch in
   // Postgres. This exercises reorderSources against the migration's actual
   // unique index instead of testing a separately written reorder algorithm.
-  mocks.updateMany.mockImplementation((statement: PositionUpdate) => statement);
-  mocks.transaction.mockImplementation((statements: PositionUpdate[]) =>
+  // The current positions come from Postgres too, read the way the server
+  // asks for them; the statements run are the exact text and parameters
+  // Prisma would be handed.
+  mocks.findMany.mockImplementation(async ({ where }: SourceQuery) =>
+    (await db.query<{ id: string; position: number }>(
+      `SELECT "id", "position" FROM "ResearchSource"
+       WHERE "projectId" = $1 AND "userId" = $2 AND "id" = ANY($3::text[])`,
+      [where.projectId, where.userId, where.id.in],
+    )).rows,
+  );
+  mocks.executeRaw.mockImplementation((statement: Statement) => statement);
+  mocks.transaction.mockImplementation((statements: Statement[]) =>
     db.transaction(async (tx) => {
-      for (const { where, data } of statements) {
-        await tx.query(
-          `UPDATE "ResearchSource" SET "position" = $1
-           WHERE "id" = $2 AND "projectId" = $3 AND "userId" = $4`,
-          [data.position, where.id, where.projectId, where.userId],
-        );
+      for (const { text, values } of statements) {
+        await tx.query(text, values);
       }
     }),
   );
