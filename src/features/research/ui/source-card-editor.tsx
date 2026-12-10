@@ -276,7 +276,17 @@ function CardEditor({
           onClick={() =>
             setDraft({
               ...draft,
-              findings: [...draft.findings, { claim: "", pageRef: "" }],
+              findings: [
+                ...draft.findings,
+                {
+                  claim: "",
+                  pageRef: "",
+                  id: "",
+                  quote: "",
+                  pdfPage: null,
+                  section: null,
+                },
+              ],
             })
           }
         >

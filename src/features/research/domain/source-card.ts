@@ -30,6 +30,17 @@ export type SourceCardFinding = {
    * plausible page number that sends a student to the wrong paragraph.
    */
   pageRef: string;
+  /** Stable key for this finding on its card. "" on cards made before ids. */
+  id: string;
+  /**
+   * A verbatim stretch of the paper the claim rests on. Kept only when the
+   * locator found it in the stored text; "" otherwise.
+   */
+  quote: string;
+  /** The PDF page the quote starts on, when the stored text has page markers. */
+  pdfPage: number | null;
+  /** The nearest heading, when the stored text has no page markers. */
+  section: string | null;
 };
 
 export type SourceCardMethod = {
@@ -55,6 +66,10 @@ export type SourceCard = {
    * against one the model guessed.
    */
   relevanceToQuestion: string;
+  /** Pages in the stored text, when it has page markers. */
+  pageCount: number | null;
+  /** finding id -> running page number the text itself confirms. */
+  printedPages: Record<string, string>;
 };
 
 /**
@@ -114,6 +129,37 @@ function readText(value: unknown): string {
   return value.trim().slice(0, CARD_TEXT_MAX_LENGTH);
 }
 
+/** A positive whole number, else null: "4" and 2.5 are not pages. */
+function readPositiveInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : null;
+}
+
+/** Trimmed text or null when absent, empty, or not a string. */
+function readOptionalText(value: unknown): string | null {
+  return readText(value) || null;
+}
+
+function readPrintedPages(value: unknown): Record<string, string> {
+  const record = asRecord(value);
+  const pages: Record<string, string> = {};
+
+  if (!record) {
+    return pages;
+  }
+
+  for (const [id, page] of Object.entries(record)) {
+    const text = readText(page);
+
+    if (id && text) {
+      pages[id] = text;
+    }
+  }
+
+  return pages;
+}
+
 function readMethod(value: unknown): SourceCardMethod {
   const record = asRecord(value);
 
@@ -147,7 +193,14 @@ function readFindings(value: unknown): SourceCardFinding[] {
       continue;
     }
 
-    findings.push({ claim, pageRef: readText(record?.pageRef) });
+    findings.push({
+      claim,
+      pageRef: readText(record?.pageRef),
+      id: readText(record?.id),
+      quote: readText(record?.quote),
+      pdfPage: readPositiveInteger(record?.pdfPage),
+      section: readOptionalText(record?.section),
+    });
   }
 
   return findings;
@@ -192,6 +245,8 @@ export function readSourceCard(value: unknown): SourceCard | null {
     findings,
     limitations: readLimitations(record.limitations),
     relevanceToQuestion: readText(record.relevanceToQuestion),
+    pageCount: readPositiveInteger(record.pageCount),
+    printedPages: readPrintedPages(record.printedPages),
   };
 }
 

@@ -374,7 +374,14 @@ describe("unusable output", () => {
     const run = await generateSourceCardFromText(input);
 
     expect(run.value.findings).toEqual([
-      { claim: "Workload correlated with exhaustion.", pageRef: "" },
+      {
+        claim: "Workload correlated with exhaustion.",
+        pageRef: "",
+        id: "",
+        quote: "",
+        pdfPage: null,
+        section: null,
+      },
     ]);
   });
 });

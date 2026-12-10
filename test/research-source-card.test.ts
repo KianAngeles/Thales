@@ -113,7 +113,14 @@ describe("findings", () => {
     });
 
     expect(read?.findings).toEqual([
-      { claim: "Workload predicted exhaustion.", pageRef: "" },
+      {
+        claim: "Workload predicted exhaustion.",
+        pageRef: "",
+        id: "",
+        quote: "",
+        pdfPage: null,
+        section: null,
+      },
     ]);
   });
 
@@ -205,5 +212,74 @@ describe("the rules a card was built under", () => {
         null,
       ),
     ).toBe(false);
+  });
+});
+
+describe("located quotes", () => {
+  it("reads an old card with an empty id and quote and null locations", () => {
+    const read = readSourceCard(card);
+
+    expect(read?.findings[0]).toMatchObject({
+      id: "",
+      quote: "",
+      pdfPage: null,
+      section: null,
+    });
+    expect(read?.pageCount).toBeNull();
+    expect(read?.printedPages).toEqual({});
+  });
+
+  it("keeps the new fields when they are well-formed", () => {
+    const read = readSourceCard({
+      ...card,
+      pageCount: 12,
+      printedPages: { f1: "345" },
+      findings: [
+        {
+          claim: "C",
+          pageRef: "p. 345",
+          id: "f1",
+          quote: "workload correlated with exhaustion",
+          pdfPage: 4,
+          section: "2.1 Results",
+        },
+      ],
+    });
+
+    expect(read?.findings[0]).toEqual({
+      claim: "C",
+      pageRef: "p. 345",
+      id: "f1",
+      quote: "workload correlated with exhaustion",
+      pdfPage: 4,
+      section: "2.1 Results",
+    });
+    expect(read?.pageCount).toBe(12);
+    expect(read?.printedPages).toEqual({ f1: "345" });
+  });
+
+  it("reads a badly typed location as null, never throwing", () => {
+    const read = readSourceCard({
+      ...card,
+      pageCount: "12",
+      printedPages: { f1: 3, f2: "7" },
+      findings: [
+        { claim: "C", pdfPage: "4", section: 9, id: 5, quote: {} },
+        { claim: "D", pdfPage: 0 },
+        { claim: "E", pdfPage: 2.5 },
+      ],
+    });
+
+    expect(read?.findings[0]).toMatchObject({
+      id: "",
+      quote: "",
+      pdfPage: null,
+      section: null,
+    });
+    expect(read?.findings[1].pdfPage).toBeNull();
+    expect(read?.findings[2].pdfPage).toBeNull();
+    expect(read?.pageCount).toBeNull();
+    expect(read?.printedPages).toEqual({ f2: "7" });
+    expect(() => readSourceCard({ ...card, printedPages: [1] })).not.toThrow();
   });
 });
