@@ -106,6 +106,20 @@ describe("printed page numbers", () => {
     expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBeNull();
   });
 
+  it("ignores a section reference even when its digit stands alone", () => {
+    const text = pdfText({ 4: `${QUOTE}.\n\n3\n` });
+
+    expect(find(text, QUOTE, "§3.2").located.f1?.printedPage).toBeNull();
+    expect(find(text, QUOTE, "3.2").located.f1?.printedPage).toBeNull();
+  });
+
+  it("takes the first number of a page range, and a bare number", () => {
+    const text = pdfText({ 4: `${QUOTE}.\n\n345\n` });
+
+    expect(find(text, QUOTE, "pp. 345-350").located.f1?.printedPage).toBe("345");
+    expect(find(text, QUOTE, "345").located.f1?.printedPage).toBe("345");
+  });
+
   it("gives null when the number is on a different page", () => {
     const text = pdfText({ 4: `${QUOTE}.`, 5: "345" });
 

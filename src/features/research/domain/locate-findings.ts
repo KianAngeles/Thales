@@ -25,6 +25,9 @@ export type LocateResult = {
 };
 
 const PAGE_MARKER = /^\[Page (\d+)\][ \t]*$/;
+// A page reference ("p. 345", "pp. 345-350", "345"), not a section ("§3.2",
+// "3.2"): only the first number of a page reference is a page.
+const PAGE_REF = /^\s*(?:(?:pp?|pages?)\.?\s*)?(\d+)(?![.\d]*\d)/i;
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/;
 
 /**
@@ -140,7 +143,7 @@ export function locateFindings(
     }
 
     const segment = segments[index];
-    const printed = /\d+/.exec(finding.pageRef)?.[0] ?? null;
+    const printed = PAGE_REF.exec(finding.pageRef)?.[1] ?? null;
 
     located[finding.id] = {
       quote: finding.quote.trim(),
