@@ -82,12 +82,19 @@ export type SourceCard = {
  *    nine cards as nine-paper agreement.
  * 2. Filler named and refused, and an empty findings list stated as a valid
  *    answer.
+ * 3. Each finding carries a verbatim quote, located in the stored text.
  *
  * Stored in the card's own Json rather than a column: it describes the
  * reading, and a card written before this existed simply has none, which is
  * version 1.
  */
-export const CARD_RULES_VERSION = 2;
+export const CARD_RULES_VERSION = 3;
+
+/**
+ * The version that brought the empty-fields rule. The filler warning is about
+ * that rule alone, so a later version (quotes) must not bring it back.
+ */
+export const EMPTY_FIELDS_RULES_VERSION = 2;
 
 /** The rules version a stored card was built under. Never throws. */
 export function readCardRulesVersion(value: unknown): number {
@@ -109,7 +116,72 @@ export function cardPredatesEmptyFields(
   value: unknown,
   editedAt: Date | null,
 ): boolean {
-  return editedAt === null && readCardRulesVersion(value) < CARD_RULES_VERSION;
+  return editedAt === null && readCardRulesVersion(value) < EMPTY_FIELDS_RULES_VERSION;
+}
+
+/**
+ * A student's edited card laid over the stored one.
+ *
+ * Locations are the locator's, never the client's: `id`, `quote`, `pdfPage`
+ * and `section` come only from the stored finding with the same id, and
+ * `pageCount` and `printedPages` only from the stored card. A finding with no
+ * known id (new, or an id used twice) gets a fresh id and no location. The
+ * stored rules version is kept: an edit does not add quotes.
+ */
+export function mergeEditedCard(
+  stored: unknown,
+  edited: SourceCard,
+  newId: () => string = () => crypto.randomUUID(),
+): SourceCard & { rulesVersion: number } {
+  const previous = readSourceCard(stored);
+  const known = new Map(
+    (previous?.findings ?? []).filter((f) => f.id).map((f) => [f.id, f]),
+  );
+  const used = new Set<string>();
+
+  const findings = edited.findings.map((finding): SourceCardFinding => {
+    const match = known.get(finding.id);
+
+    if (match && !used.has(match.id)) {
+      used.add(match.id);
+
+      return {
+        claim: finding.claim,
+        pageRef: finding.pageRef,
+        id: match.id,
+        quote: match.quote,
+        pdfPage: match.pdfPage,
+        section: match.section,
+      };
+    }
+
+    return {
+      claim: finding.claim,
+      pageRef: finding.pageRef,
+      id: newId(),
+      quote: "",
+      pdfPage: null,
+      section: null,
+    };
+  });
+
+  const printedPages: Record<string, string> = {};
+
+  for (const finding of findings) {
+    const page = previous?.printedPages[finding.id];
+
+    if (page) {
+      printedPages[finding.id] = page;
+    }
+  }
+
+  return {
+    ...edited,
+    findings,
+    pageCount: previous?.pageCount ?? null,
+    printedPages,
+    rulesVersion: readCardRulesVersion(stored),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
