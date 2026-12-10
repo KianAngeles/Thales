@@ -280,3 +280,47 @@ describe("assembleSectionPack for a chapter (piece 2a)", () => {
     expect(where.sections.some).toMatchObject({ projectId: "p1", userId: "user-1" });
   });
 });
+
+describe("numbered findings for the chat", () => {
+  const twoFindings = {
+    ...card,
+    findings: [
+      { claim: "First.", pageRef: "p. 1", id: "f1" },
+      { claim: "Second.", pageRef: "", id: "" },
+      { claim: "Third.", pageRef: "p. 3", id: "f3" },
+    ],
+  };
+
+  it("keeps other callers' output byte-identical", async () => {
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: twoFindings })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    const rendered = renderPack(result.packed);
+    expect(rendered).toContain("Findings:\n- First. (p. 1)\n- Second.\n- Third. (p. 3)");
+    expect(rendered).not.toContain("F1:");
+  });
+
+  it("numbers finding lines F<n> and carries ids, an empty id keeping its number", async () => {
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: twoFindings })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    expect(result.packed[0].findingIds).toEqual(["f1", "", "f3"]);
+    const rendered = renderPack(result.packed, { numberFindings: true });
+    expect(rendered).toContain("Findings:\nF1: First. (p. 1)\nF2: Second.\nF3: Third. (p. 3)");
+  });
+
+  it("drops the ids of findings the budget trimmed away", async () => {
+    const many = {
+      ...card,
+      findings: Array.from({ length: 400 }, (_, i) => ({ claim: `Finding number ${i} ${"x".repeat(60)}`, pageRef: "", id: `f${i}` })),
+    };
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: many }), source({ id: "b", sourceCard: many }), source({ id: "c", sourceCard: many })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    const rendered = renderPack(result.packed, { numberFindings: true });
+    for (const entry of result.packed) {
+      const lines = entry.text.split("\n").filter((line) => line.startsWith("- "));
+      expect(entry.findingIds!.length).toBe(lines.length);
+      expect(entry.findingIds!.length).toBeLessThan(400);
+      expect(entry.findingIds![0]).toBe("f0");
+    }
+    expect(rendered).toContain("F1: ");
+  });
+});

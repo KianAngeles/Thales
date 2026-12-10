@@ -296,3 +296,37 @@ it("creates a fresh workspace thread titled from its first message", async () =>
   });
   expect(mocks.update).not.toHaveBeenCalled();
 });
+
+it("stores [S1.2] as a stable reference and sends the stored text on saved", async () => {
+  mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
+  mocks.buildContext.mockResolvedValue({
+    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+  });
+  mocks.streamReply.mockImplementationOnce(async function* () {
+    yield { type: "chunk", text: "Workload matters [S1.2][S1]." };
+  });
+  const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
+  const stored = "Workload matters [@source-1#f2][S1].";
+  expect(result).toContainEqual({ type: "saved", text: stored });
+  expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored });
+});
+
+it("rewrites an interrupted reply the same way", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
+  mocks.buildContext.mockResolvedValue({
+    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+  });
+  mocks.streamReply.mockImplementationOnce(async function* () {
+    yield { type: "chunk", text: "- Group by theme [S1.1].\n-" };
+    throw new Error("Stream closed");
+  });
+  try {
+    const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
+    const stored = "- Group by theme [@source-1#f1].";
+    expect(result).toContainEqual({ type: "interrupted", text: stored });
+    expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored, interrupted: true });
+  } finally {
+    log.mockRestore();
+  }
+});

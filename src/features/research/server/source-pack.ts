@@ -54,6 +54,11 @@ export type PackedSource = {
   title: string;
   /** The card, rendered for the prompt and already inside its budget. */
   text: string;
+  /**
+   * Ids of the findings present in `text`, in card order. A finding on a card
+   * from before ids exist has "" here: it keeps its number but names nothing.
+   */
+  findingIds?: string[];
 };
 
 export type ExcludedSource = {
@@ -248,20 +253,30 @@ export function packFromSources(
   }
 
   const texts = inScope.map(renderCard);
+  const cardIds = inScope.map((source) =>
+    (readSourceCard(source.sourceCard)?.findings ?? []).map((finding) => finding.id),
+  );
   const allocations = allocateBudget(
     texts.map((text) => text.length),
     PACK_TEXT_BUDGET,
   );
 
-  const packed: PackedSource[] = inScope.map((source, index) => ({
-    index: index + 1,
-    id: source.id,
-    title: source.title,
-    text:
+  const packed: PackedSource[] = inScope.map((source, index) => {
+    const text =
       texts[index].length > allocations[index]
         ? `${texts[index].slice(0, allocations[index])}\n[This card was truncated to fit the pack.]`
-        : texts[index],
-  }));
+        : texts[index];
+
+    return {
+      index: index + 1,
+      id: source.id,
+      title: source.title,
+      text,
+      // Counted from the text actually sent, so a cut that drops trailing
+      // findings drops their ids too and numbers cannot drift from ids.
+      findingIds: cardIds[index].slice(0, findingLineIndexes(text.split("\n")).length),
+    };
+  });
 
   return {
     packed,
@@ -274,13 +289,39 @@ export function packFromSources(
   };
 }
 
-/** The pack as the prompt sees it: numbered, delimited, nothing else. */
-export function renderPack(packed: PackedSource[]): string {
+/** Indexes of the finding lines: the "- " run right after "Findings:". */
+function findingLineIndexes(lines: string[]): number[] {
+  const start = lines.indexOf("Findings:");
+  if (start < 0) return [];
+  const indexes: number[] = [];
+  for (let line = start + 1; line < lines.length && lines[line].startsWith("- "); line += 1) {
+    indexes.push(line);
+  }
+  return indexes;
+}
+
+/**
+ * The pack as the prompt sees it: numbered, delimited, nothing else.
+ *
+ * `numberFindings` is the chat only: each finding line starts `F<n>: ` so the
+ * model can cite `[S2.3]`. Every other caller keeps the bullet form.
+ */
+export function renderPack(
+  packed: PackedSource[],
+  options: { numberFindings?: boolean } = {},
+): string {
   return packed
-    .map(
-      (source) =>
-        `=== [S${source.index}] ===\n${source.text}`,
-    )
+    .map((source) => {
+      let text = source.text;
+      if (options.numberFindings) {
+        const lines = text.split("\n");
+        findingLineIndexes(lines).forEach((line, number) => {
+          lines[line] = `F${number + 1}: ${lines[line].slice(2)}`;
+        });
+        text = lines.join("\n");
+      }
+      return `=== [S${source.index}] ===\n${text}`;
+    })
     .join("\n\n");
 }
 

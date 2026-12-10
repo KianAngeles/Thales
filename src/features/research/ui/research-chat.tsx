@@ -229,6 +229,12 @@ export function ResearchChat({
           }
           if (event.type === "saved") {
             terminal = true;
+            // The stored text has [S2.3] rewritten to stable references.
+            if (typeof event.text === "string") {
+              const stored = event.text;
+              setTurns((current) => current.map((turn, i) =>
+                i === current.length - 1 && turn.role === "assistant" ? { ...turn, text: stored } : turn));
+            }
             continue;
           }
           if (event.type === "interrupted" || event.type === "error") terminal = true;

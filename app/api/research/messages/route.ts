@@ -31,6 +31,7 @@ import {
 } from "@/src/features/research/server/chat-search";
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
+import { storeFindingCitations } from "@/src/features/research/domain/chat-citations";
 import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
@@ -486,17 +487,20 @@ export async function POST(request: NextRequest) {
           if (!fullText.trim()) {
             emit({ type: "error", message: researchReplyFailure, clearReply: true });
           } else {
+            // [S2.3] becomes a stable [@source#finding] before it is stored, so
+            // a card edited later cannot retarget an old chip.
+            const storedText = storeFindingCitations(fullText, context.sourceIds, context.findingIdsBySource ?? {});
             await prisma.chatMessage.create({
               data: {
                 sessionId: session.id,
                 role: ChatMessageRole.ASSISTANT,
-                content: storeResearchReply(fullText, interrupted),
+                content: storeResearchReply(storedText, interrupted),
                 researchSourceIds: context.sourceIds,
                 provider: replyProvider,
                 model: replyModel,
               },
             });
-            emit(interrupted ? { type: "interrupted", text: fullText } : { type: "saved" });
+            emit(interrupted ? { type: "interrupted", text: storedText } : { type: "saved", text: storedText });
           }
         } catch (error) {
           console.error("[research.chat] could not save reply:", error);

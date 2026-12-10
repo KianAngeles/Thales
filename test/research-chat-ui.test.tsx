@@ -607,3 +607,16 @@ it("exposes the composer height so a card footer can stick above it", () => {
   act(() => notify());
   expect(holder?.style.getPropertyValue("--chat-composer-height")).toBe("160px");
 });
+
+it("replaces the streamed reply with the stored text from the saved event", async () => {
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "saved-chat" },
+    { type: "chunk", text: "Streamed reply." },
+    { type: "saved", text: "Stored reply." },
+  ].map((event) => JSON.stringify(event) + "\n").join("")));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "Compare" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText("Stored reply.")).toBeTruthy();
+  expect(screen.queryByText("Streamed reply.")).toBeNull();
+});
