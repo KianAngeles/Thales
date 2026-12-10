@@ -276,9 +276,11 @@ export function ContextPanelToggle() {
   );
 }
 
-export function ContextLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+export function ContextLink({ href, children, className, title, "aria-label": ariaLabel }: {
+  href: string; children: ReactNode; className?: string; title?: string; "aria-label"?: string;
+}) {
   const panel = useResearchContextPanel();
-  return <Link href={href} prefetch={false} className={className} onNavigate={() => panel?.followLink(href)}>{children}</Link>;
+  return <Link href={href} prefetch={false} className={className} title={title} aria-label={ariaLabel} onNavigate={() => panel?.followLink(href)}>{children}</Link>;
 }
 
 export function ProjectContextPanel({ data }: { data: ProjectContextData }) {

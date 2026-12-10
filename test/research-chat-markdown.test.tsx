@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/research/p1",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
+import type { FindingLocation } from "@/src/features/research/domain/finding-location";
+
+afterEach(cleanup);
+
+const sources = new Map([["s1", { id: "s1", label: "Okano 2019", title: "Okano paper" }]]);
+const location = (over: Partial<FindingLocation> = {}): FindingLocation => ({
+  findingId: "f2", label: "p. 344", quote: "the exact quote", pdfPage: 4, section: null, ...over,
+});
+
+function renderText(text: string, over: Partial<Parameters<typeof ResearchChatMarkdown>[0]> = {}) {
+  return render(
+    <ResearchChatMarkdown text={text} answerId="a" sourceIds={["s1"]} sources={sources}
+      projectId="p1" chatSessionId="chat1"
+      findingLocations={{ s1: { f2: location() } }}
+      findingIdsBySource={{ s1: ["f1", "f2"] }} {...over} />,
+  );
+}
+
+it("renders a stored finding citation as a location chip linking to the finding", () => {
+  renderText("A claim [@s1#f2].");
+  const link = screen.getByRole("link", { name: /Okano 2019 · p\. 344/ });
+  expect(link.textContent).toBe("Okano 2019 · p. 344");
+  const href = link.getAttribute("href") ?? "";
+  expect(href).toContain("panel=sources");
+  expect(href).toContain("source=s1");
+  expect(href).toContain("finding=f2");
+  expect(href).toContain("chat=chat1");
+  expect(link.getAttribute("title")).toContain("the exact quote");
+  expect(link.getAttribute("aria-label")).toContain("the exact quote");
+  expect(link.className).toMatch(/min-w-0|max-w-/);
+  expect(link.querySelector(".truncate")).not.toBeNull();
+});
+
+it("renders a live [S1.2] through the pack's finding order", () => {
+  renderText("A claim [S1.2].");
+  expect(screen.getByRole("link", { name: /Okano 2019 · p\. 344/ })).toBeTruthy();
+});
+
+it("falls back to the paper chip when the finding is gone from the card", () => {
+  renderText("A claim [@s1#gone].");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByText("Okano 2019")).toBeTruthy();
+});
+
+it("falls back to the paper chip when the card was re-read and ids changed", () => {
+  renderText("A claim [@s1#f2].", { findingLocations: { s1: { n9: location({ findingId: "n9", label: "p. 12" }) } }, findingIdsBySource: { s1: ["n8", "n9"] } });
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText(/p\. 12/)).toBeNull();
+  expect(screen.getByText("Okano 2019")).toBeTruthy();
+});
+
+it("falls back to the paper chip when the finding has no location", () => {
+  renderText("A claim [@s1#f2].", { findingLocations: { s1: {} } });
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByText("Okano 2019")).toBeTruthy();
+});
+
+it("shows a quote with markup as text", () => {
+  const { container } = renderText("A claim [@s1#f2].", {
+    findingLocations: { s1: { f2: location({ quote: "<script>alert(1)</script>" }) } },
+  });
+  expect(container.querySelector("script")).toBeNull();
+  expect(screen.getByRole("link").getAttribute("title")).toContain("<script>alert(1)</script>");
+});

@@ -7,6 +7,7 @@ import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-ha
 import { continueResearchReply, researchReplyFailure, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatTurn, ResearchChatTurnCard } from "@/src/features/research/domain/chats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
+import type { FindingLocation } from "@/src/features/research/domain/finding-location";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { detectDraftRequest, WRITE_HANDOFF_INTENT } from "@/src/features/research/domain/write-handoff";
@@ -43,6 +44,10 @@ export type ResearchChatProps = {
   title?: string;
   initialTurns?: ResearchChatTurn[];
   sources?: Map<string, ClaimSourceLabel>;
+  /** Verified locations by source, then finding id; computed on the server. */
+  findingLocations?: Record<string, Record<string, FindingLocation>>;
+  /** Each source's finding ids in card order, for a live [S2.3]. */
+  findingIdsBySource?: Record<string, string[]>;
   writeSections?: readonly WriteHandoffSection[];
   onChatCreated?: (chat: ProjectResearchChat) => void;
 };
@@ -50,7 +55,7 @@ export type ResearchChatProps = {
 const NO_TURNS: ResearchChatTurn[] = [];
 
 export function ResearchChat({
-  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, writeSections = [], onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, findingIdsBySource, writeSections = [], onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -337,7 +342,9 @@ export function ResearchChat({
                           <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref}
                             onSearch={(query) => { void send(query, PAPER_SEARCH_INTENT); }} />
                         ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
-                          sourceIds={turn.sourceIds} sources={sources} />
+                          sourceIds={turn.sourceIds} sources={sources}
+                          projectId={projectId} chatSessionId={sessionId ?? createdSessionId ?? sessionRef.current}
+                          findingLocations={findingLocations} findingIdsBySource={findingIdsBySource} />
                           : sending && index === turns.length - 1 ? <span className="text-faint">Thinking…</span> : null}
                       </div>
                     )}

@@ -13,6 +13,8 @@ import {
   readSavedQuestion,
 } from "@/src/features/research/domain/question";
 import { researchChatHref } from "@/src/features/research/domain/chats";
+import { findingLocation, type FindingLocation } from "@/src/features/research/domain/finding-location";
+import { readSourceCard } from "@/src/features/research/domain/source-card";
 import { listProjectResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { ResearchLaunchNote } from "@/src/features/research/ui/research-launch-note";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -150,6 +152,23 @@ export default async function ResearchProjectPage(props: {
       return [source.id, { id: source.id, label, title: source.title }];
     }),
   );
+
+  // Verified locations for chat citations, from the cards already fetched. A
+  // chip resolves its finding against this, so an edited card cannot make an
+  // old chip show another finding's page.
+  const findingLocations: Record<string, Record<string, FindingLocation>> = {};
+  const findingIdsBySource: Record<string, string[]> = {};
+  for (const source of sources) {
+    const card = readSourceCard(source.sourceCard);
+    if (!card) continue;
+    findingIdsBySource[source.id] = card.findings.map((finding) => finding.id);
+    const located: Record<string, FindingLocation> = {};
+    for (const finding of card.findings) {
+      const location = findingLocation(source, card, finding);
+      if (location) located[finding.id] = location;
+    }
+    findingLocations[source.id] = located;
+  }
 
   // The note rows carry a sourceId, not a title. Resolved from the sources
   // already fetched rather than by a join, so the project-level list can say
@@ -461,6 +480,8 @@ export default async function ResearchProjectPage(props: {
         sessionId: initialChat?.id,
         initialTurns: initialChat?.turns,
         sources: sourceLabels,
+        findingLocations,
+        findingIdsBySource,
         writeSections,
       }}
     />

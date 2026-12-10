@@ -1,9 +1,10 @@
 import type { Element, Root } from "hast";
 import { createContext, useContext, useState, type ComponentPropsWithoutRef } from "react";
 import type { Components, ExtraProps } from "react-markdown";
+import { findingHref, type FindingLocation } from "@/src/features/research/domain/finding-location";
 import { segmentResearchChatCitations } from "@/src/features/research/domain/chat-citations";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
-import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
+import { ContextLink, useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { StudyPartnerMarkdown } from "@/src/features/study-partner/ui/study-partner-markdown";
 
 const claimBlocks = new Set(["p", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "pre", "hr", "br"]);
@@ -15,7 +16,11 @@ const visibleCitationsPerClaim = 3;
 const tagClass = "inline-flex h-5 items-center whitespace-nowrap rounded-control border px-[7px] align-[1px] text-label font-medium leading-none";
 const idleTag = "border-border-stronger bg-surface-2 text-body";
 
-function citationChips(sourceIds: readonly string[], counts: Map<string, number>) {
+function citationChips(
+  sourceIds: readonly string[],
+  counts: Map<string, number>,
+  findingIdsBySource: FindingIdsBySource,
+) {
   let claim: Element[] = [];
   let group = 0;
   let afterSentence = false;
@@ -56,7 +61,7 @@ function citationChips(sourceIds: readonly string[], counts: Map<string, number>
       }
       if (child.type !== "text") continue;
 
-      const parts = segmentResearchChatCitations(child.value, sourceIds);
+      const parts = segmentResearchChatCitations(child.value, sourceIds, findingIdsBySource);
       if (!parts.some((part) => part.kind === "citation")) {
         visitProse(child.value);
         continue;
@@ -73,6 +78,7 @@ function citationChips(sourceIds: readonly string[], counts: Map<string, number>
           type: "element", tagName: "span",
           properties: { dataResearchSourceId: id, dataResearchCitationOccurrence: occurrence }, children: [],
         };
+        if (id && part.findingId) chip.properties.dataResearchFindingId = part.findingId;
         if (id) claim.push(chip);
         return chip;
       });
@@ -90,7 +96,13 @@ function citationChips(sourceIds: readonly string[], counts: Map<string, number>
   };
 }
 
+type FindingIdsBySource = Readonly<Record<string, readonly string[]>>;
+type FindingLocations = Readonly<Record<string, Readonly<Record<string, FindingLocation>>>>;
+
 type AnswerSources = {
+  projectId?: string;
+  chatSessionId?: string | null;
+  findingLocations: FindingLocations;
   answerId: string;
   sourceIds: readonly string[];
   sources?: Map<string, ClaimSourceLabel>;
@@ -114,8 +126,9 @@ function CitationSpan({ node, children }: ComponentPropsWithoutRef<"span"> & Ext
     </span>
   );
 
+  const findingId = node?.properties.dataResearchFindingId;
   const group = node?.properties.dataResearchCitationGroup;
-  if (typeof group !== "number") return <SourceChip answer={answer} id={id} occurrence={node?.properties.dataResearchCitationOccurrence} />;
+  if (typeof group !== "number") return <SourceChip answer={answer} id={id} occurrence={node?.properties.dataResearchCitationOccurrence} findingId={findingId} />;
   const count = node?.properties.dataResearchCitationOverflow;
   const expanded = answer.expanded.has(group);
   return (
@@ -126,15 +139,33 @@ function CitationSpan({ node, children }: ComponentPropsWithoutRef<"span"> & Ext
           {expanded ? "Show fewer" : `+${count} more`}
         </button>
       )}
-      {expanded && <SourceChip answer={answer} id={id} occurrence={node?.properties.dataResearchCitationOccurrence} />}
+      {expanded && <SourceChip answer={answer} id={id} occurrence={node?.properties.dataResearchCitationOccurrence} findingId={findingId} />}
     </>
   );
 }
 
-function SourceChip({ answer, id, occurrence }: { answer: AnswerSources; id: string; occurrence: unknown }) {
+function SourceChip({ answer, id, occurrence, findingId }: { answer: AnswerSources; id: string; occurrence: unknown; findingId?: unknown }) {
   const panel = useResearchContextPanel();
   const source = answer.sources?.get(id);
   if (!source) return <span className={tagClass + " border-border-strong text-muted"}>Source removed</span>;
+  // Resolved against the live card: a finding that is gone, or has no
+  // location, cites the paper rather than another finding's page.
+  const location = typeof findingId === "string" ? answer.findingLocations[id]?.[findingId] : undefined;
+  if (location && answer.projectId) {
+    const text = `${source.label} · ${location.label}`;
+    const full = `${text}. Quote: "${location.quote}"`;
+    const open = panel?.open && panel.sourceId === id;
+    return (
+      <ContextLink href={findingHref(answer.projectId, answer.chatSessionId ?? null, id, location.findingId)}
+        title={full} aria-label={`Open ${full}`}
+        className="group mx-0.5 inline-flex min-h-11 min-w-0 max-w-full items-center justify-center align-middle focus-visible:outline-none sm:min-h-0">
+        <span className={tagClass + " min-w-0 max-w-full transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring " +
+          (open ? "border-primary bg-primary text-on-primary" : idleTag + " group-hover:border-faint group-hover:text-foreground")}>
+          <span className="min-w-0 truncate">{text}</span>
+        </span>
+      </ContextLink>
+    );
+  }
   if (!panel) return <span className={tagClass + " " + idleTag}>{source.label}</span>;
   const active = panel.open && panel.sourceId === id;
   return (
@@ -161,11 +192,17 @@ const researchComponents: Components = {
   span: CitationSpan,
 };
 
-export function ResearchChatMarkdown({ text, answerId, sourceIds = [], sources }: {
+export function ResearchChatMarkdown({
+  text, answerId, sourceIds = [], sources, projectId, chatSessionId, findingLocations = {}, findingIdsBySource = {},
+}: {
   text: string;
   answerId: string;
   sourceIds?: readonly string[];
   sources?: Map<string, ClaimSourceLabel>;
+  projectId?: string;
+  chatSessionId?: string | null;
+  findingLocations?: FindingLocations;
+  findingIdsBySource?: FindingIdsBySource;
 }) {
   const counts = new Map<string, number>();
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
@@ -178,8 +215,8 @@ export function ResearchChatMarkdown({ text, answerId, sourceIds = [], sources }
     });
   }
   return (
-    <AnswerSourcesContext.Provider value={{ answerId, sourceIds, sources, counts, expanded, toggle }}>
-      <StudyPartnerMarkdown content={text} skipHtml rehypePlugins={[citationChips(sourceIds, counts)]} components={researchComponents} />
+    <AnswerSourcesContext.Provider value={{ projectId, chatSessionId, findingLocations, answerId, sourceIds, sources, counts, expanded, toggle }}>
+      <StudyPartnerMarkdown content={text} skipHtml rehypePlugins={[citationChips(sourceIds, counts, findingIdsBySource)]} components={researchComponents} />
     </AnswerSourcesContext.Provider>
   );
 }
