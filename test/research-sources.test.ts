@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   deleteMany: vi.fn(),
   aggregate: vi.fn(),
   transaction: vi.fn(),
+  executeRaw: vi.fn(),
   createPdfDocumentFromUpload: vi.fn(),
 }));
 
@@ -45,6 +46,7 @@ vi.mock("@/src/lib/db/client", () => ({
       aggregate: mocks.aggregate,
     },
     $transaction: mocks.transaction,
+    $executeRaw: mocks.executeRaw,
   },
 }));
 
@@ -351,6 +353,19 @@ describe("re-deriving the tier", () => {
 });
 
 describe("reordering", () => {
+  type Sql = { text: string; values: unknown[] };
+  const sent = () => mocks.transaction.mock.calls[0][0] as Sql[];
+
+  beforeEach(() => {
+    // Each statement stays lazy, as Prisma's are, so the batch can be read.
+    mocks.executeRaw.mockImplementation((sql: Sql) => sql);
+    mocks.findMany.mockResolvedValue([
+      { id: "s1", position: 0 },
+      { id: "s2", position: 1 },
+      { id: "s3", position: 2 },
+    ]);
+  });
+
   it("writes both position passes in one batched transaction", async () => {
     // §7: the transaction pooler makes the interactive callback form unsafe,
     // so this is the array form — a batched statement set, not a session.
@@ -358,27 +373,43 @@ describe("reordering", () => {
 
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(Array.isArray(mocks.transaction.mock.calls[0][0])).toBe(true);
-    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(6);
+    // Two set-based statements, however many sources move.
+    expect(sent()).toHaveLength(2);
+    expect(mocks.updateMany).not.toHaveBeenCalled();
   });
 
   it("scopes each write to the caller and the project", async () => {
     await reorderSources("user-1", "p1", ["s2", "s1"]);
 
-    for (const call of mocks.updateMany.mock.calls) {
-      expect(call[0].where).toEqual(
-        expect.objectContaining({ userId: "user-1", projectId: "p1" }),
-      );
+    expect(mocks.findMany.mock.calls[0][0].where).toEqual(
+      expect.objectContaining({ userId: "user-1", projectId: "p1" }),
+    );
+    for (const statement of sent()) {
+      expect(statement.text).toMatch(/"projectId" = \$\d+ AND s\."userId" = \$\d+/);
+      expect(statement.values).toEqual(expect.arrayContaining(["p1", "user-1"]));
     }
   });
 
   it("parks all sources below zero before assigning contiguous final positions", async () => {
     await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
 
-    const positions = mocks.updateMany.mock.calls.map((call) => call[0].data.position);
-    expect(positions).toEqual([-1, -2, -3, 0, 1, 2]);
-    expect(mocks.updateMany.mock.calls.map((call) => call[0].where.id)).toEqual([
-      "s3", "s1", "s2", "s3", "s1", "s2",
-    ]);
+    const [park, final] = sent();
+    expect(park.values.slice(0, 2)).toEqual([["s3", "s1", "s2"], [-1, -2, -3]]);
+    expect(final.values.slice(0, 2)).toEqual([["s3", "s1", "s2"], [0, 1, 2]]);
+  });
+
+  it("writes only the sources that move, from their current positions", async () => {
+    await reorderSources("user-1", "p1", ["s1", "s3", "s2"]);
+
+    const [park, final] = sent();
+    expect(park.values[0]).toEqual(["s3", "s2"]);
+    expect(final.values.slice(0, 2)).toEqual([["s3", "s2"], [1, 2]]);
+  });
+
+  it("sends nothing when the order is already in place", async () => {
+    await reorderSources("user-1", "p1", ["s1", "s2", "s3"]);
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it("does nothing when handed an empty order", async () => {

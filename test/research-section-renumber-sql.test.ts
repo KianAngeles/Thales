@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { beforeEach, describe, expect, it } from "vitest";
-import { sectionColumnUpdate, sectionRenumberSql } from "@/src/features/research/server/renumber";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sectionColumnUpdate, sectionRenumberSql, sourcePositionSql } from "@/src/features/research/server/renumber";
 
 // The outline renumber as two set-based statements (follow-up to PR #185),
 // executed against the real schema rather than read. Each statement is one
@@ -149,5 +149,122 @@ describe("the set-based word-target write", () => {
       { id: "p1a", wordTarget: 100 },
       { id: "p1b", wordTarget: null },
     ]);
+  });
+});
+
+// --- Sources: the same set-based renumber, on "ResearchSource"."position" ---
+//
+// Its own database, built from the R2 migration that creates ResearchSource
+// and its non-deferrable unique index on (projectId, position). The ALTER TYPE
+// statements extend enums from earlier migrations, which are not replayed.
+
+describe("the set-based source renumber", () => {
+  let sources: PGlite;
+  const SOURCE_MIGRATION = "prisma/migrations/20260905120000_add_research_source_and_note/migration.sql";
+  const scope = { projectId: "p1", userId: "u1" };
+
+  async function insertSource(id: string, position: number, owner: { projectId?: string; userId?: string } = {}) {
+    await sources.query(
+      `INSERT INTO "ResearchSource" ("id", "title", "access", "origin", "position", "updatedAt", "projectId", "userId")
+       VALUES ($1, $1, 'METADATA_ONLY', 'MANUAL', $2, NOW(), $3, $4)`,
+      [id, position, owner.projectId ?? "p1", owner.userId ?? "u1"],
+    );
+  }
+
+  async function positions(projectId = "p1") {
+    const { rows } = await sources.query<{ id: string; position: number }>(
+      `SELECT "id", "position" FROM "ResearchSource" WHERE "projectId" = $1 ORDER BY "position"`,
+      [projectId],
+    );
+    return rows;
+  }
+
+  async function run(statements: { text: string; values: unknown[] }[]) {
+    await sources.transaction(async (tx) => {
+      for (const statement of statements) await tx.query(statement.text, statement.values);
+    });
+  }
+
+  const currentOf = async (projectId = "p1") => new Map((await positions(projectId)).map(({ id, position }) => [id, position]));
+
+  beforeAll(async () => {
+    sources = new PGlite();
+    await sources.exec(`
+      CREATE TYPE "AiProvider" AS ENUM ('GEMINI', 'GROQ', 'OPENROUTER');
+      CREATE TABLE "User" ("id" TEXT PRIMARY KEY);
+      CREATE TABLE "Document" ("id" TEXT PRIMARY KEY);
+      CREATE TABLE "ResearchProject" ("id" TEXT PRIMARY KEY);
+    `);
+    await sources.exec(readFileSync(SOURCE_MIGRATION, "utf8")
+      .replace(/^ALTER TYPE "(?:DocumentOrigin|UsageFeature|ProgressEventType)"[^;]*;$/gm, ""));
+    await sources.exec(`INSERT INTO "User" VALUES ('u1'), ('u2'); INSERT INTO "ResearchProject" VALUES ('p1'), ('p2');`);
+  }, 60_000);
+
+  afterAll(async () => {
+    await sources?.close();
+  });
+
+  beforeEach(async () => {
+    await sources.exec(`DELETE FROM "ResearchSource";`);
+  });
+
+  it("swaps two sources without tripping the unique position index", async () => {
+    await insertSource("a", 0);
+    await insertSource("b", 1);
+
+    await run(sourcePositionSql(scope, ["b", "a"], await currentOf()));
+
+    expect(await positions()).toEqual([{ id: "b", position: 0 }, { id: "a", position: 1 }]);
+  });
+
+  it("needs the parking statement: writing final positions in one statement collides", async () => {
+    await insertSource("a", 0);
+    await insertSource("b", 1);
+    const [, final] = sourcePositionSql(scope, ["b", "a"], await currentOf());
+
+    await expect(run([final])).rejects.toThrow('unique constraint "ResearchSource_projectId_position_key"');
+    expect(await positions()).toEqual([{ id: "a", position: 0 }, { id: "b", position: 1 }]);
+  });
+
+  it("moves the last of 50 sources to first in two statements", async () => {
+    const ids = Array.from({ length: 50 }, (_, index) => "s" + index);
+    for (const [index, id] of ids.entries()) await insertSource(id, index);
+    const order = [ids[49], ...ids.slice(0, 49)];
+
+    const statements = sourcePositionSql(scope, order, await currentOf());
+    await run(statements);
+
+    expect(statements).toHaveLength(2);
+    expect((await positions()).map(({ id }) => id)).toEqual(order);
+    expect((await positions()).map(({ position }) => position)).toEqual(ids.map((_, index) => index));
+  });
+
+  it("only touches the rows that move", async () => {
+    for (const [index, id] of ["a", "b", "c", "d"].entries()) await insertSource(id, index);
+
+    const [park, final] = sourcePositionSql(scope, ["a", "c", "b", "d"], await currentOf());
+
+    expect(park.values[0]).toEqual(["c", "b"]);
+    expect(final.values[0]).toEqual(["c", "b"]);
+    expect(final.values[1]).toEqual([1, 2]);
+  });
+
+  it("changes nothing for an id from another project or another owner", async () => {
+    await insertSource("a", 0);
+    await insertSource("b", 1);
+    await insertSource("theirs", 0, { projectId: "p2", userId: "u2" });
+
+    // Their id sent in this project's order: nothing in scope matches it.
+    await run(sourcePositionSql(scope, ["theirs"], await currentOf()));
+    // This project's ids under another owner, or another project: nothing either.
+    await run(sourcePositionSql({ projectId: "p1", userId: "u2" }, ["b", "a"], await currentOf()));
+    await run(sourcePositionSql({ projectId: "p2", userId: "u1" }, ["b", "a"], await currentOf()));
+
+    expect(await positions()).toEqual([{ id: "a", position: 0 }, { id: "b", position: 1 }]);
+    expect(await positions("p2")).toEqual([{ id: "theirs", position: 0 }]);
+  });
+
+  it("sends no statements for an order already in place", () => {
+    expect(sourcePositionSql(scope, ["a", "b", "c"], new Map([["a", 0], ["b", 1], ["c", 2]]))).toEqual([]);
   });
 });
