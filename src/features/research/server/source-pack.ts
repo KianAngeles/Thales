@@ -59,6 +59,8 @@ export type PackedSource = {
    * from before ids exist has "" here: it keeps its number but names nothing.
    */
   findingIds?: string[];
+  /** Offsets in `text` where each kept finding's `- ` line starts, parallel to `findingIds`. */
+  findingStarts?: number[];
 };
 
 export type ExcludedSource = {
@@ -98,12 +100,18 @@ function renderCard(source: {
   publication: string | null;
   sourceCard: unknown;
   cardPartialRead?: boolean;
-}): string {
+}): { text: string; findingStarts: number[]; findingIds: string[] } {
   const card = readSourceCard(source.sourceCard);
 
   if (!card) {
-    return "";
+    return { text: "", findingStarts: [], findingIds: [] };
   }
+
+  const findingLines = card.findings.map(
+    (finding) => `- ${finding.claim}${finding.pageRef ? ` (${finding.pageRef})` : ""}`,
+  );
+  const findingsBlock =
+    findingLines.length > 0 ? `Findings:\n${findingLines.join("\n")}` : null;
 
   const method = Object.entries({
     Design: card.method.design,
@@ -116,7 +124,7 @@ function renderCard(source: {
     .map(([label, value]) => `${label}: ${value}`)
     .join("; ");
 
-  return [
+  const lines = [
     `Title: ${source.title}`,
     // Beside the title rather than at the end, where fitting the pack would cut
     // it first. The model should weigh a silence from this source as possibly
@@ -128,14 +136,7 @@ function renderCard(source: {
     source.publication ? `Venue: ${source.publication}` : null,
     card.objective ? `Objective: ${card.objective}` : null,
     method ? `Method: ${method}` : null,
-    card.findings.length > 0
-      ? `Findings:\n${card.findings
-          .map(
-            (finding) =>
-              `- ${finding.claim}${finding.pageRef ? ` (${finding.pageRef})` : ""}`,
-          )
-          .join("\n")}`
-      : null,
+    findingsBlock,
     card.limitations.length > 0
       ? `Stated limitations: ${card.limitations.join("; ")}`
       : null,
@@ -143,8 +144,28 @@ function renderCard(source: {
       ? `Relevance to the question: ${card.relevanceToQuestion}`
       : null,
   ]
-    .filter((line): line is string => line !== null)
-    .join("\n");
+    .filter((line): line is string => line !== null);
+
+  // Offsets are recorded where the lines are built, never recovered from the
+  // text: a claim may itself contain newlines or a leading "- ".
+  const findingStarts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    if (line === findingsBlock) {
+      let at = offset + "Findings:\n".length;
+      for (const findingLine of findingLines) {
+        findingStarts.push(at);
+        at += findingLine.length + 1;
+      }
+    }
+    offset += line.length + 1;
+  }
+
+  return {
+    text: lines.join("\n"),
+    findingStarts,
+    findingIds: card.findings.map((finding) => finding.id),
+  };
 }
 
 /**
@@ -252,29 +273,31 @@ export function packFromSources(
     });
   }
 
-  const texts = inScope.map(renderCard);
-  const cardIds = inScope.map((source) =>
-    (readSourceCard(source.sourceCard)?.findings ?? []).map((finding) => finding.id),
-  );
+  const cards = inScope.map(renderCard);
   const allocations = allocateBudget(
-    texts.map((text) => text.length),
+    cards.map((card) => card.text.length),
     PACK_TEXT_BUDGET,
   );
 
   const packed: PackedSource[] = inScope.map((source, index) => {
-    const text =
-      texts[index].length > allocations[index]
-        ? `${texts[index].slice(0, allocations[index])}\n[This card was truncated to fit the pack.]`
-        : texts[index];
+    const card = cards[index];
+    const cut = card.text.length > allocations[index];
+    const text = cut
+      ? `${card.text.slice(0, allocations[index])}\n[This card was truncated to fit the pack.]`
+      : card.text;
+    // A finding survives a cut only when its "- " marker is inside it, so a
+    // cut that drops trailing findings drops their ids too.
+    const kept = cut
+      ? card.findingStarts.filter((start) => start + 2 <= allocations[index]).length
+      : card.findingStarts.length;
 
     return {
       index: index + 1,
       id: source.id,
       title: source.title,
       text,
-      // Counted from the text actually sent, so a cut that drops trailing
-      // findings drops their ids too and numbers cannot drift from ids.
-      findingIds: cardIds[index].slice(0, findingLineIndexes(text.split("\n")).length),
+      findingIds: card.findingIds.slice(0, kept),
+      findingStarts: card.findingStarts.slice(0, kept),
     };
   });
 
@@ -289,22 +312,13 @@ export function packFromSources(
   };
 }
 
-/** Indexes of the finding lines: the "- " run right after "Findings:". */
-function findingLineIndexes(lines: string[]): number[] {
-  const start = lines.indexOf("Findings:");
-  if (start < 0) return [];
-  const indexes: number[] = [];
-  for (let line = start + 1; line < lines.length && lines[line].startsWith("- "); line += 1) {
-    indexes.push(line);
-  }
-  return indexes;
-}
-
 /**
  * The pack as the prompt sees it: numbered, delimited, nothing else.
  *
  * `numberFindings` is the chat only: each finding line starts `F<n>: ` so the
- * model can cite `[S2.3]`. Every other caller keeps the bullet form.
+ * model can cite `[S2.3]`. Numbers follow the recorded finding offsets, never
+ * the text's line structure, so a claim containing newlines cannot shift them.
+ * Every other caller keeps the bullet form.
  */
 export function renderPack(
   packed: PackedSource[],
@@ -313,12 +327,12 @@ export function renderPack(
   return packed
     .map((source) => {
       let text = source.text;
-      if (options.numberFindings) {
-        const lines = text.split("\n");
-        findingLineIndexes(lines).forEach((line, number) => {
-          lines[line] = `F${number + 1}: ${lines[line].slice(2)}`;
-        });
-        text = lines.join("\n");
+      if (options.numberFindings && source.findingStarts) {
+        // From the end, so earlier offsets stay valid as the marker grows.
+        for (let number = source.findingStarts.length; number > 0; number -= 1) {
+          const at = source.findingStarts[number - 1];
+          text = `${text.slice(0, at)}F${number}: ${text.slice(at + 2)}`;
+        }
       }
       return `=== [S${source.index}] ===\n${text}`;
     })
