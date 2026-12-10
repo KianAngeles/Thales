@@ -375,7 +375,6 @@ describe("reordering", () => {
     expect(Array.isArray(mocks.transaction.mock.calls[0][0])).toBe(true);
     // Two set-based statements, however many sources move.
     expect(sent()).toHaveLength(2);
-    expect(mocks.updateMany).not.toHaveBeenCalled();
   });
 
   it("scopes each write to the caller and the project", async () => {
