@@ -26,8 +26,14 @@ function citationChips(
   let afterSentence = false;
 
   function closeClaim() {
-    if (claim.length > visibleCitationsPerClaim) {
-      const overflow = claim.slice(visibleCitationsPerClaim);
+    // Three sources per claim, not three chips: [S2.1][S2.2] is one source.
+    const shown = new Set<unknown>();
+    for (const chip of claim) {
+      if (shown.size === visibleCitationsPerClaim) break;
+      shown.add(chip.properties.dataResearchSourceId);
+    }
+    const overflow = claim.filter((chip) => !shown.has(chip.properties.dataResearchSourceId));
+    if (overflow.length > 0) {
       group += 1;
       overflow[0].properties.dataResearchCitationOverflow = overflow.length;
       for (const chip of overflow) chip.properties.dataResearchCitationGroup = group;

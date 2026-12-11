@@ -189,13 +189,13 @@ const chatSourceLabels = new Map([
   [queued.id, { id: queued.id, label: queued.title }],
 ]);
 
-function mountCitations(width: number, text = "**Recall** [S1, S2]. Again [S1]. [S3] [S9].") {
+function mountCitations(width: number, text = "**Recall** [S1, S2]. Again [S1]. [S3] [S9].", sourceIds = [paper.id, queued.id, "deleted"]) {
   viewport(width);
   const data = fixtures();
   const element = (source?: typeof paper | typeof queued) => (
     <StrictMode><ProjectContextProvider userId={data.userId}>
       <ResearchChatMarkdown text={text}
-        answerId="answer-1" sourceIds={[paper.id, queued.id, "deleted"]} sources={chatSourceLabels} />
+        answerId="answer-1" sourceIds={sourceIds} sources={chatSourceLabels} />
       <ResearchChatMarkdown text="Another answer [S1]."
         answerId="answer-2" sourceIds={[paper.id]} sources={chatSourceLabels} />
       <MeasuredContextPanel data={{ ...data, sourceDetail: source ? {
@@ -215,17 +215,20 @@ function mountCitations(width: number, text = "**Recall** [S1, S2]. Again [S1]. 
 }
 
 it("clicks a visible chip and counts and highlights the collapsed occurrences too", async () => {
-  mountCitations(1360, "Recall improved [1-2, 2, 1, 1].");
+  // Source 1 is the fourth source in this claim, so both its chips collapse.
+  mountCitations(1360, "Recall improved [2, 3, 4, 1, 1].", [paper.id, queued.id, "deleted", "gone"]);
   const name = "Open source 1: " + paper.title;
   const [visible] = screen.getAllByRole("button", { name });
   fireEvent.click(visible);
   const panel = screen.getByRole("complementary", { name: "Project panel" });
-  expect(within(panel).getByText("Cited 3 times in this answer")).toBeTruthy();
+  expect(within(panel).getByText("Cited 1 time in this answer")).toBeTruthy();
   expect(visible.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: paper.title })));
   fireEvent.click(screen.getByRole("button", { name: "+2 more" }));
   const active = screen.getAllByRole("button", { name, pressed: true });
-  expect(active).toHaveLength(4); // Three in this answer and one in the other answer.
+  expect(active).toHaveLength(3); // Two in the first answer and one in the other answer.
+  fireEvent.click(active[0]);
+  expect(within(panel).getByText("Cited 2 times in this answer")).toBeTruthy();
 });
 
 it("opens the cited row, highlights matching chips, and switches source in place", async () => {

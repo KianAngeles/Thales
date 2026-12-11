@@ -74,3 +74,22 @@ it("shows a quote with markup as text", () => {
   expect(container.querySelector("script")).toBeNull();
   expect(screen.getByRole("link").getAttribute("title")).toContain("<script>alert(1)</script>");
 });
+
+const four = new Map(["s1", "s2", "s3", "s4"].map((id, i) => [id, { id, label: `Author${i + 1} 2019`, title: id }]));
+
+it("counts sources, not findings, toward the three shown per claim", () => {
+  renderText("A claim [S2.1][S2.2][S3][S4].", {
+    sourceIds: ["s1", "s2", "s3", "s4"], sources: four, findingLocations: {}, findingIdsBySource: { s2: ["f1", "f2"] },
+  });
+  expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
+  expect(screen.getAllByText("Author2 2019")).toHaveLength(2);
+  expect(screen.getByText("Author4 2019")).toBeTruthy();
+});
+
+it("still hides a fourth source behind the toggle", () => {
+  renderText("A claim [S1][S2.1][S3][S4].", {
+    sourceIds: ["s1", "s2", "s3", "s4"], sources: four, findingLocations: {}, findingIdsBySource: { s2: ["f1"] },
+  });
+  expect(screen.getByRole("button", { name: "+1 more" })).toBeTruthy();
+  expect(screen.queryByText("Author4 2019")).toBeNull();
+});

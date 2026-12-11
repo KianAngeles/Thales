@@ -299,7 +299,8 @@ it("renders grouped, adjacent, and stable pack labels as individual chips", () =
       initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] [S2] [editorial note]", sourceIds }]} />
   </ProjectContextProvider>);
   const reply = within(screen.getByRole("list", { name: "Conversation" }));
-  fireEvent.click(reply.getByRole("button", { name: "+4 more" }));
+  // Two sources in one claim: under the three-source limit, so none hide.
+  expect(reply.queryByRole("button", { name: /more/ })).toBeNull();
   expect(reply.getAllByRole("button", { name: /Open source/ }).map((chip) => chip.textContent))
     .toEqual(["paper-a", "paper-b", "paper-a", "paper-b", "paper-b", "paper-a", "paper-b"]);
   expect(reply.getByText("No source")).toBeTruthy();
