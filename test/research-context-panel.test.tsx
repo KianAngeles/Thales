@@ -24,8 +24,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => window.location.pathname,
 }));
 vi.mock("next/link", () => ({
-  default: ({ onNavigate, className, href, children }: { href: string; className?: string; children: ReactNode; onNavigate?: () => void }) =>
-    <a href={href} className={className} onClick={(event) => { event.preventDefault(); onNavigate?.(); }}>{children}</a>,
+  default: ({ onNavigate, className, href, children, id }: { href: string; className?: string; children: ReactNode; onNavigate?: () => void; id?: string }) =>
+    <a href={href} id={id} className={className} onClick={(event) => { event.preventDefault(); onNavigate?.(); }}>{children}</a>,
 }));
 vi.mock("@/src/features/research/actions/synthesis", () => ({ generateSynthesisAction: generate }));
 vi.mock("@/src/features/documents/ui/pdf-selectable-viewer-lazy", () => ({
@@ -606,4 +606,64 @@ it("keeps the chat in the URL while the finding is open in the panel", async () 
   expect(now.get("chat")).toBe("chat-1");
   expect(now.get("finding")).toBe("f-2");
   expect(window.location.hash).toBe("#source-reader");
+});
+
+it("lands a second chip on the reader when the Sources tab is already open", async () => {
+  const data = fixtures();
+  const element = (finding?: Parameters<typeof ContextSourceDetail>[0]["finding"]) => (
+    <ProjectContextProvider userId={data.userId}>
+      <MeasuredContextPanel data={{ ...data, sourceDetail: {
+        id: paper.id, content: <ContextSourceDetail source={locatedPaper} notes={[]} finding={finding} askAboutSelection={false} />,
+      } }} />
+    </ProjectContextProvider>
+  );
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=sources&source=source-1");
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1100, 40));
+  const view = render(element());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: paper.title })));
+  bounds.mockRestore();
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  aside.scrollTop = 0;
+
+  // The chip's link: same tab, same source, now with a finding and #source-reader.
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "source-reader" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const url = new URL(findingHref("project-1", null, "source-1", "f-2"), "http://localhost");
+  window.history.pushState(null, "", url.pathname + url.search + url.hash);
+  view.rerender(element({ location: pageLocation, reader: { kind: "pdf", fileUrl: "/api/uploads/documents/pdf-1/file", fallbackText: null } }));
+  // The reader 900px down, below the 40px sticky header and 8px of room.
+  await waitFor(() => expect(aside.scrollTop).toBe(844));
+  rect.mockRestore();
+});
+
+it("returns focus to the location chip that opened the panel when it closes", async () => {
+  const data = fixtures();
+  const href = findingHref("project-1", null, "source-1", "f-2");
+  const element = (open: boolean) => (
+    <ProjectContextProvider userId={data.userId}>
+      <ResearchChatMarkdown text="A claim [@source-1#f-2]." answerId="answer-1" sourceIds={[paper.id]} sources={chatSourceLabels}
+        projectId="project-1" chatSessionId={null} findingLocations={{ [paper.id]: { "f-2": pageLocation } }} />
+      <MeasuredContextPanel data={{ ...data, sourceDetail: open ? {
+        id: paper.id, content: <ContextSourceDetail source={locatedPaper} notes={[]}
+          finding={{ location: pageLocation, reader: null }} askAboutSelection={false} />,
+      } : null }} />
+    </ProjectContextProvider>
+  );
+  viewport(1360);
+  window.history.replaceState({}, "", root);
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1360 - 528, 700));
+  const view = render(element(false));
+  bounds.mockRestore();
+  const chip = screen.getByRole("link", { name: /Reyes 2024 · PDF p. 4/ });
+  expect(chip.id).toMatch(/^citation-answer-1-source-1-/);
+  chip.focus();
+  fireEvent.click(chip);
+  window.history.pushState(null, "", href);
+  view.rerender(element(true));
+  const panel = screen.getByRole("complementary", { name: "Project panel" });
+  await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: paper.title })));
+  fireEvent.click(within(panel).getByRole("button", { name: "Close panel" }));
+  await waitFor(() => expect(document.activeElement).toBe(chip));
 });

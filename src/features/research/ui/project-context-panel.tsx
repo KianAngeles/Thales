@@ -120,7 +120,11 @@ type ContextControls = {
   selectTab: (tab: ContextTab) => void;
   /** A link to a tab from the current URL, keeping the open chat and part. */
   tabHref: (tab: ContextTab, extra?: Record<string, string>, hash?: string) => string;
-  followLink: (href?: string) => void;
+  /**
+   * Called as a panel link navigates. `openerId` names the element focus goes
+   * back to when the panel closes, as a citation chip's trigger does.
+   */
+  followLink: (href?: string, openerId?: string) => void;
   toggleId: string;
 };
 
@@ -157,7 +161,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   const docked = canDock(dockWidth);
   const [localPreference, setLocalPreference] = useState<Preference | null>(null);
   const [citationSelection, setCitationSelection] = useState<(CitationSelection & { sourceId: string; path: string }) | null>(null);
-  const opener = useRef<{ trigger: HTMLButtonElement; path: string } | null>(null);
+  const opener = useRef<{ trigger: HTMLElement; path: string } | null>(null);
   const stored = useSyncExternalStore(subscribePreferences, () => readPreferenceValue(key), emptyPreference);
   const preference = localPreference ?? readPreference(stored);
   // The URL says which tab is open (`?panel=`, or an old phase link, tab=).
@@ -241,7 +245,9 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
         }
       },
       // A link to another tab keeps the sheet; one leaving the panel closes it.
-      followLink: (href) => {
+      followLink: (href, openerId) => {
+        const trigger = openerId ? document.getElementById(openerId) : null;
+        if (trigger) opener.current = { trigger, path };
         if (docked) return;
         if (href) {
           const target = new URL(href, window.location.href);
@@ -276,11 +282,13 @@ export function ContextPanelToggle() {
   );
 }
 
-export function ContextLink({ href, children, className, title, "aria-label": ariaLabel }: {
-  href: string; children: ReactNode; className?: string; title?: string; "aria-label"?: string;
+/** A link into the panel. One with an `id` gets focus back when the panel closes. */
+export function ContextLink({ href, children, className, id, "aria-label": ariaLabel }: {
+  href: string; children: ReactNode; className?: string; id?: string; "aria-label"?: string;
 }) {
   const panel = useResearchContextPanel();
-  return <Link href={href} prefetch={false} className={className} title={title} aria-label={ariaLabel} onNavigate={() => panel?.followLink(href)}>{children}</Link>;
+  return <Link href={href} prefetch={false} id={id} className={className} aria-label={ariaLabel}
+    onNavigate={() => panel?.followLink(href, id)}>{children}</Link>;
 }
 
 export function ProjectContextPanel({ data }: { data: ProjectContextData }) {
@@ -362,7 +370,9 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
       scrollArea.scrollTop += target.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - offset;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [panel.tab, panel.panelId]);
+    // A new source or finding in an already open tab (a second chip) is a new
+    // landing too. Declared after the detail effect, so this scroll runs last.
+  }, [panel.tab, panel.panelId, shownDetail]);
 
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     const next = event.key === "ArrowRight" ? (active + 1) % tabs.length

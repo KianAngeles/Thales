@@ -159,12 +159,12 @@ export function SourceCardView({
       {card.findings.length > 0 ? (
         <Section title="What it found">
           <ul className="space-y-2.5">
-            {card.findings.map((finding) => {
+            {card.findings.map((finding, index) => {
               const highlighted = Boolean(highlight && finding.id && finding.id === highlight.findingId);
 
               return (
                 <li
-                  key={finding.claim}
+                  key={finding.id || `${index}:${finding.claim}`}
                   {...(highlighted
                     ? { id: highlight?.anchorId, "aria-current": true, "data-highlighted-finding": "" }
                     : {})}

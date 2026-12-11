@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -37,7 +37,6 @@ it("renders a stored finding citation as a location chip linking to the finding"
   expect(href).toContain("source=s1");
   expect(href).toContain("finding=f2");
   expect(href).toContain("chat=chat1");
-  expect(link.getAttribute("title")).toContain("the exact quote");
   expect(link.getAttribute("aria-label")).toContain("the exact quote");
   expect(link.className).toMatch(/min-w-0|max-w-/);
   expect(link.querySelector(".truncate")).not.toBeNull();
@@ -72,7 +71,8 @@ it("shows a quote with markup as text", () => {
     findingLocations: { s1: { f2: location({ quote: "<script>alert(1)</script>" }) } },
   });
   expect(container.querySelector("script")).toBeNull();
-  expect(screen.getByRole("link").getAttribute("title")).toContain("<script>alert(1)</script>");
+  act(() => screen.getByRole("link").focus());
+  expect(screen.getByRole("tooltip").textContent).toContain("<script>alert(1)</script>");
 });
 
 const four = new Map(["s1", "s2", "s3", "s4"].map((id, i) => [id, { id, label: `Author${i + 1} 2019`, title: id }]));
@@ -92,4 +92,37 @@ it("still hides a fourth source behind the toggle", () => {
   });
   expect(screen.getByRole("button", { name: "+1 more" })).toBeTruthy();
   expect(screen.queryByText("Author4 2019")).toBeNull();
+});
+
+it("shows the quote when the chip is focused or hovered, and hides it on Escape", () => {
+  renderText("A claim [@s1#f2].");
+  const link = screen.getByRole("link", { name: /Okano 2019 · p. 344/ });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => link.focus());
+  expect(screen.getByRole("tooltip").textContent).toBe("“the exact quote”");
+  expect(document.activeElement).toBe(link);
+  fireEvent.keyDown(link, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => link.blur());
+  fireEvent.mouseEnter(link.parentElement!);
+  expect(screen.getByRole("tooltip")).toBeTruthy();
+  fireEvent.mouseLeave(link.parentElement!);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+it("keeps the quote inside a 390px viewport", () => {
+  const width = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+  try {
+    renderText("A claim [@s1#f2].", { findingLocations: { s1: { f2: location({ quote: "word ".repeat(50).trim() }) } } });
+    const link = screen.getByRole("link");
+    link.getBoundingClientRect = () => new DOMRect(360, 100, 80, 20);
+    act(() => link.focus());
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip.className).toContain("max-w-[calc(100vw-1rem)]");
+    // Too wide to start at the chip (x = 360): pulled in to the 8px margin.
+    expect(tooltip.style.left).toBe("8px");
+  } finally {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  }
 });

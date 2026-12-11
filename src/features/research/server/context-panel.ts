@@ -3,14 +3,13 @@ import "server-only";
 import { DocumentExtractionStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { findingLocation, type FindingLocation, type FindingReader, type OpenFinding } from "@/src/features/research/domain/finding-location";
+import { PAGE_MARKER } from "@/src/features/research/domain/locate-findings";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
 
 type ListedSource = { id: string; sourceCard: unknown; metadataVerified: boolean; pages: string | null };
 
 const detailSelect = { abstract: true, cardModel: true, cardProvider: true } as const;
 type DetailFields = Prisma.ResearchSourceGetPayload<{ select: typeof detailSelect }>;
-
-const PAGE_MARKER = /^\[Page (\d+)\][ \t]*$/;
 
 /** `[Page N]` lines (src/lib/pdf/extraction.ts) as headings a reader can show and scroll to. */
 function pageMarkersAsHeadings(text: string): string {
