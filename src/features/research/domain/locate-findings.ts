@@ -24,7 +24,8 @@ export type LocateResult = {
   located: Record<string, LocatedQuote>;
 };
 
-const PAGE_MARKER = /^\[Page (\d+)\][ \t]*$/;
+/** A `[Page N]` line, as `src/lib/pdf/extraction.ts` writes it. */
+export const PAGE_MARKER = /^\[Page (\d+)\][ \t]*$/;
 // A page reference ("p. 345", "pp. 345-350", "345"), not a section ("§3.2",
 // "3.2"): only the first number of a page reference is a page.
 const PAGE_REF = /^\s*(?:(?:pp?|pages?)\.?\s*)?(\d+)(?![.\d]*\d)/i;
@@ -93,8 +94,23 @@ function splitSegments(text: string): { segments: Segment[]; pageCount: number |
   return { segments, pageCount };
 }
 
-function hasStandaloneLine(raw: string, number: string): boolean {
-  return raw.split(/\r?\n/).some((line) => line.trim() === number);
+// How many non-empty lines at each end of a page count as its running header
+// or footer.
+const RUNNING_LINES = 2;
+
+/**
+ * Whether `number` is the page's running page number: a standalone line in its
+ * header or footer (the first or last two non-empty lines), and nowhere else
+ * on the page as a standalone line. A chart's axis ticks or a table's
+ * one-value rows are standalone numbers too, and would otherwise confirm a
+ * page number the model copied from the `[Page N]` marker.
+ */
+function isRunningPageNumber(raw: string, number: string): boolean {
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const standalone = lines.filter((line) => line === number).length;
+  const edges = [...lines.slice(0, RUNNING_LINES), ...lines.slice(-RUNNING_LINES)];
+
+  return standalone === 1 && edges.includes(number);
 }
 
 export function locateFindings(
@@ -152,7 +168,7 @@ export function locateFindings(
       printedPage:
         printed !== null &&
         segment.page !== null &&
-        hasStandaloneLine(segment.raw, printed)
+        isRunningPageNumber(segment.raw, printed)
           ? printed
           : null,
     };

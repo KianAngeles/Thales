@@ -54,6 +54,10 @@ describe("findingLocation", () => {
     expect(findingLocation({ metadataVerified: true, pages: "341–352" }, card(), finding({ pdfPage: 13 }))?.label).toBe("PDF p. 13");
   });
 
+  it("prefers the verified metadata range over a text-verified printed page", () => {
+    expect(findingLocation({ metadataVerified: true, pages: "341–352" }, card({ f1: "999" }), finding())?.label).toBe("p. 344");
+  });
+
   it("uses printedPages when metadata does not apply", () => {
     expect(findingLocation({ metadataVerified: false, pages: null }, card({ f1: "345" }), finding())?.label).toBe("p. 345");
   });

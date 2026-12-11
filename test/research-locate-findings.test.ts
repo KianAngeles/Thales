@@ -125,6 +125,72 @@ describe("printed page numbers", () => {
 
     expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBeNull();
   });
+
+  // A chart's axis ticks and a table's single-value rows are standalone
+  // numbers too. Only a running header or footer is a page number.
+  it("gives null when the number is only an axis label mid-page", () => {
+    const text = pdfText({
+      4: [
+        "Journal of Teacher Studies",
+        "Volume 12, Issue 3",
+        "Figure 2. Exhaustion by workload band.",
+        "0",
+        "2",
+        "4",
+        "6",
+        `${QUOTE}.`,
+        "Further discussion follows in the next section.",
+        "Results are summarised in the closing part.",
+      ].join("\n"),
+    });
+
+    expect(find(text, QUOTE, "p. 4").located.f1?.printedPage).toBeNull();
+  });
+
+  it("confirms a number in the running header", () => {
+    const text = pdfText({
+      4: [
+        "345",
+        "Journal of Teacher Studies",
+        "Figure 2 shows the bands.",
+        `${QUOTE}.`,
+        "Further discussion follows in the next section.",
+        "Results are summarised in the closing part.",
+      ].join("\n"),
+    });
+
+    expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBe("345");
+  });
+
+  it("confirms a number in the running footer", () => {
+    const text = pdfText({
+      4: [
+        "Journal of Teacher Studies",
+        "Figure 2 shows the bands.",
+        `${QUOTE}.`,
+        "Further discussion follows in the next section.",
+        "345",
+        "Downloaded from journal.example.org",
+      ].join("\n"),
+    });
+
+    expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBe("345");
+  });
+
+  it("gives null when the footer number also stands alone mid-page", () => {
+    const text = pdfText({
+      4: [
+        "Journal of Teacher Studies",
+        "Figure 2 shows the bands.",
+        "4",
+        `${QUOTE}.`,
+        "Further discussion follows in the next section.",
+        "4",
+      ].join("\n"),
+    });
+
+    expect(find(text, QUOTE, "p. 4").located.f1?.printedPage).toBeNull();
+  });
 });
 
 describe("locating on text with no page markers", () => {
