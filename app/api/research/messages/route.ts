@@ -31,7 +31,7 @@ import {
 } from "@/src/features/research/server/chat-search";
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
-import { storeFindingCitations } from "@/src/features/research/domain/chat-citations";
+import { historyFindingCitations, storeFindingCitations } from "@/src/features/research/domain/chat-citations";
 import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
@@ -68,9 +68,13 @@ function ndjsonResponse(events: Record<string, unknown>[]) {
   });
 }
 
-function historyText(content: string) {
+// A saved reply stores [@source#finding]; the model is shown this pack's
+// [S2.3] instead, since the citation rule forbids source ids.
+function historyText(content: string, pack: { sourceIds: string[]; findingIdsBySource?: Record<string, string[]> }) {
   const card = readResearchCard(content);
-  return card ? historyTextForCard(card) : readResearchReply(content).text;
+  return card
+    ? historyTextForCard(card)
+    : historyFindingCitations(readResearchReply(content).text, pack.sourceIds, pack.findingIdsBySource ?? {});
 }
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -363,7 +367,7 @@ export async function POST(request: NextRequest) {
             : ("ASSISTANT" as const),
         content: entry.role === ChatMessageRole.USER
           ? entry.content
-          : historyText(entry.content),
+          : historyText(entry.content, context),
       }))
     : [];
 

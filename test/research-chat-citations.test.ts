@@ -3,6 +3,7 @@ import {
   RESEARCH_CHAT_CITATION_RULE,
   segmentResearchChatCitations,
   storeFindingCitations,
+  historyFindingCitations,
 } from "@/src/features/research/domain/chat-citations";
 
 const sources = ["src-a", "src-b", "src-c"];
@@ -74,5 +75,34 @@ describe("storeFindingCitations", () => {
 
   it("keeps a multi-label group together", () => {
     expect(storeFindingCitations("[S1, S2.2]", sources, findings)).toBe("[S1, @src-b#f2]");
+  });
+});
+
+describe("historyFindingCitations", () => {
+  it("turns stored references back into this pack's labels", () => {
+    expect(historyFindingCitations("A [@src-b#f3] and [@src-b#f1][@src-c#g2].", sources, findings))
+      .toBe("A [S2.3] and [S2.1][S3.2].");
+    expect(historyFindingCitations("Paper [@src-a] here.", sources, findings)).toBe("Paper [S1] here.");
+  });
+
+  it("cites the paper when the finding is gone from this pack", () => {
+    expect(historyFindingCitations("Claim [@src-b#gone].", sources, findings)).toBe("Claim [S2].");
+    expect(historyFindingCitations("Claim [@src-a#f1].", sources, findings)).toBe("Claim [S1].");
+  });
+
+  it("drops a reference to a source that is not in this pack", () => {
+    expect(historyFindingCitations("Claim [@removed#f1].", sources, findings)).toBe("Claim.");
+    expect(historyFindingCitations("Claim [@removed][S1].", sources, findings)).toBe("Claim [S1].");
+    expect(historyFindingCitations("Claim [@removed, @src-b#f2].", sources, findings)).toBe("Claim [S2.2].");
+  });
+
+  it("leaves pack labels, prose and other brackets alone", () => {
+    expect(historyFindingCitations("See [S2] and [note] and p. 4.", sources, findings))
+      .toBe("See [S2] and [note] and p. 4.");
+  });
+
+  it("round-trips what storeFindingCitations wrote", () => {
+    const reply = "A [S2.3] and [S3.2], with [S1].";
+    expect(historyFindingCitations(storeFindingCitations(reply, sources, findings), sources, findings)).toBe(reply);
   });
 });

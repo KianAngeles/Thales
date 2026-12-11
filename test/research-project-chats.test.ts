@@ -341,3 +341,21 @@ it("rewrites an interrupted reply the same way", async () => {
     log.mockRestore();
   }
 });
+
+it("sends saved replies back to the model in this pack's labels, never source ids", async () => {
+  mocks.buildContext.mockResolvedValue({
+    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+  });
+  mocks.findFirst.mockResolvedValue({
+    id: "saved-chat", messages: [
+      { role: "ASSISTANT", content: "Workload matters [@source-1#f2]. Gone [@removed#f1][@source-1#old]." },
+      { role: "USER", content: "Compare" },
+    ],
+  });
+  mocks.update.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
+  await (await post("saved-chat")).text();
+  expect(mocks.streamReply.mock.calls[0][0].history).toEqual([
+    { role: "USER", content: "Compare" },
+    { role: "ASSISTANT", content: "Workload matters [S1.2]. Gone [S1]." },
+  ]);
+});
