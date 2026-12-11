@@ -9,6 +9,25 @@ export type FindingLocation = {
   section: string | null;
 };
 
+/**
+ * What the Research panel opens a finding in. The file goes through the same
+ * owner-checked route the source page's reader uses; text with no file is
+ * shown as text; neither is null, and the panel highlights the finding on the
+ * card instead.
+ */
+export type FindingReader =
+  | {
+      kind: "pdf";
+      fileUrl: string;
+      /** The finding's page and the next as text, for a PDF that won't render. */
+      fallbackText: string | null;
+    }
+  | { kind: "text"; text: string }
+  | null;
+
+/** A chat citation's finding, resolved for the panel. */
+export type OpenFinding = { location: FindingLocation; reader: FindingReader };
+
 const RANGE = /^(?:pp?\.\s*)?(\d+)\s*[–-]\s*(\d+)$/i;
 
 /** First printed page of a verified range that spans exactly `pageCount` pages. */

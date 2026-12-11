@@ -70,7 +70,7 @@ export default async function ResearchProjectPage(props: {
     section?: string | string[]; mode?: string | string[]; scholarIntent?: string; lookup?: string;
     tab?: string | string[]; askPreview?: string; ask?: string;
     chat?: string | string[]; session?: string | string[]; view?: string;
-    panel?: string | string[]; source?: string | string[]; find?: string;
+    panel?: string | string[]; source?: string | string[]; finding?: string | string[]; find?: string;
   }>;
 }) {
   const [{ projectId }, searchParams, appUser] = await Promise.all([
@@ -212,7 +212,7 @@ export default async function ResearchProjectPage(props: {
     draftOpen && openSection ? readSectionAssist(appUser.id, project, openSection.id) : null,
     readPreferences(appUser.id),
     panel === "sources"
-      ? readProjectContextSource(appUser.id, project.id, sources, searchParams.source) : null,
+      ? readProjectContextSource(appUser.id, project.id, sources, searchParams.source, searchParams.finding) : null,
   ]);
   const initialMode = readInitialAssistMode(searchParams.mode, searchParams.section, openSection?.id ?? null, assist);
   const outlineById = new Map(sections.map((section) => [section.id, section]));
@@ -458,7 +458,9 @@ export default async function ResearchProjectPage(props: {
         sourceNotes: <ProjectNotes projectId={project.id} notes={notesWithSource} />,
         sourceDetail: contextSource ? {
           id: contextSource.id,
-          content: <ContextSourceDetail source={contextSource} notes={notes.filter(({ sourceId }) => sourceId === contextSource.id)} />,
+          content: <ContextSourceDetail source={contextSource} notes={notes.filter(({ sourceId }) => sourceId === contextSource.id)}
+            finding={contextSource.finding}
+            askAboutSelection={preferences.askAboutSelection} />,
         } : null,
         content: {
           question: phasePanels.QUESTION,

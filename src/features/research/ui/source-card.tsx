@@ -41,6 +41,7 @@ export function SourceCardView({
   generatedAt,
   editedAt,
   predatesEmptyFields = false,
+  highlight,
 }: {
   card: SourceCard;
   provider: string | null;
@@ -52,6 +53,11 @@ export function SourceCardView({
   editedAt: Date | null;
   /** Built under card rules that filled empty fields with filler (#99). */
   predatesEmptyFields?: boolean;
+  /**
+   * A finding to pick out: the one a chat citation opened, when the source
+   * has no file or text to open it in. `anchorId` lets the link land on it.
+   */
+  highlight?: { findingId: string; anchorId?: string };
 }) {
   const method = Object.entries({
     Design: card.method.design,
@@ -153,22 +159,38 @@ export function SourceCardView({
       {card.findings.length > 0 ? (
         <Section title="What it found">
           <ul className="space-y-2.5">
-            {card.findings.map((finding) => (
-              <li key={finding.claim} className="flex gap-2.5">
-                <span
-                  aria-hidden
-                  className="mt-2.5 size-1.5 shrink-0 rounded-full bg-active"
-                />
-                <p className="text-ui leading-7 text-foreground">
-                  {finding.claim}
-                  {finding.pageRef ? (
-                    <span className="ml-2 text-meta font-medium text-muted">
-                      {finding.pageRef}
-                    </span>
-                  ) : null}
-                </p>
-              </li>
-            ))}
+            {card.findings.map((finding) => {
+              const highlighted = Boolean(highlight && finding.id && finding.id === highlight.findingId);
+
+              return (
+                <li
+                  key={finding.claim}
+                  {...(highlighted
+                    ? { id: highlight?.anchorId, "aria-current": true, "data-highlighted-finding": "" }
+                    : {})}
+                  className={
+                    "flex gap-2.5" +
+                    (highlighted ? " -mx-2 scroll-mt-14 rounded-control bg-active px-2" : "")
+                  }
+                >
+                  <span
+                    aria-hidden
+                    className={
+                      "mt-2.5 size-1.5 shrink-0 rounded-full " +
+                      (highlighted ? "bg-foreground" : "bg-active")
+                    }
+                  />
+                  <p className="text-ui leading-7 text-foreground">
+                    {finding.claim}
+                    {finding.pageRef ? (
+                      <span className="ml-2 text-meta font-medium text-muted">
+                        {finding.pageRef}
+                      </span>
+                    ) : null}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
         </Section>
       ) : null}

@@ -15,6 +15,7 @@ import {
   ContextCitations, ContextOutputs, ContextProject, ContextSourceDetail,
 } from "@/src/features/research/ui/project-context-content";
 import { SynthesisPanel } from "@/src/features/research/ui/synthesis-panel";
+import { findingHref } from "@/src/features/research/domain/finding-location";
 
 const { push, generate } = vi.hoisted(() => ({ push: vi.fn(), generate: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -27,6 +28,11 @@ vi.mock("next/link", () => ({
     <a href={href} className={className} onClick={(event) => { event.preventDefault(); onNavigate?.(); }}>{children}</a>,
 }));
 vi.mock("@/src/features/research/actions/synthesis", () => ({ generateSynthesisAction: generate }));
+vi.mock("@/src/features/documents/ui/pdf-selectable-viewer-lazy", () => ({
+  PdfSelectableViewer: ({ initialPage, highlight }: { initialPage?: number; highlight?: string }) =>
+    <div data-testid="pdf" data-page={initialPage} data-highlight={highlight} />,
+}));
+vi.mock("@/src/features/research/ui/note-composer", () => ({ NoteComposer: () => null }));
 
 const root = "/research/project-1";
 const timestamp = new Date("2025-03-04T12:00:00Z");
@@ -539,4 +545,62 @@ it("scrolls a hash target inside the opened tab into view below the tab header",
   await waitFor(() => expect(aside.scrollTop).toBe(852));
   expect(aside.style.scrollPaddingTop).toBe("48px");
   rect.mockRestore();
+});
+
+const located = "Sleep deprivation reduced recall by a third in the delayed test.";
+const locatedPaper = {
+  ...paper,
+  sourceCard: { ...card, findings: [
+    { claim: "Practice improved recall.", pageRef: "p. 12", id: "f-1", quote: "", pdfPage: null, section: null },
+    { claim: "Sleep loss cut recall.", pageRef: "p. 4", id: "f-2", quote: located, pdfPage: 4, section: null },
+  ] },
+};
+const pageLocation = { findingId: "f-2", label: "PDF p. 4", quote: located, pdfPage: 4, section: null };
+
+function mountFinding(finding: Parameters<typeof ContextSourceDetail>[0]["finding"], search = "?panel=sources&source=source-1") {
+  const data = fixtures();
+  mount({ search, data: { ...data, sourceDetail: {
+    id: paper.id, content: <ContextSourceDetail source={locatedPaper} notes={[]} finding={finding} askAboutSelection={false} />,
+  } } });
+}
+
+it("opens the reader at the finding's page above the source card", () => {
+  mountFinding({ location: pageLocation, reader: { kind: "pdf", fileUrl: "/api/uploads/documents/pdf-1/file", fallbackText: null } });
+  const reader = document.getElementById("source-reader")!;
+  expect(within(reader).getByRole("heading", { name: "PDF, page 4" })).toBeTruthy();
+  expect(within(reader).getByTestId("pdf").dataset).toMatchObject({ page: "4", highlight: located });
+  const cardHeading = screen.getByRole("heading", { name: "Source card" });
+  expect(reader.compareDocumentPosition(cardHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(document.querySelector("[data-highlighted-finding]")).toBeNull();
+});
+
+it("highlights the finding on the card when there is no file and no text to open", () => {
+  mountFinding({ location: pageLocation, reader: null });
+  expect(screen.queryByTestId("pdf")).toBeNull();
+  const target = document.getElementById("source-reader")!;
+  expect(target.hasAttribute("data-highlighted-finding")).toBe(true);
+  expect(target.textContent).toContain("Sleep loss cut recall.");
+  expect(document.querySelectorAll("[data-highlighted-finding]")).toHaveLength(1);
+});
+
+it("shows the source as today when no finding resolved", () => {
+  mountFinding(undefined);
+  expect(document.getElementById("source-reader")).toBeNull();
+  expect(screen.getByRole("heading", { name: paper.title })).toBeTruthy();
+  expect(screen.getByText("Sleep loss cut recall.")).toBeTruthy();
+  expect(document.querySelector("[data-highlighted-finding]")).toBeNull();
+});
+
+it("keeps the chat in the URL while the finding is open in the panel", async () => {
+  const href = findingHref("project-1", "chat-1", "source-1", "f-2");
+  const url = new URL(href, "http://localhost");
+  expect(url.searchParams.get("chat")).toBe("chat-1");
+  mountFinding({ location: pageLocation, reader: { kind: "pdf", fileUrl: "/api/uploads/documents/pdf-1/file", fallbackText: null } },
+    url.search + url.hash);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: paper.title })));
+  expect(screen.getByRole("heading", { name: "PDF, page 4" })).toBeTruthy();
+  const now = new URLSearchParams(window.location.search);
+  expect(now.get("chat")).toBe("chat-1");
+  expect(now.get("finding")).toBe("f-2");
+  expect(window.location.hash).toBe("#source-reader");
 });
