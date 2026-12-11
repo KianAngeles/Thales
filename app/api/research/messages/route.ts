@@ -447,6 +447,9 @@ export async function POST(request: NextRequest) {
           type: "session", sessionId: session.id,
           ...(existingSession ? {} : { title: session.title, updatedAt: session.updatedAt }),
           sourceIds: context.sourceIds,
+          // The finding numbers this pack gave the model, so a streamed [S2.3]
+          // names the finding the save will store, not the page's card order.
+          findingIdsBySource: context.findingIdsBySource ?? {},
         });
 
         try {

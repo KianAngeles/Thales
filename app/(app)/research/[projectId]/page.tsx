@@ -157,11 +157,9 @@ export default async function ResearchProjectPage(props: {
   // chip resolves its finding against this, so an edited card cannot make an
   // old chip show another finding's page.
   const findingLocations: Record<string, Record<string, FindingLocation>> = {};
-  const findingIdsBySource: Record<string, string[]> = {};
   for (const source of sources) {
     const card = readSourceCard(source.sourceCard);
     if (!card) continue;
-    findingIdsBySource[source.id] = card.findings.map((finding) => finding.id);
     const located: Record<string, FindingLocation> = {};
     for (const finding of card.findings) {
       const location = findingLocation(source, card, finding);
@@ -483,7 +481,6 @@ export default async function ResearchProjectPage(props: {
         initialTurns: initialChat?.turns,
         sources: sourceLabels,
         findingLocations,
-        findingIdsBySource,
         writeSections,
       }}
     />

@@ -281,7 +281,7 @@ it("creates a fresh workspace thread titled from its first message", async () =>
   const [session] = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
   expect(session).toEqual({
     type: "session", sessionId: "new-chat", title: "Compare methods",
-    updatedAt: updatedAt.toISOString(), sourceIds: ["source-1"],
+    updatedAt: updatedAt.toISOString(), sourceIds: ["source-1"], findingIdsBySource: {},
   });
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
     data: {
@@ -309,6 +309,17 @@ it("stores [S1.2] as a stable reference and sends the stored text on saved", asy
   const stored = "Workload matters [@source-1#f2][S1].";
   expect(result).toContainEqual({ type: "saved", text: stored });
   expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored });
+});
+
+it("sends the pack's finding numbers with the session, so a streamed [S1.2] resolves as the save will", async () => {
+  mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
+  mocks.buildContext.mockResolvedValue({
+    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+  });
+  const [session] = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
+  expect(session).toMatchObject({
+    type: "session", sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+  });
 });
 
 it("rewrites an interrupted reply the same way", async () => {

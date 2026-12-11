@@ -46,16 +46,22 @@ export type ResearchChatProps = {
   sources?: Map<string, ClaimSourceLabel>;
   /** Verified locations by source, then finding id; computed on the server. */
   findingLocations?: Record<string, Record<string, FindingLocation>>;
-  /** Each source's finding ids in card order, for a live [S2.3]. */
-  findingIdsBySource?: Record<string, string[]>;
   writeSections?: readonly WriteHandoffSection[];
   onChatCreated?: (chat: ProjectResearchChat) => void;
 };
 
 const NO_TURNS: ResearchChatTurn[] = [];
 
+/** The session event's finding numbers, keeping only well-formed entries. */
+function readFindingIdsBySource(value: unknown): Record<string, string[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return Object.fromEntries(Object.entries(value)
+    .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
+    .map(([sourceId, ids]) => [sourceId, ids.map((id) => (typeof id === "string" ? id : ""))]));
+}
+
 export function ResearchChat({
-  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, findingIdsBySource, writeSections = [], onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -201,8 +207,9 @@ export function ResearchChat({
             const sourceIds = Array.isArray(event.sourceIds)
               ? event.sourceIds.filter((id): id is string => typeof id === "string")
               : undefined;
+            const findingIdsBySource = readFindingIdsBySource(event.findingIdsBySource);
             setTurns((current) => current.map((turn, index) =>
-              index === current.length - 1 && turn.role === "assistant" ? { ...turn, sourceIds } : turn));
+              index === current.length - 1 && turn.role === "assistant" ? { ...turn, sourceIds, findingIdsBySource } : turn));
             if (isNew && mounted.current) {
               setCreatedSessionId(event.sessionId);
               const url = new URL(window.location.href);
@@ -344,7 +351,7 @@ export function ResearchChat({
                         ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
                           sourceIds={turn.sourceIds} sources={sources}
                           projectId={projectId} chatSessionId={sessionId ?? createdSessionId ?? sessionRef.current}
-                          findingLocations={findingLocations} findingIdsBySource={findingIdsBySource} />
+                          findingLocations={findingLocations} findingIdsBySource={turn.findingIdsBySource} />
                           : sending && index === turns.length - 1 ? <span className="text-faint">Thinking…</span> : null}
                       </div>
                     )}
