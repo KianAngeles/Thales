@@ -107,6 +107,24 @@ export function readCardRulesVersion(value: unknown): number {
 }
 
 /**
+ * Whether to offer "Re-read for page links": a stored card from before quotes
+ * and locations (rules version under 3), with extracted text to read again.
+ * An edited card still qualifies, since an edit keeps its stored version.
+ */
+export function offersPageLinkReread(
+  card: unknown,
+  text: { extractionReady: boolean; hasText: boolean },
+): boolean {
+  return (
+    card !== null &&
+    card !== undefined &&
+    text.extractionReady &&
+    text.hasText &&
+    readCardRulesVersion(card) < CARD_RULES_VERSION
+  );
+}
+
+/**
  * Whether a card should say it may carry filler: built under older rules, and
  * not since corrected by the student. An edit retires it on the same contract
  * as the extracted-text warning — the warning says nobody has checked, and
