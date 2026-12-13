@@ -38,6 +38,7 @@ type DocumentDetailHeaderProps = {
   summaryCount: number;
   flashcardCount: number;
   quizQuestionCount: number;
+  researchUseCount?: number;
   /** The tab strip, laid under the title. */
   tabs?: ReactNode;
 };
@@ -57,6 +58,7 @@ export function DocumentDetailHeader({
   summaryCount,
   flashcardCount,
   quizQuestionCount,
+  researchUseCount,
   tabs,
 }: DocumentDetailHeaderProps) {
   const { setView } = useDocumentView();
@@ -168,6 +170,7 @@ export function DocumentDetailHeader({
         summaryCount={summaryCount}
         flashcardCount={flashcardCount}
         quizQuestionCount={quizQuestionCount}
+        researchUseCount={researchUseCount}
       />
 
       <RegenerateAllDialog

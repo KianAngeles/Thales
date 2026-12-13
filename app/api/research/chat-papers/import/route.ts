@@ -5,6 +5,7 @@ import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { readOwnedChatCard } from "@/src/features/research/server/chat-card-message";
+import { addLibrarySource } from "@/src/features/research/server/add-library-source";
 import { importScholarSource } from "@/src/features/research/server/scholar/import-source";
 import { saveOpenAccessCopy } from "@/src/features/research/server/scholar/open-access-copy";
 import type { PaperCardRow } from "@/src/features/research/domain/chat-reply";
@@ -24,9 +25,11 @@ const inputSchema = z.object({
   acceptSimilar: z.array(z.string().max(600)).max(25).default([]),
 });
 
-type KeyStatus = "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
+type KeyStatus = "added" | "merged" | "still-reading" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
 type PdfOutcome = "saved" | "text" | "not-allowed" | "none" | "failed" | "limit";
 type KeyResult = { key: string; status: KeyStatus; sourceId?: string; title?: string; pdf?: PdfOutcome; noText?: true };
+
+const LIBRARY_KEY = "library:";
 
 export async function POST(request: NextRequest) {
   const auth = await requireApiUser(request, { mode: "json" });
@@ -45,14 +48,15 @@ export async function POST(request: NextRequest) {
   if (!project) return json({ message: "Project not found." }, 404);
   if (project.archivedAt) return json({ message: "Restore this project before adding sources." }, 409);
 
-  const owned = await readOwnedChatCard(userId, project.id, input.data.sessionId, input.data.messageId, "papers");
+  const owned = await readOwnedChatCard(userId, project.id, input.data.sessionId, input.data.messageId, ["papers", "no-sources"]);
   if (!owned) return json({ message: "That result could not be found." }, 404);
   const { card } = owned;
 
   const limit = await checkRateLimit(rateLimits.researchImport, userId);
   if (!limit.ok) return json({ message: "Too many imports. Try again later." }, 429, { "retry-after": String(retryAfterSeconds(limit)) });
 
-  const rows = new Map(card.results.map((row) => [row.key, row]));
+  const rows = new Map(card.kind === "papers" ? card.results.map((row) => [row.key, row]) : []);
+  const libraryTitles = new Map((card.libraryMatches ?? []).map((match) => [match.documentId, match.title]));
   const accept = new Set(input.data.acceptSimilar);
   const results: KeyResult[] = [];
   let capped = false;
@@ -76,6 +80,21 @@ export async function POST(request: NextRequest) {
     }
   }
   for (const key of new Set(input.data.keys)) {
+    if (key.startsWith(LIBRARY_KEY)) {
+      // Only a document the stored card offered, and no PDF is fetched for it.
+      const documentId = key.slice(LIBRARY_KEY.length);
+      const title = libraryTitles.get(documentId);
+      if (title === undefined) { results.push({ key, status: "unknown" }); continue; }
+      if (capped) { results.push({ key, status: "not-tried" }); continue; }
+      try {
+        const added = await addLibrarySource(userId, project.id, documentId);
+        if (added.status === "cap") capped = true;
+        results.push("sourceId" in added ? { key, status: added.status, sourceId: added.sourceId, title } : { key, status: added.status });
+      } catch {
+        results.push({ key, status: "failed" });
+      }
+      continue;
+    }
     const row = rows.get(key);
     if (!row) { results.push({ key, status: "unknown" }); continue; }
     if (capped) { results.push({ key, status: "not-tried" }); continue; }

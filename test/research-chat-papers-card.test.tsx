@@ -603,3 +603,128 @@ it("sticks the footer above the chat composer", () => {
   expect(footer?.className).toContain("sticky");
   expect(footer?.className).toContain("bottom-[var(--chat-composer-height,0px)]");
 });
+
+// ---- Library group ----
+const libCard = (results: PaperCardRow[], extra: Partial<PapersCard> = {}): PapersCard => ({
+  ...card(results),
+  libraryMatches: [{ documentId: "d1", title: "My own paper" }, { documentId: "d2", title: "Second paper" }],
+  libraryLive: { d1: { state: "addable", addedAt: "2026-03-04T10:00:00.000Z" }, d2: { state: "addable" } },
+  ...extra,
+});
+
+it("renders From your Library above the web rows with the added date", () => {
+  render(<ChatPapersCard card={libCard([row(1)])} {...ids} />);
+  const group = screen.getByText("From your Library");
+  const web = screen.getByText("Paper 1");
+  expect(group.compareDocumentPosition(web) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("Added to your Library Mar 4, 2026")).toBeTruthy();
+  // No live date: title only.
+  expect(screen.getAllByText(/Added to your Library/).length).toBe(1);
+});
+
+it("shows no Library group without matches", () => {
+  render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  expect(screen.queryByText("From your Library")).toBeNull();
+});
+
+it("a Library tick and a web tick go out as library:<id> and the web key", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer();
+  render(<ChatPapersCard card={libCard([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Paper 1/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 2 to project" }));
+  await waitFor(() => expect(screen.getAllByText("Added").length).toBe(2));
+  expect(sentKeys()).toEqual([["library:d1"], ["k1"]]);
+  expect((screen.getByRole("checkbox", { name: /My own paper/ }) as HTMLInputElement).disabled).toBe(true);
+});
+
+it("counts a merged Library row as added in the summary and says Added", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ "library:d1": { status: "merged", sourceId: "s9" } });
+  render(<ChatPapersCard card={libCard([])} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await waitFor(() => expect(screen.getByText("1 added")).toBeTruthy());
+  expect(screen.getByText("Added")).toBeTruthy();
+});
+
+it("offers a merged Library row for reading, since it now has a PDF", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ "library:d1": { status: "merged", sourceId: "s9" } });
+  render(<ChatPapersCard card={libCard([])} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await waitFor(() => expect(mocks.plan).toHaveBeenCalled());
+  expect((mocks.plan.mock.calls[0][1] as FormData).getAll("onlySourceIds")).toEqual(["s9"]);
+});
+
+it("shows the outcome, not the live In project badge, for a row handled this visit", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ "library:d1": { status: "added", sourceId: "s9" } });
+  const { rerender } = render(<ChatPapersCard card={libCard([])} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await waitFor(() => expect(screen.getByText("Added")).toBeTruthy());
+  rerender(<ChatPapersCard card={libCard([], { libraryLive: { d1: { state: "in-project", sourceId: "s9" }, d2: { state: "addable" } } })} {...ids} />);
+  expect(screen.getByText("Added")).toBeTruthy();
+  expect(screen.queryByText("In project")).toBeNull();
+});
+
+it("shows the Library outcomes: still reading, already, cap", async () => {
+  answer({
+    "library:d1": { status: "still-reading" }, "library:d2": { status: "already", sourceId: "s2" },
+  });
+  render(<ChatPapersCard card={libCard([])} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Second paper/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 2 to project" }));
+  await waitFor(() => expect(screen.getByText("Still being read")).toBeTruthy());
+  expect(screen.getByText("Already in project")).toBeTruthy();
+});
+
+it("locks an in-project Library row and disables a removed one", () => {
+  render(<ChatPapersCard card={libCard([], { libraryLive: { d1: { state: "in-project", sourceId: "s" }, d2: { state: "removed" } } })} {...ids} />);
+  const locked = screen.getByRole("checkbox", { name: /My own paper/ }) as HTMLInputElement;
+  const gone = screen.getByRole("checkbox", { name: /Second paper/ }) as HTMLInputElement;
+  expect(locked.disabled).toBe(true);
+  expect(gone.disabled).toBe(true);
+  expect(screen.getByText("In project")).toBeTruthy();
+  expect(screen.getByText("Removed from your Library")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  expect(screen.getByText("0 selected")).toBeTruthy();
+});
+
+it("treats a Library row with no live entry as addable and selects it with Select all new", () => {
+  render(<ChatPapersCard card={libCard([], { libraryLive: undefined })} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  expect(screen.getByText("2 selected")).toBeTruthy();
+});
+
+it("shows the card note in place of the web list when results are empty", () => {
+  const { container } = render(<ChatPapersCard card={libCard([], { note: "Nothing found on the web." })} {...ids} />);
+  expect(screen.getByText("Nothing found on the web.")).toBeTruthy();
+  expect(screen.getByText("From your Library")).toBeTruthy();
+  expect(container.querySelectorAll("ul").length).toBe(1);
+});
+
+it("truncates long Library titles and renders markup as text", () => {
+  const title = "<b>" + "Very long title ".repeat(20) + "</b>";
+  const { container } = render(<ChatPapersCard card={libCard([], { libraryMatches: [{ documentId: "d1", title }] })} {...ids} />);
+  expect(container.querySelector("b")).toBeNull();
+  const text = screen.getByText(title);
+  expect(text.className).toContain("truncate");
+});
+
+it("shows a Library row's added date in the student's time zone", () => {
+  render(<ChatPapersCard card={libCard([], { libraryLive: { d1: { state: "addable", addedAt: "2026-03-04T02:00:00.000Z" }, d2: { state: "addable" } } })}
+    {...ids} timeZone="America/Los_Angeles" />);
+  expect(screen.getByText("Added to your Library Mar 3, 2026")).toBeTruthy();
+});
+
+it("with only the Library group, the header counts Library papers and the web-search note stays", () => {
+  render(<ChatPapersCard card={libCard([], { note: 'I found nothing for "sleep memory". Try fewer or broader words.' })} {...ids} />);
+  expect(screen.queryByText("0 results")).toBeNull();
+  expect(screen.getByText("2 from your Library")).toBeTruthy();
+  expect(screen.getByText('I found nothing for "sleep memory". Try fewer or broader words.')).toBeTruthy();
+});

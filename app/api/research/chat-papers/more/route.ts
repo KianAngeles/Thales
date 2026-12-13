@@ -5,7 +5,8 @@ import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { prisma } from "@/src/lib/db/client";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { projectChatScope } from "@/src/features/research/server/chats";
-import { annotateResearchCards } from "@/src/features/research/server/chat-search";
+import { annotateResearchCards, readLibraryMatchDois } from "@/src/features/research/server/chat-search";
+import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
 import { readResearchCard, storeResearchCard } from "@/src/features/research/domain/chat-reply";
 
@@ -83,11 +84,19 @@ export async function POST(request: NextRequest) {
   }
 
   const keys = new Set(card.results.map((row) => row.key));
-  const dois = new Set(card.results.flatMap((row) => (row.doi ? [row.doi.toLowerCase()] : [])));
+  // The same normalised form the Library DOIs use; a value that is not a
+  // well-formed DOI still dedupes against itself.
+  const doiKey = (doi: string | null) => (doi ? normalizeDoi(doi) ?? doi.toLowerCase() : null);
+  // A paper already shown in the Library group shows once, there.
+  const dois = new Set([
+    ...card.results.flatMap((row) => { const doi = doiKey(row.doi); return doi ? [doi] : []; }),
+    ...await readLibraryMatchDois(userId, card.libraryMatches ?? []),
+  ]);
   const fresh = search.results.filter((row) => {
-    if (keys.has(row.key) || (row.doi && dois.has(row.doi.toLowerCase()))) return false;
+    const doi = doiKey(row.doi);
+    if (keys.has(row.key) || (doi && dois.has(doi))) return false;
     keys.add(row.key);
-    if (row.doi) dois.add(row.doi.toLowerCase());
+    if (doi) dois.add(doi);
     return true;
   });
   const updated = {

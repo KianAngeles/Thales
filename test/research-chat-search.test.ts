@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   sections: vi.fn(),
   pick: vi.fn(),
   annotate: vi.fn(),
+  candidates: vi.fn(),
+  openings: vi.fn(),
+  sourceRows: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -25,7 +28,7 @@ vi.mock("@/src/lib/db/client", () => ({
   prisma: {
     chatSession: { findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
     chatMessage: { create: mocks.createMessage },
-    researchSource: { count: mocks.count },
+    researchSource: { count: mocks.count, findMany: mocks.sourceRows },
     researchSection: { findMany: mocks.sections },
   },
 }));
@@ -60,10 +63,15 @@ vi.mock("@/src/features/research/server/scholar/import-source", async () => {
   };
 });
 vi.mock("@/src/features/research/server/chat-section-card", () => ({ pickSourcesForSectionCard: mocks.pick, annotateSectionCards: mocks.annotate }));
+vi.mock("@/src/features/research/server/library-candidates", async (importActual) => ({
+  ...(await importActual<typeof import("@/src/features/research/server/library-candidates")>()),
+  listLibraryCandidates: mocks.candidates, readLibraryDocuments: mocks.openings,
+}));
 vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCards: mocks.needing }));
 
 import { POST } from "@/app/api/research/messages/route";
 import { readProjectResearchChat } from "@/src/features/research/server/chats";
+import { readLibraryMatchDois } from "@/src/features/research/server/chat-search";
 import { readResearchCard, storeResearchCard } from "@/src/features/research/domain/chat-reply";
 
 const project = "project-one";
@@ -90,6 +98,9 @@ beforeEach(() => {
   mocks.matches.mockResolvedValue([]);
   mocks.needing.mockResolvedValue([]);
   mocks.count.mockResolvedValue(0);
+  mocks.candidates.mockResolvedValue([]);
+  mocks.openings.mockResolvedValue(new Map());
+  mocks.sourceRows.mockResolvedValue([]);
   mocks.search.mockResolvedValue({ ok: true, results: [paper(1), paper(2)], pages: [], failed: [] });
   mocks.create.mockImplementation(async () => ({ id: "chat-1", title: "t", updatedAt: new Date("2026-01-02"), _count: { messages: 2 } }));
   mocks.update.mockImplementation(async () => ({ id: "chat-1", title: "t", updatedAt: new Date("2026-01-03"), _count: { messages: 6 } }));
@@ -360,4 +371,134 @@ it("reads no sections for a plain question, which keeps the model path", async (
   await (await post("what does a good research question look like?")).text();
   expect(mocks.sections).not.toHaveBeenCalled();
   expect(mocks.streamReply).toHaveBeenCalledOnce();
+});
+
+// ---- Library matches on chat cards ----
+const sleepPaper = {
+  id: "doc-1", title: "Sleep and memory in students", createdAt: new Date("2026-01-01"),
+  opening: "Sleep and memory in students\nAbstract\nWe study sleep and memory. doi: 10.1234/lib",
+};
+const libraryCard = (over: object = {}) => ({
+  kind: "papers" as const, query: "sleep memory", filters: {}, results: [], pages: [], failedProviders: [],
+  libraryMatches: [{ documentId: "doc-1", title: "Sleep and memory in students" }], ...over,
+});
+
+it("stores Library matches beside the web results", async () => {
+  mocks.candidates.mockResolvedValue([sleepPaper]);
+  const [, card] = await events(await post("find papers on sleep and memory"));
+  expect(card.card.results.length).toBe(2);
+  expect(card.card.libraryMatches).toEqual([{ documentId: "doc-1", title: "Sleep and memory in students" }]);
+  expect(readResearchCard(savedMessages()[1].content)).toMatchObject({ libraryMatches: [{ documentId: "doc-1" }] });
+  expect(savedMessages()[1].content).not.toContain("libraryLive");
+});
+
+it("drops a web row whose DOI is the Library match's DOI", async () => {
+  mocks.candidates.mockResolvedValue([sleepPaper]);
+  mocks.search.mockResolvedValue({ ok: true, results: [paper(1, "10.1234/LIB"), paper(2, "10.1234/other")], pages: [], failed: [] });
+  const [, card] = await events(await post("find papers on sleep and memory"));
+  expect(card.card.results.map((row: { key: string }) => row.key)).toEqual(["k2"]);
+});
+
+it("stores a Library-only card with the note when the search finds nothing or is unavailable", async () => {
+  mocks.candidates.mockResolvedValue([sleepPaper]);
+  mocks.search.mockResolvedValueOnce({ ok: true, results: [], pages: [], failed: [] });
+  const [, none] = await events(await post("find papers on sleep and memory"));
+  expect(none.type).toBe("card");
+  expect(none.card).toMatchObject({
+    kind: "papers", results: [], pages: [], note: 'I found nothing for "sleep and memory". Try fewer or broader words.',
+    libraryMatches: [{ documentId: "doc-1" }],
+  });
+  mocks.search.mockResolvedValueOnce({ ok: false, reason: "unavailable" });
+  const [, down] = await events(await post("find papers on sleep and memory"));
+  expect(down.card).toMatchObject({
+    results: [], note: "The paper search is unavailable right now. Try again in a minute, or add a source by hand in Sources.",
+    libraryMatches: [{ documentId: "doc-1" }],
+  });
+});
+
+it("keeps rate-limited as 429 even with Library matches, and survives a failed Library listing", async () => {
+  mocks.candidates.mockResolvedValue([sleepPaper]);
+  mocks.search.mockResolvedValue({ ok: false, reason: "rate-limited", retryAfterSeconds: 7 });
+  const limited = await post("find papers on sleep and memory");
+  expect(limited.status).toBe(429);
+  expect(mocks.create).not.toHaveBeenCalled();
+  mocks.search.mockResolvedValue({ ok: true, results: [paper(1)], pages: [], failed: [] });
+  mocks.candidates.mockRejectedValue(new Error("db down"));
+  const [, card] = await events(await post("find papers on sleep and memory"));
+  expect(card.card.results.length).toBe(1);
+  expect(card.card.libraryMatches).toBeUndefined();
+});
+
+it("stores at most 3 Library matches on the no-sources card", async () => {
+  mocks.buildContext.mockResolvedValue(null);
+  mocks.candidates.mockResolvedValue(Array.from({ length: 5 }, (_, i) => ({ ...sleepPaper, id: `doc-${i}`, title: `Sleep and memory study ${i}` })));
+  const [, card] = await events(await post("sleep and memory"));
+  expect(card.card.kind).toBe("no-sources");
+  expect(card.card.libraryMatches).toHaveLength(3);
+  expect((readResearchCard(savedMessages()[1].content) as { libraryMatches: unknown[] }).libraryMatches).toHaveLength(3);
+});
+
+it("annotates Library states: removed, in-project by document, in-project by DOI, addable", async () => {
+  const matches = ["gone", "attached", "doi-owned", "doi-mergeable", "fresh"].map((id) => ({ documentId: id, title: id }));
+  const stored = storeResearchCard(libraryCard({ libraryMatches: matches }));
+  mocks.findFirst.mockResolvedValue({ id: "chat-1", title: "t", messages: [{ role: "ASSISTANT", content: stored }] });
+  const at = new Date("2026-03-04T05:06:07.000Z");
+  mocks.openings.mockResolvedValue(new Map([
+    ["attached", { opening: "Abstract only", createdAt: at }],
+    ["doi-owned", { opening: "doi: 10.1234/owned", createdAt: at }],
+    ["doi-mergeable", { opening: "doi: 10.1234/merge", createdAt: at }],
+    ["fresh", { opening: "doi: 10.1234/fresh", createdAt: at }],
+  ]));
+  mocks.sourceRows.mockResolvedValue([
+    { id: "s-att", documentId: "attached", doi: null, origin: "UPLOAD", document: { extractionStatus: "READY" } },
+    { id: "s-own", documentId: "other-doc", doi: "10.1234/owned", origin: "DISCOVERED", document: { extractionStatus: "READY" } },
+    { id: "s-merge", documentId: null, doi: "10.1234/merge", origin: "DISCOVERED", document: null },
+  ]);
+  const thread = await readProjectResearchChat("owner", project, "chat-1");
+  expect((thread!.turns[0].card as { libraryLive: unknown }).libraryLive).toEqual({
+    gone: { state: "removed" },
+    attached: { state: "in-project", sourceId: "s-att", addedAt: at.toISOString() },
+    "doi-owned": { state: "in-project", sourceId: "s-own", addedAt: at.toISOString() },
+    "doi-mergeable": { state: "addable", addedAt: at.toISOString() },
+    fresh: { state: "addable", addedAt: at.toISOString() },
+  });
+  expect(mocks.openings).toHaveBeenCalledWith("owner", ["gone", "attached", "doi-owned", "doi-mergeable", "fresh"]);
+});
+
+it("annotates a no-sources card's matches and reads nothing extra without matches", async () => {
+  mocks.findFirst.mockResolvedValue({ id: "chat-1", title: "t", messages: [
+    { role: "ASSISTANT", content: storeResearchCard({ kind: "no-sources", suggestQuery: "q", libraryMatches: [{ documentId: "d", title: "T" }] }) },
+    { role: "ASSISTANT", content: storeResearchCard({ kind: "no-sources", suggestQuery: "q" }) },
+  ] });
+  mocks.openings.mockResolvedValue(new Map([["d", { opening: "no doi", createdAt: new Date("2026-01-01T00:00:00.000Z") }]]));
+  const thread = await readProjectResearchChat("owner", project, "chat-1");
+  expect((thread!.turns[0].card as { libraryLive: unknown }).libraryLive).toEqual({ d: { state: "addable", addedAt: "2026-01-01T00:00:00.000Z" } });
+  expect(thread!.turns[1].card).toEqual({ kind: "no-sources", suggestQuery: "q" });
+  expect(mocks.openings).toHaveBeenCalledTimes(1);
+});
+
+it("starts the web search without waiting for the Library listing", async () => {
+  let release!: (rows: unknown[]) => void;
+  mocks.candidates.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+  const pending = post("find papers on sleep and memory");
+  await vi.waitFor(() => expect(mocks.search).toHaveBeenCalled());
+  release([sleepPaper]);
+  const [, card] = await events(await pending);
+  expect(card.card.libraryMatches).toEqual([{ documentId: "doc-1", title: "Sleep and memory in students" }]);
+});
+
+it("reads the header DOIs of a card's Library matches, ignoring reference-list DOIs", async () => {
+  const at = new Date("2026-03-04T05:06:07.000Z");
+  mocks.openings.mockResolvedValue(new Map([
+    ["head", { opening: "Journal\ndoi: 10.1234/HEAD\nAbstract", createdAt: at }],
+    ["refs", { opening: "Handout\n\n## References\ndoi: 10.1234/cited", createdAt: at }],
+  ]));
+  const dois = await readLibraryMatchDois("owner", [{ documentId: "head", title: "h" }, { documentId: "refs", title: "r" }]);
+  expect([...dois]).toEqual(["10.1234/head"]);
+  expect(mocks.openings).toHaveBeenCalledWith("owner", ["head", "refs"]);
+});
+
+it("reads no DOIs, and no documents, for a card with no Library matches", async () => {
+  expect([...(await readLibraryMatchDois("owner", []))]).toEqual([]);
+  expect(mocks.openings).not.toHaveBeenCalled();
 });

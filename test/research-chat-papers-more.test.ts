@@ -5,7 +5,7 @@ import { readResearchCard, storeResearchCard } from "@/src/features/research/dom
 import type { ScholarResult } from "@/src/features/research/domain/scholar";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), project: vi.fn(), find: vi.fn(), update: vi.fn(), search: vi.fn(),
+  auth: vi.fn(), project: vi.fn(), find: vi.fn(), update: vi.fn(), search: vi.fn(), libraryDois: vi.fn(),
 }));
 vi.mock("@/src/lib/config/env", () => ({ env: { rateLimitHmacKey: "fixture-key" } }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { chatMessage: { findFirst: mocks.find, update: mocks.update } } }));
@@ -14,6 +14,7 @@ vi.mock("@/src/server/guards/rate-limit", () => ({ retryAfterSeconds: () => 10 }
 vi.mock("@/src/features/research/server/projects", () => ({ readOwnedProject: mocks.project }));
 vi.mock("@/src/features/research/server/chat-search", () => ({
   annotateResearchCards: async (_u: string, _p: string, cards: unknown[]) => cards,
+  readLibraryMatchDois: mocks.libraryDois,
 }));
 vi.mock("@/src/features/research/server/scholar/search-for-project", () => ({ searchScholarForProject: mocks.search }));
 
@@ -40,6 +41,30 @@ beforeEach(() => {
   mocks.project.mockResolvedValue({ id: "paper", field: "psychology", archivedAt: null });
   mocks.find.mockResolvedValue({ content: stored(many(10)) });
   mocks.search.mockResolvedValue({ ok: true, results: many(15, "n"), pages: [], failed: [] });
+  mocks.libraryDois.mockResolvedValue(new Set());
+});
+
+it("never appends a paper already shown in the Library group", async () => {
+  mocks.find.mockResolvedValue({ content: storeResearchCard({
+    kind: "papers", query: "sleep", filters: {}, results: many(2), pages: [{ provider: "openalex", limit: 15, cursor: "c1" }],
+    failedProviders: [], libraryMatches: [{ documentId: "d1", title: "Mine" }],
+  }) });
+  mocks.libraryDois.mockResolvedValue(new Set(["10.1/lib"]));
+  mocks.search.mockResolvedValue({ ok: true, results: [paper("dup", "10.1/LIB"), paper("ok", "10.1/other")], pages: [], failed: [] });
+  const { card } = await (await POST(request())).json();
+  expect(card.results.map((row: { key: string }) => row.key)).toEqual(["r0", "r1", "ok"]);
+  expect(mocks.libraryDois).toHaveBeenCalledWith("owner", [{ documentId: "d1", title: "Mine" }]);
+});
+
+it("compares DOIs after normalising, so a resolver-URL DOI still matches the Library group", async () => {
+  mocks.find.mockResolvedValue({ content: storeResearchCard({
+    kind: "papers", query: "sleep", filters: {}, results: many(1), pages: [{ provider: "openalex", limit: 15, cursor: "c1" }],
+    failedProviders: [], libraryMatches: [{ documentId: "d1", title: "Mine" }],
+  }) });
+  mocks.libraryDois.mockResolvedValue(new Set(["10.1234/lib"]));
+  mocks.search.mockResolvedValue({ ok: true, results: [paper("dup", "https://doi.org/10.1234/LIB"), paper("ok")], pages: [], failed: [] });
+  const { card } = await (await POST(request())).json();
+  expect(card.results.map((row: { key: string }) => row.key)).toEqual(["r0", "ok"]);
 });
 
 it("re-runs the stored query with the stored cursors, appends, and stores the card back", async () => {

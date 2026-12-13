@@ -69,6 +69,8 @@ export type DocumentLibraryEntry = {
   lastStudied: string | null;
   updated: string;
   chats: Array<{ id: string; title: string }>;
+  /** Research projects whose sources use this document. */
+  researchUseCount?: number;
 };
 
 // A collection id can never be this, so it is safe as the "no collection"
@@ -1074,6 +1076,7 @@ export function DocumentsLibrary({
           summaryCount={deleting.hasSummary ? 1 : 0}
           flashcardCount={deleting.flashcardCount}
           quizQuestionCount={deleting.quizQuestionCount}
+          researchUseCount={deleting.researchUseCount}
         />
       ) : null}
     </div>

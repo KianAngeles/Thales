@@ -6,6 +6,7 @@ import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/ch
 import { addedAccessLabel, chatCardAccessLabel, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
+import { LibraryGroup, OUTCOME_TEXT, librarySelectable, libraryKey } from "@/src/features/research/ui/chat-library-group";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
 import {
   AddPdfButton, DROP_TARGET_CLASS, uploadSourcePdf, useRowPdfDrop, type RowUpload,
@@ -20,11 +21,13 @@ export type ChatPapersCardProps = {
   projectId: string;
   sessionId: string;
   messageId: string;
+  /** The student's stored time zone, for Library dates. */
+  timeZone?: string | null;
 };
 
 type PdfOutcome = "saved" | "text" | "not-allowed" | "none" | "failed" | "limit";
 type Outcome = {
-  status: "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
+  status: "added" | "merged" | "still-reading" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
   sourceId?: string;
   pdf?: PdfOutcome;
   /** Set when a PDF saved for this row (fetched or uploaded) has no readable text. */
@@ -77,19 +80,9 @@ function RowPdfActions({ row, upload, disabled, onFile }: {
   );
 }
 
-const OUTCOME_TEXT: Record<Outcome["status"], string> = {
-  added: "Added",
-  already: "Already in project",
-  similar: "Similar title: not added",
-  cap: "Not added: project is at 50 sources",
-  "not-tried": "Not added: project is at 50 sources",
-  failed: "Couldn't add this one",
-  unknown: "Couldn't add this one",
-};
-
 function summaryLine(outcomes: ReadonlyMap<string, Outcome>) {
   const all = [...outcomes.values()];
-  const addedCount = all.filter((outcome) => outcome.status === "added").length;
+  const addedCount = all.filter((outcome) => outcome.status === "added" || outcome.status === "merged").length;
   const notAdded = all.length - addedCount;
   const atCap = all.some((outcome) => outcome.status === "cap" || outcome.status === "not-tried");
   return `${addedCount} added${notAdded > 0 ? `, ${notAdded} not added` : ""}${atCap ? ": project is at 50 sources" : ""}`;
@@ -108,7 +101,7 @@ function metaLine(row: PaperCardRow) {
   return [authors, row.year, row.publication].filter((part) => part !== null && part !== undefined && part !== "").join(" · ");
 }
 
-export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId }: ChatPapersCardProps) {
+export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId, timeZone }: ChatPapersCardProps) {
   const router = useRouter();
   const groupId = useId();
   const [card, setCard] = useState(initialCard);
@@ -128,12 +121,22 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
 
   const selectable = (row: PaperCardRow) => {
     const done = outcomes.get(row.key)?.status;
-    if (done === "added" || done === "already") return false;
+    if (done === "added" || done === "merged" || done === "already") return false;
     if (done === "similar") return anyway.has(row.key);
     const kind = row.projectMatch?.kind;
     return !kind || (kind === "similar" && anyway.has(row.key));
   };
+  const libraryMatches = card.libraryMatches ?? [];
+  // A Library-only card (the web search found nothing or was down) counts what it shows.
+  const headerCount = card.results.length === 0 && libraryMatches.length > 0
+    ? `${libraryMatches.length} from your Library`
+    : `${card.results.length} ${card.results.length === 1 ? "result" : "results"}`;
+  const librarySelectableKeys = libraryMatches
+    .filter((match) => librarySelectable(card.libraryLive, match.documentId, outcomes.get(libraryKey(match.documentId))?.status))
+    .map((match) => libraryKey(match.documentId));
+  const chosenLibrary = librarySelectableKeys.filter((key) => selected.has(key));
   const chosen = card.results.filter((row) => selected.has(row.key) && selectable(row));
+  const chosenKeys = [...chosenLibrary, ...chosen.map((row) => row.key)];
 
   function toggle(set: ReadonlySet<string>, key: string, on: boolean) {
     const next = new Set(set);
@@ -142,7 +145,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   }
 
   const failedKeys = [...outcomes].filter(([, outcome]) => outcome.status === "failed").map(([key]) => key);
-  const addedIds = [...outcomes.values()].flatMap((outcome) => (outcome.status === "added" && outcome.sourceId ? [outcome.sourceId] : []));
+  const addedIds = [...outcomes.values()].flatMap((outcome) => ((outcome.status === "added" || outcome.status === "merged") && outcome.sourceId ? [outcome.sourceId] : []));
   const unreadIds = card.results.flatMap((row) => (row.projectMatch?.needsCard ? [row.projectMatch.sourceId] : []));
   const readIds = addedIds.length > 0 ? addedIds : unreadIds;
   const showMore = canAct && card.pages.length > 0 && card.results.length < 25;
@@ -171,7 +174,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           next.set(result.key, {
             status: result.status, sourceId: result.sourceId, pdf: result.pdf, ...(result.noText ? { noText: true } : {}),
           });
-          if (result.status === "added") anyAdded = true;
+          if (result.status === "added" || result.status === "merged") anyAdded = true;
         }
         setOutcomes(new Map(next));
         if (next.get(key)?.status === "cap") {
@@ -184,7 +187,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       setError(failure instanceof Error ? failure.message : "Something went wrong. Try again.");
     } finally {
       if (anyAdded) router.refresh();
-      setSelected((current) => new Set([...current].filter((key) => !["added", "already", "similar"].includes(next.get(key)?.status ?? ""))));
+      setSelected((current) => new Set([...current].filter((key) => !["added", "merged", "already", "similar"].includes(next.get(key)?.status ?? ""))));
       setProgress(null);
       setAdding(false);
     }
@@ -233,9 +236,19 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     <section aria-label="Paper results" className="min-w-0 rounded-panel border border-border bg-surface">
       <header className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border px-3.5 py-2.5">
         <h3 className="min-w-0 wrap-anywhere text-ui font-medium text-foreground">{`Papers for "${card.query}"`}</h3>
-        <p className="shrink-0 text-meta text-muted">{`${card.results.length} ${card.results.length === 1 ? "result" : "results"}`}</p>
+        <p className="shrink-0 text-meta text-muted">{headerCount}</p>
       </header>
-      <ul className="divide-y divide-border">
+      {libraryMatches.length > 0 ? (
+        <LibraryGroup matches={libraryMatches} live={card.libraryLive} selected={selected} disabled={adding} timeZone={timeZone}
+          outcomeFor={(key) => outcomes.get(key)?.status}
+          onToggle={(key, on) => setSelected((current) => toggle(current, key, on))}
+          extraFor={(key) => (outcomes.get(key)?.status === "failed" ? (
+            <Button type="button" variant="ghost" size="sm" className="ml-2 min-h-11 underline" disabled={adding || reading}
+              onClick={() => void add(failedKeys, failedKeys.filter((failed) => anyway.has(failed)))}>Try again</Button>
+          ) : null)} />
+      ) : null}
+      {card.results.length === 0 && card.note ? <p className="px-3.5 py-2.5 text-meta text-muted">{card.note}</p> : null}
+      {card.results.length > 0 ? <ul className="divide-y divide-border">
         {card.results.map((row, index) => {
           const kind = row.projectMatch?.kind;
           const boxId = `${groupId}-${index}`;
@@ -285,16 +298,16 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
             </li>
           );
         })}
-      </ul>
+      </ul> : null}
       <footer className="sticky bottom-[var(--chat-composer-height,0px)] flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-b-panel border-t border-border bg-surface px-3.5 py-2.5">
         <Button type="button" variant="ghost" size="sm" className="min-h-11"
-          onClick={() => setSelected(new Set(card.results.filter(selectable).map((row) => row.key)))}>
+          onClick={() => setSelected(new Set([...librarySelectableKeys, ...card.results.filter(selectable).map((row) => row.key)]))}>
           Select all new
         </Button>
         <p role="status" className="text-meta text-muted">
           {progress
             ? `${progress.pdfs ? "Adding and saving PDFs…" : "Adding…"} ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`
-            : `${chosen.length} selected`}
+            : `${chosenKeys.length} selected`}
         </p>
         {showMore ? (
           <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={loadingMore || reading} onClick={() => void loadMore()}>
@@ -302,9 +315,9 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           </Button>
         ) : null}
         <Button type="button" variant="primary" size="sm" className="ml-auto min-h-11"
-          disabled={chosen.length === 0 || adding || reading || !canAct}
-          onClick={() => void add(chosen.map((row) => row.key), chosen.filter((row) => anyway.has(row.key)).map((row) => row.key))}>
-          {adding ? "Adding…" : `Add ${chosen.length} to project`}
+          disabled={chosenKeys.length === 0 || adding || reading || !canAct}
+          onClick={() => void add(chosenKeys, chosen.filter((row) => anyway.has(row.key)).map((row) => row.key))}>
+          {adding ? "Adding…" : `Add ${chosenKeys.length} to project`}
         </Button>
       </footer>
       {error ? <p role="alert" className="px-3.5 py-2 text-meta text-warning">{error}</p> : null}

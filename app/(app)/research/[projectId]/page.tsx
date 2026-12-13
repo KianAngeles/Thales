@@ -482,6 +482,7 @@ export default async function ResearchProjectPage(props: {
         sources: sourceLabels,
         findingLocations,
         writeSections,
+        timeZone: appUser.timeZone,
       }}
     />
   );

@@ -6,7 +6,7 @@ import type { ScholarResult } from "@/src/features/research/domain/scholar";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), limit: vi.fn(), project: vi.fn(), message: vi.fn(), insert: vi.fn(), revalidate: vi.fn(), attach: vi.fn(), links: vi.fn(),
-  attachText: vi.fn(), checkPmc: vi.fn(),
+  attachText: vi.fn(), checkPmc: vi.fn(), addLibrary: vi.fn(),
 }));
 vi.mock("@/src/lib/config/env", () => ({ env: { rateLimitHmacKey: "fixture-key" } }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { chatMessage: { findFirst: mocks.message } } }));
@@ -23,6 +23,7 @@ vi.mock("@/src/features/research/server/scholar/import-source", () => ({
 }));
 vi.mock("@/src/features/research/server/scholar/europe-pmc", () => ({ checkEuropePmcOpenAccess: mocks.checkPmc }));
 vi.mock("@/src/features/research/server/scholar/pdf-links", () => ({ findOpenAccessPdfLinks: mocks.links }));
+vi.mock("@/src/features/research/server/add-library-source", () => ({ addLibrarySource: mocks.addLibrary }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
 function paper(key: string, doi: string | null = null, title = "Paper " + key, extra: Partial<ScholarResult> = {}): ScholarResult {
@@ -206,10 +207,8 @@ it("looks the message up inside the caller's project chat and 404s otherwise", a
   });
 });
 
-it("404s when the message is not a papers card", async () => {
+it("404s when the message is not a papers or no-sources card", async () => {
   mocks.message.mockResolvedValue({ content: "just some words" });
-  expect((await POST(request({ ...base, keys: ["a"] }))).status).toBe(404);
-  mocks.message.mockResolvedValue({ content: storeResearchCard({ kind: "no-sources", suggestQuery: "x" }) });
   expect((await POST(request({ ...base, keys: ["a"] }))).status).toBe(404);
   expect(mocks.insert).not.toHaveBeenCalled();
 });
@@ -283,4 +282,71 @@ it("checks auth, content type, body and the rate limit", async () => {
   expect(limited.status).toBe(429);
   expect(limited.headers.get("retry-after")).toBe("10");
   expect(mocks.insert).not.toHaveBeenCalled();
+});
+
+const noSources = (ids: string[] = ["d1", "d2"]) => storeResearchCard({
+  kind: "no-sources", suggestQuery: "x", libraryMatches: ids.map((documentId) => ({ documentId, title: "Doc " + documentId })),
+});
+
+it("adds Library keys from a no-sources card, with no PDF fetch and one request limit", async () => {
+  mocks.message.mockResolvedValue({ content: noSources() });
+  mocks.addLibrary.mockImplementation(async (_u: string, _p: string, id: string) => ({ status: id === "d1" ? "added" : "merged", sourceId: "s-" + id }));
+  const { results } = await (await POST(request({ ...base, keys: ["library:d1", "library:d2"] }))).json();
+  expect(results).toEqual([
+    { key: "library:d1", status: "added", sourceId: "s-d1", title: "Doc d1" },
+    { key: "library:d2", status: "merged", sourceId: "s-d2", title: "Doc d2" },
+  ]);
+  expect(mocks.addLibrary).toHaveBeenCalledWith("owner", "paper", "d1");
+  expect(mocks.insert).not.toHaveBeenCalled();
+  expect(mocks.links).not.toHaveBeenCalled();
+  expect(mocks.attach).not.toHaveBeenCalled();
+  expect(mocks.limit).toHaveBeenCalledTimes(1);
+});
+
+it("refuses a library key that is not in the card, and any other key on a no-sources card", async () => {
+  mocks.message.mockResolvedValue({ content: noSources(["d1"]) });
+  const { results } = await (await POST(request({ ...base, keys: ["library:other", "a"] }))).json();
+  expect(results).toEqual([{ key: "library:other", status: "unknown" }, { key: "a", status: "unknown" }]);
+  expect(mocks.addLibrary).not.toHaveBeenCalled();
+  expect(mocks.insert).not.toHaveBeenCalled();
+});
+
+it("takes library keys from a papers card too, and refuses ones not in its matches", async () => {
+  mocks.message.mockResolvedValue({ content: storeResearchCard({
+    kind: "papers", query: "q", filters: {}, results: [paper("a")], pages: [], failedProviders: [],
+    libraryMatches: [{ documentId: "d1", title: "Doc d1" }],
+  }) });
+  mocks.addLibrary.mockResolvedValue({ status: "already", sourceId: "s1" });
+  const { results } = await (await POST(request({ ...base, keys: ["library:d1", "library:zzz", "a"] }))).json();
+  expect(results.map((row: { status: string }) => row.status)).toEqual(["already", "unknown", "added"]);
+  expect(results[0]).toMatchObject({ sourceId: "s1", title: "Doc d1" });
+});
+
+it("stops at the cap for library keys: later keys are not-tried", async () => {
+  mocks.message.mockResolvedValue({ content: noSources(["d1", "d2", "d3"]) });
+  mocks.addLibrary
+    .mockResolvedValueOnce({ status: "added", sourceId: "s1" })
+    .mockResolvedValueOnce({ status: "cap" });
+  const { results } = await (await POST(request({ ...base, keys: ["library:d1", "library:d2", "library:d3"] }))).json();
+  expect(results.map((row: { status: string }) => row.status)).toEqual(["added", "cap", "not-tried"]);
+  expect(mocks.addLibrary).toHaveBeenCalledTimes(2);
+});
+
+it("passes through still-reading and unknown, and fails one library key without failing the request", async () => {
+  mocks.message.mockResolvedValue({ content: noSources(["d1", "d2", "d3"]) });
+  mocks.addLibrary
+    .mockResolvedValueOnce({ status: "still-reading" })
+    .mockResolvedValueOnce({ status: "unknown" })
+    .mockRejectedValueOnce(new Error("db down"));
+  const response = await POST(request({ ...base, keys: ["library:d1", "library:d2", "library:d3"] }));
+  expect(response.status).toBe(200);
+  const { results } = await response.json();
+  expect(results.map((row: { status: string }) => row.status)).toEqual(["still-reading", "unknown", "failed"]);
+});
+
+it("rate limits a library import with nothing saved", async () => {
+  mocks.message.mockResolvedValue({ content: noSources() });
+  mocks.limit.mockResolvedValueOnce({ ok: false });
+  expect((await POST(request({ ...base, keys: ["library:d1"] }))).status).toBe(429);
+  expect(mocks.addLibrary).not.toHaveBeenCalled();
 });

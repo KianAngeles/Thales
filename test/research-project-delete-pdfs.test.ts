@@ -91,6 +91,15 @@ describe("deleting a project", () => {
     expect(mocks.removeFiles).not.toHaveBeenCalled();
   });
 
+  it("leaves a Library document added to the project, and a chat-attached one, in place", async () => {
+    mocks.documentFind.mockReset();
+    mocks.documentFind.mockResolvedValueOnce([doc("added-library", { origin: "LIBRARY" }), doc("added-attached", { origin: "CHAT_ATTACHMENT" })]);
+    mocks.messageFind.mockResolvedValueOnce([{ attachedDocumentId: "added-attached" }]);
+    await deleteProject("user-1", { projectId: "p1" });
+    expect(mocks.documentDelete).not.toHaveBeenCalled();
+    expect(mocks.removeFiles).not.toHaveBeenCalled();
+  });
+
   it("keeps a hidden PDF that sits in a Library collection", async () => {
     mocks.documentFind.mockReset();
     mocks.documentFind.mockResolvedValueOnce([doc("filed", { collectionId: "c1" })]);

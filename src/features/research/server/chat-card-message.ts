@@ -19,7 +19,7 @@ export async function readOwnedChatCard<K extends ResearchChatCard["kind"]>(
   projectId: string,
   sessionId: string,
   messageId: string,
-  kind: K,
+  kind: K | readonly K[],
 ): Promise<{ messageId: string; card: Extract<ResearchChatCard, { kind: K }> } | null> {
   if (!projectId || !sessionId || !messageId) return null;
   const message = await prisma.chatMessage.findFirst({
@@ -32,7 +32,7 @@ export async function readOwnedChatCard<K extends ResearchChatCard["kind"]>(
     select: { content: true },
   });
   const card = message ? readResearchCard(message.content) : null;
-  if (!card || card.kind !== kind) return null;
+  if (!card || !(Array.isArray(kind) ? kind : [kind]).includes(card.kind as K)) return null;
   return { messageId, card: card as Extract<ResearchChatCard, { kind: K }> };
 }
 

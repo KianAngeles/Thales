@@ -31,6 +31,7 @@ import { formatDateTime } from "@/src/ui/format/dates";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { listCollectionsForCurrentUser } from "@/src/features/documents/server/collections";
+import { getResearchUseCounts } from "@/src/features/documents/server/library";
 import {
   getDocumentNotice,
   getDocumentStudyState,
@@ -80,8 +81,11 @@ export default async function DocumentDetailPage(props: {
     getOwnedDocumentOrThrow(documentId),
     listCollectionsForCurrentUser(),
   ]);
-  const preferences = await readPreferencesForCurrentUser();
-  const studyPartnerSession = await getLatestDocumentChatSessionForCurrentUser(document.id);
+  const [preferences, studyPartnerSession, researchUse] = await Promise.all([
+    readPreferencesForCurrentUser(),
+    getLatestDocumentChatSessionForCurrentUser(document.id),
+    getResearchUseCounts(appUser.id, [document.id]),
+  ]);
   const notice = getDocumentNotice(searchParams.notice);
   const timeZone = resolveTimeZone(appUser.timeZone);
   const now = new Date();
@@ -215,6 +219,7 @@ export default async function DocumentDetailPage(props: {
             summaryCount={summary ? 1 : 0}
             flashcardCount={cardCount}
             quizQuestionCount={questionCount}
+            researchUseCount={researchUse.get(document.id) ?? 0}
             tabs={<DocumentTabs items={tabs} />}
           />
         }

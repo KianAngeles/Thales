@@ -4,10 +4,16 @@ import { ChatMessageRole, Prisma } from "@prisma/client";
 import {
   readResearchCard,
   storeResearchCard,
+  type LibraryLive,
+  type LibraryMatch,
+  type NoSourcesCard,
   type PapersCard,
   type ProjectMatch,
   type ResearchChatCard,
 } from "@/src/features/research/domain/chat-reply";
+import { matchLibrary, readHeaderDoi } from "@/src/features/research/domain/library-match";
+import { listLibraryCandidates, placeLibraryDocument, readLibraryDocuments, readSourcesForLibrary } from "@/src/features/research/server/library-candidates";
+import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
 import { listSourcesNeedingCards } from "@/src/features/research/server/sources";
@@ -37,6 +43,71 @@ export function noResultsReply(query: string) {
 }
 
 
+/** What each stored Library match is now, for this project. Reads openings of the few matched documents only. */
+async function readLibraryLive(userId: string, projectId: string, ids: string[]): Promise<LibraryLive> {
+  const documents = await readLibraryDocuments(userId, ids);
+  const dois = new Map<string, string>();
+  for (const [id, { opening }] of documents) {
+    const doi = readHeaderDoi(opening);
+    if (doi) dois.set(id, doi);
+  }
+  const sources = await readSourcesForLibrary(userId, projectId, [...documents.keys()], [...dois.values()]);
+  const live: LibraryLive = {};
+  for (const id of ids) {
+    const document = documents.get(id);
+    if (!document) { live[id] = { state: "removed" }; continue; }
+    const addedAt = document.createdAt.toISOString();
+    // A mergeable discovered source takes this document on adding, so it stays addable.
+    const placed = placeLibraryDocument(sources, id, dois.get(id) ?? null);
+    live[id] = placed?.state === "in-project" ? { state: "in-project", sourceId: placed.sourceId, addedAt } : { state: "addable", addedAt };
+  }
+  return live;
+}
+
+/**
+ * The header DOIs of a card's Library matches, so "Show more" never repeats
+ * them as web rows. Reads only those few openings. Never throws.
+ */
+export async function readLibraryMatchDois(userId: string, matches: readonly LibraryMatch[]): Promise<Set<string>> {
+  const dois = new Set<string>();
+  if (matches.length === 0) return dois;
+  try {
+    const documents = await readLibraryDocuments(userId, matches.map((match) => match.documentId));
+    for (const { opening } of documents.values()) {
+      const doi = normalizeDoi(readHeaderDoi(opening));
+      if (doi) dois.add(doi);
+    }
+  } catch (error) {
+    console.error("Reading Library DOIs failed:", error);
+  }
+  return dois;
+}
+
+/** Up to `limit` of the student's Library papers that fit the query. Never throws. */
+export async function findLibraryMatches(userId: string, query: string, limit: number): Promise<{ matches: LibraryMatch[]; dois: Set<string> }> {
+  try {
+    // matchLibrary is the one looksLikePaper pass, so every ranked match is a paper.
+    const candidates = await listLibraryCandidates(userId);
+    const ranked = matchLibrary(query, candidates, limit);
+    const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+    const dois = new Set<string>();
+    for (const match of ranked) {
+      const doi = normalizeDoi(readHeaderDoi(byId.get(match.documentId)?.opening));
+      if (doi) dois.add(doi);
+    }
+    return { matches: ranked.map(({ documentId, title }) => ({ documentId, title })), dois };
+  } catch (error) {
+    console.error("Library matching failed:", error);
+    return { matches: [], dois: new Set() };
+  }
+}
+
+/** The no-sources card, with any Library papers that fit the suggested search. */
+export async function buildNoSourcesCard(userId: string, input: { suggestQuery: string; sourceCount?: number }): Promise<NoSourcesCard> {
+  const { matches } = await findLibraryMatches(userId, input.suggestQuery, 3);
+  return { kind: "no-sources", ...input, ...(matches.length ? { libraryMatches: matches } : {}) };
+}
+
 /**
  * Fill each papers-card row's `projectMatch` live. Matches and cards-needed are
  * loaded once for all the cards given, and only when one is a papers card.
@@ -47,16 +118,24 @@ export async function annotateResearchCards(
   projectId: string,
   cards: readonly (ResearchChatCard | undefined)[],
 ): Promise<(ResearchChatCard | undefined)[]> {
-  if (!cards.some((card) => card?.kind === "papers")) return [...cards];
-  const [existing, needing] = await Promise.all([
-    listScholarMatches(userId, projectId),
-    listSourcesNeedingCards(userId, projectId),
+  const hasPapers = cards.some((card) => card?.kind === "papers");
+  const libraryIds = [...new Set(cards.flatMap((card) =>
+    card?.kind === "papers" || card?.kind === "no-sources" ? (card.libraryMatches ?? []).map((m) => m.documentId) : []))];
+  if (!hasPapers && libraryIds.length === 0) return [...cards];
+  const [existing, needing, live] = await Promise.all([
+    hasPapers ? listScholarMatches(userId, projectId) : [],
+    hasPapers ? listSourcesNeedingCards(userId, projectId) : [],
+    libraryIds.length ? readLibraryLive(userId, projectId, libraryIds) : ({} as LibraryLive),
   ]);
+  const liveFor = (matches: LibraryMatch[] | undefined) =>
+    matches?.length ? { libraryLive: Object.fromEntries(matches.map((m) => [m.documentId, live[m.documentId] ?? { state: "removed" as const }])) } : {};
   const needingIds = new Set(needing.map((source) => source.id));
   return cards.map((card) => {
+    if (card?.kind === "no-sources") return { ...card, ...liveFor(card.libraryMatches) };
     if (card?.kind !== "papers") return card;
     return {
       ...card,
+      ...liveFor(card.libraryMatches),
       results: card.results.map((row) => {
         const match = existingScholarMatch(row, existing);
         const projectMatch: ProjectMatch | null = match
@@ -86,23 +165,43 @@ export async function runChatPaperSearch(input: {
   fromYear?: number;
   openAccessOnly?: boolean;
 }): Promise<ChatSearchOutcome> {
-  const result = await searchScholarForProject(input);
+  const filters = {
+    ...(input.fromYear !== undefined ? { fromYear: input.fromYear } : {}),
+    ...(input.openAccessOnly ? { openAccessOnly: true } : {}),
+  };
+  // Library matching never throws and spends nothing, so it runs beside the web search.
+  const [library, result] = await Promise.all([
+    findLibraryMatches(input.userId, input.query, 5),
+    searchScholarForProject(input),
+  ]);
+  const libraryOnly = (note: string): ChatSearchOutcome => library.matches.length
+    ? {
+        kind: "card",
+        content: storeResearchCard({
+          kind: "papers", query: input.query, filters, results: [], pages: [], failedProviders: [],
+          libraryMatches: library.matches, note,
+        }),
+      }
+    : { kind: "text", text: note };
   if (!result.ok) {
     return result.reason === "rate-limited"
       ? { kind: "rate-limited", retryAfterSeconds: result.retryAfterSeconds }
-      : { kind: "text", text: searchUnavailableReply };
+      : libraryOnly(searchUnavailableReply);
   }
-  if (result.results.length === 0) return { kind: "text", text: noResultsReply(input.query) };
+  // A paper already in the Library shows once, in the Library group.
+  const rows = result.results.filter((row) => {
+    const doi = normalizeDoi(row.doi);
+    return !(doi && library.dois.has(doi));
+  });
+  if (rows.length === 0) return libraryOnly(noResultsReply(input.query));
   const card: PapersCard = {
     kind: "papers",
     query: input.query,
-    filters: {
-      ...(input.fromYear !== undefined ? { fromYear: input.fromYear } : {}),
-      ...(input.openAccessOnly ? { openAccessOnly: true } : {}),
-    },
-    results: result.results,
+    filters,
+    results: rows,
     pages: result.pages,
     failedProviders: result.failed,
+    ...(library.matches.length ? { libraryMatches: library.matches } : {}),
   };
   return { kind: "card", content: storeResearchCard(card) };
 }
