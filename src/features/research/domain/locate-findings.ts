@@ -98,15 +98,22 @@ function splitSegments(text: string): { segments: Segment[]; pageCount: number |
 // or footer.
 const RUNNING_LINES = 2;
 
+// A page with this many non-empty lines or fewer has no body between its
+// header and footer, so every line would count as one and any lone number
+// (a figure page's axis tick) would pass. Such pages never give a printed page.
+const MAX_SHORT_PAGE_LINES = 4;
+
 /**
  * Whether `number` is the page's running page number: a standalone line in its
  * header or footer (the first or last two non-empty lines), and nowhere else
  * on the page as a standalone line. A chart's axis ticks or a table's
  * one-value rows are standalone numbers too, and would otherwise confirm a
- * page number the model copied from the `[Page N]` marker.
+ * page number the model copied from the `[Page N]` marker. Short pages, mostly
+ * figure pages, never confirm one: their findings show the PDF page instead.
  */
 function isRunningPageNumber(raw: string, number: string): boolean {
   const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length <= MAX_SHORT_PAGE_LINES) return false;
   const standalone = lines.filter((line) => line === number).length;
   const edges = [...lines.slice(0, RUNNING_LINES), ...lines.slice(-RUNNING_LINES)];
 

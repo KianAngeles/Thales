@@ -15,6 +15,12 @@ function pdfText(pages: Record<number, string>): string {
     .join("\n\n");
 }
 
+// A page long enough to have a body between its header and footer lines:
+// pages of four lines or fewer never give a printed page.
+function page(...lines: string[]): string {
+  return ["Journal of Teacher Studies", "Volume 12, Issue 3", ...lines, "Further discussion follows."].join("\n");
+}
+
 function find(text: string, quote: string, pageRef = "") {
   return locateFindings(text, [{ id: "f1", quote, pageRef }]);
 }
@@ -95,33 +101,33 @@ describe("locating on a PDF with page markers", () => {
 
 describe("printed page numbers", () => {
   it("confirms a printed page only when it stands alone on that page", () => {
-    const text = pdfText({ 4: `${QUOTE}.\n\n345\n` });
+    const text = pdfText({ 4: page(`${QUOTE}.`, "Results follow.", "345") });
 
     expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBe("345");
   });
 
   it("gives null when the number is not a standalone line", () => {
-    const text = pdfText({ 4: `${QUOTE}. See table 345 for more.` });
+    const text = pdfText({ 4: page(`${QUOTE}. See table 345 for more.`, "Results follow.") });
 
     expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBeNull();
   });
 
   it("ignores a section reference even when its digit stands alone", () => {
-    const text = pdfText({ 4: `${QUOTE}.\n\n3\n` });
+    const text = pdfText({ 4: page(`${QUOTE}.`, "Results follow.", "3") });
 
     expect(find(text, QUOTE, "§3.2").located.f1?.printedPage).toBeNull();
     expect(find(text, QUOTE, "3.2").located.f1?.printedPage).toBeNull();
   });
 
   it("takes the first number of a page range, and a bare number", () => {
-    const text = pdfText({ 4: `${QUOTE}.\n\n345\n` });
+    const text = pdfText({ 4: page(`${QUOTE}.`, "Results follow.", "345") });
 
     expect(find(text, QUOTE, "pp. 345-350").located.f1?.printedPage).toBe("345");
     expect(find(text, QUOTE, "345").located.f1?.printedPage).toBe("345");
   });
 
   it("gives null when the number is on a different page", () => {
-    const text = pdfText({ 4: `${QUOTE}.`, 5: "345" });
+    const text = pdfText({ 4: page(`${QUOTE}.`, "Results follow."), 5: page("Results follow.", "More results.", "345") });
 
     expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBeNull();
   });
@@ -190,6 +196,40 @@ describe("printed page numbers", () => {
     });
 
     expect(find(text, QUOTE, "p. 4").located.f1?.printedPage).toBeNull();
+  });
+
+  // On a page this short every line is a header or footer line, so the check
+  // would accept any lone number, such as a figure page's last axis tick.
+  it("gives null on a 3-line figure page with a lone number", () => {
+    const text = pdfText({
+      4: ["Figure 3. Exhaustion by workload band.", `${QUOTE}.`, "4"].join("\n"),
+    });
+
+    const located = find(text, QUOTE, "p. 4").located.f1;
+    expect(located?.pdfPage).toBe(4);
+    expect(located?.printedPage).toBeNull();
+  });
+
+  it("gives null on a page of exactly four text lines", () => {
+    const text = pdfText({
+      4: ["Journal of Teacher Studies", "Figure 3 shows the bands.", `${QUOTE}.`, "345"].join("\n"),
+    });
+
+    expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBeNull();
+  });
+
+  it("still confirms a footer number on a five-line page", () => {
+    const text = pdfText({
+      4: [
+        "Journal of Teacher Studies",
+        "Figure 3 shows the bands.",
+        `${QUOTE}.`,
+        "Further discussion follows in the next section.",
+        "345",
+      ].join("\n"),
+    });
+
+    expect(find(text, QUOTE, "p. 345").located.f1?.printedPage).toBe("345");
   });
 });
 
