@@ -15,6 +15,7 @@ import {
   ContextCitations, ContextOutputs, ContextProject, ContextSourceDetail,
 } from "@/src/features/research/ui/project-context-content";
 import { SynthesisPanel } from "@/src/features/research/ui/synthesis-panel";
+import { findingHref } from "@/src/features/research/domain/finding-location";
 
 const { push, generate } = vi.hoisted(() => ({ push: vi.fn(), generate: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -23,10 +24,15 @@ vi.mock("next/navigation", () => ({
   usePathname: () => window.location.pathname,
 }));
 vi.mock("next/link", () => ({
-  default: ({ onNavigate, className, href, children }: { href: string; className?: string; children: ReactNode; onNavigate?: () => void }) =>
-    <a href={href} className={className} onClick={(event) => { event.preventDefault(); onNavigate?.(); }}>{children}</a>,
+  default: ({ onNavigate, className, href, children, id }: { href: string; className?: string; children: ReactNode; onNavigate?: () => void; id?: string }) =>
+    <a href={href} id={id} className={className} onClick={(event) => { event.preventDefault(); onNavigate?.(); }}>{children}</a>,
 }));
 vi.mock("@/src/features/research/actions/synthesis", () => ({ generateSynthesisAction: generate }));
+vi.mock("@/src/features/documents/ui/pdf-selectable-viewer-lazy", () => ({
+  PdfSelectableViewer: ({ initialPage, highlight }: { initialPage?: number; highlight?: string }) =>
+    <div data-testid="pdf" data-page={initialPage} data-highlight={highlight} />,
+}));
+vi.mock("@/src/features/research/ui/note-composer", () => ({ NoteComposer: () => null }));
 
 const root = "/research/project-1";
 const timestamp = new Date("2025-03-04T12:00:00Z");
@@ -183,13 +189,13 @@ const chatSourceLabels = new Map([
   [queued.id, { id: queued.id, label: queued.title }],
 ]);
 
-function mountCitations(width: number, text = "**Recall** [S1, S2]. Again [S1]. [S3] [S9].") {
+function mountCitations(width: number, text = "**Recall** [S1, S2]. Again [S1]. [S3] [S9].", sourceIds = [paper.id, queued.id, "deleted"]) {
   viewport(width);
   const data = fixtures();
   const element = (source?: typeof paper | typeof queued) => (
     <StrictMode><ProjectContextProvider userId={data.userId}>
       <ResearchChatMarkdown text={text}
-        answerId="answer-1" sourceIds={[paper.id, queued.id, "deleted"]} sources={chatSourceLabels} />
+        answerId="answer-1" sourceIds={sourceIds} sources={chatSourceLabels} />
       <ResearchChatMarkdown text="Another answer [S1]."
         answerId="answer-2" sourceIds={[paper.id]} sources={chatSourceLabels} />
       <MeasuredContextPanel data={{ ...data, sourceDetail: source ? {
@@ -209,17 +215,20 @@ function mountCitations(width: number, text = "**Recall** [S1, S2]. Again [S1]. 
 }
 
 it("clicks a visible chip and counts and highlights the collapsed occurrences too", async () => {
-  mountCitations(1360, "Recall improved [1-2, 2, 1, 1].");
+  // Source 1 is the fourth source in this claim, so both its chips collapse.
+  mountCitations(1360, "Recall improved [2, 3, 4, 1, 1].", [paper.id, queued.id, "deleted", "gone"]);
   const name = "Open source 1: " + paper.title;
   const [visible] = screen.getAllByRole("button", { name });
   fireEvent.click(visible);
   const panel = screen.getByRole("complementary", { name: "Project panel" });
-  expect(within(panel).getByText("Cited 3 times in this answer")).toBeTruthy();
+  expect(within(panel).getByText("Cited 1 time in this answer")).toBeTruthy();
   expect(visible.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: paper.title })));
   fireEvent.click(screen.getByRole("button", { name: "+2 more" }));
   const active = screen.getAllByRole("button", { name, pressed: true });
-  expect(active).toHaveLength(4); // Three in this answer and one in the other answer.
+  expect(active).toHaveLength(3); // Two in the first answer and one in the other answer.
+  fireEvent.click(active[0]);
+  expect(within(panel).getByText("Cited 2 times in this answer")).toBeTruthy();
 });
 
 it("opens the cited row, highlights matching chips, and switches source in place", async () => {
@@ -539,4 +548,122 @@ it("scrolls a hash target inside the opened tab into view below the tab header",
   await waitFor(() => expect(aside.scrollTop).toBe(852));
   expect(aside.style.scrollPaddingTop).toBe("48px");
   rect.mockRestore();
+});
+
+const located = "Sleep deprivation reduced recall by a third in the delayed test.";
+const locatedPaper = {
+  ...paper,
+  sourceCard: { ...card, findings: [
+    { claim: "Practice improved recall.", pageRef: "p. 12", id: "f-1", quote: "", pdfPage: null, section: null },
+    { claim: "Sleep loss cut recall.", pageRef: "p. 4", id: "f-2", quote: located, pdfPage: 4, section: null },
+  ] },
+};
+const pageLocation = { findingId: "f-2", label: "PDF p. 4", quote: located, pdfPage: 4, section: null };
+
+function mountFinding(finding: Parameters<typeof ContextSourceDetail>[0]["finding"], search = "?panel=sources&source=source-1") {
+  const data = fixtures();
+  mount({ search, data: { ...data, sourceDetail: {
+    id: paper.id, content: <ContextSourceDetail source={locatedPaper} notes={[]} finding={finding} askAboutSelection={false} />,
+  } } });
+}
+
+it("opens the reader at the finding's page above the source card", () => {
+  mountFinding({ location: pageLocation, reader: { kind: "pdf", fileUrl: "/api/uploads/documents/pdf-1/file", fallbackText: null } });
+  const reader = document.getElementById("source-reader")!;
+  expect(within(reader).getByRole("heading", { name: "PDF, page 4" })).toBeTruthy();
+  expect(within(reader).getByTestId("pdf").dataset).toMatchObject({ page: "4", highlight: located });
+  const cardHeading = screen.getByRole("heading", { name: "Source card" });
+  expect(reader.compareDocumentPosition(cardHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(document.querySelector("[data-highlighted-finding]")).toBeNull();
+});
+
+it("highlights the finding on the card when there is no file and no text to open", () => {
+  mountFinding({ location: pageLocation, reader: null });
+  expect(screen.queryByTestId("pdf")).toBeNull();
+  const target = document.getElementById("source-reader")!;
+  expect(target.hasAttribute("data-highlighted-finding")).toBe(true);
+  expect(target.textContent).toContain("Sleep loss cut recall.");
+  expect(document.querySelectorAll("[data-highlighted-finding]")).toHaveLength(1);
+});
+
+it("shows the source as today when no finding resolved", () => {
+  mountFinding(undefined);
+  expect(document.getElementById("source-reader")).toBeNull();
+  expect(screen.getByRole("heading", { name: paper.title })).toBeTruthy();
+  expect(screen.getByText("Sleep loss cut recall.")).toBeTruthy();
+  expect(document.querySelector("[data-highlighted-finding]")).toBeNull();
+});
+
+it("keeps the chat in the URL while the finding is open in the panel", async () => {
+  const href = findingHref("project-1", "chat-1", "source-1", "f-2");
+  const url = new URL(href, "http://localhost");
+  expect(url.searchParams.get("chat")).toBe("chat-1");
+  mountFinding({ location: pageLocation, reader: { kind: "pdf", fileUrl: "/api/uploads/documents/pdf-1/file", fallbackText: null } },
+    url.search + url.hash);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: paper.title })));
+  expect(screen.getByRole("heading", { name: "PDF, page 4" })).toBeTruthy();
+  const now = new URLSearchParams(window.location.search);
+  expect(now.get("chat")).toBe("chat-1");
+  expect(now.get("finding")).toBe("f-2");
+  expect(window.location.hash).toBe("#source-reader");
+});
+
+it("lands a second chip on the reader when the Sources tab is already open", async () => {
+  const data = fixtures();
+  const element = (finding?: Parameters<typeof ContextSourceDetail>[0]["finding"]) => (
+    <ProjectContextProvider userId={data.userId}>
+      <MeasuredContextPanel data={{ ...data, sourceDetail: {
+        id: paper.id, content: <ContextSourceDetail source={locatedPaper} notes={[]} finding={finding} askAboutSelection={false} />,
+      } }} />
+    </ProjectContextProvider>
+  );
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=sources&source=source-1");
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1100, 40));
+  const view = render(element());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: paper.title })));
+  bounds.mockRestore();
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  aside.scrollTop = 0;
+
+  // The chip's link: same tab, same source, now with a finding and #source-reader.
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "source-reader" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const url = new URL(findingHref("project-1", null, "source-1", "f-2"), "http://localhost");
+  window.history.pushState(null, "", url.pathname + url.search + url.hash);
+  view.rerender(element({ location: pageLocation, reader: { kind: "pdf", fileUrl: "/api/uploads/documents/pdf-1/file", fallbackText: null } }));
+  // The reader 900px down, below the 40px sticky header and 8px of room.
+  await waitFor(() => expect(aside.scrollTop).toBe(844));
+  rect.mockRestore();
+});
+
+it("returns focus to the location chip that opened the panel when it closes", async () => {
+  const data = fixtures();
+  const href = findingHref("project-1", null, "source-1", "f-2");
+  const element = (open: boolean) => (
+    <ProjectContextProvider userId={data.userId}>
+      <ResearchChatMarkdown text="A claim [@source-1#f-2]." answerId="answer-1" sourceIds={[paper.id]} sources={chatSourceLabels}
+        projectId="project-1" chatSessionId={null} findingLocations={{ [paper.id]: { "f-2": pageLocation } }} />
+      <MeasuredContextPanel data={{ ...data, sourceDetail: open ? {
+        id: paper.id, content: <ContextSourceDetail source={locatedPaper} notes={[]}
+          finding={{ location: pageLocation, reader: null }} askAboutSelection={false} />,
+      } : null }} />
+    </ProjectContextProvider>
+  );
+  viewport(1360);
+  window.history.replaceState({}, "", root);
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1360 - 528, 700));
+  const view = render(element(false));
+  bounds.mockRestore();
+  const chip = screen.getByRole("link", { name: /Reyes 2024 · PDF p. 4/ });
+  expect(chip.id).toMatch(/^citation-answer-1-source-1-/);
+  chip.focus();
+  fireEvent.click(chip);
+  window.history.pushState(null, "", href);
+  view.rerender(element(true));
+  const panel = screen.getByRole("complementary", { name: "Project panel" });
+  await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: paper.title })));
+  fireEvent.click(within(panel).getByRole("button", { name: "Close panel" }));
+  await waitFor(() => expect(document.activeElement).toBe(chip));
 });

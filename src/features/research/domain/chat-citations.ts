@@ -4,12 +4,15 @@ import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 export const RESEARCH_CHAT_CITATION_RULE =
   "- After each claim about the papers, cite only the 1 to 3 sources that directly support it. Three is a hard maximum per claim, including across separate brackets. " +
   "The only allowed citation format is [S<number>], using the exact label from the source pack, one bracket per source, such as [S1][S3]. " +
+  "To point at one finding, write [S2.3] (source 2, finding 3). Never write page numbers; the app adds them. " +
   "Never use bare numbers, numeric ranges, comma-separated labels, source IDs, or the whole pack, " +
   "or write authors, years, or titles as citations. If no source supports a claim, say so.";
 
 type ChatCitationPart =
   | { kind: "text"; value: string }
-  | { kind: "citation"; sourceId: string | null };
+  | { kind: "citation"; sourceId: string | null; findingId?: string };
+
+type FindingIdsBySource = Readonly<Record<string, readonly string[]>>;
 
 // Leave ordinary bracketed prose alone. Treat malformed labels in a citation
 // group as unresolved, so valid neighbours still produce their own chips.
@@ -18,9 +21,29 @@ const bracketed = /\[([^[\]]*)(?:\]|(?=\[|$))/g;
 const packNumber = /^S?(\d+)$/i;
 const bareNumber = /^\d+$/;
 const bareRange = /^(\d+)\s*[-–]\s*(\d+)$/;
-const stableId = /^@([A-Za-z0-9_-]+)$/;
+const stableId = /^@([A-Za-z0-9_-]+)(?:#([A-Za-z0-9_-]*))?$/;
+const findingLabel = /^S(\d+)\.(\d+)$/i;
+const pageLabel = /^(?:p|pp|page|pages)\.?\s*\d/i;
 
-function resolveLabel(label: string, sourceIds: readonly string[]): (string | null)[] {
+type Resolved = { sourceId: string | null; findingId?: string };
+
+function resolveLabel(
+  label: string,
+  sourceIds: readonly string[],
+  findingIdsBySource: FindingIdsBySource,
+): Resolved[] {
+  const finding = findingLabel.exec(label);
+  if (finding) {
+    const sourceId = sourceIds[Number(finding[1]) - 1] ?? null;
+    // A missing finding, or one on a card from before ids, cites the paper.
+    const findingId = sourceId ? findingIdsBySource[sourceId]?.[Number(finding[2]) - 1] : undefined;
+    return [findingId ? { sourceId, findingId } : { sourceId }];
+  }
+
+  return resolveSourceLabel(label, sourceIds).map((sourceId) => ({ sourceId }));
+}
+
+function resolveSourceLabel(label: string, sourceIds: readonly string[]): (string | null)[] {
   const number = packNumber.exec(label);
   if (number) return [sourceIds[Number(number[1]) - 1] ?? null];
 
@@ -45,8 +68,17 @@ function resolveLabel(label: string, sourceIds: readonly string[]): (string | nu
   return [id && sourceIds.includes(id) ? id : null];
 }
 
+/** The finding id a stored `@<sourceId>#<findingId>` label names, if any. */
+function storedFindingId(label: string): string | undefined {
+  return stableId.exec(label)?.[2] || undefined;
+}
+
 /** Turn model text into prose and app-owned citations scoped to this reply. */
-export function segmentResearchChatCitations(text: string, sourceIds: readonly string[]): ChatCitationPart[] {
+export function segmentResearchChatCitations(
+  text: string,
+  sourceIds: readonly string[],
+  findingIdsBySource: FindingIdsBySource = {},
+): ChatCitationPart[] {
   const sanitized = BARE_CITATION_PATTERNS.reduce((value, pattern) => value.replace(pattern, "[@]"), text);
   const parts: ChatCitationPart[] = [];
   let cursor = 0;
@@ -56,8 +88,21 @@ export function segmentResearchChatCitations(text: string, sourceIds: readonly s
     if (!isNumeric && !labels.some((label) => citationLike.test(label))) continue;
     if (match.index > cursor) parts.push({ kind: "text", value: sanitized.slice(cursor, match.index) });
     if (match[0].endsWith("]")) {
+      // The model is told never to write pages, and the app adds them. A page
+      // label it wrote anyway is dropped, with the bare numbers that follow it
+      // ("pp. 12, 14").
+      let afterPage = false;
       for (const label of labels) {
-        for (const sourceId of resolveLabel(label, sourceIds)) parts.push({ kind: "citation", sourceId });
+        if (pageLabel.test(label)) {
+          afterPage = true;
+          continue;
+        }
+        if (afterPage && (bareNumber.test(label) || bareRange.test(label))) continue;
+        afterPage = false;
+        for (const resolved of resolveLabel(label, sourceIds, findingIdsBySource)) {
+          const findingId = resolved.sourceId ? (resolved.findingId ?? storedFindingId(label)) : undefined;
+          parts.push(findingId ? { kind: "citation", sourceId: resolved.sourceId, findingId } : { kind: "citation", sourceId: resolved.sourceId });
+        }
       }
     } else {
       parts.push({ kind: "citation", sourceId: null });
@@ -66,4 +111,69 @@ export function segmentResearchChatCitations(text: string, sourceIds: readonly s
   }
   if (cursor < sanitized.length) parts.push({ kind: "text", value: sanitized.slice(cursor) });
   return parts;
+}
+
+const closedBracket = /\[([^[\]]*)\]/g;
+
+/**
+ * Rewrite `[S2.3]` to the stable `[@<sourceId>#<findingId>]` before a reply is
+ * stored, so a card edited later cannot retarget an old chip. `[S2]` is left
+ * alone; a finding that cannot be named becomes `[S2]`. Prose is untouched.
+ */
+export function storeFindingCitations(
+  text: string,
+  sourceIds: readonly string[],
+  findingIdsBySource: FindingIdsBySource,
+): string {
+  return text.replace(closedBracket, (group, inner: string) => {
+    if (!inner.split(",").some((label) => findingLabel.test(label.trim()))) return group;
+    const rewritten = inner
+      .split(",")
+      .map((piece) => {
+        const label = piece.trim();
+        const finding = findingLabel.exec(label);
+        if (!finding) return piece;
+        const [resolved] = resolveLabel(label, sourceIds, findingIdsBySource);
+        const stored = resolved.sourceId && resolved.findingId
+          ? `@${resolved.sourceId}#${resolved.findingId}`
+          : `S${finding[1]}`;
+        return piece.replace(label, stored);
+      })
+      .join(",");
+    return `[${rewritten}]`;
+  });
+}
+
+const closedBracketWithSpace = /([ \t]*)\[([^[\]]*)\]/g;
+
+/**
+ * Rewrite stored `[@<sourceId>#<findingId>]` and `[@<sourceId>]` back to this
+ * pack's `[S2.3]` and `[S2]` for the history a new turn sends the model. The
+ * citation rule forbids source ids, and history written in them would teach
+ * the model to copy them. A finding this pack does not number cites its paper;
+ * a source not in this pack is dropped, and a bracket left empty goes with the
+ * space before it. Everything else is untouched.
+ */
+export function historyFindingCitations(
+  text: string,
+  sourceIds: readonly string[],
+  findingIdsBySource: FindingIdsBySource,
+): string {
+  return text.replace(closedBracketWithSpace, (group, space: string, inner: string, offset: number, whole: string) => {
+    const pieces = inner.split(",");
+    if (!pieces.some((piece) => stableId.test(piece.trim()))) return group;
+    const kept = pieces.flatMap((piece) => {
+      const label = piece.trim();
+      const stored = stableId.exec(label);
+      if (!stored) return [piece];
+      const source = sourceIds.indexOf(stored[1]);
+      if (source === -1) return [];
+      const finding = stored[2] ? (findingIdsBySource[stored[1]] ?? []).indexOf(stored[2]) : -1;
+      return [piece.replace(label, finding === -1 ? `S${source + 1}` : `S${source + 1}.${finding + 1}`)];
+    });
+    // A dropped bracket takes its space along, unless another bracket follows.
+    if (kept.length === 0) return whole[offset + group.length] === "[" ? space : "";
+    // A dropped first label leaves the next one's leading space behind.
+    return `${space}[${kept.join(",").trimStart()}]`;
+  });
 }

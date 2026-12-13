@@ -276,6 +276,18 @@ body {
   background: color-mix(in srgb, var(--foreground) 20%, transparent);
 }
 
+/* A finding's quote marked on a PDF page (pdf-selectable-viewer). The page is
+   paper, white in either theme, so like the theme swatches this uses a fixed
+   copy of the light --foreground: the switching token would be a light tint on
+   white in dark, and invisible. The text layer lies over the canvas with
+   transparent glyphs, so the tint is translucent: the page reads through it. */
+.textLayer [data-quote-highlight] {
+  margin: -1px;
+  padding: 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, #171717 22%, transparent);
+}
+
 /* In @layer base, not unlayered, and that is the whole point: unlayered CSS
    beats every layered rule regardless of specificity, so an unlayered version
    of this could not be overridden by `font-sans` — or by any other utility —

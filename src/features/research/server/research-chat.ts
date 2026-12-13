@@ -29,6 +29,8 @@ export type ResearchChatContext = {
   document: AiDocumentContext;
   sourceCount: number;
   sourceIds: string[];
+  /** Finding ids per source id, by the number the chat was told to cite. */
+  findingIdsBySource: Record<string, string[]>;
   /** Sources that could not take part, for the reply to be honest about. */
   excluded: Array<{ title: string; reason: string }>;
 };
@@ -69,7 +71,7 @@ export async function buildResearchChatContext(
     "",
     `The project: ${projectTitle}`,
     `The ${pack.packed.length} sources:`,
-    renderPack(pack.packed),
+    renderPack(pack.packed, { numberFindings: true }),
   ].join("\n");
 
   return {
@@ -86,6 +88,7 @@ export async function buildResearchChatContext(
     },
     sourceCount: pack.packed.length,
     sourceIds: pack.packed.map(({ id }) => id),
+    findingIdsBySource: Object.fromEntries(pack.packed.map(({ id, findingIds }) => [id, findingIds ?? []])),
     excluded: pack.excluded.map((entry) => ({
       title: entry.title,
       reason: entry.reason,

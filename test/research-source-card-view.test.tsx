@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { EMPTY_SOURCE_CARD } from "@/src/features/research/domain/source-card";
 import { SourceCardView } from "@/src/features/research/ui/source-card";
@@ -37,5 +37,24 @@ describe("a card from the old card rules", () => {
 
   it("says nothing of the sort for a current card", () => {
     expect(renderCard(false)).not.toContain("built before cards could leave");
+  });
+});
+
+describe("findings", () => {
+  it("keys findings by id, so two findings with the same claim both render cleanly", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const finding = { claim: "Workload predicted burnout.", pageRef: "", quote: "", pdfPage: null, section: null };
+    try {
+      render(
+        <SourceCardView
+          card={{ ...EMPTY_SOURCE_CARD, findings: [{ ...finding, id: "f1" }, { ...finding, id: "f2" }] }}
+          provider="GROQ" model="groq-test" degradedGrounding={false} generatedAt={null} editedAt={null}
+        />,
+      );
+      expect(document.body.textContent?.split("Workload predicted burnout.").length).toBe(3);
+      expect(error.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+    } finally {
+      error.mockRestore();
+    }
   });
 });

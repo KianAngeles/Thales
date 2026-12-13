@@ -12,6 +12,7 @@ import {
   EMPTY_SOURCE_CARD,
   type SourceCard,
 } from "@/src/features/research/domain/source-card";
+import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Input } from "@/src/ui/input";
@@ -30,6 +31,8 @@ export function SourceCardPanel({
   card,
   blocker,
   canReadPdfDirectly,
+  rereadCredits = null,
+  cardEdited = false,
   children,
 }: {
   sourceId: string;
@@ -38,6 +41,10 @@ export function SourceCardPanel({
   blocker: string | null;
   /** The extraction failed, so Gemini reading the PDF is the only route left. */
   canReadPdfDirectly: boolean;
+  /** The quote for "Re-read for page links"; null when it is not offered. */
+  rereadCredits?: number | null;
+  /** The student has corrected this card, so a re-read replaces their edits. */
+  cardEdited?: boolean;
   /** The rendered card, when there is one. */
   children: ReactNode;
 }) {
@@ -56,6 +63,7 @@ export function SourceCardPanel({
 
   const [editing, setEditing] = useOpenUntilSaved(editState);
   const [confirmDismissed, setConfirmDismissed] = useState(false);
+  const [warningOpen, setWarningOpen] = useState(false);
 
   const confirming = Boolean(directState.confirmationRequired) && !confirmDismissed;
 
@@ -122,6 +130,49 @@ export function SourceCardPanel({
             <p className="max-w-prose text-ui leading-6 text-muted">{blocker}</p>
           </div>
         )}
+
+        {rereadCredits !== null && card && !blocker ? (
+          warningOpen ? (
+            <div className="w-full space-y-2">
+              <p className="text-ui leading-6 text-warning">
+                Re-reading replaces your edits to this card.
+              </p>
+              <form action={generate} className="flex flex-wrap gap-3">
+                <input type="hidden" name="sourceId" value={sourceId} />
+                <input type="hidden" name="regenerate" value="true" />
+                <Button type="submit" size="sm" disabled={generating}>
+                  Re-read anyway
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setWarningOpen(false)}
+                >
+                  Cancel
+                </Button>
+              </form>
+            </div>
+          ) : cardEdited ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={generating}
+              onClick={() => setWarningOpen(true)}
+            >
+              {`Re-read for page links · ${formatAssistCost(rereadCredits)}`}
+            </Button>
+          ) : (
+            <form action={generate}>
+              <input type="hidden" name="sourceId" value={sourceId} />
+              <input type="hidden" name="regenerate" value="true" />
+              <Button type="submit" variant="secondary" size="sm" disabled={generating}>
+                {`Re-read for page links · ${formatAssistCost(rereadCredits)}`}
+              </Button>
+            </form>
+          )
+        ) : null}
 
         {canReadPdfDirectly ? (
           <form action={generateDirect} onSubmit={() => setConfirmDismissed(false)}>
@@ -276,7 +327,17 @@ function CardEditor({
           onClick={() =>
             setDraft({
               ...draft,
-              findings: [...draft.findings, { claim: "", pageRef: "" }],
+              findings: [
+                ...draft.findings,
+                {
+                  claim: "",
+                  pageRef: "",
+                  id: "",
+                  quote: "",
+                  pdfPage: null,
+                  section: null,
+                },
+              ],
             })
           }
         >

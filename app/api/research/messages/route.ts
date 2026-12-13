@@ -31,6 +31,7 @@ import {
 } from "@/src/features/research/server/chat-search";
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
+import { historyFindingCitations, storeFindingCitations } from "@/src/features/research/domain/chat-citations";
 import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
@@ -67,9 +68,13 @@ function ndjsonResponse(events: Record<string, unknown>[]) {
   });
 }
 
-function historyText(content: string) {
+// A saved reply stores [@source#finding]; the model is shown this pack's
+// [S2.3] instead, since the citation rule forbids source ids.
+function historyText(content: string, pack: { sourceIds: string[]; findingIdsBySource?: Record<string, string[]> }) {
   const card = readResearchCard(content);
-  return card ? historyTextForCard(card) : readResearchReply(content).text;
+  return card
+    ? historyTextForCard(card)
+    : historyFindingCitations(readResearchReply(content).text, pack.sourceIds, pack.findingIdsBySource ?? {});
 }
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -362,7 +367,7 @@ export async function POST(request: NextRequest) {
             : ("ASSISTANT" as const),
         content: entry.role === ChatMessageRole.USER
           ? entry.content
-          : historyText(entry.content),
+          : historyText(entry.content, context),
       }))
     : [];
 
@@ -446,6 +451,9 @@ export async function POST(request: NextRequest) {
           type: "session", sessionId: session.id,
           ...(existingSession ? {} : { title: session.title, updatedAt: session.updatedAt }),
           sourceIds: context.sourceIds,
+          // The finding numbers this pack gave the model, so a streamed [S2.3]
+          // names the finding the save will store, not the page's card order.
+          findingIdsBySource: context.findingIdsBySource ?? {},
         });
 
         try {
@@ -486,17 +494,20 @@ export async function POST(request: NextRequest) {
           if (!fullText.trim()) {
             emit({ type: "error", message: researchReplyFailure, clearReply: true });
           } else {
+            // [S2.3] becomes a stable [@source#finding] before it is stored, so
+            // a card edited later cannot retarget an old chip.
+            const storedText = storeFindingCitations(fullText, context.sourceIds, context.findingIdsBySource ?? {});
             await prisma.chatMessage.create({
               data: {
                 sessionId: session.id,
                 role: ChatMessageRole.ASSISTANT,
-                content: storeResearchReply(fullText, interrupted),
+                content: storeResearchReply(storedText, interrupted),
                 researchSourceIds: context.sourceIds,
                 provider: replyProvider,
                 model: replyModel,
               },
             });
-            emit(interrupted ? { type: "interrupted", text: fullText } : { type: "saved" });
+            emit(interrupted ? { type: "interrupted", text: storedText } : { type: "saved", text: storedText });
           }
         } catch (error) {
           console.error("[research.chat] could not save reply:", error);

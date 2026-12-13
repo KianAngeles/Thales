@@ -299,7 +299,8 @@ it("renders grouped, adjacent, and stable pack labels as individual chips", () =
       initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] [S2] [editorial note]", sourceIds }]} />
   </ProjectContextProvider>);
   const reply = within(screen.getByRole("list", { name: "Conversation" }));
-  fireEvent.click(reply.getByRole("button", { name: "+4 more" }));
+  // Two sources in one claim: under the three-source limit, so none hide.
+  expect(reply.queryByRole("button", { name: /more/ })).toBeNull();
   expect(reply.getAllByRole("button", { name: /Open source/ }).map((chip) => chip.textContent))
     .toEqual(["paper-a", "paper-b", "paper-a", "paper-b", "paper-b", "paper-a", "paper-b"]);
   expect(reply.getByText("No source")).toBeTruthy();
@@ -606,4 +607,35 @@ it("exposes the composer height so a card footer can stick above it", () => {
   rect.mockReturnValue({ height: 160 } as DOMRect);
   act(() => notify());
   expect(holder?.style.getPropertyValue("--chat-composer-height")).toBe("160px");
+});
+
+it("replaces the streamed reply with the stored text from the saved event", async () => {
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "saved-chat" },
+    { type: "chunk", text: "Streamed reply." },
+    { type: "saved", text: "Stored reply." },
+  ].map((event) => JSON.stringify(event) + "\n").join("")));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "Compare" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText("Stored reply.")).toBeTruthy();
+  expect(screen.queryByText("Streamed reply.")).toBeNull();
+});
+
+it("resolves a streamed [S1.k] against the pack the route numbered, not the page's cards", async () => {
+  const location = (findingId: string, label: string) => ({ findingId, label, quote: "a quote", pdfPage: 4, section: null });
+  // The page knows three findings; the pack the model saw was trimmed to two.
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "saved-chat", sourceIds: ["s1"], findingIdsBySource: { s1: ["f1", "f2"] } },
+    { type: "chunk", text: "Workload matters [S1.2]. Sleep matters [S1.3]." },
+    { type: "error", message: researchReplyFailure },
+  ].map((event) => JSON.stringify(event) + "\n").join("")));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={1}
+    sources={new Map([["s1", { id: "s1", label: "Okano 2019", title: "Okano paper" }]])}
+    findingLocations={{ s1: { f2: location("f2", "p. 5"), f3: location("f3", "p. 9") } }} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "Compare" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByRole("link", { name: /Okano 2019 · p\. 5/ })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /p\. 9/ })).toBeNull();
+  expect(screen.getByText("Okano 2019")).toBeTruthy();
 });

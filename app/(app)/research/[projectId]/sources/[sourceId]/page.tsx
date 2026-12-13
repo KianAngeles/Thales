@@ -7,6 +7,7 @@ import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar"
 import { readCredibility } from "@/src/features/research/domain/credibility";
 import {
   cardPredatesEmptyFields,
+  offersPageLinkReread,
   readSourceCard,
 } from "@/src/features/research/domain/source-card";
 import {
@@ -33,6 +34,7 @@ import { TriageControls } from "@/src/features/research/ui/triage-controls";
 import { AttachScholarPdf } from "@/src/features/research/ui/attach-scholar-pdf";
 import { SourceReader } from "@/src/features/research/ui/source-reader";
 import { SourceTextReader } from "@/src/features/research/ui/source-text-reader";
+import { sourceCardEstimate } from "@/src/features/research/server/source-card-cost";
 import { Card } from "@/src/ui/card";
 
 // One source: the PDF on the left, what we know about it on the right.
@@ -86,6 +88,14 @@ export default async function ResearchSourcePage(props: {
     Boolean(source.documentId) &&
     (extraction === DocumentExtractionStatus.INSUFFICIENT ||
       extraction === DocumentExtractionStatus.FAILED);
+
+  // Cards from before page links: offered a deliberate, quoted re-read.
+  const rereadCredits = offersPageLinkReread(card && source.sourceCard, {
+    extractionReady: extraction === DocumentExtractionStatus.READY,
+    hasText: Boolean(source.document?.extractedText),
+  })
+    ? sourceCardEstimate().credits
+    : null;
 
   // Europe PMC full text is stored as text with no file: show it as text.
   const hasFile = Boolean(source.document?.storagePath);
@@ -209,6 +219,8 @@ export default async function ResearchSourcePage(props: {
               card={card}
               blocker={blocker}
               canReadPdfDirectly={canReadPdfDirectly}
+              rereadCredits={rereadCredits}
+              cardEdited={source.cardEditedAt !== null}
             >
               {card ? (
                 <SourceCardView

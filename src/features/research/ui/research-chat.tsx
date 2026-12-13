@@ -7,6 +7,7 @@ import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-ha
 import { continueResearchReply, researchReplyFailure, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatTurn, ResearchChatTurnCard } from "@/src/features/research/domain/chats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
+import type { FindingLocation } from "@/src/features/research/domain/finding-location";
 import { ResearchChatMarkdown } from "@/src/features/research/ui/research-chat-markdown";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { detectDraftRequest, WRITE_HANDOFF_INTENT } from "@/src/features/research/domain/write-handoff";
@@ -43,14 +44,24 @@ export type ResearchChatProps = {
   title?: string;
   initialTurns?: ResearchChatTurn[];
   sources?: Map<string, ClaimSourceLabel>;
+  /** Verified locations by source, then finding id; computed on the server. */
+  findingLocations?: Record<string, Record<string, FindingLocation>>;
   writeSections?: readonly WriteHandoffSection[];
   onChatCreated?: (chat: ProjectResearchChat) => void;
 };
 
 const NO_TURNS: ResearchChatTurn[] = [];
 
+/** The session event's finding numbers, keeping only well-formed entries. */
+function readFindingIdsBySource(value: unknown): Record<string, string[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return Object.fromEntries(Object.entries(value)
+    .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
+    .map(([sourceId, ids]) => [sourceId, ids.map((id) => (typeof id === "string" ? id : ""))]));
+}
+
 export function ResearchChat({
-  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, writeSections = [], onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -196,8 +207,9 @@ export function ResearchChat({
             const sourceIds = Array.isArray(event.sourceIds)
               ? event.sourceIds.filter((id): id is string => typeof id === "string")
               : undefined;
+            const findingIdsBySource = readFindingIdsBySource(event.findingIdsBySource);
             setTurns((current) => current.map((turn, index) =>
-              index === current.length - 1 && turn.role === "assistant" ? { ...turn, sourceIds } : turn));
+              index === current.length - 1 && turn.role === "assistant" ? { ...turn, sourceIds, findingIdsBySource } : turn));
             if (isNew && mounted.current) {
               setCreatedSessionId(event.sessionId);
               const url = new URL(window.location.href);
@@ -229,6 +241,12 @@ export function ResearchChat({
           }
           if (event.type === "saved") {
             terminal = true;
+            // The stored text has [S2.3] rewritten to stable references.
+            if (typeof event.text === "string") {
+              const stored = event.text;
+              setTurns((current) => current.map((turn, i) =>
+                i === current.length - 1 && turn.role === "assistant" ? { ...turn, text: stored } : turn));
+            }
             continue;
           }
           if (event.type === "interrupted" || event.type === "error") terminal = true;
@@ -331,7 +349,9 @@ export function ResearchChat({
                           <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref}
                             onSearch={(query) => { void send(query, PAPER_SEARCH_INTENT); }} />
                         ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
-                          sourceIds={turn.sourceIds} sources={sources} />
+                          sourceIds={turn.sourceIds} sources={sources}
+                          projectId={projectId} chatSessionId={sessionId ?? createdSessionId ?? sessionRef.current}
+                          findingLocations={findingLocations} findingIdsBySource={turn.findingIdsBySource} />
                           : sending && index === turns.length - 1 ? <span className="text-faint">Thinking…</span> : null}
                       </div>
                     )}

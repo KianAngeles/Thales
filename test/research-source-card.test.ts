@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   CARD_RULES_VERSION,
   cardPredatesEmptyFields,
+  EMPTY_FIELDS_RULES_VERSION,
   EMPTY_SOURCE_CARD,
+  mergeEditedCard,
   readCardRulesVersion,
   readSourceCard,
 } from "@/src/features/research/domain/source-card";
@@ -113,7 +115,14 @@ describe("findings", () => {
     });
 
     expect(read?.findings).toEqual([
-      { claim: "Workload predicted exhaustion.", pageRef: "" },
+      {
+        claim: "Workload predicted exhaustion.",
+        pageRef: "",
+        id: "",
+        quote: "",
+        pdfPage: null,
+        section: null,
+      },
     ]);
   });
 
@@ -205,5 +214,178 @@ describe("the rules a card was built under", () => {
         null,
       ),
     ).toBe(false);
+  });
+});
+
+describe("located quotes", () => {
+  it("reads an old card with an empty id and quote and null locations", () => {
+    const read = readSourceCard(card);
+
+    expect(read?.findings[0]).toMatchObject({
+      id: "",
+      quote: "",
+      pdfPage: null,
+      section: null,
+    });
+    expect(read?.pageCount).toBeNull();
+    expect(read?.printedPages).toEqual({});
+  });
+
+  it("keeps the new fields when they are well-formed", () => {
+    const read = readSourceCard({
+      ...card,
+      pageCount: 12,
+      printedPages: { f1: "345" },
+      findings: [
+        {
+          claim: "C",
+          pageRef: "p. 345",
+          id: "f1",
+          quote: "workload correlated with exhaustion",
+          pdfPage: 4,
+          section: "2.1 Results",
+        },
+      ],
+    });
+
+    expect(read?.findings[0]).toEqual({
+      claim: "C",
+      pageRef: "p. 345",
+      id: "f1",
+      quote: "workload correlated with exhaustion",
+      pdfPage: 4,
+      section: "2.1 Results",
+    });
+    expect(read?.pageCount).toBe(12);
+    expect(read?.printedPages).toEqual({ f1: "345" });
+  });
+
+  it("reads a badly typed location as null, never throwing", () => {
+    const read = readSourceCard({
+      ...card,
+      pageCount: "12",
+      printedPages: { f1: 3, f2: "7" },
+      findings: [
+        { claim: "C", pdfPage: "4", section: 9, id: 5, quote: {} },
+        { claim: "D", pdfPage: 0 },
+        { claim: "E", pdfPage: 2.5 },
+      ],
+    });
+
+    expect(read?.findings[0]).toMatchObject({
+      id: "",
+      quote: "",
+      pdfPage: null,
+      section: null,
+    });
+    expect(read?.findings[1].pdfPage).toBeNull();
+    expect(read?.findings[2].pdfPage).toBeNull();
+    expect(read?.pageCount).toBeNull();
+    expect(read?.printedPages).toEqual({ f2: "7" });
+    expect(() => readSourceCard({ ...card, printedPages: [1] })).not.toThrow();
+  });
+});
+
+describe("the filler warning is tied to the rules that fixed it", () => {
+  it("does not warn on a v2 card when the current version is later", () => {
+    expect(EMPTY_FIELDS_RULES_VERSION).toBe(2);
+    expect(CARD_RULES_VERSION).toBeGreaterThanOrEqual(3);
+    expect(cardPredatesEmptyFields({ objective: "O", rulesVersion: 2 }, null)).toBe(false);
+    expect(cardPredatesEmptyFields({ objective: "O", rulesVersion: 1 }, null)).toBe(true);
+    expect(cardPredatesEmptyFields({ objective: "O" }, null)).toBe(true);
+  });
+});
+
+describe("merging a student's edit with the stored card", () => {
+  const stored = {
+    objective: "O",
+    rulesVersion: 2,
+    pageCount: 12,
+    printedPages: { a: "345", b: "346" },
+    findings: [
+      { claim: "A", pageRef: "", id: "a", quote: "quote a words here", pdfPage: 3, section: null },
+      { claim: "B", pageRef: "", id: "b", quote: "quote b words here", pdfPage: 4, section: "Results" },
+    ],
+  };
+  const ids = () => {
+    let n = 0;
+    return () => `new-${++n}`;
+  };
+  const edited = (findings: unknown[]) =>
+    readSourceCard({ objective: "O2", findings })!;
+
+  it("takes id, quote, pdfPage and section only from the stored finding", () => {
+    const merged = mergeEditedCard(
+      stored,
+      edited([{ claim: "A2", pageRef: "p. 1", id: "a", quote: "x", pdfPage: 99, section: "Evil" }]),
+      ids(),
+    );
+
+    expect(merged.findings).toEqual([
+      { claim: "A2", pageRef: "p. 1", id: "a", quote: "quote a words here", pdfPage: 3, section: null },
+    ]);
+  });
+
+  it("gives an unknown id a fresh id and no location", () => {
+    const merged = mergeEditedCard(
+      stored,
+      edited([{ claim: "N", id: "zzz", quote: "x", pdfPage: 7, section: "S" }]),
+      ids(),
+    );
+
+    expect(merged.findings[0]).toMatchObject({ id: "new-1", quote: "", pdfPage: null, section: null });
+  });
+
+  it("gives a finding with no id a fresh id, and a duplicated id only once", () => {
+    const merged = mergeEditedCard(
+      stored,
+      edited([{ claim: "A" }, { claim: "A copy", id: "a" }, { claim: "A again", id: "a" }]),
+      ids(),
+    );
+
+    expect(merged.findings.map((f) => f.id)).toEqual(["new-1", "a", "new-2"]);
+    expect(merged.findings[2]).toMatchObject({ quote: "", pdfPage: null });
+  });
+
+  it("keeps each id with its own location when findings are reordered", () => {
+    const merged = mergeEditedCard(
+      stored,
+      edited([{ claim: "B", id: "b" }, { claim: "A", id: "a" }]),
+      ids(),
+    );
+
+    expect(merged.findings.map((f) => [f.id, f.pdfPage])).toEqual([["b", 4], ["a", 3]]);
+  });
+
+  it("drops printed pages of removed ids and keeps the rest, plus pageCount", () => {
+    const merged = mergeEditedCard(stored, edited([{ claim: "A", id: "a" }]), ids());
+
+    expect(merged.printedPages).toEqual({ a: "345" });
+    expect(merged.pageCount).toBe(12);
+  });
+
+  it("ignores pageCount and printedPages sent by the client", () => {
+    const client = {
+      ...edited([{ claim: "A", id: "a" }]),
+      pageCount: 999,
+      printedPages: { a: "1", zzz: "2" },
+    };
+
+    const merged = mergeEditedCard(stored, client, ids());
+
+    expect(merged.pageCount).toBe(12);
+    expect(merged.printedPages).toEqual({ a: "345" });
+  });
+
+  it("keeps the stored card's rules version rather than stamping the current one", () => {
+    expect(mergeEditedCard(stored, edited([{ claim: "A" }]), ids()).rulesVersion).toBe(2);
+    expect(mergeEditedCard({ objective: "O" }, edited([{ claim: "A" }]), ids()).rulesVersion).toBe(1);
+  });
+
+  it("treats a missing stored card as having no locations", () => {
+    const merged = mergeEditedCard(null, edited([{ claim: "A", id: "a", pdfPage: 3 }]), ids());
+
+    expect(merged.findings[0]).toMatchObject({ id: "new-1", pdfPage: null });
+    expect(merged.pageCount).toBeNull();
   });
 });

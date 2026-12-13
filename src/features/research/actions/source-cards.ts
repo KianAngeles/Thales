@@ -23,7 +23,7 @@ import {
   generateSourceCardFromText,
 } from "@/src/features/research/server/source-cards";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
-import { readSourceCard } from "@/src/features/research/domain/source-card";
+import { mergeEditedCard, readSourceCard } from "@/src/features/research/domain/source-card";
 import { MAX_BATCH_WAIT_SECONDS } from "@/src/features/research/domain/limits";
 import { getErrorMessage } from "@/src/lib/errors";
 import { ProviderChainError } from "@/src/lib/ai/provider-errors";
@@ -579,7 +579,11 @@ export async function updateSourceCardAction(
     return { message: "That source could not be found." };
   }
 
-  if (!(await updateSourceCard(appUser.id, sourceId, card))) {
+  if (!(await updateSourceCard(
+      appUser.id,
+      sourceId,
+      mergeEditedCard(source.sourceCard, card),
+    ))) {
     return { message: "That source could not be found." };
   }
 

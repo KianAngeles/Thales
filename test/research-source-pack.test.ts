@@ -280,3 +280,73 @@ describe("assembleSectionPack for a chapter (piece 2a)", () => {
     expect(where.sections.some).toMatchObject({ projectId: "p1", userId: "user-1" });
   });
 });
+
+describe("numbered findings for the chat", () => {
+  const twoFindings = {
+    ...card,
+    findings: [
+      { claim: "First.", pageRef: "p. 1", id: "f1" },
+      { claim: "Second.", pageRef: "", id: "" },
+      { claim: "Third.", pageRef: "p. 3", id: "f3" },
+    ],
+  };
+
+  it("keeps other callers' output byte-identical", async () => {
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: twoFindings })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    const rendered = renderPack(result.packed);
+    expect(rendered).toContain("Findings:\n- First. (p. 1)\n- Second.\n- Third. (p. 3)");
+    expect(rendered).not.toContain("F1:");
+  });
+
+  it("numbers finding lines F<n> and carries ids, an empty id keeping its number", async () => {
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: twoFindings })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    expect(result.packed[0].findingIds).toEqual(["f1", "", "f3"]);
+    const rendered = renderPack(result.packed, { numberFindings: true });
+    expect(rendered).toContain("Findings:\nF1: First. (p. 1)\nF2: Second.\nF3: Third. (p. 3)");
+  });
+
+  it("drops the ids of findings the budget trimmed away", async () => {
+    const many = {
+      ...card,
+      findings: Array.from({ length: 400 }, (_, i) => ({ claim: `Finding number ${i} ${"x".repeat(60)}`, pageRef: "", id: `f${i}` })),
+    };
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: many }), source({ id: "b", sourceCard: many }), source({ id: "c", sourceCard: many })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    const rendered = renderPack(result.packed, { numberFindings: true });
+    for (const entry of result.packed) {
+      const lines = entry.text.split("\n").filter((line) => line.startsWith("- "));
+      expect(entry.findingIds!.length).toBe(lines.length);
+      expect(entry.findingIds!.length).toBeLessThan(400);
+      expect(entry.findingIds![0]).toBe("f0");
+    }
+    expect(rendered).toContain("F1: ");
+  });
+});
+
+describe("multi-line claims cannot shift finding numbers", () => {
+  const tricky = {
+    ...card,
+    findings: [
+      { claim: "A\n- B", pageRef: "", id: "f1" },
+      { claim: "C\nD", pageRef: "p. 2", id: "f2" },
+      { claim: "E", pageRef: "", id: "f3" },
+    ],
+  };
+
+  it("numbers by finding, so F3 is still the third finding and its id", async () => {
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: tricky })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    expect(result.packed[0].findingIds).toEqual(["f1", "f2", "f3"]);
+    const rendered = renderPack(result.packed, { numberFindings: true });
+    expect(rendered).toContain("Findings:\nF1: A\n- B\nF2: C\nD (p. 2)\nF3: E");
+    expect(rendered).not.toContain("F4:");
+  });
+
+  it("leaves the default output byte-identical for them", async () => {
+    mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: tricky })]);
+    const result = await assembleSourcePack("user-1", "p1");
+    expect(renderPack(result.packed)).toContain("Findings:\n- A\n- B\n- C\nD (p. 2)\n- E");
+  });
+});

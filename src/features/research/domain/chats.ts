@@ -10,6 +10,12 @@ export type ResearchChatTurn = {
   provider?: string;
   model?: string;
   sourceIds?: string[];
+  /**
+   * Each source's finding ids by the number the pack gave the model; set on a
+   * streaming turn, whose text still has [S2.3]. Saved turns store stable
+   * [@source#finding] references and need none.
+   */
+  findingIdsBySource?: Record<string, string[]>;
   interrupted?: boolean;
   card?: ResearchChatTurnCard;
   /** Id of the stored assistant message; set on card turns. */

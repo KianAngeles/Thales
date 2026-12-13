@@ -6,6 +6,7 @@ import type { ReferenceEntry, UncitedSource } from "@/src/features/research/serv
 import type { prepareProjectReview } from "@/src/features/research/server/readiness";
 import type { ResearchArtifactRow } from "@/src/features/research/server/artifacts";
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
+import type { OpenFinding } from "@/src/features/research/domain/finding-location";
 import { compareSources, describeStaleness } from "@/src/features/research/server/staleness";
 import {
   CITATION_STYLE_LABELS, RESEARCH_LEVEL_LABELS, RESEARCH_PAPER_TYPE_LABELS, RESEARCH_TEMPLATE_LABELS,
@@ -24,6 +25,7 @@ import type { ResearchNoteRow } from "@/src/features/research/ui/note-list";
 import { SourceCardView } from "@/src/features/research/ui/source-card";
 import { sourceByline, SourceStateBadge } from "@/src/features/research/ui/source-row-presentation";
 import { CiteSource, ContextLink, CopyContextReferences } from "@/src/features/research/ui/project-context-panel";
+import { ContextSourceReader } from "@/src/features/research/ui/context-source-reader";
 import { Badge } from "@/src/ui/badge";
 import { buttonVariants } from "@/src/ui/button";
 
@@ -48,12 +50,16 @@ function SummaryItem({ href, label, status, outdated }: { href: string; label: s
   );
 }
 
-export function ContextSourceDetail({ source, notes }: {
+export function ContextSourceDetail({ source, notes, finding, askAboutSelection = false }: {
   source: Pick<NonNullable<Awaited<ReturnType<typeof readOwnedSource>>>,
     "id" | "projectId" | "title" | "authors" | "year" | "publication" | "publisher" | "doi" | "url" |
     "origin" | "abstract" | "access" | "state" | "metadataVerified" | "documentId" | "sourceCard" |
     "cardProvider" | "cardModel" | "cardDegradedGrounding" | "cardPartialRead" | "cardGeneratedAt" | "cardEditedAt">;
   notes: ResearchNoteRow[];
+  /** A chat citation's finding, opened at its location (`readProjectContextSource`). */
+  finding?: OpenFinding;
+  /** The student's "Ask about a selection" setting, for the PDF reader. */
+  askAboutSelection?: boolean;
 }) {
   const href = "/research/" + source.projectId + "/sources/" + source.id;
   const card = readSourceCard(source.sourceCard);
@@ -82,6 +88,11 @@ export function ContextSourceDetail({ source, notes }: {
         </div>
         <ContextLink href={href + "#source-triage"} className={linkStyle}>Triage</ContextLink>
       </div>
+      {finding?.reader && (
+        // Keyed on the finding: a new one starts with no miss and no failure.
+        <ContextSourceReader key={finding.location.findingId} projectId={source.projectId} sourceId={source.id}
+          title={source.title} askAboutSelection={askAboutSelection} location={finding.location} reader={finding.reader} />
+      )}
       <Group title="Metadata and credibility">
         {source.publisher && <p className={muted}>{source.publisher}</p>}
         {source.doi && <p className={muted}>DOI {source.doi}</p>}
@@ -95,7 +106,9 @@ export function ContextSourceDetail({ source, notes }: {
           <SourceCardView card={card} provider={source.cardProvider} model={source.cardModel}
             degradedGrounding={source.cardDegradedGrounding} partialRead={source.cardPartialRead}
             generatedAt={source.cardGeneratedAt} editedAt={source.cardEditedAt}
-            predatesEmptyFields={cardPredatesEmptyFields(source.sourceCard, source.cardEditedAt)} />
+            predatesEmptyFields={cardPredatesEmptyFields(source.sourceCard, source.cardEditedAt)}
+            // Nothing to open the finding in: pick it out on the card, where the link lands.
+            highlight={finding && !finding.reader ? { findingId: finding.location.findingId, anchorId: "source-reader" } : undefined} />
         ) : <p className={muted}>No source card yet.</p>}
       </Group>
       <Group title="Notes">

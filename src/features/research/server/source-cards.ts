@@ -33,6 +33,7 @@ import {
   readSourceCard,
   type SourceCard,
 } from "@/src/features/research/domain/source-card";
+import { locateFindings } from "@/src/features/research/domain/locate-findings";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
 import { toMessage } from "@/src/lib/errors";
 
@@ -173,7 +174,7 @@ export function prepareCardPrompt(
     "Return JSON with exactly these keys:",
     '- "objective": what this paper set out to find out, in one or two sentences.',
     '- "method": an object with "design", "sample", "instrument", "setting" and "yearOfData". Each is a short phrase, or empty if the paper does not say.',
-    `- "findings": up to ${MAX_CARD_FINDINGS} of what the paper actually reports. Each has "claim" and "pageRef" — the page as printed ("p. 12", "§3.2"), or empty when the text does not show one.`,
+    `- "findings": up to ${MAX_CARD_FINDINGS} of what the paper actually reports. Each has "claim", "pageRef" — the page as printed ("p. 12", "§3.2"), or empty when the text does not show one — and "quote": a short passage (8 to 40 words) copied exactly from the paper that supports the claim, or empty. Never paraphrase a quote and never invent one; if you cannot copy a supporting passage exactly, leave it empty.`,
     `- "limitations": up to ${MAX_CARD_LIMITATIONS} limitations THE PAPER STATES about itself. Not your own critique of it.`,
     // Omitted entirely rather than asked for against a guessed question: R2
     // depends on R1 only softly, and a relevance judgement against a question
@@ -256,8 +257,9 @@ const CARD_SCHEMA: Record<string, unknown> = {
         properties: {
           claim: { type: "string" },
           pageRef: { type: "string" },
+          quote: { type: "string" },
         },
-        required: ["claim", "pageRef"],
+        required: ["claim", "pageRef", "quote"],
         additionalProperties: false,
       },
     },
@@ -300,6 +302,57 @@ function acceptCard(
   const citations = findBareCitations(card);
 
   return citations.length > 0 ? { ok: false, citations } : { ok: true, card };
+}
+
+/**
+ * Fresh ids on every finding, and locations only where the locator finds the
+ * quote in the stored text. Nothing the model wrote about a location or an id
+ * survives: a quote it cannot back with the text is blanked. Pure code, no
+ * model call. Without stored text (a card read straight from the PDF) ids are
+ * set and locations stay empty.
+ */
+function locateCard(card: SourceCard, text: string | null): SourceCard {
+  const findings = card.findings.map((finding) => ({
+    ...finding,
+    id: crypto.randomUUID(),
+  }));
+
+  if (!text) {
+    return {
+      ...card,
+      findings: findings.map((finding) => ({
+        ...finding,
+        quote: "",
+        pdfPage: null,
+        section: null,
+      })),
+      pageCount: null,
+      printedPages: {},
+    };
+  }
+
+  const { pageCount, located } = locateFindings(text, findings);
+  const printedPages: Record<string, string> = {};
+
+  return {
+    ...card,
+    findings: findings.map((finding) => {
+      const hit = located[finding.id];
+
+      if (hit?.printedPage) {
+        printedPages[finding.id] = hit.printedPage;
+      }
+
+      return {
+        ...finding,
+        quote: hit?.quote ?? "",
+        pdfPage: hit?.pdfPage ?? null,
+        section: hit?.section ?? null,
+      };
+    }),
+    pageCount,
+    printedPages,
+  };
 }
 
 /** The cheap providers, in the student's preferred order. Gemini is absent. */
@@ -477,7 +530,7 @@ export async function generateSourceCardFromText(
 
       if (verdict.ok) {
         return {
-          value: verdict.card,
+          value: locateCard(verdict.card, input.extractedText),
           provider: provider.id,
           model: provider.structuredModel,
           degradedGrounding: true,
@@ -578,7 +631,7 @@ export async function generateSourceCardFromPdf(
   }
 
   return {
-    value: verdict.card,
+    value: locateCard(verdict.card, null),
     provider: AiProvider.GEMINI,
     model: geminiResearchModel,
     // Gemini read the file itself, so this card is not built from a
