@@ -339,12 +339,13 @@ export async function POST(request: NextRequest) {
     if (project.archivedAt) {
       return finalizeResponse(NextResponse.json({ message: "Restore this project to keep chatting." }, { status: 409 }));
     }
+    const [sourceCount, noSourcesCard] = await Promise.all([
+      countProjectSources(appUser.id, projectId),
+      buildNoSourcesCard(appUser.id, { suggestQuery: suggestSearchQuery(message, project) }),
+    ]);
     return finalizeResponse(await replyWithoutModel({
       userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
-      assistantContent: storeResearchCard(await buildNoSourcesCard(appUser.id, {
-        suggestQuery: suggestSearchQuery(message, project),
-        sourceCount: await countProjectSources(appUser.id, projectId),
-      })),
+      assistantContent: storeResearchCard({ ...noSourcesCard, sourceCount }),
     }));
   }
 

@@ -139,7 +139,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   }
 
   const failedKeys = [...outcomes].filter(([, outcome]) => outcome.status === "failed").map(([key]) => key);
-  const addedIds = [...outcomes.values()].flatMap((outcome) => (outcome.status === "added" && outcome.sourceId ? [outcome.sourceId] : []));
+  const addedIds = [...outcomes.values()].flatMap((outcome) => ((outcome.status === "added" || outcome.status === "merged") && outcome.sourceId ? [outcome.sourceId] : []));
   const unreadIds = card.results.flatMap((row) => (row.projectMatch?.needsCard ? [row.projectMatch.sourceId] : []));
   const readIds = addedIds.length > 0 ? addedIds : unreadIds;
   const showMore = canAct && card.pages.length > 0 && card.results.length < 25;

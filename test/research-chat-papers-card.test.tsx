@@ -649,6 +649,28 @@ it("counts a merged Library row as added in the summary and says Added", async (
   expect(screen.getByText("Added")).toBeTruthy();
 });
 
+it("offers a merged Library row for reading, since it now has a PDF", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ "library:d1": { status: "merged", sourceId: "s9" } });
+  render(<ChatPapersCard card={libCard([])} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await waitFor(() => expect(mocks.plan).toHaveBeenCalled());
+  expect((mocks.plan.mock.calls[0][1] as FormData).getAll("onlySourceIds")).toEqual(["s9"]);
+});
+
+it("shows the outcome, not the live In project badge, for a row handled this visit", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ "library:d1": { status: "added", sourceId: "s9" } });
+  const { rerender } = render(<ChatPapersCard card={libCard([])} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  await waitFor(() => expect(screen.getByText("Added")).toBeTruthy());
+  rerender(<ChatPapersCard card={libCard([], { libraryLive: { d1: { state: "in-project", sourceId: "s9" }, d2: { state: "addable" } } })} {...ids} />);
+  expect(screen.getByText("Added")).toBeTruthy();
+  expect(screen.queryByText("In project")).toBeNull();
+});
+
 it("shows the Library outcomes: still reading, already, cap", async () => {
   answer({
     "library:d1": { status: "still-reading" }, "library:d2": { status: "already", sourceId: "s2" },

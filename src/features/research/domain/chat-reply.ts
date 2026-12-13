@@ -187,13 +187,19 @@ function sanitizeRow(row: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
+/** The card without its live Library state, which is never stored. */
+function withoutLive<T extends { libraryLive?: unknown }>(card: T): Omit<T, "libraryLive"> {
+  const stored: Record<string, unknown> = { ...card };
+  delete stored.libraryLive;
+  return stored as Omit<T, "libraryLive">;
+}
+
 // Only ScholarResult fields are written: no projectMatch, ticket or user id.
 // Rows are repaired or dropped, never thrown on; card-level fields still throw.
 export function storeResearchCard(card: ResearchChatCard) {
   if (card.kind === "papers") {
     const results = card.results.map(sanitizeRow).filter((row) => row !== null);
-    const { libraryLive: _live, ...stored } = card;
-    return cardPrefix + JSON.stringify({ ...stored, results });
+    return cardPrefix + JSON.stringify({ ...withoutLive(card), results });
   }
   if (card.kind === "section") {
     // Named fields only: nothing from the part, no aiContent, whatever the caller passed.
@@ -210,8 +216,7 @@ export function storeResearchCard(card: ResearchChatCard) {
         : { status: "coached", sectionId: outcome.sectionId, at: outcome.at, points: outcome.points },
     });
   }
-  const { libraryLive: _live, ...stored } = card;
-  return cardPrefix + JSON.stringify(stored);
+  return cardPrefix + JSON.stringify(withoutLive(card));
 }
 
 export function readResearchCard(content: string): ResearchChatCard | null {

@@ -11,7 +11,7 @@ import {
   type ProjectMatch,
   type ResearchChatCard,
 } from "@/src/features/research/domain/chat-reply";
-import { looksLikePaper, matchLibrary } from "@/src/features/research/domain/library-match";
+import { matchLibrary } from "@/src/features/research/domain/library-match";
 import { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
 import { listLibraryCandidates, placeLibraryDocument, readLibraryDocuments, readSourcesForLibrary } from "@/src/features/research/server/library-candidates";
 import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
@@ -68,7 +68,8 @@ async function readLibraryLive(userId: string, projectId: string, ids: string[])
 /** Up to `limit` of the student's Library papers that fit the query. Never throws. */
 export async function findLibraryMatches(userId: string, query: string, limit: number): Promise<{ matches: LibraryMatch[]; dois: Set<string> }> {
   try {
-    const candidates = (await listLibraryCandidates(userId)).filter((candidate) => looksLikePaper(candidate.opening));
+    // matchLibrary is the one looksLikePaper pass, so every ranked match is a paper.
+    const candidates = await listLibraryCandidates(userId);
     const ranked = matchLibrary(query, candidates, limit);
     const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
     const dois = new Set<string>();
@@ -146,11 +147,15 @@ export async function runChatPaperSearch(input: {
   fromYear?: number;
   openAccessOnly?: boolean;
 }): Promise<ChatSearchOutcome> {
-  const library = await findLibraryMatches(input.userId, input.query, 5);
   const filters = {
     ...(input.fromYear !== undefined ? { fromYear: input.fromYear } : {}),
     ...(input.openAccessOnly ? { openAccessOnly: true } : {}),
   };
+  // Library matching never throws and spends nothing, so it runs beside the web search.
+  const [library, result] = await Promise.all([
+    findLibraryMatches(input.userId, input.query, 5),
+    searchScholarForProject(input),
+  ]);
   const libraryOnly = (note: string): ChatSearchOutcome => library.matches.length
     ? {
         kind: "card",
@@ -160,7 +165,6 @@ export async function runChatPaperSearch(input: {
         }),
       }
     : { kind: "text", text: note };
-  const result = await searchScholarForProject(input);
   if (!result.ok) {
     return result.reason === "rate-limited"
       ? { kind: "rate-limited", retryAfterSeconds: result.retryAfterSeconds }

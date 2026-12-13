@@ -10,6 +10,7 @@ import {
 } from "@/src/features/research/server/library-candidates";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { checkRateLimit, rateLimits } from "@/src/server/guards/rate-limit";
 
 // Adding the student's own Library PDFs to a project. Free: no model, no credits.
 
@@ -66,6 +67,10 @@ export async function addFromLibraryAction(_previous: LibraryAddState, formData:
   const project = await readOwnedProject(user.id, projectId);
   if (!project) return { message: "That project could not be found." };
   if (project.archivedAt) return { message: "Restore this project before adding sources." };
+
+  // The same budget as the chat import, so this path cannot add without limit.
+  const limit = await checkRateLimit(rateLimits.researchImport, user.id);
+  if (!limit.ok) return { message: "Too many imports. Try again later." };
 
   // Sequential: source positions are assigned per insert, and the first cap ends the run.
   const outcomes = new Map<string, number>();

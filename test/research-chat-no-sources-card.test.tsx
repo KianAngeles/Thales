@@ -45,6 +45,17 @@ it("adds ticked Library papers through the import route, then refreshes", async 
   expect((screen.getByRole("checkbox", { name: /My own paper/ }) as HTMLInputElement).disabled).toBe(true);
 });
 
+it("shows Added, not In project, once a refresh makes the row in-project", async () => {
+  mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ results: [{ key: "library:d1", status: "added", sourceId: "s1" }] })));
+  const { rerender } = render(<ChatNoSourcesCard card={card()} onSearch={vi.fn()} {...ids} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /My own paper/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
+  await waitFor(() => expect(screen.getByText("Added")).toBeTruthy());
+  rerender(<ChatNoSourcesCard card={card({ libraryLive: { d1: { state: "in-project", sourceId: "s1" }, d2: { state: "removed" } } })} onSearch={vi.fn()} {...ids} />);
+  expect(screen.getByText("Added")).toBeTruthy();
+  expect(screen.queryByText("In project")).toBeNull();
+});
+
 it("shows per-row outcomes for merged, cap and still-reading", async () => {
   mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ results: [{ key: "library:d1", status: "cap" }] })));
   render(<ChatNoSourcesCard card={card({ libraryLive: {} })} onSearch={vi.fn()} {...ids} />);

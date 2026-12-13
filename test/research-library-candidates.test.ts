@@ -29,6 +29,7 @@ it("lists only the user's READY Library and chat-attachment documents, never sel
   expect(selected).not.toContain("extractedText");
   expect(selected).not.toContain("*");
   expect(text).toContain(`"userId"`);
+  expect(text).toContain(`"sourceType" = 'PDF'`);
   expect(text).toContain("'LIBRARY'");
   expect(text).toContain("'CHAT_ATTACHMENT'");
   expect(text).not.toContain("RESEARCH_SOURCE");
@@ -45,6 +46,7 @@ it("reads openings of named documents, owner-scoped, with an empty list skipping
   const { text } = lastQuery();
   expect(text).toContain(`left("extractedText", 4000)`);
   expect(text).toContain(`"userId"`);
+  expect(text).toContain(`"sourceType" = 'PDF'`);
   expect(text).toContain("'LIBRARY'");
   expect(text).not.toContain("RESEARCH_SOURCE");
 });
@@ -59,6 +61,7 @@ it("reads each document's opening and createdAt, owner-scoped, never the full te
   expect(selected).toContain(`"createdAt"`);
   expect(selected).not.toContain("extractedText");
   expect(text).toContain(`"userId"`);
+  expect(text).toContain(`"sourceType" = 'PDF'`);
   expect(text).not.toContain("RESEARCH_SOURCE");
   expect(values).toContain("user-1");
 });

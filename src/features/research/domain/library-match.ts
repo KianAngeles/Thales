@@ -3,18 +3,22 @@ import { readUploadedDoi } from "./uploaded-doi";
 
 export type LibraryCandidate = { id: string; title: string; createdAt: Date; opening: string };
 
-const REFERENCES_LINE = /^[ \t]*(?:references|bibliography)\b/im;
-const ABSTRACT_LINE = /^[ \t]*abstract\b/im;
-const KEYWORDS_LINE = /^[ \t]*keywords?[ \t]*:/im;
-const JOURNAL_SIGNAL = /\b(?:vol\.|journal of|pp\.|issue)/i;
+// The PDF extractor writes headings as markdown ("## Abstract", "**Keywords:**"),
+// so a heading may carry leading # or emphasis markers.
+const HEADING_LEAD = String.raw`^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?[ \t]*`;
+const REFERENCES_LINE = new RegExp(HEADING_LEAD + String.raw`(?:references|bibliography)\b`, "im");
+const ABSTRACT_LINE = new RegExp(HEADING_LEAD + String.raw`abstract\b`, "im");
+const KEYWORDS_LINE = new RegExp(HEADING_LEAD + String.raw`keywords?[ \t]*(?:\*\*|__)?[ \t]*:`, "im");
+// "issue" alone is everyday slide wording: only a numbered one is a journal issue.
+const JOURNAL_SIGNAL = /\b(?:vol\.|journal of\b|pp\.|issue\s*\d|no\.\s*\d)/i;
 
-/** A paper, not lecture slides: one clean DOI, or two independent signals. */
+/** A paper, not lecture slides: one clean DOI in its header, or two independent signals. */
 export function looksLikePaper(opening: string): boolean {
-  if (readUploadedDoi(opening)) return true;
   const referencesAt = opening.search(REFERENCES_LINE);
-  // A reference list is full of "Journal of", "pp." and "Vol.", so only
-  // count that signal before it begins.
+  // A reference list is full of DOIs, "Journal of", "pp." and "Vol.", so none
+  // of those count once it begins.
   const beforeReferences = referencesAt === -1 ? opening : opening.slice(0, referencesAt);
+  if (readUploadedDoi(beforeReferences)) return true;
   const signals = [
     ABSTRACT_LINE.test(opening),
     JOURNAL_SIGNAL.test(beforeReferences),

@@ -475,3 +475,13 @@ it("annotates a no-sources card's matches and reads nothing extra without matche
   expect(thread!.turns[1].card).toEqual({ kind: "no-sources", suggestQuery: "q" });
   expect(mocks.openings).toHaveBeenCalledTimes(1);
 });
+
+it("starts the web search without waiting for the Library listing", async () => {
+  let release!: (rows: unknown[]) => void;
+  mocks.candidates.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+  const pending = post("find papers on sleep and memory");
+  await vi.waitFor(() => expect(mocks.search).toHaveBeenCalled());
+  release([sleepPaper]);
+  const [, card] = await events(await pending);
+  expect(card.card.libraryMatches).toEqual([{ documentId: "doc-1", title: "Sleep and memory in students" }]);
+});

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(), revalidatePath: vi.fn(), readOwnedProject: vi.fn(),
-  listPicker: vi.fn(), readSources: vi.fn(), add: vi.fn(),
+  limit: vi.fn(), listPicker: vi.fn(), readSources: vi.fn(), add: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -15,6 +15,9 @@ vi.mock("@/src/features/research/server/library-candidates", async () => {
   );
   return { ...actual, listLibraryForPicker: mocks.listPicker, readSourcesForLibrary: mocks.readSources };
 });
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: mocks.limit, rateLimits: { researchImport: "researchImport" }, retryAfterSeconds: () => 30,
+}));
 vi.mock("@/src/features/research/server/add-library-source", () => ({ addLibrarySource: mocks.add }));
 
 import { addFromLibraryAction, listLibraryForProjectAction } from "@/src/features/research/actions/library-sources";
@@ -35,6 +38,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.requireUser.mockResolvedValue({ id: "u1" });
   mocks.readOwnedProject.mockResolvedValue({ id: "p1", archivedAt: null });
+  mocks.limit.mockResolvedValue({ ok: true });
   mocks.listPicker.mockResolvedValue([]);
   mocks.readSources.mockResolvedValue([]);
 });
@@ -82,6 +86,18 @@ describe("addFromLibraryAction", () => {
     expect(result.added).toBe(2);
     expect(result.message).toContain("Added");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
+  });
+
+  it("is rate limited like the chat import, after the ownership checks, adding nothing", async () => {
+    mocks.limit.mockResolvedValue({ ok: false });
+    const result = await addFromLibraryAction({}, form("p1", ["d1"]));
+    expect(mocks.limit).toHaveBeenCalledWith("researchImport", "u1");
+    expect(result).toEqual({ message: "Too many imports. Try again later." });
+    expect(mocks.add).not.toHaveBeenCalled();
+    mocks.limit.mockClear();
+    mocks.readOwnedProject.mockResolvedValueOnce(null);
+    await addFromLibraryAction({}, form("other", ["d1"]));
+    expect(mocks.limit).not.toHaveBeenCalled();
   });
 
   it("reaches addLibrarySource for a scanned document (metadata-only tier is covered by add-library-source tests)", async () => {

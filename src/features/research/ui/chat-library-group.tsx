@@ -60,7 +60,7 @@ export function LibraryGroup({ matches, live, selected, outcomeFor, onToggle, ex
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-muted">
                     {state === "removed" ? <span className="font-medium text-warning">Removed from your Library</span> : null}
                     {state !== "removed" && addedAt ? <span>{`Added to your Library ${addedAt}`}</span> : null}
-                    {state === "in-project" ? <span className="font-medium text-foreground">In project</span> : null}
+                    {state === "in-project" && !outcome ? <span className="font-medium text-foreground">In project</span> : null}
                   </span>
                 </span>
               </label>

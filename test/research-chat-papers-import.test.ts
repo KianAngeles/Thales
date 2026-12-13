@@ -24,7 +24,6 @@ vi.mock("@/src/features/research/server/scholar/import-source", () => ({
 vi.mock("@/src/features/research/server/scholar/europe-pmc", () => ({ checkEuropePmcOpenAccess: mocks.checkPmc }));
 vi.mock("@/src/features/research/server/scholar/pdf-links", () => ({ findOpenAccessPdfLinks: mocks.links }));
 vi.mock("@/src/features/research/server/add-library-source", () => ({ addLibrarySource: mocks.addLibrary }));
-vi.mock("@/src/features/research/server/add-library-source", () => ({ addLibrarySource: mocks.addLibrary }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
 function paper(key: string, doi: string | null = null, title = "Paper " + key, extra: Partial<ScholarResult> = {}): ScholarResult {

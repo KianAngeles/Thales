@@ -13,6 +13,7 @@ export async function listLibraryCandidates(userId: string): Promise<LibraryCand
     SELECT "id", "title", "createdAt", left("extractedText", 4000) AS "opening"
     FROM "Document"
     WHERE "userId" = ${userId}
+      AND "sourceType" = 'PDF'
       AND "origin" IN ('LIBRARY', 'CHAT_ATTACHMENT')
       AND "extractionStatus" = 'READY'
       AND "extractedText" IS NOT NULL
@@ -49,6 +50,7 @@ export async function readLibraryDocuments(
     SELECT "id", "createdAt", left("extractedText", 4000) AS "opening"
     FROM "Document"
     WHERE "userId" = ${userId}
+      AND "sourceType" = 'PDF'
       AND "origin" IN ('LIBRARY', 'CHAT_ATTACHMENT')
       AND "id" IN (${Prisma.join([...ids])})`;
   return new Map(rows.map((row) => [row.id, { opening: row.opening ?? "", createdAt: row.createdAt }]));

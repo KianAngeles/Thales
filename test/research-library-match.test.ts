@@ -25,6 +25,27 @@ describe("looksLikePaper", () => {
     const text = "Lecture 4\nSleep and memory\nReferences\nWalker, M. (2009). Journal of Sleep Research, 18(1), pp. 1–10.";
     expect(looksLikePaper(text)).toBe(false);
   });
+  it("rejects slides about key issues with a references slide", () => {
+    expect(looksLikePaper("Week 3: Key issues in sleep and memory\nSome points\nReferences\nA")).toBe(false);
+  });
+  it("accepts a numbered issue as a journal signal", () => {
+    expect(looksLikePaper("Title\nAbstract\nText\nPsychology, 12(3), issue 4")).toBe(true);
+  });
+  it("rejects a handout whose only DOI is after a References heading", () => {
+    expect(looksLikePaper("Lecture 4\nSome notes\nReferences\nhttps://doi.org/10.1111/x")).toBe(false);
+  });
+  it("accepts a paper with a DOI in its header", () => {
+    expect(looksLikePaper("A paper title\nhttps://doi.org/10.1111/x\nBody\n## References\nA")).toBe(true);
+  });
+  it("reads markdown headings: ## Abstract plus a journal line is two signals", () => {
+    expect(looksLikePaper("Title\n\n## Abstract\n\nText\nJournal of Sleep Research, Vol. 12")).toBe(true);
+  });
+  it("treats ### References as the start of the reference section", () => {
+    expect(looksLikePaper("Lecture\nSleep\n### References\nWalker (2009). Journal of Sleep Research, pp. 1-10.")).toBe(false);
+  });
+  it("reads bold headings and keywords", () => {
+    expect(looksLikePaper("Title\n**Abstract**\nText\n**Keywords:** sleep")).toBe(true);
+  });
   it("accepts keywords plus references", () => {
     expect(looksLikePaper("Title\nKeywords: sleep, memory\nBody\nReferences\nA")).toBe(true);
   });
