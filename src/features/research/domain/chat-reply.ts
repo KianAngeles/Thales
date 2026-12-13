@@ -22,6 +22,9 @@ export type ProjectMatch = {
 };
 /** projectMatch is filled live and is never stored. */
 export type PaperCardRow = ScholarResult & { projectMatch?: ProjectMatch | null };
+export type LibraryMatch = { documentId: string; title: string };
+/** libraryLive is filled live from the student's Library and is never stored. */
+export type LibraryLive = Record<string, { state: "addable" | "in-project" | "removed"; sourceId?: string }>;
 export type PapersCard = {
   kind: "papers";
   query: string;
@@ -30,9 +33,19 @@ export type PapersCard = {
   /** Opaque next-page cursors from discovery, so "Show more" can continue. */
   pages: unknown[];
   failedProviders: string[];
+  /** Up to 5 of the student's own Library documents that fit the query. */
+  libraryMatches?: LibraryMatch[];
+  libraryLive?: LibraryLive;
+  /** A line shown when the web search gave nothing but the Library did. */
+  note?: string;
 };
 /** sourceCount: sources in the project (any state), when none can be read yet. */
-export type NoSourcesCard = { kind: "no-sources"; suggestQuery: string; sourceCount?: number };
+export type NoSourcesCard = {
+  kind: "no-sources"; suggestQuery: string; sourceCount?: number;
+  /** Up to 3 Library documents that fit suggestQuery. */
+  libraryMatches?: LibraryMatch[];
+  libraryLive?: LibraryLive;
+};
 
 /** What running a section card left behind. Never the part's text or aiContent. */
 export type SectionCardOutcome =
@@ -100,6 +113,7 @@ const guidancePointSchema = z.object({
   considerations: z.array(z.string().max(SECTION_CARD_MAX_POINT_TEXT)).max(SECTION_CARD_MAX_CONSIDERATIONS),
   justifyAgainst: z.string().max(SECTION_CARD_MAX_POINT_TEXT),
 });
+const libraryMatchSchema = z.object({ documentId: z.string().max(100), title: z.string().max(2000) });
 const cardSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("papers"),
@@ -108,8 +122,13 @@ const cardSchema = z.discriminatedUnion("kind", [
     results: z.array(scholarResultSchema).max(25),
     pages: z.array(z.unknown()).max(10),
     failedProviders: z.array(z.string().max(100)).max(10),
+    libraryMatches: z.array(libraryMatchSchema).max(5).optional(),
+    note: z.string().max(300).optional(),
   }),
-  z.object({ kind: z.literal("no-sources"), suggestQuery: z.string().max(300), sourceCount: z.number().int().min(0).optional() }),
+  z.object({
+    kind: z.literal("no-sources"), suggestQuery: z.string().max(300), sourceCount: z.number().int().min(0).optional(),
+    libraryMatches: z.array(libraryMatchSchema).max(3).optional(),
+  }),
   z.object({
     kind: z.literal("section"),
     sectionId: z.string().max(100).nullable(),
@@ -173,7 +192,8 @@ function sanitizeRow(row: unknown) {
 export function storeResearchCard(card: ResearchChatCard) {
   if (card.kind === "papers") {
     const results = card.results.map(sanitizeRow).filter((row) => row !== null);
-    return cardPrefix + JSON.stringify({ ...card, results });
+    const { libraryLive: _live, ...stored } = card;
+    return cardPrefix + JSON.stringify({ ...stored, results });
   }
   if (card.kind === "section") {
     // Named fields only: nothing from the part, no aiContent, whatever the caller passed.
@@ -190,7 +210,8 @@ export function storeResearchCard(card: ResearchChatCard) {
         : { status: "coached", sectionId: outcome.sectionId, at: outcome.at, points: outcome.points },
     });
   }
-  return cardPrefix + JSON.stringify(card);
+  const { libraryLive: _live, ...stored } = card;
+  return cardPrefix + JSON.stringify(stored);
 }
 
 export function readResearchCard(content: string): ResearchChatCard | null {

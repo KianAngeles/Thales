@@ -163,4 +163,26 @@ describe("section card Coach points", () => {
     expect(readResearchCard(storeResearchCard(coached([point({ considerations: Array(SECTION_CARD_MAX_CONSIDERATIONS + 1).fill("c") })]) as never))).toBeNull();
     expect(readResearchCard(storeResearchCard(coached([point({ decision: longest + "x" })]) as never))).toBeNull();
   });
+
+  it("stores Library matches and a note, never libraryLive, and caps matches at 5 and 3", () => {
+    const m = (n: number) => Array.from({ length: n }, (_, i) => ({ documentId: `d${i}`, title: "T" }));
+    const live = { d0: { state: "addable" as const } };
+    const papers = { ...card([]), libraryMatches: m(5), note: "Nothing found.", libraryLive: live };
+    const stored = storeResearchCard(papers as never);
+    expect(stored).not.toContain("libraryLive");
+    expect(readResearchCard(stored)).toMatchObject({ libraryMatches: m(5), note: "Nothing found." });
+    const noSources = storeResearchCard({ kind: "no-sources", suggestQuery: "q", libraryMatches: m(3), libraryLive: live } as never);
+    expect(noSources).not.toContain("libraryLive");
+    expect(readResearchCard(noSources)).toMatchObject({ libraryMatches: m(3) });
+    expect(readResearchCard(storeResearchCard({ ...card(), libraryMatches: m(6) } as never))).toBeNull();
+    expect(readResearchCard(storeResearchCard({ kind: "no-sources", suggestQuery: "q", libraryMatches: m(4) } as never))).toBeNull();
+    expect(readResearchCard(storeResearchCard({ ...card(), note: "x".repeat(301) } as never))).toBeNull();
+  });
+
+  it("reads old cards without the new fields exactly as before", () => {
+    const old = readResearchCard(storeResearchCard(card()));
+    expect(old).toEqual(card());
+    expect(old).not.toHaveProperty("libraryMatches");
+    expect(old).not.toHaveProperty("note");
+  });
 });

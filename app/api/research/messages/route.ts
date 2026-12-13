@@ -23,6 +23,7 @@ import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import {
+  buildNoSourcesCard,
   countProjectSources,
   historyTextForCard,
   readAnnotatedCard,
@@ -340,10 +341,10 @@ export async function POST(request: NextRequest) {
     }
     return finalizeResponse(await replyWithoutModel({
       userId: appUser.id, projectId, scope, sessionId, newSessionData, message,
-      assistantContent: storeResearchCard({
-        kind: "no-sources", suggestQuery: suggestSearchQuery(message, project),
+      assistantContent: storeResearchCard(await buildNoSourcesCard(appUser.id, {
+        suggestQuery: suggestSearchQuery(message, project),
         sourceCount: await countProjectSources(appUser.id, projectId),
-      }),
+      })),
     }));
   }
 
