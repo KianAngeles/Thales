@@ -56,6 +56,17 @@ it("never appends a paper already shown in the Library group", async () => {
   expect(mocks.libraryDois).toHaveBeenCalledWith("owner", [{ documentId: "d1", title: "Mine" }]);
 });
 
+it("compares DOIs after normalising, so a resolver-URL DOI still matches the Library group", async () => {
+  mocks.find.mockResolvedValue({ content: storeResearchCard({
+    kind: "papers", query: "sleep", filters: {}, results: many(1), pages: [{ provider: "openalex", limit: 15, cursor: "c1" }],
+    failedProviders: [], libraryMatches: [{ documentId: "d1", title: "Mine" }],
+  }) });
+  mocks.libraryDois.mockResolvedValue(new Set(["10.1234/lib"]));
+  mocks.search.mockResolvedValue({ ok: true, results: [paper("dup", "https://doi.org/10.1234/LIB"), paper("ok")], pages: [], failed: [] });
+  const { card } = await (await POST(request())).json();
+  expect(card.results.map((row: { key: string }) => row.key)).toEqual(["r0", "ok"]);
+});
+
 it("re-runs the stored query with the stored cursors, appends, and stores the card back", async () => {
   mocks.search.mockResolvedValue({ ok: true, results: [paper("r1"), paper("x", "10.1/A"), paper("y", "10.1/a"), paper("z")], pages: [{ provider: "openalex", limit: 15, cursor: "c2" }], failed: [] });
   const response = await POST(request());

@@ -65,3 +65,16 @@ it("reads each document's opening and createdAt, owner-scoped, never the full te
   expect(text).not.toContain("RESEARCH_SOURCE");
   expect(values).toContain("user-1");
 });
+
+it("reads the project's sources holding these documents or carrying any DOI, owner- and project-scoped", async () => {
+  const findMany = vi.fn().mockResolvedValue([]);
+  const { prisma } = await import("@/src/lib/db/client");
+  (prisma as unknown as { researchSource: unknown }).researchSource = { findMany };
+  const { readSourcesForLibrary } = await import("@/src/features/research/server/library-candidates");
+  await readSourcesForLibrary("u1", "p1", ["d1"], ["10.1234/x"]);
+  // Stored DOIs may be typed by hand ("https://doi.org/10.1/X"), so they are
+  // compared after normalising, not in the query.
+  expect(findMany.mock.calls[0][0].where).toEqual({
+    userId: "u1", projectId: "p1", OR: [{ documentId: { in: ["d1"] } }, { doi: { not: null } }],
+  });
+});

@@ -56,7 +56,7 @@ The student's own documents with `origin` `LIBRARY` or `CHAT_ATTACHMENT`, `extra
 
 ### 2. "Looks like a paper" (pure, free)
 
-**Header DOI rule:** a DOI counts only when exactly one distinct DOI appears in the opening *before* a References/Bibliography heading (`readHeaderDoi`). A DOI that appears only in a reference list describes a cited paper, not this document, and is ignored everywhere: the paper check, adding, the `In project` check and dedupe.
+**Header DOI rule:** a DOI counts only when exactly one distinct DOI appears in the opening *before* a References/Bibliography heading (`readHeaderDoi`). A DOI that appears only in a reference list describes a cited paper, not this document, and is ignored on every Library path: the paper check, adding, the `In project` check, the picker and dedupe. DOIs are compared after normalising, so a DOI typed by hand as `https://doi.org/10.…` or in upper case still matches.
 
 True when the opening has a header DOI, or at least two of: the word "Abstract" as a heading or line start, a journal/volume/issue pattern before any References heading (e.g. "Vol.", "Journal of", "pp.", a numbered "Issue 4"), a "Keywords:" line, or a "References"/"Bibliography" heading. Headings may carry the extractor's markdown (`## Abstract`, `**Keywords:**`). Used for suggestions only; the `Add from Library` list shows it as a tag.
 

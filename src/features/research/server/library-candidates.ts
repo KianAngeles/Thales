@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import type { LibraryCandidate } from "@/src/features/research/domain/library-match";
+import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { prisma } from "@/src/lib/db/client";
 
 /**
@@ -70,14 +71,20 @@ type ProjectSourceRow = {
   document: { extractionStatus: string } | null;
 };
 
-/** The project's sources that could be the same paper as these Library documents, by document or DOI. */
+/**
+ * The project's sources that could be the same paper as these Library
+ * documents: those holding one of them, and every source with a DOI. A DOI
+ * typed by hand is stored as typed ("https://doi.org/10.1/X"), so DOIs are
+ * compared after normalising in placeLibraryDocument, not in the query. A
+ * project holds at most MAX_SOURCES_PER_PROJECT sources.
+ */
 export function readSourcesForLibrary(
   userId: string, projectId: string, documentIds: readonly string[], dois: readonly string[],
 ): Promise<ProjectSourceRow[]> {
   return prisma.researchSource.findMany({
     where: {
       userId, projectId,
-      OR: [{ documentId: { in: [...documentIds] } }, ...(dois.length ? [{ doi: { in: [...dois] } }] : [])],
+      OR: [{ documentId: { in: [...documentIds] } }, ...(dois.length ? [{ doi: { not: null } }] : [])],
     },
     select: { id: true, documentId: true, doi: true, origin: true, document: { select: { extractionStatus: true } } },
   });
@@ -98,7 +105,8 @@ export function placeLibraryDocument(
 ): { state: "in-project" | "mergeable"; sourceId: string } | null {
   const attached = sources.find((source) => source.documentId === documentId);
   if (attached) return { state: "in-project", sourceId: attached.id };
-  const sameDoi = doi ? sources.filter((source) => source.doi === doi) : [];
+  const wanted = normalizeDoi(doi);
+  const sameDoi = wanted ? sources.filter((source) => normalizeDoi(source.doi) === wanted) : [];
   // Any same-DOI source without a readable PDF of its own (none, a scan, or a
   // failed read) takes this one, as an upload would; attachScholarDocument
   // refuses to replace a READY document.
