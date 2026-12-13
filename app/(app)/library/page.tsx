@@ -13,6 +13,7 @@ import {
 } from "@/src/features/documents/server/documents";
 import {
   getDocumentStudyFacts,
+  getResearchUseCounts,
   getLibraryTotalsForCurrentUser,
 } from "@/src/features/documents/server/library";
 import { formatShortDate } from "@/src/features/dashboard/domain/continue";
@@ -31,7 +32,15 @@ export default async function LibraryPage(props: {
     getOptionalOnboardedAppUser(),
   ]);
   const documents = documentPage.items;
-  const facts = appUser ? await getDocumentStudyFacts(appUser.id, documents) : new Map();
+  const [facts, researchUse] = appUser
+    ? await Promise.all([
+        getDocumentStudyFacts(appUser.id, documents),
+        getResearchUseCounts(
+          appUser.id,
+          documents.map((document) => document.id),
+        ),
+      ])
+    : [new Map(), new Map<string, number>()];
   const timeZone = resolveTimeZone(appUser?.timeZone);
   const now = new Date();
   const notice = getDocumentNotice(searchParams.notice);
@@ -59,6 +68,7 @@ export default async function LibraryPage(props: {
       lastStudied: fact?.lastStudiedAt ? formatShortDate(fact.lastStudiedAt, timeZone, now) : null,
       updated: formatShortDate(document.updatedAt, timeZone, now),
       chats: fact?.chats ?? [],
+      researchUseCount: researchUse.get(document.id) ?? 0,
     };
   });
 
