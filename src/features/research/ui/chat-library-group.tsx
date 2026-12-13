@@ -2,24 +2,12 @@
 
 import { useId } from "react";
 import type { LibraryLive, LibraryMatch } from "@/src/features/research/domain/chat-reply";
+import { OUTCOME_TEXT, type ImportStatus } from "@/src/features/research/domain/library-outcome";
 
 // The "From your Library" rows shared by the papers card and the no-sources
 // card. Titles are React text nodes only; nothing here is ever HTML.
 
-export type ImportStatus =
-  "added" | "merged" | "still-reading" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
-
-export const OUTCOME_TEXT: Record<ImportStatus, string> = {
-  added: "Added",
-  merged: "Added",
-  "still-reading": "Still being read",
-  already: "Already in project",
-  similar: "Similar title: not added",
-  cap: "Not added: project is at 50 sources",
-  "not-tried": "Not added: project is at 50 sources",
-  failed: "Couldn't add this one",
-  unknown: "Couldn't add this one",
-};
+export { OUTCOME_TEXT, type ImportStatus };
 
 export const libraryKey = (documentId: string) => "library:" + documentId;
 

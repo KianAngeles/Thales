@@ -19,6 +19,27 @@ export async function listLibraryCandidates(userId: string): Promise<LibraryCand
     ORDER BY "createdAt" DESC, "id" DESC`;
 }
 
+export type LibraryPickerRow = {
+  id: string; title: string; createdAt: Date; extractionStatus: "READY" | "INSUFFICIENT" | "PENDING"; opening: string | null;
+};
+
+/**
+ * Every uploaded PDF the picker may show, newest first. The opening (never the
+ * whole text) is read only for READY documents, which are the only ones that
+ * can be tagged.
+ */
+export function listLibraryForPicker(userId: string): Promise<LibraryPickerRow[]> {
+  return prisma.$queryRaw<LibraryPickerRow[]>`
+    SELECT "id", "title", "createdAt", "extractionStatus",
+      CASE WHEN "extractionStatus" = 'READY' THEN left("extractedText", 4000) ELSE NULL END AS "opening"
+    FROM "Document"
+    WHERE "userId" = ${userId}
+      AND "sourceType" = 'PDF'
+      AND "origin" IN ('LIBRARY', 'CHAT_ATTACHMENT')
+      AND "extractionStatus" IN ('READY', 'INSUFFICIENT', 'PENDING')
+    ORDER BY "createdAt" DESC, "id" DESC`;
+}
+
 /** Opening and added-date of the named documents that are still the user's Library. A missing id means removed. */
 export async function readLibraryDocuments(
   userId: string, ids: readonly string[],

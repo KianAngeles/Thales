@@ -8,6 +8,8 @@ import {
   type SourceFormState,
 } from "@/src/features/research/actions/sources";
 import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
+import { addFromLibraryAction, type LibraryAddState } from "@/src/features/research/actions/library-sources";
+import { AddFromLibrary } from "@/src/features/research/ui/add-from-library";
 import { ResolveScholarUpload } from "@/src/features/research/ui/resolve-scholar-upload";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
 import { Button } from "@/src/ui/button";
@@ -32,7 +34,7 @@ import { readPanelSearch } from "@/src/features/research/domain/panel-param";
 // on its own action's identity change, so a stale `saved` on the route the
 // student is not using cannot slam the dialog shut behind them.
 
-type Route = "upload" | "manual";
+type Route = "upload" | "manual" | "library";
 
 type AddSourceProps = {
   projectId: string;
@@ -64,12 +66,14 @@ export function AddSourceDialog({
     SourceFormState,
     FormData
   >(addManualSourceAction, {});
+  const [libraryState, libraryAction, addingLibrary] = useActionState<LibraryAddState, FormData>(addFromLibraryAction, {});
 
   const [uploadOpen, setUploadOpen] = useOpenUntilSaved(uploadState, initiallyOpen && !atCap);
+  const [libraryOpen, setLibraryOpen] = useOpenUntilSaved(libraryState);
   const [manualOpen, setManualOpen] = useOpenUntilSaved(manualState);
   const [route, setRoute] = useState<Route>("upload");
 
-  const open = uploadOpen || manualOpen;
+  const open = uploadOpen || manualOpen || libraryOpen;
 
   useEffect(() => {
     // Consume the request when the existing dialog closes, so the same link
@@ -84,11 +88,13 @@ export function AddSourceDialog({
     setRoute(next);
     setUploadOpen(next === "upload");
     setManualOpen(next === "manual");
+    setLibraryOpen(next === "library");
   }
 
   function close() {
     setUploadOpen(false);
     setManualOpen(false);
+    setLibraryOpen(false);
   }
 
   return (
@@ -122,6 +128,7 @@ export function AddSourceDialog({
             options={[
               { value: "upload", label: "Upload a PDF" },
               { value: "manual", label: "Enter it by hand" },
+              { value: "library", label: "Add from Library" },
             ]}
           />
         </div>
@@ -137,6 +144,13 @@ export function AddSourceDialog({
                 MAX_SOURCE_UPLOAD_BATCH,
                 Math.max(maxSources - sourceCount, 1),
               )}
+            />
+          ) : route === "library" ? (
+            <AddFromLibrary
+              projectId={projectId}
+              state={libraryState}
+              formAction={libraryAction}
+              pending={addingLibrary}
             />
           ) : (
             <ManualSourceForm
