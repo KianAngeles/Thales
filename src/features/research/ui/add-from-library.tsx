@@ -9,8 +9,6 @@ import { Spinner } from "@/src/ui/spinner";
 
 // The Sources-tab picker: any uploaded Library PDF, added on purpose and free.
 
-const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
-
 export function AddFromLibrary({ projectId, state, formAction, pending }: {
   projectId: string;
   state: LibraryAddState;
@@ -84,7 +82,7 @@ export function AddFromLibrary({ projectId, state, formAction, pending }: {
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="truncate text-ui font-medium text-foreground">{item.title}</span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-muted">
-                      <span>{`Added to your Library ${dateFormat.format(new Date(item.createdAt))}`}</span>
+                      <span>{`Added to your Library ${item.addedOn}`}</span>
                       {item.looksLikePaper ? <span className="font-medium text-foreground">Looks like a paper</span> : null}
                       {item.state === "still-reading" ? <span className="font-medium text-foreground">Still being read</span> : null}
                       {item.state === "in-project" ? <span className="font-medium text-foreground">In project</span> : null}

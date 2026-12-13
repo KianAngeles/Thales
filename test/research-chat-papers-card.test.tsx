@@ -715,3 +715,16 @@ it("truncates long Library titles and renders markup as text", () => {
   const text = screen.getByText(title);
   expect(text.className).toContain("truncate");
 });
+
+it("shows a Library row's added date in the student's time zone", () => {
+  render(<ChatPapersCard card={libCard([], { libraryLive: { d1: { state: "addable", addedAt: "2026-03-04T02:00:00.000Z" }, d2: { state: "addable" } } })}
+    {...ids} timeZone="America/Los_Angeles" />);
+  expect(screen.getByText("Added to your Library Mar 3, 2026")).toBeTruthy();
+});
+
+it("with only the Library group, the header counts Library papers and the web-search note stays", () => {
+  render(<ChatPapersCard card={libCard([], { note: 'I found nothing for "sleep memory". Try fewer or broader words.' })} {...ids} />);
+  expect(screen.queryByText("0 results")).toBeNull();
+  expect(screen.getByText("2 from your Library")).toBeTruthy();
+  expect(screen.getByText('I found nothing for "sleep memory". Try fewer or broader words.')).toBeTruthy();
+});

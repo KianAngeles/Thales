@@ -69,3 +69,9 @@ it("truncates long titles and renders markup as text", () => {
   expect(container.querySelector("b")).toBeNull();
   expect(screen.getByText("Second <b>paper</b>").className).toContain("truncate");
 });
+
+it("shows a Library row's added date in the student's time zone", () => {
+  render(<ChatNoSourcesCard card={card({ libraryLive: { d1: { state: "addable", addedAt: "2026-03-04T02:00:00.000Z" } } })}
+    onSearch={vi.fn()} {...ids} timeZone="America/Los_Angeles" />);
+  expect(screen.getByText("Added to your Library Mar 3, 2026")).toBeTruthy();
+});

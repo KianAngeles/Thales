@@ -21,6 +21,8 @@ export type ChatPapersCardProps = {
   projectId: string;
   sessionId: string;
   messageId: string;
+  /** The student's stored time zone, for Library dates. */
+  timeZone?: string | null;
 };
 
 type PdfOutcome = "saved" | "text" | "not-allowed" | "none" | "failed" | "limit";
@@ -99,7 +101,7 @@ function metaLine(row: PaperCardRow) {
   return [authors, row.year, row.publication].filter((part) => part !== null && part !== undefined && part !== "").join(" · ");
 }
 
-export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId }: ChatPapersCardProps) {
+export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId, timeZone }: ChatPapersCardProps) {
   const router = useRouter();
   const groupId = useId();
   const [card, setCard] = useState(initialCard);
@@ -125,6 +127,10 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     return !kind || (kind === "similar" && anyway.has(row.key));
   };
   const libraryMatches = card.libraryMatches ?? [];
+  // A Library-only card (the web search found nothing or was down) counts what it shows.
+  const headerCount = card.results.length === 0 && libraryMatches.length > 0
+    ? `${libraryMatches.length} from your Library`
+    : `${card.results.length} ${card.results.length === 1 ? "result" : "results"}`;
   const librarySelectableKeys = libraryMatches
     .filter((match) => librarySelectable(card.libraryLive, match.documentId, outcomes.get(libraryKey(match.documentId))?.status))
     .map((match) => libraryKey(match.documentId));
@@ -230,10 +236,10 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     <section aria-label="Paper results" className="min-w-0 rounded-panel border border-border bg-surface">
       <header className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border px-3.5 py-2.5">
         <h3 className="min-w-0 wrap-anywhere text-ui font-medium text-foreground">{`Papers for "${card.query}"`}</h3>
-        <p className="shrink-0 text-meta text-muted">{`${card.results.length} ${card.results.length === 1 ? "result" : "results"}`}</p>
+        <p className="shrink-0 text-meta text-muted">{headerCount}</p>
       </header>
       {libraryMatches.length > 0 ? (
-        <LibraryGroup matches={libraryMatches} live={card.libraryLive} selected={selected} disabled={adding}
+        <LibraryGroup matches={libraryMatches} live={card.libraryLive} selected={selected} disabled={adding} timeZone={timeZone}
           outcomeFor={(key) => outcomes.get(key)?.status}
           onToggle={(key, on) => setSelected((current) => toggle(current, key, on))}
           extraFor={(key) => (outcomes.get(key)?.status === "failed" ? (

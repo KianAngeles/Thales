@@ -47,6 +47,8 @@ export type ResearchChatProps = {
   /** Verified locations by source, then finding id; computed on the server. */
   findingLocations?: Record<string, Record<string, FindingLocation>>;
   writeSections?: readonly WriteHandoffSection[];
+  /** The student's stored time zone, for dates on cards. */
+  timeZone?: string | null;
   onChatCreated?: (chat: ProjectResearchChat) => void;
 };
 
@@ -61,7 +63,7 @@ function readFindingIdsBySource(value: unknown): Record<string, string[]> | unde
 }
 
 export function ResearchChat({
-  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], timeZone, onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -340,13 +342,13 @@ export function ResearchChat({
                     ) : (
                       <div className="wrap-anywhere text-reading leading-[1.7] text-body">
                         {turn.card?.kind === "papers" ? (
-                          <ChatPapersCard card={turn.card} projectId={projectId}
+                          <ChatPapersCard card={turn.card} projectId={projectId} timeZone={timeZone}
                             sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
                         ) : turn.card?.kind === "section" ? (
                           <ChatSectionCard card={turn.card} projectId={projectId} parts={cardParts} sources={sources}
                             sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
                         ) : turn.card?.kind === "no-sources" ? (
-                          <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref}
+                          <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref} timeZone={timeZone}
                             projectId={projectId} sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""}
                             onSearch={(query) => { void send(query, PAPER_SEARCH_INTENT); }} />
                         ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}

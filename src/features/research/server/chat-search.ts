@@ -64,6 +64,25 @@ async function readLibraryLive(userId: string, projectId: string, ids: string[])
   return live;
 }
 
+/**
+ * The header DOIs of a card's Library matches, so "Show more" never repeats
+ * them as web rows. Reads only those few openings. Never throws.
+ */
+export async function readLibraryMatchDois(userId: string, matches: readonly LibraryMatch[]): Promise<Set<string>> {
+  const dois = new Set<string>();
+  if (matches.length === 0) return dois;
+  try {
+    const documents = await readLibraryDocuments(userId, matches.map((match) => match.documentId));
+    for (const { opening } of documents.values()) {
+      const doi = normalizeDoi(readHeaderDoi(opening));
+      if (doi) dois.add(doi);
+    }
+  } catch (error) {
+    console.error("Reading Library DOIs failed:", error);
+  }
+  return dois;
+}
+
 /** Up to `limit` of the student's Library papers that fit the query. Never throws. */
 export async function findLibraryMatches(userId: string, query: string, limit: number): Promise<{ matches: LibraryMatch[]; dois: Set<string> }> {
   try {

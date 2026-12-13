@@ -19,7 +19,7 @@ function noteText(sourceCount: number) {
 
 // The text is UI-owned, so the stored card only carries the suggested query
 // and, when the project has sources that cannot be read yet, how many.
-export function ChatNoSourcesCard({ card, onSearch, disabled, sourcesHref, projectId, sessionId, messageId }: {
+export function ChatNoSourcesCard({ card, onSearch, disabled, sourcesHref, projectId, sessionId, messageId, timeZone }: {
   card: NoSourcesCard;
   onSearch: (query: string) => void;
   disabled?: boolean;
@@ -28,6 +28,7 @@ export function ChatNoSourcesCard({ card, onSearch, disabled, sourcesHref, proje
   projectId?: string;
   sessionId?: string;
   messageId?: string;
+  timeZone?: string | null;
 }) {
   const router = useRouter();
   const sourceCount = card.sourceCount ?? 0;
@@ -70,7 +71,7 @@ export function ChatNoSourcesCard({ card, onSearch, disabled, sourcesHref, proje
       <p className="text-reading leading-[1.7] text-body">{noteText(sourceCount)}</p>
       {matches.length > 0 ? (
         <div className="min-w-0 max-w-full self-stretch rounded-panel border border-border bg-surface">
-          <LibraryGroup matches={matches} live={card.libraryLive} selected={selected} disabled={adding}
+          <LibraryGroup matches={matches} live={card.libraryLive} selected={selected} disabled={adding} timeZone={timeZone}
             outcomeFor={(key) => outcomes.get(key)}
             onToggle={(key, on) => setSelected((current) => {
               const next = new Set(current);

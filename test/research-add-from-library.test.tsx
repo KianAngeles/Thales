@@ -12,7 +12,7 @@ import { AddFromLibrary } from "@/src/features/research/ui/add-from-library";
 import { AddSourceDialog } from "@/src/features/research/ui/add-source-dialog";
 
 const item = (id: string, title: string, extra = {}) => ({
-  id, title, createdAt: "2026-01-02T00:00:00.000Z", looksLikePaper: false, state: "addable", ...extra,
+  id, title, addedOn: "Jan 2, 2026", looksLikePaper: false, state: "addable", ...extra,
 });
 
 beforeEach(() => {
@@ -35,6 +35,12 @@ describe("AddFromLibrary", () => {
     await screen.findByText("Sleep and memory");
     expect(screen.getAllByText("Looks like a paper")).toHaveLength(1);
     expect((screen.getByLabelText(/Scanned handout/) as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("shows the server's added-on label as given", async () => {
+    actions.listLibraryForProjectAction.mockResolvedValue([item("z", "Zoned", { addedOn: "Mar 3, 2026" })]);
+    renderPicker();
+    expect(await screen.findByText("Added to your Library Mar 3, 2026")).toBeTruthy();
   });
 
   it("disables a pending row with Still being read, and locks an in-project row", async () => {

@@ -59,7 +59,13 @@ describe("listLibraryForProjectAction", () => {
       ["wait", "still-reading", false],
       ["slides", "addable", false],
     ]);
-    expect(typeof list[0].createdAt).toBe("string");
+    expect(typeof list[0].addedOn).toBe("string");
+  });
+
+  it("labels each row with the day it was added, in the student's time zone", async () => {
+    mocks.requireUser.mockResolvedValue({ id: "u1", timeZone: "America/Los_Angeles" });
+    mocks.listPicker.mockResolvedValue([row("a", { createdAt: new Date("2026-03-04T02:00:00.000Z") })]);
+    expect((await listLibraryForProjectAction("p1"))[0].addedOn).toBe("Mar 3, 2026");
   });
 
   it("marks documents already in the project, by the shared rule", async () => {

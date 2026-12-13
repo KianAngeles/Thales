@@ -147,3 +147,9 @@ it("ignores a DOI that appears only in the reference list: no DOI stored, no loo
   expect(mocks.update).not.toHaveBeenCalled();
   expect(mocks.updateMany).not.toHaveBeenCalled();
 });
+
+it("attaches the Library PDF to a same-DOI source whose own document is a scan", async () => {
+  mocks.sources.mockResolvedValue([{ id: "scan", documentId: "old", doi: DOI, origin: "MANUAL", document: { extractionStatus: "INSUFFICIENT" } }]);
+  expect(await addLibrarySource("u1", "p1", "d1")).toEqual({ status: "merged", sourceId: "scan" });
+  expect(mocks.create).not.toHaveBeenCalled();
+});

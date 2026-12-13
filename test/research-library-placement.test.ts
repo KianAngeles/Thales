@@ -22,3 +22,13 @@ it("blocks as in-project only when the same-DOI source has its own document", ()
 it("is in-project when a source already holds this document", () => {
   expect(placeLibraryDocument([source({ documentId: "d1", doi: null })], "d1", null)).toEqual({ state: "in-project", sourceId: "s1" });
 });
+
+it("merges into a same-DOI source whose own document is a scan (INSUFFICIENT)", () => {
+  const scanned = source({ origin: "MANUAL", documentId: "scan", document: { extractionStatus: "INSUFFICIENT" } });
+  expect(placeLibraryDocument([scanned], "d1", "10.1/x")).toEqual({ state: "mergeable", sourceId: "s1" });
+});
+
+it("merges into a same-DOI source whose own document failed to read (FAILED)", () => {
+  const failed = source({ origin: "UPLOAD", documentId: "bad", document: { extractionStatus: "FAILED" } });
+  expect(placeLibraryDocument([failed], "d1", "10.1/x")).toEqual({ state: "mergeable", sourceId: "s1" });
+});

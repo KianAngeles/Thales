@@ -10,13 +10,15 @@ import {
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { checkRateLimit, rateLimits } from "@/src/server/guards/rate-limit";
+import { formatDisplayDateIn } from "@/src/ui/format/dates";
 
 // Adding the student's own Library PDFs to a project. Free: no model, no credits.
 
 export type LibraryPickerItem = {
   id: string;
   title: string;
-  createdAt: string;
+  /** The day it was added, in the student's time zone. */
+  addedOn: string;
   looksLikePaper: boolean;
   state: "addable" | "in-project" | "still-reading";
 };
@@ -46,7 +48,7 @@ export async function listLibraryForProjectAction(projectId: string): Promise<Li
     return {
       id: row.id,
       title: row.title,
-      createdAt: new Date(row.createdAt).toISOString(),
+      addedOn: formatDisplayDateIn(row.createdAt, user.timeZone),
       looksLikePaper: row.extractionStatus === "READY" && !!row.opening && looksLikePaper(row.opening),
       state,
     };

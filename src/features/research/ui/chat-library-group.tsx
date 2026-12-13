@@ -3,6 +3,7 @@
 import { useId } from "react";
 import type { LibraryLive, LibraryMatch } from "@/src/features/research/domain/chat-reply";
 import { OUTCOME_TEXT, type ImportStatus } from "@/src/features/research/domain/library-outcome";
+import { formatDisplayDateIn } from "@/src/ui/format/dates";
 
 // The "From your Library" rows shared by the papers card and the no-sources
 // card. Titles are React text nodes only; nothing here is ever HTML.
@@ -11,7 +12,6 @@ export { OUTCOME_TEXT, type ImportStatus };
 
 export const libraryKey = (documentId: string) => "library:" + documentId;
 
-const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
 /** A row with no live entry is addable: the card is only ever a hint. */
 function stateOf(live: LibraryLive | undefined, documentId: string) {
@@ -26,7 +26,7 @@ export function librarySelectable(
   return stateOf(live, documentId) === "addable";
 }
 
-export function LibraryGroup({ matches, live, selected, outcomeFor, onToggle, extraFor, disabled }: {
+export function LibraryGroup({ matches, live, selected, outcomeFor, onToggle, extraFor, disabled, timeZone }: {
   matches: readonly LibraryMatch[];
   live: LibraryLive | undefined;
   selected: ReadonlySet<string>;
@@ -35,6 +35,8 @@ export function LibraryGroup({ matches, live, selected, outcomeFor, onToggle, ex
   /** Extra line under a row, such as a retry button. */
   extraFor?: (key: string) => React.ReactNode;
   disabled?: boolean;
+  /** The student's stored time zone, for the added date. */
+  timeZone?: string | null;
 }) {
   const groupId = useId();
   return (
@@ -48,7 +50,7 @@ export function LibraryGroup({ matches, live, selected, outcomeFor, onToggle, ex
           const outcome = outcomeFor(key);
           const canTick = !disabled && librarySelectable(live, match.documentId, outcome);
           const boxId = `${groupId}-${index}`;
-          const addedAt = entry?.addedAt ? dateFormat.format(new Date(entry.addedAt)) : null;
+          const addedAt = entry?.addedAt ? formatDisplayDateIn(entry.addedAt, timeZone) : null;
           return (
             <li key={key} className="px-3.5">
               <label htmlFor={boxId} className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 py-2.5 has-disabled:cursor-default">

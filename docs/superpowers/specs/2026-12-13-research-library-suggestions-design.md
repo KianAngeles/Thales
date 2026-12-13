@@ -56,7 +56,9 @@ The student's own documents with `origin` `LIBRARY` or `CHAT_ATTACHMENT`, `extra
 
 ### 2. "Looks like a paper" (pure, free)
 
-True when the opening text has at least two of: a single DOI (`readUploadedDoi`), the word "Abstract" as a heading or line start, a journal/volume/issue pattern (e.g. "Vol.", "Journal of", "pp."), a "Keywords:" line, an author line followed by affiliations, or "References"/"Bibliography" appearing later in the opening. A single DOI alone also counts. Used for suggestions only; the `Add from Library` list shows it as a tag.
+**Header DOI rule:** a DOI counts only when exactly one distinct DOI appears in the opening *before* a References/Bibliography heading (`readHeaderDoi`). A DOI that appears only in a reference list describes a cited paper, not this document, and is ignored everywhere: the paper check, adding, the `In project` check and dedupe.
+
+True when the opening has a header DOI, or at least two of: the word "Abstract" as a heading or line start, a journal/volume/issue pattern before any References heading (e.g. "Vol.", "Journal of", "pp.", a numbered "Issue 4"), a "Keywords:" line, or a "References"/"Bibliography" heading. Headings may carry the extractor's markdown (`## Abstract`, `**Keywords:**`). Used for suggestions only; the `Add from Library` list shows it as a tag.
 
 ### 3. Matching (pure, free)
 
@@ -66,8 +68,8 @@ Topic words from the query (search text, or for the no-sources reply the suggest
 
 Through `createSourceFromDocument` with the existing document id (cap and duplicate rules unchanged). The document keeps its `origin`, so it stays in the Library.
 
-- **Metadata is free only.** If the opening has a single DOI, fill metadata from the existing free DOI lookup. Otherwise the source takes the document's title, marked unconfirmed, and the student can fill in or confirm details as for any source. No AI metadata call on this path (uploads keep theirs).
-- **Same paper already in the project by DOI:** if the matching source is a discovered, metadata-only one, attach the Library document to it (the same merge the upload path offers, applied directly). If the matching source already has its own document, the row is locked `In project`.
+- **Metadata is free only.** If the opening has a header DOI (rule above), fill metadata from the existing free DOI lookup; a DOI only in the reference list is ignored, so the source keeps the document's title, unconfirmed. Otherwise the source takes the document's title, marked unconfirmed, and the student can fill in or confirm details as for any source. No AI metadata call on this path (uploads keep theirs).
+- **Same paper already in the project by DOI:** if the matching source has no readable document of its own (none, a scan, or a failed read; discovered or typed in by hand), attach the Library document to it (the same merge the upload path offers, applied directly). Only when the matching source already has a readable (READY) document is the row locked `In project`.
 - Reading the paper (source card) is the existing paid step with its quote.
 
 ### 5. When the web search comes back empty
@@ -89,7 +91,9 @@ The results card's stored JSON gains `libraryMatches: { documentId, title }[]` (
 ## Edge cases (decided)
 
 - **Document deleted from the Library later:** its row shows `Removed from your Library` and can't be ticked.
-- **Same paper in the Library and the web results** (same DOI): show it once, in the Library group.
+- **Same paper in the Library and the web results** (same header DOI): show it once, in the Library group, including on `Show more` pages.
+- **Only Library matches, no web results:** the card header counts the Library papers ("2 from your Library") and the web-search note shows below, never "0 results".
+- **Dates:** a Library row's added date is shown in the student's stored time zone (UTC if unknown).
 - **Project deleted:** Library documents stay (PR #191 rule: only hidden project-only documents are removed).
 - **Source removed from a project:** the document stays in the Library.
 - **No matches:** no Library group; the card looks as today.
@@ -98,7 +102,7 @@ The results card's stored JSON gains `libraryMatches: { documentId, title }[]` (
 ## Calls made during the builder check (check these)
 
 - **Adding from the Library never spends credits.** Metadata comes from the free DOI lookup or the document's title (unconfirmed), not the paid AI fill-in uploads use.
-- **A Library paper already in the project by DOI** merges into a metadata-only source, or is locked `In project` if that source has its own PDF.
+- **A Library paper already in the project by DOI** merges into a source with no readable PDF (none, scanned or failed), or is locked `In project` if that source has a readable PDF.
 - **Library matches still show when the web search finds nothing or is down**; a rate limit behaves as today.
 - **`Add from Library` lists uploaded PDFs only** (Library and chat attachments), with still-reading ones disabled.
 - **One warning line in the Library's delete dialog** when the document is used by a project. This is the one small change to the Library page.

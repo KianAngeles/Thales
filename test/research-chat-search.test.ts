@@ -71,6 +71,7 @@ vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCar
 
 import { POST } from "@/app/api/research/messages/route";
 import { readProjectResearchChat } from "@/src/features/research/server/chats";
+import { readLibraryMatchDois } from "@/src/features/research/server/chat-search";
 import { readResearchCard, storeResearchCard } from "@/src/features/research/domain/chat-reply";
 
 const project = "project-one";
@@ -484,4 +485,20 @@ it("starts the web search without waiting for the Library listing", async () => 
   release([sleepPaper]);
   const [, card] = await events(await pending);
   expect(card.card.libraryMatches).toEqual([{ documentId: "doc-1", title: "Sleep and memory in students" }]);
+});
+
+it("reads the header DOIs of a card's Library matches, ignoring reference-list DOIs", async () => {
+  const at = new Date("2026-03-04T05:06:07.000Z");
+  mocks.openings.mockResolvedValue(new Map([
+    ["head", { opening: "Journal\ndoi: 10.1234/HEAD\nAbstract", createdAt: at }],
+    ["refs", { opening: "Handout\n\n## References\ndoi: 10.1234/cited", createdAt: at }],
+  ]));
+  const dois = await readLibraryMatchDois("owner", [{ documentId: "head", title: "h" }, { documentId: "refs", title: "r" }]);
+  expect([...dois]).toEqual(["10.1234/head"]);
+  expect(mocks.openings).toHaveBeenCalledWith("owner", ["head", "refs"]);
+});
+
+it("reads no DOIs, and no documents, for a card with no Library matches", async () => {
+  expect([...(await readLibraryMatchDois("owner", []))]).toEqual([]);
+  expect(mocks.openings).not.toHaveBeenCalled();
 });

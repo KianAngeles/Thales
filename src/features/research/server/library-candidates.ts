@@ -88,8 +88,9 @@ export function readSourcesForLibrary(
  * card's live state and adding, so the two cannot drift:
  * - a source holding this document, or any other same-DOI source that is not
  *   mergeable: "in-project" (nothing to add);
- * - a same-DOI source with no document of its own (discovered or typed in by
- *   hand): "mergeable", so adding attaches the document to it;
+ * - a same-DOI source with no readable document of its own (none, a scan or a
+ *   failed read; discovered or typed in by hand): "mergeable", so adding
+ *   attaches the document to it;
  * - otherwise null: addable as a new source.
  */
 export function placeLibraryDocument(
@@ -98,8 +99,11 @@ export function placeLibraryDocument(
   const attached = sources.find((source) => source.documentId === documentId);
   if (attached) return { state: "in-project", sourceId: attached.id };
   const sameDoi = doi ? sources.filter((source) => source.doi === doi) : [];
-  // Any same-DOI source without a PDF of its own (discovered or typed in by hand) takes this one.
-  const isMergeable = (source: ProjectSourceRow) => source.documentId === null;
+  // Any same-DOI source without a readable PDF of its own (none, a scan, or a
+  // failed read) takes this one, as an upload would; attachScholarDocument
+  // refuses to replace a READY document.
+  const isMergeable = (source: ProjectSourceRow) =>
+    source.documentId === null || source.document?.extractionStatus !== "READY";
   const blocking = sameDoi.find((source) => !isMergeable(source));
   if (blocking) return { state: "in-project", sourceId: blocking.id };
   const mergeable = sameDoi[0];
