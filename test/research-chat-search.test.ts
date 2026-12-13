@@ -63,8 +63,10 @@ vi.mock("@/src/features/research/server/scholar/import-source", async () => {
   };
 });
 vi.mock("@/src/features/research/server/chat-section-card", () => ({ pickSourcesForSectionCard: mocks.pick, annotateSectionCards: mocks.annotate }));
-vi.mock("@/src/features/research/server/library-candidates", () => ({ listLibraryCandidates: mocks.candidates, readLibraryOpenings: mocks.openings }));
-vi.mock("@/src/features/research/server/library-candidates", () => ({ listLibraryCandidates: mocks.candidates, readLibraryOpenings: mocks.openings }));
+vi.mock("@/src/features/research/server/library-candidates", async (importActual) => ({
+  ...(await importActual<typeof import("@/src/features/research/server/library-candidates")>()),
+  listLibraryCandidates: mocks.candidates, readLibraryOpenings: mocks.openings,
+}));
 vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCards: mocks.needing }));
 
 import { POST } from "@/app/api/research/messages/route";

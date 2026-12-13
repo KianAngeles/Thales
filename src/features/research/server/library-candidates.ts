@@ -30,3 +30,48 @@ export async function readLibraryOpenings(userId: string, ids: readonly string[]
       AND "id" IN (${Prisma.join([...ids])})`;
   return new Map(rows.map((row) => [row.id, row.opening ?? ""]));
 }
+
+type ProjectSourceRow = {
+  id: string;
+  documentId: string | null;
+  doi: string | null;
+  origin: string;
+  document: { extractionStatus: string } | null;
+};
+
+/** The project's sources that could be the same paper as these Library documents, by document or DOI. */
+export function readSourcesForLibrary(
+  userId: string, projectId: string, documentIds: readonly string[], dois: readonly string[],
+): Promise<ProjectSourceRow[]> {
+  return prisma.researchSource.findMany({
+    where: {
+      userId, projectId,
+      OR: [{ documentId: { in: [...documentIds] } }, ...(dois.length ? [{ doi: { in: [...dois] } }] : [])],
+    },
+    select: { id: true, documentId: true, doi: true, origin: true, document: { select: { extractionStatus: true } } },
+  });
+}
+
+/**
+ * Where a Library document stands in a project. The one rule behind both the
+ * card's live state and adding, so the two cannot drift:
+ * - a source holding this document, or any other same-DOI source that is not
+ *   mergeable: "in-project" (nothing to add);
+ * - a same-DOI DISCOVERED source with no document, or one whose document is not
+ *   READY (the same test as findDiscoveredUploadMatch): "mergeable", so adding
+ *   attaches the document to it;
+ * - otherwise null: addable as a new source.
+ */
+export function placeLibraryDocument(
+  sources: readonly ProjectSourceRow[], documentId: string, doi: string | null,
+): { state: "in-project" | "mergeable"; sourceId: string } | null {
+  const attached = sources.find((source) => source.documentId === documentId);
+  if (attached) return { state: "in-project", sourceId: attached.id };
+  const sameDoi = doi ? sources.filter((source) => source.doi === doi) : [];
+  const isMergeable = (source: ProjectSourceRow) =>
+    source.origin === "DISCOVERED" && (source.documentId === null || source.document?.extractionStatus !== "READY");
+  const blocking = sameDoi.find((source) => !isMergeable(source));
+  if (blocking) return { state: "in-project", sourceId: blocking.id };
+  const mergeable = sameDoi[0];
+  return mergeable ? { state: "mergeable", sourceId: mergeable.id } : null;
+}

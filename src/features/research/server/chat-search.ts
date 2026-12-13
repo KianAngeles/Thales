@@ -13,7 +13,7 @@ import {
 } from "@/src/features/research/domain/chat-reply";
 import { looksLikePaper, matchLibrary } from "@/src/features/research/domain/library-match";
 import { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
-import { listLibraryCandidates, readLibraryOpenings } from "@/src/features/research/server/library-candidates";
+import { listLibraryCandidates, placeLibraryDocument, readLibraryOpenings, readSourcesForLibrary } from "@/src/features/research/server/library-candidates";
 import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
@@ -52,24 +52,13 @@ async function readLibraryLive(userId: string, projectId: string, ids: string[])
     const doi = readUploadedDoi(opening);
     if (doi) dois.set(id, doi);
   }
-  const sources = await prisma.researchSource.findMany({
-    where: {
-      userId, projectId,
-      OR: [{ documentId: { in: [...openings.keys()] } }, ...(dois.size ? [{ doi: { in: [...dois.values()] } }] : [])],
-    },
-    select: { id: true, documentId: true, doi: true, origin: true, document: { select: { extractionStatus: true } } },
-  });
+  const sources = await readSourcesForLibrary(userId, projectId, [...openings.keys()], [...dois.values()]);
   const live: LibraryLive = {};
   for (const id of ids) {
     if (!openings.has(id)) { live[id] = { state: "removed" }; continue; }
-    const attached = sources.find((source) => source.documentId === id);
-    const doi = dois.get(id);
-    // A discovered source with no readable PDF takes this document on adding.
-    const sameDoi = doi
-      ? sources.find((source) => source.doi === doi && !(source.origin === "DISCOVERED" && (source.documentId === null || source.document?.extractionStatus !== "READY")))
-      : undefined;
-    const found = attached ?? sameDoi;
-    live[id] = found ? { state: "in-project", sourceId: found.id } : { state: "addable" };
+    // A mergeable discovered source takes this document on adding, so it stays addable.
+    const placed = placeLibraryDocument(sources, id, dois.get(id) ?? null);
+    live[id] = placed?.state === "in-project" ? { state: "in-project", sourceId: placed.sourceId } : { state: "addable" };
   }
   return live;
 }

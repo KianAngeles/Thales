@@ -24,7 +24,7 @@ export type ChatPapersCardProps = {
 
 type PdfOutcome = "saved" | "text" | "not-allowed" | "none" | "failed" | "limit";
 type Outcome = {
-  status: "added" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
+  status: "added" | "merged" | "still-reading" | "already" | "similar" | "cap" | "unknown" | "not-tried" | "failed";
   sourceId?: string;
   pdf?: PdfOutcome;
   /** Set when a PDF saved for this row (fetched or uploaded) has no readable text. */
@@ -79,6 +79,8 @@ function RowPdfActions({ row, upload, disabled, onFile }: {
 
 const OUTCOME_TEXT: Record<Outcome["status"], string> = {
   added: "Added",
+  merged: "Added",
+  "still-reading": "Still being read",
   already: "Already in project",
   similar: "Similar title: not added",
   cap: "Not added: project is at 50 sources",
@@ -128,7 +130,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
 
   const selectable = (row: PaperCardRow) => {
     const done = outcomes.get(row.key)?.status;
-    if (done === "added" || done === "already") return false;
+    if (done === "added" || done === "merged" || done === "already") return false;
     if (done === "similar") return anyway.has(row.key);
     const kind = row.projectMatch?.kind;
     return !kind || (kind === "similar" && anyway.has(row.key));
@@ -184,7 +186,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       setError(failure instanceof Error ? failure.message : "Something went wrong. Try again.");
     } finally {
       if (anyAdded) router.refresh();
-      setSelected((current) => new Set([...current].filter((key) => !["added", "already", "similar"].includes(next.get(key)?.status ?? ""))));
+      setSelected((current) => new Set([...current].filter((key) => !["added", "merged", "already", "similar"].includes(next.get(key)?.status ?? ""))));
       setProgress(null);
       setAdding(false);
     }
