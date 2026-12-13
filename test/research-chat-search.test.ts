@@ -65,7 +65,7 @@ vi.mock("@/src/features/research/server/scholar/import-source", async () => {
 vi.mock("@/src/features/research/server/chat-section-card", () => ({ pickSourcesForSectionCard: mocks.pick, annotateSectionCards: mocks.annotate }));
 vi.mock("@/src/features/research/server/library-candidates", async (importActual) => ({
   ...(await importActual<typeof import("@/src/features/research/server/library-candidates")>()),
-  listLibraryCandidates: mocks.candidates, readLibraryOpenings: mocks.openings,
+  listLibraryCandidates: mocks.candidates, readLibraryDocuments: mocks.openings,
 }));
 vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCards: mocks.needing }));
 
@@ -441,11 +441,12 @@ it("annotates Library states: removed, in-project by document, in-project by DOI
   const matches = ["gone", "attached", "doi-owned", "doi-mergeable", "fresh"].map((id) => ({ documentId: id, title: id }));
   const stored = storeResearchCard(libraryCard({ libraryMatches: matches }));
   mocks.findFirst.mockResolvedValue({ id: "chat-1", title: "t", messages: [{ role: "ASSISTANT", content: stored }] });
+  const at = new Date("2026-03-04T05:06:07.000Z");
   mocks.openings.mockResolvedValue(new Map([
-    ["attached", "Abstract only"],
-    ["doi-owned", "doi: 10.1234/owned"],
-    ["doi-mergeable", "doi: 10.1234/merge"],
-    ["fresh", "doi: 10.1234/fresh"],
+    ["attached", { opening: "Abstract only", createdAt: at }],
+    ["doi-owned", { opening: "doi: 10.1234/owned", createdAt: at }],
+    ["doi-mergeable", { opening: "doi: 10.1234/merge", createdAt: at }],
+    ["fresh", { opening: "doi: 10.1234/fresh", createdAt: at }],
   ]));
   mocks.sourceRows.mockResolvedValue([
     { id: "s-att", documentId: "attached", doi: null, origin: "UPLOAD", document: { extractionStatus: "READY" } },
@@ -455,10 +456,10 @@ it("annotates Library states: removed, in-project by document, in-project by DOI
   const thread = await readProjectResearchChat("owner", project, "chat-1");
   expect((thread!.turns[0].card as { libraryLive: unknown }).libraryLive).toEqual({
     gone: { state: "removed" },
-    attached: { state: "in-project", sourceId: "s-att" },
-    "doi-owned": { state: "in-project", sourceId: "s-own" },
-    "doi-mergeable": { state: "addable" },
-    fresh: { state: "addable" },
+    attached: { state: "in-project", sourceId: "s-att", addedAt: at.toISOString() },
+    "doi-owned": { state: "in-project", sourceId: "s-own", addedAt: at.toISOString() },
+    "doi-mergeable": { state: "addable", addedAt: at.toISOString() },
+    fresh: { state: "addable", addedAt: at.toISOString() },
   });
   expect(mocks.openings).toHaveBeenCalledWith("owner", ["gone", "attached", "doi-owned", "doi-mergeable", "fresh"]);
 });
@@ -468,9 +469,9 @@ it("annotates a no-sources card's matches and reads nothing extra without matche
     { role: "ASSISTANT", content: storeResearchCard({ kind: "no-sources", suggestQuery: "q", libraryMatches: [{ documentId: "d", title: "T" }] }) },
     { role: "ASSISTANT", content: storeResearchCard({ kind: "no-sources", suggestQuery: "q" }) },
   ] });
-  mocks.openings.mockResolvedValue(new Map([["d", "no doi"]]));
+  mocks.openings.mockResolvedValue(new Map([["d", { opening: "no doi", createdAt: new Date("2026-01-01T00:00:00.000Z") }]]));
   const thread = await readProjectResearchChat("owner", project, "chat-1");
-  expect((thread!.turns[0].card as { libraryLive: unknown }).libraryLive).toEqual({ d: { state: "addable" } });
+  expect((thread!.turns[0].card as { libraryLive: unknown }).libraryLive).toEqual({ d: { state: "addable", addedAt: "2026-01-01T00:00:00.000Z" } });
   expect(thread!.turns[1].card).toEqual({ kind: "no-sources", suggestQuery: "q" });
   expect(mocks.openings).toHaveBeenCalledTimes(1);
 });

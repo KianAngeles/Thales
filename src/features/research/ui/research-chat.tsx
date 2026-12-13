@@ -347,6 +347,7 @@ export function ResearchChat({
                             sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""} />
                         ) : turn.card?.kind === "no-sources" ? (
                           <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref}
+                            projectId={projectId} sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""}
                             onSearch={(query) => { void send(query, PAPER_SEARCH_INTENT); }} />
                         ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
                           sourceIds={turn.sourceIds} sources={sources}

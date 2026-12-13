@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ raw: vi.fn() }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { $queryRaw: mocks.raw } }));
 
-import { listLibraryCandidates, readLibraryOpenings } from "@/src/features/research/server/library-candidates";
+import { listLibraryCandidates, readLibraryDocuments, readLibraryOpenings } from "@/src/features/research/server/library-candidates";
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -47,4 +47,18 @@ it("reads openings of named documents, owner-scoped, with an empty list skipping
   expect(text).toContain(`"userId"`);
   expect(text).toContain("'LIBRARY'");
   expect(text).not.toContain("RESEARCH_SOURCE");
+});
+
+it("reads each document's opening and createdAt, owner-scoped, never the full text", async () => {
+  const createdAt = new Date("2026-02-03T00:00:00.000Z");
+  mocks.raw.mockResolvedValue([{ id: "d1", opening: null, createdAt }]);
+  const map = await readLibraryDocuments("user-1", ["d1"]);
+  expect([...map]).toEqual([["d1", { opening: "", createdAt }]]);
+  const { text, values } = lastQuery();
+  const selected = text.slice(text.indexOf("SELECT"), text.indexOf("FROM")).replace(`left("extractedText", 4000)`, "");
+  expect(selected).toContain(`"createdAt"`);
+  expect(selected).not.toContain("extractedText");
+  expect(text).toContain(`"userId"`);
+  expect(text).not.toContain("RESEARCH_SOURCE");
+  expect(values).toContain("user-1");
 });

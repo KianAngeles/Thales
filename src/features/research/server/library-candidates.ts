@@ -19,16 +19,24 @@ export async function listLibraryCandidates(userId: string): Promise<LibraryCand
     ORDER BY "createdAt" DESC, "id" DESC`;
 }
 
-/** Openings of the named documents that are still the user's Library. A missing id means removed. */
-export async function readLibraryOpenings(userId: string, ids: readonly string[]): Promise<Map<string, string>> {
+/** Opening and added-date of the named documents that are still the user's Library. A missing id means removed. */
+export async function readLibraryDocuments(
+  userId: string, ids: readonly string[],
+): Promise<Map<string, { opening: string; createdAt: Date }>> {
   if (ids.length === 0) return new Map();
-  const rows = await prisma.$queryRaw<{ id: string; opening: string | null }[]>`
-    SELECT "id", left("extractedText", 4000) AS "opening"
+  const rows = await prisma.$queryRaw<{ id: string; opening: string | null; createdAt: Date }[]>`
+    SELECT "id", "createdAt", left("extractedText", 4000) AS "opening"
     FROM "Document"
     WHERE "userId" = ${userId}
       AND "origin" IN ('LIBRARY', 'CHAT_ATTACHMENT')
       AND "id" IN (${Prisma.join([...ids])})`;
-  return new Map(rows.map((row) => [row.id, row.opening ?? ""]));
+  return new Map(rows.map((row) => [row.id, { opening: row.opening ?? "", createdAt: row.createdAt }]));
+}
+
+/** Openings of the named documents that are still the user's Library. A missing id means removed. */
+export async function readLibraryOpenings(userId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  const documents = await readLibraryDocuments(userId, ids);
+  return new Map([...documents].map(([id, document]) => [id, document.opening]));
 }
 
 type ProjectSourceRow = {

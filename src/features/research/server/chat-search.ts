@@ -13,7 +13,7 @@ import {
 } from "@/src/features/research/domain/chat-reply";
 import { looksLikePaper, matchLibrary } from "@/src/features/research/domain/library-match";
 import { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
-import { listLibraryCandidates, placeLibraryDocument, readLibraryOpenings, readSourcesForLibrary } from "@/src/features/research/server/library-candidates";
+import { listLibraryCandidates, placeLibraryDocument, readLibraryDocuments, readSourcesForLibrary } from "@/src/features/research/server/library-candidates";
 import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
@@ -46,19 +46,21 @@ export function noResultsReply(query: string) {
 
 /** What each stored Library match is now, for this project. Reads openings of the few matched documents only. */
 async function readLibraryLive(userId: string, projectId: string, ids: string[]): Promise<LibraryLive> {
-  const openings = await readLibraryOpenings(userId, ids);
+  const documents = await readLibraryDocuments(userId, ids);
   const dois = new Map<string, string>();
-  for (const [id, opening] of openings) {
+  for (const [id, { opening }] of documents) {
     const doi = readUploadedDoi(opening);
     if (doi) dois.set(id, doi);
   }
-  const sources = await readSourcesForLibrary(userId, projectId, [...openings.keys()], [...dois.values()]);
+  const sources = await readSourcesForLibrary(userId, projectId, [...documents.keys()], [...dois.values()]);
   const live: LibraryLive = {};
   for (const id of ids) {
-    if (!openings.has(id)) { live[id] = { state: "removed" }; continue; }
+    const document = documents.get(id);
+    if (!document) { live[id] = { state: "removed" }; continue; }
+    const addedAt = document.createdAt.toISOString();
     // A mergeable discovered source takes this document on adding, so it stays addable.
     const placed = placeLibraryDocument(sources, id, dois.get(id) ?? null);
-    live[id] = placed?.state === "in-project" ? { state: "in-project", sourceId: placed.sourceId } : { state: "addable" };
+    live[id] = placed?.state === "in-project" ? { state: "in-project", sourceId: placed.sourceId, addedAt } : { state: "addable", addedAt };
   }
   return live;
 }

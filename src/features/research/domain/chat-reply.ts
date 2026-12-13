@@ -24,7 +24,7 @@ export type ProjectMatch = {
 export type PaperCardRow = ScholarResult & { projectMatch?: ProjectMatch | null };
 export type LibraryMatch = { documentId: string; title: string };
 /** libraryLive is filled live from the student's Library and is never stored. */
-export type LibraryLive = Record<string, { state: "addable" | "in-project" | "removed"; sourceId?: string }>;
+export type LibraryLive = Record<string, { state: "addable" | "in-project" | "removed"; sourceId?: string; addedAt?: string }>;
 export type PapersCard = {
   kind: "papers";
   query: string;

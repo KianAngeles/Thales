@@ -6,6 +6,7 @@ import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/ch
 import { addedAccessLabel, chatCardAccessLabel, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
+import { LibraryGroup, OUTCOME_TEXT, librarySelectable, libraryKey } from "@/src/features/research/ui/chat-library-group";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
 import {
   AddPdfButton, DROP_TARGET_CLASS, uploadSourcePdf, useRowPdfDrop, type RowUpload,
@@ -77,21 +78,9 @@ function RowPdfActions({ row, upload, disabled, onFile }: {
   );
 }
 
-const OUTCOME_TEXT: Record<Outcome["status"], string> = {
-  added: "Added",
-  merged: "Added",
-  "still-reading": "Still being read",
-  already: "Already in project",
-  similar: "Similar title: not added",
-  cap: "Not added: project is at 50 sources",
-  "not-tried": "Not added: project is at 50 sources",
-  failed: "Couldn't add this one",
-  unknown: "Couldn't add this one",
-};
-
 function summaryLine(outcomes: ReadonlyMap<string, Outcome>) {
   const all = [...outcomes.values()];
-  const addedCount = all.filter((outcome) => outcome.status === "added").length;
+  const addedCount = all.filter((outcome) => outcome.status === "added" || outcome.status === "merged").length;
   const notAdded = all.length - addedCount;
   const atCap = all.some((outcome) => outcome.status === "cap" || outcome.status === "not-tried");
   return `${addedCount} added${notAdded > 0 ? `, ${notAdded} not added` : ""}${atCap ? ": project is at 50 sources" : ""}`;
@@ -135,7 +124,13 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     const kind = row.projectMatch?.kind;
     return !kind || (kind === "similar" && anyway.has(row.key));
   };
+  const libraryMatches = card.libraryMatches ?? [];
+  const librarySelectableKeys = libraryMatches
+    .filter((match) => librarySelectable(card.libraryLive, match.documentId, outcomes.get(libraryKey(match.documentId))?.status))
+    .map((match) => libraryKey(match.documentId));
+  const chosenLibrary = librarySelectableKeys.filter((key) => selected.has(key));
   const chosen = card.results.filter((row) => selected.has(row.key) && selectable(row));
+  const chosenKeys = [...chosenLibrary, ...chosen.map((row) => row.key)];
 
   function toggle(set: ReadonlySet<string>, key: string, on: boolean) {
     const next = new Set(set);
@@ -173,7 +168,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           next.set(result.key, {
             status: result.status, sourceId: result.sourceId, pdf: result.pdf, ...(result.noText ? { noText: true } : {}),
           });
-          if (result.status === "added") anyAdded = true;
+          if (result.status === "added" || result.status === "merged") anyAdded = true;
         }
         setOutcomes(new Map(next));
         if (next.get(key)?.status === "cap") {
@@ -237,7 +232,17 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
         <h3 className="min-w-0 wrap-anywhere text-ui font-medium text-foreground">{`Papers for "${card.query}"`}</h3>
         <p className="shrink-0 text-meta text-muted">{`${card.results.length} ${card.results.length === 1 ? "result" : "results"}`}</p>
       </header>
-      <ul className="divide-y divide-border">
+      {libraryMatches.length > 0 ? (
+        <LibraryGroup matches={libraryMatches} live={card.libraryLive} selected={selected} disabled={adding}
+          outcomeFor={(key) => outcomes.get(key)?.status}
+          onToggle={(key, on) => setSelected((current) => toggle(current, key, on))}
+          extraFor={(key) => (outcomes.get(key)?.status === "failed" ? (
+            <Button type="button" variant="ghost" size="sm" className="ml-2 min-h-11 underline" disabled={adding || reading}
+              onClick={() => void add(failedKeys, failedKeys.filter((failed) => anyway.has(failed)))}>Try again</Button>
+          ) : null)} />
+      ) : null}
+      {card.results.length === 0 && card.note ? <p className="px-3.5 py-2.5 text-meta text-muted">{card.note}</p> : null}
+      {card.results.length > 0 ? <ul className="divide-y divide-border">
         {card.results.map((row, index) => {
           const kind = row.projectMatch?.kind;
           const boxId = `${groupId}-${index}`;
@@ -287,16 +292,16 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
             </li>
           );
         })}
-      </ul>
+      </ul> : null}
       <footer className="sticky bottom-[var(--chat-composer-height,0px)] flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-b-panel border-t border-border bg-surface px-3.5 py-2.5">
         <Button type="button" variant="ghost" size="sm" className="min-h-11"
-          onClick={() => setSelected(new Set(card.results.filter(selectable).map((row) => row.key)))}>
+          onClick={() => setSelected(new Set([...librarySelectableKeys, ...card.results.filter(selectable).map((row) => row.key)]))}>
           Select all new
         </Button>
         <p role="status" className="text-meta text-muted">
           {progress
             ? `${progress.pdfs ? "Adding and saving PDFs…" : "Adding…"} ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`
-            : `${chosen.length} selected`}
+            : `${chosenKeys.length} selected`}
         </p>
         {showMore ? (
           <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={loadingMore || reading} onClick={() => void loadMore()}>
@@ -304,9 +309,9 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           </Button>
         ) : null}
         <Button type="button" variant="primary" size="sm" className="ml-auto min-h-11"
-          disabled={chosen.length === 0 || adding || reading || !canAct}
-          onClick={() => void add(chosen.map((row) => row.key), chosen.filter((row) => anyway.has(row.key)).map((row) => row.key))}>
-          {adding ? "Adding…" : `Add ${chosen.length} to project`}
+          disabled={chosenKeys.length === 0 || adding || reading || !canAct}
+          onClick={() => void add(chosenKeys, chosen.filter((row) => anyway.has(row.key)).map((row) => row.key))}>
+          {adding ? "Adding…" : `Add ${chosenKeys.length} to project`}
         </Button>
       </footer>
       {error ? <p role="alert" className="px-3.5 py-2 text-meta text-warning">{error}</p> : null}
