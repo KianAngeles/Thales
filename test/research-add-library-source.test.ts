@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   docFind: vi.fn(), raw: vi.fn(), sources: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn(), count: vi.fn(),
-  lookup: vi.fn(), attach: vi.fn(), fill: vi.fn(), first: vi.fn(), aggregate: vi.fn(),
+  lookup: vi.fn(), attach: vi.fn(), extract: vi.fn(), meter: vi.fn(), turn: vi.fn(), first: vi.fn(), aggregate: vi.fn(),
 }));
 vi.mock("@/src/lib/db/client", () => ({
   prisma: {
@@ -13,7 +13,8 @@ vi.mock("@/src/lib/db/client", () => ({
 }));
 vi.mock("@/src/features/research/server/scholar/discovery", () => ({ findScholarIdentifier: mocks.lookup }));
 vi.mock("@/src/features/research/server/scholar/import-source", () => ({ attachScholarDocument: mocks.attach }));
-vi.mock("@/src/features/research/actions/sources", () => ({ fillInMetadata: mocks.fill }));
+vi.mock("@/src/features/research/server/metadata-extraction", () => ({ extractSourceMetadata: mocks.extract }));
+vi.mock("@/src/features/usage/server/meter", () => ({ runMetered: mocks.meter, beginMeteredTurn: mocks.turn }));
 
 import { addLibrarySource } from "@/src/features/research/server/add-library-source";
 
@@ -128,7 +129,13 @@ it("stops at the cap", async () => {
   expect(mocks.create).not.toHaveBeenCalled();
 });
 
-it("spends nothing: no fillInMetadata", async () => {
+it("spends nothing: no metered call and no metadata extraction on added, merged or lookup-found paths", async () => {
   await addLibrarySource("u1", "p1", "d1");
-  expect(mocks.fill).not.toHaveBeenCalled();
+  mocks.lookup.mockResolvedValue({ kind: "found", result: { title: "T", authors: [], year: 2020, publication: "J", publisher: null, volume: null, issue: null, pages: null, landingUrl: null, doi: DOI } });
+  await addLibrarySource("u1", "p1", "d1");
+  mocks.sources.mockResolvedValue([{ id: "disc", documentId: null, doi: DOI, origin: "DISCOVERED", document: null }]);
+  expect((await addLibrarySource("u1", "p1", "d1")).status).toBe("merged");
+  expect(mocks.meter).not.toHaveBeenCalled();
+  expect(mocks.turn).not.toHaveBeenCalled();
+  expect(mocks.extract).not.toHaveBeenCalled();
 });
