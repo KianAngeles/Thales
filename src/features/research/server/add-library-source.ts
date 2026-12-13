@@ -1,11 +1,11 @@
 import "server-only";
 
 import { DocumentExtractionStatus } from "@prisma/client";
-import { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
 import { placeLibraryDocument, readLibraryOpenings, readSourcesForLibrary } from "@/src/features/research/server/library-candidates";
 import { findScholarIdentifier } from "@/src/features/research/server/scholar/discovery";
 import { attachScholarDocument } from "@/src/features/research/server/scholar/import-source";
 import { createSourceFromDocument } from "@/src/features/research/server/sources";
+import { readHeaderDoi } from "@/src/features/research/domain/library-match";
 import { prisma } from "@/src/lib/db/client";
 
 export type LibraryAddResult =
@@ -28,7 +28,7 @@ export async function addLibrarySource(userId: string, projectId: string, docume
   if (document.extractionStatus === DocumentExtractionStatus.PENDING) return { status: "still-reading" };
   if (document.extractionStatus === DocumentExtractionStatus.FAILED) return { status: "unknown" };
 
-  const doi = readUploadedDoi((await readLibraryOpenings(userId, [documentId])).get(documentId));
+  const doi = readHeaderDoi((await readLibraryOpenings(userId, [documentId])).get(documentId));
   const sources = await readSourcesForLibrary(userId, projectId, [documentId], doi ? [doi] : []);
   const placed = placeLibraryDocument(sources, documentId, doi);
   if (placed?.state === "in-project") return { status: "already", sourceId: placed.sourceId };

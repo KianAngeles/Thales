@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { looksLikePaper } from "@/src/features/research/domain/library-match";
+import { looksLikePaper, readHeaderDoi } from "@/src/features/research/domain/library-match";
 import { OUTCOME_TEXT, type ImportStatus } from "@/src/features/research/domain/library-outcome";
-import { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
 import { addLibrarySource } from "@/src/features/research/server/add-library-source";
 import {
   listLibraryForPicker, placeLibraryDocument, readSourcesForLibrary,
@@ -34,7 +33,7 @@ export async function listLibraryForProjectAction(projectId: string): Promise<Li
 
   const rows = await listLibraryForPicker(user.id);
   // Only the 4,000-character opening is ever read: for the tag and the DOI.
-  const dois = new Map(rows.map((row) => [row.id, row.opening ? readUploadedDoi(row.opening) : null]));
+  const dois = new Map(rows.map((row) => [row.id, row.opening ? readHeaderDoi(row.opening) : null]));
   const sources = await readSourcesForLibrary(
     user.id, projectId, rows.map((row) => row.id), [...new Set([...dois.values()].filter((doi): doi is string => !!doi))],
   );

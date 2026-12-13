@@ -12,13 +12,20 @@ const KEYWORDS_LINE = new RegExp(HEADING_LEAD + String.raw`keywords?[ \t]*(?:\*\
 // "issue" alone is everyday slide wording: only a numbered one is a journal issue.
 const JOURNAL_SIGNAL = /\b(?:vol\.|journal of\b|pp\.|issue\s*\d|no\.\s*\d)/i;
 
+/** The single DOI printed before any References heading: a DOI only in the reference list describes another paper. */
+export function readHeaderDoi(opening: string | null | undefined): string | null {
+  const text = opening ?? "";
+  const referencesAt = text.search(REFERENCES_LINE);
+  return readUploadedDoi(referencesAt === -1 ? text : text.slice(0, referencesAt));
+}
+
 /** A paper, not lecture slides: one clean DOI in its header, or two independent signals. */
 export function looksLikePaper(opening: string): boolean {
   const referencesAt = opening.search(REFERENCES_LINE);
   // A reference list is full of DOIs, "Journal of", "pp." and "Vol.", so none
   // of those count once it begins.
   const beforeReferences = referencesAt === -1 ? opening : opening.slice(0, referencesAt);
-  if (readUploadedDoi(beforeReferences)) return true;
+  if (readHeaderDoi(opening)) return true;
   const signals = [
     ABSTRACT_LINE.test(opening),
     JOURNAL_SIGNAL.test(beforeReferences),

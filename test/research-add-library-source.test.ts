@@ -101,8 +101,8 @@ it("reports already for a source with its own document, creating nothing", async
   expect(mocks.attach).not.toHaveBeenCalled();
 });
 
-it("reports already for a same-DOI non-discovered source, and for this very document", async () => {
-  mocks.sources.mockResolvedValue([{ id: "up", documentId: null, doi: DOI, origin: "UPLOAD", document: null }]);
+it("reports already for a same-DOI source with its own document, and for this very document", async () => {
+  mocks.sources.mockResolvedValue([{ id: "up", documentId: "own", doi: DOI, origin: "MANUAL", document: { extractionStatus: "READY" } }]);
   expect(await addLibrarySource("u1", "p1", "d1")).toEqual({ status: "already", sourceId: "up" });
   mocks.sources.mockResolvedValue([{ id: "same", documentId: "d1", doi: null, origin: "UPLOAD", document: { extractionStatus: "READY" } }]);
   expect(await addLibrarySource("u1", "p1", "d1")).toEqual({ status: "already", sourceId: "same" });
@@ -138,4 +138,12 @@ it("spends nothing: no metered call and no metadata extraction on added, merged 
   expect(mocks.meter).not.toHaveBeenCalled();
   expect(mocks.turn).not.toHaveBeenCalled();
   expect(mocks.extract).not.toHaveBeenCalled();
+});
+
+it("ignores a DOI that appears only in the reference list: no DOI stored, no lookup", async () => {
+  mocks.raw.mockResolvedValue([{ id: "d1", opening: "Lecture 4 handout\n\n## References\nWalker 2009. doi: " + DOI }]);
+  expect((await addLibrarySource("u1", "p1", "d1")).status).toBe("added");
+  expect(mocks.lookup).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.updateMany).not.toHaveBeenCalled();
 });

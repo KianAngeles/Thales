@@ -11,8 +11,7 @@ import {
   type ProjectMatch,
   type ResearchChatCard,
 } from "@/src/features/research/domain/chat-reply";
-import { matchLibrary } from "@/src/features/research/domain/library-match";
-import { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
+import { matchLibrary, readHeaderDoi } from "@/src/features/research/domain/library-match";
 import { listLibraryCandidates, placeLibraryDocument, readLibraryDocuments, readSourcesForLibrary } from "@/src/features/research/server/library-candidates";
 import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
@@ -49,7 +48,7 @@ async function readLibraryLive(userId: string, projectId: string, ids: string[])
   const documents = await readLibraryDocuments(userId, ids);
   const dois = new Map<string, string>();
   for (const [id, { opening }] of documents) {
-    const doi = readUploadedDoi(opening);
+    const doi = readHeaderDoi(opening);
     if (doi) dois.set(id, doi);
   }
   const sources = await readSourcesForLibrary(userId, projectId, [...documents.keys()], [...dois.values()]);
@@ -74,7 +73,7 @@ export async function findLibraryMatches(userId: string, query: string, limit: n
     const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
     const dois = new Set<string>();
     for (const match of ranked) {
-      const doi = normalizeDoi(readUploadedDoi(byId.get(match.documentId)?.opening));
+      const doi = normalizeDoi(readHeaderDoi(byId.get(match.documentId)?.opening));
       if (doi) dois.add(doi);
     }
     return { matches: ranked.map(({ documentId, title }) => ({ documentId, title })), dois };

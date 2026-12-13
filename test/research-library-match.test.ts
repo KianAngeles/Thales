@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikePaper, matchLibrary, type LibraryCandidate } from "@/src/features/research/domain/library-match";
+import { looksLikePaper, matchLibrary, readHeaderDoi, type LibraryCandidate } from "@/src/features/research/domain/library-match";
 
 const paperOpening = "Sleep quality and academic performance\nAbstract\nWe study students.\nJournal of Sleep Research, Vol. 12";
 const slides = "Week 3 · Sleep and memory\nSleep quality and academic performance in students\nThis abstract idea matters.";
@@ -88,5 +88,17 @@ describe("matchLibrary", () => {
   });
   it("returns nothing for a query with fewer than 2 topic words", () => {
     expect(matchLibrary("sleep", [candidate("a", "Sleep", paperOpening)], 5)).toEqual([]);
+  });
+});
+
+describe("readHeaderDoi", () => {
+  it("reads a single DOI printed before the References heading", () => {
+    expect(readHeaderDoi("Journal of X\ndoi:10.1234/abc\nAbstract\nText")).toBe("10.1234/abc");
+  });
+  it("ignores a DOI that appears only in the reference list", () => {
+    expect(readHeaderDoi("Lecture 4 handout\nSleep and memory\n\n## References\nWalker 2009. https://doi.org/10.1111/x")).toBeNull();
+  });
+  it("ignores two different header DOIs", () => {
+    expect(readHeaderDoi("doi:10.1234/a\ndoi:10.1234/b")).toBeNull();
   });
 });
