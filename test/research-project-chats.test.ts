@@ -68,6 +68,7 @@ const ownScope = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.findFlags.mockResolvedValue([]);
+  mocks.createMessage.mockResolvedValue({ id: "reply-1" });
   mocks.streamReply.mockImplementation(async function* () { yield { type: "chunk", text: "Saved reply" }; });
   mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
   mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["source-1"] });
@@ -97,7 +98,7 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
 
   try {
     const result = (await (await post(null, question)).text()).trim().split("\n").map((line) => JSON.parse(line));
-    expect(result).toContainEqual({ type: "interrupted", text: partial });
+    expect(result).toContainEqual({ type: "interrupted", text: partial, messageId: "reply-1", canAskAgain: true });
     expect(result.some((event) => event.type === "error")).toBe(false);
     const stored = mocks.createMessage.mock.calls[0][0].data;
     expect(readResearchReply(stored.content)).toEqual({ text: partial, interrupted: true });
@@ -340,7 +341,7 @@ it("stores [S1.2] as a stable reference and sends the stored text on saved", asy
   });
   const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
   const stored = "Workload matters [@source-1#f2][S1].";
-  expect(result).toContainEqual({ type: "saved", text: stored });
+  expect(result).toContainEqual({ type: "saved", text: stored, messageId: "reply-1", canAskAgain: true });
   expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored });
 });
 
@@ -368,7 +369,7 @@ it("rewrites an interrupted reply the same way", async () => {
   try {
     const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
     const stored = "- Group by theme [@source-1#f1].";
-    expect(result).toContainEqual({ type: "interrupted", text: stored });
+    expect(result).toContainEqual({ type: "interrupted", text: stored, messageId: "reply-1", canAskAgain: true });
     expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored, interrupted: true });
   } finally {
     log.mockRestore();

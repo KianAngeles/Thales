@@ -1,0 +1,317 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  findSession: vi.fn(),
+  updateSession: vi.fn(),
+  createSession: vi.fn(),
+  createMessage: vi.fn(),
+  findMessages: vi.fn(),
+  findFlag: vi.fn(),
+  findFlags: vi.fn(),
+  readProject: vi.fn(),
+  buildContext: vi.fn(),
+  configured: vi.fn(),
+  streamReply: vi.fn(),
+  beginTurn: vi.fn(),
+  estimate: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    chatSession: { findFirst: mocks.findSession, update: mocks.updateSession, create: mocks.createSession },
+    chatMessage: { create: mocks.createMessage, findMany: mocks.findMessages },
+    chatReplyFlag: { findFirst: mocks.findFlag, findMany: mocks.findFlags },
+  },
+}));
+vi.mock("@/src/server/guards/require-api-user", () => ({
+  requireApiUser: async () => ({
+    ok: true,
+    appUser: { id: "owner", timeZone: "UTC", displayName: null },
+    finalizeResponse: (response: Response) => response,
+  }),
+}));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: async () => ({ ok: true }),
+  rateLimits: { chat: {} },
+  retryAfterSeconds: vi.fn(),
+}));
+vi.mock("@/src/features/research/server/projects", () => ({ readOwnedProject: mocks.readProject }));
+vi.mock("@/src/features/research/server/research-chat", () => ({ buildResearchChatContext: mocks.buildContext }));
+vi.mock("@/src/features/study-partner/server/chain", () => ({
+  isAnyChatProviderConfigured: mocks.configured,
+  streamStudyPartnerReply: mocks.streamReply,
+}));
+vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: async () => ({}) }));
+vi.mock("@/src/features/usage/domain/estimates", () => ({ estimateChatTurn: mocks.estimate }));
+vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.beginTurn, isUsageLimitError: vi.fn() }));
+
+import { POST } from "@/app/api/research/messages/route";
+import { POST as QUOTE } from "@/app/api/research/messages/quote/route";
+import { buildAskAgainTurn, HISTORY_WINDOW } from "@/src/features/research/server/ask-again";
+import {
+  continueResearchReply,
+  readAskAgainQuestion,
+  storeAskAgainQuestion,
+  storeResearchReply,
+} from "@/src/features/research/domain/chat-reply";
+import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
+
+type Row = { id: string; role: "USER" | "ASSISTANT"; content: string };
+const project = "project-one";
+const pack = { sourceIds: ["s1"], findingIdsBySource: {} };
+const context = { document: { kind: "doc" }, sourceCount: 1, sourceIds: ["s1"], findingIdsBySource: {}, excluded: [] };
+const q = (id: string, content: string): Row => ({ id, role: "USER", content });
+const a = (id: string, content = "An answer."): Row => ({ id, role: "ASSISTANT", content });
+
+let thread: Row[];
+let flags: Record<string, { reason: string; note: string | null }>;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  thread = [q("m1", "Does sleep help memory?"), a("m2", "No, it hurts.")];
+  flags = { m2: { reason: "NOT_WHAT_PAPER_SAYS", note: null } };
+  mocks.findSession.mockImplementation(async (args: { where: { id: string }; select: { messages: { take?: number } } }) => {
+    if (args.where.id !== "chat-1") return null;
+    const take = args.select.messages.take;
+    return { id: "chat-1", messages: take ? thread.slice(-take).reverse() : thread };
+  });
+  mocks.findFlag.mockImplementation(async ({ where }: { where: { messageId: string; userId: string } }) =>
+    where.userId === "owner" ? flags[where.messageId] ?? null : null);
+  mocks.findFlags.mockImplementation(async ({ where }: { where: { messageId: { in: string[] } } }) =>
+    where.messageId.in.filter((id) => flags[id]).map((id) => ({ messageId: id, reason: flags[id].reason })));
+  mocks.findMessages.mockImplementation(async () => thread);
+  mocks.createMessage.mockResolvedValue({ id: "m-new" });
+  mocks.updateSession.mockResolvedValue({ id: "chat-1", title: "t", updatedAt: new Date("2026-01-03") });
+  mocks.configured.mockReturnValue(true);
+  mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", field: "psychology", archivedAt: null, template: "FIVE_CHAPTER" });
+  mocks.buildContext.mockResolvedValue(context);
+  mocks.estimate.mockImplementation(({ message, history }: { message: string; history: { content: string }[] }) => ({
+    credits: message.length + history.reduce((n, h) => n + h.content.length, 0),
+  }));
+  mocks.streamReply.mockImplementation(async function* () {
+    yield { type: "meta", provider: "GEMINI", model: "fixture" };
+    yield { type: "chunk", text: "A grounded answer." };
+  });
+  mocks.beginTurn.mockResolvedValue({ run: (work: () => Promise<void>) => work(), settle: async () => ({}) });
+});
+
+const composed = (question: string, instruction: string) => `${question}\n\n${instruction}`;
+const asNote = (note: string) => `The student flagged the previous answer to this question as: Not what the paper says. Their note: "${note}" Answer again using only what the source notes say, and cite every claim.`;
+const plain = "The student flagged the previous answer to this question as: Not what the paper says. Answer again using only what the source notes say, and cite every claim.";
+
+function ask(extra: Record<string, unknown> = {}) {
+  return POST(new NextRequest("http://localhost/api/research/messages", {
+    method: "POST",
+    body: JSON.stringify({ projectId: project, intent: "ask-again", sessionId: "chat-1", messageId: "m2", quotedCredits: 10_000, ...extra }),
+  }));
+}
+function quote(extra: Record<string, unknown> = {}) {
+  return QUOTE(new NextRequest("http://localhost/api/research/messages/quote", {
+    method: "POST",
+    body: JSON.stringify({ projectId: project, sessionId: "chat-1", messageId: "m2", ...extra }),
+  }));
+}
+async function events(response: Response) {
+  return (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+}
+function nothingWritten() {
+  expect(mocks.createMessage).not.toHaveBeenCalled();
+  expect(mocks.updateSession).not.toHaveBeenCalled();
+  expect(mocks.createSession).not.toHaveBeenCalled();
+  expect(mocks.beginTurn).not.toHaveBeenCalled();
+  expect(mocks.streamReply).not.toHaveBeenCalled();
+}
+
+describe("buildAskAgainTurn", () => {
+  it("builds the question, reason and instruction with the label and note", async () => {
+    flags.m2.note = "Paper 2 says the opposite";
+    const turn = await buildAskAgainTurn("owner", project, "chat-1", "m2", pack);
+    expect(turn).toEqual({
+      question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", history: [], instruction: asNote("Paper 2 says the opposite"),
+    });
+  });
+
+  it("omits the note clause when there is no note", async () => {
+    expect((await buildAskAgainTurn("owner", project, "chat-1", "m2", pack))?.instruction).toBe(plain);
+  });
+
+  it("ends the history before the flagged question and keeps at most HISTORY_WINDOW messages", async () => {
+    const earlier: Row[] = Array.from({ length: 15 }, (_, i) => (i % 2 === 0 ? q(`e${i}`, `question ${i}`) : a(`e${i}`, `answer ${i}`)));
+    thread = [...earlier, q("m1", storeAskAgainQuestion("Again?", "UNCLEAR")), a("m2"), q("m3", "Later question"), a("m4")];
+    flags = { m2: { reason: "UNCLEAR", note: null }, e1: { reason: "OTHER", note: "secret note" } };
+    const turn = await buildAskAgainTurn("owner", project, "chat-1", "m2", pack);
+    expect(turn!.question).toBe("Again?");
+    expect(turn!.history).toHaveLength(HISTORY_WINDOW);
+    expect(turn!.history.at(-1)).toEqual({ role: "USER", content: "question 14" });
+    expect(turn!.history.map((h) => h.content).join("\n")).not.toContain("Later question");
+    expect(turn!.history.map((h) => h.content).join("\n")).not.toContain("secret note");
+  });
+
+  it("applies the history rules: an earlier flagged reply is the notice", async () => {
+    thread = [q("e0", "First?"), a("e1", "Wrong."), q("m1", "Second?"), a("m2")];
+    flags = { m2: { reason: "UNCLEAR", note: null }, e1: { reason: "WRONG_PAPER", note: null } };
+    const turn = await buildAskAgainTurn("owner", project, "chat-1", "m2", pack);
+    expect(turn!.history).toEqual([{ role: "USER", content: "First?" }, { role: "ASSISTANT", content: replyFlagNotice("WRONG_PAPER") }]);
+  });
+
+  it("is null for an unflagged reply, a user message, another user's flag or chat", async () => {
+    delete flags.m2;
+    expect(await buildAskAgainTurn("owner", project, "chat-1", "m2", pack)).toBeNull();
+    flags = { m2: { reason: "UNCLEAR", note: null } };
+    expect(await buildAskAgainTurn("owner", project, "chat-1", "m1", pack)).toBeNull();
+    expect(await buildAskAgainTurn("someone-else", project, "chat-1", "m2", pack)).toBeNull();
+    expect(await buildAskAgainTurn("owner", project, "chat-other", "m2", pack)).toBeNull();
+  });
+
+  it("re-asks the real question for a reply that followed Continue, and is null when there is none", async () => {
+    thread = [q("m1", "Does sleep help memory?"), a("m2", storeResearchReply("Half an", true)), q("m3", continueResearchReply), a("m4")];
+    flags = { m4: { reason: "UNCLEAR", note: null } };
+    expect((await buildAskAgainTurn("owner", project, "chat-1", "m4", pack))?.question).toBe("Does sleep help memory?");
+    thread = [q("m3", continueResearchReply), a("m4")];
+    expect(await buildAskAgainTurn("owner", project, "chat-1", "m4", pack)).toBeNull();
+  });
+});
+
+describe("POST /api/research/messages/quote", () => {
+  it("returns the price and question without metering or writing", async () => {
+    const response = await quote();
+    expect(response.status).toBe(200);
+    const question = "Does sleep help memory?";
+    expect(await response.json()).toEqual({ credits: composed(question, plain).length, question });
+    nothingWritten();
+  });
+
+  it("quotes exactly what the messages route then meters", async () => {
+    const { credits } = await (await quote()).json();
+    await ask({ quotedCredits: credits });
+    expect(mocks.beginTurn.mock.calls[0][0].estimate.credits).toBe(credits);
+  });
+
+  it("is 404 for another user's, an unflagged or a missing message, and writes nothing", async () => {
+    delete flags.m2;
+    expect((await quote()).status).toBe(404);
+    expect((await quote({ messageId: "nope" })).status).toBe(404);
+    expect((await quote({ sessionId: "chat-other" })).status).toBe(404);
+    flags.m2 = { reason: "UNCLEAR", note: null };
+    mocks.findFlag.mockResolvedValue(null); // the flag belongs to someone else
+    expect((await quote()).status).toBe(404);
+    nothingWritten();
+  });
+
+  it("is 409 for an archived project or one with nothing readable, and 404 for a missing project", async () => {
+    mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: new Date() });
+    expect((await quote()).status).toBe(409);
+    mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: null });
+    mocks.buildContext.mockResolvedValue(null);
+    expect((await quote()).status).toBe(409);
+    mocks.readProject.mockResolvedValue(null);
+    expect((await quote()).status).toBe(404);
+    nothingWritten();
+  });
+});
+
+describe("POST /api/research/messages, intent ask-again", () => {
+  it("stores the marker question, calls the provider once with the instruction, and never stores the instruction", async () => {
+    thread = [q("e0", "Earlier?"), a("e1", "Earlier answer."), q("m1", "Does sleep help memory?"), a("m2")];
+    const response = await ask();
+    expect(response.status).toBe(200);
+    expect(mocks.streamReply).toHaveBeenCalledTimes(1);
+    expect(mocks.streamReply.mock.calls[0][0]).toMatchObject({
+      message: composed("Does sleep help memory?", plain),
+      history: [{ role: "USER", content: "Earlier?" }, { role: "ASSISTANT", content: "Earlier answer." }],
+      grounding: "strict",
+    });
+    const stored = mocks.updateSession.mock.calls[0][0].data.messages.create.content as string;
+    expect(readAskAgainQuestion(stored)).toEqual({ text: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS" });
+    expect(stored).toBe(storeAskAgainQuestion("Does sleep help memory?", "NOT_WHAT_PAPER_SAYS"));
+    expect(stored).not.toContain("Answer again");
+    expect(mocks.updateSession.mock.calls[0][0].where.id).toBe("chat-1");
+    const [session, , , saved] = await events(response);
+    expect(session).toMatchObject({ type: "session", sessionId: "chat-1" });
+    expect(saved).toMatchObject({ type: "saved", messageId: "m-new", canAskAgain: true });
+  });
+
+  it("needs no message, but a whole-number quotedCredits and a message id", async () => {
+    for (const bad of [{ quotedCredits: -1 }, { quotedCredits: 1.5 }, { quotedCredits: "9" }, { quotedCredits: undefined }, { messageId: "" }, { sessionId: "" }]) {
+      expect((await ask(bad)).status).toBe(400);
+    }
+    nothingWritten();
+  });
+
+  it("is 404 for another user's, an unflagged or a question-less reply, writing nothing", async () => {
+    mocks.findFlag.mockResolvedValue(null);
+    expect((await ask()).status).toBe(404);
+    mocks.findFlag.mockImplementation(async () => ({ reason: "UNCLEAR", note: null }));
+    thread = [q("m3", continueResearchReply), a("m2")];
+    expect((await ask()).status).toBe(404);
+    expect((await ask({ messageId: "nope" })).status).toBe(404);
+    nothingWritten();
+  });
+
+  it("answers an archived project with the chat's 409 and a project with no readable sources with 409, saving nothing", async () => {
+    mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: new Date() });
+    mocks.buildContext.mockResolvedValue(null);
+    const archived = await ask();
+    expect(archived.status).toBe(409);
+    expect((await archived.json()).message).toBe("Restore this project to keep chatting.");
+    mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: null });
+    expect((await ask()).status).toBe(409);
+    nothingWritten();
+  });
+
+  it("is 503 without a provider, writing nothing", async () => {
+    mocks.configured.mockReturnValue(false);
+    expect((await ask()).status).toBe(503);
+    nothingWritten();
+  });
+
+  it("runs nothing when the price rose since the quote: 409 with the new price", async () => {
+    const { credits } = await (await quote()).json();
+    // The project gained sources, so the same turn now costs more.
+    mocks.buildContext.mockResolvedValue({ ...context, document: { kind: "bigger" } });
+    mocks.estimate.mockReturnValue({ credits: credits + 40 });
+    const response = await ask({ quotedCredits: credits });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ quote: credits + 40 });
+    nothingWritten();
+  });
+
+  it("runs when the price fell or held", async () => {
+    mocks.estimate.mockReturnValue({ credits: 50 });
+    expect((await ask({ quotedCredits: 50 })).status).toBe(200);
+    expect(mocks.beginTurn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("saved and interrupted events", () => {
+  async function turnEvents(message: string) {
+    return events(await POST(new NextRequest("http://localhost/api/research/messages", {
+      method: "POST",
+      body: JSON.stringify({ projectId: project, sessionId: "chat-1", message }),
+    })));
+  }
+
+  it("a normal turn carries the stored message id and canAskAgain true", async () => {
+    const saved = (await turnEvents("And what about naps?")).find((e) => e.type === "saved");
+    expect(saved).toMatchObject({ messageId: "m-new", canAskAgain: true });
+  });
+
+  it("an interrupted turn carries them too", async () => {
+    mocks.streamReply.mockImplementation(async function* () {
+      yield { type: "meta", provider: "GEMINI", model: "fixture" };
+      yield { type: "chunk", text: "First sentence is done. Then it" };
+      throw new Error("cut");
+    });
+    const event = (await turnEvents("And what about naps?")).find((e) => e.type === "interrupted");
+    expect(event).toMatchObject({ messageId: "m-new", canAskAgain: true });
+  });
+
+  it("a Continue turn can ask again only when a real question stands behind it", async () => {
+    thread = [q("m1", "Does sleep help memory?"), a("m2", storeResearchReply("Half", true)), q("m3", continueResearchReply), a("m-new")];
+    expect((await turnEvents(continueResearchReply)).find((e) => e.type === "saved")).toMatchObject({ messageId: "m-new", canAskAgain: true });
+    thread = [q("m3", continueResearchReply), a("m-new")];
+    expect((await turnEvents(continueResearchReply)).find((e) => e.type === "saved")).toMatchObject({ messageId: "m-new", canAskAgain: false });
+  });
+});

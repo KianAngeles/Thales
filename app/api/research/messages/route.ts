@@ -33,7 +33,7 @@ import {
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { storeFindingCitations } from "@/src/features/research/domain/chat-citations";
-import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
+import { continueResearchReply, findRealQuestion, readResearchCard, readResearchReply, storeAskAgainQuestion, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
 import { detectDraftRequest, looksLikeDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
@@ -42,6 +42,8 @@ import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
+import type { UsageEstimate } from "@/src/features/usage/domain/credits";
+import { ASK_AGAIN_INTENT, HISTORY_WINDOW, prepareAskAgain } from "@/src/features/research/server/ask-again";
 import {
   beginMeteredTurn,
   isUsageLimitError,
@@ -61,12 +63,17 @@ import {
 // elsewhere would misreport the /settings breakdown that D7 split the features
 // to make honest.
 
-const HISTORY_WINDOW = 12;
-
 function ndjsonResponse(events: Record<string, unknown>[]) {
   return new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
     headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform" },
   });
+}
+
+function noProviderResponse() {
+  return NextResponse.json(
+    { message: "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat." },
+    { status: 503 },
+  );
 }
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -118,6 +125,225 @@ async function replyWithoutModel(input: {
   ]);
 }
 
+// A reply that followed "Continue" can be asked again only if a real question
+// stands behind it. The reply is already saved, so a failed lookup hides the
+// button rather than failing the turn.
+async function hasRealQuestion(sessionId: string, replyId: string) {
+  try {
+    const messages = await prisma.chatMessage.findMany({
+      where: { sessionId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, role: true, content: true },
+    });
+    return findRealQuestion(messages, replyId) !== null;
+  } catch {
+    return false;
+  }
+}
+
+type ReplyInput = {
+  appUser: { id: string; timeZone: string | null; displayName: string | null };
+  finalizeResponse: (response: NextResponse) => NextResponse;
+  projectId: string;
+  scope: ReturnType<typeof projectChatScope>;
+  context: NonNullable<Awaited<ReturnType<typeof buildResearchChatContext>>>;
+  history: Awaited<ReturnType<typeof buildResearchHistory>>;
+  /** What the model is asked this turn, which is not always what is stored. */
+  modelMessage: string;
+  /** The student message as stored. */
+  userContent: string;
+  estimate: UsageEstimate;
+  existingSessionId: string | null;
+  newSessionData: Prisma.ChatSessionUncheckedCreateInput;
+  askAgain: boolean;
+  /** An ask-again turn runs only if it costs no more than the student confirmed. */
+  maxCredits?: number;
+};
+
+// Everything after the turn is composed: the quote check, metering, the saves
+// and the stream. A normal turn and an ask-again turn both come through here.
+async function runMeteredReply(input: ReplyInput) {
+  const selectSession = { id: true, title: true, updatedAt: true } as const;
+  const { appUser, finalizeResponse, projectId, scope, context, history, modelMessage, userContent, estimate, existingSessionId, newSessionData, askAgain, maxCredits } = input;
+  // The quote check comes before anything is metered or saved: an estimate
+  // above what the student confirmed means nothing runs and the new price goes
+  // back to them.
+  if (maxCredits !== undefined && estimate.credits > maxCredits) {
+    return finalizeResponse(NextResponse.json(
+      { message: "The price changed. Review it and confirm again.", quote: estimate.credits },
+      { status: 409 },
+    ));
+  }
+
+  const preferences = await readPreferences(appUser.id);
+
+  let turn;
+
+  try {
+    // Before the stream opens, and that ordering is the whole point: a 429
+    // has to be a status code the client can read, not an error object
+    // arriving inside a response it already committed to rendering.
+    turn = await beginMeteredTurn({
+      userId: appUser.id,
+      timeZone: appUser.timeZone,
+      feature: UsageFeature.CHAT,
+      estimate,
+    });
+  } catch (error) {
+    if (isUsageLimitError(error)) {
+      return finalizeResponse(
+        NextResponse.json(
+          { message: error.message, usage: error.snapshot },
+          { status: 429 },
+        ),
+      );
+    }
+
+    throw error;
+  }
+
+  let session: { id: string; title: string; updatedAt: Date };
+  try {
+    session = existingSessionId
+      ? await prisma.chatSession.update({
+          where: { ...scope, id: existingSessionId },
+          data: { updatedAt: new Date(), messages: { create: { role: ChatMessageRole.USER, content: userContent } } },
+          select: selectSession,
+        })
+      : await prisma.chatSession.create({
+          data: {
+            ...newSessionData,
+            messages: { create: { role: ChatMessageRole.USER, content: userContent } },
+          },
+          select: selectSession,
+        });
+  } catch (error) {
+    await turn.settle().catch((settleError: unknown) => {
+      console.error("[research.chat] could not release usage after a write failure:", settleError);
+    });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2003")) {
+      return finalizeResponse(NextResponse.json({ message: "Conversation not found." }, { status: 404 }));
+    }
+    throw error;
+  }
+
+  let connected = true;
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      connected = false;
+    },
+    async start(controller) {
+      function emit(event: Record<string, unknown>) {
+        if (connected) controller.enqueue(encodeLine(event));
+      }
+      // The whole turn runs inside the metering context, so every provider
+      // call the chain makes is charged to this message rather than going
+      // unmetered.
+      await turn.run(async () => {
+        let fullText = "";
+        let interrupted = false;
+        let replyProvider: AiProvider | null = null;
+        let replyModel: string | null = null;
+
+        emit({
+          type: "session", sessionId: session.id,
+          ...(existingSessionId ? {} : { title: session.title, updatedAt: session.updatedAt }),
+          sourceIds: context.sourceIds,
+          // The finding numbers this pack gave the model, so a streamed [S2.3]
+          // names the finding the save will store, not the page's card order.
+          findingIdsBySource: context.findingIdsBySource ?? {},
+        });
+
+        try {
+          for await (const event of streamStudyPartnerReply({
+            message: modelMessage,
+            history,
+            document: context.document,
+            preferredProvider: preferences.preferredProvider,
+            // Forced, whatever the student's setting. A project chat that
+            // drew on general knowledge would answer questions about their
+            // literature with things no paper in it says.
+            grounding: "strict",
+            checkCompletion: true,
+            displayName: appUser.displayName ?? undefined,
+          })) {
+            if (event.type === "meta") {
+              replyProvider = event.provider;
+              replyModel = event.model;
+              emit({
+                type: "meta",
+                provider: event.provider,
+                model: event.model,
+                sourceCount: context.sourceCount,
+              });
+              continue;
+            }
+
+            fullText += event.text;
+            emit({ type: "chunk", text: event.text });
+          }
+        } catch (error) {
+          console.error("[research.chat] provider reply interrupted:", replyProvider, error);
+          fullText = trimInterruptedResearchReply(fullText);
+          interrupted = true;
+        }
+
+        try {
+          if (!fullText.trim()) {
+            emit({ type: "error", message: researchReplyFailure, clearReply: true });
+          } else {
+            // [S2.3] becomes a stable [@source#finding] before it is stored, so
+            // a card edited later cannot retarget an old chip.
+            const storedText = storeFindingCitations(fullText, context.sourceIds, context.findingIdsBySource ?? {});
+            const savedReply = await prisma.chatMessage.create({
+              data: {
+                sessionId: session.id,
+                role: ChatMessageRole.ASSISTANT,
+                content: storeResearchReply(storedText, interrupted),
+                researchSourceIds: context.sourceIds,
+                provider: replyProvider,
+                model: replyModel,
+              },
+            });
+            // The id lets the client flag this reply without a reload; whether
+            // it can be asked again depends on a real question standing behind it.
+            const canAskAgain = askAgain || userContent !== continueResearchReply
+              ? true
+              : await hasRealQuestion(session.id, savedReply.id);
+            emit({ type: interrupted ? "interrupted" : "saved", text: storedText, messageId: savedReply.id, canAskAgain });
+          }
+        } catch (error) {
+          console.error("[research.chat] could not save reply:", error);
+          emit({ type: "error", message: researchReplyFailure, clearReply: interrupted });
+        } finally {
+          try {
+            const usage = await turn.settle();
+
+            emit({ type: "usage", usage });
+          } catch (error) {
+            console.error("[research.chat] could not report usage:", error);
+          }
+
+          revalidatePath("/research");
+          revalidatePath(`/research/${projectId}`);
+          if (connected) controller.close();
+        }
+      });
+    },
+  });
+
+  // Cookie headers are finalized before the stream starts; its body remains
+  // untouched and is not buffered.
+  return finalizeResponse(
+    new NextResponse(stream, {
+      headers: {
+        "content-type": "application/x-ndjson; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+      },
+    }),
+  );
+}
+
 export async function POST(request: NextRequest) {
   const auth = await requireApiUser(request, { mode: "json" });
 
@@ -143,7 +369,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { projectId?: unknown; message?: unknown; sessionId?: unknown; intent?: unknown };
+  let body: { projectId?: unknown; message?: unknown; sessionId?: unknown; intent?: unknown; messageId?: unknown; quotedCredits?: unknown };
 
   try {
     body = await request.json();
@@ -156,8 +382,17 @@ export async function POST(request: NextRequest) {
   const projectId = String(body.projectId ?? "").trim();
   const message = String(body.message ?? "").trim();
   const sessionId = String(body.sessionId ?? "").trim() || null;
+  const askAgain = body.intent === ASK_AGAIN_INTENT;
+  const askAgainMessageId = String(body.messageId ?? "").trim();
+  const quotedCredits = body.quotedCredits;
 
-  if (!projectId || !message) {
+  // An ask-again turn derives its question on the server from the flagged
+  // reply, so it carries no message and the client cannot choose the question.
+  if (askAgain) {
+    if (!projectId || !sessionId || !askAgainMessageId || typeof quotedCredits !== "number" || !Number.isInteger(quotedCredits) || quotedCredits < 0) {
+      return finalizeResponse(NextResponse.json({ message: "A project, chat, reply and quoted price are all required." }, { status: 400 }));
+    }
+  } else if (!projectId || !message) {
     return finalizeResponse(
       NextResponse.json(
         { message: "A project and a message are both required." },
@@ -166,7 +401,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (message.length > maxResearchChatMessageCharacters) {
+  if (!askAgain && message.length > maxResearchChatMessageCharacters) {
     return finalizeResponse(
       NextResponse.json(
         { message: "That message is too long. Break it into a few questions." },
@@ -199,6 +434,33 @@ export async function POST(request: NextRequest) {
   const selectSession = { id: true, title: true, updatedAt: true } as const;
 
   const scope = projectChatScope(appUser.id, projectId);
+
+  if (askAgain) {
+    if (project.archivedAt) {
+      return finalizeResponse(NextResponse.json({ message: "Restore this project to keep chatting." }, { status: 409 }));
+    }
+    const askContext = await buildResearchChatContext(appUser.id, projectId, project.title);
+    if (!askContext) {
+      return finalizeResponse(NextResponse.json({ message: "Add a source this project can read before asking again." }, { status: 409 }));
+    }
+    if (!isAnyChatProviderConfigured()) return finalizeResponse(noProviderResponse());
+    const prepared = await prepareAskAgain({ userId: appUser.id, projectId, sessionId: sessionId!, messageId: askAgainMessageId }, askContext);
+    if (!prepared) {
+      return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
+    }
+    return runMeteredReply({
+      appUser, finalizeResponse, projectId, scope,
+      context: askContext,
+      history: prepared.turn.history,
+      modelMessage: prepared.message,
+      userContent: storeAskAgainQuestion(prepared.turn.question, prepared.turn.reason),
+      estimate: prepared.estimate,
+      existingSessionId: sessionId,
+      newSessionData,
+      askAgain: true,
+      maxCredits: quotedCredits as number,
+    });
+  }
 
   // Paper search: free, no model, no credits. The search runs before anything
   // is saved so a rate limit leaves no trace in the chat.
@@ -340,188 +602,20 @@ export async function POST(request: NextRequest) {
     }));
   }
 
-  if (!isAnyChatProviderConfigured()) {
-    return finalizeResponse(
-      NextResponse.json(
-        {
-          message:
-            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat.",
-        },
-        { status: 503 },
-      ),
-    );
-  }
+  if (!isAnyChatProviderConfigured()) return finalizeResponse(noProviderResponse());
 
   const history = existingSession
     ? await buildResearchHistory(appUser.id, [...existingSession.messages].reverse(), context)
     : [];
 
-  const preferences = await readPreferences(appUser.id);
-
-  const estimate = estimateChatTurn({
-    message,
-    history,
-    document: context.document,
+  return runMeteredReply({
+    appUser, finalizeResponse, projectId, scope, context, history,
+    modelMessage: message,
+    userContent: message,
+    estimate: estimateChatTurn({ message, history, document: context.document }),
+    existingSessionId: existingSession?.id ?? null,
+    newSessionData,
+    askAgain: false,
   });
-
-  let turn;
-
-  try {
-    // Before the stream opens, and that ordering is the whole point: a 429
-    // has to be a status code the client can read, not an error object
-    // arriving inside a response it already committed to rendering.
-    turn = await beginMeteredTurn({
-      userId: appUser.id,
-      timeZone: appUser.timeZone,
-      feature: UsageFeature.CHAT,
-      estimate,
-    });
-  } catch (error) {
-    if (isUsageLimitError(error)) {
-      return finalizeResponse(
-        NextResponse.json(
-          { message: error.message, usage: error.snapshot },
-          { status: 429 },
-        ),
-      );
-    }
-
-    throw error;
-  }
-
-  let session: { id: string; title: string; updatedAt: Date };
-  try {
-    session = existingSession
-      ? await prisma.chatSession.update({
-          where: { ...scope, id: existingSession.id },
-          data: { updatedAt: new Date(), messages: { create: firstMessage } },
-          select: selectSession,
-        })
-      : await prisma.chatSession.create({
-          data: {
-            ...newSessionData,
-            messages: { create: firstMessage },
-          },
-          select: selectSession,
-        });
-  } catch (error) {
-    await turn.settle().catch((settleError: unknown) => {
-      console.error("[research.chat] could not release usage after a write failure:", settleError);
-    });
-    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2003")) {
-      return finalizeResponse(NextResponse.json({ message: "Conversation not found." }, { status: 404 }));
-    }
-    throw error;
-  }
-
-  let connected = true;
-  const stream = new ReadableStream<Uint8Array>({
-    cancel() {
-      connected = false;
-    },
-    async start(controller) {
-      function emit(event: Record<string, unknown>) {
-        if (connected) controller.enqueue(encodeLine(event));
-      }
-      // The whole turn runs inside the metering context, so every provider
-      // call the chain makes is charged to this message rather than going
-      // unmetered.
-      await turn.run(async () => {
-        let fullText = "";
-        let interrupted = false;
-        let replyProvider: AiProvider | null = null;
-        let replyModel: string | null = null;
-
-        emit({
-          type: "session", sessionId: session.id,
-          ...(existingSession ? {} : { title: session.title, updatedAt: session.updatedAt }),
-          sourceIds: context.sourceIds,
-          // The finding numbers this pack gave the model, so a streamed [S2.3]
-          // names the finding the save will store, not the page's card order.
-          findingIdsBySource: context.findingIdsBySource ?? {},
-        });
-
-        try {
-          for await (const event of streamStudyPartnerReply({
-            message,
-            history,
-            document: context.document,
-            preferredProvider: preferences.preferredProvider,
-            // Forced, whatever the student's setting. A project chat that
-            // drew on general knowledge would answer questions about their
-            // literature with things no paper in it says.
-            grounding: "strict",
-            checkCompletion: true,
-            displayName: appUser.displayName ?? undefined,
-          })) {
-            if (event.type === "meta") {
-              replyProvider = event.provider;
-              replyModel = event.model;
-              emit({
-                type: "meta",
-                provider: event.provider,
-                model: event.model,
-                sourceCount: context.sourceCount,
-              });
-              continue;
-            }
-
-            fullText += event.text;
-            emit({ type: "chunk", text: event.text });
-          }
-        } catch (error) {
-          console.error("[research.chat] provider reply interrupted:", replyProvider, error);
-          fullText = trimInterruptedResearchReply(fullText);
-          interrupted = true;
-        }
-
-        try {
-          if (!fullText.trim()) {
-            emit({ type: "error", message: researchReplyFailure, clearReply: true });
-          } else {
-            // [S2.3] becomes a stable [@source#finding] before it is stored, so
-            // a card edited later cannot retarget an old chip.
-            const storedText = storeFindingCitations(fullText, context.sourceIds, context.findingIdsBySource ?? {});
-            await prisma.chatMessage.create({
-              data: {
-                sessionId: session.id,
-                role: ChatMessageRole.ASSISTANT,
-                content: storeResearchReply(storedText, interrupted),
-                researchSourceIds: context.sourceIds,
-                provider: replyProvider,
-                model: replyModel,
-              },
-            });
-            emit(interrupted ? { type: "interrupted", text: storedText } : { type: "saved", text: storedText });
-          }
-        } catch (error) {
-          console.error("[research.chat] could not save reply:", error);
-          emit({ type: "error", message: researchReplyFailure, clearReply: interrupted });
-        } finally {
-          try {
-            const usage = await turn.settle();
-
-            emit({ type: "usage", usage });
-          } catch (error) {
-            console.error("[research.chat] could not report usage:", error);
-          }
-
-          revalidatePath("/research");
-          revalidatePath(`/research/${projectId}`);
-          if (connected) controller.close();
-        }
-      });
-    },
-  });
-
-  // Cookie headers are finalized before the stream starts; its body remains
-  // untouched and is not buffered.
-  return finalizeResponse(
-    new NextResponse(stream, {
-      headers: {
-        "content-type": "application/x-ndjson; charset=utf-8",
-        "cache-control": "no-cache, no-transform",
-      },
-    }),
-  );
 }
+
