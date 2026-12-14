@@ -278,6 +278,28 @@ describe("POST /api/research/messages, intent ask-again", () => {
     nothingWritten();
   });
 
+  it("caps the charge at the hold for an ask-again turn only", async () => {
+    await ask();
+    expect(mocks.beginTurn.mock.calls[0][0]).toMatchObject({ capChargeAtHold: true });
+    mocks.beginTurn.mockClear();
+    await events(await POST(new NextRequest("http://localhost/api/research/messages", {
+      method: "POST",
+      body: JSON.stringify({ projectId: project, sessionId: "chat-1", message: "And naps?" }),
+    })));
+    expect(mocks.beginTurn.mock.calls[0][0]).not.toHaveProperty("capChargeAtHold");
+  });
+
+  it("is 404 for another user's chat, scoped to the owner's project, writing and metering nothing", async () => {
+    expect((await ask({ sessionId: "chat-other" })).status).toBe(404);
+    nothingWritten();
+    expect((await quote({ sessionId: "chat-other" })).status).toBe(404);
+    nothingWritten();
+    for (const [args] of mocks.findSession.mock.calls) {
+      expect(args.where).toMatchObject({ userId: "owner", researchProjectId: project, researchProject: { userId: "owner" } });
+    }
+    expect(mocks.findSession).toHaveBeenCalled();
+  });
+
   it("runs when the price fell or held", async () => {
     mocks.estimate.mockReturnValue({ credits: 50 });
     expect((await ask({ quotedCredits: 50 })).status).toBe(200);

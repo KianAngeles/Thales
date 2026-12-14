@@ -188,6 +188,8 @@ async function runMeteredReply(input: ReplyInput) {
       timeZone: appUser.timeZone,
       feature: UsageFeature.CHAT,
       estimate,
+      // The student confirmed "up to N credits"; an ask-again turn never costs more.
+      ...(askAgain ? { capChargeAtHold: true } : {}),
     });
   } catch (error) {
     if (isUsageLimitError(error)) {
