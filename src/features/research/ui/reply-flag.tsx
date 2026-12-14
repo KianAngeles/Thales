@@ -27,6 +27,7 @@ type ReplyFlagProps = {
 
 const noState: ReplyFlagFormState = {};
 const note = "text-meta text-muted";
+const numberFormat = new Intl.NumberFormat("en-US");
 
 export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, busy, onFlagChange, onAskAgain }: ReplyFlagProps) {
   const id = useId();
@@ -36,8 +37,10 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
   const flagButton = useRef<HTMLButtonElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const askButton = useRef<HTMLButtonElement>(null);
   // Which control should take focus once the next render has mounted it.
-  const pendingFocus = useRef<"form" | "flag" | "undo" | null>(null);
+  const pendingFocus = useRef<"form" | "flag" | "undo" | "confirm" | "ask" | null>(null);
   // Bumped by Undo so a quote still in flight cannot land on an unflagged reply.
   const epoch = useRef(0);
   const [quote, setQuote] = useState<{ credits: number; question: string } | null>(null);
@@ -74,12 +77,14 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
     const target = pendingFocus.current;
     if (!target) return;
     const element = target === "form" ? formRef.current?.querySelector<HTMLElement>("input[type=radio]")
-      : target === "undo" ? undoButton.current : flagButton.current;
+      : target === "undo" ? undoButton.current
+      : target === "confirm" ? confirmButton.current
+      : target === "ask" ? askButton.current : flagButton.current;
     if (element) {
       pendingFocus.current = null;
       element.focus();
     }
-  }, [open, flag]);
+  }, [open, flag, quote, quoting]);
 
   function openForm() {
     pendingFocus.current = "form";
@@ -104,12 +109,17 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
       const payload = await response.json().catch(() => null);
       if (started !== epoch.current) return;
       if (response.ok && typeof payload?.credits === "number" && typeof payload?.question === "string") {
+        pendingFocus.current = "confirm";
         setQuote({ credits: payload.credits, question: payload.question });
       } else {
+        pendingFocus.current = "ask";
         setAskError(typeof payload?.message === "string" ? payload.message : "The price could not be checked. Try again in a moment.");
       }
     } catch {
-      if (started === epoch.current) setAskError("The price could not be checked. Try again in a moment.");
+      if (started === epoch.current) {
+        pendingFocus.current = "ask";
+        setAskError("The price could not be checked. Try again in a moment.");
+      }
     } finally {
       if (started === epoch.current) setQuoting(false);
     }
@@ -121,7 +131,15 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
     const current = quote;
     setQuote(null);
     const result = await onAskAgain({ messageId, quotedCredits: current.credits, question: current.question });
-    if (result?.quote !== undefined) setQuote({ credits: result.quote, question: current.question });
+    if (result?.quote !== undefined) {
+      pendingFocus.current = "confirm";
+      setQuote({ credits: result.quote, question: current.question });
+    }
+  }
+
+  function cancelQuote() {
+    pendingFocus.current = "ask";
+    setQuote(null);
   }
 
   if (flag) {
@@ -140,13 +158,15 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
         {canAskAgain ? (
           quote ? (
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <p className="text-ui text-body">Ask again · up to {quote.credits} credits</p>
-              <Button type="button" size="sm" className="min-h-11" disabled={busy} onClick={() => { void confirm(); }}>Confirm</Button>
-              <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => setQuote(null)}>Cancel</Button>
+              <p role="status" aria-live="polite" className="text-ui text-body">
+                Ask again · up to {numberFormat.format(quote.credits)} {quote.credits === 1 ? "credit" : "credits"}
+              </p>
+              <Button ref={confirmButton} type="button" size="sm" className="min-h-11" disabled={busy} onClick={() => { void confirm(); }}>Confirm</Button>
+              <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={cancelQuote}>Cancel</Button>
             </div>
           ) : (
             <div className="flex">
-              <Button type="button" variant="secondary" size="sm" className="min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left"
+              <Button ref={askButton} type="button" variant="secondary" size="sm" className="min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left"
                 disabled={busy || quoting} onClick={() => { void fetchQuote(); }}>
                 Ask again, sticking to the papers
               </Button>

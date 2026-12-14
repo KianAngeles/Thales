@@ -9,7 +9,6 @@ import type { ResearchChatContext } from "@/src/features/research/server/researc
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { prisma } from "@/src/lib/db/client";
 
-export const ASK_AGAIN_INTENT = "ask-again";
 /** How many earlier messages a research turn sends the model. */
 export const HISTORY_WINDOW = 12;
 

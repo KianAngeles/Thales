@@ -10,6 +10,9 @@ export const REPLY_FLAG_LABELS: Record<ChatReplyFlagReason, string> = {
 
 export const REPLY_FLAG_REASONS = Object.keys(REPLY_FLAG_LABELS) as ChatReplyFlagReason[];
 
+/** The messages route's intent for re-asking a flagged reply. */
+export const ASK_AGAIN_INTENT = "ask-again";
+
 export const MAX_FLAG_NOTE = 500;
 /** Snapshot caps, so a flag never stores an unbounded chat message. */
 export const MAX_FLAG_QUESTION = 2000;

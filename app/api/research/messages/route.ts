@@ -43,7 +43,8 @@ import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
-import { ASK_AGAIN_INTENT, HISTORY_WINDOW, prepareAskAgain } from "@/src/features/research/server/ask-again";
+import { ASK_AGAIN_INTENT } from "@/src/features/research/domain/reply-flags";
+import { HISTORY_WINDOW, prepareAskAgain } from "@/src/features/research/server/ask-again";
 import {
   beginMeteredTurn,
   isUsageLimitError,
@@ -438,9 +439,6 @@ export async function POST(request: NextRequest) {
   const scope = projectChatScope(appUser.id, projectId);
 
   if (askAgain) {
-    if (project.archivedAt) {
-      return finalizeResponse(NextResponse.json({ message: "Restore this project to keep chatting." }, { status: 409 }));
-    }
     const askContext = await buildResearchChatContext(appUser.id, projectId, project.title);
     if (!askContext) {
       return finalizeResponse(NextResponse.json({ message: "Add a source this project can read before asking again." }, { status: 409 }));

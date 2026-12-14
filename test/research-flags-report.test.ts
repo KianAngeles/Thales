@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { REPLY_FLAG_LABELS } from "@/src/features/research/domain/reply-flags";
 import {
   FLAG_REASON_LABELS,
+  describeFailure,
   formatFlagsReport,
   hashUserId,
   parseDays,
@@ -92,5 +93,31 @@ describe("parseDays", () => {
   });
   it("rejects a missing value", () => {
     expect(parseDays(["--days"])).toEqual({ error: expect.stringContaining("Usage") });
+  });
+});
+
+describe("flags report safety", () => {
+  it("strips control characters and flattens newlines in note, question and reply", () => {
+    const out = formatFlagsReport({
+      flags: [flag({ note: "a\u001b[31mred\u0007\nline2\r\nline3", question: "q1\nq2\u0000", replyText: "r1\n\nr2\u001b]0;x\u0007" })],
+      sources,
+      days: 30,
+    });
+    expect(out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f]/);
+    expect(out).toContain("Note: a[31mred line2 line3");
+    expect(out).toContain("Question: q1 q2");
+    expect(out).toContain("Reply: r1  r2]0;x");
+    expect(out.split("\n").filter((line) => line.startsWith("  Note:"))).toHaveLength(1);
+  });
+
+  it("describes a failure without echoing the message or meta, so no id leaks", () => {
+    const error = Object.assign(new Error(`Invalid findMany: userId: { in: ["${USER}"] }`), { code: "P2010", meta: { userId: USER } });
+    const out = describeFailure(error);
+    expect(out).toContain("P2010");
+    expect(out).not.toContain(USER);
+    const plain = describeFailure(new TypeError(`bad ${USER}`));
+    expect(plain).toContain("TypeError");
+    expect(plain).not.toContain(USER);
+    expect(describeFailure(undefined)).toMatch(/failed/);
   });
 });

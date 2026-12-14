@@ -19,6 +19,7 @@ import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-ca
 import { PAPER_SEARCH_INTENT } from "@/src/features/research/domain/paper-search-intent";
 import { Button } from "@/src/ui/button";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
+import { ASK_AGAIN_INTENT } from "@/src/features/research/domain/reply-flags";
 import { ReplyFlag, type AskAgainRequest } from "@/src/features/research/ui/reply-flag";
 import { ReplyProviderLabel } from "@/src/features/study-partner/ui/reply-provider-badge";
 
@@ -153,7 +154,7 @@ export function ResearchChat({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(askAgain
-          ? { projectId, sessionId: sessionRef.current, intent: "ask-again", messageId: askAgain.messageId, quotedCredits: askAgain.quotedCredits }
+          ? { projectId, sessionId: sessionRef.current, intent: ASK_AGAIN_INTENT, messageId: askAgain.messageId, quotedCredits: askAgain.quotedCredits }
           : { projectId, message, sessionId: sessionRef.current, intent }),
       });
 

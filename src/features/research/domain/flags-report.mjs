@@ -33,6 +33,21 @@ export function hashUserId(userId) {
   return createHash("sha256").update(userId).digest("hex").slice(0, 8);
 }
 
+/** Student text on one line, with no control characters (tab and newline aside) that could drive a terminal. */
+function oneLine(text) {
+  return String(text ?? "")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
+    .replace(/[\n\t]/g, " ");
+}
+
+/**
+ * What the script prints when it fails: a fixed message and the error's code or
+ * name. Never the message or meta, which can echo query arguments such as ids.
+ */
+export function describeFailure(error) {
+  return `The flags report failed (${error?.code ?? error?.name ?? "unknown error"}).`;
+}
+
 function tally(values) {
   const counts = new Map();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -51,12 +66,12 @@ export function formatFlagsReport({ flags, sources, days }) {
 
   const lines = [`${flags.length} flag${flags.length === 1 ? "" : "s"} in the last ${days} day${days === 1 ? "" : "s"}, newest first.`, ""];
   for (const flag of newestFirst) {
-    const cited = flag.sourceIds.map((id) => titles.get(`${flag.userId}:${id}`) ?? "(removed source)");
-    const reply = flag.replyText.length > REPLY_PREVIEW ? flag.replyText.slice(0, REPLY_PREVIEW) + "..." : flag.replyText;
+    const cited = flag.sourceIds.map((id) => oneLine(titles.get(`${flag.userId}:${id}`) ?? "(removed source)"));
+    const reply = oneLine(flag.replyText.length > REPLY_PREVIEW ? flag.replyText.slice(0, REPLY_PREVIEW) + "..." : flag.replyText);
     lines.push(
       `${flag.createdAt.toISOString().slice(0, 10)}  ${label(flag.reason)}`,
-      `  Note: ${flag.note || "(none)"}`,
-      `  Question: ${flag.question}`,
+      `  Note: ${oneLine(flag.note) || "(none)"}`,
+      `  Question: ${oneLine(flag.question)}`,
       `  Reply: ${reply}`,
       `  Sources: ${cited.length ? cited.join("; ") : "(none)"}`,
       `  Model: ${flag.provider ?? "unknown"} / ${flag.model ?? "unknown"}  |  user ${hashUserId(flag.userId)}`,

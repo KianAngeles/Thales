@@ -200,14 +200,21 @@ describe("POST /api/research/messages/quote", () => {
     nothingWritten();
   });
 
-  it("is 409 for an archived project or one with nothing readable, and 404 for a missing project", async () => {
+  it("quotes an archived project with sources, is 409 with nothing readable, and 404 for a missing project", async () => {
     mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: new Date() });
+    expect((await quote()).status).toBe(200);
+    mocks.buildContext.mockResolvedValue(null);
     expect((await quote()).status).toBe(409);
     mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: null });
-    mocks.buildContext.mockResolvedValue(null);
     expect((await quote()).status).toBe(409);
     mocks.readProject.mockResolvedValue(null);
     expect((await quote()).status).toBe(404);
+    nothingWritten();
+  });
+
+  it("is 503 without a provider, so no price is shown for a turn that cannot run", async () => {
+    mocks.configured.mockReturnValue(false);
+    expect((await quote()).status).toBe(503);
     nothingWritten();
   });
 });
@@ -250,14 +257,20 @@ describe("POST /api/research/messages, intent ask-again", () => {
     nothingWritten();
   });
 
-  it("answers an archived project with the chat's 409 and a project with no readable sources with 409, saving nothing", async () => {
+  it("runs normally on an archived project with sources, and 409s a project with no readable sources, saving nothing", async () => {
     mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: new Date() });
-    mocks.buildContext.mockResolvedValue(null);
     const archived = await ask();
-    expect(archived.status).toBe(409);
-    expect((await archived.json()).message).toBe("Restore this project to keep chatting.");
-    mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt: null });
-    expect((await ask()).status).toBe(409);
+    expect(archived.status).toBe(200);
+    await events(archived);
+    expect(mocks.streamReply).toHaveBeenCalledTimes(1);
+    vi.clearAllMocks();
+    mocks.buildContext.mockResolvedValue(null);
+    for (const archivedAt of [new Date(), null]) {
+      mocks.readProject.mockResolvedValue({ id: project, title: "Sleep", archivedAt });
+      const response = await ask();
+      expect(response.status).toBe(409);
+      expect((await response.json()).message).toMatch(/Add a source/);
+    }
     nothingWritten();
   });
 

@@ -217,3 +217,42 @@ it("links the counter to the note", () => {
   const note = screen.getByLabelText(/note/i);
   expect(document.getElementById(note.getAttribute("aria-describedby")!)?.textContent).toBe("0 / 500");
 });
+
+async function quoteLands(credits: number) {
+  request.mockResolvedValueOnce(json({ credits, question: "What does Smith say?" }));
+  renderChat([q, flagged()]);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  return screen.findByRole("button", { name: "Confirm" });
+}
+
+it("formats the quote with the app's number format and singular credit", async () => {
+  await quoteLands(1);
+  expect(screen.getByText("Ask again · up to 1 credit")).toBeTruthy();
+  cleanup();
+  request.mockReset();
+  await quoteLands(1200);
+  expect(screen.getByText("Ask again · up to 1,200 credits")).toBeTruthy();
+});
+
+it("announces the price in a polite status region", async () => {
+  await quoteLands(7);
+  const price = screen.getByText("Ask again · up to 7 credits");
+  expect(price.closest("[role=status]")?.getAttribute("aria-live")).toBe("polite");
+});
+
+it("moves focus to Confirm when the quote lands and to Ask again after Cancel", async () => {
+  const confirmButton = await quoteLands(7);
+  await waitFor(() => expect(document.activeElement).toBe(confirmButton));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask again, sticking to the papers" })));
+});
+
+it("moves focus to Confirm when a 409 brings a new price", async () => {
+  request.mockResolvedValueOnce(json({ credits: 7, question: "What does Smith say?" }));
+  request.mockResolvedValueOnce(json({ message: "The price changed.", quote: 9 }, 409));
+  renderChat([q, flagged()]);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+  await screen.findByText("Ask again · up to 9 credits");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Confirm" })));
+});

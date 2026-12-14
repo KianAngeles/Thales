@@ -8,7 +8,7 @@
  */
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
-import { formatFlagsReport, parseDays } from "../src/features/research/domain/flags-report.mjs";
+import { describeFailure, formatFlagsReport, parseDays } from "../src/features/research/domain/flags-report.mjs";
 
 const parsed = parseDays(process.argv.slice(2));
 if (parsed.error) {
@@ -43,7 +43,7 @@ async function main() {
 
 main()
   .catch((error) => {
-    console.error(error);
+    console.error(describeFailure(error));
     process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());

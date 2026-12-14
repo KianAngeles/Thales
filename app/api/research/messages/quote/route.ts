@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 import { prepareAskAgain } from "@/src/features/research/server/ask-again";
+import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 
@@ -38,12 +39,16 @@ export async function POST(request: NextRequest) {
   if (!project) {
     return finalizeResponse(NextResponse.json({ message: "That project could not be found." }, { status: 404 }));
   }
-  if (project.archivedAt) {
-    return finalizeResponse(NextResponse.json({ message: "Restore this project to keep chatting." }, { status: 409 }));
-  }
   const context = await buildResearchChatContext(appUser.id, projectId, project.title);
   if (!context) {
     return finalizeResponse(NextResponse.json({ message: "Add a source this project can read before asking again." }, { status: 409 }));
+  }
+
+  if (!isAnyChatProviderConfigured()) {
+    return finalizeResponse(NextResponse.json(
+      { message: "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat." },
+      { status: 503 },
+    ));
   }
 
   const prepared = await prepareAskAgain({ userId: appUser.id, projectId, sessionId, messageId }, context);

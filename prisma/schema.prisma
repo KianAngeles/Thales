@@ -110,7 +110,7 @@ model User {
   collections       Collection[]
   chatSessions      ChatSession[]
   chatReplyFlags    ChatReplyFlag[]
-  progressEvents   ProgressEvent[]
+  progressEvents    ProgressEvent[]
   // Study artifacts point back at their owner directly. See the note on
   // Summary.userId for why this is denormalized rather than reached through
   // the document.
