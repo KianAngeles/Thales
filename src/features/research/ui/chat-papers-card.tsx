@@ -128,8 +128,10 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   };
   const libraryMatches = card.libraryMatches ?? [];
   // A Library-only card (the web search found nothing or was down) counts what it shows.
+  // Papers deleted from the Library since show "Removed" rows and are not counted.
+  const stillInLibrary = libraryMatches.filter((match) => card.libraryLive?.[match.documentId]?.state !== "removed").length;
   const headerCount = card.results.length === 0 && libraryMatches.length > 0
-    ? `${libraryMatches.length} from your Library`
+    ? `${stillInLibrary} from your Library`
     : `${card.results.length} ${card.results.length === 1 ? "result" : "results"}`;
   const librarySelectableKeys = libraryMatches
     .filter((match) => librarySelectable(card.libraryLive, match.documentId, outcomes.get(libraryKey(match.documentId))?.status))

@@ -56,7 +56,7 @@ The student's own documents with `origin` `LIBRARY` or `CHAT_ATTACHMENT`, `extra
 
 ### 2. "Looks like a paper" (pure, free)
 
-**Header DOI rule:** a DOI counts only when exactly one distinct DOI appears in the opening *before* a References/Bibliography heading (`readHeaderDoi`). A DOI that appears only in a reference list describes a cited paper, not this document, and is ignored on every Library path: the paper check, adding, the `In project` check, the picker and dedupe. DOIs are compared after normalising, so a DOI typed by hand as `https://doi.org/10.…` or in upper case still matches.
+**Header DOI rule:** a DOI counts only when exactly one distinct DOI appears in the opening *before* a references heading (`readHeaderDoi`): References, References Cited, Bibliography, Works Cited or Literature Cited, in any case, optionally numbered ("5. References", "V. REFERENCES") or with markdown `#`. A DOI that appears only in a reference list describes a cited paper, not this document, and is ignored on every Library path: the paper check, adding, the `In project` check, the picker and dedupe. DOIs are compared after normalising, so a DOI typed by hand as `https://doi.org/10.…` or in upper case still matches.
 
 True when the opening has a header DOI, or at least two of: the word "Abstract" as a heading or line start, a journal/volume/issue pattern before any References heading (e.g. "Vol.", "Journal of", "pp.", a numbered "Issue 4"), a "Keywords:" line, or a "References"/"Bibliography" heading. Headings may carry the extractor's markdown (`## Abstract`, `**Keywords:**`). Used for suggestions only; the `Add from Library` list shows it as a tag.
 
@@ -92,7 +92,7 @@ The results card's stored JSON gains `libraryMatches: { documentId, title }[]` (
 
 - **Document deleted from the Library later:** its row shows `Removed from your Library` and can't be ticked.
 - **Same paper in the Library and the web results** (same header DOI): show it once, in the Library group, including on `Show more` pages.
-- **Only Library matches, no web results:** the card header counts the Library papers ("2 from your Library") and the web-search note shows below, never "0 results".
+- **Only Library matches, no web results:** the card header counts the papers still in the Library ("2 from your Library"; ones removed since are not counted) and the web-search note shows below, never "0 results".
 - **Dates:** a Library row's added date is shown in the student's stored time zone (UTC if unknown).
 - **Project deleted:** Library documents stay (PR #191 rule: only hidden project-only documents are removed).
 - **Source removed from a project:** the document stays in the Library.

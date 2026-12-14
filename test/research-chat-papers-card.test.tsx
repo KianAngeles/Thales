@@ -728,3 +728,9 @@ it("with only the Library group, the header counts Library papers and the web-se
   expect(screen.getByText("2 from your Library")).toBeTruthy();
   expect(screen.getByText('I found nothing for "sleep memory". Try fewer or broader words.')).toBeTruthy();
 });
+
+it("with only the Library group, the header counts only papers still in the Library", () => {
+  render(<ChatPapersCard card={libCard([], { libraryLive: { d1: { state: "addable" }, d2: { state: "removed" } } })} {...ids} />);
+  expect(screen.getByText("1 from your Library")).toBeTruthy();
+  expect(screen.queryByText("2 from your Library")).toBeNull();
+});

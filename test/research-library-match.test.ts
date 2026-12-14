@@ -102,3 +102,21 @@ describe("readHeaderDoi", () => {
     expect(readHeaderDoi("doi:10.1234/a\ndoi:10.1234/b")).toBeNull();
   });
 });
+
+describe("readHeaderDoi: numbered and alternative References headings", () => {
+  const handout = (heading: string) => `Lecture 4 handout\nSleep and memory\n\n${heading}\nWalker 2009. doi: 10.1234/cited`;
+  it.each([
+    "5. References", "V. REFERENCES", "References Cited", "Works Cited", "Literature Cited", "Bibliography",
+    "## 5. References", "### VII. works cited", "# LITERATURE CITED", "**6. References**", "12) references", "5 References",
+  ])("ignores a DOI that only follows %j", (heading) => {
+    expect(readHeaderDoi(handout(heading))).toBeNull();
+  });
+  it("keeps a first-page DOI that comes before \"6. References\"", () => {
+    const paper = "Journal of Sleep Research\ndoi: 10.1234/paper\n\n## Abstract\nText.\n\n6. References\nOther 2010. doi: 10.5555/cited";
+    expect(readHeaderDoi(paper)).toBe("10.1234/paper");
+    expect(looksLikePaper(paper)).toBe(true);
+  });
+  it("does not treat prose that merely starts with a numeral-like word as a heading", () => {
+    expect(readHeaderDoi("Civil references are common in law.\ndoi: 10.1234/head")).toBe("10.1234/head");
+  });
+});
