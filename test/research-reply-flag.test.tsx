@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ refresh: vi.fn(), flag: vi.fn(), unflag: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh, replace: vi.fn(), push: vi.fn() }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+vi.mock("@/src/features/research/actions/reply-flags", () => ({
+  flagReplyAction: mocks.flag, unflagReplyAction: mocks.unflag,
+}));
+
+import { ResearchChat } from "@/src/features/research/ui/research-chat";
+import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
+
+const request = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("fetch", request);
+  mocks.flag.mockResolvedValue({ saved: true });
+  mocks.unflag.mockResolvedValue({ saved: true });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+const q: ResearchChatTurn = { role: "user", text: "What does Smith say?" };
+const answer = (extra: Partial<ResearchChatTurn> = {}): ResearchChatTurn =>
+  ({ role: "assistant", text: "Smith says X.", provider: "openai", model: "m", messageId: "m1", canAskAgain: true, ...extra });
+
+function renderChat(turns: ResearchChatTurn[]) {
+  return render(<ResearchChat projectId="p1" projectTitle="P" sourceCount={2} sessionId="s1" initialTurns={turns} />);
+}
+const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
+const flagged = (extra: Partial<ResearchChatTurn> = {}) =>
+  answer({ flag: { reason: "WRONG_PAPER", note: null }, ...extra });
+
+it("offers Flag only on a finished model reply that is not a card", () => {
+  renderChat([q, answer(), q, answer({ messageId: "m2", provider: undefined }),
+    q, answer({ messageId: "m3", card: { kind: "papers", query: "x", filters: {}, results: [], pages: [], failedProviders: [] } })]);
+  expect(screen.getAllByRole("button", { name: "Flag" })).toHaveLength(1);
+});
+
+it("does not offer Flag on a reply that is still streaming", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  request.mockImplementationOnce(async () => {
+    await gate;
+    return new Response(JSON.stringify({ type: "session", sessionId: "s1" }) + "\n" + JSON.stringify({ type: "meta", provider: "openai", model: "m" }) + "\n" + JSON.stringify({ type: "chunk", text: "Hi" }) + "\n");
+  });
+  renderChat([q, answer()]);
+  fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Next?" } });
+  fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
+  await waitFor(() => expect(screen.getAllByRole("listitem", { name: "Thales" })).toHaveLength(2));
+  expect(screen.getAllByRole("button", { name: "Flag" })).toHaveLength(1);
+  release();
+  await waitFor(() => expect(request).toHaveBeenCalled());
+});
+
+it("a just-streamed reply gets its message id from the saved event and can be flagged", async () => {
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "s1" }, { type: "meta", provider: "openai", model: "m" },
+    { type: "chunk", text: "Fresh." }, { type: "saved", text: "Fresh.", messageId: "new1", canAskAgain: true },
+  ].map((e) => JSON.stringify(e)).join("\n") + "\n"));
+  renderChat([]);
+  fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Hello?" } });
+  fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
+  fireEvent.click(await screen.findByRole("button", { name: "Flag" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Wrong paper cited" }));
+  fireEvent.submit(screen.getByRole("group", { name: "What's wrong?" }).closest("form")!);
+  await waitFor(() => expect(mocks.flag).toHaveBeenCalled());
+  expect((mocks.flag.mock.calls[0][1] as FormData).get("messageId")).toBe("new1");
+});
+
+function openForm() {
+  fireEvent.click(screen.getByRole("button", { name: "Flag" }));
+  return screen.getByRole("group", { name: "What's wrong?" }).closest("form")!;
+}
+
+it("submits the reason and note, then shows the marker with Undo", async () => {
+  renderChat([q, answer()]);
+  const form = openForm();
+  expect(screen.getAllByRole("radio")).toHaveLength(5);
+  fireEvent.click(screen.getByRole("radio", { name: "No source for this claim" }));
+  fireEvent.change(screen.getByLabelText(/note/i), { target: { value: "Check page 4" } });
+  fireEvent.submit(form);
+  await waitFor(() => expect(mocks.flag).toHaveBeenCalled());
+  const data = mocks.flag.mock.calls[0][1] as FormData;
+  expect(data.get("messageId")).toBe("m1");
+  expect(data.get("reason")).toBe("NO_SOURCE");
+  expect(data.get("note")).toBe("Check page 4");
+  expect(await screen.findByText(/You flagged this: no source for this claim/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Flag" })).toBeNull();
+});
+
+it("Undo unflags and brings Flag back", async () => {
+  renderChat([q, flagged()]);
+  expect(screen.getByText(/You flagged this: wrong paper cited/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(mocks.unflag).toHaveBeenCalled());
+  expect((mocks.unflag.mock.calls[0][1] as FormData).get("messageId")).toBe("m1");
+  expect(await screen.findByRole("button", { name: "Flag" })).toBeTruthy();
+});
+
+it("Escape closes the form and returns focus to Flag", () => {
+  renderChat([q, answer()]);
+  const form = openForm();
+  fireEvent.keyDown(form, { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "What's wrong?" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Flag" }));
+});
+
+it("stops the note at 500 characters and shows a counter", () => {
+  renderChat([q, answer()]);
+  openForm();
+  const note = screen.getByLabelText(/note/i) as HTMLTextAreaElement;
+  expect(note.maxLength).toBe(500);
+  fireEvent.change(note, { target: { value: "abc" } });
+  expect(screen.getByText("3 / 500")).toBeTruthy();
+});
+
+it("renders a note as text, never HTML", () => {
+  renderChat([q, flagged({ flag: { reason: "OTHER", note: "<b>bold</b>" } })]);
+  expect(screen.getByText(/<b>bold<\/b>/)).toBeTruthy();
+  expect(document.querySelector("b")).toBeNull();
+});
+
+it("hides Ask again when the reply cannot be asked again", () => {
+  renderChat([q, flagged({ canAskAgain: false })]);
+  expect(screen.queryByRole("button", { name: "Ask again, sticking to the papers" })).toBeNull();
+});
+
+it("fetches nothing on load, then shows the quote on the first click and sends nothing", async () => {
+  request.mockResolvedValueOnce(json({ credits: 7, question: "What does Smith say?" }));
+  renderChat([q, flagged()]);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  expect(await screen.findByText("Ask again · up to 7 credits")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toBe("/api/research/messages/quote");
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ projectId: "p1", sessionId: "s1", messageId: "m1" });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByText("Ask again · up to 7 credits")).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("Confirm sends the ask-again intent with the quoted credits and a labelled question", async () => {
+  request.mockResolvedValueOnce(json({ credits: 7, question: "What does Smith say?" }));
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "s1" }, { type: "meta", provider: "openai", model: "m" },
+    { type: "chunk", text: "Better." }, { type: "saved", text: "Better.", messageId: "m9", canAskAgain: true },
+  ].map((e) => JSON.stringify(e)).join("\n") + "\n"));
+  renderChat([q, flagged()]);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(request.mock.calls[1][0]).toBe("/api/research/messages");
+  expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({
+    projectId: "p1", sessionId: "s1", intent: "ask-again", messageId: "m1", quotedCredits: 7,
+  });
+  expect(await screen.findByText("Better.")).toBeTruthy();
+  expect(screen.getByText("Asked again")).toBeTruthy();
+});
+
+it("shows the new price when the server answers 409 with a quote", async () => {
+  request.mockResolvedValueOnce(json({ credits: 7, question: "What does Smith say?" }));
+  request.mockResolvedValueOnce(json({ message: "The price changed. Review it and confirm again.", quote: 9 }, 409));
+  renderChat([q, flagged()]);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+  expect(await screen.findByText("Ask again · up to 9 credits")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+  expect(screen.getAllByRole("listitem", { name: "You" })).toHaveLength(1);
+});
+
+it("labels a re-asked question", () => {
+  renderChat([{ ...q, askedAgain: true }, answer()]);
+  expect(screen.getByText("Asked again")).toBeTruthy();
+});

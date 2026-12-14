@@ -19,6 +19,7 @@ import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-ca
 import { PAPER_SEARCH_INTENT } from "@/src/features/research/domain/paper-search-intent";
 import { Button } from "@/src/ui/button";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
+import { ReplyFlag, type AskAgainRequest } from "@/src/features/research/ui/reply-flag";
 import { ReplyProviderLabel } from "@/src/features/study-partner/ui/reply-provider-badge";
 
 // A chat grounded on the project's sources.
@@ -117,7 +118,9 @@ export function ResearchChat({
     return () => observer.disconnect();
   }, []);
 
-  async function send(text = draft, intent?: typeof WRITE_HANDOFF_INTENT | typeof PAPER_SEARCH_INTENT, continuing = false) {
+  async function send(
+    text = draft, intent?: typeof WRITE_HANDOFF_INTENT | typeof PAPER_SEARCH_INTENT, continuing = false, askAgain?: AskAgainRequest,
+  ): Promise<{ quote?: number } | undefined> {
     const message = text.trim();
 
     if (!message || message.length > maxResearchChatMessageCharacters || sending) {
@@ -130,7 +133,7 @@ export function ResearchChat({
     setSending(true);
     setTurns((current) => [
       ...current,
-      { role: "user", text: message },
+      { role: "user", text: message, ...(askAgain ? { askedAgain: true } : {}) },
       { role: "assistant", text: "" },
     ]);
 
@@ -149,12 +152,9 @@ export function ResearchChat({
       const response = await fetch("/api/research/messages", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          projectId,
-          message,
-          sessionId: sessionRef.current,
-          intent,
-        }),
+        body: JSON.stringify(askAgain
+          ? { projectId, sessionId: sessionRef.current, intent: "ask-again", messageId: askAgain.messageId, quotedCredits: askAgain.quotedCredits }
+          : { projectId, message, sessionId: sessionRef.current, intent }),
       });
 
       // A 429 arrives as a status with a body, because the route meters
@@ -163,6 +163,11 @@ export function ResearchChat({
       if (!response.ok || !response.body) {
         const payload = await response.json().catch(() => null);
 
+        // The price rose since the quote: nothing ran, so show the new one.
+        if (askAgain && response.status === 409 && typeof payload?.quote === "number") {
+          setTurns((current) => current.slice(0, -2));
+          return { quote: payload.quote };
+        }
         setError(
           payload?.message ??
             "The reply could not be started. Try again in a moment.",
@@ -170,7 +175,7 @@ export function ResearchChat({
         setTurns((current) => current.slice(0, -2));
         if (!continuing) setDraft(message);
         if (intent === PAPER_SEARCH_INTENT) setFindPapers(true);
-        return;
+        return undefined;
       }
 
       const reader = response.body.getReader();
@@ -244,11 +249,14 @@ export function ResearchChat({
           if (event.type === "saved") {
             terminal = true;
             // The stored text has [S2.3] rewritten to stable references.
-            if (typeof event.text === "string") {
-              const stored = event.text;
-              setTurns((current) => current.map((turn, i) =>
-                i === current.length - 1 && turn.role === "assistant" ? { ...turn, text: stored } : turn));
-            }
+            // The id and ask-again flag let this reply be flagged without a reload.
+            const stored = typeof event.text === "string" ? event.text : undefined;
+            const savedId = typeof event.messageId === "string" ? event.messageId : undefined;
+            const canAskAgain = event.canAskAgain === true;
+            setTurns((current) => current.map((turn, i) =>
+              i === current.length - 1 && turn.role === "assistant"
+                ? { ...turn, ...(stored !== undefined ? { text: stored } : {}), ...(savedId ? { messageId: savedId, canAskAgain } : {}) }
+                : turn));
             continue;
           }
           if (event.type === "interrupted" || event.type === "error") terminal = true;
@@ -277,7 +285,10 @@ export function ResearchChat({
             }
 
             if (event.type === "interrupted" && typeof event.text === "string") {
-              next[next.length - 1] = { ...last, text: event.text, interrupted: true };
+              next[next.length - 1] = {
+                ...last, text: event.text, interrupted: true,
+                ...(typeof event.messageId === "string" ? { messageId: event.messageId, canAskAgain: event.canAskAgain === true } : {}),
+              };
             }
 
             if (event.type === "error" && event.clearReply === true) {
@@ -297,6 +308,7 @@ export function ResearchChat({
         if (accepted && window.location.pathname === projectPath) router.refresh();
       }
     }
+    return undefined;
   }
 
   const sendLaunch = useEffectEvent((token: string) => {
@@ -338,7 +350,10 @@ export function ResearchChat({
                       : "min-w-0"}
                   >
                     {turn.role === "user" ? (
-                      <p className="wrap-anywhere whitespace-pre-wrap text-reading text-foreground">{turn.text}</p>
+                      <>
+                        {turn.askedAgain ? <p className="mb-1 text-meta text-faint">Asked again</p> : null}
+                        <p className="wrap-anywhere whitespace-pre-wrap text-reading text-foreground">{turn.text}</p>
+                      </>
                     ) : (
                       <div className="wrap-anywhere text-reading leading-[1.7] text-body">
                         {turn.card?.kind === "papers" ? (
@@ -365,6 +380,14 @@ export function ResearchChat({
                         <ReplyProviderLabel provider={turn.provider} model={turn.model}
                           preferredProvider={turn.provider} suffix="cites saved sources only" />
                       </p>
+                    ) : null}
+                    {turn.role === "assistant" && turn.messageId && turn.provider && !turn.card && !(sending && index === turns.length - 1) ? (
+                      <ReplyFlag key={turn.messageId} projectId={projectId} messageId={turn.messageId}
+                        sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""}
+                        flag={turn.flag} canAskAgain={turn.canAskAgain} busy={sending}
+                        onFlagChange={(flag) => setTurns((current) => current.map((t) =>
+                          t.messageId === turn.messageId ? { ...t, flag } : t))}
+                        onAskAgain={(request) => send(request.question, undefined, true, request)} />
                     ) : null}
                     {turn.interrupted && (
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui text-muted">
