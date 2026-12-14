@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   readProject: vi.fn(),
   revalidatePath: vi.fn(),
   streamReply: vi.fn(),
+  findFlags: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -21,6 +22,7 @@ vi.mock("@/src/lib/db/client", () => ({
     chatSession: { findMany: mocks.findMany, findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
     researchSection: { findMany: async () => [] },
     chatMessage: { create: mocks.createMessage },
+    chatReplyFlag: { findMany: mocks.findFlags },
   },
 }));
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -65,6 +67,7 @@ const ownScope = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.findFlags.mockResolvedValue([]);
   mocks.streamReply.mockImplementation(async function* () { yield { type: "chunk", text: "Saved reply" }; });
   mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
   mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["source-1"] });
@@ -102,12 +105,12 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
     expect(mocks.create.mock.calls[0][0].data.messages).toEqual({ create: { role: "USER", content: question } });
     mocks.findFirst.mockResolvedValue({
       id: "saved-chat", title: question, messages: [
-        stored,
-        { role: "USER", content: question },
+        { ...stored, id: "a1" },
+        { id: "u1", role: "USER", content: question },
       ],
     });
     await expect(readProjectResearchChat("owner", project, "saved-chat")).resolves.toMatchObject({
-      turns: expect.arrayContaining([{ role: "assistant", text: partial, interrupted: true, provider: "GEMINI", model: "fixture", sourceIds: ["source-1"] }]),
+      turns: expect.arrayContaining([{ role: "assistant", text: partial, interrupted: true, messageId: "a1", canAskAgain: false, provider: "GEMINI", model: "fixture", sourceIds: ["source-1"] }]),
     });
     mocks.update.mockResolvedValue({ id: "saved-chat" });
     const followingReply = await post("saved-chat", continueResearchReply);
@@ -122,6 +125,36 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
   } finally {
     log.mockRestore();
   }
+});
+
+it("returns the flag, message id and whether a real question exists per assistant turn", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat", title: "t", messages: [
+      { id: "u1", role: "USER", content: "Real question" },
+      { id: "a1", role: "ASSISTANT", content: "Answer", provider: "GEMINI", model: "m", researchSourceIds: [] },
+      { id: "u2", role: "USER", content: continueResearchReply },
+      { id: "a2", role: "ASSISTANT", content: "More", provider: "GEMINI", model: "m", researchSourceIds: [] },
+      { id: "a3", role: "ASSISTANT", content: "Orphan", provider: null, model: null, researchSourceIds: [] },
+    ],
+  });
+  mocks.findFlags.mockResolvedValue([{ messageId: "a2", reason: "WRONG_PAPER", note: "n" }]);
+  const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
+  expect(mocks.findFlags).toHaveBeenCalledOnce();
+  expect(turns[1]).toMatchObject({ role: "assistant", messageId: "a1", canAskAgain: true });
+  expect(turns[1].flag).toBeUndefined();
+  expect(turns[3]).toMatchObject({ messageId: "a2", canAskAgain: true, flag: { reason: "WRONG_PAPER", note: "n" } });
+  expect(turns[0].messageId).toBeUndefined();
+});
+
+it("offers no ask again when a reply has no real question", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat", title: "t", messages: [
+      { id: "u1", role: "USER", content: continueResearchReply },
+      { id: "a1", role: "ASSISTANT", content: "Answer", provider: "GEMINI", model: "m", researchSourceIds: [] },
+    ],
+  });
+  const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
+  expect(turns[1]).toMatchObject({ messageId: "a1", canAskAgain: false });
 });
 
 it("falls back to asking again if the reply stopped before a complete point", async () => {

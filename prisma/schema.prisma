@@ -109,7 +109,8 @@ model User {
   documents         Document[]
   collections       Collection[]
   chatSessions      ChatSession[]
-  progressEvents    ProgressEvent[]
+  chatReplyFlags    ChatReplyFlag[]
+  progressEvents   ProgressEvent[]
   // Study artifacts point back at their owner directly. See the note on
   // Summary.userId for why this is denormalized rather than reached through
   // the document.
@@ -565,8 +566,40 @@ model ChatMessage {
   sessionId String
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
+  flag ChatReplyFlag?
+
   @@index([sessionId, createdAt])
   @@index([quizSetId])
+}
+
+enum ChatReplyFlagReason {
+  NOT_WHAT_PAPER_SAYS
+  NO_SOURCE
+  WRONG_PAPER
+  UNCLEAR
+  OTHER
+}
+
+/// A student's flag on one research chat reply, with a snapshot of what was
+/// asked and answered so the report still reads after the chat is edited.
+model ChatReplyFlag {
+  id        String              @id @default(cuid())
+  messageId String              @unique
+  message   ChatMessage         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reason    ChatReplyFlagReason
+  note      String?
+  question  String
+  replyText String
+  sourceIds String[]
+  provider  AiProvider?
+  model     String?
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@index([createdAt])
+  @@index([reason, createdAt])
 }
 
 model ProgressEvent {

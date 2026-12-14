@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  findFlags: vi.fn(),
   findFirst: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/src/lib/db/client", () => ({
     chatMessage: { create: mocks.createMessage },
     researchSource: { count: mocks.count, findMany: mocks.sourceRows },
     researchSection: { findMany: mocks.sections },
+    chatReplyFlag: { findMany: mocks.findFlags },
   },
 }));
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -89,6 +91,7 @@ const chapters = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.findFlags.mockResolvedValue([]);
   mocks.configured.mockReturnValue(true);
   mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: "psychology", researchQuestion: "Does sleep help memory?", archivedAt: null, template: "FIVE_CHAPTER" });
   mocks.sections.mockResolvedValue(chapters);

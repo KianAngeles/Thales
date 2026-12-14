@@ -1,3 +1,4 @@
+import type { ChatReplyFlagReason } from "@prisma/client";
 import type { NoSourcesCard, PapersCard } from "./chat-reply";
 import type { ChatTurnSectionCard } from "./chat-section-card";
 
@@ -18,8 +19,12 @@ export type ResearchChatTurn = {
   findingIdsBySource?: Record<string, string[]>;
   interrupted?: boolean;
   card?: ResearchChatTurnCard;
-  /** Id of the stored assistant message; set on card turns. */
+  /** Id of the stored assistant message; set on every assistant turn read from storage. */
   messageId?: string;
+  /** The student's flag on this reply, if any. */
+  flag?: { reason: ChatReplyFlagReason; note: string | null };
+  /** A real question exists to re-ask, so "Ask again" can be offered. */
+  canAskAgain?: boolean;
 };
 
 export type ResearchChatThread = { id: string; title: string; turns: ResearchChatTurn[] };
