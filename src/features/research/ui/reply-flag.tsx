@@ -34,7 +34,12 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
   const [reason, setReason] = useState<ChatReplyFlagReason | null>(null);
   const [text, setText] = useState("");
   const flagButton = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  // Which control should take focus once the next render has mounted it.
+  const pendingFocus = useRef<"form" | "flag" | "undo" | null>(null);
+  // Bumped by Undo so a quote still in flight cannot land on an unflagged reply.
+  const epoch = useRef(0);
   const [quote, setQuote] = useState<{ credits: number; question: string } | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
@@ -44,6 +49,7 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
     if (result.saved) {
       const chosen = String(formData.get("reason"));
       const typed = String(formData.get("note") ?? "").trim();
+      pendingFocus.current = "undo";
       setOpen(false);
       setText("");
       setReason(null);
@@ -54,6 +60,9 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
   const [unflagState, unflagAction, unflagging] = useActionState(async (prev: ReplyFlagFormState, formData: FormData) => {
     const result = await unflagReplyAction(prev, formData);
     if (result.saved) {
+      pendingFocus.current = "flag";
+      epoch.current += 1;
+      setQuoting(false);
       setQuote(null);
       setAskError(null);
       onFlagChange(undefined);
@@ -62,20 +71,30 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
   }, noState);
 
   useEffect(() => {
-    if (!open && restoreFocus.current) {
-      restoreFocus.current = false;
-      flagButton.current?.focus();
+    const target = pendingFocus.current;
+    if (!target) return;
+    const element = target === "form" ? formRef.current?.querySelector<HTMLElement>("input[type=radio]")
+      : target === "undo" ? undoButton.current : flagButton.current;
+    if (element) {
+      pendingFocus.current = null;
+      element.focus();
     }
-  }, [open]);
+  }, [open, flag]);
+
+  function openForm() {
+    pendingFocus.current = "form";
+    setOpen(true);
+  }
 
   function close() {
-    restoreFocus.current = true;
+    pendingFocus.current = "flag";
     setOpen(false);
   }
 
   async function fetchQuote() {
     setQuoting(true);
     setAskError(null);
+    const started = epoch.current;
     try {
       const response = await fetch("/api/research/messages/quote", {
         method: "POST",
@@ -83,15 +102,16 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
         body: JSON.stringify({ projectId, sessionId, messageId }),
       });
       const payload = await response.json().catch(() => null);
+      if (started !== epoch.current) return;
       if (response.ok && typeof payload?.credits === "number" && typeof payload?.question === "string") {
         setQuote({ credits: payload.credits, question: payload.question });
       } else {
         setAskError(typeof payload?.message === "string" ? payload.message : "The price could not be checked. Try again in a moment.");
       }
     } catch {
-      setAskError("The price could not be checked. Try again in a moment.");
+      if (started === epoch.current) setAskError("The price could not be checked. Try again in a moment.");
     } finally {
-      setQuoting(false);
+      if (started === epoch.current) setQuoting(false);
     }
   }
 
@@ -110,7 +130,7 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
         <form action={unflagAction} className={"flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 " + note}>
           <input type="hidden" name="messageId" value={messageId} />
           <span className="min-w-0 wrap-anywhere">You flagged this: {REPLY_FLAG_LABELS[flag.reason].toLowerCase()} · </span>
-          <button type="submit" disabled={unflagging}
+          <button ref={undoButton} type="submit" disabled={unflagging}
             className="min-h-11 rounded-control px-1 text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
             Undo
           </button>
@@ -141,7 +161,7 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
   if (!open) {
     return (
       <div className="mt-1 flex">
-        <button ref={flagButton} type="button" aria-expanded={false} onClick={() => setOpen(true)}
+        <button ref={flagButton} type="button" onClick={openForm}
           className={"min-h-11 rounded-control px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " + note}>
           Flag
         </button>
@@ -150,7 +170,7 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
   }
 
   return (
-    <form action={flagAction} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
+    <form ref={formRef} action={flagAction} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
       className="mt-2 flex min-w-0 flex-col gap-3 rounded-panel border border-border p-3">
       <input type="hidden" name="messageId" value={messageId} />
       <fieldset className="min-w-0">
@@ -167,10 +187,10 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
       </fieldset>
       <div className="flex min-w-0 flex-col gap-1">
         <label htmlFor={id + "-note"} className="text-ui text-body">Add a note (optional)</label>
-        <textarea id={id + "-note"} name="note" rows={2} maxLength={MAX_FLAG_NOTE} value={text}
+        <textarea id={id + "-note"} name="note" rows={2} maxLength={MAX_FLAG_NOTE} value={text} aria-describedby={id + "-count"}
           onChange={(event) => setText(event.target.value)}
           className="w-full min-w-0 resize-y rounded-control border border-border-strong bg-transparent px-2.5 py-2 text-ui text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-        <span className="font-mono text-label tabular-nums text-faint">{text.length} / {MAX_FLAG_NOTE}</span>
+        <span id={id + "-count"} className="font-mono text-label tabular-nums text-faint">{text.length} / {MAX_FLAG_NOTE}</span>
       </div>
       {flagState.message ? <p role="alert" className="text-meta text-warning">{flagState.message}</p> : null}
       <div className="flex flex-wrap items-center gap-2">

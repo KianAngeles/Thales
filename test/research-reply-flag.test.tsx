@@ -183,3 +183,37 @@ it("labels a re-asked question", () => {
   renderChat([{ ...q, askedAgain: true }, answer()]);
   expect(screen.getByText("Asked again")).toBeTruthy();
 });
+
+it("moves focus into the form on open, to Undo after flagging, and back to Flag after Undo", async () => {
+  renderChat([q, answer()]);
+  const form = openForm();
+  expect(form.contains(document.activeElement)).toBe(true);
+  fireEvent.click(screen.getByRole("radio", { name: "Something else" }));
+  fireEvent.submit(form);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo" })));
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Flag" })));
+});
+
+it("ignores a quote that arrives after Undo", async () => {
+  let resolve!: (r: Response) => void;
+  request.mockReturnValueOnce(new Promise<Response>((r) => { resolve = r; }));
+  renderChat([q, flagged()]);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await screen.findByRole("button", { name: "Flag" });
+  resolve(json({ credits: 7, question: "x" }));
+  await new Promise((r) => setTimeout(r, 20));
+  fireEvent.click(screen.getByRole("button", { name: "Flag" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Something else" }));
+  fireEvent.submit(screen.getByRole("group", { name: "What's wrong?" }).closest("form")!);
+  await screen.findByRole("button", { name: "Undo" });
+  expect(screen.queryByText(/up to 7 credits/)).toBeNull();
+});
+
+it("links the counter to the note", () => {
+  renderChat([q, answer()]);
+  openForm();
+  const note = screen.getByLabelText(/note/i);
+  expect(document.getElementById(note.getAttribute("aria-describedby")!)?.textContent).toBe("0 / 500");
+});
