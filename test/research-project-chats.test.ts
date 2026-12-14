@@ -54,7 +54,7 @@ vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.be
 import { POST } from "@/app/api/research/messages/route";
 import { listProjectResearchChats, listRecentResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
-import { continueResearchReply, readResearchReply, researchReplyFailure } from "@/src/features/research/domain/chat-reply";
+import { continueResearchReply, readResearchReply, researchReplyFailure, storeAskAgainQuestion } from "@/src/features/research/domain/chat-reply";
 
 const project = "project-one";
 const ownScope = {
@@ -391,4 +391,16 @@ it("sends saved replies back to the model in this pack's labels, never source id
     { role: "USER", content: "Compare" },
     { role: "ASSISTANT", content: "Workload matters [S1.2]. Gone [S1]." },
   ]);
+});
+
+it("shows an ask-again question as its text, marked askedAgain", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat", title: "t", messages: [
+      { id: "u1", role: "USER", content: storeAskAgainQuestion("Why sleep?", "NO_SOURCE") },
+      { id: "u2", role: "USER", content: "Plain" },
+    ],
+  });
+  const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
+  expect(turns[0]).toMatchObject({ role: "user", text: "Why sleep?", askedAgain: true });
+  expect(turns[1].askedAgain).toBeUndefined();
 });

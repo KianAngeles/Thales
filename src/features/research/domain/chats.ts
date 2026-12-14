@@ -25,6 +25,8 @@ export type ResearchChatTurn = {
   flag?: { reason: ChatReplyFlagReason; note: string | null };
   /** A real question exists to re-ask, so "Ask again" can be offered. */
   canAskAgain?: boolean;
+  /** A student message that re-asked a question after a flag; shown as "Asked again". */
+  askedAgain?: boolean;
 };
 
 export type ResearchChatThread = { id: string; title: string; turns: ResearchChatTurn[] };

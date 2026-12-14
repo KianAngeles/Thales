@@ -1,7 +1,7 @@
 import "server-only";
 
 import { ChatMessageRole, ChatSessionMode, ChatSessionSurface } from "@prisma/client";
-import { findRealQuestion, readResearchReply } from "@/src/features/research/domain/chat-reply";
+import { findRealQuestion, readAskAgainQuestion, readResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
 import { annotateResearchCards } from "@/src/features/research/server/chat-search";
 import { annotateSectionCards } from "@/src/features/research/server/chat-section-card";
@@ -74,6 +74,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
       const reply = replies[index];
       const card = sectionCards[index] ?? cards[index];
       const flag = flagByMessage.get(message.id);
+      const askedAgain = message.role === ChatMessageRole.USER ? readAskAgainQuestion(message.content) : null;
       return {
         role: message.role === ChatMessageRole.USER ? "user" : "assistant",
         ...(reply
@@ -84,7 +85,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
             ...(flag ? { flag } : {}),
             canAskAgain: findRealQuestion(chat.messages, message.id) !== null,
           }
-          : { text: message.content }),
+          : { text: askedAgain?.text ?? message.content, ...(askedAgain ? { askedAgain: true } : {}) }),
         provider: message.provider ?? undefined,
         model: message.model ?? undefined,
         sourceIds: message.researchSourceIds?.length ? message.researchSourceIds : undefined,

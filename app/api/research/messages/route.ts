@@ -22,17 +22,17 @@ import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
+import { buildResearchHistory } from "@/src/features/research/server/chat-history";
 import {
   buildNoSourcesCard,
   countProjectSources,
-  historyTextForCard,
   readAnnotatedCard,
   runChatPaperSearch,
   saveChatExchange,
 } from "@/src/features/research/server/chat-search";
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
-import { historyFindingCitations, storeFindingCitations } from "@/src/features/research/domain/chat-citations";
+import { storeFindingCitations } from "@/src/features/research/domain/chat-citations";
 import { readResearchCard, readResearchReply, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
@@ -67,15 +67,6 @@ function ndjsonResponse(events: Record<string, unknown>[]) {
   return new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
     headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform" },
   });
-}
-
-// A saved reply stores [@source#finding]; the model is shown this pack's
-// [S2.3] instead, since the citation rule forbids source ids.
-function historyText(content: string, pack: { sourceIds: string[]; findingIdsBySource?: Record<string, string[]> }) {
-  const card = readResearchCard(content);
-  return card
-    ? historyTextForCard(card)
-    : historyFindingCitations(readResearchReply(content).text, pack.sourceIds, pack.findingIdsBySource ?? {});
 }
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -314,7 +305,7 @@ export async function POST(request: NextRequest) {
           messages: {
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: HISTORY_WINDOW,
-            select: { role: true, content: true },
+            select: { id: true, role: true, content: true },
           },
         },
       })
@@ -362,15 +353,7 @@ export async function POST(request: NextRequest) {
   }
 
   const history = existingSession
-    ? [...existingSession.messages].reverse().map((entry) => ({
-        role:
-          entry.role === ChatMessageRole.USER
-            ? ("USER" as const)
-            : ("ASSISTANT" as const),
-        content: entry.role === ChatMessageRole.USER
-          ? entry.content
-          : historyText(entry.content, context),
-      }))
+    ? await buildResearchHistory(appUser.id, [...existingSession.messages].reverse(), context)
     : [];
 
   const preferences = await readPreferences(appUser.id);
