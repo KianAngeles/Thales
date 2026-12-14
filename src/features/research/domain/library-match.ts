@@ -7,11 +7,11 @@ export type LibraryCandidate = { id: string; title: string; createdAt: Date; ope
 // so a heading may carry leading # or emphasis markers.
 const HEADING_LEAD = String.raw`^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?[ \t]*`;
 // A references heading may be numbered ("5. References", "12) References",
-// "V. REFERENCES"). A roman numeral needs its "." or ")" so prose such as
+// "V. REFERENCES") or worded as "Reference list". A roman numeral needs its "." or ")" so prose such as
 // "Civil references..." is not read as one.
 const SECTION_NUMBER = String.raw`(?:(?:\d+(?:\.\d+)*[.)]?|[ivxlc]+[.)])[ \t]+(?:\*\*|__)?[ \t]*)?`;
 const REFERENCES_LINE = new RegExp(
-  HEADING_LEAD + SECTION_NUMBER + String.raw`(?:references|bibliography|works[ \t]+cited|literature[ \t]+cited)\b`, "im",
+  HEADING_LEAD + SECTION_NUMBER + String.raw`(?:references|reference[ \t]+list|bibliography|works[ \t]+cited|literature[ \t]+cited)\b`, "im",
 );
 const ABSTRACT_LINE = new RegExp(HEADING_LEAD + String.raw`abstract\b`, "im");
 const KEYWORDS_LINE = new RegExp(HEADING_LEAD + String.raw`keywords?[ \t]*(?:\*\*|__)?[ \t]*:`, "im");

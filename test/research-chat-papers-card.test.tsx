@@ -734,3 +734,14 @@ it("with only the Library group, the header counts only papers still in the Libr
   expect(screen.getByText("1 from your Library")).toBeTruthy();
   expect(screen.queryByText("2 from your Library")).toBeNull();
 });
+
+it("with only the Library group and every match removed since, the header reads 0 from your Library", () => {
+  render(<ChatPapersCard card={libCard([], { libraryLive: { d1: { state: "removed" }, d2: { state: "removed" } } })} {...ids} />);
+  expect(screen.getByText("0 from your Library")).toBeTruthy();
+  expect(screen.queryByText("0 results")).toBeNull();
+});
+
+it("with only the Library group and no live state yet, the header counts every match", () => {
+  render(<ChatPapersCard card={libCard([], { libraryLive: undefined })} {...ids} />);
+  expect(screen.getByText("2 from your Library")).toBeTruthy();
+});
