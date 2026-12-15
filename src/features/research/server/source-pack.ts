@@ -179,14 +179,47 @@ function renderCard(source: {
 export async function assembleSourcePack(
   userId: string,
   projectId: string,
+  options: { onlyIds?: readonly string[] } = {},
 ): Promise<SourcePackResult> {
-  const sources = await prisma.researchSource.findMany({
+  const result = packFromSources(await loadProjectSourceRows(userId, projectId));
+
+  return options.onlyIds ? restrictPack(result, options.onlyIds) : result;
+}
+
+/** The project's rows, owner-scoped, for callers that need them beside the pack. */
+export async function loadProjectSourceRows(userId: string, projectId: string) {
+  return prisma.researchSource.findMany({
     where: { projectId, userId },
     orderBy: { position: "asc" },
     select: packSourceSelect,
   });
+}
 
-  return packFromSources(sources);
+/**
+ * The same pack, kept to the given papers, in the given order.
+ *
+ * Each kept paper's text, finding ids and finding offsets are carried over
+ * untouched: a card is rendered once, against the budget the *whole* pack
+ * needed, so a smaller set never makes one longer. Only `index` is renumbered
+ * 1..k, and `pack` and `sourceIds` are rebuilt to describe what is left. An id
+ * that is not in the pack is ignored; `excluded` and `rows` are unchanged.
+ */
+export function restrictPack(
+  result: SourcePackResult,
+  ids: readonly string[],
+): SourcePackResult {
+  const byId = new Map(result.packed.map((entry) => [entry.id, entry]));
+  const packed = [...new Set(ids)]
+    .map((id) => byId.get(id))
+    .filter((entry): entry is PackedSource => entry !== undefined)
+    .map((entry, index) => ({ ...entry, index: index + 1 }));
+
+  return {
+    ...result,
+    packed,
+    pack: buildSourcePack(packed),
+    sourceIds: packed.map((entry) => entry.id),
+  };
 }
 
 export type SectionPackResult = SourcePackResult & {

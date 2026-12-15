@@ -350,3 +350,38 @@ describe("multi-line claims cannot shift finding numbers", () => {
     expect(renderPack(result.packed)).toContain("Findings:\n- A\n- B\n- C\nD (p. 2)\n- E");
   });
 });
+
+describe("restricting the pack", () => {
+  const three = () => [
+    source({ id: "a", position: 0, title: "Alpha" }),
+    source({ id: "b", position: 1, title: "Beta" }),
+    source({ id: "c", position: 2, title: "Gamma" }),
+  ];
+
+  it("keeps each chosen card byte for byte and renumbers in the given order", async () => {
+    mocks.findMany.mockResolvedValue(three());
+
+    const all = await assembleSourcePack("user-1", "p1");
+    const subset = await assembleSourcePack("user-1", "p1", { onlyIds: ["c", "a"] });
+
+    expect(subset.packed.map((entry) => [entry.id, entry.index])).toEqual([
+      ["c", 1],
+      ["a", 2],
+    ]);
+    expect(subset.packed[0].text).toBe(all.packed[2].text);
+    expect(subset.packed[0].findingStarts).toEqual(all.packed[2].findingStarts);
+    expect(subset.sourceIds).toEqual(["c", "a"]);
+    expect(subset.pack.byIndex.get(1)).toBe("c");
+    expect(subset.pack.byIndex.has(3)).toBe(false);
+    expect(subset.excluded).toEqual(all.excluded);
+  });
+
+  it("is unchanged without options and ignores unknown ids", async () => {
+    mocks.findMany.mockResolvedValue(three());
+
+    expect((await assembleSourcePack("user-1", "p1")).packed).toHaveLength(3);
+    expect(
+      (await assembleSourcePack("user-1", "p1", { onlyIds: ["zzz", "b"] })).sourceIds,
+    ).toEqual(["b"]);
+  });
+});
