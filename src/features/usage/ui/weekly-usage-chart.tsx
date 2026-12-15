@@ -5,13 +5,13 @@ import type { WeeklyUsage, WeeklyUsageRow } from "@/src/features/usage/domain/we
 // JS: the tooltip is CSS (hover or keyboard focus on the bar), and the same
 // numbers are in the bar's aria-label and in a visually hidden table.
 
-// Four existing tokens that stay apart in both themes: from strongest to
-// faintest ink in light, and the reverse ladder in dark.
+// Four existing tokens, each at least ~2:1 against the surface-2 track in both
+// themes (foreground, muted, disabled, warning); segments are separated by a 1px gap.
 const tones: Record<UsageGroup, string> = {
   "research-writing": "bg-foreground",
   chat: "bg-muted",
   "study-material": "bg-disabled",
-  sources: "bg-border-stronger",
+  sources: "bg-warning",
 };
 
 /** The day key is a calendar date, so it is formatted as one in UTC: the server's zone cannot shift it. */
@@ -50,7 +50,7 @@ export function WeeklyUsageChart({ weekly }: { weekly: WeeklyUsage }) {
                 aria-label={`${label}: ${describe(row)}. Total ${row.total.toLocaleString()}`}
                 className="group relative min-w-[40%] flex-[0_0_60%] rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="flex h-2 w-full overflow-hidden rounded-[4px] bg-border-strong">
+                <div className="flex h-2 w-full gap-px overflow-hidden rounded-[4px] border border-border-strong bg-surface-2">
                   {largest > 0
                     ? groupLabels.map(([group]) => {
                         const value = row.groups[group];
