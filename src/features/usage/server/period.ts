@@ -11,6 +11,11 @@ import {
   resolveUsageBand,
 } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import {
+  buildWeeklyUsage,
+  lastSevenDayKeys,
+  type WeeklyUsage,
+} from "@/src/features/usage/domain/weekly-usage";
 
 type ReservedUsageEntry = { id: string };
 
@@ -392,6 +397,31 @@ type UsageBreakdownRow = {
   geminiRequests: number;
 };
 
+/**
+ * What a student is shown for one period: the settled credits per feature,
+ * less the credits section Draft absorbed (settled total minus what the
+ * period actually charged, never below zero), which all sit in
+ * RESEARCH_WRITING. Rows left at zero or below are dropped. Shared by today's
+ * card and the weekly read so the two can never disagree.
+ */
+export function adjustForAbsorbedCredits(
+  rows: ReadonlyArray<{ feature: UsageFeature | null; actualCredits: number }>,
+  spentCredits: number,
+): Array<{ feature: UsageFeature; credits: number }> {
+  const settledCredits = rows.reduce((total, row) => total + row.actualCredits, 0);
+  const absorbedCredits = Math.max(0, settledCredits - spentCredits);
+
+  return rows
+    .flatMap(({ feature, actualCredits }) => feature
+      ? [{
+          feature,
+          credits: actualCredits - (feature === UsageFeature.RESEARCH_WRITING ? absorbedCredits : 0),
+        }]
+      : [],
+    )
+    .filter((row) => row.credits > 0);
+}
+
 export async function readUsageSnapshot(input: {
   userId: string;
   timeZone: string | null | undefined;
@@ -432,12 +462,6 @@ export async function readUsageSnapshot(input: {
   const percent = usagePercent({ ...period, spentCredits, geminiRequests });
   const remainingCredits = Math.max(0, period.allowanceCredits - spentCredits);
 
-  // Only section Draft can absorb credits, all within RESEARCH_WRITING.
-  // Use the period's charged total to keep the student breakdown in sync
-  // while retaining unmodified provider totals in the usage entries.
-  const actualCredits = breakdown.reduce((total, row) => total + row.actualCredits, 0);
-  const absorbedCredits = Math.max(0, actualCredits - spentCredits);
-
   let estimatedRequestsRemaining: number | null = null;
 
   if (recentChatTurns.length >= minSamplesForForecast) {
@@ -460,16 +484,11 @@ export async function readUsageSnapshot(input: {
     geminiRequestAllowance: period.geminiRequestAllowance,
     estimatedRequestsRemaining,
     resetsAt: period.periodEnd.toISOString(),
-    breakdown: breakdown
-      .flatMap(({ feature, actualCredits }) => feature
-        ? [{
-            feature,
-            credits: actualCredits - (feature === UsageFeature.RESEARCH_WRITING ? absorbedCredits : 0),
-          }]
-        : [],
-      )
-      .filter((row) => row.credits > 0)
-      .sort((a, b) => b.credits - a.credits),
+    // Only section Draft can absorb credits; the student breakdown follows
+    // the period's charged total while the entries keep provider totals.
+    breakdown: adjustForAbsorbedCredits(breakdown, spentCredits).sort(
+      (a, b) => b.credits - a.credits,
+    ),
   };
 }
 
@@ -488,3 +507,55 @@ export const getUsageSnapshotForUser = cache(
   (userId: string, timeZone: string | null | undefined) =>
     readUsageSnapshot({ userId, timeZone }),
 );
+
+type WeeklyUsageRow = {
+  dayKey: string;
+  feature: UsageFeature | null;
+  actualCredits: number;
+  spentCredits: number;
+};
+
+/**
+ * The last seven local days of settled usage, from one query.
+ *
+ * Each day is the period's own `dayKey`, so an entry belongs to the local day
+ * its period was opened for, not to the UTC day of its timestamp. Every day
+ * gets the same absorbed-credit adjustment as today's card, using that
+ * period's `spentCredits` from the same statement.
+ */
+export async function readWeeklyUsage(
+  userId: string,
+  timeZone: string,
+  now: Date = new Date(),
+): Promise<WeeklyUsage> {
+  const todayKey = getZonedDayKey(now, resolveTimeZone(timeZone));
+  const dayKeys = lastSevenDayKeys(todayKey);
+
+  const rows = await prisma.$queryRaw<WeeklyUsageRow[]>(Prisma.sql`
+    SELECT "period"."dayKey" AS "dayKey",
+           "entry"."feature"::text AS "feature",
+           COALESCE(SUM("entry"."actualCredits"), 0)::integer AS "actualCredits",
+           "period"."spentCredits"
+      FROM "UsagePeriod" AS "period"
+      LEFT JOIN "UsageEntry" AS "entry"
+        ON "entry"."periodId" = "period"."id" AND "entry"."status" = 'SETTLED'
+     WHERE "period"."userId" = ${userId}
+       AND "period"."dayKey" IN (${Prisma.join(dayKeys)})
+     GROUP BY "period"."dayKey", "entry"."feature", "period"."spentCredits"
+  `);
+
+  const byDay = new Map<string, WeeklyUsageRow[]>();
+  for (const row of rows) {
+    byDay.set(row.dayKey, [...(byDay.get(row.dayKey) ?? []), row]);
+  }
+
+  const sums = [...byDay].flatMap(([dayKey, dayRows]) =>
+    // One period per day (userId_dayKey unique), and the GROUP BY carries its spentCredits, so the first row is enough.
+    adjustForAbsorbedCredits(dayRows, dayRows[0]?.spentCredits ?? 0).map((row) => ({
+      dayKey,
+      ...row,
+    })),
+  );
+
+  return buildWeeklyUsage(todayKey, sums);
+}

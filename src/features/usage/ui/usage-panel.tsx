@@ -1,42 +1,18 @@
-import { UsageFeature } from "@prisma/client";
 import { ProgressBar } from "@/src/ui/usage-meter";
 import { bandLabels, usageTooltip } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import { WeeklyUsageChart } from "@/src/features/usage/ui/weekly-usage-chart";
+import type { WeeklyUsage } from "@/src/features/usage/domain/weekly-usage";
+import { featureGroups, groupLabels, type UsageGroup } from "@/src/features/usage/domain/usage-groups";
 
 // The usage card on the settings page. A server component: settings already
 // reads its data directly, and this card never has to react to anything
 // mid-page the way the sidebar meter does.
 
-type UsageGroup = "research-writing" | "chat" | "study-material" | "sources";
-
-// Today's credits in four lines a student can read at a glance, always all
-// four so an unused one reads as 0 rather than going missing. Every feature
-// has to name a group, so a new one cannot drop out of the total unnoticed.
-const featureGroups: Record<UsageFeature, UsageGroup> = {
-  // Every Research generation that produces prose: the question coach, the
-  // outline, draft and critique passes.
-  [UsageFeature.RESEARCH_WRITING]: "research-writing",
-  [UsageFeature.CHAT]: "chat",
-  [UsageFeature.SUMMARY]: "study-material",
-  [UsageFeature.FLASHCARDS]: "study-material",
-  [UsageFeature.QUIZ]: "study-material",
-  [UsageFeature.COLLECTION_QUIZ]: "study-material",
-  [UsageFeature.REMEDIATION_FLASHCARDS]: "study-material",
-  [UsageFeature.RESEARCH_SOURCE_CARD]: "sources",
-  [UsageFeature.RESEARCH_SOURCE_METADATA]: "sources",
-  [UsageFeature.RESEARCH_SYNTHESIS]: "sources",
-};
-
-const groupLabels: ReadonlyArray<[UsageGroup, string]> = [
-  ["research-writing", "Research writing"],
-  ["chat", "Chat replies"],
-  ["study-material", "Summaries, flashcards and quizzes"],
-  ["sources", "Source cards, citations and synthesis"],
-];
-
 export function UsagePanel({
   usage,
   timeZone,
+  weekly,
 }: {
   usage: UsageSnapshot;
   /**
@@ -45,6 +21,7 @@ export function UsagePanel({
    * user their day resets at 4:00 PM.
    */
   timeZone: string;
+  weekly: WeeklyUsage;
 }) {
   const resets = new Date(usage.resetsAt);
   const resetTime = Number.isNaN(resets.getTime())
@@ -101,6 +78,8 @@ export function UsagePanel({
           </div>
         ))}
       </dl>
+
+      <WeeklyUsageChart weekly={weekly} />
 
       <div className="flex flex-col gap-1 text-label leading-normal text-faint">
         <p>

@@ -19,7 +19,7 @@ import {
 import { getFlashcardCountForCurrentUser } from "@/src/features/flashcards/server/flashcards";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
-import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
+import { getUsageSnapshotForUser, readWeeklyUsage } from "@/src/features/usage/server/period";
 
 // The body of the /settings page: every section, in page order.
 //
@@ -59,7 +59,11 @@ export async function SettingsContent({
   // Only for the auth method: the provider lives on the Supabase user, not on
   // the Prisma record the rest of this reads.
   const currentUser = await getCurrentUserState();
-  const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
+  const timeZone = resolveTimeZone(appUser.timeZone);
+  const [usage, weekly] = await Promise.all([
+    getUsageSnapshotForUser(appUser.id, appUser.timeZone),
+    readWeeklyUsage(appUser.id, timeZone),
+  ]);
   const preferences = await readPreferences(appUser.id);
   // Only for the reset row's confirmation, which has to name what it is about
   // to touch rather than say "all cards" over an unknown number.
@@ -75,7 +79,6 @@ export async function SettingsContent({
   const googleIdentity = identities.find(
     (identity) => identity.provider === "google",
   );
-  const timeZone = resolveTimeZone(appUser.timeZone);
 
   return (
     <SettingsShell initialSection={initialSection}>
@@ -134,7 +137,7 @@ export async function SettingsContent({
         identityCount={identities.length}
         googleEnabled={getGoogleAuthState().enabled}
       />
-      <UsageSection usage={usage} timeZone={timeZone} />
+      <UsageSection usage={usage} timeZone={timeZone} weekly={weekly} />
       <PlanSection usage={usage} timeZone={timeZone} />
       <DataPrivacySection accountDeletionEnabled={isSupabaseAdminConfigured()} />
     </SettingsShell>
