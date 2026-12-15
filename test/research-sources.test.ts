@@ -535,7 +535,7 @@ describe("ownership on the entry points added since", () => {
     expect(data).not.toHaveProperty("cardPartialRead");
   });
 
-  it("scopes auto-filled metadata to both source and user", async () => {
+  it("scopes auto-filled metadata to both source and user, and only while unconfirmed and empty", async () => {
     await applyExtractedMetadata("user-1", "s1", {
       title: "A paper",
       authors: [],
@@ -545,7 +545,14 @@ describe("ownership on the entry points added since", () => {
     });
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "s1",
+          userId: "user-1",
+          metadataVerified: false,
+          year: null,
+        }),
+      }),
     );
   });
 

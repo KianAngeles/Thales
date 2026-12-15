@@ -97,8 +97,13 @@ export async function fillAiDetails(input: {
   const preferredProvider = (await readPreferences(userId)).preferredProvider;
   let filled = 0;
 
-  for (const source of eligible) {
+  for (const listed of eligible) {
     try {
+      // The loop can run for minutes. A source the student confirmed or filled
+      // in meanwhile is skipped before it is metered, not charged and discarded.
+      const source = (await readEligible(userId, projectId, [listed.id])).find((row) => row.id === listed.id);
+      if (!source) continue;
+
       const metered = await runMetered(
         {
           userId,
@@ -121,7 +126,9 @@ export async function fillAiDetails(input: {
 
       if (!metered.value) continue;
 
-      await applyExtractedMetadata(userId, source.id, metered.value);
+      // Conditional in the write itself: false means it was confirmed after
+      // the re-check above, and nothing was overwritten.
+      if (!(await applyExtractedMetadata(userId, source.id, metered.value))) continue;
       // The AI step can write an abstract, which changes the access tier; the
       // tier is derived from stored state, so every writer re-derives it.
       await refreshAccessTier(userId, source.id);
@@ -130,7 +137,7 @@ export async function fillAiDetails(input: {
       // Every remaining source would be refused the same way.
       if (isUsageLimitError(error)) return { filled, message: error.message };
 
-      console.warn(`[research.metadata] could not fill in details for ${source.id}: ${toMessage(error)}`);
+      console.warn(`[research.metadata] could not fill in details for ${listed.id}: ${toMessage(error)}`);
     }
   }
 

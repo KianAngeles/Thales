@@ -341,7 +341,18 @@ export async function applyExtractedMetadata(
   },
 ): Promise<boolean> {
   const result = await prisma.researchSource.updateMany({
-    where: { id: sourceId, userId },
+    // The write is conditional, and not by a parameter: the student may confirm
+    // or fill in this source while an AI pass is still running, and what they
+    // wrote must never be overwritten. Matches only a source that is still
+    // unconfirmed and has no authors, year or DOI.
+    where: {
+      id: sourceId,
+      userId,
+      metadataVerified: false,
+      year: null,
+      OR: [{ doi: null }, { doi: "" }],
+      AND: [{ OR: [{ authors: { equals: Prisma.DbNull } }, { authors: { equals: [] } }] }],
+    },
     data: {
       title: metadata.title,
       authors: metadata.authors,

@@ -221,6 +221,31 @@ describe("filling in details with AI", () => {
     expect(mocks.applyExtractedMetadata).toHaveBeenCalledWith("user-1", "s1", expect.anything());
   });
 
+  it("re-checks each source right before it runs, so one confirmed mid-run is not charged or overwritten", async () => {
+    // The first read (the quote) sees both; by the time s2's turn comes the
+    // student has confirmed it.
+    mocks.findMany
+      .mockResolvedValueOnce([row("s1"), row("s2")])
+      .mockResolvedValueOnce([row("s1")])
+      .mockResolvedValueOnce([]);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.filled).toBe(1);
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    expect(mocks.applyExtractedMetadata).toHaveBeenCalledTimes(1);
+    expect(mocks.applyExtractedMetadata).toHaveBeenCalledWith("user-1", "s1", expect.anything());
+  });
+
+  it("does not count a source whose guarded write matched nothing", async () => {
+    mocks.applyExtractedMetadata.mockResolvedValueOnce(false);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.filled).toBe(1);
+    expect(mocks.refreshAccessTier).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses another user's source: nothing runs, nothing is charged", async () => {
     mocks.findMany.mockResolvedValue([]);
 
