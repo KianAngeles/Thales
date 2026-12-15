@@ -13,12 +13,13 @@ import { maxStudyPartnerMessageCharacters, validateStudyPartnerMessage } from "@
 import { Button } from "@/src/ui/button";
 import { Menu, MenuItem } from "@/src/ui/menu";
 import { ComposerSendButton, composerControlClass, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
+import { RESEARCH_ASK_SUGGESTIONS } from "@/src/features/research/domain/chat-source-selection";
 
 const modes = {
   ask: {
     label: "Ask", destination: "Project chat",
     placeholder: "Ask your sources anything…",
-    suggestions: ["Which of my sources disagree?", "What does the strongest study find?", "Summarise what my sources say"],
+    suggestions: RESEARCH_ASK_SUGGESTIONS,
   },
   search: {
     label: "Search", destination: "Find scholarly sources",
