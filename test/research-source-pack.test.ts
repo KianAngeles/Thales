@@ -165,6 +165,9 @@ describe("numbering", () => {
 
     expect(rendered).toContain("=== [S1] ===");
     expect(rendered).toContain("=== [S2] ===");
+    // The author line is the chat's alone.
+    expect(rendered).not.toContain("Authors:");
+    expect(renderPack(result.packed, { numberFindings: true })).not.toContain("Authors:");
   });
 });
 

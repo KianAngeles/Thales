@@ -355,7 +355,16 @@ export function packFromSources(
  */
 export function renderPack(
   packed: PackedSource[],
-  options: { numberFindings?: boolean } = {},
+  options: {
+    numberFindings?: boolean;
+    /**
+     * One extra line per source id, shown right under its header. Added after
+     * the finding markers are rewritten (their offsets are into `text`) and
+     * outside the card budget, so a card's own text is the same with or
+     * without it. The chat's alone.
+     */
+    headerLines?: ReadonlyMap<string, string>;
+  } = {},
 ): string {
   return packed
     .map((source) => {
@@ -367,7 +376,8 @@ export function renderPack(
           text = `${text.slice(0, at)}F${number}: ${text.slice(at + 2)}`;
         }
       }
-      return `=== [S${source.index}] ===\n${text}`;
+      const header = options.headerLines?.get(source.id);
+      return `=== [S${source.index}] ===\n${header ? `${header}\n` : ""}${text}`;
     })
     .join("\n\n");
 }

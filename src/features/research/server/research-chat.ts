@@ -14,7 +14,7 @@ import {
   type SelectableSource,
 } from "@/src/features/research/domain/chat-source-selection";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
-import { readAuthors } from "@/src/features/research/domain/source-fields";
+import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
 import {
   loadProjectSourceRows,
   packFromSources,
@@ -157,12 +157,25 @@ export async function buildResearchChatContext(
       cite: chatSourceCite(labelled(id)),
     }));
 
+  // The model must be able to see a named author on the card itself; the
+  // "Also in this project" list shows authors, so without this a sent paper
+  // looks absent when asked about by author. Outside the card budget.
+  const authorLines = new Map<string, string>();
+
+  for (const { id } of pack.packed) {
+    const names = formatAuthorList(readAuthors(rowById.get(id)?.authors));
+
+    if (names) {
+      authorLines.set(id, `Authors: ${names}`);
+    }
+  }
+
   const text = [
     ...CHAT_RULES,
     "",
     `The project: ${projectTitle}`,
     `The ${pack.packed.length} sources:`,
-    renderPack(pack.packed, { numberFindings: true }),
+    renderPack(pack.packed, { numberFindings: true, headerLines: authorLines }),
     ...(selection.mode === "subset" && notSent.length > 0
       ? ["", NOT_SENT_HEADER, ...notSent.map((entry) => entry.label)]
       : []),

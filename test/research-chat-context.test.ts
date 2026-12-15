@@ -87,11 +87,29 @@ describe("buildResearchChatContext", () => {
     const cardOf = (c: typeof all, id: string) =>
       c!.document.extractedText
         .split(/=== \[S\d+\] ===\n/)
-        .find((part) => part.startsWith(`Title: ${rows.find((r) => r.id === id)!.title}`))!
+        .find((part) => part.includes(`Title: ${rows.find((r) => r.id === id)!.title}`))!
         .split("\n\n")[0];
 
     expect(cardOf(ctx, "s3")).toBe(cardOf(all, "s3"));
     expect(ctx!.findingIdsBySource).toEqual({ s3: ["f3"], s5: ["f5"] });
+  });
+
+  it("names each paper's authors right under its header, the same for subset and all", async () => {
+    mocks.findMany.mockResolvedValue([
+      { ...row(0), authors: [{ family: "Morgan", given: "A" }, { family: "De Leon", given: "B" }] },
+      { ...row(1), authors: [] },
+      ...rows.slice(2),
+    ]);
+    const all = await buildResearchChatContext("u", "p", "T");
+    const sub = await buildResearchChatContext("u", "p", "T", { question: "Explain Morgan 2010" });
+
+    for (const ctx of [all, sub]) {
+      expect(ctx!.document.extractedText).toContain(
+        "=== [S1] ===\nAuthors: Morgan and De Leon\nTitle: Study of sleep duration number 0",
+      );
+    }
+    expect(all!.document.extractedText).toContain("=== [S2] ===\nTitle: Study of teacher workload");
+    expect(all!.document.extractedText).toContain("\nF1: ");
   });
 
   it("replaces the old not-in-this-list rule with the new one", async () => {
