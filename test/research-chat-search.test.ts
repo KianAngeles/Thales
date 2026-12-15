@@ -92,13 +92,14 @@ const chapters = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(console, "info").mockImplementation(() => {});
   mocks.findFlags.mockResolvedValue([]);
   mocks.configured.mockReturnValue(true);
   mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: "psychology", researchQuestion: "Does sleep help memory?", archivedAt: null, template: "FIVE_CHAPTER" });
   mocks.sections.mockResolvedValue(chapters);
   mocks.pick.mockResolvedValue([]);
   mocks.annotate.mockImplementation(async (_u: string, _p: string, cards: unknown[]) => cards.map((card) => (card ? { ...(card as object), live: { state: "ready" } } : undefined)));
-  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["s1"] });
+  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["s1"], availableCount: 1, selection: { ids: ["s1"], mode: "all", reason: "small-project" }, notSent: [] });
   mocks.matches.mockResolvedValue([]);
   mocks.needing.mockResolvedValue([]);
   mocks.count.mockResolvedValue(0);

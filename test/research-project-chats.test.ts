@@ -57,6 +57,7 @@ import { WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/resear
 import { continueResearchReply, readResearchReply, researchReplyFailure, storeAskAgainQuestion } from "@/src/features/research/domain/chat-reply";
 
 const project = "project-one";
+const allSent = { availableCount: 1, selection: { ids: ["source-1"], mode: "all", reason: "small-project" }, notSent: [] };
 const ownScope = {
   userId: "owner",
   researchProjectId: project,
@@ -67,11 +68,12 @@ const ownScope = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(console, "info").mockImplementation(() => {});
   mocks.findFlags.mockResolvedValue([]);
   mocks.createMessage.mockResolvedValue({ id: "reply-1" });
   mocks.streamReply.mockImplementation(async function* () { yield { type: "chunk", text: "Saved reply" }; });
   mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
-  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["source-1"] });
+  mocks.buildContext.mockResolvedValue({ ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"] });
   mocks.beginTurn.mockResolvedValue({
     run: (work: () => Promise<void>) => work(),
     settle: async () => ({}),
@@ -98,7 +100,7 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
 
   try {
     const result = (await (await post(null, question)).text()).trim().split("\n").map((line) => JSON.parse(line));
-    expect(result).toContainEqual({ type: "interrupted", text: partial, messageId: "reply-1", canAskAgain: true });
+    expect(result).toContainEqual({ type: "interrupted", text: partial, messageId: "reply-1", canAskAgain: true, givenCount: 1, availableCount: 1 });
     expect(result.some((event) => event.type === "error")).toBe(false);
     const stored = mocks.createMessage.mock.calls[0][0].data;
     expect(readResearchReply(stored.content)).toEqual({ text: partial, interrupted: true });
@@ -111,7 +113,7 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
       ],
     });
     await expect(readProjectResearchChat("owner", project, "saved-chat")).resolves.toMatchObject({
-      turns: expect.arrayContaining([{ role: "assistant", text: partial, interrupted: true, messageId: "a1", canAskAgain: false, provider: "GEMINI", model: "fixture", sourceIds: ["source-1"] }]),
+      turns: expect.arrayContaining([{ role: "assistant", text: partial, interrupted: true, messageId: "a1", canAskAgain: false, provider: "GEMINI", model: "fixture", sourceIds: ["source-1"], givenCount: 1 }]),
     });
     mocks.update.mockResolvedValue({ id: "saved-chat" });
     const followingReply = await post("saved-chat", continueResearchReply);
@@ -334,21 +336,21 @@ it("creates a fresh workspace thread titled from its first message", async () =>
 it("stores [S1.2] as a stable reference and sends the stored text on saved", async () => {
   mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
   mocks.buildContext.mockResolvedValue({
-    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   mocks.streamReply.mockImplementationOnce(async function* () {
     yield { type: "chunk", text: "Workload matters [S1.2][S1]." };
   });
   const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
   const stored = "Workload matters [@source-1#f2][S1].";
-  expect(result).toContainEqual({ type: "saved", text: stored, messageId: "reply-1", canAskAgain: true });
+  expect(result).toContainEqual({ type: "saved", text: stored, messageId: "reply-1", canAskAgain: true, givenCount: 1, availableCount: 1 });
   expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored });
 });
 
 it("sends the pack's finding numbers with the session, so a streamed [S1.2] resolves as the save will", async () => {
   mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
   mocks.buildContext.mockResolvedValue({
-    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   const [session] = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
   expect(session).toMatchObject({
@@ -360,7 +362,7 @@ it("rewrites an interrupted reply the same way", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
   mocks.buildContext.mockResolvedValue({
-    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   mocks.streamReply.mockImplementationOnce(async function* () {
     yield { type: "chunk", text: "- Group by theme [S1.1].\n-" };
@@ -369,7 +371,7 @@ it("rewrites an interrupted reply the same way", async () => {
   try {
     const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
     const stored = "- Group by theme [@source-1#f1].";
-    expect(result).toContainEqual({ type: "interrupted", text: stored, messageId: "reply-1", canAskAgain: true });
+    expect(result).toContainEqual({ type: "interrupted", text: stored, messageId: "reply-1", canAskAgain: true, givenCount: 1, availableCount: 1 });
     expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored, interrupted: true });
   } finally {
     log.mockRestore();
@@ -378,7 +380,7 @@ it("rewrites an interrupted reply the same way", async () => {
 
 it("sends saved replies back to the model in this pack's labels, never source ids", async () => {
   mocks.buildContext.mockResolvedValue({
-    document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   mocks.findFirst.mockResolvedValue({
     id: "saved-chat", messages: [
@@ -404,4 +406,20 @@ it("shows an ask-again question as its text, marked askedAgain", async () => {
   const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
   expect(turns[0]).toMatchObject({ role: "user", text: "Why sleep?", askedAgain: true });
   expect(turns[1].askedAgain).toBeUndefined();
+});
+
+it("gives a model reply its givenCount: the papers it was given; none on cards, fixed or user turns", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat", title: "t", messages: [
+      { id: "u1", role: "USER", content: "Narrow?" },
+      { id: "a1", role: "ASSISTANT", content: "Answer [S1].", researchSourceIds: ["s1", "s2", "s3"] },
+      { id: "u2", role: "USER", content: storeAskAgainQuestion("Narrow?", "ALL") },
+      { id: "a2", role: "ASSISTANT", content: WRITE_HANDOFF_REPLY, researchSourceIds: [] },
+    ],
+  });
+  const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
+  expect(turns[1]).toMatchObject({ messageId: "a1", givenCount: 3, sourceIds: ["s1", "s2", "s3"] });
+  expect(turns[0].givenCount).toBeUndefined();
+  expect(turns[2]).toMatchObject({ text: "Narrow?", askedAgain: true });
+  expect(turns[3].givenCount).toBeUndefined();
 });

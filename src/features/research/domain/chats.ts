@@ -11,6 +11,8 @@ export type ResearchChatTurn = {
   provider?: string;
   model?: string;
   sourceIds?: string[];
+  /** How many papers a model reply was given: its stored source ids. Not set on cards or fixed replies. */
+  givenCount?: number;
   /**
    * Each source's finding ids by the number the pack gave the model; set on a
    * streaming turn, whose text still has [S2.3]. Saved turns store stable
@@ -25,7 +27,7 @@ export type ResearchChatTurn = {
   flag?: { reason: ChatReplyFlagReason; note: string | null };
   /** A real question exists to re-ask, so "Ask again" can be offered. */
   canAskAgain?: boolean;
-  /** A student message that re-asked a question after a flag; shown as "Asked again". */
+  /** A student message that re-asked a question, after a flag or using all papers; shown as "Asked again". */
   askedAgain?: boolean;
 };
 

@@ -58,18 +58,24 @@ import {
 } from "@/src/features/research/domain/chat-reply";
 import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
 
-type Row = { id: string; role: "USER" | "ASSISTANT"; content: string };
+type Row = { id: string; role: "USER" | "ASSISTANT"; content: string; researchSourceIds?: string[] };
 const project = "project-one";
-const pack = { sourceIds: ["s1"], findingIdsBySource: {} };
-const context = { document: { kind: "doc" }, sourceCount: 1, sourceIds: ["s1"], findingIdsBySource: {}, excluded: [] };
+const turnFor = async (userId: string, sessionId: string, messageId: string) =>
+  (await buildAskAgainTurn({ userId, projectId: project, projectTitle: "Sleep", sessionId, messageId, mode: "flag" })).turn;
+const context = {
+  document: { kind: "doc" }, sourceCount: 1, sourceIds: ["s1"], findingIdsBySource: {}, excluded: [],
+  availableCount: 1, selection: { ids: ["s1"], mode: "all", reason: "small-project" }, notSent: [],
+};
 const q = (id: string, content: string): Row => ({ id, role: "USER", content });
-const a = (id: string, content = "An answer."): Row => ({ id, role: "ASSISTANT", content });
+const a = (id: string, content = "An answer.", researchSourceIds?: string[]): Row =>
+  ({ id, role: "ASSISTANT", content, ...(researchSourceIds ? { researchSourceIds } : {}) });
 
 let thread: Row[];
 let flags: Record<string, { reason: string; note: string | null }>;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(console, "info").mockImplementation(() => {});
   thread = [q("m1", "Does sleep help memory?"), a("m2", "No, it hurts.")];
   flags = { m2: { reason: "NOT_WHAT_PAPER_SAYS", note: null } };
   mocks.findSession.mockImplementation(async (args: { where: { id: string }; select: { messages: { take?: number } } }) => {
@@ -127,21 +133,21 @@ function nothingWritten() {
 describe("buildAskAgainTurn", () => {
   it("builds the question, reason and instruction with the label and note", async () => {
     flags.m2.note = "Paper 2 says the opposite";
-    const turn = await buildAskAgainTurn("owner", project, "chat-1", "m2", pack);
+    const turn = await turnFor("owner", "chat-1", "m2");
     expect(turn).toEqual({
       question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", history: [], instruction: asNote("Paper 2 says the opposite"),
     });
   });
 
   it("omits the note clause when there is no note", async () => {
-    expect((await buildAskAgainTurn("owner", project, "chat-1", "m2", pack))?.instruction).toBe(plain);
+    expect((await turnFor("owner", "chat-1", "m2"))?.instruction).toBe(plain);
   });
 
   it("ends the history before the flagged question and keeps at most HISTORY_WINDOW messages", async () => {
     const earlier: Row[] = Array.from({ length: 15 }, (_, i) => (i % 2 === 0 ? q(`e${i}`, `question ${i}`) : a(`e${i}`, `answer ${i}`)));
     thread = [...earlier, q("m1", storeAskAgainQuestion("Again?", "UNCLEAR")), a("m2"), q("m3", "Later question"), a("m4")];
     flags = { m2: { reason: "UNCLEAR", note: null }, e1: { reason: "OTHER", note: "secret note" } };
-    const turn = await buildAskAgainTurn("owner", project, "chat-1", "m2", pack);
+    const turn = await turnFor("owner", "chat-1", "m2");
     expect(turn!.question).toBe("Again?");
     expect(turn!.history).toHaveLength(HISTORY_WINDOW);
     expect(turn!.history.at(-1)).toEqual({ role: "USER", content: "question 14" });
@@ -152,25 +158,47 @@ describe("buildAskAgainTurn", () => {
   it("applies the history rules: an earlier flagged reply is the notice", async () => {
     thread = [q("e0", "First?"), a("e1", "Wrong."), q("m1", "Second?"), a("m2")];
     flags = { m2: { reason: "UNCLEAR", note: null }, e1: { reason: "WRONG_PAPER", note: null } };
-    const turn = await buildAskAgainTurn("owner", project, "chat-1", "m2", pack);
+    const turn = await turnFor("owner", "chat-1", "m2");
     expect(turn!.history).toEqual([{ role: "USER", content: "First?" }, { role: "ASSISTANT", content: replyFlagNotice("WRONG_PAPER") }]);
   });
 
   it("is null for an unflagged reply, a user message, another user's flag or chat", async () => {
     delete flags.m2;
-    expect(await buildAskAgainTurn("owner", project, "chat-1", "m2", pack)).toBeNull();
+    expect(await turnFor("owner", "chat-1", "m2")).toBeNull();
     flags = { m2: { reason: "UNCLEAR", note: null } };
-    expect(await buildAskAgainTurn("owner", project, "chat-1", "m1", pack)).toBeNull();
-    expect(await buildAskAgainTurn("someone-else", project, "chat-1", "m2", pack)).toBeNull();
-    expect(await buildAskAgainTurn("owner", project, "chat-other", "m2", pack)).toBeNull();
+    expect(await turnFor("owner", "chat-1", "m1")).toBeNull();
+    expect(await turnFor("someone-else", "chat-1", "m2")).toBeNull();
+    expect(await turnFor("owner", "chat-other", "m2")).toBeNull();
+  });
+
+  it("selects afresh for the re-asked question, with the papers the two replies before it cited", async () => {
+    thread = [
+      q("e0", "First?"), a("e1", "One [S1].", ["old"]),
+      q("e2", "Second?"), a("e3", "Two [S2][@s7#f1].", ["s6", "s5"]),
+      q("e4", "Third?"), a("e5", "Three [S1].", ["s9"]),
+      q("m1", "Does sleep help memory?"), a("m2", "Flagged [S1].", ["s1"]),
+    ];
+    flags = { m2: { reason: "UNCLEAR", note: null } };
+    await turnFor("owner", "chat-1", "m2");
+    expect(mocks.buildContext).toHaveBeenCalledWith("owner", project, "Sleep", {
+      question: "Does sleep help memory?", recentCitedIds: ["s9", "s5", "s7"],
+    });
+  });
+
+  it("asks with every paper and no instruction for mode all, flag or not", async () => {
+    delete flags.m2;
+    const { turn } = await buildAskAgainTurn({ userId: "owner", projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2", mode: "all" });
+    expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", history: [], instruction: null });
+    expect(mocks.buildContext).toHaveBeenCalledWith("owner", project, "Sleep", { all: true });
+    expect(mocks.findFlag).not.toHaveBeenCalled();
   });
 
   it("re-asks the real question for a reply that followed Continue, and is null when there is none", async () => {
     thread = [q("m1", "Does sleep help memory?"), a("m2", storeResearchReply("Half an", true)), q("m3", continueResearchReply), a("m4")];
     flags = { m4: { reason: "UNCLEAR", note: null } };
-    expect((await buildAskAgainTurn("owner", project, "chat-1", "m4", pack))?.question).toBe("Does sleep help memory?");
+    expect((await turnFor("owner", "chat-1", "m4"))?.question).toBe("Does sleep help memory?");
     thread = [q("m3", continueResearchReply), a("m4")];
-    expect(await buildAskAgainTurn("owner", project, "chat-1", "m4", pack)).toBeNull();
+    expect(await turnFor("owner", "chat-1", "m4")).toBeNull();
   });
 });
 

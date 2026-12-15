@@ -42,3 +42,13 @@ it("labels earlier citations by this turn's pack, never by raw id", () => {
   expect(out.content).toBe("A [S1], B (Okano 2019), C (Sleep quality and GPA…), D, E [S1] (Okano 2019).");
   expect(out.content).not.toMatch(/okano#|@|deleted|nameless/);
 });
+
+it("reads a stored [S2] by the papers that reply was given, so a smaller pack never mislabels it", () => {
+  const notSent = [{ id: "okano", label: "x", cite: "(Okano 2019)" }];
+  const [out] = historyForModel(
+    [{ id: "a1", role: "ASSISTANT", content: "Noise [S1]; sleep [S2] and [S2.4].", researchSourceIds: ["okano", "s1"] }],
+    new Map(),
+    { sourceIds: ["s1"], notSent },
+  );
+  expect(out.content).toBe("Noise (Okano 2019); sleep [S1] and [S1].");
+});

@@ -1,14 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
-import { prepareAskAgain } from "@/src/features/research/server/ask-again";
+import { prepareAskAgain, type AskAgainMode } from "@/src/features/research/server/ask-again";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readOwnedProject } from "@/src/features/research/server/projects";
-import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 
-// The price of asking a flagged reply again, shown before the student confirms.
-// Free: it reads, estimates and answers. It never meters and never writes, and
-// it shares its composition with the messages route so the two cannot disagree.
+const QUOTE_MODES: readonly AskAgainMode[] = ["flag", "all"];
+
+// The price of asking a question again — after a flag (`mode: "flag"`, the
+// default) or with every paper (`mode: "all"`) — shown before the student
+// confirms. Free: it reads, estimates and answers. It never meters and never
+// writes, and it shares its composition with the messages route so the two
+// cannot disagree.
 export async function POST(request: NextRequest) {
   const auth = await requireApiUser(request, { mode: "json" });
   if (!auth.ok) return auth.response;
@@ -22,7 +25,7 @@ export async function POST(request: NextRequest) {
     ));
   }
 
-  let body: { projectId?: unknown; sessionId?: unknown; messageId?: unknown };
+  let body: { projectId?: unknown; sessionId?: unknown; messageId?: unknown; mode?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -34,13 +37,19 @@ export async function POST(request: NextRequest) {
   if (!projectId || !sessionId || !messageId) {
     return finalizeResponse(NextResponse.json({ message: "A project, chat and reply are all required." }, { status: 400 }));
   }
+  const mode = body.mode ?? "flag";
+  if (!QUOTE_MODES.includes(mode as AskAgainMode)) {
+    return finalizeResponse(NextResponse.json({ message: "Unknown quote mode." }, { status: 400 }));
+  }
 
   const project = await readOwnedProject(appUser.id, projectId);
   if (!project) {
     return finalizeResponse(NextResponse.json({ message: "That project could not be found." }, { status: 404 }));
   }
-  const context = await buildResearchChatContext(appUser.id, projectId, project.title);
-  if (!context) {
+  const prepared = await prepareAskAgain({
+    userId: appUser.id, projectId, projectTitle: project.title, sessionId, messageId, mode: mode as AskAgainMode,
+  });
+  if (prepared.status === "no-sources") {
     return finalizeResponse(NextResponse.json({ message: "Add a source this project can read before asking again." }, { status: 409 }));
   }
 
@@ -51,8 +60,7 @@ export async function POST(request: NextRequest) {
     ));
   }
 
-  const prepared = await prepareAskAgain({ userId: appUser.id, projectId, sessionId, messageId }, context);
-  if (!prepared) {
+  if (prepared.status === "no-reply") {
     return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
   }
   return finalizeResponse(NextResponse.json({ credits: prepared.estimate.credits, question: prepared.turn.question }));

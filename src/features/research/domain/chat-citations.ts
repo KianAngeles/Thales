@@ -144,6 +144,42 @@ export function storeFindingCitations(
   });
 }
 
+const storedPackLabel = /^S(\d+)(?:\.\d+)?$/i;
+
+/**
+ * Name a stored reply's `[S2]` by the source it meant: `[@<sourceId>]`, read
+ * against the papers that reply was given (its `researchSourceIds`). Stored
+ * replies keep `[S2]` for a whole paper, and a later turn's pack may number
+ * papers differently. An old `[S2.3]` cites its paper. A label past the given
+ * papers, and anything that is not a pack label, is left as it was.
+ */
+export function stableSourceCitations(text: string, sourceIds: readonly string[]): string {
+  if (sourceIds.length === 0) return text;
+  return text.replace(closedBracket, (group, inner: string) => {
+    const pieces = inner.split(",");
+    if (!pieces.some((piece) => storedPackLabel.test(piece.trim()))) return group;
+    const named = pieces.map((piece) => {
+      const label = piece.trim();
+      const number = storedPackLabel.exec(label)?.[1];
+      const sourceId = number ? sourceIds[Number(number) - 1] : undefined;
+      return sourceId ? piece.replace(label, `@${sourceId}`) : piece;
+    });
+    return `[${named.join(",")}]`;
+  });
+}
+
+/** The source ids a text cites as stored `[@id]` / `[@id#finding]`, in citation order, once each. */
+export function citedSourceIds(text: string): string[] {
+  const ids: string[] = [];
+  for (const [, inner] of text.matchAll(closedBracket)) {
+    for (const piece of inner.split(",")) {
+      const id = stableId.exec(piece.trim())?.[1];
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+  }
+  return ids;
+}
+
 const closedBracketWithSpace = /([ \t]*)\[([^[\]]*)\]/g;
 
 /**

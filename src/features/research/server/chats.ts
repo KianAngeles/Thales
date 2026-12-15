@@ -75,6 +75,8 @@ export async function readProjectResearchChat(userId: string, projectId: string,
       const card = sectionCards[index] ?? cards[index];
       const flag = flagByMessage.get(message.id);
       const askedAgain = message.role === ChatMessageRole.USER ? readAskAgainQuestion(message.content) : null;
+      // A model reply stores the papers it was given; cards and fixed replies store none.
+      const givenCount = reply && !("card" in reply) ? message.researchSourceIds?.length : undefined;
       return {
         role: message.role === ChatMessageRole.USER ? "user" : "assistant",
         ...(reply
@@ -84,6 +86,7 @@ export async function readProjectResearchChat(userId: string, projectId: string,
             messageId: message.id,
             ...(flag ? { flag } : {}),
             canAskAgain: findRealQuestion(chat.messages, message.id) !== null,
+            ...(givenCount ? { givenCount } : {}),
           }
           : { text: askedAgain?.text ?? message.content, ...(askedAgain ? { askedAgain: true } : {}) }),
         provider: message.provider ?? undefined,

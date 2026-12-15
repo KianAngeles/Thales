@@ -1,26 +1,29 @@
 import "server-only";
 
 import type { ChatReplyFlagReason } from "@prisma/client";
-import { historyFindingCitations } from "@/src/features/research/domain/chat-citations";
+import { historyFindingCitations, stableSourceCitations } from "@/src/features/research/domain/chat-citations";
 import { readAskAgainQuestion, readResearchCard, readResearchReply } from "@/src/features/research/domain/chat-reply";
 import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
 import { historyTextForCard } from "@/src/features/research/server/chat-search";
 import { prisma } from "@/src/lib/db/client";
 
-export type HistoryMessage = { id: string; role: string; content: string };
+/** `researchSourceIds`: the papers a reply was given, which its stored [S2] counts in. */
+export type HistoryMessage = { id: string; role: string; content: string; researchSourceIds?: readonly string[] | null };
 type HistoryPack = { sourceIds: string[]; findingIdsBySource?: Record<string, string[]>; notSent?: readonly { id: string; cite: string }[] };
 
-// A saved reply stores [@source#finding]; the model is shown this pack's
-// [S2.3] instead, since the citation rule forbids source ids.
-function assistantHistoryText(content: string, pack: HistoryPack) {
+// A saved reply stores [@source#finding], and [S2] counted in the papers it
+// was given; the model is shown this pack's [S2.3] instead, since the
+// citation rule forbids source ids.
+function assistantHistoryText(entry: HistoryMessage, pack: HistoryPack) {
+  const { content } = entry;
   const card = readResearchCard(content);
   return card
     ? historyTextForCard(card)
     : historyFindingCitations(
-        readResearchReply(content).text,
+        stableSourceCitations(readResearchReply(content).text, entry.researchSourceIds ?? []),
         pack.sourceIds,
         pack.findingIdsBySource ?? {},
-        Object.fromEntries((pack.notSent ?? []).map((entry) => [entry.id, entry.cite])),
+        Object.fromEntries((pack.notSent ?? []).map((sent) => [sent.id, sent.cite])),
       );
 }
 
@@ -40,7 +43,7 @@ export function historyForModel(
     const reason = flagReasons.get(entry.id);
     return {
       role: "ASSISTANT" as const,
-      content: reason ? replyFlagNotice(reason) : assistantHistoryText(entry.content, pack),
+      content: reason ? replyFlagNotice(reason) : assistantHistoryText(entry, pack),
     };
   });
 }
