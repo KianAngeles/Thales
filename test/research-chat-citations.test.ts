@@ -96,6 +96,26 @@ describe("historyFindingCitations", () => {
     expect(historyFindingCitations("Claim [@removed, @src-b#f2].", sources, findings)).toBe("Claim [S2.2].");
   });
 
+  describe("with labels for papers outside the pack", () => {
+    const cites = { gone1: "(Okano 2019)", gone2: "(Sleep quality and GPA…)" };
+
+    it("labels a paper outside the pack and keeps in-pack ones as S labels", () => {
+      expect(historyFindingCitations("A [@gone1#x] and [@src-b#f1].", sources, findings, cites))
+        .toBe("A (Okano 2019) and [S2.1].");
+      expect(historyFindingCitations("A [@gone2].", sources, findings, cites)).toBe("A (Sleep quality and GPA…).");
+    });
+
+    it("renders a mixed bracket as the S label then the cite, once per paper", () => {
+      expect(historyFindingCitations("A [@src-a, @gone1#x, @gone1].", sources, findings, cites)).toBe("A [S1] (Okano 2019).");
+      expect(historyFindingCitations("A [@gone1, @src-a].", sources, findings, cites)).toBe("A [S1] (Okano 2019).");
+    });
+
+    it("still drops a paper that is neither in the pack nor labelled", () => {
+      expect(historyFindingCitations("A [@removed#f1].", sources, findings, cites)).toBe("A.");
+      expect(historyFindingCitations("A [@removed, @gone1].", sources, findings, cites)).toBe("A (Okano 2019).");
+    });
+  });
+
   it("leaves pack labels, prose and other brackets alone", () => {
     expect(historyFindingCitations("See [S2] and [note] and p. 4.", sources, findings))
       .toBe("See [S2] and [note] and p. 4.");

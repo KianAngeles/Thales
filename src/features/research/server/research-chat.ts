@@ -5,8 +5,21 @@ import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { RESEARCH_CHAT_CITATION_RULE } from "@/src/features/research/domain/chat-citations";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import {
-  assembleSourcePack,
+  chatSourceCite,
+  chatSourceLabel,
+} from "@/src/features/research/domain/chat-source-labels";
+import {
+  selectChatSources,
+  type ChatSourceSelection,
+  type SelectableSource,
+} from "@/src/features/research/domain/chat-source-selection";
+import { readSourceCard } from "@/src/features/research/domain/source-card";
+import { formatAuthorList, readAuthors } from "@/src/features/research/domain/source-fields";
+import {
+  loadProjectSourceRows,
+  packFromSources,
   renderPack,
+  restrictPack,
 } from "@/src/features/research/server/source-pack";
 
 // The project chat's grounding: the whole source pack, as one context.
@@ -31,6 +44,12 @@ export type ResearchChatContext = {
   sourceIds: string[];
   /** Finding ids per source id, by the number the chat was told to cite. */
   findingIdsBySource: Record<string, string[]>;
+  /** Papers whose notes the project could send: the all-papers pack's size. */
+  availableCount: number;
+  /** Which papers were chosen, and why. */
+  selection: ChatSourceSelection;
+  /** Readable papers whose notes were not sent, in project order. `cite` is the history form. */
+  notSent: Array<{ id: string; label: string; cite: string }>;
   /** Sources that could not take part, for the reply to be honest about. */
   excluded: Array<{ title: string; reason: string }>;
 };
@@ -44,9 +63,20 @@ const CHAT_RULES = [
   "- Keep answers short by default: a short paragraph or up to three brief bullets. Give the most useful points and say \"Ask me to expand\" instead of writing a full outline.",
   "- Answer only from the notes below. If they do not cover something, say so plainly.",
   "- Do not draft a whole paper or write submission-ready section text in chat. For direct drafting requests, offer guidance and direct the student to the Draft editor to choose one section.",
-  "- If the student asks about a paper that is not in this list, say it is not in the project and offer to add it. Do NOT describe it from memory, and do not produce a citation for it.",
+  "- A paper in neither list is not in this project: say so and offer to add it. A paper in the 'Also in this project' list is in the project but its notes weren't included: say so and suggest Ask again using all. Never describe a paper from memory or cite one that isn't in the notes.",
   "- You may reason across the sources — that is the point — but every claim about what a paper says must be traceable to its notes.",
 ];
+
+/** Header of the list of papers whose notes were left out of this turn. */
+export const NOT_SENT_HEADER = "Also in this project (notes not included for this question):";
+
+/**
+ * How many papers a chat turn could send: the all-papers pack's size. The one
+ * definition `availableCount` and the page's "N of M" share.
+ */
+export async function countChatSources(userId: string, projectId: string): Promise<number> {
+  return packFromSources(await loadProjectSourceRows(userId, projectId)).packed.length;
+}
 
 /**
  * The context for one chat turn, or null when there is nothing to ground on.
@@ -54,16 +84,90 @@ const CHAT_RULES = [
  * Null rather than an empty pack: a project chat with no readable sources
  * would be a general-purpose assistant wearing a research label, which is the
  * one thing `PROJECT` level exists to prevent.
+ *
+ * One query per turn. The all-papers pack is built once; the chosen papers are
+ * cut out of it, so each card is exactly what it would be with every paper
+ * sent. `reuseSourceIds` (a Continue) skips selection and takes those papers
+ * that are still readable, or all when none is. With `all`, or no question to select on, every paper is sent and the
+ * selection says `whole-project`. Callers passing no options get all papers.
+ * Logging is the route's, not this function's: the quote route calls it too.
  */
 export async function buildResearchChatContext(
   userId: string,
   projectId: string,
   projectTitle: string,
+  options: { question?: string; recentCitedIds?: string[]; all?: boolean; reuseSourceIds?: string[] } = {},
 ): Promise<ResearchChatContext | null> {
-  const pack = await assembleSourcePack(userId, projectId);
+  const rows = await loadProjectSourceRows(userId, projectId);
+  const full = packFromSources(rows);
 
-  if (pack.packed.length === 0) {
+  if (full.packed.length === 0) {
     return null;
+  }
+
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const labelled = (id: string) => {
+    const row = rowById.get(id);
+
+    return {
+      title: row?.title ?? "",
+      firstAuthorFamily: readAuthors(row?.authors)[0]?.family ?? null,
+      year: row?.year ?? null,
+    };
+  };
+
+  let selection: ChatSourceSelection;
+
+  const readable = new Set(full.packed.map(({ id }) => id));
+  const reused = (options.reuseSourceIds ?? []).filter((id) => readable.has(id));
+
+  if (options.all || !options.question || (options.reuseSourceIds && reused.length === 0)) {
+    selection = { ids: full.packed.map(({ id }) => id), mode: "all", reason: "whole-project" };
+  } else if (options.reuseSourceIds) {
+    selection = reused.length < full.packed.length
+      ? { ids: reused, mode: "subset", reason: "subset" }
+      : { ids: full.packed.map(({ id }) => id), mode: "all", reason: "whole-project" };
+  } else {
+    const selectable: SelectableSource[] = full.packed.map(({ id }) => {
+      const card = readSourceCard(rowById.get(id)?.sourceCard);
+
+      return {
+        ...labelled(id),
+        id,
+        objective: card?.objective ?? "",
+        findings: card?.findings.map((finding) => finding.claim) ?? [],
+        relevance: card?.relevanceToQuestion ?? "",
+      };
+    });
+
+    selection = selectChatSources({
+      question: options.question,
+      recentCitedIds: options.recentCitedIds ?? [],
+      sources: selectable,
+    });
+  }
+
+  const pack = selection.mode === "all" ? full : restrictPack(full, selection.ids);
+  const chosen = new Set(pack.sourceIds);
+  const notSent = full.packed
+    .filter(({ id }) => !chosen.has(id))
+    .map(({ id }) => ({
+      id,
+      label: chatSourceLabel(labelled(id)),
+      cite: chatSourceCite(labelled(id)),
+    }));
+
+  // The model must be able to see a named author on the card itself; the
+  // "Also in this project" list shows authors, so without this a sent paper
+  // looks absent when asked about by author. Outside the card budget.
+  const authorLines = new Map<string, string>();
+
+  for (const { id } of pack.packed) {
+    const names = formatAuthorList(readAuthors(rowById.get(id)?.authors));
+
+    if (names) {
+      authorLines.set(id, `Authors: ${names}`);
+    }
   }
 
   const text = [
@@ -71,7 +175,10 @@ export async function buildResearchChatContext(
     "",
     `The project: ${projectTitle}`,
     `The ${pack.packed.length} sources:`,
-    renderPack(pack.packed, { numberFindings: true }),
+    renderPack(pack.packed, { numberFindings: true, headerLines: authorLines }),
+    ...(selection.mode === "subset" && notSent.length > 0
+      ? ["", NOT_SENT_HEADER, ...notSent.map((entry) => entry.label)]
+      : []),
   ].join("\n");
 
   return {
@@ -87,8 +194,11 @@ export async function buildResearchChatContext(
       extractedText: text,
     },
     sourceCount: pack.packed.length,
-    sourceIds: pack.packed.map(({ id }) => id),
+    sourceIds: pack.sourceIds,
     findingIdsBySource: Object.fromEntries(pack.packed.map(({ id, findingIds }) => [id, findingIds ?? []])),
+    availableCount: full.packed.length,
+    selection,
+    notSent,
     excluded: pack.excluded.map((entry) => ({
       title: entry.title,
       reason: entry.reason,

@@ -32,6 +32,8 @@ import {
   unflagReplyAction,
 } from "@/src/features/research/actions/reply-flags";
 import {
+  ASK_AGAIN_INTENT,
+  ASK_ALL_INTENT,
   MAX_FLAG_NOTE,
   REPLY_FLAG_LABELS,
   replyFlagNotice,
@@ -279,5 +281,18 @@ describe("the migration cascades", () => {
     await db.exec(`DELETE FROM "User" WHERE "id"='u1'`);
     const rows = await db.query(`SELECT 1 FROM "ChatReplyFlag"`);
     expect(rows.rows).toEqual([]);
+  });
+});
+
+describe("ask-again marker for Ask again using all", () => {
+  it("round-trips ALL, and keeps the flag reasons as they were stored", () => {
+    expect(readAskAgainQuestion(storeAskAgainQuestion("Why?", "ALL"))).toEqual({ text: "Why?", reason: "ALL" });
+    expect(storeAskAgainQuestion("Why?", "NO_SOURCE")).toBe("\u001eresearch-chat:ask-again:NO_SOURCE\nWhy?");
+    expect(storeAskAgainQuestion("Why?", "ALL")).toBe("\u001eresearch-chat:ask-again:ALL\nWhy?");
+  });
+
+  it("exports the ask-all intent next to ask-again", () => {
+    expect(ASK_ALL_INTENT).toBe("ask-all");
+    expect(ASK_AGAIN_INTENT).toBe("ask-again");
   });
 });

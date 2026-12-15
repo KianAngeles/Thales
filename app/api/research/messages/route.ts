@@ -33,7 +33,7 @@ import {
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { storeFindingCitations } from "@/src/features/research/domain/chat-citations";
-import { continueResearchReply, findRealQuestion, readResearchCard, readResearchReply, storeAskAgainQuestion, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
+import { continueResearchReply, findRealQuestion, readResearchCard, readResearchReply, recentCitedSourceIds, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
 import { detectDraftRequest, looksLikeDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
@@ -43,7 +43,7 @@ import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
-import { ASK_AGAIN_INTENT } from "@/src/features/research/domain/reply-flags";
+import { ASK_AGAIN_INTENT, ASK_ALL_INTENT } from "@/src/features/research/domain/reply-flags";
 import { HISTORY_WINDOW, prepareAskAgain } from "@/src/features/research/server/ask-again";
 import {
   beginMeteredTurn,
@@ -63,6 +63,11 @@ import {
 // project chat turn costs what a study-partner turn costs, and filing it
 // elsewhere would misreport the /settings breakdown that D7 split the features
 // to make honest.
+
+/** The papers the latest reply was given: what a Continue picks up from. */
+function interruptedReplySourceIds(messages: readonly { role: string; researchSourceIds?: string[] | null }[]): string[] {
+  return messages.findLast((message) => message.role === "ASSISTANT")?.researchSourceIds ?? [];
+}
 
 function ndjsonResponse(events: Record<string, unknown>[]) {
   return new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
@@ -156,6 +161,7 @@ type ReplyInput = {
   estimate: UsageEstimate;
   existingSessionId: string | null;
   newSessionData: Prisma.ChatSessionUncheckedCreateInput;
+  /** Either re-ask: after a flag, or with every paper. */
   askAgain: boolean;
   /** An ask-again turn runs only if it costs no more than the student confirmed. */
   maxCredits?: number;
@@ -204,6 +210,10 @@ async function runMeteredReply(input: ReplyInput) {
 
     throw error;
   }
+
+  // One line per metered turn, to check what relevant-paper selection saves.
+  // Counts only: no ids, nothing about the student.
+  console.info(`[research.chat] papers given=${context.sourceIds.length} available=${context.availableCount} mode=${context.selection.mode} reason=${context.selection.reason}`);
 
   let session: { id: string; title: string; updatedAt: Date };
   try {
@@ -313,7 +323,11 @@ async function runMeteredReply(input: ReplyInput) {
             const canAskAgain = askAgain || userContent !== continueResearchReply
               ? true
               : await hasRealQuestion(session.id, savedReply.id);
-            emit({ type: interrupted ? "interrupted" : "saved", text: storedText, messageId: savedReply.id, canAskAgain });
+            // The counts let the client say "Answered from N of M papers" without a reload.
+            emit({
+              type: interrupted ? "interrupted" : "saved", text: storedText, messageId: savedReply.id, canAskAgain,
+              givenCount: context.sourceIds.length, availableCount: context.availableCount,
+            });
           }
         } catch (error) {
           console.error("[research.chat] could not save reply:", error);
@@ -385,12 +399,14 @@ export async function POST(request: NextRequest) {
   const projectId = String(body.projectId ?? "").trim();
   const message = String(body.message ?? "").trim();
   const sessionId = String(body.sessionId ?? "").trim() || null;
-  const askAgain = body.intent === ASK_AGAIN_INTENT;
+  const askAll = body.intent === ASK_ALL_INTENT;
+  const askAgain = askAll || body.intent === ASK_AGAIN_INTENT;
   const askAgainMessageId = String(body.messageId ?? "").trim();
   const quotedCredits = body.quotedCredits;
 
-  // An ask-again turn derives its question on the server from the flagged
-  // reply, so it carries no message and the client cannot choose the question.
+  // An ask-again turn derives its question on the server from the reply (the
+  // flagged one, or any for ask-all), so it carries no message and the client
+  // cannot choose the question.
   if (askAgain) {
     if (!projectId || !sessionId || !askAgainMessageId || typeof quotedCredits !== "number" || !Number.isInteger(quotedCredits) || quotedCredits < 0) {
       return finalizeResponse(NextResponse.json({ message: "A project, chat, reply and quoted price are all required." }, { status: 400 }));
@@ -439,21 +455,25 @@ export async function POST(request: NextRequest) {
   const scope = projectChatScope(appUser.id, projectId);
 
   if (askAgain) {
-    const askContext = await buildResearchChatContext(appUser.id, projectId, project.title);
-    if (!askContext) {
+    // Every read first (the papers are chosen for the re-asked question), then
+    // the answers in their order: no readable sources, no provider, no reply.
+    const prepared = await prepareAskAgain({
+      userId: appUser.id, projectId, projectTitle: project.title, sessionId: sessionId!, messageId: askAgainMessageId,
+      mode: askAll ? "all" : "flag",
+    });
+    if (prepared.status === "no-sources") {
       return finalizeResponse(NextResponse.json({ message: "Add a source this project can read before asking again." }, { status: 409 }));
     }
     if (!isAnyChatProviderConfigured()) return finalizeResponse(noProviderResponse());
-    const prepared = await prepareAskAgain({ userId: appUser.id, projectId, sessionId: sessionId!, messageId: askAgainMessageId }, askContext);
-    if (!prepared) {
+    if (prepared.status === "no-reply") {
       return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
     }
     return runMeteredReply({
       appUser, finalizeResponse, projectId, scope,
-      context: askContext,
+      context: prepared.context,
       history: prepared.turn.history,
       modelMessage: prepared.message,
-      userContent: storeAskAgainQuestion(prepared.turn.question, prepared.turn.reason),
+      userContent: prepared.userContent,
       estimate: prepared.estimate,
       existingSessionId: sessionId,
       newSessionData,
@@ -567,7 +587,7 @@ export async function POST(request: NextRequest) {
           messages: {
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: HISTORY_WINDOW,
-            select: { id: true, role: true, content: true },
+            select: { id: true, role: true, content: true, researchSourceIds: true },
           },
         },
       })
@@ -580,13 +600,19 @@ export async function POST(request: NextRequest) {
     ));
   }
 
+  const earlierMessages = existingSession ? [...existingSession.messages].reverse() : [];
+
   // Decided before the provider check, so a project with nothing to read gets
-  // its answer even when no AI key is set. The context is built once.
-  const context = await buildResearchChatContext(
-    appUser.id,
-    projectId,
-    project.title,
-  );
+  // its answer even when no AI key is set. The context is built once, from the
+  // papers this question needs: the ones it names, the ones the last two
+  // replies cited when it follows up, and the ones its topic matches.
+  const context = await buildResearchChatContext(appUser.id, projectId, project.title, {
+    question: message,
+    recentCitedIds: recentCitedSourceIds(earlierMessages),
+    // A Continue carries a follow-up cue but no question: it goes on from the
+    // papers the cut-off reply was given, not from the ones it had cited.
+    ...(message === continueResearchReply ? { reuseSourceIds: interruptedReplySourceIds(earlierMessages) } : {}),
+  });
 
   if (!context) {
     if (project.archivedAt) {
@@ -605,7 +631,7 @@ export async function POST(request: NextRequest) {
   if (!isAnyChatProviderConfigured()) return finalizeResponse(noProviderResponse());
 
   const history = existingSession
-    ? await buildResearchHistory(appUser.id, [...existingSession.messages].reverse(), context)
+    ? await buildResearchHistory(appUser.id, earlierMessages, context)
     : [];
 
   return runMeteredReply({

@@ -33,10 +33,10 @@ export type CoverageInput = {
 };
 
 /** Below this a "concentration" is just a small pile, not a skew. */
-const MIN_ROWS_FOR_CONCENTRATION = 4;
+export const MIN_ROWS_FOR_CONCENTRATION = 4;
 
 /** A collection this lopsided is worth remarking on. */
-const CONCENTRATION_RATIO = 0.7;
+export const CONCENTRATION_RATIO = 0.7;
 
 /** Sources older than this are worth a second look, per `credibility.ts`. */
 const DATED_AFTER_YEARS = 10;

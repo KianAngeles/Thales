@@ -19,8 +19,10 @@ import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-ca
 import { PAPER_SEARCH_INTENT } from "@/src/features/research/domain/paper-search-intent";
 import { Button } from "@/src/ui/button";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
-import { ASK_AGAIN_INTENT } from "@/src/features/research/domain/reply-flags";
-import { ReplyFlag, type AskAgainRequest } from "@/src/features/research/ui/reply-flag";
+import { ASK_AGAIN_INTENT, ASK_ALL_INTENT } from "@/src/features/research/domain/reply-flags";
+import { ReplyFlag } from "@/src/features/research/ui/reply-flag";
+import { AnsweredFromLine } from "@/src/features/research/ui/answered-from-line";
+import type { AskAgainRequest } from "@/src/features/research/ui/ask-quote";
 import { ReplyProviderLabel } from "@/src/features/study-partner/ui/reply-provider-badge";
 
 // A chat grounded on the project's sources.
@@ -40,6 +42,8 @@ export type ResearchChatProps = {
   sourceCount: number;
   /** Every source in the project, readable or not. Defaults to sourceCount. */
   totalSourceCount?: number;
+  /** Readable papers a chat question can use, for "answered from N of M"; a saved reply brings a fresher one. */
+  availableCount?: number;
   launchToken?: string;
   sessionId?: string;
   /** Shown by the workspace's top bar, not by the chat itself. */
@@ -65,7 +69,7 @@ function readFindingIdsBySource(value: unknown): Record<string, string[]> | unde
 }
 
 export function ResearchChat({
-  projectId, sourceCount, totalSourceCount = sourceCount, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], timeZone, onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, availableCount: initialAvailable, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], timeZone, onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -84,6 +88,7 @@ export function ResearchChat({
   }
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [availableCount, setAvailableCount] = useState(initialAvailable);
   const [findPapers, setFindPapers] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const composerId = useId();
@@ -154,7 +159,7 @@ export function ResearchChat({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(askAgain
-          ? { projectId, sessionId: sessionRef.current, intent: ASK_AGAIN_INTENT, messageId: askAgain.messageId, quotedCredits: askAgain.quotedCredits }
+          ? { projectId, sessionId: sessionRef.current, intent: askAgain.mode === "all" ? ASK_ALL_INTENT : ASK_AGAIN_INTENT, messageId: askAgain.messageId, quotedCredits: askAgain.quotedCredits }
           : { projectId, message, sessionId: sessionRef.current, intent }),
       });
 
@@ -254,9 +259,11 @@ export function ResearchChat({
             const stored = typeof event.text === "string" ? event.text : undefined;
             const savedId = typeof event.messageId === "string" ? event.messageId : undefined;
             const canAskAgain = event.canAskAgain === true;
+            const given = typeof event.givenCount === "number" ? event.givenCount : undefined;
+            if (typeof event.availableCount === "number") setAvailableCount(event.availableCount);
             setTurns((current) => current.map((turn, i) =>
               i === current.length - 1 && turn.role === "assistant"
-                ? { ...turn, ...(stored !== undefined ? { text: stored } : {}), ...(savedId ? { messageId: savedId, canAskAgain } : {}) }
+                ? { ...turn, ...(stored !== undefined ? { text: stored } : {}), ...(savedId ? { messageId: savedId, canAskAgain, givenCount: given } : {}) }
                 : turn));
             continue;
           }
@@ -288,9 +295,11 @@ export function ResearchChat({
             if (event.type === "interrupted" && typeof event.text === "string") {
               next[next.length - 1] = {
                 ...last, text: event.text, interrupted: true,
-                ...(typeof event.messageId === "string" ? { messageId: event.messageId, canAskAgain: event.canAskAgain === true } : {}),
+                ...(typeof event.messageId === "string" ? { messageId: event.messageId, canAskAgain: event.canAskAgain === true, givenCount: typeof event.givenCount === "number" ? event.givenCount : undefined } : {}),
               };
             }
+
+            if (event.type === "interrupted" && typeof event.availableCount === "number") setAvailableCount(event.availableCount);
 
             if (event.type === "error" && event.clearReply === true) {
               next[next.length - 1] = { ...last, text: "" };
@@ -383,12 +392,20 @@ export function ResearchChat({
                       </p>
                     ) : null}
                     {turn.role === "assistant" && turn.messageId && turn.provider && !turn.card && !(sending && index === turns.length - 1) ? (
+                      <>
+                      {turn.canAskAgain && !turn.interrupted && turn.givenCount !== undefined && availableCount !== undefined && turn.givenCount < availableCount ? (
+                        <AnsweredFromLine key={turn.messageId + ":all"} projectId={projectId} messageId={turn.messageId}
+                          sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""}
+                          givenCount={turn.givenCount} availableCount={availableCount} busy={sending}
+                          onAskAll={(request) => send(request.question, undefined, true, request)} />
+                      ) : null}
                       <ReplyFlag key={turn.messageId} projectId={projectId} messageId={turn.messageId}
                         sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""}
                         flag={turn.flag} canAskAgain={turn.canAskAgain} busy={sending}
                         onFlagChange={(flag) => setTurns((current) => current.map((t) =>
                           t.messageId === turn.messageId ? { ...t, flag } : t))}
                         onAskAgain={(request) => send(request.question, undefined, true, request)} />
+                      </>
                     ) : null}
                     {turn.interrupted && (
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui text-muted">

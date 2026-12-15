@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { GuidancePoint } from "./advice-mood";
 import type { ScholarResult } from "./scholar";
 import type { MissingPart } from "./write-handoff";
+import { citedSourceIds, stableSourceCitations } from "./chat-citations";
 import { isReplyFlagReason } from "./reply-flags";
 
 export const continueResearchReply = "Continue from where you stopped, without repeating the previous points.";
@@ -266,16 +267,43 @@ export function trimInterruptedResearchReply(text: string) {
 // it labels a question the student re-asked after flagging a reply.
 const askAgainPrefix = "\u001eresearch-chat:ask-again:";
 
-export function storeAskAgainQuestion(text: string, reason: ChatReplyFlagReason) {
+/** Why a question was asked again: a flag's reason, or `ALL` for "Ask again using all". */
+export type AskAgainReason = ChatReplyFlagReason | "ALL";
+
+export function storeAskAgainQuestion(text: string, reason: AskAgainReason) {
   return `${askAgainPrefix}${reason}\n${text.replace(/^\u001e+/, "")}`;
 }
 
-export function readAskAgainQuestion(content: string): { text: string; reason: ChatReplyFlagReason } | null {
+export function readAskAgainQuestion(content: string): { text: string; reason: AskAgainReason } | null {
   if (!content.startsWith(askAgainPrefix)) return null;
   const end = content.indexOf("\n", askAgainPrefix.length);
   if (end < 0) return null;
   const reason = content.slice(askAgainPrefix.length, end);
-  return isReplyFlagReason(reason) ? { text: content.slice(end + 1), reason } : null;
+  return reason === "ALL" || isReplyFlagReason(reason) ? { text: content.slice(end + 1), reason } : null;
+}
+
+/** How many of the latest model replies count as the conversation's follow-up papers. */
+const RECENT_CITING_REPLIES = 2;
+
+/**
+ * The papers the last two model replies cited, most recent reply first, in
+ * citation order within a reply, once each. Oldest-first messages. Cards are
+ * not model replies and are skipped; a flagged reply still counts. A stored
+ * `[S2]` is read against the papers that reply was given.
+ */
+export function recentCitedSourceIds(
+  messages: readonly { role: string; content: string; researchSourceIds?: readonly string[] | null }[],
+): string[] {
+  const ids: string[] = [];
+  let replies = 0;
+  for (let index = messages.length - 1; index >= 0 && replies < RECENT_CITING_REPLIES; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "ASSISTANT" || message.content.startsWith(cardPrefix)) continue;
+    replies += 1;
+    const text = stableSourceCitations(readResearchReply(message.content).text, message.researchSourceIds ?? []);
+    for (const id of citedSourceIds(text)) if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
 }
 
 /**

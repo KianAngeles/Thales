@@ -15,6 +15,7 @@ import {
 import { researchChatHref } from "@/src/features/research/domain/chats";
 import { findingLocation, type FindingLocation } from "@/src/features/research/domain/finding-location";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
+import { countChatSources } from "@/src/features/research/server/research-chat";
 import { listProjectResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { ResearchLaunchNote } from "@/src/features/research/ui/research-launch-note";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -109,7 +110,7 @@ export default async function ResearchProjectPage(props: {
     redirect(researchChatHref(project.id, initialChat.id));
   }
 
-  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats] =
+  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats, chatAvailableCount] =
     await Promise.all([
       listSources(appUser.id, project.id),
       listSourcesNeedingCards(appUser.id, project.id),
@@ -121,6 +122,7 @@ export default async function ResearchProjectPage(props: {
       listDraftSections(appUser.id, project.id),
       getUsageSnapshotForUser(appUser.id, appUser.timeZone),
       listProjectResearchChats(appUser.id, project.id),
+      countChatSources(appUser.id, project.id),
     ]);
 
   // The matrix and the coverage warnings are derived here, on the server,
@@ -476,6 +478,7 @@ export default async function ResearchProjectPage(props: {
       chat={{
         sourceCount: qualifyingSourceIds.length,
         totalSourceCount: sources.length,
+        availableCount: chatAvailableCount,
         launchToken,
         sessionId: initialChat?.id,
         initialTurns: initialChat?.turns,
