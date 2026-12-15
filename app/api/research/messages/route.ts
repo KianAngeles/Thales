@@ -23,6 +23,7 @@ import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { buildResearchHistory } from "@/src/features/research/server/chat-history";
+import { historyChars } from "@/src/features/research/domain/trim-history";
 import {
   buildNoSourcesCard,
   countProjectSources,
@@ -213,7 +214,7 @@ async function runMeteredReply(input: ReplyInput) {
 
   // One line per metered turn, to check what relevant-paper selection saves.
   // Counts only: no ids, nothing about the student.
-  console.info(`[research.chat] papers given=${context.sourceIds.length} available=${context.availableCount} mode=${context.selection.mode} reason=${context.selection.reason}`);
+  console.info(`[research.chat] papers given=${context.sourceIds.length} available=${context.availableCount} mode=${context.selection.mode} reason=${context.selection.reason} historyChars=${historyChars(history)}`);
 
   let session: { id: string; title: string; updatedAt: Date };
   try {

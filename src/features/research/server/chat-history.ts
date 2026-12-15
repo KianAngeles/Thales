@@ -5,6 +5,7 @@ import { historyFindingCitations, stableSourceCitations } from "@/src/features/r
 import { readAskAgainQuestion, readResearchCard, readResearchReply } from "@/src/features/research/domain/chat-reply";
 import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
 import { historyTextForCard } from "@/src/features/research/server/chat-search";
+import { trimHistory } from "@/src/features/research/domain/trim-history";
 import { prisma } from "@/src/lib/db/client";
 
 /** `researchSourceIds`: the papers a reply was given, which its stored [S2] counts in. */
@@ -48,11 +49,15 @@ export function historyForModel(
   });
 }
 
-/** The history the model sees for messages (oldest first), with this student's flags applied. */
+/**
+ * The history the model sees for messages (oldest first), with this student's
+ * flags applied, then trimmed. The messages route and both ask-again modes
+ * build it here, so they trim alike.
+ */
 export async function buildResearchHistory(userId: string, messages: readonly HistoryMessage[], pack: HistoryPack) {
   const ids = messages.filter((entry) => entry.role !== "USER").map((entry) => entry.id);
   const flags = ids.length
     ? await prisma.chatReplyFlag.findMany({ where: { userId, messageId: { in: ids } }, select: { messageId: true, reason: true } })
     : [];
-  return historyForModel(messages, new Map(flags.map((flag) => [flag.messageId, flag.reason])), pack);
+  return trimHistory(historyForModel(messages, new Map(flags.map((flag) => [flag.messageId, flag.reason])), pack));
 }
