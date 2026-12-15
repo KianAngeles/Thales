@@ -8,7 +8,7 @@ import { historyTextForCard } from "@/src/features/research/server/chat-search";
 import { prisma } from "@/src/lib/db/client";
 
 export type HistoryMessage = { id: string; role: string; content: string };
-type HistoryPack = { sourceIds: string[]; findingIdsBySource?: Record<string, string[]> };
+type HistoryPack = { sourceIds: string[]; findingIdsBySource?: Record<string, string[]>; notSent?: readonly { id: string; cite: string }[] };
 
 // A saved reply stores [@source#finding]; the model is shown this pack's
 // [S2.3] instead, since the citation rule forbids source ids.
@@ -16,7 +16,12 @@ function assistantHistoryText(content: string, pack: HistoryPack) {
   const card = readResearchCard(content);
   return card
     ? historyTextForCard(card)
-    : historyFindingCitations(readResearchReply(content).text, pack.sourceIds, pack.findingIdsBySource ?? {});
+    : historyFindingCitations(
+        readResearchReply(content).text,
+        pack.sourceIds,
+        pack.findingIdsBySource ?? {},
+        Object.fromEntries((pack.notSent ?? []).map((entry) => [entry.id, entry.cite])),
+      );
 }
 
 /**

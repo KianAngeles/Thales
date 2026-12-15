@@ -150,30 +150,41 @@ const closedBracketWithSpace = /([ \t]*)\[([^[\]]*)\]/g;
  * Rewrite stored `[@<sourceId>#<findingId>]` and `[@<sourceId>]` back to this
  * pack's `[S2.3]` and `[S2]` for the history a new turn sends the model. The
  * citation rule forbids source ids, and history written in them would teach
- * the model to copy them. A finding this pack does not number cites its paper;
- * a source not in this pack is dropped, and a bracket left empty goes with the
- * space before it. Everything else is untouched.
+ * the model to copy them. A finding this pack does not number cites its paper.
+ * A source not in this pack becomes its `cites` text, such as `(Okano 2019)`,
+ * once per bracket and after any pack labels; without one it is dropped, and a
+ * bracket left empty goes with the space before it. Everything else is untouched.
  */
 export function historyFindingCitations(
   text: string,
   sourceIds: readonly string[],
   findingIdsBySource: FindingIdsBySource,
+  cites: Readonly<Record<string, string>> = {},
 ): string {
   return text.replace(closedBracketWithSpace, (group, space: string, inner: string, offset: number, whole: string) => {
     const pieces = inner.split(",");
     if (!pieces.some((piece) => stableId.test(piece.trim()))) return group;
+    const outside: string[] = [];
     const kept = pieces.flatMap((piece) => {
       const label = piece.trim();
       const stored = stableId.exec(label);
       if (!stored) return [piece];
       const source = sourceIds.indexOf(stored[1]);
-      if (source === -1) return [];
+      if (source === -1) {
+        const cite = Object.hasOwn(cites, stored[1]) ? cites[stored[1]] : undefined;
+        if (cite && !outside.includes(cite)) outside.push(cite);
+        return [];
+      }
       const finding = stored[2] ? (findingIdsBySource[stored[1]] ?? []).indexOf(stored[2]) : -1;
       return [piece.replace(label, finding === -1 ? `S${source + 1}` : `S${source + 1}.${finding + 1}`)];
     });
-    // A dropped bracket takes its space along, unless another bracket follows.
-    if (kept.length === 0) return whole[offset + group.length] === "[" ? space : "";
+    if (kept.length === 0 && outside.length === 0) {
+      // A dropped bracket takes its space along, unless another bracket follows.
+      return whole[offset + group.length] === "[" ? space : "";
+    }
     // A dropped first label leaves the next one's leading space behind.
-    return `${space}[${kept.join(",").trimStart()}]`;
+    const labelled = kept.length > 0 ? `[${kept.join(",").trimStart()}]` : "";
+    const lead = space || (offset === 0 ? "" : " ");
+    return `${kept.length > 0 ? space : lead}${[labelled, ...outside].filter(Boolean).join(" ")}`;
   });
 }
