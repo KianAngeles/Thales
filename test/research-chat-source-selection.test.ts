@@ -52,6 +52,12 @@ describe("selectChatSources", () => {
     expect(result).toEqual({ ids: ["s4"], mode: "subset", reason: "subset" });
   });
 
+  it("does not add recent papers to a named question that has no cue", () => {
+    const sources = many(12, (i) => (i === 3 ? { firstAuthorFamily: "Okano", year: 2019 } : {}));
+    const result = selectChatSources({ question: "Explain Okano 2019", recentCitedIds: ["s6", "s7"], sources });
+    expect(result.ids).toEqual(["s4"]);
+  });
+
   it("names a source by a distinctive 3-word title phrase", () => {
     const sources = many(8, (i) =>
       i === 2 ? { title: "Delayed school start times and teen wellbeing" } : { title: `Generic paper ${i} on other things` },

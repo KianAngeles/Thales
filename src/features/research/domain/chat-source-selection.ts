@@ -201,6 +201,7 @@ function topicScore(source: SelectableSource, terms: readonly string[]): number 
   }, 0);
 }
 
+/** `recentCitedIds` is most-recent first; ids that are not in `sources` are ignored. */
 export function selectChatSources(input: {
   question: string;
   recentCitedIds: readonly string[];
@@ -223,7 +224,7 @@ export function selectChatSources(input: {
   const terms = distinctiveTerms(question, named, sources);
   const known = new Set(sources.map((source) => source.id));
   const followUps =
-    hasFollowUpCue(question) || terms.length === 0
+    hasFollowUpCue(question) || (named.length === 0 && terms.length === 0)
       ? [...new Set(recentCitedIds)].filter((id) => known.has(id))
       : [];
 
