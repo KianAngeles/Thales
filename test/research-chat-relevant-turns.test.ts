@@ -155,6 +155,16 @@ describe("a normal turn", () => {
     expect(mocks.createMessage.mock.calls[0][0].data.researchSourceIds).toEqual(["s0", "s2", "s6"]);
   });
 
+  it("logs how many history characters a follow-up carried", async () => {
+    thread = [q("m1", NARROW), a("m2", storeResearchReply("Sleep matters [S1].", false), ["s0", "s2", "s6"])];
+    await events(await send({ sessionId: "chat-1", message: "Why?" }));
+    const chars = modelCall().history.reduce((total: number, entry: { content: string }) => total + entry.content.length, 0);
+    expect(chars).toBeGreaterThan(0);
+    const line = info.mock.calls.at(-1)?.[0] as string;
+    expect(line.startsWith("[research.chat] papers given=")).toBe(true);
+    expect(line.endsWith(` historyChars=${chars}`)).toBe(true);
+  });
+
   it("tells the client how many papers the reply was given, on saved and interrupted", async () => {
     const saved = (await events(await send({ message: NARROW }))).find((event) => event.type === "saved");
     expect(saved).toMatchObject({ messageId: "m-new", givenCount: 3, availableCount: 12 });
@@ -170,10 +180,10 @@ describe("a normal turn", () => {
   it("logs one line per metered turn: counts, mode and reason, no ids", async () => {
     await events(await send({ message: NARROW }));
     expect(info).toHaveBeenCalledTimes(1);
-    expect(info).toHaveBeenCalledWith("[research.chat] papers given=3 available=12 mode=subset reason=subset");
+    expect(info).toHaveBeenCalledWith("[research.chat] papers given=3 available=12 mode=subset reason=subset historyChars=0");
     info.mockClear();
     await events(await send({ message: "Compare all my sources" }));
-    expect(info).toHaveBeenCalledWith("[research.chat] papers given=12 available=12 mode=all reason=whole-project");
+    expect(info).toHaveBeenCalledWith("[research.chat] papers given=12 available=12 mode=all reason=whole-project historyChars=0");
   });
 
   it("sends the papers the last replies cited for a follow-up, relabelled for this pack", async () => {
@@ -248,7 +258,7 @@ describe("Ask again using all", () => {
     expect(stored).toBe(storeAskAgainQuestion(NARROW, "ALL"));
     expect(readAskAgainQuestion(stored)).toEqual({ text: NARROW, reason: "ALL" });
     expect(all.find((event) => event.type === "saved")).toMatchObject({ givenCount: 12, availableCount: 12, canAskAgain: true });
-    expect(info).toHaveBeenCalledWith("[research.chat] papers given=12 available=12 mode=all reason=whole-project");
+    expect(info).toHaveBeenCalledWith("[research.chat] papers given=12 available=12 mode=all reason=whole-project historyChars=0");
   });
 
   it("sends only the messages before the question as history", async () => {
@@ -285,6 +295,6 @@ describe("Ask again after a flag", () => {
     expect(modelCall().document.extractedText).toContain("The 3 sources:");
     expect(modelCall().message.startsWith(`${NARROW}\n\n`)).toBe(true);
     expect(mocks.beginTurn.mock.calls[0][0].estimate.credits).toBe(credits);
-    expect(info).toHaveBeenCalledWith("[research.chat] papers given=3 available=12 mode=subset reason=subset");
+    expect(info).toHaveBeenCalledWith("[research.chat] papers given=3 available=12 mode=subset reason=subset historyChars=0");
   });
 });

@@ -1,10 +1,11 @@
 import { expect, it, vi } from "vitest";
 
-vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+const findFlags = vi.fn(async (): Promise<Array<{ messageId: string; reason: string }>> => []);
+vi.mock("@/src/lib/db/client", () => ({ prisma: { chatReplyFlag: { findMany: () => findFlags() } } }));
 
 import { storeAskAgainQuestion, storeResearchReply } from "@/src/features/research/domain/chat-reply";
 import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
-import { historyForModel } from "@/src/features/research/server/chat-history";
+import { buildResearchHistory, historyForModel } from "@/src/features/research/server/chat-history";
 
 const pack = { sourceIds: ["s1"] };
 
@@ -51,4 +52,25 @@ it("reads a stored [S2] by the papers that reply was given, so a smaller pack ne
     { sourceIds: ["s1"], notSent },
   );
   expect(out.content).toBe("Noise (Okano 2019); sleep [S1] and [S1].");
+});
+
+// The messages route and both ask-again modes all build history here.
+it("trims the history it builds: older replies shortened, the last 3 exchanges whole", async () => {
+  const long = "Okano found later sleep [S1] lowered grades. ".repeat(20);
+  const messages = Array.from({ length: 12 }, (_, index) => ({
+    id: "m" + index,
+    role: index % 2 === 0 ? "USER" : "ASSISTANT",
+    content: index % 2 === 0 ? "Question " + index : storeResearchReply(long, false),
+  }));
+  findFlags.mockResolvedValueOnce([{ messageId: "m1", reason: "NO_SOURCE" }]);
+  const history = await buildResearchHistory("u1", messages, pack);
+  expect(history).toHaveLength(12);
+  expect(history[1].content).toBe(replyFlagNotice("NO_SOURCE"));
+  for (const index of [3, 5]) {
+    expect(history[index].content.endsWith("…")).toBe(true);
+    expect(history[index].content.length).toBeLessThanOrEqual(401);
+  }
+  for (const index of [7, 9, 11]) expect(history[index].content).toBe(long);
+  expect(history.filter((entry) => entry.role === "USER").map((entry) => entry.content))
+    .toEqual(["Question 0", "Question 2", "Question 4", "Question 6", "Question 8", "Question 10"]);
 });
