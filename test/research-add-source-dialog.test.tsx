@@ -608,3 +608,52 @@ describe("the upload result view", () => {
     expect(screen.getByText("details not confirmed")).toBeTruthy();
   });
 });
+
+describe("reopening after a result", () => {
+  const result = { saved: true, uploads: [{ name: "a.pdf", sourceId: "s1", details: "none" }] };
+
+  async function uploadOne() {
+    actions.addUploadedSourceAction.mockResolvedValue(result);
+    renderDialog();
+    open();
+    pick("a.pdf");
+    await submit(/^add source$/i);
+  }
+
+  it("lands on the upload form after Done", async () => {
+    await uploadOne();
+    act(() => { screen.getByRole("button", { name: "Done" }).click(); });
+
+    open();
+
+    expect(screen.getByLabelText(/the pdfs/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("lands on the upload form after Escape", async () => {
+    await uploadOne();
+    act(() => { fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }); });
+    if (screen.queryByRole("dialog")) {
+      act(() => { fireEvent.keyDown(document, { key: "Escape" }); });
+    }
+
+    open();
+
+    expect(screen.getByLabelText(/the pdfs/i)).toBeTruthy();
+  });
+
+  it("shows its own result for a new upload after reopening", async () => {
+    await uploadOne();
+    act(() => { screen.getByRole("button", { name: "Done" }).click(); });
+    open();
+    actions.addUploadedSourceAction.mockResolvedValue({
+      saved: true,
+      uploads: [{ name: "b.pdf", sourceId: "s2", details: "doi" }],
+    });
+    pick("b.pdf");
+    await submit(/^add source$/i);
+
+    expect(screen.getByText("b.pdf")).toBeTruthy();
+    expect(screen.getByText("details found from its DOI")).toBeTruthy();
+  });
+});

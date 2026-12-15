@@ -72,7 +72,11 @@ export function AddSourceDialog({
   // An upload that landed files shows what it found instead of closing; Done
   // closes it. Handing the hook a stable copy without `saved` keeps that
   // from re-running every render.
-  const showsResult = Boolean(uploadState.uploads?.length);
+  // Any close (Done, Escape, the close button) dismisses the result it showed,
+  // so the next open lands on the upload form; a new upload is a new state
+  // object and shows its own result.
+  const [dismissed, setDismissed] = useState<SourceFormState | null>(null);
+  const showsResult = Boolean(uploadState.uploads?.length) && uploadState !== dismissed;
   const closingState = useMemo(
     () => (showsResult ? { ...uploadState, saved: false } : uploadState),
     [showsResult, uploadState],
@@ -101,6 +105,7 @@ export function AddSourceDialog({
   }
 
   function close() {
+    setDismissed(uploadState);
     setUploadOpen(false);
     setManualOpen(false);
     setLibraryOpen(false);
