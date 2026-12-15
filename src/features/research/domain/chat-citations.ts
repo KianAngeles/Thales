@@ -123,6 +123,8 @@ export function segmentResearchChatCitations(
   authors: ChatCitationAuthors = {},
 ): ChatCitationPart[] {
   const sanitized = BARE_CITATION_PATTERNS.reduce(
+    // The patterns have no named groups, so the last two arguments are the
+    // offset and the whole string.
     (value, pattern) => value.replace(pattern, (match: string, ...rest: unknown[]) => {
       const offset = rest.at(-2) as number;
       const whole = rest.at(-1) as string;

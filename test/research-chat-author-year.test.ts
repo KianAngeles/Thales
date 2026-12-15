@@ -3,6 +3,7 @@ import {
   RESEARCH_CHAT_CITATION_RULE,
   segmentResearchChatCitations,
 } from "@/src/features/research/domain/chat-citations";
+import { BARE_CITATION_PATTERNS } from "@/src/features/research/domain/bare-citations";
 
 const ids = ["src-a", "src-b"];
 const morgan2021 = { "src-a": { family: "Morgan", year: 2021 }, "src-b": { family: "van der Berg", year: 2018 } };
@@ -84,5 +85,20 @@ describe("the chat citation rule", () => {
     expect(RESEARCH_CHAT_CITATION_RULE).toContain(
       "Don't write a year in brackets after author names; the citation chip shows it.",
     );
+  });
+});
+
+describe("bare author-year patterns", () => {
+  const found = (text: string) =>
+    BARE_CITATION_PATTERNS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[0]));
+
+  it("still finds an author-year inside quotes or after an apostrophe or hyphen prefix", () => {
+    expect(found("'Smith (2019)' said")).toEqual(["Smith (2019)"]);
+    expect(found("al-Farabi (2019) argued")).toEqual(["al-Farabi (2019)"]);
+    expect(found("d'Souza (2020) found")).toEqual(["d'Souza (2020)"]);
+  });
+
+  it("never starts inside a word", () => {
+    expect(found("the iPhone (2019) launch")).toEqual([]);
   });
 });

@@ -11,8 +11,10 @@ export const SURNAME_PARTICLES = [
 ];
 
 const particle = `(?:${SURNAME_PARTICLES.map((word) => `[${word[0].toUpperCase()}${word[0]}]${word.slice(1)}`).join("|")})`;
-// Never start inside a word, so "data" is not read as the particle "da".
-const surname = `(?<![\\p{L}'’-])(?:${particle}\\s+)*[A-Z][\\p{L}'’-]+`;
+// Never start inside a word, so "data" is not read as the particle "da" and
+// "iPhone" is not a name. A short lower-case prefix joined by an apostrophe or
+// hyphen belongs to the name: "al-Farabi", "d'Souza".
+const surname = `(?<!\\p{L})(?:${particle}\\s+)*(?:\\p{Ll}{1,3}['’-])?[A-Z][\\p{L}'’-]+`;
 const coAuthor = `(?:${particle}\\s+)*[\\p{L}'’.-]+`;
 
 // Smith (2019) · Smith & Jones (2019) · Reyes et al. (2021) · van der Berg (2018)
