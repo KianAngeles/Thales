@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   readProject: vi.fn(),
   revalidatePath: vi.fn(),
   streamReply: vi.fn(),
+  findFlags: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -21,6 +22,7 @@ vi.mock("@/src/lib/db/client", () => ({
     chatSession: { findMany: mocks.findMany, findFirst: mocks.findFirst, create: mocks.create, update: mocks.update },
     researchSection: { findMany: async () => [] },
     chatMessage: { create: mocks.createMessage },
+    chatReplyFlag: { findMany: mocks.findFlags },
   },
 }));
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -52,7 +54,7 @@ vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.be
 import { POST } from "@/app/api/research/messages/route";
 import { listProjectResearchChats, listRecentResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
-import { continueResearchReply, readResearchReply, researchReplyFailure } from "@/src/features/research/domain/chat-reply";
+import { continueResearchReply, readResearchReply, researchReplyFailure, storeAskAgainQuestion } from "@/src/features/research/domain/chat-reply";
 
 const project = "project-one";
 const ownScope = {
@@ -65,6 +67,8 @@ const ownScope = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.findFlags.mockResolvedValue([]);
+  mocks.createMessage.mockResolvedValue({ id: "reply-1" });
   mocks.streamReply.mockImplementation(async function* () { yield { type: "chunk", text: "Saved reply" }; });
   mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
   mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["source-1"] });
@@ -94,7 +98,7 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
 
   try {
     const result = (await (await post(null, question)).text()).trim().split("\n").map((line) => JSON.parse(line));
-    expect(result).toContainEqual({ type: "interrupted", text: partial });
+    expect(result).toContainEqual({ type: "interrupted", text: partial, messageId: "reply-1", canAskAgain: true });
     expect(result.some((event) => event.type === "error")).toBe(false);
     const stored = mocks.createMessage.mock.calls[0][0].data;
     expect(readResearchReply(stored.content)).toEqual({ text: partial, interrupted: true });
@@ -102,12 +106,12 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
     expect(mocks.create.mock.calls[0][0].data.messages).toEqual({ create: { role: "USER", content: question } });
     mocks.findFirst.mockResolvedValue({
       id: "saved-chat", title: question, messages: [
-        stored,
-        { role: "USER", content: question },
+        { ...stored, id: "a1" },
+        { id: "u1", role: "USER", content: question },
       ],
     });
     await expect(readProjectResearchChat("owner", project, "saved-chat")).resolves.toMatchObject({
-      turns: expect.arrayContaining([{ role: "assistant", text: partial, interrupted: true, provider: "GEMINI", model: "fixture", sourceIds: ["source-1"] }]),
+      turns: expect.arrayContaining([{ role: "assistant", text: partial, interrupted: true, messageId: "a1", canAskAgain: false, provider: "GEMINI", model: "fixture", sourceIds: ["source-1"] }]),
     });
     mocks.update.mockResolvedValue({ id: "saved-chat" });
     const followingReply = await post("saved-chat", continueResearchReply);
@@ -122,6 +126,36 @@ it("keeps the complete part of an interrupted reply and uses it as history on Co
   } finally {
     log.mockRestore();
   }
+});
+
+it("returns the flag, message id and whether a real question exists per assistant turn", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat", title: "t", messages: [
+      { id: "u1", role: "USER", content: "Real question" },
+      { id: "a1", role: "ASSISTANT", content: "Answer", provider: "GEMINI", model: "m", researchSourceIds: [] },
+      { id: "u2", role: "USER", content: continueResearchReply },
+      { id: "a2", role: "ASSISTANT", content: "More", provider: "GEMINI", model: "m", researchSourceIds: [] },
+      { id: "a3", role: "ASSISTANT", content: "Orphan", provider: null, model: null, researchSourceIds: [] },
+    ],
+  });
+  mocks.findFlags.mockResolvedValue([{ messageId: "a2", reason: "WRONG_PAPER", note: "n" }]);
+  const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
+  expect(mocks.findFlags).toHaveBeenCalledOnce();
+  expect(turns[1]).toMatchObject({ role: "assistant", messageId: "a1", canAskAgain: true });
+  expect(turns[1].flag).toBeUndefined();
+  expect(turns[3]).toMatchObject({ messageId: "a2", canAskAgain: true, flag: { reason: "WRONG_PAPER", note: "n" } });
+  expect(turns[0].messageId).toBeUndefined();
+});
+
+it("offers no ask again when a reply has no real question", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat", title: "t", messages: [
+      { id: "u1", role: "USER", content: continueResearchReply },
+      { id: "a1", role: "ASSISTANT", content: "Answer", provider: "GEMINI", model: "m", researchSourceIds: [] },
+    ],
+  });
+  const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
+  expect(turns[1]).toMatchObject({ messageId: "a1", canAskAgain: false });
 });
 
 it("falls back to asking again if the reply stopped before a complete point", async () => {
@@ -307,7 +341,7 @@ it("stores [S1.2] as a stable reference and sends the stored text on saved", asy
   });
   const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
   const stored = "Workload matters [@source-1#f2][S1].";
-  expect(result).toContainEqual({ type: "saved", text: stored });
+  expect(result).toContainEqual({ type: "saved", text: stored, messageId: "reply-1", canAskAgain: true });
   expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored });
 });
 
@@ -335,7 +369,7 @@ it("rewrites an interrupted reply the same way", async () => {
   try {
     const result = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
     const stored = "- Group by theme [@source-1#f1].";
-    expect(result).toContainEqual({ type: "interrupted", text: stored });
+    expect(result).toContainEqual({ type: "interrupted", text: stored, messageId: "reply-1", canAskAgain: true });
     expect(readResearchReply(mocks.createMessage.mock.calls[0][0].data.content)).toEqual({ text: stored, interrupted: true });
   } finally {
     log.mockRestore();
@@ -358,4 +392,16 @@ it("sends saved replies back to the model in this pack's labels, never source id
     { role: "USER", content: "Compare" },
     { role: "ASSISTANT", content: "Workload matters [S1.2]. Gone [S1]." },
   ]);
+});
+
+it("shows an ask-again question as its text, marked askedAgain", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat", title: "t", messages: [
+      { id: "u1", role: "USER", content: storeAskAgainQuestion("Why sleep?", "NO_SOURCE") },
+      { id: "u2", role: "USER", content: "Plain" },
+    ],
+  });
+  const { turns } = (await readProjectResearchChat("owner", project, "chat"))!;
+  expect(turns[0]).toMatchObject({ role: "user", text: "Why sleep?", askedAgain: true });
+  expect(turns[1].askedAgain).toBeUndefined();
 });

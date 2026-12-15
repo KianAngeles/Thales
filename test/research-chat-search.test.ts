@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  findFlags: vi.fn(),
   findFirst: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/src/lib/db/client", () => ({
     chatMessage: { create: mocks.createMessage },
     researchSource: { count: mocks.count, findMany: mocks.sourceRows },
     researchSection: { findMany: mocks.sections },
+    chatReplyFlag: { findMany: mocks.findFlags },
   },
 }));
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -72,7 +74,8 @@ vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCar
 import { POST } from "@/app/api/research/messages/route";
 import { readProjectResearchChat } from "@/src/features/research/server/chats";
 import { readLibraryMatchDois } from "@/src/features/research/server/chat-search";
-import { readResearchCard, storeResearchCard } from "@/src/features/research/domain/chat-reply";
+import { readResearchCard, storeAskAgainQuestion, storeResearchCard } from "@/src/features/research/domain/chat-reply";
+import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
 
 const project = "project-one";
 const paper = (n: number, doi: string | null = null) => ({
@@ -89,6 +92,7 @@ const chapters = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.findFlags.mockResolvedValue([]);
   mocks.configured.mockReturnValue(true);
   mocks.readProject.mockResolvedValue({ id: project, title: "Sleep and memory", field: "psychology", researchQuestion: "Does sleep help memory?", archivedAt: null, template: "FIVE_CHAPTER" });
   mocks.sections.mockResolvedValue(chapters);
@@ -501,4 +505,27 @@ it("reads the header DOIs of a card's Library matches, ignoring reference-list D
 it("reads no DOIs, and no documents, for a card with no Library matches", async () => {
   expect([...(await readLibraryMatchDois("owner", []))]).toEqual([]);
   expect(mocks.openings).not.toHaveBeenCalled();
+});
+
+it("sends a flagged reply as the exact notice, never the note, and strips the ask-again marker", async () => {
+  mocks.findFirst.mockResolvedValue({
+    id: "chat-1",
+    messages: [
+      { id: "m4", role: "USER", content: "later" },
+      { id: "m3", role: "ASSISTANT", content: "Fine answer" },
+      { id: "m2", role: "USER", content: storeAskAgainQuestion("Why sleep?", "WRONG_PAPER") },
+      { id: "m1", role: "ASSISTANT", content: "Bad answer" },
+    ],
+  });
+  mocks.findFlags.mockResolvedValue([{ messageId: "m1", reason: "WRONG_PAPER", note: "secret note" }]);
+  await (await post("Next", { sessionId: "chat-1" })).text();
+  const { history } = mocks.streamReply.mock.calls[0][0];
+  expect(history).toEqual([
+    { role: "ASSISTANT", content: replyFlagNotice("WRONG_PAPER") },
+    { role: "USER", content: "Why sleep?" },
+    { role: "ASSISTANT", content: "Fine answer" },
+    { role: "USER", content: "later" },
+  ]);
+  expect(JSON.stringify(history)).not.toMatch(/secret note|ask-again/);
+  expect(mocks.findFlags).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "owner", messageId: { in: ["m1", "m3"] } } }));
 });

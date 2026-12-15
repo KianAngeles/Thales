@@ -1,7 +1,7 @@
 import "server-only";
 
 import { ChatMessageRole, ChatSessionMode, ChatSessionSurface } from "@prisma/client";
-import { readResearchReply } from "@/src/features/research/domain/chat-reply";
+import { findRealQuestion, readAskAgainQuestion, readResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
 import { annotateResearchCards } from "@/src/features/research/server/chat-search";
 import { annotateSectionCards } from "@/src/features/research/server/chat-section-card";
@@ -12,6 +12,11 @@ const researchWorkspace = {
   mode: ChatSessionMode.RESEARCH,
   surface: ChatSessionSurface.WORKSPACE,
 } as const;
+
+/** Every research workspace chat the student owns, in any project. */
+export function ownedResearchChatScope(userId: string) {
+  return { ...researchWorkspace, userId, researchProject: { userId } };
+}
 
 export function projectChatScope(userId: string, projectId: string) {
   return { ...researchWorkspace, userId, researchProjectId: projectId, researchProject: { userId } };
@@ -52,19 +57,35 @@ export async function readProjectResearchChat(userId: string, projectId: string,
     message.role === ChatMessageRole.USER ? null : readResearchReply(message.content));
   // One load of matches for the whole chat, not one per card.
   const stored = replies.map((reply) => (reply && "card" in reply ? reply.card : undefined));
-  const [cards, sectionCards] = await Promise.all([
+  const [cards, sectionCards, flags] = await Promise.all([
     annotateResearchCards(userId, projectId, stored),
     annotateSectionCards(userId, projectId, stored.map((card) => (card?.kind === "section" ? card : undefined))),
+    // One query for the whole chat's flags.
+    prisma.chatReplyFlag.findMany({
+      where: { userId, message: { sessionId: chat.id } },
+      select: { messageId: true, reason: true, note: true },
+    }),
   ]);
+  const flagByMessage = new Map(flags.map((flag) => [flag.messageId, { reason: flag.reason, note: flag.note }]));
   return {
     id: chat.id,
     title: chat.title,
     turns: chat.messages.map((message, index) => {
       const reply = replies[index];
       const card = sectionCards[index] ?? cards[index];
+      const flag = flagByMessage.get(message.id);
+      const askedAgain = message.role === ChatMessageRole.USER ? readAskAgainQuestion(message.content) : null;
       return {
         role: message.role === ChatMessageRole.USER ? "user" : "assistant",
-        ...(reply ? { ...reply, ...(card ? { card, messageId: message.id } : {}) } : { text: message.content }),
+        ...(reply
+          ? {
+            ...reply,
+            ...(card ? { card } : {}),
+            messageId: message.id,
+            ...(flag ? { flag } : {}),
+            canAskAgain: findRealQuestion(chat.messages, message.id) !== null,
+          }
+          : { text: askedAgain?.text ?? message.content, ...(askedAgain ? { askedAgain: true } : {}) }),
         provider: message.provider ?? undefined,
         model: message.model ?? undefined,
         sourceIds: message.researchSourceIds?.length ? message.researchSourceIds : undefined,

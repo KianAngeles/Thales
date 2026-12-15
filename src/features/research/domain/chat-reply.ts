@@ -1,7 +1,9 @@
+import type { ChatReplyFlagReason } from "@prisma/client";
 import { z } from "zod";
 import type { GuidancePoint } from "./advice-mood";
 import type { ScholarResult } from "./scholar";
 import type { MissingPart } from "./write-handoff";
+import { isReplyFlagReason } from "./reply-flags";
 
 export const continueResearchReply = "Continue from where you stopped, without repeating the previous points.";
 export const researchReplyFailure = "The reply could not be finished. Your message is saved — try asking again.";
@@ -258,4 +260,40 @@ export function trimInterruptedResearchReply(text: string) {
   }
   const complete = prose.slice(0, end).replace(trailingMarkdownLabel, "").trim();
   return /[\p{L}\p{N}]/u.test(complete) ? complete : "";
+}
+
+// Keep this in Research assistant storage only, like the interrupted marker:
+// it labels a question the student re-asked after flagging a reply.
+const askAgainPrefix = "\u001eresearch-chat:ask-again:";
+
+export function storeAskAgainQuestion(text: string, reason: ChatReplyFlagReason) {
+  return `${askAgainPrefix}${reason}\n${text.replace(/^\u001e+/, "")}`;
+}
+
+export function readAskAgainQuestion(content: string): { text: string; reason: ChatReplyFlagReason } | null {
+  if (!content.startsWith(askAgainPrefix)) return null;
+  const end = content.indexOf("\n", askAgainPrefix.length);
+  if (end < 0) return null;
+  const reason = content.slice(askAgainPrefix.length, end);
+  return isReplyFlagReason(reason) ? { text: content.slice(end + 1), reason } : null;
+}
+
+/**
+ * The question a reply answered: the nearest earlier student message that is
+ * not the "Continue" instruction. An ask-again message counts, as the question
+ * it re-asked, without its marker.
+ */
+export function findRealQuestion(
+  messages: readonly { id: string; role: string; content: string }[],
+  replyId: string,
+): { id: string; content: string } | null {
+  const at = messages.findIndex((message) => message.id === replyId);
+  if (at < 0) return null;
+  for (let index = at - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "USER" || message.content === continueResearchReply) continue;
+    const text = (readAskAgainQuestion(message.content)?.text ?? message.content).trim();
+    if (text) return { id: message.id, content: text };
+  }
+  return null;
 }
