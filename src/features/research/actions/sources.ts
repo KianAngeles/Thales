@@ -3,14 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
-  DocumentExtractionStatus,
   ProgressEventType,
   ResearchSourceState,
-  UsageFeature,
 } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
-import { runMetered } from "@/src/features/usage/server/meter";
 import {
   MAX_SOURCE_UPLOAD_BATCH,
   MAX_SOURCES_PER_PROJECT,
@@ -22,7 +18,6 @@ import {
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
   addUploadedSource,
-  applyExtractedMetadata,
   confirmMetadata,
   createManualSource,
   deleteSource,
@@ -36,8 +31,6 @@ import {
   fillDetailsForUpload,
   type UploadDetails,
 } from "@/src/features/research/server/upload-details";
-import { extractSourceMetadata } from "@/src/features/research/server/metadata-extraction";
-import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { toMessage } from "@/src/lib/errors";
@@ -47,8 +40,8 @@ import { toMessage } from "@/src/lib/errors";
 // Card generation lives next door in `actions/source-cards.ts`, because it is
 // the only one of these that spends an allowance and everything about it —
 // metering, the confirmation, the two provider paths — follows from that.
-// Nothing in this file makes an AI call except the optional metadata pass,
-// which is not allowed to matter.
+// Nothing in this file makes an AI call: uploads read free details, and the
+// priced AI details step lives in `actions/ai-source-details.ts`.
 
 export type SourceFormState = {
   message?: string;
@@ -360,85 +353,6 @@ export async function addUploadedSourceAction(
     ...(mergeOffers.length ? { mergeOffers } : {}),
     ...(uploads.length ? { uploads } : {}),
   };
-}
-
-// TASK 2: no longer called on upload (uploads are free now, see
-// fillDetailsForUpload). Kept here only until Task 2 moves this body into
-// server/ai-source-details.ts behind a priced action; delete it then.
-/**
- * The optional metadata pass, behind its own try.
- *
- * The upload is what the student asked for, and this is a nicety layered on
- * top — so it is not allowed to fail the add, and every failure here is
- * swallowed after being logged. `architecture.md` §3 property 4 is why it
- * touches no Gemini request and never retries; this is only the part that
- * makes sure it cannot take the upload down with it.
- *
- * It is metered all the same. Property 4 decides which provider a background
- * call may spend, not whether the spend is counted — obligation 6 in §2 has
- * no exception, and an unmetered call is a hole in the allowance that is
- * invisible until someone audits the numbers. Metering it is also what makes
- * the swallowed-failure rule cover a UsageLimitError.
- *
- * Nothing it writes is trusted: `applyExtractedMetadata` sets
- * `metadataVerified: false` and has no parameter that could say otherwise. The
- * citation renders as unconfirmed until a person confirms it.
- */
-async function fillInMetadata(
-  userId: string,
-  timeZone: string | null | undefined,
-  sourceId: string,
-) {
-  try {
-    const source = await readOwnedSource(userId, sourceId);
-
-    // No document means no provider call, so no hold either: reserving
-    // credits to discover there is nothing to read would charge for
-    // silence.
-    if (!source?.document) {
-      return;
-    }
-
-    const metered = await runMetered(
-      {
-        userId,
-        timeZone,
-        feature: UsageFeature.RESEARCH_SOURCE_METADATA,
-        estimate: estimateGeneration({ documents: [], structured: true }),
-      },
-      async () =>
-        extractSourceMetadata(
-          {
-            extractedText: source.document?.extractedText ?? null,
-            extractionStatus:
-              source.document?.extractionStatus ??
-              DocumentExtractionStatus.FAILED,
-            fileNameTitle: source.title,
-            embeddedTitle: null,
-          },
-          (await readPreferences(userId)).preferredProvider,
-        ),
-    );
-
-    if (!metered.value) {
-      return;
-    }
-
-    await applyExtractedMetadata(userId, sourceId, metered.value);
-
-    // Same reason as the confirm path. Extraction does not read an abstract
-    // today, so this is a no-op in practice — but the tier is derived from
-    // stored state, and every write that touches that state re-derives it
-    // rather than each caller deciding whether it needs to.
-    await refreshAccessTier(userId, sourceId);
-  } catch (error) {
-    // Swallowed on purpose, and that now covers a UsageLimitError too: the
-    // student asked for the upload, not for this. Running out of credits
-    // mid-afternoon should cost them a filled-in citation, never the PDF.
-    console.warn(
-      `[research.metadata] could not fill in metadata for ${sourceId}: ${toMessage(error)}`,
-    );
-  }
 }
 
 /**

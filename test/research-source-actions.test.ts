@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   readOwnedSource: vi.fn(),
   createManualSource: vi.fn(),
   addUploadedSource: vi.fn(),
-  applyExtractedMetadata: vi.fn(),
   confirmMetadata: vi.fn(),
   setTriage: vi.fn(),
   deleteSource: vi.fn(),
@@ -29,9 +28,7 @@ const mocks = vi.hoisted(() => ({
   updateNote: vi.fn(),
   deleteNote: vi.fn(),
   resolveNoteSource: vi.fn(),
-  readPreferences: vi.fn(),
   runMetered: vi.fn(),
-  estimateGeneration: vi.fn(),
   fillDetailsForUpload: vi.fn(),
 }));
 
@@ -47,7 +44,6 @@ vi.mock("@/src/features/research/server/sources", () => ({
   readOwnedSource: mocks.readOwnedSource,
   createManualSource: mocks.createManualSource,
   addUploadedSource: mocks.addUploadedSource,
-  applyExtractedMetadata: mocks.applyExtractedMetadata,
   confirmMetadata: mocks.confirmMetadata,
   setTriage: mocks.setTriage,
   deleteSource: mocks.deleteSource,
@@ -60,20 +56,11 @@ vi.mock("@/src/features/research/server/metadata-extraction", () => ({
 vi.mock("@/src/features/research/server/upload-details", () => ({
   fillDetailsForUpload: mocks.fillDetailsForUpload,
 }));
-vi.mock("@/src/features/research/server/upload-details", () => ({
-  fillDetailsForUpload: mocks.fillDetailsForUpload,
-}));
 vi.mock("@/src/features/research/server/notes", () => ({
   createNote: mocks.createNote,
   updateNote: mocks.updateNote,
   deleteNote: mocks.deleteNote,
   resolveNoteSource: mocks.resolveNoteSource,
-}));
-vi.mock("@/src/features/settings/server/read", () => ({
-  readPreferences: mocks.readPreferences,
-}));
-vi.mock("@/src/features/usage/domain/estimates", () => ({
-  estimateGeneration: mocks.estimateGeneration,
 }));
 vi.mock("@/src/features/usage/server/meter", async () => {
   const actual = await vi.importActual<
@@ -147,7 +134,6 @@ beforeEach(() => {
   });
   mocks.createManualSource.mockResolvedValue({ ok: true, id: "s1" });
   mocks.addUploadedSource.mockResolvedValue({ ok: true, id: "s1" });
-  mocks.applyExtractedMetadata.mockResolvedValue(true);
   mocks.confirmMetadata.mockResolvedValue(true);
   mocks.refreshAccessTier.mockResolvedValue(true);
   mocks.setTriage.mockResolvedValue(true);
@@ -160,23 +146,6 @@ beforeEach(() => {
       sourceId ? { id: sourceId, projectId } : null,
   );
   mocks.fillDetailsForUpload.mockResolvedValue("none");
-  mocks.fillDetailsForUpload.mockResolvedValue("none");
-  mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
-  mocks.estimateGeneration.mockReturnValue({ credits: 1 });
-  mocks.runMetered.mockImplementation(
-    async (_options: unknown, work: () => unknown) => ({
-      value: await work(),
-      usage: {},
-    }),
-  );
-  mocks.extractSourceMetadata.mockResolvedValue({
-    title: "Teacher workload and burnout",
-    authors: [{ family: "Reyes", given: "A." }],
-    year: 2019,
-    publication: "Philippine Journal of Education",
-    doi: "",
-    metadataVerified: false,
-  });
 });
 
 describe("adding a source", () => {
