@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/src/ui/button";
+
+// Ask a question again for credits. The price is only fetched on a click and
+// the student confirms the number they saw: the first click sends nothing but
+// the quote request. Used after a flag and under a reply answered from some
+// of the papers.
+
+export type AskAgainRequest = { messageId: string; quotedCredits: number; question: string; mode?: "all" };
+
+type AskQuoteProps = {
+  projectId: string;
+  sessionId: string;
+  messageId: string;
+  /** Re-ask with every readable paper. Omitted: re-ask a flagged reply. */
+  mode?: "all";
+  /** The button that fetches the price. */
+  triggerLabel: string;
+  /** Names the action in the price line: "<priceLabel> · up to N credits". */
+  priceLabel: string;
+  busy: boolean;
+  /** Resolves with a higher price when the server refused to run at the quoted one. */
+  onAskAgain: (request: AskAgainRequest) => Promise<{ quote?: number } | undefined>;
+  /** Wraps the trigger while no price is showing, so a caller can put text beside it. */
+  renderTrigger?: (button: ReactNode) => ReactNode;
+  triggerClassName?: string;
+};
+
+const numberFormat = new Intl.NumberFormat("en-US");
+const quoteFailed = "The price could not be checked. Try again in a moment.";
+
+export function AskQuote({
+  projectId, sessionId, messageId, mode, triggerLabel, priceLabel, busy, onAskAgain, renderTrigger, triggerClassName,
+}: AskQuoteProps) {
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const askButton = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<"confirm" | "ask" | null>(null);
+  const mounted = useRef(true);
+  const [quote, setQuote] = useState<{ credits: number; question: string } | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    const element = target === "confirm" ? confirmButton.current : askButton.current;
+    if (element) {
+      pendingFocus.current = null;
+      element.focus();
+    }
+  }, [quote, quoting]);
+
+  async function fetchQuote() {
+    setQuoting(true);
+    setAskError(null);
+    try {
+      const response = await fetch("/api/research/messages/quote", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, sessionId, messageId, ...(mode ? { mode } : {}) }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!mounted.current) return;
+      if (response.ok && typeof payload?.credits === "number" && typeof payload?.question === "string") {
+        pendingFocus.current = "confirm";
+        setQuote({ credits: payload.credits, question: payload.question });
+      } else {
+        pendingFocus.current = "ask";
+        setAskError(typeof payload?.message === "string" ? payload.message : quoteFailed);
+      }
+    } catch {
+      if (mounted.current) {
+        pendingFocus.current = "ask";
+        setAskError(quoteFailed);
+      }
+    } finally {
+      if (mounted.current) setQuoting(false);
+    }
+  }
+
+  async function confirm() {
+    if (!quote) return;
+    setAskError(null);
+    const current = quote;
+    setQuote(null);
+    const result = await onAskAgain({
+      messageId, quotedCredits: current.credits, question: current.question, ...(mode ? { mode } : {}),
+    });
+    if (result?.quote !== undefined && mounted.current) {
+      pendingFocus.current = "confirm";
+      setQuote({ credits: result.quote, question: current.question });
+    }
+  }
+
+  function cancelQuote() {
+    pendingFocus.current = "ask";
+    setQuote(null);
+  }
+
+  const trigger = (
+    <Button ref={askButton} type="button" variant="secondary" size="sm"
+      className={triggerClassName ?? "min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left"}
+      disabled={busy || quoting} onClick={() => { void fetchQuote(); }}>
+      {triggerLabel}
+    </Button>
+  );
+
+  return (
+    <>
+      {quote ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <p role="status" aria-live="polite" className="text-ui text-body">
+            {priceLabel} · up to {numberFormat.format(quote.credits)} {quote.credits === 1 ? "credit" : "credits"}
+          </p>
+          <Button ref={confirmButton} type="button" size="sm" className="min-h-11" disabled={busy} onClick={() => { void confirm(); }}>Confirm</Button>
+          <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={cancelQuote}>Cancel</Button>
+        </div>
+      ) : renderTrigger ? renderTrigger(trigger) : <div className="flex">{trigger}</div>}
+      {askError ? <p role="alert" className="text-meta text-warning">{askError}</p> : null}
+    </>
+  );
+}

@@ -256,3 +256,110 @@ it("moves focus to Confirm when a 409 brings a new price", async () => {
   await screen.findByText("Ask again · up to 9 credits");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Confirm" })));
 });
+
+// "Answered from N of M papers · Ask again using all"
+function renderWithCount(turns: ResearchChatTurn[], availableCount = 12) {
+  return render(<ResearchChat projectId="p1" projectTitle="P" sourceCount={availableCount} availableCount={availableCount} sessionId="s1" initialTurns={turns} />);
+}
+const lineText = "Answered from 4 of 12 papers ·";
+const askAllName = "Ask again using all";
+const papersCard = { kind: "papers", query: "x", filters: {}, results: [], pages: [], failedProviders: [] } satisfies NonNullable<ResearchChatTurn["card"]>;
+
+it("shows the line when the reply was given 4 of 12 papers", () => {
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  expect(screen.getByText(lineText)).toBeTruthy();
+  expect(screen.getByRole("button", { name: askAllName })).toBeTruthy();
+});
+
+it("hides the line at 12 of 12, on cards, without a count, and when it cannot be asked again", () => {
+  renderWithCount([q, answer({ givenCount: 12 }), q, answer({ messageId: "m2", givenCount: 4, card: papersCard }),
+    q, answer({ messageId: "m3" }), q, answer({ messageId: "m4", givenCount: 4, canAskAgain: false }),
+    q, answer({ messageId: "m5", givenCount: 4, provider: undefined })]);
+  expect(screen.queryByRole("button", { name: askAllName })).toBeNull();
+});
+
+it("hides the line when the readable count is not known", () => {
+  render(<ResearchChat projectId="p1" projectTitle="P" sourceCount={12} sessionId="s1" initialTurns={[q, answer({ givenCount: 4 })]} />);
+  expect(screen.queryByRole("button", { name: askAllName })).toBeNull();
+});
+
+it("the first click fetches the all-papers quote and sends nothing else", async () => {
+  request.mockResolvedValueOnce(json({ credits: 70, question: "What does Smith say?" }));
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: askAllName }));
+  expect(await screen.findByText("Ask again using all · up to 70 credits")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toBe("/api/research/messages/quote");
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ projectId: "p1", sessionId: "s1", messageId: "m1", mode: "all" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Confirm" })));
+});
+
+it("Confirm sends ask-all with the quoted credits and labels the question", async () => {
+  request.mockResolvedValueOnce(json({ credits: 70, question: "What does Smith say?" }));
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "s1" }, { type: "meta", provider: "openai", model: "m" },
+    { type: "chunk", text: "From all." },
+    { type: "saved", text: "From all.", messageId: "m9", canAskAgain: true, givenCount: 12, availableCount: 12 },
+  ].map((e) => JSON.stringify(e)).join("\n") + "\n"));
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  fireEvent.click(screen.getByRole("button", { name: askAllName }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({
+    projectId: "p1", sessionId: "s1", intent: "ask-all", messageId: "m1", quotedCredits: 70,
+  });
+  expect(await screen.findByText("From all.")).toBeTruthy();
+  expect(screen.getByText("Asked again")).toBeTruthy();
+  // The new reply was given all 12 papers, so it carries no line of its own.
+  expect(screen.getAllByRole("button", { name: askAllName })).toHaveLength(1);
+});
+
+it("Cancel puts the line back and returns focus to Ask again using all", async () => {
+  request.mockResolvedValueOnce(json({ credits: 70, question: "What does Smith say?" }));
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  fireEvent.click(screen.getByRole("button", { name: askAllName }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(screen.getByText(lineText)).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: askAllName })));
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("a 409 shows the new price and focuses Confirm", async () => {
+  request.mockResolvedValueOnce(json({ credits: 70, question: "What does Smith say?" }));
+  request.mockResolvedValueOnce(json({ message: "The price changed.", quote: 75 }, 409));
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  fireEvent.click(screen.getByRole("button", { name: askAllName }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+  expect(await screen.findByText("Ask again using all · up to 75 credits")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Confirm" })));
+  expect(screen.getAllByRole("listitem", { name: "You" })).toHaveLength(1);
+});
+
+it("a just-streamed reply shows the line from the saved event, using its fresher count", async () => {
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "s1" }, { type: "meta", provider: "openai", model: "m" },
+    { type: "chunk", text: "Fresh." },
+    { type: "saved", text: "Fresh.", messageId: "new1", canAskAgain: true, givenCount: 4, availableCount: 13 },
+  ].map((e) => JSON.stringify(e)).join("\n") + "\n"));
+  renderWithCount([]);
+  fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Hello?" } });
+  fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
+  expect(await screen.findByText("Answered from 4 of 13 papers ·")).toBeTruthy();
+  expect(screen.getByRole("button", { name: askAllName })).toBeTruthy();
+});
+
+it("disables Ask again using all while a reply is streaming", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  request.mockImplementationOnce(async () => {
+    await gate;
+    return new Response(JSON.stringify({ type: "session", sessionId: "s1" }) + "\n");
+  });
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Next?" } });
+  fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
+  await waitFor(() => expect((screen.getByRole("button", { name: askAllName }) as HTMLButtonElement).disabled).toBe(true));
+  release();
+  await waitFor(() => expect(request).toHaveBeenCalled());
+});
