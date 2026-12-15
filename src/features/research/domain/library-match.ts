@@ -25,6 +25,17 @@ export function readHeaderDoi(opening: string | null | undefined): string | null
   return readUploadedDoi(referencesAt === -1 ? text : text.slice(0, referencesAt));
 }
 
+// "arXiv:2101.01234v2" or the older "arXiv:hep-th/9901001". Only the label form is read:
+// a bare "2101.01234" in prose is as likely a measurement as an identifier.
+const ARXIV_LABEL = /\barxiv:\s*((?:\d{4}\.\d{4,5}|[a-z][a-z.-]+\/\d{7}))(?:v\d+)?/i;
+
+/** The arXiv ID printed before any References heading, without its version. Like the DOI, one in the reference list describes another paper. */
+export function readOpeningArxivId(opening: string | null | undefined): string | null {
+  const text = opening ?? "";
+  const referencesAt = text.search(REFERENCES_LINE);
+  return (referencesAt === -1 ? text : text.slice(0, referencesAt)).match(ARXIV_LABEL)?.[1] ?? null;
+}
+
 /** A paper, not lecture slides: one clean DOI in its header, or two independent signals. */
 export function looksLikePaper(opening: string): boolean {
   const referencesAt = opening.search(REFERENCES_LINE);

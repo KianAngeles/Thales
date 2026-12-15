@@ -62,7 +62,7 @@ const MIN_USEFUL_CHARS = 200;
  * template name, "untitled" — so an embedded title is only trusted when it
  * looks like prose rather than an artifact.
  */
-function isUsableEmbeddedTitle(value: string | null): boolean {
+export function isUsableEmbeddedTitle(value: string | null): boolean {
   const title = (value ?? "").trim();
 
   if (title.length < 8) {

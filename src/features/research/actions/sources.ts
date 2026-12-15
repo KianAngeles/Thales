@@ -32,6 +32,10 @@ import {
   setTriage,
 } from "@/src/features/research/server/sources";
 import type { UploadMergeOffer } from "@/src/features/research/server/scholar/upload-match";
+import {
+  fillDetailsForUpload,
+  type UploadDetails,
+} from "@/src/features/research/server/upload-details";
 import { extractSourceMetadata } from "@/src/features/research/server/metadata-extraction";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
@@ -57,7 +61,11 @@ export type SourceFormState = {
   sourceId?: string;
   saved?: boolean;
   mergeOffers?: UploadMergeOffer[];
+  /** Every file that landed, with how its details were found, for the result view. */
+  uploads?: UploadedFile[];
 };
+
+export type UploadedFile = { name: string; sourceId: string; details: UploadDetails };
 
 function toFieldErrors(
   issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>,
@@ -271,6 +279,7 @@ export async function addUploadedSourceAction(
 
   const mergeOffers: UploadMergeOffer[] = [];
   const addedIds: string[] = [];
+  const uploads: UploadedFile[] = [];
   const duplicateNames: string[] = [];
   const problems: { name: string; message: string }[] = [];
   let firstDuplicateId: string | undefined;
@@ -286,7 +295,19 @@ export async function addUploadedSourceAction(
 
     if (result.ok) {
       addedIds.push(result.id);
-      await fillInMetadata(appUser.id, appUser.timeZone, result.id);
+      // Free and unmetered: the AI step is offered afterwards, with a price.
+      // Behind its own try, because details are a nicety layered on the add.
+      let details: UploadDetails = "none";
+      try {
+        details = await fillDetailsForUpload(appUser.id, result.id, {
+          embeddedTitle: result.embeddedTitle ?? null,
+        });
+      } catch (error) {
+        console.warn(
+          `[research.upload] could not fill in details for ${result.id}: ${toMessage(error)}`,
+        );
+      }
+      uploads.push({ name: file.name, sourceId: result.id, details });
       continue;
     }
 
@@ -324,7 +345,7 @@ export async function addUploadedSourceAction(
   // whatever did land is already behind it, and a batch that quietly swallowed
   // two duplicates would be the same silent loss the batch cap exists to stop.
   if (addedIds.length === files.length) {
-    return { saved: true, sourceId: addedIds[0] };
+    return { saved: true, sourceId: addedIds[0], uploads };
   }
 
   return {
@@ -337,9 +358,13 @@ export async function addUploadedSourceAction(
     }),
     sourceId: addedIds[0] ?? firstDuplicateId,
     ...(mergeOffers.length ? { mergeOffers } : {}),
+    ...(uploads.length ? { uploads } : {}),
   };
 }
 
+// TASK 2: no longer called on upload (uploads are free now, see
+// fillDetailsForUpload). Kept here only until Task 2 moves this body into
+// server/ai-source-details.ts behind a priced action; delete it then.
 /**
  * The optional metadata pass, behind its own try.
  *

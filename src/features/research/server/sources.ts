@@ -243,7 +243,8 @@ export async function createSourceFromDocument(
 }
 
 export type AddUploadedSourceResult =
-  | CreateSourceResult
+  | Exclude<CreateSourceResult, { ok: true }>
+  | { ok: true; id: string; embeddedTitle?: string }
   | { ok: false; reason: "merge"; offer: UploadMergeOffer }
   | { ok: false; reason: "upload"; message: string }
   | { ok: false; reason: "invalid"; message: string };
@@ -307,12 +308,18 @@ export async function addUploadedSource(
   const offer = await findDiscoveredUploadMatch(userId, projectId, document);
   if (offer) return { ok: false, reason: "merge", offer };
 
-  return createSourceFromDocument(userId, {
+  const created = await createSourceFromDocument(userId, {
     projectId,
     documentId: document.id,
     title: document.title,
     extractionStatus: document.extractionStatus,
   });
+
+  // Only a file this upload extracted has one; a reused document keeps none,
+  // and the heading and file-name fallbacks apply instead.
+  return created.ok && upload.embeddedTitle
+    ? { ...created, embeddedTitle: upload.embeddedTitle }
+    : created;
 }
 
 /**
