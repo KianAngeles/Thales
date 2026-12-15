@@ -16,24 +16,26 @@ export const HISTORY_MAX_CHARS = 6_000;
 export const HISTORY_PROTECTED_MESSAGES = 4;
 
 const whitespace = /\s/;
+// "[S2", "[S2.3", "[@id": the start of a citation label, not ordinary brackets.
+const labelStart = /^\[\s*(?:@|S\d)/i;
 
 /**
- * The first 400 characters at a word boundary, ending "…". A cut inside a
- * bracket moves before it, so no half label like "[S" is left.
+ * The first 400 characters at a word boundary, ending "…". The label check
+ * runs on the chosen end, after the step back to a space, since a label can
+ * hold spaces ("[S1, S2]"): a citation label left open moves the cut before
+ * its "[", so no half label like "[S1," is left. Other brackets don't move it.
  */
 function shortenReply(content: string): string {
   if (content.length <= HISTORY_OLDER_REPLY_CHARS) return content;
   let end = HISTORY_OLDER_REPLY_CHARS;
-  const open = content.lastIndexOf("[", end - 1);
-  if (open !== -1) {
-    const close = content.indexOf("]", open);
-    if (close === -1 || close >= end) end = open;
-  }
   if (!whitespace.test(content[end] ?? "")) {
     const head = content.slice(0, end);
     const space = Math.max(head.lastIndexOf(" "), head.lastIndexOf("\n"), head.lastIndexOf("\t"));
     if (space > 0) end = space;
   }
+  const head = content.slice(0, end);
+  const open = head.lastIndexOf("[");
+  if (open !== -1 && !head.includes("]", open) && labelStart.test(content.slice(open))) end = open;
   return content.slice(0, end).trimEnd() + "…";
 }
 
@@ -41,7 +43,10 @@ export function historyChars(history: readonly { content: string }[]): number {
   return history.reduce((total, entry) => total + entry.content.length, 0);
 }
 
-/** Oldest first in, oldest first out. A chat of 6 messages or fewer is returned as it was. */
+/**
+ * Oldest first in, oldest first out. A chat of 6 messages or fewer within the
+ * cap is returned as it was; the cap applies to every history (spec).
+ */
 export function trimHistory<T extends { role: "USER" | "ASSISTANT"; content: string }>(history: readonly T[]): T[] {
   const olderCount = Math.max(0, history.length - HISTORY_FULL_MESSAGES);
   const trimmed = history.map((entry, index) =>

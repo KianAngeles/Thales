@@ -21,7 +21,7 @@ describe("trimHistory", () => {
       .toEqual([6, 400, 6_000, 4]);
   });
 
-  it("leaves a short chat exactly as it was", () => {
+  it("leaves a short chat within the cap exactly as it was", () => {
     const history = [...exchange("Q1", words(900)), ...exchange("Q2", words(900)), ...exchange("Q3", words(900))];
     const trimmed = trimHistory(history);
     expect(trimmed).toEqual(history);
@@ -78,6 +78,30 @@ describe("trimHistory", () => {
     const cut = trimHistory(history)[1].content;
     expect(cut).not.toContain("[");
     expect(cut.endsWith("…")).toBe(true);
+  });
+
+  it("never leaves half a label that closes just before the cut", () => {
+    // "]" at 399 and "." at 400: backing up to the space inside the label would leave "[S1,".
+    const reply = words(391) + " [S1, S2]. More of the reply follows here.";
+    expect(reply.indexOf("]")).toBe(399);
+    const history = [...exchange("Q0", reply), ...Array.from({ length: 3 }, () => exchange("Q", "A")).flat()];
+    const cut = trimHistory(history)[1].content;
+    expect(cut).not.toMatch(/\[[^\]]*$/);
+    expect(cut.endsWith("…")).toBe(true);
+  });
+
+  it("does not pull the cut back to a bracket that is not a citation", () => {
+    const reply = "[Note: " + words(900);
+    const history = [...exchange("Q0", reply), ...Array.from({ length: 3 }, () => exchange("Q", "A")).flat()];
+    const cut = trimHistory(history)[1].content;
+    expect(cut.length).toBeGreaterThan(350);
+    expect(cut.startsWith("[Note: word")).toBe(true);
+  });
+
+  it("caps a chat of 6 messages too, dropping the oldest but never the last 4", () => {
+    const history = [...exchange(words(2_000), "A"), ...exchange("Q", words(2_500)), ...exchange("Q", words(2_500))];
+    expect(historyChars(history)).toBeGreaterThan(HISTORY_MAX_CHARS);
+    expect(trimHistory(history)).toEqual(history.slice(1));
   });
 
   it("drops the oldest messages until the history fits", () => {
