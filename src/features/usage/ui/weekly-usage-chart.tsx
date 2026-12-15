@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { groupLabels, type UsageGroup } from "@/src/features/usage/domain/usage-groups";
 import type { WeeklyUsage, WeeklyUsageRow } from "@/src/features/usage/domain/weekly-usage";
 
@@ -5,13 +6,18 @@ import type { WeeklyUsage, WeeklyUsageRow } from "@/src/features/usage/domain/we
 // JS: the tooltip is CSS (hover or keyboard focus on the bar), and the same
 // numbers are in the bar's aria-label and in a visually hidden table.
 
-// Four existing tokens, each at least ~2:1 against the surface-2 track in both
-// themes (foreground, muted, disabled, warning); segments are separated by a 1px gap.
+// Neutral Graphite tokens only. Three solid tones (foreground, muted, disabled)
+// clear the surface-2 track in both themes; the fourth is a diagonal hatch of
+// muted on surface-2, so no hued token is borrowed from the low-credit alert.
+// Segments are separated by a 1px gap.
+const hatch: CSSProperties = {
+  backgroundImage: "repeating-linear-gradient(135deg, var(--muted) 0 2px, var(--surface-2) 2px 5px)",
+};
 const tones: Record<UsageGroup, string> = {
   "research-writing": "bg-foreground",
   chat: "bg-muted",
   "study-material": "bg-disabled",
-  sources: "bg-warning",
+  sources: "",
 };
 
 /** The day key is a calendar date, so it is formatted as one in UTC: the server's zone cannot shift it. */
@@ -60,7 +66,7 @@ export function WeeklyUsageChart({ weekly }: { weekly: WeeklyUsage }) {
                             key={group}
                             data-group={group}
                             className={"h-full " + tones[group]}
-                            style={{ width: `${Math.round((value / largest) * 10000) / 100}%` }}
+                            style={{ width: `${Math.round((value / largest) * 10000) / 100}%`, ...(group === "sources" ? hatch : null) }}
                           />
                         );
                       })
@@ -88,7 +94,7 @@ export function WeeklyUsageChart({ weekly }: { weekly: WeeklyUsage }) {
       <ul aria-label="Groups" className="flex flex-wrap gap-x-3 gap-y-1 text-label text-faint">
         {groupLabels.map(([group, name]) => (
           <li key={group} className="flex items-center gap-1.5">
-            <span aria-hidden="true" className={"size-2 shrink-0 rounded-[2px] " + tones[group]} />
+            <span aria-hidden="true" className={"size-2 shrink-0 rounded-[2px] " + tones[group]} style={group === "sources" ? hatch : undefined} />
             {name}
           </li>
         ))}
