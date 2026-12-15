@@ -72,6 +72,17 @@ describe("selectChatSources", () => {
     expect(result.reason).toBe("no-match");
   });
 
+  it("does not name a source by a grammatical title phrase with fewer than two topic words", () => {
+    const sources = many(7, (i) => ({
+      title: i === 0 ? "The effect of caffeine on adolescent sleep"
+        : i === 1 ? "Screen time on adolescent sleep quality"
+        : `Trial ${i}x on adolescent sleep`,
+    }));
+    const result = selectChatSources({ question: "What is the effect of screens on adolescent sleep?", recentCitedIds: [], sources });
+    expect(result.ids).toHaveLength(7);
+    expect(result).toMatchObject({ mode: "all", reason: "no-match" });
+  });
+
   it("falls back to all when more than 5 are named", () => {
     const sources = many(8, (i) => ({ firstAuthorFamily: ["Aaa", "Bbb", "Ccc", "Ddd", "Eee", "Fff", "Ggg", "Hhh"][i] }));
     const result = selectChatSources({ question: "Aaa, Bbb, Ccc, Ddd, Eee and Fff", recentCitedIds: [], sources });

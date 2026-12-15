@@ -63,7 +63,7 @@ const CHAT_RULES = [
   "- Keep answers short by default: a short paragraph or up to three brief bullets. Give the most useful points and say \"Ask me to expand\" instead of writing a full outline.",
   "- Answer only from the notes below. If they do not cover something, say so plainly.",
   "- Do not draft a whole paper or write submission-ready section text in chat. For direct drafting requests, offer guidance and direct the student to the Draft editor to choose one section.",
-  "- A paper in neither list is not in the project: say so and offer to add it. A paper in the 'Also in this project' list is in the project but its notes weren't included: say so and suggest Ask again using all. Never describe a paper from memory or cite one that isn't in the notes.",
+  "- A paper in neither list is not in this project: say so and offer to add it. A paper in the 'Also in this project' list is in the project but its notes weren't included: say so and suggest Ask again using all. Never describe a paper from memory or cite one that isn't in the notes.",
   "- You may reason across the sources — that is the point — but every claim about what a paper says must be traceable to its notes.",
 ];
 
@@ -87,7 +87,8 @@ export async function countChatSources(userId: string, projectId: string): Promi
  *
  * One query per turn. The all-papers pack is built once; the chosen papers are
  * cut out of it, so each card is exactly what it would be with every paper
- * sent. With `all`, or no question to select on, every paper is sent and the
+ * sent. `reuseSourceIds` (a Continue) skips selection and takes those papers
+ * that are still readable, or all when none is. With `all`, or no question to select on, every paper is sent and the
  * selection says `whole-project`. Callers passing no options get all papers.
  * Logging is the route's, not this function's: the quote route calls it too.
  */
@@ -95,7 +96,7 @@ export async function buildResearchChatContext(
   userId: string,
   projectId: string,
   projectTitle: string,
-  options: { question?: string; recentCitedIds?: string[]; all?: boolean } = {},
+  options: { question?: string; recentCitedIds?: string[]; all?: boolean; reuseSourceIds?: string[] } = {},
 ): Promise<ResearchChatContext | null> {
   const rows = await loadProjectSourceRows(userId, projectId);
   const full = packFromSources(rows);
@@ -117,8 +118,15 @@ export async function buildResearchChatContext(
 
   let selection: ChatSourceSelection;
 
-  if (options.all || !options.question) {
+  const readable = new Set(full.packed.map(({ id }) => id));
+  const reused = (options.reuseSourceIds ?? []).filter((id) => readable.has(id));
+
+  if (options.all || !options.question || (options.reuseSourceIds && reused.length === 0)) {
     selection = { ids: full.packed.map(({ id }) => id), mode: "all", reason: "whole-project" };
+  } else if (options.reuseSourceIds) {
+    selection = reused.length < full.packed.length
+      ? { ids: reused, mode: "subset", reason: "subset" }
+      : { ids: full.packed.map(({ id }) => id), mode: "all", reason: "whole-project" };
   } else {
     const selectable: SelectableSource[] = full.packed.map(({ id }) => {
       const card = readSourceCard(rowById.get(id)?.sourceCard);

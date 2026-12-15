@@ -211,6 +211,40 @@ it("ignores a quote that arrives after Undo", async () => {
   expect(screen.queryByText(/up to 7 credits/)).toBeNull();
 });
 
+it("shows no quote that arrives after the Answered-from line is gone", async () => {
+  let resolve!: (r: Response) => void;
+  request.mockReturnValueOnce(new Promise<Response>((r) => { resolve = r; }));
+  const first = render(<ResearchChat projectId="p1" projectTitle="P" sourceCount={12} availableCount={12} sessionId="s1" initialTurns={[q, answer({ givenCount: 4 })]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again using all" }));
+  first.unmount();
+  const second = render(<ResearchChat projectId="p1" projectTitle="P" sourceCount={12} availableCount={12} sessionId="s1" initialTurns={[q, answer({ givenCount: 12 })]} />);
+  resolve(json({ credits: 7, question: "x" }));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByText(/up to 7 credits/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  second.unmount();
+});
+
+it("the Ask again using all trigger is a quiet underlined link-style button, not a bordered one", () => {
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  const trigger = screen.getByRole("button", { name: "Ask again using all" });
+  expect(trigger.className).toContain("underline");
+  expect(trigger.className).toContain("min-h-11");
+  expect(trigger.className).not.toContain("border");
+});
+
+it("keeps one live region from before the price exists, and describes Confirm by it", async () => {
+  request.mockResolvedValueOnce(json({ credits: 7, question: "What does Smith say?" }));
+  renderChat([q, flagged()]);
+  const region = screen.getByRole("status");
+  expect(region.textContent).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm" });
+  expect(screen.getByRole("status")).toBe(region);
+  expect(region.textContent).toBe("Ask again · up to 7 credits");
+  expect(document.getElementById(confirm.getAttribute("aria-describedby")!)).toBe(region);
+});
+
 it("links the counter to the note", () => {
   renderChat([q, answer()]);
   openForm();
@@ -276,6 +310,12 @@ it("hides the line at 12 of 12, on cards, without a count, and when it cannot be
     q, answer({ messageId: "m3" }), q, answer({ messageId: "m4", givenCount: 4, canAskAgain: false }),
     q, answer({ messageId: "m5", givenCount: 4, provider: undefined })]);
   expect(screen.queryByRole("button", { name: askAllName })).toBeNull();
+});
+
+it("hides the line on an interrupted reply, where Continue is the action", () => {
+  renderWithCount([q, answer({ givenCount: 4, interrupted: true })]);
+  expect(screen.queryByRole("button", { name: askAllName })).toBeNull();
+  expect(screen.queryByText(lineText)).toBeNull();
 });
 
 it("hides the line when the readable count is not known", () => {

@@ -64,6 +64,11 @@ import {
 // elsewhere would misreport the /settings breakdown that D7 split the features
 // to make honest.
 
+/** The papers the latest reply was given: what a Continue picks up from. */
+function interruptedReplySourceIds(messages: readonly { role: string; researchSourceIds?: string[] | null }[]): string[] {
+  return messages.findLast((message) => message.role === "ASSISTANT")?.researchSourceIds ?? [];
+}
+
 function ndjsonResponse(events: Record<string, unknown>[]) {
   return new NextResponse(events.map((event) => JSON.stringify(event) + "\n").join(""), {
     headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform" },
@@ -604,6 +609,9 @@ export async function POST(request: NextRequest) {
   const context = await buildResearchChatContext(appUser.id, projectId, project.title, {
     question: message,
     recentCitedIds: recentCitedSourceIds(earlierMessages),
+    // A Continue carries a follow-up cue but no question: it goes on from the
+    // papers the cut-off reply was given, not from the ones it had cited.
+    ...(message === continueResearchReply ? { reuseSourceIds: interruptedReplySourceIds(earlierMessages) } : {}),
   });
 
   if (!context) {

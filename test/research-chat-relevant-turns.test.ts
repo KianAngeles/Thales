@@ -52,7 +52,7 @@ vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.be
 import { POST } from "@/app/api/research/messages/route";
 import { POST as QUOTE } from "@/app/api/research/messages/quote/route";
 import { buildResearchChatContext, NOT_SENT_HEADER } from "@/src/features/research/server/research-chat";
-import { readAskAgainQuestion, storeAskAgainQuestion } from "@/src/features/research/domain/chat-reply";
+import { continueResearchReply, readAskAgainQuestion, storeAskAgainQuestion, storeResearchReply } from "@/src/features/research/domain/chat-reply";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 
 const TOPICS = [
@@ -194,6 +194,30 @@ describe("a normal turn", () => {
     await events(await send({ sessionId: "chat-1", message: NARROW }));
     expect(modelCall().document.extractedText).not.toContain(`Title: ${row(8).title}`);
     expect(modelCall().history.at(-1)).toEqual({ role: "ASSISTANT", content: "Noise hurts sleep (Author8 2018) and focus (Author8 2018)." });
+  });
+});
+
+describe("Continue", () => {
+  const allIds = Array.from({ length: 12 }, (_, i) => `s${i}`);
+
+  it("goes back to all 12 papers the cut-off reply was given, though it cited 1", async () => {
+    thread = [q("m1", "Compare my sources on sleep"), a("m2", storeResearchReply("Sleep matters [S2]. Then it", true), allIds)];
+    const all = await events(await send({ sessionId: "chat-1", message: continueResearchReply }));
+    expect(modelCall().document.extractedText).toContain("The 12 sources:");
+    expect(all.find((event) => event.type === "session")).toMatchObject({ sourceIds: allIds });
+    expect(mocks.createMessage.mock.calls.at(-1)![0].data.researchSourceIds).toEqual(allIds);
+  });
+
+  it("goes back to the cut-off reply's own subset, ignoring papers no longer readable", async () => {
+    thread = [q("m1", NARROW), a("m2", storeResearchReply("Sleep matters [S1]. Then it", true), ["s0", "s2", "gone"])];
+    const all = await events(await send({ sessionId: "chat-1", message: continueResearchReply }));
+    expect(all.find((event) => event.type === "session")).toMatchObject({ sourceIds: ["s0", "s2"] });
+  });
+
+  it("sends all papers when none of the cut-off reply's papers is still readable", async () => {
+    thread = [q("m1", NARROW), a("m2", storeResearchReply("Sleep matters. Then it", true), ["gone"])];
+    const all = await events(await send({ sessionId: "chat-1", message: continueResearchReply }));
+    expect(all.find((event) => event.type === "session")).toMatchObject({ sourceIds: allIds });
   });
 });
 

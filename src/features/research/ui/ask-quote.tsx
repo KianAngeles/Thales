@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/src/ui/button";
 
 // Ask a question again for credits. The price is only fetched on a click and
@@ -25,15 +25,17 @@ type AskQuoteProps = {
   onAskAgain: (request: AskAgainRequest) => Promise<{ quote?: number } | undefined>;
   /** Wraps the trigger while no price is showing, so a caller can put text beside it. */
   renderTrigger?: (button: ReactNode) => ReactNode;
-  triggerClassName?: string;
+  /** A quiet underlined link-style trigger, for a line of muted text, in place of the secondary button. */
+  quietTrigger?: boolean;
 };
 
 const numberFormat = new Intl.NumberFormat("en-US");
 const quoteFailed = "The price could not be checked. Try again in a moment.";
 
 export function AskQuote({
-  projectId, sessionId, messageId, mode, triggerLabel, priceLabel, busy, onAskAgain, renderTrigger, triggerClassName,
+  projectId, sessionId, messageId, mode, triggerLabel, priceLabel, busy, onAskAgain, renderTrigger, quietTrigger,
 }: AskQuoteProps) {
+  const priceId = useId();
   const confirmButton = useRef<HTMLButtonElement>(null);
   const askButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<"confirm" | "ask" | null>(null);
@@ -104,9 +106,14 @@ export function AskQuote({
     setQuote(null);
   }
 
-  const trigger = (
+  const trigger = quietTrigger ? (
+    <button ref={askButton} type="button" disabled={busy || quoting} onClick={() => { void fetchQuote(); }}
+      className="min-h-11 min-w-0 rounded-control px-1 py-1.5 text-left text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+      {triggerLabel}
+    </button>
+  ) : (
     <Button ref={askButton} type="button" variant="secondary" size="sm"
-      className={triggerClassName ?? "min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left"}
+      className="min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left"
       disabled={busy || quoting} onClick={() => { void fetchQuote(); }}>
       {triggerLabel}
     </Button>
@@ -114,15 +121,18 @@ export function AskQuote({
 
   return (
     <>
-      {quote ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <p role="status" aria-live="polite" className="text-ui text-body">
-            {priceLabel} · up to {numberFormat.format(quote.credits)} {quote.credits === 1 ? "credit" : "credits"}
-          </p>
-          <Button ref={confirmButton} type="button" size="sm" className="min-h-11" disabled={busy} onClick={() => { void confirm(); }}>Confirm</Button>
-          <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={cancelQuote}>Cancel</Button>
-        </div>
-      ) : renderTrigger ? renderTrigger(trigger) : <div className="flex">{trigger}</div>}
+      {/* The status region is rendered empty first and filled when the price arrives, so a screen reader announces it. */}
+      <div className={quote ? "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" : "contents"}>
+        <p id={priceId} role="status" aria-live="polite" className="text-ui text-body">
+          {quote ? `${priceLabel} · up to ${numberFormat.format(quote.credits)} ${quote.credits === 1 ? "credit" : "credits"}` : null}
+        </p>
+        {quote ? (
+          <>
+            <Button ref={confirmButton} type="button" size="sm" className="min-h-11" aria-describedby={priceId} disabled={busy} onClick={() => { void confirm(); }}>Confirm</Button>
+            <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={cancelQuote}>Cancel</Button>
+          </>
+        ) : renderTrigger ? renderTrigger(trigger) : <div className="flex">{trigger}</div>}
+      </div>
       {askError ? <p role="alert" className="text-meta text-warning">{askError}</p> : null}
     </>
   );

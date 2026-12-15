@@ -100,7 +100,7 @@ describe("buildResearchChatContext", () => {
 
     expect(text).not.toContain("not in this list");
     expect(text).toContain(
-      "A paper in neither list is not in the project: say so and offer to add it. A paper in the 'Also in this project' list is in the project but its notes weren't included: say so and suggest Ask again using all. Never describe a paper from memory or cite one that isn't in the notes.",
+      "A paper in neither list is not in this project: say so and offer to add it. A paper in the 'Also in this project' list is in the project but its notes weren't included: say so and suggest Ask again using all. Never describe a paper from memory or cite one that isn't in the notes.",
     );
   });
 

@@ -393,7 +393,7 @@ export function ResearchChat({
                     ) : null}
                     {turn.role === "assistant" && turn.messageId && turn.provider && !turn.card && !(sending && index === turns.length - 1) ? (
                       <>
-                      {turn.canAskAgain && turn.givenCount !== undefined && availableCount !== undefined && turn.givenCount < availableCount ? (
+                      {turn.canAskAgain && !turn.interrupted && turn.givenCount !== undefined && availableCount !== undefined && turn.givenCount < availableCount ? (
                         <AnsweredFromLine key={turn.messageId + ":all"} projectId={projectId} messageId={turn.messageId}
                           sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""}
                           givenCount={turn.givenCount} availableCount={availableCount} busy={sending}

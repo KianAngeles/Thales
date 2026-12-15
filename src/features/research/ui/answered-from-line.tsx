@@ -20,8 +20,7 @@ export function AnsweredFromLine({ projectId, sessionId, messageId, givenCount, 
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-1.5">
       <AskQuote projectId={projectId} sessionId={sessionId} messageId={messageId} mode="all" busy={busy} onAskAgain={onAskAll}
-        triggerLabel="Ask again using all" priceLabel="Ask again using all"
-        triggerClassName="min-h-11 h-auto min-w-0 whitespace-normal px-1 py-1.5 text-left text-meta"
+        triggerLabel="Ask again using all" priceLabel="Ask again using all" quietTrigger
         renderTrigger={(button) => (
           <p className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0 text-meta text-muted">
             <span className="min-w-0">Answered from {givenCount} of {availableCount} papers ·</span>

@@ -129,12 +129,21 @@ function mentionsFamily(question: string, family: string | null): boolean {
   return new RegExp(`(?<![a-z0-9])${escapeRegExp(name)}(?![a-z0-9])`).test(question.toLowerCase());
 }
 
+function isTopicWord(word: string): boolean {
+  return word.length >= MIN_TOPIC_TERM_LENGTH && !TOPIC_STOP_WORDS.has(word) && !CHAT_STOP_WORDS.has(word);
+}
+
+/** A phrase names a paper only with at least this many topic words: "the effect of" names nothing. */
+const MIN_PHRASE_TOPIC_WORDS = 2;
+
 function phrases(text: string): Set<string> {
   const list = words(text);
   const found = new Set<string>();
 
   for (let start = 0; start + TITLE_PHRASE_WORDS <= list.length; start += 1) {
-    found.add(list.slice(start, start + TITLE_PHRASE_WORDS).join(" "));
+    const phrase = list.slice(start, start + TITLE_PHRASE_WORDS);
+
+    if (phrase.filter(isTopicWord).length >= MIN_PHRASE_TOPIC_WORDS) found.add(phrase.join(" "));
   }
 
   return found;
@@ -173,11 +182,7 @@ function distinctiveTerms(
     named.flatMap((source) => words(source.firstAuthorFamily ?? "")),
   );
   const terms = [...new Set(words(question))].filter(
-    (word) =>
-      word.length >= MIN_TOPIC_TERM_LENGTH &&
-      !TOPIC_STOP_WORDS.has(word) &&
-      !CHAT_STOP_WORDS.has(word) &&
-      !familyNames.has(word),
+    (word) => isTopicWord(word) && !familyNames.has(word),
   );
 
   if (sources.length < MIN_ROWS_FOR_CONCENTRATION) return terms;

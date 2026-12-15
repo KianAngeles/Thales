@@ -20,7 +20,7 @@ function authorYear(source: LabelledSource): string {
 
 /** `Author Year · title`, parts omitted when missing, cut to 80 characters. */
 export function chatSourceLabel(source: LabelledSource): string {
-  const title = source.title.trim();
+  const title = source.title.trim().replace(/\s+/g, " ");
   const label = [authorYear(source), title].filter((part) => part.length > 0).join(" · ");
 
   return label.length > LABEL_MAX_LENGTH ? `${label.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…` : label;

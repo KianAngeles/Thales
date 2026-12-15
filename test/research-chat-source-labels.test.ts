@@ -16,6 +16,12 @@ describe("chatSourceLabel", () => {
     expect(chatSourceLabel({ title: "Sleep", firstAuthorFamily: null, year: null })).toBe("Sleep");
   });
 
+  it("collapses whitespace and newlines in the title", () => {
+    expect(chatSourceLabel({ title: "Sleep\n and   school\n\nstart", firstAuthorFamily: "Okano", year: 2019 })).toBe(
+      "Okano 2019 · Sleep and school start",
+    );
+  });
+
   it("cuts to 80 characters", () => {
     const label = chatSourceLabel({ title: "x".repeat(200), firstAuthorFamily: "Okano", year: 2019 });
 
