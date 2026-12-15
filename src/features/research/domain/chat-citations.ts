@@ -1,4 +1,8 @@
-import { BARE_CITATION_PATTERNS } from "@/src/features/research/domain/bare-citations";
+import {
+  BARE_CITATION_PATTERNS,
+  NARRATIVE_CITATION_PATTERN,
+  SURNAME_PARTICLES,
+} from "@/src/features/research/domain/bare-citations";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 
 export const RESEARCH_CHAT_CITATION_RULE =
@@ -6,13 +10,17 @@ export const RESEARCH_CHAT_CITATION_RULE =
   "The only allowed citation format is [S<number>], using the exact label from the source pack, one bracket per source, such as [S1][S3]. " +
   "To point at one finding, write [S2.3] (source 2, finding 3). Never write page numbers; the app adds them. " +
   "Never use bare numbers, numeric ranges, comma-separated labels, source IDs, or the whole pack, " +
-  "or write authors, years, or titles as citations. If no source supports a claim, say so.";
+  "or write authors, years, or titles as citations. If no source supports a claim, say so. " +
+  "Don't write a year in brackets after author names; the citation chip shows it.";
 
 type ChatCitationPart =
   | { kind: "text"; value: string }
   | { kind: "citation"; sourceId: string | null; findingId?: string };
 
 type FindingIdsBySource = Readonly<Record<string, readonly string[]>>;
+
+/** Each source's first author's family name and year, by source id. */
+export type ChatCitationAuthors = Readonly<Record<string, { family?: string | null; year?: number | null }>>;
 
 // Leave ordinary bracketed prose alone. Treat malformed labels in a citation
 // group as unresolved, so valid neighbours still produce their own chips.
@@ -73,13 +81,59 @@ function storedFindingId(label: string): string | undefined {
   return stableId.exec(label)?.[2] || undefined;
 }
 
+const particles = new Set(SURNAME_PARTICLES);
+const chipRightAfter = /^[ \t]?\[([^[\]]*)\]/;
+const firstAuthorEnd = /\s+(?:et\s+al\.?|&|and)(?=\s|$)|\s*\(/;
+const yearIn = /\(\s*((?:19|20)\d{2})/;
+
+/** "van der Berg" and "Berg" name the same person; case and apostrophes never matter. */
+function surnameKey(name: string): string {
+  const words = name.toLowerCase().replace(/’/g, "'").trim().split(/\s+/);
+  while (words.length > 1 && particles.has(words[0])) words.shift();
+  return words.join(" ");
+}
+
+/**
+ * True when "Morgan and De Leon (2021)" is followed, at most a space later, by
+ * a chip whose source has that first author and that year: the prose then
+ * names the chip's own paper, and is not an unsourced citation.
+ */
+function namesItsChip(
+  match: string,
+  after: string,
+  sourceIds: readonly string[],
+  findingIdsBySource: FindingIdsBySource,
+  authors: ChatCitationAuthors,
+): boolean {
+  const chip = chipRightAfter.exec(after);
+  if (!chip) return false;
+  const [resolved] = resolveLabel(chip[1].split(",")[0].trim(), sourceIds, findingIdsBySource);
+  const source = resolved?.sourceId ? authors[resolved.sourceId] : undefined;
+  if (!source?.family || !source.year) return false;
+  const year = Number(yearIn.exec(match)?.[1]);
+  const firstAuthor = match.split(firstAuthorEnd)[0];
+  return year === source.year && surnameKey(firstAuthor) === surnameKey(source.family);
+}
+
 /** Turn model text into prose and app-owned citations scoped to this reply. */
 export function segmentResearchChatCitations(
   text: string,
   sourceIds: readonly string[],
   findingIdsBySource: FindingIdsBySource = {},
+  authors: ChatCitationAuthors = {},
 ): ChatCitationPart[] {
-  const sanitized = BARE_CITATION_PATTERNS.reduce((value, pattern) => value.replace(pattern, "[@]"), text);
+  const sanitized = BARE_CITATION_PATTERNS.reduce(
+    // The patterns have no named groups, so the last two arguments are the
+    // offset and the whole string.
+    (value, pattern) => value.replace(pattern, (match: string, ...rest: unknown[]) => {
+      const offset = rest.at(-2) as number;
+      const whole = rest.at(-1) as string;
+      const keep = pattern === NARRATIVE_CITATION_PATTERN &&
+        namesItsChip(match, whole.slice(offset + match.length), sourceIds, findingIdsBySource, authors);
+      return keep ? match : "[@]";
+    }),
+    text,
+  );
   const parts: ChatCitationPart[] = [];
   let cursor = 0;
   for (const match of sanitized.matchAll(bracketed)) {
