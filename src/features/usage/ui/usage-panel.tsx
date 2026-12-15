@@ -1,6 +1,8 @@
 import { ProgressBar } from "@/src/ui/usage-meter";
 import { bandLabels, usageTooltip } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import { WeeklyUsageChart } from "@/src/features/usage/ui/weekly-usage-chart";
+import type { WeeklyUsage } from "@/src/features/usage/domain/weekly-usage";
 import { featureGroups, groupLabels, type UsageGroup } from "@/src/features/usage/domain/usage-groups";
 
 // The usage card on the settings page. A server component: settings already
@@ -10,6 +12,7 @@ import { featureGroups, groupLabels, type UsageGroup } from "@/src/features/usag
 export function UsagePanel({
   usage,
   timeZone,
+  weekly,
 }: {
   usage: UsageSnapshot;
   /**
@@ -18,6 +21,7 @@ export function UsagePanel({
    * user their day resets at 4:00 PM.
    */
   timeZone: string;
+  weekly: WeeklyUsage;
 }) {
   const resets = new Date(usage.resetsAt);
   const resetTime = Number.isNaN(resets.getTime())
@@ -74,6 +78,8 @@ export function UsagePanel({
           </div>
         ))}
       </dl>
+
+      <WeeklyUsageChart weekly={weekly} />
 
       <div className="flex flex-col gap-1 text-label leading-normal text-faint">
         <p>
