@@ -16,6 +16,9 @@ export type ClaimSourceLabel = {
   label: string;
   /** Full title for choosing between sources with the same author/year label. */
   title?: string;
+  /** First author's family name and the year, for prose that names the chip's paper. */
+  family?: string | null;
+  year?: number | null;
 };
 
 /**

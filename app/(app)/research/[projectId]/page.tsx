@@ -145,13 +145,14 @@ export default async function ResearchProjectPage(props: {
   // from the sources already in hand rather than by a second query.
   const sourceLabels = new Map(
     sources.map((source) => {
-      const authors = formatAuthorList(readAuthors(source.authors));
+      const people = readAuthors(source.authors);
+      const authors = formatAuthorList(people);
       const label =
         [authors, source.year ? String(source.year) : null]
           .filter((entry): entry is string => Boolean(entry))
           .join(" ") || source.title;
 
-      return [source.id, { id: source.id, label, title: source.title }];
+      return [source.id, { id: source.id, label, title: source.title, family: people[0]?.family ?? null, year: source.year }];
     }),
   );
 

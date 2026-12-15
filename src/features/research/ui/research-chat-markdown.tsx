@@ -5,7 +5,7 @@ import {
 import { createPortal } from "react-dom";
 import type { Components, ExtraProps } from "react-markdown";
 import { findingHref, type FindingLocation } from "@/src/features/research/domain/finding-location";
-import { segmentResearchChatCitations } from "@/src/features/research/domain/chat-citations";
+import { segmentResearchChatCitations, type ChatCitationAuthors } from "@/src/features/research/domain/chat-citations";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { ContextLink, useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { StudyPartnerMarkdown } from "@/src/features/study-partner/ui/study-partner-markdown";
@@ -23,6 +23,7 @@ function citationChips(
   sourceIds: readonly string[],
   counts: Map<string, number>,
   findingIdsBySource: FindingIdsBySource,
+  authors: ChatCitationAuthors,
 ) {
   let claim: Element[] = [];
   let group = 0;
@@ -70,7 +71,7 @@ function citationChips(
       }
       if (child.type !== "text") continue;
 
-      const parts = segmentResearchChatCitations(child.value, sourceIds, findingIdsBySource);
+      const parts = segmentResearchChatCitations(child.value, sourceIds, findingIdsBySource, authors);
       if (!parts.some((part) => part.kind === "citation")) {
         visitProse(child.value);
         continue;
@@ -293,6 +294,8 @@ export function ResearchChatMarkdown({
   findingIdsBySource?: FindingIdsBySource;
 }) {
   const counts = new Map<string, number>();
+  const authors: Record<string, { family?: string | null; year?: number | null }> = {};
+  for (const [id, source] of sources ?? []) authors[id] = { family: source.family, year: source.year };
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
   function toggle(group: number) {
     setExpanded((current) => {
@@ -304,7 +307,7 @@ export function ResearchChatMarkdown({
   }
   return (
     <AnswerSourcesContext.Provider value={{ projectId, chatSessionId, findingLocations, answerId, sourceIds, sources, counts, expanded, toggle }}>
-      <StudyPartnerMarkdown content={text} skipHtml rehypePlugins={[citationChips(sourceIds, counts, findingIdsBySource)]} components={researchComponents} />
+      <StudyPartnerMarkdown content={text} skipHtml rehypePlugins={[citationChips(sourceIds, counts, findingIdsBySource, authors)]} components={researchComponents} />
     </AnswerSourcesContext.Provider>
   );
 }

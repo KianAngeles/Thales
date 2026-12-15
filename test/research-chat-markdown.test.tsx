@@ -126,3 +126,17 @@ it("keeps the quote inside a 390px viewport", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   }
 });
+
+it("leaves an author-year before its matching chip as plain text, with no warning badge", () => {
+  const labelled = new Map([["s1", { id: "s1", label: "Morgan and De Leon 2021", title: "Short-form video", family: "Morgan", year: 2021 }]]);
+  const { container } = renderText("Morgan and De Leon (2021) [S1] report it.", { sources: labelled });
+  expect(screen.queryByText("No source")).toBeNull();
+  expect(container.textContent).toContain("Morgan and De Leon (2021)");
+});
+
+it("keeps the warning badge when the chip's paper has another year", () => {
+  const labelled = new Map([["s1", { id: "s1", label: "Morgan 2019", title: "Other", family: "Morgan", year: 2019 }]]);
+  const { container } = renderText("Morgan and De Leon (2021) [S1] report it.", { sources: labelled });
+  expect(screen.getByText("No source")).toBeTruthy();
+  expect(container.textContent).not.toContain("Morgan and De");
+});
