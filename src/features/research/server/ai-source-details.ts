@@ -1,6 +1,7 @@
 import "server-only";
 
 import { DocumentExtractionStatus, UsageFeature } from "@prisma/client";
+import { isEligibleForAiDetails } from "@/src/features/research/domain/ai-details-eligibility";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 import { extractSourceMetadata } from "@/src/features/research/server/metadata-extraction";
@@ -49,13 +50,16 @@ async function readEligible(userId: string, projectId: string, sourceIds: string
     },
   });
 
-  return rows.filter(
-    (row) =>
-      row.year === null &&
-      row.document?.extractionStatus === DocumentExtractionStatus.READY &&
-      (!Array.isArray(row.authors) || row.authors.length === 0) &&
-      !row.doi?.trim() &&
-      Boolean(row.document?.extractedText?.trim()),
+  return rows.filter((row) =>
+    isEligibleForAiDetails({
+      metadataVerified: false,
+      year: row.year,
+      doi: row.doi,
+      authors: row.authors,
+      hasReadableText:
+        row.document?.extractionStatus === DocumentExtractionStatus.READY &&
+        Boolean(row.document?.extractedText?.trim()),
+    }),
   );
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useCallback, useState } from "react";
 import {
   confirmSourceMetadataAction,
   type SourceFormState,
@@ -13,6 +13,7 @@ import {
 } from "@/src/features/research/domain/limits";
 import type { SourceAuthor } from "@/src/features/research/domain/source-fields";
 import { UnverifiedMetadataBadge } from "@/src/features/research/ui/access-badge";
+import { FillDetailsWithAi } from "@/src/features/research/ui/fill-details-with-ai";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
@@ -58,10 +59,15 @@ export type SourceMetadata = {
 };
 
 export function SourceMetadataForm({
+  projectId,
   sourceId,
   metadata,
+  canFillWithAi,
 }: {
+  projectId: string;
   sourceId: string;
+  /** Unconfirmed, readable document, no authors, year or DOI: see isEligibleForAiDetails. */
+  canFillWithAi: boolean;
   metadata: SourceMetadata;
 }) {
   const [state, formAction, pending] = useActionState<SourceFormState, FormData>(
@@ -69,6 +75,10 @@ export function SourceMetadataForm({
     {},
   );
   const [editing, setEditing] = useOpenUntilSaved(state);
+  // A successful fill makes the source ineligible on the refreshed page; the
+  // button stays mounted until then so the student still reads what happened.
+  const [filledHere, setFilledHere] = useState(false);
+  const markFilled = useCallback(() => setFilledHere(true), []);
   const [authors, setAuthors] = useState<SourceAuthor[]>(
     metadata.authors.length > 0 ? metadata.authors : [{ family: "", given: "" }],
   );
@@ -109,6 +119,10 @@ export function SourceMetadataForm({
         >
           {metadata.metadataVerified ? "Edit citation" : "Check the citation"}
         </Button>
+
+        {canFillWithAi || filledHere ? (
+          <FillDetailsWithAi projectId={projectId} sourceIds={[sourceId]} onFilled={markFilled} />
+        ) : null}
       </div>
     );
   }
