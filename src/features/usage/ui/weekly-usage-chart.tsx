@@ -47,14 +47,14 @@ export function WeeklyUsageChart({ weekly }: { weekly: WeeklyUsage }) {
           const label = dayLabel(row);
           return (
             <li key={row.dayKey} className="flex items-center gap-3 text-label">
-              <span className={"min-w-0 flex-1 truncate " + (row.isToday ? "text-foreground" : "text-muted")}>
+              <span className={"w-[7.5rem] shrink-0 truncate " + (row.isToday ? "text-foreground" : "text-muted")}>
                 {label}
               </span>
               <div
                 role="img"
                 tabIndex={0}
                 aria-label={`${label}: ${describe(row)}. Total ${row.total.toLocaleString()}`}
-                className="group relative min-w-[40%] flex-[0_0_60%] rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group relative min-w-[40%] flex-1 rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="flex h-2 w-full gap-px overflow-hidden rounded-[4px] border border-border-strong bg-surface-2">
                   {largest > 0

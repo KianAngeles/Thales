@@ -550,6 +550,7 @@ export async function readWeeklyUsage(
   }
 
   const sums = [...byDay].flatMap(([dayKey, dayRows]) =>
+    // One period per day (userId_dayKey unique), and the GROUP BY carries its spentCredits, so the first row is enough.
     adjustForAbsorbedCredits(dayRows, dayRows[0]?.spentCredits ?? 0).map((row) => ({
       dayKey,
       ...row,

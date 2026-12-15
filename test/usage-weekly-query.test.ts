@@ -21,8 +21,8 @@ function statementValues() {
   return (mocks.queryRaw.mock.calls[0]?.[0] as { values: unknown[] }).values;
 }
 
-// 2026-03-01 23:30 in Manila is 15:30 UTC the same day; 2026-03-02 00:30 in
-// Manila is still 2026-03-01 in UTC. Use the second to separate the two.
+// 2026-03-02 00:30 in Manila is 2026-03-01 16:30 UTC, so the UTC day and the
+// local day differ. A late-night entry has to land on the local day.
 const manilaLateNight = new Date("2026-03-01T16:30:00Z"); // 2026-03-02 00:30 Manila
 
 describe("readWeeklyUsage", () => {

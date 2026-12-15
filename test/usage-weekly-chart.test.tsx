@@ -70,7 +70,7 @@ describe("WeeklyUsageChart", () => {
   it("hides the summary when nothing was used", () => {
     render(<WeeklyUsageChart weekly={week()} />);
     expect(screen.queryByText(/Most of this week/)).toBeNull();
-    expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(7);
+    expect(within(screen.getByRole("list", { name: "Credits per day" })).getAllByRole("listitem")).toHaveLength(7);
   });
 
   it("has a visually hidden table holding every number", () => {
@@ -92,5 +92,21 @@ describe("WeeklyUsageChart", () => {
       "Summaries, flashcards and quizzes",
       "Source cards, citations and synthesis",
     ]);
+  });
+});
+
+describe("WeeklyUsageChart row layout", () => {
+  it("gives every label one fixed width and lets the bar take the rest", () => {
+    render(<WeeklyUsageChart weekly={week()} />);
+    const rows = within(screen.getByRole("list", { name: "Credits per day" })).getAllByRole("listitem");
+    for (const row of rows) {
+      const label = row.children[0] as HTMLElement;
+      expect(label.className).toContain("w-[7.5rem]");
+      expect(label.className).toContain("shrink-0");
+      expect(label.className).toContain("truncate");
+      const bar = row.querySelector('[role="img"]') as HTMLElement;
+      expect(bar.className).toContain("flex-1");
+      expect(bar.className).toContain("min-w-[40%]");
+    }
   });
 });
