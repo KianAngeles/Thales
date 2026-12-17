@@ -300,7 +300,7 @@ it("Cancel on the quote while a reply is streaming still returns focus to Ask ag
   await screen.findByRole("button", { name: "Confirm" });
   fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Next?" } });
   fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
-  await waitFor(() => expect((screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" }).getAttribute("aria-disabled")).toBe("true"));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   const ask = screen.getByRole("button", { name: "Ask again, sticking to the papers" });
   // The trigger stays focusable (aria-disabled) while streaming, so focus lands straight away.
@@ -309,6 +309,35 @@ it("Cancel on the quote while a reply is streaming still returns focus to Ask ag
   release();
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(document.activeElement).toBe(ask);
+});
+
+it("does not pull focus to Confirm after a stream ends if the student moved on", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let landQuote!: () => void;
+  const quoteGate = new Promise<void>((resolve) => { landQuote = resolve; });
+  request.mockImplementationOnce(async () => {
+    await quoteGate;
+    return json({ credits: 7, question: "What does Smith say?" });
+  });
+  request.mockImplementationOnce(async () => {
+    await gate;
+    return new Response(JSON.stringify({ type: "session", sessionId: "s1" }) + "\n");
+  });
+  renderChat([q, flagged()]);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  const input = screen.getByLabelText("Ask about your sources");
+  fireEvent.change(input, { target: { value: "Next?" } });
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  landQuote();
+  await screen.findByRole("button", { name: "Confirm" });
+  const undo = screen.getByRole("button", { name: "Undo" });
+  undo.focus();
+  release();
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.activeElement).toBe(undo);
 });
 
 it("moves focus to Confirm when a 409 brings a new price", async () => {
