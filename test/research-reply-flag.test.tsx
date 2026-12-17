@@ -99,6 +99,12 @@ it("submits the reason and note, then shows the marker with Undo", async () => {
   expect(screen.queryByRole("button", { name: "Flag" })).toBeNull();
 });
 
+it("says under the Flag button that flagged replies are kept", () => {
+  renderChat([q, answer()]);
+  openForm();
+  expect(screen.getByText("Flagged replies are kept so Thales can learn from mistakes.")).toBeTruthy();
+});
+
 it("Undo unflags and brings Flag back", async () => {
   renderChat([q, flagged()]);
   expect(screen.getByText(/You flagged this: wrong paper cited/)).toBeTruthy();

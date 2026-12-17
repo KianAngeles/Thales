@@ -145,6 +145,7 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
         <Button type="submit" size="sm" className="min-h-11" disabled={flagging || !reason}>Flag</Button>
         <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={close}>Cancel</Button>
       </div>
+      <p className="text-meta text-faint">Flagged replies are kept so Thales can learn from mistakes.</p>
     </form>
   );
 }
