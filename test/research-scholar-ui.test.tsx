@@ -63,7 +63,26 @@ it("labels a result whose PDF Thales can try to save", async () => {
   fireEvent.change(screen.getByLabelText("Title or keywords"), { target: { value: "sleep memory" } });
   fireEvent.click(screen.getByRole("button", { name: "Search papers" }));
   expect(await screen.findByText("Open PDF · we'll try to save it")).toBeTruthy();
-  expect(screen.getByText("Full text available")).toBeTruthy();
+  expect(screen.getByText("Free to read · add the PDF yourself")).toBeTruthy();
+  expect(screen.queryByText("Full text available")).toBeNull();
+});
+
+it("shows the licence sentence the import route returns for a copy it may not keep", async () => {
+  const row = {
+    key: "openalex:W9", provider: "openalex", title: "Locked paper", authors: [], year: 2020, publication: "J",
+    doi: null, citedByCount: null, hasAbstract: true, pdfAvailable: true, canFetchPdf: false,
+    landingUrl: null, duplicateOf: null, match: null, ticket: "signed-ticket",
+  };
+  const warning = "Added: abstract only. Its licence doesn't let Thales keep a copy.";
+  mocks.fetch.mockResolvedValueOnce(Response.json({ results: [row], pages: [], failed: [] }));
+  mocks.fetch.mockResolvedValueOnce(Response.json({ status: "added", sourceId: "source", warning }, { status: 201 }));
+  render(<ScholarSearch projectId="paper" archived={false} atCap={false} />);
+  fireEvent.click(screen.getByText("Find scholarly sources"));
+  fireEvent.change(screen.getByLabelText("Title or keywords"), { target: { value: "locked" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search papers" }));
+  expect(await screen.findByText("Free to read · add the PDF yourself")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
+  expect((await screen.findByRole("status")).textContent).toBe(warning);
 });
 
 it("prefills the citation form after an identifier lookup has no match", async () => {

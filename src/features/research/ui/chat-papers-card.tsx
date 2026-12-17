@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
-import { addedAccessLabel, chatCardAccessLabel, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
+import { addedAccessLabel, chatCardAccessLabel, LICENCE_NO_COPY_TEXT, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
 import { LibraryGroup, OUTCOME_TEXT, librarySelectable, libraryKey } from "@/src/features/research/ui/chat-library-group";
@@ -40,7 +40,8 @@ const linkStyle = "font-medium text-foreground underline decoration-border-stron
 function addedText(outcome: Outcome) {
   if (outcome.pdf === "saved") return outcome.noText ? "Added with PDF. Its text could not be extracted." : "Added with PDF";
   if (outcome.pdf === "text") return "Added with full text";
-  if (outcome.pdf === "none" || outcome.pdf === "not-allowed") return "Added: abstract only.";
+  if (outcome.pdf === "not-allowed") return LICENCE_NO_COPY_TEXT;
+  if (outcome.pdf === "none") return "Added: abstract only.";
   if (outcome.pdf === "failed") return "Added: PDF couldn't be saved.";
   if (outcome.pdf === "limit") return "Added: PDF limit reached. Add a PDF or try later.";
   return "Added";

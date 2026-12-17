@@ -31,11 +31,25 @@ it("labels a row by what adding it will really store", () => {
   expect(chatCardAccessLabel(result("https://journals.example.org/a.pdf", { pdfReuseLicense: "cc-by" }))).toBe("Open PDF · we'll try to save it");
   expect(chatCardAccessLabel({ ...result(null), pdfLinks: [{ url: "https://europepmc.org/x.pdf", license: "cc-by", repository: true }] }))
     .toBe("Open PDF · we'll try to save it");
-  expect(chatCardAccessLabel(result("https://arxiv.org/pdf/2101.00001"))).toBe("Full text available · abstract only");
+  expect(chatCardAccessLabel(result("https://arxiv.org/pdf/2101.00001"))).toBe("Free to read · add the PDF yourself");
   expect(chatCardAccessLabel(result(null))).toBe("Abstract only");
   expect(chatCardAccessLabel(result(null, { abstract: null }))).toBe("Metadata only");
 });
 
 it("names the message a scanned PDF leaves behind", () => {
   expect(PDF_SAVED_WITHOUT_TEXT).toBe("The PDF was saved, but its text could not be extracted.");
+});
+
+it("says a PDF the licence does not let Thales keep is free to read, whatever the licence or host", () => {
+  const free = "Free to read · add the PDF yourself";
+  const pub = "https://journals.example.org/a.pdf";
+  expect(chatCardAccessLabel(result(pub, { pdfReuseLicense: "cc-by" }))).toBe("Open PDF · we'll try to save it");
+  expect(chatCardAccessLabel(result(pub, { pdfReuseLicense: "cc-by-nc" }))).toBe(free);
+  expect(chatCardAccessLabel(result(pub, { pdfReuseLicense: "cc-by-sa" }))).toBe(free);
+  expect(chatCardAccessLabel(result(pub))).toBe(free);
+  // Review Focus 1: an arXiv paper under CC BY-SA was saved before; now it is free to read only.
+  expect(chatCardAccessLabel(result("https://arxiv.org/pdf/2101.00001", { pdfReuseLicense: "cc-by-sa-4.0" }))).toBe(free);
+  expect(chatCardAccessLabel({ ...result(null), pdfLinks: [{ url: pub, license: "cc-by-nc", repository: false }] })).toBe(free);
+  expect(chatCardAccessLabel(result(null))).toBe("Abstract only");
+  expect(chatCardAccessLabel(result(null, { abstract: null }))).toBe("Metadata only");
 });

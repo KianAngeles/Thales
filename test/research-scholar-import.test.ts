@@ -117,13 +117,23 @@ it("saves Europe PMC full text first for an open access PMCID paper, without a w
   expect(mocks.attach).not.toHaveBeenCalled();
 });
 
-it("warns without spending the PDF limit when no link may be stored", async () => {
+it("says the licence stopped the copy when links were found but none may be stored", async () => {
   mocks.links.mockResolvedValueOnce({ links: [], found: 1 });
   const response = await importPaper(request("import", {
     projectId: "paper", ticket: issueScholarTicket("owner", "paper", result)!, fetchPdf: true,
   }));
-  expect((await response.json()).warning).toContain("does not offer a PDF that Thales can store");
+  expect((await response.json()).warning).toBe("Added: abstract only. Its licence doesn't let Thales keep a copy.");
   expect(mocks.limit).not.toHaveBeenCalledWith("pdf", "owner");
+  expect(mocks.attach).not.toHaveBeenCalled();
+});
+
+it("keeps today's warning when the result offers no PDF at all", async () => {
+  mocks.links.mockResolvedValueOnce({ links: [], found: 0 });
+  const response = await importPaper(request("import", {
+    projectId: "paper", ticket: issueScholarTicket("owner", "paper", result)!, fetchPdf: true,
+  }));
+  expect((await response.json()).warning)
+    .toBe("This result does not offer a PDF that Thales can store automatically. You can upload a copy.");
   expect(mocks.attach).not.toHaveBeenCalled();
 });
 
