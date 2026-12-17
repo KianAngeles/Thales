@@ -80,6 +80,37 @@ describe("an author-year right before its own citation chip", () => {
   });
 });
 
+describe("an author-year before a run of chips", () => {
+  const run = { "src-a": { family: "Morgan", year: 2021 }, "src-b": { family: "van der Berg", year: 2018 } };
+
+  it("stays plain when a later chip in the run matches", () => {
+    expect(badges("Morgan (2021) [S2][S1] report.", run)).toBe(0);
+    expect(badges("Morgan (2021) [S2] [S1] report.", run)).toBe(0);
+    expect(badges("Morgan (2021) [S2, S1] report.", run)).toBe(0);
+  });
+
+  it("stays plain when the chip is after a non-breaking space", () => {
+    expect(badges("Morgan (2021) [S1] report.", run)).toBe(0);
+    expect(badges("Morgan (2021)  [S2] [S1] report.", run)).toBe(0);
+  });
+
+  it("keeps the chips themselves when the badge goes", () => {
+    expect(segment("Morgan (2021) [S2][S1].", run).filter((part) => part.kind === "citation")).toEqual([
+      { kind: "citation", sourceId: "src-b" },
+      { kind: "citation", sourceId: "src-a" },
+    ]);
+  });
+
+  it("guard: keeps the badge when no chip in the run matches", () => {
+    expect(badges("Morgan (2021) [S2][S3] report.", run)).toBe(2);
+    expect(badges("Morgan (2021) [S2] [S2] report.", run)).toBe(1);
+  });
+
+  it("guard: a matching chip after prose does not count", () => {
+    expect(badges("Morgan (2021) [S2] and [S1] report.", run)).toBe(1);
+  });
+});
+
 describe("the chat citation rule", () => {
   it("tells the model not to put a year in brackets after author names", () => {
     expect(RESEARCH_CHAT_CITATION_RULE).toContain(

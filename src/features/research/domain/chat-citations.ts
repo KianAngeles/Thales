@@ -82,7 +82,7 @@ function storedFindingId(label: string): string | undefined {
 }
 
 const particles = new Set(SURNAME_PARTICLES);
-const chipRightAfter = /^[ \t]?\[([^[\]]*)\]/;
+const chipInRun = /^[ \t ]{0,8}\[([^[\]]*)\]/;
 const firstAuthorEnd = /\s+(?:et\s+al\.?|&|and)(?=\s|$)|\s*\(/;
 const yearIn = /\(\s*((?:19|20)\d{2})/;
 
@@ -94,9 +94,10 @@ function surnameKey(name: string): string {
 }
 
 /**
- * True when "Morgan and De Leon (2021)" is followed, at most a space later, by
- * a chip whose source has that first author and that year: the prose then
- * names the chip's own paper, and is not an unsourced citation.
+ * True when "Morgan and De Leon (2021)" is directly followed by a run of chips
+ * (spaces or non-breaking spaces between) and any one of them has a source with
+ * that first author and that year: the prose then names that chip's own paper,
+ * and is not an unsourced citation.
  */
 function namesItsChip(
   match: string,
@@ -105,14 +106,19 @@ function namesItsChip(
   findingIdsBySource: FindingIdsBySource,
   authors: ChatCitationAuthors,
 ): boolean {
-  const chip = chipRightAfter.exec(after);
-  if (!chip) return false;
-  const [resolved] = resolveLabel(chip[1].split(",")[0].trim(), sourceIds, findingIdsBySource);
-  const source = resolved?.sourceId ? authors[resolved.sourceId] : undefined;
-  if (!source?.family || !source.year) return false;
   const year = Number(yearIn.exec(match)?.[1]);
-  const firstAuthor = match.split(firstAuthorEnd)[0];
-  return year === source.year && surnameKey(firstAuthor) === surnameKey(source.family);
+  const key = surnameKey(match.split(firstAuthorEnd)[0]);
+  // The run is the chips directly after the name; it ends at the first other text.
+  let rest = after;
+  for (let chip = chipInRun.exec(rest); chip; chip = chipInRun.exec(rest)) {
+    for (const label of chip[1].split(",")) {
+      const [resolved] = resolveLabel(label.trim(), sourceIds, findingIdsBySource);
+      const source = resolved?.sourceId ? authors[resolved.sourceId] : undefined;
+      if (source?.family && source.year === year && surnameKey(source.family) === key) return true;
+    }
+    rest = rest.slice(chip[0].length);
+  }
+  return false;
 }
 
 /** Turn model text into prose and app-owned citations scoped to this reply. */
