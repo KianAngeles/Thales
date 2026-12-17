@@ -57,7 +57,7 @@ function needsCopy(outcome: Outcome | undefined): outcome is Outcome & { sourceI
 function rowAccessLabel(row: PaperCardRow, outcome: Outcome | undefined) {
   if (outcome?.status === "added") return addedAccessLabel(row, outcome);
   if (row.projectMatch?.kind === "same" && row.projectMatch.access) return storedAccessLabel(row.projectMatch.access);
-  return row.projectMatch?.kind === "same" || outcome ? scholarAccessLabel(row) : chatCardAccessLabel(row);
+  return row.projectMatch?.kind === "same" ? scholarAccessLabel(row) : chatCardAccessLabel(row);
 }
 
 function paperUrl(row: PaperCardRow) {

@@ -764,3 +764,16 @@ it("says a licence stopped the copy on a not-allowed row, and keeps Open paper a
   expect(item.getByRole("button", { name: "Add PDF: Paper 1" })).toBeTruthy();
   expect(item.getByRole("link", { name: /^Open paper/ })).toBeTruthy();
 });
+
+it("keeps labelling a retryable row by what its licence allows after a failed or similar outcome", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "failed" }, k2: { status: "similar", sourceId: "s2" } });
+  render(<ChatPapersCard card={card([arxivPdf(1), arxivPdf(2)])} {...ids} />);
+  expect(screen.getAllByText("Free to read · add the PDF yourself").length).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 2 to project" }));
+  await waitFor(() => expect(sentKeys().length).toBe(2));
+  await screen.findByText("Similar title: not added");
+  expect(screen.getAllByText("Free to read · add the PDF yourself").length).toBe(2);
+  expect(screen.queryByText("Full text available")).toBeNull();
+});
