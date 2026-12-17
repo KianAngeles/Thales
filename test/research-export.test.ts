@@ -426,9 +426,9 @@ describe("flagged chat replies are in the export", () => {
     });
   });
 
-  it("has none once the chat is deleted, as the flag goes with it", async () => {
-    // ChatReplyFlag cascades from ChatMessage, so a deleted chat leaves no row
-    // for the query to return; the key stays, as an empty array.
+  it("returns an empty array, not a missing key, when the user has no flags", async () => {
+    // That a deleted chat takes its flags with it is pinned in
+    // chat-flag-cascade.test.ts; this only covers the shape of an empty export.
     mocks.flagFindMany.mockResolvedValue([]);
 
     expect((await runExport()).chatReplyFlags).toEqual([]);
