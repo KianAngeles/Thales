@@ -193,6 +193,14 @@ describe("details behind an upload", () => {
     expect(mocks.fillDetailsForUpload).toHaveBeenCalledWith("user-1", "s1", { embeddedTitle: "A real title here" });
   });
 
+  it("tells the details step when the document was reused", async () => {
+    mocks.addUploadedSource.mockResolvedValue({ ok: true, id: "s1", reused: true });
+
+    await addUploadedSourceAction({}, uploadForm());
+
+    expect(mocks.fillDetailsForUpload).toHaveBeenCalledWith("user-1", "s1", { embeddedTitle: null, reused: true });
+  });
+
   it("three PDFs with no DOI make no metered call and report none three times", async () => {
     mocks.addUploadedSource
       .mockResolvedValueOnce({ ok: true, id: "s1" })

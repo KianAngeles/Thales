@@ -35,6 +35,7 @@ export function FillDetailsWithAi({
   const priceId = useId();
   const confirmButton = useRef<HTMLButtonElement>(null);
   const askButton = useRef<HTMLButtonElement>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
   const pendingFocus = useRef<"confirm" | "ask" | null>(null);
   const [state, formAction, pending] = useActionState<AiDetailsState, FormData>(fillAiDetailsAction, {});
   const [seenState, setSeenState] = useState(state);
@@ -57,6 +58,11 @@ export function FillDetailsWithAi({
   useEffect(() => {
     if (state.filled && state.filled > 0) onFilled?.();
   }, [state, onFilled]);
+
+  // Confirm unmounts when the fill ends, which would drop focus to the page.
+  useEffect(() => {
+    if (state.filled && state.filled > 0) statusLine.current?.focus();
+  }, [state]);
 
   useEffect(() => {
     const target = pendingFocus.current;
@@ -104,7 +110,14 @@ export function FillDetailsWithAi({
     <div className="space-y-2">
       <div className={quote ? "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2" : undefined}>
         {/* Rendered empty and filled when the price arrives, so a screen reader announces it. */}
-        <p id={priceId} role="status" aria-live="polite" className={quote ? "text-ui text-body" : "text-ui text-muted"}>
+        <p
+          ref={statusLine}
+          id={priceId}
+          tabIndex={-1}
+          role="status"
+          aria-live="polite"
+          className={quote ? "text-ui text-body outline-none" : "text-ui text-muted outline-none"}
+        >
           {price ?? (filled ? `Filled in details for ${papers(state.filled ?? 0)}.` : null)}
         </p>
 

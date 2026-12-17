@@ -539,6 +539,19 @@ describe("the upload result view", () => {
     expect(screen.getByText("Filled in details for 2 papers.")).toBeTruthy();
   });
 
+  it("moves focus to the result line after a successful fill", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 6, sourceIds: ["s2", "s4"] });
+    aiActions.fillAiDetailsAction.mockResolvedValue({ filled: 2 });
+    await uploadAndShowResult();
+    await askForPrice();
+
+    await submit(/^confirm$/i);
+
+    const status = screen.getByText("Filled in details for 2 papers.");
+    expect(status.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(status);
+  });
+
   it("says 1 paper when one was filled", async () => {
     aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 3, sourceIds: ["s2"] });
     aiActions.fillAiDetailsAction.mockResolvedValue({ filled: 1 });

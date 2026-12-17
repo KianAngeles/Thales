@@ -56,16 +56,39 @@ beforeEach(() => {
 });
 
 describe("readOpeningArxivId", () => {
-  it("reads a new-style ID and drops the version", () => {
+  it("reads the margin stamp and drops the version", () => {
     expect(readOpeningArxivId("Title\narXiv:2101.01234v2 [cs.CL]")).toBe("2101.01234");
   });
 
-  it("reads an old-style ID", () => {
-    expect(readOpeningArxivId("arXiv:hep-th/9901001v1")).toBe("hep-th/9901001");
+  it("reads an old-style stamp", () => {
+    expect(readOpeningArxivId("arXiv:hep-th/9901001v1 [hep-th]")).toBe("hep-th/9901001");
+  });
+
+  it("is case-insensitive", () => {
+    expect(readOpeningArxivId("ARXIV:2101.01234V2 [CS.CL]")).toBe("2101.01234");
+  });
+
+  it("ignores a page-1 citation without the stamp form", () => {
+    expect(readOpeningArxivId("An extended version of arXiv:2101.01234 appeared earlier.")).toBeNull();
+    expect(readOpeningArxivId("arXiv:hep-th/9901001")).toBeNull();
+  });
+
+  it("returns nothing when two distinct IDs appear, even if one is stamped", () => {
+    expect(
+      readOpeningArxivId("arXiv:2101.01234v2 [cs.CL]\n\nExtended version of arXiv:2202.05678v1 [cs.LG]"),
+    ).toBeNull();
+  });
+
+  it("accepts the same ID printed twice", () => {
+    expect(readOpeningArxivId("arXiv:2101.01234v2 [cs.CL]\n\ncite as arXiv:2101.01234v2 [cs.CL]")).toBe("2101.01234");
+  });
+
+  it("ignores an ID beyond the first 2,400 characters", () => {
+    expect(readOpeningArxivId(`${"x ".repeat(1300)}\narXiv:2101.01234v2 [cs.CL]`)).toBeNull();
   });
 
   it("ignores an ID that only appears after the References heading", () => {
-    expect(readOpeningArxivId("Body text.\n\n## References\n\n[1] arXiv:2101.01234")).toBeNull();
+    expect(readOpeningArxivId("Body text.\n\n## References\n\n[1] arXiv:2101.01234v1 [cs.CL]")).toBeNull();
   });
 
   it("ignores a bare number", () => {
@@ -163,6 +186,31 @@ describe("fillDetailsForUpload", () => {
     mocks.findScholarIdentifier.mockResolvedValue({ kind: "missing", identifier: "10.1234/abc" });
 
     await expect(fillDetailsForUpload("u1", "s1")).resolves.toBe("none");
+  });
+
+  it("keeps the title of a reused Library document when no identifier is found", async () => {
+    source("no identifier here\n\n## A heading");
+
+    await expect(fillDetailsForUpload("u1", "s1", { reused: true })).resolves.toBe("none");
+
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("still writes a successful lookup for a reused document", async () => {
+    source("[Page 1]\n\nhttps://doi.org/10.1234/abc\n\nBody");
+    mocks.findScholarIdentifier.mockResolvedValue({ kind: "found", result: looked });
+
+    await expect(fillDetailsForUpload("u1", "s1", { reused: true })).resolves.toBe("doi");
+
+    expect(mocks.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("still writes the fallback title for a fresh document", async () => {
+    source("no identifier here");
+
+    await fillDetailsForUpload("u1", "s1", { reused: false });
+
+    expect(mocks.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("never meters", async () => {

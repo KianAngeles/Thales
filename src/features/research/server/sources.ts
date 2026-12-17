@@ -244,7 +244,7 @@ export async function createSourceFromDocument(
 
 export type AddUploadedSourceResult =
   | Exclude<CreateSourceResult, { ok: true }>
-  | { ok: true; id: string; embeddedTitle?: string }
+  | { ok: true; id: string; embeddedTitle?: string; reused?: boolean }
   | { ok: false; reason: "merge"; offer: UploadMergeOffer }
   | { ok: false; reason: "upload"; message: string }
   | { ok: false; reason: "invalid"; message: string };
@@ -317,9 +317,14 @@ export async function addUploadedSource(
 
   // Only a file this upload extracted has one; a reused document keeps none,
   // and the heading and file-name fallbacks apply instead.
-  return created.ok && upload.embeddedTitle
-    ? { ...created, embeddedTitle: upload.embeddedTitle }
-    : created;
+  if (!created.ok) return created;
+  // A reused document may carry a title the student chose, which the details
+  // step must not overwrite with a guess.
+  return {
+    ...created,
+    ...(upload.embeddedTitle ? { embeddedTitle: upload.embeddedTitle } : {}),
+    ...(upload.reused ? { reused: true } : {}),
+  };
 }
 
 /**

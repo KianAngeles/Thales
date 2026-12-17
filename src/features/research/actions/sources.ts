@@ -37,11 +37,11 @@ import { toMessage } from "@/src/lib/errors";
 
 // Adding, confirming, triaging and ordering sources.
 //
-// Card generation lives next door in `actions/source-cards.ts`, because it is
-// the only one of these that spends an allowance and everything about it —
-// metering, the confirmation, the two provider paths — follows from that.
-// Nothing in this file makes an AI call: uploads read free details, and the
-// priced AI details step lives in `actions/ai-source-details.ts`.
+// Two things that spend an allowance live next door because everything about
+// them (metering, the confirmation, the provider paths) follows from that:
+// card generation in `actions/source-cards.ts`, and the priced AI details step
+// in `actions/ai-source-details.ts`. Nothing in this file makes an AI call:
+// uploads read free details.
 
 export type SourceFormState = {
   message?: string;
@@ -294,6 +294,7 @@ export async function addUploadedSourceAction(
       try {
         details = await fillDetailsForUpload(appUser.id, result.id, {
           embeddedTitle: result.embeddedTitle ?? null,
+          reused: result.reused,
         });
       } catch (error) {
         console.warn(

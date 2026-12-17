@@ -14,6 +14,13 @@ import { toMessage } from "@/src/lib/errors";
 // are free (upload-details.ts); this is the optional second pass for sources
 // that came out with no authors, year or DOI.
 
+/** What to say when none of the asked-about papers can be filled in. */
+export function noDetailsMessage(asked: number) {
+  return asked === 1
+    ? "This paper already has details, or could not be read."
+    : "These papers already have details, or could not be read.";
+}
+
 /** One source's share of a quote: the metadata step's existing estimate. */
 function perSourceEstimate() {
   return estimateGeneration({ documents: [], structured: true });
@@ -87,18 +94,26 @@ export async function fillAiDetails(input: {
   quotedCredits: number;
 }): Promise<{ filled: number; message?: string; quote?: number }> {
   const { userId, timeZone, projectId } = input;
-  const eligible = await readEligible(userId, projectId, input.sourceIds);
-
-  if (eligible.length === 0) {
-    return { filled: 0, message: "These papers already have details, or could not be read." };
-  }
-
+  // Nothing has been charged before the loop, so a read that fails here is a
+  // message to show, not an error for the page boundary.
+  let eligible: Awaited<ReturnType<typeof readEligible>>;
+  let preferredProvider: Awaited<ReturnType<typeof readPreferences>>["preferredProvider"];
   const estimate = perSourceEstimate();
-  const total = eligible.length * estimate.credits;
+  try {
+    eligible = await readEligible(userId, projectId, input.sourceIds);
 
-  if (total > input.quotedCredits) return { filled: 0, quote: total };
+    if (eligible.length === 0) {
+      return { filled: 0, message: noDetailsMessage(input.sourceIds.length) };
+    }
 
-  const preferredProvider = (await readPreferences(userId)).preferredProvider;
+    const total = eligible.length * estimate.credits;
+    if (total > input.quotedCredits) return { filled: 0, quote: total };
+
+    preferredProvider = (await readPreferences(userId)).preferredProvider;
+  } catch (error) {
+    console.warn(`[research.metadata] could not start filling in details: ${toMessage(error)}`);
+    return { filled: 0, message: "Details could not be filled in. Nothing was charged — try again in a moment." };
+  }
   let filled = 0;
 
   for (const listed of eligible) {

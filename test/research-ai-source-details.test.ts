@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   readPreferences: vi.fn(),
   runMetered: vi.fn(),
   estimateGeneration: vi.fn(),
+  readOwnedProject: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -21,6 +22,9 @@ vi.mock("@/src/lib/db/client", () => ({
 }));
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: mocks.requireUser,
+}));
+vi.mock("@/src/features/research/server/projects", () => ({
+  readOwnedProject: mocks.readOwnedProject,
 }));
 vi.mock("@/src/features/research/server/sources", () => ({
   applyExtractedMetadata: mocks.applyExtractedMetadata,
@@ -46,6 +50,7 @@ import {
   fillAiDetailsAction,
   quoteAiDetailsAction,
 } from "@/src/features/research/actions/ai-source-details";
+import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { UsageLimitError } from "@/src/features/usage/server/meter";
 
 const PER_SOURCE = 4;
@@ -86,6 +91,7 @@ function limitError() {
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.requireUser.mockResolvedValue({ id: "user-1", timeZone: "Asia/Manila" });
+  mocks.readOwnedProject.mockResolvedValue({ id: "p1", archivedAt: null });
   mocks.findMany.mockResolvedValue([row("s1"), row("s2")]);
   mocks.estimateGeneration.mockReturnValue({ credits: PER_SOURCE });
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
@@ -281,5 +287,125 @@ describe("filling in details with AI", () => {
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
 
     expect(state.filled).toBe(1);
+  });
+});
+
+describe("guards on both actions", () => {
+  const restore = "Restore this project before filling in details.";
+
+  it("refuses to quote for an archived project", async () => {
+    mocks.readOwnedProject.mockResolvedValue({ id: "p1", archivedAt: new Date() });
+
+    const quote = await quoteAiDetailsAction({ projectId: "p1", sourceIds: ["s1"] });
+
+    expect(quote).toEqual({ message: restore });
+    expect(mocks.findMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses to fill an archived project: nothing quoted, nothing charged", async () => {
+    mocks.readOwnedProject.mockResolvedValue({ id: "p1", archivedAt: new Date() });
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(state).toEqual({ message: restore });
+    expect(mocks.findMany).not.toHaveBeenCalled();
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("refuses a project that is not the caller's", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    expect(await quoteAiDetailsAction({ projectId: "p1", sourceIds: ["s1"] })).toHaveProperty("message");
+    expect((await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE))).message).toBeTruthy();
+    expect(mocks.findMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses an object projectId without querying", async () => {
+    const quote = await quoteAiDetailsAction({ projectId: { id: "p1" }, sourceIds: ["s1"] } as never);
+
+    expect(quote).toEqual({ message: "Project reference is missing." });
+    expect(mocks.readOwnedProject).not.toHaveBeenCalled();
+    expect(mocks.findMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a source id that is not a string without querying", async () => {
+    const quote = await quoteAiDetailsAction({ projectId: "p1", sourceIds: ["s1", { $ne: "x" }] } as never);
+
+    expect(quote).toEqual({ message: "Project reference is missing." });
+    expect(mocks.findMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses more ids than a project can hold, in both actions", async () => {
+    const ids = Array.from({ length: MAX_SOURCES_PER_PROJECT + 1 }, (_, index) => `s${index}`);
+
+    expect(await quoteAiDetailsAction({ projectId: "p1", sourceIds: ids })).toHaveProperty("message");
+    expect((await fillAiDetailsAction({}, fillForm(ids, 999))).message).toBeTruthy();
+    expect(mocks.findMany).not.toHaveBeenCalled();
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("counts a duplicated id once", async () => {
+    mocks.findMany.mockResolvedValue([row("s1")]);
+
+    const quote = await quoteAiDetailsAction({ projectId: "p1", sourceIds: ["s1", "s1", "s1"] });
+
+    expect(mocks.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: { in: ["s1"] } }) }),
+    );
+    expect(quote).toEqual({ credits: PER_SOURCE, sourceIds: ["s1"] });
+
+    await fillAiDetailsAction({}, fillForm(["s1", "s1"], PER_SOURCE));
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let duplicates inflate the cap check", async () => {
+    const ids = Array.from({ length: MAX_SOURCES_PER_PROJECT }, () => "s1");
+
+    const quote = await quoteAiDetailsAction({ projectId: "p1", sourceIds: ids });
+
+    expect(quote).toHaveProperty("credits");
+  });
+});
+
+describe("a database error", () => {
+  it("is a message, not a thrown error, when the first read fails", async () => {
+    mocks.findMany.mockRejectedValue(new Error("db down"));
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(state.filled).toBe(0);
+    expect(state.message).toContain("try again in a moment");
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+
+  it("is a message when reading preferences fails", async () => {
+    mocks.readPreferences.mockRejectedValue(new Error("db down"));
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.filled).toBe(0);
+    expect(state.message).toContain("try again in a moment");
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+  });
+});
+
+describe("wording when nothing is eligible", () => {
+  it("is singular for one paper", async () => {
+    mocks.findMany.mockResolvedValue([]);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(state.message).toBe("This paper already has details, or could not be read.");
+    expect(await quoteAiDetailsAction({ projectId: "p1", sourceIds: ["s1"] })).toEqual({
+      message: "This paper already has details, or could not be read.",
+    });
+  });
+
+  it("is plural for several", async () => {
+    mocks.findMany.mockResolvedValue([]);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], PER_SOURCE));
+
+    expect(state.message).toBe("These papers already have details, or could not be read.");
   });
 });

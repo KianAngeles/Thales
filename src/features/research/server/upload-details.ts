@@ -31,10 +31,11 @@ export function pickUploadTitle(input: { embeddedTitle: string | null; opening: 
 /**
  * Free details for a freshly uploaded source: a DOI (or failing that an arXiv
  * ID) printed in the opening goes to the free lookup, and without an answer the
- * best available title is used. Never meters; nothing written is confirmed.
+ * best available title is used (except for a reused document, which keeps its
+ * own). Never meters; nothing written is confirmed.
  */
 export async function fillDetailsForUpload(
-  userId: string, sourceId: string, options: { embeddedTitle?: string | null } = {},
+  userId: string, sourceId: string, options: { embeddedTitle?: string | null; reused?: boolean } = {},
 ): Promise<UploadDetails> {
   const source = await prisma.researchSource.findFirst({
     where: { id: sourceId, userId },
@@ -54,6 +55,10 @@ export async function fillDetailsForUpload(
       return doi ? "doi" : "arxiv";
     }
   }
+
+  // A reused Library document may already carry a title the student chose; a
+  // guess from the text must not replace it. A successful lookup above may.
+  if (options.reused) return "none";
 
   const title = pickUploadTitle({
     embeddedTitle: options.embeddedTitle ?? null,
