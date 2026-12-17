@@ -243,7 +243,8 @@ export async function createSourceFromDocument(
 }
 
 export type AddUploadedSourceResult =
-  | CreateSourceResult
+  | Exclude<CreateSourceResult, { ok: true }>
+  | { ok: true; id: string; embeddedTitle?: string; reused?: boolean }
   | { ok: false; reason: "merge"; offer: UploadMergeOffer }
   | { ok: false; reason: "upload"; message: string }
   | { ok: false; reason: "invalid"; message: string };
@@ -307,12 +308,23 @@ export async function addUploadedSource(
   const offer = await findDiscoveredUploadMatch(userId, projectId, document);
   if (offer) return { ok: false, reason: "merge", offer };
 
-  return createSourceFromDocument(userId, {
+  const created = await createSourceFromDocument(userId, {
     projectId,
     documentId: document.id,
     title: document.title,
     extractionStatus: document.extractionStatus,
   });
+
+  // Only a file this upload extracted has one; a reused document keeps none,
+  // and the heading and file-name fallbacks apply instead.
+  if (!created.ok) return created;
+  // A reused document may carry a title the student chose, which the details
+  // step must not overwrite with a guess.
+  return {
+    ...created,
+    ...(upload.embeddedTitle ? { embeddedTitle: upload.embeddedTitle } : {}),
+    ...(upload.reused ? { reused: true } : {}),
+  };
 }
 
 /**
@@ -334,7 +346,18 @@ export async function applyExtractedMetadata(
   },
 ): Promise<boolean> {
   const result = await prisma.researchSource.updateMany({
-    where: { id: sourceId, userId },
+    // The write is conditional, and not by a parameter: the student may confirm
+    // or fill in this source while an AI pass is still running, and what they
+    // wrote must never be overwritten. Matches only a source that is still
+    // unconfirmed and has no authors, year or DOI.
+    where: {
+      id: sourceId,
+      userId,
+      metadataVerified: false,
+      year: null,
+      OR: [{ doi: null }, { doi: "" }],
+      AND: [{ OR: [{ authors: { equals: Prisma.DbNull } }, { authors: { equals: [] } }] }],
+    },
     data: {
       title: metadata.title,
       authors: metadata.authors,

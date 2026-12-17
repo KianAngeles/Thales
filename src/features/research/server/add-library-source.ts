@@ -45,23 +45,34 @@ export async function addLibrarySource(userId: string, projectId: string, docume
   return { status: "added", sourceId: created.id };
 }
 
-/** Always keeps the DOI; the free lookup fills the rest when it answers, and a failure leaves the document title. */
-async function fillFromLookup(userId: string, sourceId: string, doi: string) {
-  let found: Awaited<ReturnType<typeof findScholarIdentifier>> | null = null;
+/** The free identifier lookup: the found record, or null when it is missing, unavailable or throws. */
+export async function lookupIdentifierDetails(identifier: string) {
   try {
-    found = await findScholarIdentifier(doi);
+    const found = await findScholarIdentifier(identifier);
+    return found.kind === "found" ? found.result : null;
   } catch {
-    found = null;
+    return null;
   }
-  const looked = found?.kind === "found" ? found.result : null;
+}
+
+/** Writes a found record onto a source, unconfirmed. Shared by Library adds and uploads. */
+export async function writeLookedUpDetails(
+  userId: string, sourceId: string, looked: NonNullable<Awaited<ReturnType<typeof lookupIdentifierDetails>>>, doi: string | null,
+) {
   await prisma.researchSource.updateMany({
     where: { id: sourceId, userId },
-    data: looked
-      ? {
-        doi, title: looked.title, authors: looked.authors, year: looked.year, publication: looked.publication,
-        publisher: looked.publisher, volume: looked.volume, issue: looked.issue, pages: looked.pages,
-        url: looked.landingUrl, metadataVerified: false,
-      }
-      : { doi },
+    data: {
+      ...(doi ? { doi } : {}),
+      title: looked.title, authors: looked.authors, year: looked.year, publication: looked.publication,
+      publisher: looked.publisher, volume: looked.volume, issue: looked.issue, pages: looked.pages,
+      url: looked.landingUrl, metadataVerified: false,
+    },
   });
+}
+
+/** Always keeps the DOI; the free lookup fills the rest when it answers, and a failure leaves the document title. */
+async function fillFromLookup(userId: string, sourceId: string, doi: string) {
+  const looked = await lookupIdentifierDetails(doi);
+  if (looked) return writeLookedUpDetails(userId, sourceId, looked, doi);
+  await prisma.researchSource.updateMany({ where: { id: sourceId, userId }, data: { doi } });
 }

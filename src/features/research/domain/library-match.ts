@@ -25,6 +25,30 @@ export function readHeaderDoi(opening: string | null | undefined): string | null
   return readUploadedDoi(referencesAt === -1 ? text : text.slice(0, referencesAt));
 }
 
+// "arXiv:2101.01234v2" or the older "arXiv:hep-th/9901001". Only the label form is read:
+// a bare "2101.01234" in prose is as likely a measurement as an identifier.
+const ARXIV_ID = String.raw`((?:\d{4}\.\d{4,5}|[a-z][a-z.-]+\/\d{7}))`;
+const ARXIV_LABEL = new RegExp(String.raw`\barxiv:\s*` + ARXIV_ID + String.raw`(?:v\d+)?`, "gi");
+// What arXiv prints in the margin of its own PDFs: the ID, a version and a bracketed subject class.
+const ARXIV_STAMP = new RegExp(String.raw`\barxiv:\s*` + ARXIV_ID + String.raw`v\d+\s*\[[a-z][a-z.-]*\]`, "gi");
+const ARXIV_WINDOW = 2400;
+
+/**
+ * The arXiv ID this document prints as its own: the margin stamp, with exactly
+ * one distinct ID in the first 2,400 characters before any References heading.
+ * Like the DOI rule, anything looser risks another paper's citation: a
+ * first-page "extended version of arXiv:..." names a different paper.
+ */
+export function readOpeningArxivId(opening: string | null | undefined): string | null {
+  const text = opening ?? "";
+  const referencesAt = text.search(REFERENCES_LINE);
+  const window = (referencesAt === -1 ? text : text.slice(0, referencesAt)).slice(0, ARXIV_WINDOW);
+  const ids = new Set([...window.matchAll(ARXIV_LABEL)].map((match) => match[1]!.toLowerCase()));
+  if (ids.size !== 1) return null;
+  const stamped = [...window.matchAll(ARXIV_STAMP)].some((match) => match[1]!.toLowerCase() === [...ids][0]);
+  return stamped ? [...ids][0]! : null;
+}
+
 /** A paper, not lecture slides: one clean DOI in its header, or two independent signals. */
 export function looksLikePaper(opening: string): boolean {
   const referencesAt = opening.search(REFERENCES_LINE);

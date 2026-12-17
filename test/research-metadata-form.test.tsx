@@ -13,7 +13,13 @@ const actions = vi.hoisted(() => ({
   confirmSourceMetadataAction: vi.fn(),
 }));
 
+const aiActions = vi.hoisted(() => ({
+  quoteAiDetailsAction: vi.fn(),
+  fillAiDetailsAction: vi.fn(),
+}));
+
 vi.mock("@/src/features/research/actions/sources", () => actions);
+vi.mock("@/src/features/research/actions/ai-source-details", () => aiActions);
 
 import { SourceMetadataForm } from "@/src/features/research/ui/source-metadata-form";
 
@@ -32,9 +38,11 @@ const metadata = {
   metadataVerified: false,
 };
 
-function renderForm(overrides: Partial<typeof metadata> = {}) {
+function renderForm(overrides: Partial<typeof metadata> = {}, canFillWithAi = false) {
   render(
     <SourceMetadataForm
+      projectId="p1"
+      canFillWithAi={canFillWithAi}
       sourceId="s1"
       metadata={{ ...metadata, ...overrides }}
     />,
@@ -55,6 +63,9 @@ async function submit(name: RegExp) {
 beforeEach(() => {
   actions.confirmSourceMetadataAction.mockReset();
   actions.confirmSourceMetadataAction.mockResolvedValue({});
+  aiActions.quoteAiDetailsAction.mockReset();
+  aiActions.fillAiDetailsAction.mockReset();
+  aiActions.fillAiDetailsAction.mockResolvedValue({});
 });
 
 afterEach(cleanup);
@@ -153,5 +164,73 @@ describe("confirming", () => {
 
     expect(screen.getByLabelText(/^title$/i)).toBeTruthy();
     expect(screen.getByText(/give the source a title/i)).toBeTruthy();
+  });
+});
+
+describe("filling in details with AI", () => {
+  async function askForPrice() {
+    await act(async () => {
+      screen.getByRole("button", { name: "Fill in details with AI" }).click();
+    });
+  }
+
+  it("is hidden when the source is not eligible (confirmed, has details, or no readable document)", () => {
+    renderForm({ metadataVerified: true }, false);
+
+    expect(screen.queryByRole("button", { name: /fill in details with ai/i })).toBeNull();
+  });
+
+  it("asks for a price first and runs nothing", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 3, sourceIds: ["s1"] });
+    renderForm({}, true);
+
+    await askForPrice();
+
+    expect(aiActions.quoteAiDetailsAction).toHaveBeenCalledWith({ projectId: "p1", sourceIds: ["s1"] });
+    expect(aiActions.fillAiDetailsAction).not.toHaveBeenCalled();
+    expect(screen.getByText("Fill in details with AI · up to 3 credits")).toBeTruthy();
+  });
+
+  it("confirm posts the quoted credits and reports one paper", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 3, sourceIds: ["s1"] });
+    aiActions.fillAiDetailsAction.mockResolvedValue({ filled: 1 });
+    renderForm({}, true);
+    await askForPrice();
+
+    await submit(/^confirm$/i);
+
+    const [, formData] = aiActions.fillAiDetailsAction.mock.calls[0] as [unknown, FormData];
+    expect(formData.getAll("sourceId")).toEqual(["s1"]);
+    expect(formData.get("quotedCredits")).toBe("3");
+    expect(screen.getByText("Filled in details for 1 paper.")).toBeTruthy();
+  });
+
+  it("a new quote replaces the price", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 3, sourceIds: ["s1"] });
+    aiActions.fillAiDetailsAction.mockResolvedValue({ quote: 5 });
+    renderForm({}, true);
+    await askForPrice();
+
+    await submit(/^confirm$/i);
+
+    expect(screen.getByText("Fill in details with AI · up to 5 credits")).toBeTruthy();
+  });
+
+  it("disables Confirm while pending", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 3, sourceIds: ["s1"] });
+    let release: (value: object) => void = () => {};
+    aiActions.fillAiDetailsAction.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    renderForm({}, true);
+    await askForPrice();
+    const confirm = screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement;
+
+    await act(async () => {
+      fireEvent.submit(confirm.form!);
+    });
+
+    expect((screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      release({ filled: 1 });
+    });
   });
 });

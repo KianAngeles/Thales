@@ -85,6 +85,21 @@ describe("reusing the existing upload path", () => {
   });
 });
 
+describe("a reused document", () => {
+  it("is reported, so the title the student may have chosen is left alone", async () => {
+    mocks.createPdfDocumentFromUpload.mockResolvedValue({
+      status: "success",
+      documentId: "d1",
+      documentTitle: "A paper",
+      reused: true,
+    });
+
+    const result = await addUploadedSource("user-1", "p1", form);
+
+    expect(result).toEqual({ ok: true, id: "s1", reused: true });
+  });
+});
+
 describe("the cap is checked before anything is stored", () => {
   it("refuses without uploading the file", async () => {
     // Storing the object first and refusing after would leave a file in the

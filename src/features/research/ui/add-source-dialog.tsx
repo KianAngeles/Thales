@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useActionState, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   addManualSourceAction,
   addUploadedSourceAction,
@@ -9,6 +9,7 @@ import {
 } from "@/src/features/research/actions/sources";
 import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import { addFromLibraryAction, type LibraryAddState } from "@/src/features/research/actions/library-sources";
+import { FillDetailsWithAi } from "@/src/features/research/ui/fill-details-with-ai";
 import { AddFromLibrary } from "@/src/features/research/ui/add-from-library";
 import { ResolveScholarUpload } from "@/src/features/research/ui/resolve-scholar-upload";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
@@ -68,7 +69,19 @@ export function AddSourceDialog({
   >(addManualSourceAction, {});
   const [libraryState, libraryAction, addingLibrary] = useActionState<LibraryAddState, FormData>(addFromLibraryAction, {});
 
-  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(uploadState, initiallyOpen && !atCap);
+  // An upload that landed files shows what it found instead of closing; Done
+  // closes it. Handing the hook a stable copy without `saved` keeps that
+  // from re-running every render.
+  // Any close (Done, Escape, the close button) dismisses the result it showed,
+  // so the next open lands on the upload form; a new upload is a new state
+  // object and shows its own result.
+  const [dismissed, setDismissed] = useState<SourceFormState | null>(null);
+  const showsResult = Boolean(uploadState.uploads?.length) && uploadState !== dismissed;
+  const closingState = useMemo(
+    () => (showsResult ? { ...uploadState, saved: false } : uploadState),
+    [showsResult, uploadState],
+  );
+  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(closingState, initiallyOpen && !atCap);
   const [libraryOpen, setLibraryOpen] = useOpenUntilSaved(libraryState);
   const [manualOpen, setManualOpen] = useOpenUntilSaved(manualState);
   const [route, setRoute] = useState<Route>("upload");
@@ -92,6 +105,7 @@ export function AddSourceDialog({
   }
 
   function close() {
+    setDismissed(uploadState);
     setUploadOpen(false);
     setManualOpen(false);
     setLibraryOpen(false);
@@ -134,7 +148,9 @@ export function AddSourceDialog({
         </div>
 
         <div className="mt-5">
-          {route === "upload" ? (
+          {route === "upload" && showsResult ? (
+            <UploadResult projectId={projectId} state={uploadState} onDone={close} />
+          ) : route === "upload" ? (
             <UploadSourceForm
               projectId={projectId}
               state={uploadState}
@@ -171,6 +187,57 @@ export function AddSourceDialog({
         </div>
       </Dialog>
     </>
+  );
+}
+
+const DETAIL_LINES = {
+  doi: "details found from its DOI",
+  arxiv: "details found from its arXiv ID",
+  none: "details not confirmed",
+} as const;
+
+/**
+ * What the upload found, one line per file that landed. Free details came from
+ * an identifier in the PDF; the rest can be filled in with AI, but only after
+ * the student sees a price.
+ */
+function UploadResult({
+  projectId,
+  state,
+  onDone,
+}: {
+  projectId: string;
+  state: SourceFormState;
+  onDone: () => void;
+}) {
+  const uploads = state.uploads ?? [];
+  const unconfirmed = uploads.filter((file) => file.details === "none").map((file) => file.sourceId);
+
+  return (
+    <div className="space-y-4">
+      {state.message ? (
+        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
+          {state.message}
+        </p>
+      ) : null}
+
+      <ul className="max-h-60 space-y-2 overflow-y-auto text-ui">
+        {uploads.map((file) => (
+          <li key={file.sourceId} className="min-w-0">
+            <span className="block break-words font-medium text-foreground">{file.name}</span>
+            <span className="block text-meta leading-5 text-muted">{DETAIL_LINES[file.details]}</span>
+          </li>
+        ))}
+      </ul>
+
+      {unconfirmed.length > 0 ? <FillDetailsWithAi projectId={projectId} sourceIds={unconfirmed} /> : null}
+
+      <div className="flex flex-wrap gap-3">
+        <Button type="button" onClick={onDone}>
+          Done
+        </Button>
+      </div>
+    </div>
   );
 }
 

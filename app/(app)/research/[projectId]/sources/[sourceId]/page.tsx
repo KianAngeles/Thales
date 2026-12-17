@@ -4,6 +4,7 @@ import { DocumentExtractionStatus } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
+import { isEligibleForAiDetails } from "@/src/features/research/domain/ai-details-eligibility";
 import { readCredibility } from "@/src/features/research/domain/credibility";
 import {
   cardPredatesEmptyFields,
@@ -181,7 +182,20 @@ export default async function ResearchSourcePage(props: {
               nowhere to go and check it. */}
           <Card id="source-metadata" tone="quiet" className="scroll-mt-6">
             <SourceMetadataForm
+              projectId={projectId}
               sourceId={source.id}
+              canFillWithAi={
+                !project.archivedAt &&
+                isEligibleForAiDetails({
+                  metadataVerified: source.metadataVerified,
+                  year: source.year,
+                  doi: source.doi,
+                  authors: source.authors,
+                  hasReadableText:
+                    extraction === DocumentExtractionStatus.READY &&
+                    Boolean(source.document?.extractedText?.trim()),
+                })
+              }
               metadata={{
                 title: source.title,
                 authors: readAuthors(source.authors),

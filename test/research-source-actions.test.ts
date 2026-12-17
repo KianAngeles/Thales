@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ResearchNoteKind,
   ResearchSourceState,
-  UsageFeature,
 } from "@prisma/client";
 
 // The action boundary for sources and notes.
@@ -19,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   readOwnedSource: vi.fn(),
   createManualSource: vi.fn(),
   addUploadedSource: vi.fn(),
-  applyExtractedMetadata: vi.fn(),
   confirmMetadata: vi.fn(),
   setTriage: vi.fn(),
   deleteSource: vi.fn(),
@@ -30,9 +28,8 @@ const mocks = vi.hoisted(() => ({
   updateNote: vi.fn(),
   deleteNote: vi.fn(),
   resolveNoteSource: vi.fn(),
-  readPreferences: vi.fn(),
   runMetered: vi.fn(),
-  estimateGeneration: vi.fn(),
+  fillDetailsForUpload: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -47,7 +44,6 @@ vi.mock("@/src/features/research/server/sources", () => ({
   readOwnedSource: mocks.readOwnedSource,
   createManualSource: mocks.createManualSource,
   addUploadedSource: mocks.addUploadedSource,
-  applyExtractedMetadata: mocks.applyExtractedMetadata,
   confirmMetadata: mocks.confirmMetadata,
   setTriage: mocks.setTriage,
   deleteSource: mocks.deleteSource,
@@ -57,17 +53,14 @@ vi.mock("@/src/features/research/server/sources", () => ({
 vi.mock("@/src/features/research/server/metadata-extraction", () => ({
   extractSourceMetadata: mocks.extractSourceMetadata,
 }));
+vi.mock("@/src/features/research/server/upload-details", () => ({
+  fillDetailsForUpload: mocks.fillDetailsForUpload,
+}));
 vi.mock("@/src/features/research/server/notes", () => ({
   createNote: mocks.createNote,
   updateNote: mocks.updateNote,
   deleteNote: mocks.deleteNote,
   resolveNoteSource: mocks.resolveNoteSource,
-}));
-vi.mock("@/src/features/settings/server/read", () => ({
-  readPreferences: mocks.readPreferences,
-}));
-vi.mock("@/src/features/usage/domain/estimates", () => ({
-  estimateGeneration: mocks.estimateGeneration,
 }));
 vi.mock("@/src/features/usage/server/meter", async () => {
   const actual = await vi.importActual<
@@ -77,7 +70,6 @@ vi.mock("@/src/features/usage/server/meter", async () => {
   return { ...actual, runMetered: mocks.runMetered };
 });
 
-import { UsageLimitError } from "@/src/features/usage/server/meter";
 import {
   addManualSourceAction,
   addUploadedSourceAction,
@@ -142,7 +134,6 @@ beforeEach(() => {
   });
   mocks.createManualSource.mockResolvedValue({ ok: true, id: "s1" });
   mocks.addUploadedSource.mockResolvedValue({ ok: true, id: "s1" });
-  mocks.applyExtractedMetadata.mockResolvedValue(true);
   mocks.confirmMetadata.mockResolvedValue(true);
   mocks.refreshAccessTier.mockResolvedValue(true);
   mocks.setTriage.mockResolvedValue(true);
@@ -154,22 +145,7 @@ beforeEach(() => {
     async (_userId: string, projectId: string, sourceId?: string | null) =>
       sourceId ? { id: sourceId, projectId } : null,
   );
-  mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
-  mocks.estimateGeneration.mockReturnValue({ credits: 1 });
-  mocks.runMetered.mockImplementation(
-    async (_options: unknown, work: () => unknown) => ({
-      value: await work(),
-      usage: {},
-    }),
-  );
-  mocks.extractSourceMetadata.mockResolvedValue({
-    title: "Teacher workload and burnout",
-    authors: [{ family: "Reyes", given: "A." }],
-    year: 2019,
-    publication: "Philippine Journal of Education",
-    doi: "",
-    metadataVerified: false,
-  });
+  mocks.fillDetailsForUpload.mockResolvedValue("none");
 });
 
 describe("adding a source", () => {
@@ -198,122 +174,81 @@ describe("adding a source", () => {
   });
 });
 
-describe("metadata extraction behind an upload", () => {
-  it("fills the citation in when it can", async () => {
+describe("details behind an upload", () => {
+  it("reads free details for the added source and reports how they were found", async () => {
+    mocks.fillDetailsForUpload.mockResolvedValue("doi");
+
+    const state = await addUploadedSourceAction({}, uploadForm("burnout.pdf"));
+
+    expect(mocks.fillDetailsForUpload).toHaveBeenCalledWith("user-1", "s1", { embeddedTitle: null });
+    expect(state.uploads).toEqual([{ name: "burnout.pdf", sourceId: "s1", details: "doi" }]);
+    expect(state.saved).toBe(true);
+  });
+
+  it("passes the embedded title the upload found", async () => {
+    mocks.addUploadedSource.mockResolvedValue({ ok: true, id: "s1", embeddedTitle: "A real title here" });
+
     await addUploadedSourceAction({}, uploadForm());
 
-    expect(mocks.applyExtractedMetadata).toHaveBeenCalledWith(
-      "user-1",
-      "s1",
-      expect.objectContaining({ title: "Teacher workload and burnout" }),
-    );
+    expect(mocks.fillDetailsForUpload).toHaveBeenCalledWith("user-1", "s1", { embeddedTitle: "A real title here" });
+  });
+
+  it("tells the details step when the document was reused", async () => {
+    mocks.addUploadedSource.mockResolvedValue({ ok: true, id: "s1", reused: true });
+
+    await addUploadedSourceAction({}, uploadForm());
+
+    expect(mocks.fillDetailsForUpload).toHaveBeenCalledWith("user-1", "s1", { embeddedTitle: null, reused: true });
+  });
+
+  it("three PDFs with no DOI make no metered call and report none three times", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValueOnce({ ok: true, id: "s2" })
+      .mockResolvedValueOnce({ ok: true, id: "s3" });
+
+    const state = await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf", "c.pdf"));
+
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
+    expect(state.uploads?.map((upload) => upload.details)).toEqual(["none", "none", "none"]);
+    expect(state.saved).toBe(true);
   });
 
   it("leaves the source unverified", async () => {
-    // A wrong auto-filled citation is worse than a blank one, so nothing
-    // machine-written is ever marked confirmed. applyExtractedMetadata has no
-    // parameter that could say otherwise.
     await addUploadedSourceAction({}, uploadForm());
 
     expect(mocks.confirmMetadata).not.toHaveBeenCalled();
   });
 
-  it("still succeeds when extraction finds nothing", async () => {
-    mocks.extractSourceMetadata.mockResolvedValue(null);
-
-    const state = await addUploadedSourceAction({}, uploadForm());
-
-    expect(state.sourceId).toBe("s1");
-    expect(mocks.applyExtractedMetadata).not.toHaveBeenCalled();
-  });
-
-  it("still succeeds when extraction throws", async () => {
-    // The upload is what the student asked for. A nicety layered on top must
-    // not be able to fail it.
-    mocks.extractSourceMetadata.mockRejectedValue(new Error("provider down"));
+  it("still succeeds, as none, when reading details throws", async () => {
+    mocks.fillDetailsForUpload.mockRejectedValue(new Error("db blip"));
 
     const state = await addUploadedSourceAction({}, uploadForm());
 
     expect(state.sourceId).toBe("s1");
     expect(state.message).toBeUndefined();
+    expect(state.uploads).toEqual([{ name: "burnout.pdf", sourceId: "s1", details: "none" }]);
   });
 
-  it("still succeeds when writing the metadata back fails", async () => {
-    mocks.applyExtractedMetadata.mockRejectedValue(new Error("write failed"));
-
-    const state = await addUploadedSourceAction({}, uploadForm());
-
-    expect(state.sourceId).toBe("s1");
-  });
-
-  it("does not attempt extraction when the add itself failed", async () => {
+  it("does not read details when the add itself failed", async () => {
     mocks.addUploadedSource.mockResolvedValue({ ok: false, reason: "cap" });
 
-    await addUploadedSourceAction({}, uploadForm());
-
-    expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
-  });
-});
-
-describe("metadata extraction is metered like everything else", () => {
-  it("runs inside runMetered", async () => {
-    // Obligation 6 has no exception for background work. The "who asked"
-    // property decides which provider may be spent, not whether the spend is
-    // counted — and an unmetered call is a hole in the allowance that is
-    // otherwise completely silent.
-    await addUploadedSourceAction({}, uploadForm());
-
-    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
-  });
-
-  it("charges its own feature rather than the one for cards", async () => {
-    // Folding it into RESEARCH_SOURCE_CARD would bill an upload as a card.
-    // Metadata runs on every upload and a card is an explicit, rarer action,
-    // so the /settings breakdown would report cards costing several times
-    // what they do — the exact failure D7 split the features to avoid.
-    await addUploadedSourceAction({}, uploadForm());
-
-    expect(mocks.runMetered.mock.calls[0][0]).toEqual(
-      expect.objectContaining({
-        userId: "user-1",
-        feature: UsageFeature.RESEARCH_SOURCE_METADATA,
-      }),
-    );
-  });
-
-  it("gates the meter around the call rather than beside it", async () => {
-    mocks.runMetered.mockImplementation(async () => {
-      throw new Error("allowance check ran, extraction must not have");
-    });
-
-    await addUploadedSourceAction({}, uploadForm());
-
-    expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
-  });
-
-  it("lets the upload succeed when the allowance is gone", async () => {
-    // The student asked for the upload, not for this. Running out of credits
-    // mid-afternoon should cost them a filled-in citation, never the PDF.
-    mocks.runMetered.mockRejectedValue(new UsageLimitError({} as never));
-
     const state = await addUploadedSourceAction({}, uploadForm());
 
-    expect(state.sourceId).toBe("s1");
-    expect(state.message).toBeUndefined();
+    expect(mocks.fillDetailsForUpload).not.toHaveBeenCalled();
+    expect(state.uploads).toBeUndefined();
   });
 
-  it("places no hold when there is nothing to read", async () => {
-    // A source with no document never reaches a provider, so it must not
-    // reserve credits to discover that.
-    mocks.readOwnedSource.mockResolvedValue({
-      id: "s1",
-      projectId: "p1",
-      document: null,
-    });
+  it("lists only the files that landed when the batch is partial", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockResolvedValueOnce({ ok: false, reason: "invalid", message: "Bad PDF" });
 
-    await addUploadedSourceAction({}, uploadForm());
+    const state = await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf"));
 
-    expect(mocks.runMetered).not.toHaveBeenCalled();
+    expect(state.saved).toBeUndefined();
+    expect(state.uploads).toEqual([{ name: "a.pdf", sourceId: "s1", details: "none" }]);
   });
 });
 
@@ -482,12 +417,6 @@ describe("the access tier is re-derived when its inputs change", () => {
     expect(mocks.refreshAccessTier).toHaveBeenCalledWith("user-1", "s1");
   });
 
-  it("re-derives after the metadata pass writes something", async () => {
-    await addUploadedSourceAction({}, uploadForm());
-
-    expect(mocks.refreshAccessTier).toHaveBeenCalledWith("user-1", "s1");
-  });
-
   it("does not re-derive when the confirm was rejected", async () => {
     // Nothing was written, so nothing changed. Re-deriving here would be a
     // query issued to reach the same answer.
@@ -561,24 +490,25 @@ describe("uploading several PDFs at once", () => {
     expect(mocks.readOwnedProject).not.toHaveBeenCalled();
   });
 
-  it("fills in the citation for each source that landed", async () => {
+  it("reads free details for each source that landed", async () => {
     mocks.addUploadedSource
       .mockResolvedValueOnce({ ok: true, id: "s1" })
       .mockResolvedValueOnce({ ok: true, id: "s2" });
 
     await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf"));
 
-    expect(mocks.runMetered).toHaveBeenCalledTimes(2);
+    expect(mocks.fillDetailsForUpload).toHaveBeenCalledTimes(2);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 
-  it("does not spend the metadata allowance on a file that failed", async () => {
+  it("reads no details for a file that did not land", async () => {
     mocks.addUploadedSource
       .mockResolvedValueOnce({ ok: false, reason: "duplicate", sourceId: "s9" })
       .mockResolvedValueOnce({ ok: true, id: "s2" });
 
     await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf"));
 
-    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    expect(mocks.fillDetailsForUpload).toHaveBeenCalledTimes(1);
   });
 
   it("names the duplicate rather than reporting a bare count", async () => {

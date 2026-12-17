@@ -106,7 +106,24 @@ export type PdfExtractionResult = {
   charCount: number;
   pageCount: number;
   failureReason?: PdfExtractionFailureReason;
+  /** The PDF's own info-block Title, untrusted: Word and Acrobat leave file names in it. */
+  embeddedTitle?: string | null;
 };
+
+async function readEmbeddedTitle(
+  pdf: Awaited<ReturnType<typeof getDocumentProxy>>,
+  deadline: number,
+): Promise<string | null> {
+  try {
+    const { info } = await withinDeadline(pdf.getMetadata(), deadline);
+    const title = (info as { Title?: unknown } | undefined)?.Title;
+
+    return typeof title === "string" && title.trim() ? title.trim() : null;
+  } catch {
+    // A title is a nicety; an unreadable info block must not fail the upload.
+    return null;
+  }
+}
 
 class PdfExtractionBudgetError extends Error {
   constructor(readonly reason: Exclude<PdfExtractionFailureReason, "invalid">) {
@@ -455,6 +472,7 @@ export async function extractPdfMarkdown(
       markdown,
       charCount,
       pageCount,
+      embeddedTitle: await readEmbeddedTitle(pdf, deadline),
     };
   } catch (error) {
     return {

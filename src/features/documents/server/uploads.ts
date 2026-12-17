@@ -53,6 +53,8 @@ export type PdfUploadResult =
       documentTitle: string;
       /** The file was already in the library, so nothing new was stored. */
       reused: boolean;
+      /** The PDF's own Title, read only from a file extracted by this upload. */
+      embeddedTitle?: string | null;
     };
 
 /**
@@ -252,6 +254,7 @@ export async function createPdfDocumentFromUpload(
       documentId: document.id,
       documentTitle: document.title,
       reused: false,
+      embeddedTitle: extraction.embeddedTitle ?? null,
     };
   } catch (error) {
     // Nothing this upload created is worth keeping either way.
