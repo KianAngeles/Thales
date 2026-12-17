@@ -1,7 +1,8 @@
 import "server-only";
 
 import { prisma } from "@/src/lib/db/client";
-import { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
+import { readHeaderDoi } from "@/src/features/research/domain/library-match";
+import { normalizeDoi } from "./normalize";
 
 export { readUploadedDoi } from "@/src/features/research/domain/uploaded-doi";
 
@@ -10,7 +11,7 @@ export type UploadMergeOffer = { sourceId: string; title: string; documentId: st
 export async function findDiscoveredUploadMatch(
   userId: string, projectId: string, document: { id: string; extractedText?: string | null },
 ): Promise<UploadMergeOffer | null> {
-  const doi = readUploadedDoi(document.extractedText);
+  const doi = normalizeDoi(readHeaderDoi(document.extractedText));
   if (!doi) return null;
   const source = await prisma.researchSource.findFirst({
     where: {
