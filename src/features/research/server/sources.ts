@@ -485,14 +485,22 @@ export async function reorderSources(
   projectId: string,
   orderedIds: string[],
 ): Promise<boolean> {
-  if (orderedIds.length === 0) {
-    return true;
-  }
-
+  // Every source of the project, not only the ones named: the order must be
+  // exactly that set, so a short, padded or foreign list writes nothing.
   const rows = await prisma.researchSource.findMany({
-    where: { userId, projectId, id: { in: orderedIds } },
+    where: { userId, projectId },
     select: { id: true, position: true },
   });
+  const known = new Set(rows.map(({ id }) => id));
+
+  if (
+    orderedIds.length !== rows.length ||
+    new Set(orderedIds).size !== orderedIds.length ||
+    !orderedIds.every((id) => known.has(id))
+  ) {
+    return false;
+  }
+
   const statements = sourcePositionSql(
     { projectId, userId },
     orderedIds,

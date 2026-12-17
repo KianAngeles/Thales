@@ -471,9 +471,18 @@ export async function reorderSourcesAction(
 
   const orderedIds = rawOrder.split(",").filter((id) => id.length > 0);
 
-  // Every statement carries userId and projectId, so an id that is not the
-  // caller's updates nothing rather than reordering a stranger's library.
-  await reorderSources(appUser.id, projectId, orderedIds);
+  const refused = { message: "That order could not be saved. Reload and try again." };
+
+  // A repeated id is refused before any database call.
+  if (new Set(orderedIds).size !== orderedIds.length) {
+    return refused;
+  }
+
+  // reorderSources checks the list is exactly the caller's sources in this
+  // project, so an id that is not theirs is refused rather than reordered.
+  if (!(await reorderSources(appUser.id, projectId, orderedIds))) {
+    return refused;
+  }
   revalidatePath(`/research/${projectId}`);
 
   return { saved: true };

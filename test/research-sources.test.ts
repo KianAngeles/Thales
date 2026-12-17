@@ -378,7 +378,7 @@ describe("reordering", () => {
   });
 
   it("scopes each write to the caller and the project", async () => {
-    await reorderSources("user-1", "p1", ["s2", "s1"]);
+    await reorderSources("user-1", "p1", ["s2", "s1", "s3"]);
 
     expect(mocks.findMany.mock.calls[0][0].where).toEqual(
       expect.objectContaining({ userId: "user-1", projectId: "p1" }),
@@ -415,6 +415,25 @@ describe("reordering", () => {
     await reorderSources("user-1", "p1", []);
 
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["leaves a source out", ["s1", "s2"]],
+    ["repeats an id", ["s1", "s1", "s2"]],
+    ["names a source that is not the project's", ["s1", "s2", "x9"]],
+  ])("refuses an order that %s and writes nothing", async (_name, ids) => {
+    await expect(reorderSources("user-1", "p1", ids)).resolves.toBe(false);
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("reads every source of the project, not only the ones named", async () => {
+    await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
+
+    expect(mocks.findMany.mock.calls[0][0].where).toEqual({
+      userId: "user-1",
+      projectId: "p1",
+    });
   });
 });
 

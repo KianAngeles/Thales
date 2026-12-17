@@ -74,6 +74,7 @@ import {
   addManualSourceAction,
   addUploadedSourceAction,
   confirmSourceMetadataAction,
+  reorderSourcesAction,
   setSourceTriageAction,
 } from "@/src/features/research/actions/sources";
 import { createNoteAction } from "@/src/features/research/actions/notes";
@@ -642,5 +643,54 @@ describe("uploading several PDFs at once", () => {
 
     expect(state.message).toMatch(/at least one pdf/i);
     expect(mocks.addUploadedSource).not.toHaveBeenCalled();
+  });
+});
+
+describe("reorderSourcesAction", () => {
+  const refused = {
+    message: "That order could not be saved. Reload and try again.",
+  };
+
+  function orderForm(orderedIds: string) {
+    const form = new FormData();
+    form.set("projectId", "p1");
+    form.set("orderedIds", orderedIds);
+    return form;
+  }
+
+  beforeEach(() => {
+    mocks.reorderSources.mockResolvedValue(true);
+  });
+
+  it("saves an order that names every source once", async () => {
+    const state = await reorderSourcesAction({}, orderForm("s3,s1,s2"));
+
+    expect(state).toEqual({ saved: true });
+    expect(mocks.reorderSources).toHaveBeenCalledWith("user-1", "p1", [
+      "s3",
+      "s1",
+      "s2",
+    ]);
+  });
+
+  it("refuses a repeated id and writes nothing", async () => {
+    const state = await reorderSourcesAction({}, orderForm("s1,s1,s2"));
+
+    expect(state).toEqual(refused);
+    expect(mocks.reorderSources).not.toHaveBeenCalled();
+  });
+
+  it("refuses an order that leaves a source out", async () => {
+    mocks.reorderSources.mockResolvedValue(false);
+    const state = await reorderSourcesAction({}, orderForm("s2,s1"));
+
+    expect(state).toEqual(refused);
+  });
+
+  it("refuses an id that is not one of the project's sources", async () => {
+    mocks.reorderSources.mockResolvedValue(false);
+    const state = await reorderSourcesAction({}, orderForm("s1,s2,x9"));
+
+    expect(state).toEqual(refused);
   });
 });
