@@ -53,7 +53,7 @@ const card = (results: PaperCardRow[]): PapersCard =>
 const ids = { projectId: "p1", sessionId: "s1", messageId: "m1" };
 
 it("renders the header and rows with authors, year, publication, access label and provider", () => {
-  render(<ChatPapersCard card={card([row(1), row(2, { pdfUrl: "https://x/y.pdf" })])} {...ids} />);
+  render(<ChatPapersCard card={card([row(1), row(2, { pdfUrl: "https://x/y.pdf", pdfReuseLicense: "cc-by" })])} {...ids} />);
   expect(screen.getByText('Papers for "sleep memory"')).toBeTruthy();
   expect(screen.getByText("2 results")).toBeTruthy();
   expect(screen.getAllByText("Doe · 2020 · Journal of Sleep").length).toBe(2);
@@ -157,7 +157,7 @@ it("says 5 added, 5 not added when the project is at 50 sources, and stops sendi
   expect(mocks.fetch).toHaveBeenCalledTimes(6);
 });
 
-const allowedPdf = (n: number) => row(n, { pdfUrl: `https://journals.example.org/${n}.pdf`, isOpenAccess: true });
+const allowedPdf = (n: number) => row(n, { pdfUrl: `https://journals.example.org/${n}.pdf`, pdfReuseLicense: "cc-by", isOpenAccess: true });
 const arxivPdf = (n: number) => row(n, { pdfUrl: `https://arxiv.org/pdf/2101.0000${n}`, isOpenAccess: true });
 
 it("labels each row by what adding will really store", () => {

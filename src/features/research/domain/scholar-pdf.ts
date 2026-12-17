@@ -1,11 +1,22 @@
 import type { ScholarPdfLink } from "./scholar";
 
-/** arXiv hosting requires a redistribution licence. Its Atom feed does not supply one. */
-export function mayStoreScholarPdf(url: string, license?: string | null) {
-  const host = new URL(url).hostname.replace(/\.$/, "").toLowerCase();
-  if (host !== "arxiv.org" && !host.endsWith(".arxiv.org")) return true;
-  return /^(?:cc0(?:-1\.0)?|cc-by(?:-sa)?(?:-\d\.\d)?)(?:$)/i.test(license ?? "") ||
-    /^https?:\/\/(?:www\.)?creativecommons\.org\/(?:licenses\/by(?:-sa)?|publicdomain\/zero)\/\d\.\d\/?$/i.test(license ?? "");
+const PLAIN_REUSABLE = /^(?:cc0(?:-1\.0)?|public-domain|pd|cc-?by(?:-\d(?:\.\d)?)?)$/;
+const URL_REUSABLE = /^https?:\/\/(?:www\.)?creativecommons\.org\/(?:publicdomain\/(?:zero|mark)(?:\/\d(?:\.\d)?)?|licenses\/by(?:\/\d(?:\.\d)?)?)\/?(?:legalcode(?:\.[a-z-]+)?|deed(?:\.[a-z-]+)?)?\/?$/;
+
+/**
+ * True only for a licence that lets Thales keep a copy: CC0, public domain or
+ * plain CC BY (any version), as a code or a creativecommons.org link. Share-alike,
+ * non-commercial, no-derivatives, publisher-specific, unknown and missing are all false.
+ */
+export function isReusableLicence(licence: string | null | undefined) {
+  const value = (licence ?? "").trim().toLowerCase().replace(/[\s_]+/g, "-");
+  if (!value) return false;
+  return PLAIN_REUSABLE.test(value) || URL_REUSABLE.test(value);
+}
+
+/** Whether a copy of this PDF may be stored: its own licence must be a reusable one, on any host. */
+export function mayStoreScholarPdf(_url: string, license?: string | null) {
+  return isReusableLicence(license);
 }
 
 /** What attachOpenAccessPdf says when the PDF is stored but is a scan with no readable text. */

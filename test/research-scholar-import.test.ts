@@ -129,7 +129,7 @@ it("warns without spending the PDF limit when no link may be stored", async () =
 
 it("marks a result fetchable when any of its PDF links may be stored", async () => {
   mocks.discover.mockResolvedValueOnce({ results: [{ ...result, pdfUrl: "https://arxiv.org/pdf/2101.00001",
-    pdfLinks: [{ url: "https://europepmc.org/x.pdf", license: null, repository: true }] }], failed: [], pages: [], unavailable: false });
+    pdfLinks: [{ url: "https://europepmc.org/x.pdf", license: "cc-by", repository: true }] }], failed: [], pages: [], unavailable: false });
   const { results } = await (await search(request("search", { projectId: "paper", query: "open access" }))).json();
   expect(results[0]).toMatchObject({ pdfAvailable: true, canFetchPdf: true });
 });
