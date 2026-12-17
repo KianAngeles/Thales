@@ -76,7 +76,7 @@ describe("Europe PMC full text before PDF links", () => {
     expect(data.contentHash).toMatch(/^europepmc:[0-9a-f]{64}$/);
     // The text itself, with attribution and licence under the title.
     expect(data.extractedText).toBe(text.replace("\n\n", "\n\n_Full text from Europe PMC (PMC3270392). " +
-      "Licence: [CC BY](https://creativecommons.org/licenses/by/4.0/). " +
+      "Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). " +
       "Converted to text; reference list and figures omitted._\n\n"));
     expect(data.extractionCharCount).toBe(data.extractedText.length);
     expect(data.storagePath ?? null).toBeNull();
@@ -91,7 +91,21 @@ describe("Europe PMC full text before PDF links", () => {
     await saveOpenAccessCopy("user-1", "p1", "s1", authored, takeSlot);
     const credit = mocks.createDocument.mock.calls[0][0].data.extractedText.split("\n")[2];
     expect(credit).toBe("_Full text from Europe PMC (PMC3270392). By Caroline Harand, F Bertran\\_x, F Doidy et al. " +
-      "Licence: [CC BY](https://creativecommons.org/licenses/by/4.0/). Converted to text; reference list and figures omitted._");
+      "Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted to text; reference list and figures omitted._");
+  });
+
+  it("names the article's own licence, the one it links, not the search's", async () => {
+    mocks.check.mockResolvedValueOnce({ pmcid: "PMC3270392", license: "cc0" });
+    await saveOpenAccessCopy("user-1", "p1", "s1", row, takeSlot);
+    const credit = mocks.createDocument.mock.calls[0][0].data.extractedText.split("\n")[2];
+    expect(credit).toContain("Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).");
+  });
+
+  it("names a CC0 article as CC0 even when the search said CC BY", async () => {
+    mocks.fetchText.mockResolvedValueOnce({ text, licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/" });
+    await saveOpenAccessCopy("user-1", "p1", "s1", row, takeSlot);
+    const credit = mocks.createDocument.mock.calls[0][0].data.extractedText.split("\n")[2];
+    expect(credit).toContain("Licence: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).");
   });
 
   it("reuses the user's existing copy of the same text", async () => {

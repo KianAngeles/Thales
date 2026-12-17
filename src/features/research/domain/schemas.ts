@@ -24,6 +24,7 @@ import {
   SOURCE_TITLE_MAX_LENGTH,
   THEME_TAG_MAX_LENGTH,
 } from "@/src/features/research/domain/limits";
+import { normalizeReferenceDoi } from "@/src/features/research/domain/reference-fields";
 
 // What the project forms accept, declared once so the dialog and the action
 // validate against the same definition rather than two copies that drift.
@@ -213,7 +214,9 @@ export const manualSourceSchema = z.object({
     .transform((entries) => entries.filter((entry) => entry.family.length > 0)),
   year: yearSchema,
   publication: optionalText,
-  doi: optionalText,
+  // Stored in the form the "same paper" checks compare. Text that isn't a DOI
+  // is kept as typed rather than thrown away.
+  doi: optionalText.transform((value) => normalizeReferenceDoi(value) ?? value),
   url: optionalText,
   publisher: optionalText,
   volume: optionalText,

@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import type { IncomingHttpHeaders } from "node:http";
 import { beforeEach, expect, it, vi } from "vitest";
 import { fetchScholarPdf, isPublicScholarAddress } from "@/src/features/research/server/scholar/pdf-fetch";
-import { canStoreScholarPdf, isReusableLicence, mayStoreScholarPdf, rankPdfLinks } from "@/src/features/research/domain/scholar-pdf";
+import { canStoreScholarPdf, isReusableLicence, licenceNameFromUrl, mayStoreScholarPdf, rankPdfLinks } from "@/src/features/research/domain/scholar-pdf";
 
 const wire = vi.hoisted(() => ({ lookup: vi.fn(), request: vi.fn() }));
 vi.mock("@/src/lib/config/env", () => ({ env: { supabaseStorageBucket: "documents" } }));
@@ -216,4 +216,13 @@ it("keeps the stricter licence when the same URL is listed twice", () => {
 it("lets canStoreScholarPdf agree with the merge when pdfUrl is repeated in pdfLinks", () => {
   const url = "https://example.org/a.pdf";
   expect(canStoreScholarPdf({ pdfUrl: url, pdfReuseLicense: "cc-by", pdfLinks: [{ url, license: "cc-by-nc", repository: false }] })).toBe(false);
+});
+
+it("names a reusable Creative Commons link the way the licence names itself", () => {
+  expect(licenceNameFromUrl("https://creativecommons.org/licenses/by/4.0/")).toBe("CC BY 4.0");
+  expect(licenceNameFromUrl("https://creativecommons.org/licenses/by/")).toBe("CC BY");
+  expect(licenceNameFromUrl("https://creativecommons.org/licenses/by/3.0/legalcode")).toBe("CC BY 3.0");
+  expect(licenceNameFromUrl("https://creativecommons.org/publicdomain/zero/1.0/")).toBe("CC0 1.0");
+  expect(licenceNameFromUrl("https://creativecommons.org/publicdomain/mark/1.0/")).toBe("Public Domain Mark 1.0");
+  expect(licenceNameFromUrl("https://creativecommons.org/licenses/by-nc/4.0/")).toBeNull();
 });

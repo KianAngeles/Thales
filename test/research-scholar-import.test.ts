@@ -113,7 +113,7 @@ it("saves Europe PMC full text first for an open access PMCID paper, without a w
     projectId: "paper", ticket: issueScholarTicket("owner", "paper", result)!, fetchPdf: true,
   }));
   expect((await response.json()).warning).toBeNull();
-  expect(mocks.attachText).toHaveBeenCalledWith("owner", "paper", "source", result, "PMC3270392", "cc by");
+  expect(mocks.attachText).toHaveBeenCalledWith("owner", "paper", "source", result, "PMC3270392");
   expect(mocks.attach).not.toHaveBeenCalled();
 });
 

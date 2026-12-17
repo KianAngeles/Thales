@@ -142,10 +142,10 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
       </div>
       {flagState.message ? <p role="alert" className="text-meta text-warning">{flagState.message}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" className="min-h-11" disabled={flagging || !reason}>Flag</Button>
+        <Button type="submit" size="sm" className="min-h-11" disabled={flagging || !reason} aria-describedby={id + "-kept"}>Flag</Button>
         <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={close}>Cancel</Button>
       </div>
-      <p className="text-meta text-faint">Flagged replies are kept so Thales can learn from mistakes.</p>
+      <p id={id + "-kept"} className="text-meta text-faint">Flagged replies are kept so Thales can learn from mistakes.</p>
     </form>
   );
 }
