@@ -67,22 +67,37 @@ it("labels a result whose PDF Thales can try to save", async () => {
   expect(screen.queryByText("Full text available")).toBeNull();
 });
 
-it("shows the licence sentence the import route returns for a copy it may not keep", async () => {
+async function addRow(overrides: Record<string, unknown>, buttonName: string, importResponse: object) {
   const row = {
     key: "openalex:W9", provider: "openalex", title: "Locked paper", authors: [], year: 2020, publication: "J",
     doi: null, citedByCount: null, hasAbstract: true, pdfAvailable: true, canFetchPdf: false,
-    landingUrl: null, duplicateOf: null, match: null, ticket: "signed-ticket",
+    landingUrl: null, duplicateOf: null, match: null, ticket: "signed-ticket", ...overrides,
   };
-  const warning = "Added: abstract only. Its licence doesn't let Thales keep a copy.";
   mocks.fetch.mockResolvedValueOnce(Response.json({ results: [row], pages: [], failed: [] }));
-  mocks.fetch.mockResolvedValueOnce(Response.json({ status: "added", sourceId: "source", warning }, { status: 201 }));
+  mocks.fetch.mockResolvedValueOnce(Response.json(importResponse, { status: 201 }));
   render(<ScholarSearch projectId="paper" archived={false} atCap={false} />);
   fireEvent.click(screen.getByText("Find scholarly sources"));
   fireEvent.change(screen.getByLabelText("Title or keywords"), { target: { value: "locked" } });
   fireEvent.click(screen.getByRole("button", { name: "Search papers" }));
-  expect(await screen.findByText("Free to read · add the PDF yourself")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
-  expect((await screen.findByRole("status")).textContent).toBe(warning);
+  await screen.findByText(String(row.title));
+  fireEvent.click(screen.getByRole("button", { name: buttonName }));
+  return (await screen.findByRole("status")).textContent;
+}
+
+it("says the licence stops Thales keeping a copy when a PDF exists but only Add to project is offered", async () => {
+  const text = await addRow({}, "Add to project", { status: "added", sourceId: "source", warning: null });
+  expect(text).toBe("Added: abstract only. Its licence doesn't let Thales keep a copy.");
+});
+
+it("keeps the plain notice for an abstract-only result with no PDF", async () => {
+  const text = await addRow({ pdfAvailable: false }, "Add to project", { status: "added", sourceId: "source", warning: null });
+  expect(text).toBe("Source added to this project.");
+});
+
+it("shows the route's not-allowed warning after Add and fetch PDF", async () => {
+  const warning = "Added: abstract only. Its licence doesn't let Thales keep a copy.";
+  const text = await addRow({ canFetchPdf: true }, "Add and fetch PDF", { status: "added", sourceId: "source", warning });
+  expect(text).toBe(warning);
 });
 
 it("prefills the citation form after an identifier lookup has no match", async () => {

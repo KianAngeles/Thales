@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, type FormEvent } from "react";
 import { addManualSourceAction } from "@/src/features/research/actions/sources";
-import { FREE_TO_READ_LABEL, OPEN_PDF_LABEL, scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
+import { FREE_TO_READ_LABEL, LICENCE_NO_COPY_TEXT, OPEN_PDF_LABEL, scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { SCHOLAR_PROVIDER_LABELS as labels, scholarSearchLengths, type ScholarAuthor, type ScholarProvider } from "@/src/features/research/domain/scholar";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
@@ -145,7 +145,9 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
       if (data.sourceId && (ok || data.status === "duplicate")) {
         const id = data.sourceId;
         setSaved((previous) => ({ ...previous, [row.key]: id }));
-        setNotice(data.warning ?? (ok ? "Source added to this project." : "This source is already in your project."));
+        // A PDF exists but its licence kept Thales from offering a copy: say so, as the route sends no warning for a plain add.
+        const licenceStopped = ok && choice === "add" && row.pdfAvailable && !row.canFetchPdf;
+        setNotice(data.warning ?? (licenceStopped ? LICENCE_NO_COPY_TEXT : ok ? "Source added to this project." : "This source is already in your project."));
         router.refresh();
         if (choice === "upload") router.push(sourceUrl(id) + "?upload=1");
       } else if (data.status === "similar" && data.sourceId) {

@@ -14,7 +14,7 @@ export function isReusableLicence(licence: string | null | undefined) {
   return PLAIN_REUSABLE.test(value) || URL_REUSABLE.test(value);
 }
 
-/** Whether a copy of this PDF may be stored: its own licence must be a reusable one, on any host. */
+/** Whether a copy of this PDF may be stored: its own licence must be a reusable one, on any host. The url is kept for callers' signature; the rule no longer depends on it. */
 export function mayStoreScholarPdf(_url: string, license?: string | null) {
   return isReusableLicence(license);
 }
@@ -38,8 +38,8 @@ function mayStoreLink(url: string, license?: string | null) {
 export function canStoreScholarPdf(result: {
   pdfUrl: string | null; pdfReuseLicense?: string | null; pdfLinks?: readonly ScholarPdfLink[];
 }) {
-  if (result.pdfUrl && mayStoreLink(result.pdfUrl, result.pdfReuseLicense)) return true;
-  return (result.pdfLinks ?? []).some((link) => mayStoreLink(link.url, link.license));
+  const links = [...(result.pdfUrl ? [{ url: result.pdfUrl, license: result.pdfReuseLicense ?? null, repository: false }] : []), ...(result.pdfLinks ?? [])];
+  return rankPdfLinks(links).links.length > 0;
 }
 
 const repositoryHosts = ["europepmc.org", "pmc.ncbi.nlm.nih.gov", "arxiv.org", "biorxiv.org", "medrxiv.org", "zenodo.org", "osf.io", "hal.science"];
@@ -60,6 +60,12 @@ export function isRepositoryPdfLink(link: ScholarPdfLink) {
   return repositoryHosts.some((name) => host === name || host.endsWith("." + name)) || universityHost.test(host);
 }
 
+/** Two licences for one URL: if both are given and either is not reusable keep the non-reusable one, else whichever is present. */
+function stricterLicence(a: string | null | undefined, b: string | null | undefined) {
+  if (a && b) return isReusableLicence(a) ? b : a;
+  return a ?? b ?? null;
+}
+
 /**
  * The links to try, in order: unique, each allowed by its own licence,
  * repository copies first (otherwise in the order given), at most four.
@@ -72,7 +78,7 @@ export function rankPdfLinks(links: readonly ScholarPdfLink[]) {
     if (!link.url) continue;
     const known = unique.get(link.url);
     if (!known) unique.set(link.url, { ...link });
-    else unique.set(link.url, { url: link.url, license: known.license ?? link.license, repository: known.repository || link.repository });
+    else unique.set(link.url, { url: link.url, license: stricterLicence(known.license, link.license), repository: known.repository || link.repository });
   }
   const allowed = [...unique.values()].filter((link) => mayStoreLink(link.url, link.license));
   const ranked = [...allowed.filter(isRepositoryPdfLink), ...allowed.filter((link) => !isRepositoryPdfLink(link))];

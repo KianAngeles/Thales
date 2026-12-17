@@ -145,8 +145,6 @@ describe("Europe PMC requests", () => {
     await expect(checkEuropePmcOpenAccess("PMC3")).resolves.toBeNull();
     fetchMock.mockResolvedValueOnce(search({ pmcid: "PMC6", isOpenAccess: "Y", license: "cc by-nc" }));
     await expect(checkEuropePmcOpenAccess("PMC6")).resolves.toBeNull();
-    fetchMock.mockResolvedValueOnce(search({ pmcid: "PMC6", isOpenAccess: "Y", license: "cc by-nc" }));
-    await expect(checkEuropePmcOpenAccess("PMC6")).resolves.toBeNull();
     fetchMock.mockResolvedValueOnce(search(null));
     await expect(checkEuropePmcOpenAccess("PMC4")).resolves.toBeNull();
     fetchMock.mockResolvedValueOnce(new Response("busy", { status: 503 }));

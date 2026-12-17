@@ -205,3 +205,15 @@ it("ranks only the reusable repository copy when the publisher link is cc-by-nc"
   expect(ranked.links.map((link) => link.url)).toEqual(["https://repository.example.edu/paper.pdf"]);
   expect(ranked.found).toBe(3);
 });
+
+it("keeps the stricter licence when the same URL is listed twice", () => {
+  const url = "https://repository.example.edu/paper.pdf";
+  expect(rankPdfLinks([{ url, license: "cc-by", repository: true }, { url, license: "cc-by-nc", repository: true }]).links).toEqual([]);
+  expect(rankPdfLinks([{ url, license: "cc-by-nc", repository: true }, { url, license: "cc-by", repository: true }]).links).toEqual([]);
+  expect(rankPdfLinks([{ url, license: null, repository: true }, { url, license: "cc-by", repository: true }]).links.map((l) => l.url)).toEqual([url]);
+});
+
+it("lets canStoreScholarPdf agree with the merge when pdfUrl is repeated in pdfLinks", () => {
+  const url = "https://example.org/a.pdf";
+  expect(canStoreScholarPdf({ pdfUrl: url, pdfReuseLicense: "cc-by", pdfLinks: [{ url, license: "cc-by-nc", repository: false }] })).toBe(false);
+});
