@@ -39,7 +39,7 @@ export async function saveOpenAccessCopy(
   let message = "The full text could not be obtained. You can still upload a copy.";
   if (europePmc) {
     // A database hiccup saving the text still leaves the PDF links to try.
-    const text = await attachEuropePmcText(userId, projectId, sourceId, result, europePmc.pmcid, europePmc.license)
+    const text = await attachEuropePmcText(userId, projectId, sourceId, result, europePmc.pmcid)
       .catch(() => ({ saved: false as const, message: "The full text could not be saved." }));
     if (text.saved) return { kind: "text" };
     message = text.message + " You can still upload a copy.";

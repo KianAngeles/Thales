@@ -14,6 +14,20 @@ export function isReusableLicence(licence: string | null | undefined) {
   return PLAIN_REUSABLE.test(value) || URL_REUSABLE.test(value);
 }
 
+const CC_NAMES: Record<string, string> = { "licenses/by": "CC BY", "publicdomain/zero": "CC0", "publicdomain/mark": "Public Domain Mark" };
+
+/**
+ * The name a reusable Creative Commons link gives itself ("CC BY 4.0", "CC0 1.0"),
+ * so a credit line names the licence it links. Null for any other link.
+ */
+export function licenceNameFromUrl(url: string) {
+  if (!isReusableLicence(url)) return null;
+  const match = /creativecommons\.org\/(licenses\/by|publicdomain\/zero|publicdomain\/mark)(?:\/(\d(?:\.\d)?))?/i.exec(url);
+  const name = match ? CC_NAMES[match[1].toLowerCase()] : undefined;
+  if (!name) return null;
+  return match![2] ? name + " " + match![2] : name;
+}
+
 /** Whether a copy of this PDF may be stored: its own licence must be a reusable one, on any host. The url is kept for callers' signature; the rule no longer depends on it. */
 export function mayStoreScholarPdf(_url: string, license?: string | null) {
   return isReusableLicence(license);

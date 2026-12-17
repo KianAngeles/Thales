@@ -8,7 +8,7 @@ import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { prisma } from "@/src/lib/db/client";
 import { env } from "@/src/lib/config/env";
 import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
-import { isReusableLicence, MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import { isReusableLicence, licenceNameFromUrl, MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
 import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
 import { fetchScholarPdf, PDF_FETCH_TIMEOUT_MS, ScholarPdfError } from "./pdf-fetch";
@@ -166,25 +166,25 @@ export async function attachOpenAccessPdf(
  * licence that allows a copy.
  */
 export async function attachEuropePmcText(
-  userId: string, projectId: string, sourceId: string, result: ScholarResult, pmcid: string, license: string,
+  userId: string, projectId: string, sourceId: string, result: ScholarResult, pmcid: string,
 ): Promise<{ saved: true } | { saved: false; message: string }> {
   const fetched = await fetchEuropePmcText(pmcid);
   if (!fetched) return { saved: false, message: "The full text could not be obtained." };
   // The search licence was checked by the caller; the article's own licence must
   // allow a copy too, and the stricter of the two wins. Nothing is written
   // otherwise, so the PDF links are tried.
-  if (!fetched.licenseUrl || !isReusableLicence(fetched.licenseUrl)) {
+  const ownLicence = fetched.licenseUrl ? licenceNameFromUrl(fetched.licenseUrl) : null;
+  if (!fetched.licenseUrl || !ownLicence) {
     return { saved: false, message: "The article's own licence does not allow a copy." };
   }
   const body = fetched.text;
   // Attribution travels with the text, as Creative Commons asks: source,
-  // authors, the licence (linked where the article gives its URL), and that
-  // this copy was converted.
+  // authors, the article's own licence (named as its link names it, not as the
+  // search reported it), and that this copy was converted.
   const escape = (value: string) => value.replace(/[\\`*_[\]]/g, "\\$&");
   const names = result.authors.map((author) => [author.given, author.family].filter(Boolean).join(" ")).filter(Boolean);
   const by = names.length ? `By ${escape(names.slice(0, 3).join(", "))}${names.length > 3 ? " et al." : "."} ` : "";
-  const licenceName = escape(license.toUpperCase());
-  const licence = fetched.licenseUrl ? `[${licenceName}](${fetched.licenseUrl})` : licenceName;
+  const licence = `[${escape(ownLicence)}](${fetched.licenseUrl})`;
   const credit = `_Full text from Europe PMC (${pmcid}). ${by}Licence: ${licence}. Converted to text; reference list and figures omitted._`;
   const lines = body.split("\n");
   const text = lines[0]?.startsWith("# ") ? [lines[0], "", credit, ...lines.slice(1)].join("\n") : credit + "\n\n" + body;

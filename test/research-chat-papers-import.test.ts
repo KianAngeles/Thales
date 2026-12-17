@@ -74,7 +74,7 @@ it("saves Europe PMC full text for an open access PMCID paper, without trying it
   mocks.checkPmc.mockResolvedValueOnce({ pmcid: "PMC3270392", license: "cc by" });
   const { results } = await (await POST(request({ ...base, keys: ["a"] }))).json();
   expect(results[0]).toMatchObject({ status: "added", pdf: "text" });
-  expect(mocks.attachText).toHaveBeenCalledWith("owner", "paper", "src-a", expect.objectContaining({ key: "a" }), "PMC3270392", "cc by");
+  expect(mocks.attachText).toHaveBeenCalledWith("owner", "paper", "src-a", expect.objectContaining({ key: "a" }), "PMC3270392");
   expect(mocks.attach).not.toHaveBeenCalled();
   expect(pdfLimitCalls()).toBe(1);
 });

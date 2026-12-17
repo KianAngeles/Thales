@@ -105,6 +105,15 @@ it("says under the Flag button that flagged replies are kept", () => {
   expect(screen.getByText("Flagged replies are kept so Thales can learn from mistakes.")).toBeTruthy();
 });
 
+it("describes the Flag button by the note that flagged replies are kept", () => {
+  renderChat([q, answer()]);
+  openForm();
+  const flag = screen.getByRole("button", { name: "Flag" });
+  const ids = (flag.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain(
+    "Flagged replies are kept so Thales can learn from mistakes.");
+});
+
 it("Undo unflags and brings Flag back", async () => {
   renderChat([q, flagged()]);
   expect(screen.getByText(/You flagged this: wrong paper cited/)).toBeTruthy();

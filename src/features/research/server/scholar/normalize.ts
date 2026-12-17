@@ -2,12 +2,11 @@ import "server-only";
 
 import { z } from "zod";
 import { pmcidFrom } from "@/src/features/research/domain/pmcid";
-import { cleanReferenceText, readReferenceDoi } from "@/src/features/research/domain/reference-fields";
+import { cleanReferenceText, normalizeReferenceDoi } from "@/src/features/research/domain/reference-fields";
 import type { ScholarAuthor, ScholarPdfLink, ScholarProvider, ScholarResult } from "@/src/features/research/domain/scholar";
 import { createLogger } from "@/src/lib/logger";
 
 const log = createLogger("research.scholar");
-const doiResolver = /^https?:\/\/(?:dx\.)?doi\.org\//i;
 const yearSchema = z.number().int().min(1).max(9999);
 const textField = z.string().nullish();
 const countField = z.number().int().nonnegative().nullish();
@@ -26,18 +25,8 @@ function text(value: string | null | undefined) {
   return cleanReferenceText(value) || null;
 }
 
-export function normalizeDoi(value: string | null | undefined): string | null {
-  let candidate = value?.trim() ?? "";
-  if (doiResolver.test(candidate)) {
-    // Encoded slashes are allowed in resolver URLs; a bare DOI is literal.
-    try {
-      candidate = decodeURIComponent(new URL(candidate).pathname.slice(1));
-    } catch {
-      return null;
-    }
-  }
-  return readReferenceDoi(candidate).toLowerCase() || null;
-}
+/** The shared DOI normaliser; it lives in the domain so typed DOIs use it too. */
+export const normalizeDoi = normalizeReferenceDoi;
 
 const invertedIndex = z.record(z.string().regex(/^\S+$/), z.array(z.number().int().nonnegative()).min(1));
 const MAX_ABSTRACT_TOKENS = 20_000;
