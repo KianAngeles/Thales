@@ -43,8 +43,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   slots = 1;
   mocks.links.mockResolvedValue({ links: [pdfLink], found: 1, pmcid: "PMC3270392" });
-  mocks.check.mockResolvedValue({ pmcid: "PMC3270392", license: "cc by-nc" });
-  mocks.fetchText.mockResolvedValue({ text, licenseUrl: "https://creativecommons.org/licenses/by-nc/3.0/" });
+  mocks.check.mockResolvedValue({ pmcid: "PMC3270392", license: "cc by" });
+  mocks.fetchText.mockResolvedValue({ text, licenseUrl: "https://creativecommons.org/licenses/by/4.0/" });
   mocks.findDocument.mockResolvedValue(null);
   mocks.createDocument.mockResolvedValue({ id: "doc-text" });
   // attachScholarDocument's reads, then its update.
@@ -76,7 +76,7 @@ describe("Europe PMC full text before PDF links", () => {
     expect(data.contentHash).toMatch(/^europepmc:[0-9a-f]{64}$/);
     // The text itself, with attribution and licence under the title.
     expect(data.extractedText).toBe(text.replace("\n\n", "\n\n_Full text from Europe PMC (PMC3270392). " +
-      "Licence: [CC BY-NC](https://creativecommons.org/licenses/by-nc/3.0/). " +
+      "Licence: [CC BY](https://creativecommons.org/licenses/by/4.0/). " +
       "Converted to text; reference list and figures omitted._\n\n"));
     expect(data.extractionCharCount).toBe(data.extractedText.length);
     expect(data.storagePath ?? null).toBeNull();
@@ -86,13 +86,12 @@ describe("Europe PMC full text before PDF links", () => {
     });
   });
 
-  it("names the authors in the credit, escaped, and the licence without a link when the article gives none", async () => {
-    mocks.fetchText.mockResolvedValueOnce({ text, licenseUrl: null });
+  it("names the authors in the credit, escaped, with the licence linked", async () => {
     const authored = { ...row, authors: [{ family: "Harand", given: "Caroline" }, { family: "Bertran_x", given: "F" }, { family: "Doidy", given: "F" }, { family: "Four", given: "A" }] };
     await saveOpenAccessCopy("user-1", "p1", "s1", authored, takeSlot);
     const credit = mocks.createDocument.mock.calls[0][0].data.extractedText.split("\n")[2];
     expect(credit).toBe("_Full text from Europe PMC (PMC3270392). By Caroline Harand, F Bertran\\_x, F Doidy et al. " +
-      "Licence: CC BY-NC. Converted to text; reference list and figures omitted._");
+      "Licence: [CC BY](https://creativecommons.org/licenses/by/4.0/). Converted to text; reference list and figures omitted._");
   });
 
   it("reuses the user's existing copy of the same text", async () => {
@@ -153,5 +152,31 @@ describe("Europe PMC full text before PDF links", () => {
     await expect(saveOpenAccessCopy("user-1", "p1", "s1", row, takeSlot)).resolves.toEqual({ kind: "limit" });
     expect(mocks.fetchText).not.toHaveBeenCalled();
     expect(mocks.fetchPdf).not.toHaveBeenCalled();
+  });
+});
+
+describe("Europe PMC text needs both licences reusable", () => {
+  it("does not save the text when the article's own licence is NC, though the search said CC BY, and tries the PDF links", async () => {
+    mocks.fetchText.mockResolvedValueOnce({ text, licenseUrl: "https://creativecommons.org/licenses/by-nc/3.0/" });
+    const attachPdf = vi.spyOn(importSource, "attachOpenAccessPdf").mockResolvedValueOnce({ saved: true, host: "www.frontiersin.org", message: null });
+    await expect(saveOpenAccessCopy("user-1", "p1", "s1", row, takeSlot)).resolves.toEqual({ kind: "pdf", message: null });
+    expect(mocks.createDocument).not.toHaveBeenCalled();
+    expect(mocks.sourceUpdate).not.toHaveBeenCalled();
+    expect(attachPdf).toHaveBeenCalledWith("user-1", "p1", "s1", row, [pdfLink]);
+  });
+
+  it("saves the text when the search licence and the article's own licence are both CC BY", async () => {
+    mocks.fetchText.mockResolvedValueOnce({ text, licenseUrl: "https://creativecommons.org/licenses/by/4.0/" });
+    await expect(saveOpenAccessCopy("user-1", "p1", "s1", row, takeSlot)).resolves.toEqual({ kind: "text" });
+    expect(mocks.createDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save the text when the article gives no licence of its own", async () => {
+    mocks.fetchText.mockResolvedValueOnce({ text, licenseUrl: null });
+    const attachPdf = vi.spyOn(importSource, "attachOpenAccessPdf").mockResolvedValueOnce({ saved: false, message: "The PDF could not be obtained." });
+    await expect(saveOpenAccessCopy("user-1", "p1", "s1", row, takeSlot)).resolves.toMatchObject({ kind: "failed" });
+    expect(mocks.createDocument).not.toHaveBeenCalled();
+    expect(mocks.sourceUpdate).not.toHaveBeenCalled();
+    expect(attachPdf).toHaveBeenCalledTimes(1);
   });
 });

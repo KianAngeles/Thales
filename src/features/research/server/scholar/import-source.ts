@@ -8,7 +8,7 @@ import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { prisma } from "@/src/lib/db/client";
 import { env } from "@/src/lib/config/env";
 import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
-import { MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import { isReusableLicence, MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
 import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
 import { fetchScholarPdf, PDF_FETCH_TIMEOUT_MS, ScholarPdfError } from "./pdf-fetch";
@@ -170,6 +170,12 @@ export async function attachEuropePmcText(
 ): Promise<{ saved: true } | { saved: false; message: string }> {
   const fetched = await fetchEuropePmcText(pmcid);
   if (!fetched) return { saved: false, message: "The full text could not be obtained." };
+  // The search licence was checked by the caller; the article's own licence must
+  // allow a copy too, and the stricter of the two wins. Nothing is written
+  // otherwise, so the PDF links are tried.
+  if (!fetched.licenseUrl || !isReusableLicence(fetched.licenseUrl)) {
+    return { saved: false, message: "The article's own licence does not allow a copy." };
+  }
   const body = fetched.text;
   // Attribution travels with the text, as Creative Commons asks: source,
   // authors, the licence (linked where the article gives its URL), and that
