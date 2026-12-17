@@ -301,6 +301,9 @@ it("Cancel on the quote while a reply is streaming still returns focus to Ask ag
   fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Next?" } });
   fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
   await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" }).getAttribute("aria-disabled")).toBe("true"));
+  // Button only styles :disabled, so the dimming has to come from aria-disabled.
+  expect(screen.getByRole("button", { name: "Confirm" }).className).toContain("aria-disabled:opacity-50");
+  expect(screen.getByRole("button", { name: "Confirm" }).className).toContain("aria-disabled:cursor-not-allowed");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   const ask = screen.getByRole("button", { name: "Ask again, sticking to the papers" });
   // The trigger stays focusable (aria-disabled) while streaming, so focus lands straight away.

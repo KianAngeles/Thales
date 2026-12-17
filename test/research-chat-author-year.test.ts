@@ -90,8 +90,8 @@ describe("an author-year before a run of chips", () => {
   });
 
   it("stays plain when the chip is after a non-breaking space", () => {
-    expect(badges("Morgan (2021) [S1] report.", run)).toBe(0);
-    expect(badges("Morgan (2021)  [S2] [S1] report.", run)).toBe(0);
+    expect(badges("Morgan (2021)\u00a0[S1] report.", run)).toBe(0);
+    expect(badges("Morgan (2021) \u00a0[S2]\u00a0[S1] report.", run)).toBe(0);
   });
 
   it("keeps the chips themselves when the badge goes", () => {

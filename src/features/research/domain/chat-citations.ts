@@ -82,7 +82,7 @@ function storedFindingId(label: string): string | undefined {
 }
 
 const particles = new Set(SURNAME_PARTICLES);
-const chipInRun = /^[ \t ]{0,8}\[([^[\]]*)\]/;
+const chipInRun = /^[ \t\u00a0]{0,8}\[([^[\]]*)\]/;
 const firstAuthorEnd = /\s+(?:et\s+al\.?|&|and)(?=\s|$)|\s*\(/;
 const yearIn = /\(\s*((?:19|20)\d{2})/;
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   DocumentExtractionStatus,
   ResearchSourceAccess,
@@ -39,6 +39,8 @@ import {
   ProjectContextProvider,
   type ProjectContextData,
 } from "@/src/features/research/ui/project-context-panel";
+import { reorderSourcesAction } from "@/src/features/research/actions/sources";
+import { SourceOrderControls } from "@/src/features/research/ui/source-order-controls";
 import { TriageControls } from "@/src/features/research/ui/triage-controls";
 
 afterEach(cleanup);
@@ -229,5 +231,15 @@ describe("an excluded source in the list", () => {
       cardPartialRead: false, documentId: null, document: null,
     });
     expect(screen.getByText(/Excluded: Different population/)).toBeTruthy();
+  });
+});
+
+describe("reordering sources", () => {
+  it("shows the refusal when the order could not be saved", async () => {
+    vi.mocked(reorderSourcesAction).mockResolvedValueOnce({ message: "That order could not be saved. Reload and try again." });
+    render(<SourceOrderControls projectId="p1" orderedIds={["a", "b"]} sourceId="a" title="Paper A" />);
+    fireEvent.click(screen.getByRole("button", { name: "Move \u201cPaper A\u201d down" }));
+    const alert = await waitFor(() => screen.getByRole("alert"));
+    expect(alert.textContent).toBe("That order could not be saved. Reload and try again.");
   });
 });

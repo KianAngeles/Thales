@@ -130,7 +130,7 @@ export function AskQuote({
         </p>
         {quote ? (
           <>
-            <Button ref={confirmButton} type="button" size="sm" className="min-h-11" aria-describedby={priceId} aria-disabled={busy || undefined} onClick={() => { void confirm(); }}>Confirm</Button>
+            <Button ref={confirmButton} type="button" size="sm" className="min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-describedby={priceId} aria-disabled={busy || undefined} onClick={() => { void confirm(); }}>Confirm</Button>
             <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={cancelQuote}>Cancel</Button>
           </>
         ) : renderTrigger ? renderTrigger(trigger) : <div className="flex">{trigger}</div>}
