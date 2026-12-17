@@ -8,7 +8,7 @@ import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { prisma } from "@/src/lib/db/client";
 import { env } from "@/src/lib/config/env";
 import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
-import { isReusableLicence, licenceNameFromUrl, MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import { licenceNameFromUrl, MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
 import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
 import { fetchScholarPdf, PDF_FETCH_TIMEOUT_MS, ScholarPdfError } from "./pdf-fetch";
