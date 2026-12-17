@@ -60,6 +60,8 @@ export function AskQuote({
   }, [quote, quoting]);
 
   async function fetchQuote() {
+    // aria-disabled keeps the trigger focusable while a reply streams, so a click must be ignored here.
+    if (busy || quoting) return;
     setQuoting(true);
     setAskError(null);
     try {
@@ -88,7 +90,7 @@ export function AskQuote({
   }
 
   async function confirm() {
-    if (!quote) return;
+    if (!quote || busy) return;
     setAskError(null);
     const current = quote;
     setQuote(null);
@@ -107,14 +109,14 @@ export function AskQuote({
   }
 
   const trigger = quietTrigger ? (
-    <button ref={askButton} type="button" disabled={busy || quoting} onClick={() => { void fetchQuote(); }}
-      className="min-h-11 min-w-0 rounded-control px-1 py-1.5 text-left text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+    <button ref={askButton} type="button" aria-disabled={busy || undefined} disabled={quoting} onClick={() => { void fetchQuote(); }}
+      className="min-h-11 min-w-0 rounded-control px-1 py-1.5 text-left text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
       {triggerLabel}
     </button>
   ) : (
     <Button ref={askButton} type="button" variant="secondary" size="sm"
-      className="min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left"
-      disabled={busy || quoting} onClick={() => { void fetchQuote(); }}>
+      className="min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      aria-disabled={busy || undefined} disabled={quoting} onClick={() => { void fetchQuote(); }}>
       {triggerLabel}
     </Button>
   );
@@ -128,7 +130,7 @@ export function AskQuote({
         </p>
         {quote ? (
           <>
-            <Button ref={confirmButton} type="button" size="sm" className="min-h-11" aria-describedby={priceId} disabled={busy} onClick={() => { void confirm(); }}>Confirm</Button>
+            <Button ref={confirmButton} type="button" size="sm" className="min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-describedby={priceId} aria-disabled={busy || undefined} onClick={() => { void confirm(); }}>Confirm</Button>
             <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={cancelQuote}>Cancel</Button>
           </>
         ) : renderTrigger ? renderTrigger(trigger) : <div className="flex">{trigger}</div>}

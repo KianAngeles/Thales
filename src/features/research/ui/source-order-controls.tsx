@@ -47,7 +47,7 @@ export function SourceOrderControls({
   /** Named in the button label, so a screen reader hears which row moves. */
   title: string;
 }) {
-  const [, formAction, pending] = useActionState<SourceFormState, FormData>(
+  const [state, formAction, pending] = useActionState<SourceFormState, FormData>(
     reorderSourcesAction,
     {},
   );
@@ -71,7 +71,7 @@ export function SourceOrderControls({
   }
 
   return (
-    <form action={formAction} className="flex items-center gap-1">
+    <form action={formAction} className="flex flex-wrap items-center gap-1">
       <input type="hidden" name="projectId" value={projectId} />
 
       <button
@@ -95,6 +95,8 @@ export function SourceOrderControls({
       >
         <ArrowIcon direction="down" />
       </button>
+
+      {state.message ? <p role="alert" className="basis-full text-meta leading-5 text-warning">{state.message}</p> : null}
     </form>
   );
 }

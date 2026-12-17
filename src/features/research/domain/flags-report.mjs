@@ -15,17 +15,21 @@ export const FLAG_REASON_LABELS = {
 };
 
 export const DEFAULT_DAYS = 30;
-export const USAGE = "Usage: npm run flags:report -- [--days N]   (N is a positive whole number, default 30)";
+export const DAYS_ERROR = "--days must be a whole number";
 const REPLY_PREVIEW = 300;
 
-/** Returns { days } or { error }. */
+/** Returns { days } or { error }. Accepts `--days N` and `--days=N`. */
 export function parseDays(args) {
-  const at = args.indexOf("--days");
-  if (at === -1) return { days: DEFAULT_DAYS };
-  const value = args[at + 1];
-  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return { error: USAGE };
+  let value;
+  let seen = false;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--days") { seen = true; value = args[i + 1]; break; }
+    if (typeof args[i] === "string" && args[i].startsWith("--days=")) { seen = true; value = args[i].slice("--days=".length); break; }
+  }
+  if (!seen) return { days: DEFAULT_DAYS };
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return { error: DAYS_ERROR };
   const days = Number(value);
-  return Number.isSafeInteger(days) ? { days } : { error: USAGE };
+  return Number.isSafeInteger(days) ? { days } : { error: DAYS_ERROR };
 }
 
 /** First 8 hex characters of SHA-256 of the user id. */

@@ -26,6 +26,7 @@ vi.mock("@/src/features/settings/actions/data-privacy", () => ({
 vi.mock("@/src/ui/toast-context", () => ({ useToast: () => ({ show: mocks.show }) }));
 
 import { QUIZ_MODE_OPTIONS, START_PAGE_OPTIONS } from "@/src/features/settings/domain/defaults";
+import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
 import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
 import { PreferenceToggle } from "@/src/features/settings/ui/settings-controls";
 import { SettingsRow, SettingsSection } from "@/src/features/settings/ui/settings-primitives";
@@ -236,5 +237,16 @@ describe("relabelled options keep their stored values", () => {
       ["documents", "Library"],
       ["study-partner", "Chat"],
     ]);
+  });
+});
+
+describe("the Data & privacy section text", () => {
+  it("says flagged replies are kept and when they are deleted", () => {
+    render(<DataPrivacySection accountDeletionEnabled />);
+    expect(
+      screen.getByText(
+        "Your documents and everything made from them are private to this account. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",
+      ),
+    ).toBeTruthy();
   });
 });

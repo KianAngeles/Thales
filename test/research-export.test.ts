@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     noteFindMany: vi.fn(),
     artifactFindMany: vi.fn(),
     sectionFindMany: vi.fn(),
+    flagFindMany: vi.fn(),
     requireApiUser: vi.fn(),
     checkRateLimit: vi.fn(),
   };
@@ -49,6 +50,7 @@ vi.mock("@/src/lib/db/client", () => ({
     researchNote: { findMany: mocks.noteFindMany },
     researchArtifact: { findMany: mocks.artifactFindMany },
     researchSection: { findMany: mocks.sectionFindMany },
+    chatReplyFlag: { findMany: mocks.flagFindMany },
   },
 }));
 
@@ -86,6 +88,7 @@ beforeEach(() => {
   mocks.noteFindMany.mockReset();
   mocks.artifactFindMany.mockReset();
   mocks.sectionFindMany.mockReset();
+  mocks.flagFindMany.mockReset();
   mocks.findMany.mockResolvedValue([]);
   mocks.findUnique.mockResolvedValue({ id: "user-1" });
   mocks.researchFindMany.mockResolvedValue([]);
@@ -93,6 +96,7 @@ beforeEach(() => {
   mocks.noteFindMany.mockResolvedValue([]);
   mocks.artifactFindMany.mockResolvedValue([]);
   mocks.sectionFindMany.mockResolvedValue([]);
+  mocks.flagFindMany.mockResolvedValue([]);
   mocks.checkRateLimit.mockResolvedValue({ ok: true });
   mocks.requireApiUser.mockResolvedValue({
     ok: true,
@@ -381,5 +385,52 @@ describe("the writing is in the export", () => {
 
     expect(query.select).toBeUndefined();
     expect(query.include).toEqual({ sources: { select: { id: true } } });
+  });
+});
+
+describe("flagged chat replies are in the export", () => {
+  // Thales keeps a flagged reply, the question and the note so it can learn from
+  // mistakes. The student is owed a copy of what is kept about them, and only of
+  // their own: the row carries no ids, no userId, no provider, no sourceIds.
+  const flag = {
+    reason: "WRONG_PAPER",
+    note: "Check page 4",
+    question: "What does Smith say?",
+    replyText: "Smith says X.",
+    model: "m",
+    createdAt: "2026-12-01T09:00:00.000Z",
+  };
+
+  it("includes the caller's flags under chatReplyFlags", async () => {
+    mocks.flagFindMany.mockResolvedValue([flag]);
+
+    expect((await runExport()).chatReplyFlags).toEqual([flag]);
+  });
+
+  it("reads only the caller's flags, newest first, and only the agreed fields", async () => {
+    // The filter lives in the `where` clause, so another user's flag never
+    // leaves the database; the `select` is what keeps ids and provider out.
+    await runExport();
+
+    expect(mocks.flagFindMany).toHaveBeenCalledWith({
+      where: { userId: "user-1" },
+      orderBy: { createdAt: "desc" },
+      select: {
+        reason: true,
+        note: true,
+        question: true,
+        replyText: true,
+        model: true,
+        createdAt: true,
+      },
+    });
+  });
+
+  it("returns an empty array, not a missing key, when the user has no flags", async () => {
+    // That a deleted chat takes its flags with it is pinned in
+    // chat-flag-cascade.test.ts; this only covers the shape of an empty export.
+    mocks.flagFindMany.mockResolvedValue([]);
+
+    expect((await runExport()).chatReplyFlags).toEqual([]);
   });
 });

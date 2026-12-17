@@ -85,8 +85,8 @@ beforeEach(async () => {
   mocks.findMany.mockImplementation(async ({ where }: SourceQuery) =>
     (await db.query<{ id: string; position: number }>(
       `SELECT "id", "position" FROM "ResearchSource"
-       WHERE "projectId" = $1 AND "userId" = $2 AND "id" = ANY($3::text[])`,
-      [where.projectId, where.userId, where.id.in],
+       WHERE "projectId" = $1 AND "userId" = $2`,
+      [where.projectId, where.userId],
     )).rows,
   );
   mocks.executeRaw.mockImplementation((statement: Statement) => statement);
@@ -233,13 +233,10 @@ describe("source reordering against the unique position index", () => {
     ]);
   });
 
-  it("rolls back all positions if a stale order collides with an omitted source", async () => {
+  it("refuses a stale order that omits a source and changes nothing", async () => {
     const original = await positions();
 
-    // s1 still holds zero: the final pass must fail after s2 was parked.
-    await expect(reorderSources("u1", "p1", ["s2"])).rejects.toThrow(
-      'unique constraint "ResearchSource_projectId_position_key"',
-    );
+    await expect(reorderSources("u1", "p1", ["s2"])).resolves.toBe(false);
 
     expect(await positions()).toEqual(original);
   });
