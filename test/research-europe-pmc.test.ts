@@ -43,11 +43,11 @@ describe("PMCIDs", () => {
 });
 
 describe("the licence rule", () => {
-  it("stores Creative Commons and public-domain text only", () => {
-    for (const license of ["cc by", "cc by-nc", "cc by-nc-nd", "CC BY-SA", "cc0", "public domain"]) {
+  it("stores CC0, public-domain and CC BY text only", () => {
+    for (const license of ["cc by", "CC BY", "cc by 4.0", "cc0", "public domain", "pd"]) {
       expect(mayStoreEuropePmcText(license), license).toBe(true);
     }
-    for (const license of [null, "", "other", "author manuscript", "elsevier user license"]) {
+    for (const license of ["cc by-nc", "cc by-nc-nd", "CC BY-SA", "cc by-nd", null, "", "other", "author manuscript", "elsevier user license"]) {
       expect(mayStoreEuropePmcText(license), String(license)).toBe(false);
     }
   });
@@ -122,8 +122,8 @@ describe("Europe PMC requests", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("checks the open access subset and licence through the search API", async () => {
-    fetchMock.mockResolvedValueOnce(search({ pmcid: "PMC3270392", isOpenAccess: "Y", inEPMC: "Y", license: "cc by-nc" }));
-    await expect(checkEuropePmcOpenAccess("PMC3270392")).resolves.toEqual({ pmcid: "PMC3270392", license: "cc by-nc" });
+    fetchMock.mockResolvedValueOnce(search({ pmcid: "PMC3270392", isOpenAccess: "Y", inEPMC: "Y", license: "cc by" }));
+    await expect(checkEuropePmcOpenAccess("PMC3270392")).resolves.toEqual({ pmcid: "PMC3270392", license: "cc by" });
     const [url, init] = fetchMock.mock.calls[0];
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
@@ -143,6 +143,8 @@ describe("Europe PMC requests", () => {
     await expect(checkEuropePmcOpenAccess("PMC2")).resolves.toBeNull();
     fetchMock.mockResolvedValueOnce(search({ pmcid: "PMC9", isOpenAccess: "Y", license: "cc by" }));
     await expect(checkEuropePmcOpenAccess("PMC3")).resolves.toBeNull();
+    fetchMock.mockResolvedValueOnce(search({ pmcid: "PMC6", isOpenAccess: "Y", license: "cc by-nc" }));
+    await expect(checkEuropePmcOpenAccess("PMC6")).resolves.toBeNull();
     fetchMock.mockResolvedValueOnce(search(null));
     await expect(checkEuropePmcOpenAccess("PMC4")).resolves.toBeNull();
     fetchMock.mockResolvedValueOnce(new Response("busy", { status: 503 }));

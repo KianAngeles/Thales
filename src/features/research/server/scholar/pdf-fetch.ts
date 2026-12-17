@@ -99,15 +99,15 @@ function requirePdfHeaders(response: IncomingMessage) {
 export const PDF_FETCH_TIMEOUT_MS = 12_000;
 
 export async function fetchScholarPdf(input: string, email: string, license?: string | null, timeoutMs = PDF_FETCH_TIMEOUT_MS) {
+  if (!mayStoreScholarPdf(input, license)) {
+    throw new ScholarPdfError("This PDF has no reusable licence for automatic storage. Open it at the source or upload a copy you have permission to use.");
+  }
   const signal = AbortSignal.timeout(timeoutMs);
   let redirects = 0;
 
   async function follow(start: URL, method: "HEAD" | "GET") {
     let url = start;
     while (true) {
-      if (!mayStoreScholarPdf(url.href, license)) {
-        throw new ScholarPdfError("This arXiv PDF has no documented license for automatic storage. Open it on arXiv or upload a copy you have permission to use.");
-      }
       const target = await resolveTarget(url, signal);
       const response = await send(url, target, method, signal, email);
       const status = response.statusCode ?? 0;

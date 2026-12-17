@@ -12,6 +12,12 @@ export function scholarAccessLabel(
 /** A result whose PDF adding will try to save; many publishers refuse, so it is a try. */
 export const OPEN_PDF_LABEL = "Open PDF · we'll try to save it";
 
+/** A PDF exists but its licence does not let Thales keep it: the student can add their own copy. */
+export const FREE_TO_READ_LABEL = "Free to read · add the PDF yourself";
+
+/** What an added paper says when its licence stopped Thales keeping a copy. */
+export const LICENCE_NO_COPY_TEXT = "Added: abstract only. Its licence doesn't let Thales keep a copy.";
+
 /**
  * A chat card row's label, saying what adding it will really store: chat adds
  * save a PDF only when its licence allows, and otherwise keep the abstract.
@@ -21,7 +27,7 @@ export function chatCardAccessLabel(
 ): string {
   if (canStoreScholarPdf(result)) return OPEN_PDF_LABEL;
   const label = scholarAccessLabel(result);
-  return label === "Full text available" ? `${label} · abstract only` : label;
+  return label === "Full text available" ? FREE_TO_READ_LABEL : label;
 }
 
 /** What a source in the project holds, said the way a search result is. */

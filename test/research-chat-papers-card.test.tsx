@@ -53,7 +53,7 @@ const card = (results: PaperCardRow[]): PapersCard =>
 const ids = { projectId: "p1", sessionId: "s1", messageId: "m1" };
 
 it("renders the header and rows with authors, year, publication, access label and provider", () => {
-  render(<ChatPapersCard card={card([row(1), row(2, { pdfUrl: "https://x/y.pdf" })])} {...ids} />);
+  render(<ChatPapersCard card={card([row(1), row(2, { pdfUrl: "https://x/y.pdf", pdfReuseLicense: "cc-by" })])} {...ids} />);
   expect(screen.getByText('Papers for "sleep memory"')).toBeTruthy();
   expect(screen.getByText("2 results")).toBeTruthy();
   expect(screen.getAllByText("Doe · 2020 · Journal of Sleep").length).toBe(2);
@@ -157,7 +157,7 @@ it("says 5 added, 5 not added when the project is at 50 sources, and stops sendi
   expect(mocks.fetch).toHaveBeenCalledTimes(6);
 });
 
-const allowedPdf = (n: number) => row(n, { pdfUrl: `https://journals.example.org/${n}.pdf`, isOpenAccess: true });
+const allowedPdf = (n: number) => row(n, { pdfUrl: `https://journals.example.org/${n}.pdf`, pdfReuseLicense: "cc-by", isOpenAccess: true });
 const arxivPdf = (n: number) => row(n, { pdfUrl: `https://arxiv.org/pdf/2101.0000${n}`, isOpenAccess: true });
 
 it("labels each row by what adding will really store", () => {
@@ -165,7 +165,7 @@ it("labels each row by what adding will really store", () => {
   render(<ChatPapersCard card={card([allowedPdf(1), arxivPdf(2), row(3), row(4, { abstract: null }),
     row(5, { pdfUrl: "https://journals.example.org/5.pdf", ...inProject })])} {...ids} />);
   expect(screen.getByText("Open PDF · we'll try to save it")).toBeTruthy();
-  expect(screen.getByText("Full text available · abstract only")).toBeTruthy();
+  expect(screen.getByText("Free to read · add the PDF yourself")).toBeTruthy();
   expect(screen.getByText("Abstract only")).toBeTruthy();
   expect(screen.getByText("Metadata only")).toBeTruthy();
   // A row already in the project keeps the plain label: adding it saves nothing.
@@ -189,7 +189,8 @@ it("shows each added row's outcome, with Open paper and Add PDF on every row wit
   expect(await screen.findByText("Added with PDF")).toBeTruthy();
   await screen.findByText("6 added");
   expect(screen.getByText("Added with full text")).toBeTruthy();
-  expect(screen.getAllByText("Added: abstract only.").length).toBe(2);
+  expect(screen.getAllByText("Added: abstract only.").length).toBe(1);
+  expect(screen.getAllByText("Added: abstract only. Its licence doesn't let Thales keep a copy.").length).toBe(1);
   expect(screen.getByText("Added: PDF couldn't be saved.")).toBeTruthy();
   expect(screen.getByText("Added: PDF limit reached. Add a PDF or try later.")).toBeTruthy();
   // Rows 2–5 get both actions; the PDF and full-text rows get neither.
@@ -744,4 +745,35 @@ it("with only the Library group and every match removed since, the header reads 
 it("with only the Library group and no live state yet, the header counts every match", () => {
   render(<ChatPapersCard card={libCard([], { libraryLive: undefined })} {...ids} />);
   expect(screen.getByText("2 from your Library")).toBeTruthy();
+});
+
+it("says a licence stopped the copy on a not-allowed row, and keeps Open paper and Add PDF there", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({
+    k1: { status: "added", sourceId: "src-1", pdf: "not-allowed" },
+    k2: { status: "added", sourceId: "src-2", pdf: "none" },
+  });
+  render(<ChatPapersCard card={card([{ ...arxivPdf(1), landingUrl: "https://arxiv.org/abs/2101.00001" }, row(2)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 2 to project" }));
+  await screen.findByText("Added: abstract only. Its licence doesn't let Thales keep a copy.");
+  // The none row keeps its plain wording; the licence sentence is only for not-allowed.
+  expect(screen.getAllByText("Added: abstract only.").length).toBe(1);
+  const item = within(screen.getByText("Paper 1").closest("li") as HTMLElement);
+  expect(item.getByText("Added: abstract only. Its licence doesn't let Thales keep a copy.")).toBeTruthy();
+  expect(item.getByRole("button", { name: "Add PDF: Paper 1" })).toBeTruthy();
+  expect(item.getByRole("link", { name: /^Open paper/ })).toBeTruthy();
+});
+
+it("keeps labelling a retryable row by what its licence allows after a failed or similar outcome", async () => {
+  mocks.plan.mockResolvedValue({ message: "x" });
+  answer({ k1: { status: "failed" }, k2: { status: "similar", sourceId: "s2" } });
+  render(<ChatPapersCard card={card([arxivPdf(1), arxivPdf(2)])} {...ids} />);
+  expect(screen.getAllByText("Free to read · add the PDF yourself").length).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 2 to project" }));
+  await waitFor(() => expect(sentKeys().length).toBe(2));
+  await screen.findByText("Similar title: not added");
+  expect(screen.getAllByText("Free to read · add the PDF yourself").length).toBe(2);
+  expect(screen.queryByText("Full text available")).toBeNull();
 });

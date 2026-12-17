@@ -24,8 +24,8 @@ const { findOpenAccessPdfLinks } = await import("@/src/features/research/server/
 const { attachOpenAccessPdf } = await import("@/src/features/research/server/scholar/import-source");
 const { ScholarPdfError } = await import("@/src/features/research/server/scholar/pdf-fetch");
 
-const link = (url: string, extra: { license?: string | null; repository?: boolean } = {}) =>
-  ({ url, license: extra.license ?? null, repository: extra.repository ?? false });
+const link = (url: string, extra: { license?: string | null; repository?: boolean } = {}): { url: string; license: string | null; repository: boolean } =>
+  ({ url, license: "license" in extra ? (extra.license ?? null) : "cc-by", repository: extra.repository ?? false });
 
 function paper(extra: Partial<ScholarResult> = {}): ScholarResult {
   return {
@@ -71,7 +71,8 @@ it("recognises repository hosts, flagged repositories and university repositorie
 
 it("checks each link's own licence, dedupes, and keeps at most 4", () => {
   const ranked = rankPdfLinks([
-    link("https://arxiv.org/pdf/2101.00001"),
+    link("https://arxiv.org/pdf/2101.00001", { license: null }),
+    link("https://arxiv.org/pdf/2101.00003", { license: "cc-by-nc" }),
     link("https://arxiv.org/pdf/2101.00002", { license: "cc-by" }),
     link("https://a.example/1.pdf"), link("https://a.example/1.pdf"),
     link("https://b.example/2.pdf"), link("https://c.example/3.pdf"), link("https://d.example/4.pdf"),
@@ -80,13 +81,13 @@ it("checks each link's own licence, dedupes, and keeps at most 4", () => {
   expect(ranked.links.map((item) => item.url)).toEqual([
     "https://arxiv.org/pdf/2101.00002", "https://a.example/1.pdf", "https://b.example/2.pdf", "https://c.example/3.pdf",
   ]);
-  expect(ranked.found).toBe(8);
+  expect(ranked.found).toBe(9);
 });
 
 it("adds Unpaywall's locations by DOI with their own licence and host type", async () => {
   vi.mocked(fetch).mockResolvedValueOnce(unpaywall([
     { url_for_pdf: "https://journal.example/x.pdf", license: "cc-by", host_type: "publisher" },
-    { url_for_pdf: "https://repo.example.org/x.pdf", license: null, host_type: "repository" },
+    { url_for_pdf: "https://repo.example.org/x.pdf", license: "cc-by", host_type: "repository" },
     { url_for_pdf: null, url: "https://landing.example/x", host_type: "repository" },
   ]));
   const found = await findOpenAccessPdfLinks(paper({ pdfUrl: "https://journal.example/x.pdf", pdfReuseLicense: "cc-by" }));
@@ -115,12 +116,12 @@ it("encodes DOI characters inside each path segment but keeps the slash", async 
 
 it("skips Unpaywall without a contact email or a DOI, and survives an Unpaywall failure", async () => {
   mocks.env.scholarContactEmail = undefined;
-  expect((await findOpenAccessPdfLinks(paper({ pdfUrl: "https://a.example/x.pdf" }))).links).toHaveLength(1);
+  expect((await findOpenAccessPdfLinks(paper({ pdfUrl: "https://a.example/x.pdf", pdfReuseLicense: "cc-by" }))).links).toHaveLength(1);
   mocks.env.scholarContactEmail = "scholar@example.org";
   await findOpenAccessPdfLinks(paper({ doi: null }));
   expect(fetch).not.toHaveBeenCalled();
   vi.mocked(fetch).mockRejectedValueOnce(new Error("down"));
-  expect((await findOpenAccessPdfLinks(paper({ pdfUrl: "https://a.example/x.pdf" }))).links).toHaveLength(1);
+  expect((await findOpenAccessPdfLinks(paper({ pdfUrl: "https://a.example/x.pdf", pdfReuseLicense: "cc-by" }))).links).toHaveLength(1);
   vi.mocked(fetch).mockResolvedValueOnce(unpaywall(null, 404));
   expect(await findOpenAccessPdfLinks(paper())).toEqual({ links: [], found: 0, pmcid: null });
 });
@@ -149,7 +150,7 @@ it("tries the next link when the first is refused, and stops at the first PDF th
   mocks.fetchPdf
     .mockRejectedValueOnce(new ScholarPdfError("The publisher did not provide a downloadable PDF."))
     .mockResolvedValueOnce(new TextEncoder().encode("%PDF-1.4"));
-  const links = [link("https://refuses.example/x.pdf"), link("https://works.example/x.pdf", { license: "cc-by" }), link("https://never.example/x.pdf")];
+  const links = [link("https://refuses.example/x.pdf", { license: null }), link("https://works.example/x.pdf", { license: "cc-by" }), link("https://never.example/x.pdf")];
   const saved = await attachOpenAccessPdf("owner", "project", "source", paper(), links);
   expect(saved).toEqual({ saved: true, host: "works.example", message: null });
   expect(mocks.fetchPdf.mock.calls.map(([url, , license]) => [url, license])).toEqual([

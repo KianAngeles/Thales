@@ -5,6 +5,7 @@ import { z } from "zod";
 import { env } from "@/src/lib/config/env";
 import { createLogger } from "@/src/lib/logger";
 import { maxStoredExtractionChars } from "@/src/lib/pdf/extraction";
+import { isReusableLicence } from "@/src/features/research/domain/scholar-pdf";
 export { pmcidFrom } from "@/src/features/research/domain/pmcid";
 
 // Full text from Europe PMC's official REST API, for papers in its open access
@@ -32,10 +33,9 @@ export const EUROPE_PMC_MIN_BODY_CHARS = 2_000;
 
 const PMCID = /^PMC\d{1,10}$/;
 
-/** Creative Commons or public domain: what Europe PMC's open access subset is published under. */
+/** CC0, public domain or plain CC BY: the only Europe PMC licences under which a copy may be kept. */
 export function mayStoreEuropePmcText(license: string | null | undefined) {
-  const value = (license ?? "").trim().toLowerCase();
-  return /^cc0\b/.test(value) || /^cc[ -]by\b/.test(value) || value === "public domain" || value === "pd";
+  return isReusableLicence(license);
 }
 
 function headers(accept: string) {

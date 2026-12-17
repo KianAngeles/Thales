@@ -33,6 +33,13 @@ vi.mock("@/src/lib/db/client", () => ({
   },
 }));
 
+vi.mock("@/src/features/research/domain/scholar-pdf", async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  return Object.fromEntries(Object.entries(original).map(([name, value]) =>
+    [name, typeof value === "function" ? vi.fn(value as (...args: unknown[]) => unknown) : value]));
+});
+
+import * as scholarPdf from "@/src/features/research/domain/scholar-pdf";
 import { addUploadedSource } from "@/src/features/research/server/sources";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 
@@ -208,5 +215,20 @@ describe("when the upload itself fails", () => {
 
     expect(result.ok).toBe(false);
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("a student's own upload is not licence-checked", () => {
+  it("still stores a CC BY-NC paper, and no licence rule is consulted", async () => {
+    const own = new FormData();
+    own.set("file", new File(["%PDF-1.4 CC BY-NC licensed paper"], "cc-by-nc-paper.pdf", { type: "application/pdf" }));
+
+    const result = await addUploadedSource("user-1", "p1", own);
+
+    expect(result).toEqual({ ok: true, id: "s1" });
+    expect(mocks.createPdfDocumentFromUpload).toHaveBeenCalledWith(own, DocumentOrigin.RESEARCH_SOURCE);
+    for (const [name, value] of Object.entries(scholarPdf)) {
+      if (typeof value === "function") expect(vi.mocked(value as () => unknown), name).not.toHaveBeenCalled();
+    }
   });
 });
