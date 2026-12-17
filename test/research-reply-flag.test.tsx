@@ -287,6 +287,30 @@ it("moves focus to Confirm when the quote lands and to Ask again after Cancel", 
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask again, sticking to the papers" })));
 });
 
+it("Cancel on the quote while a reply is streaming still returns focus to Ask again", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  request.mockResolvedValueOnce(json({ credits: 7, question: "What does Smith say?" }));
+  request.mockImplementationOnce(async () => {
+    await gate;
+    return new Response(JSON.stringify({ type: "session", sessionId: "s1" }) + "\n");
+  });
+  renderChat([q, flagged()]);
+  fireEvent.click(screen.getByRole("button", { name: "Ask again, sticking to the papers" }));
+  await screen.findByRole("button", { name: "Confirm" });
+  fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Next?" } });
+  fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
+  await waitFor(() => expect((screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  const ask = screen.getByRole("button", { name: "Ask again, sticking to the papers" });
+  // The trigger stays focusable (aria-disabled) while streaming, so focus lands straight away.
+  expect(ask.getAttribute("aria-disabled")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(ask));
+  release();
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(document.activeElement).toBe(ask);
+});
+
 it("moves focus to Confirm when a 409 brings a new price", async () => {
   request.mockResolvedValueOnce(json({ credits: 7, question: "What does Smith say?" }));
   request.mockResolvedValueOnce(json({ message: "The price changed.", quote: 9 }, 409));
@@ -405,7 +429,10 @@ it("disables Ask again using all while a reply is streaming", async () => {
   renderWithCount([q, answer({ givenCount: 4 })]);
   fireEvent.change(screen.getByLabelText("Ask about your sources"), { target: { value: "Next?" } });
   fireEvent.submit(screen.getByLabelText("Ask about your sources").closest("form")!);
-  await waitFor(() => expect((screen.getByRole("button", { name: askAllName }) as HTMLButtonElement).disabled).toBe(true));
+  await waitFor(() => expect(screen.getByRole("button", { name: askAllName }).getAttribute("aria-disabled")).toBe("true"));
+  const callsBefore = request.mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: askAllName }));
+  expect(request.mock.calls.length).toBe(callsBefore);
   release();
   await waitFor(() => expect(request).toHaveBeenCalled());
 });

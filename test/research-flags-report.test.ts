@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { REPLY_FLAG_LABELS } from "@/src/features/research/domain/reply-flags";
 import {
@@ -88,11 +89,27 @@ describe("parseDays", () => {
     expect(parseDays([])).toEqual({ days: 30 });
     expect(parseDays(["--days", "7"])).toEqual({ days: 7 });
   });
-  it.each([["0"], ["-3"], ["2.5"], ["abc"], [""], ["1e3"]])("rejects %j", (value) => {
-    expect(parseDays(["--days", value])).toEqual({ error: expect.stringContaining("Usage") });
+  const WHOLE = { error: "--days must be a whole number" };
+  it("reads --days=N the same as --days N", () => {
+    expect(parseDays(["--days=7"])).toEqual({ days: 7 });
+    expect(parseDays(["--days=7"])).toEqual(parseDays(["--days", "7"]));
+  });
+  it.each([["0"], ["-3"], ["1.5"], ["2.5"], ["abc"], [""], ["1e3"]])("rejects --days %j", (value) => {
+    expect(parseDays(["--days", value])).toEqual(WHOLE);
+  });
+  it.each([["--days=abc"], ["--days=0"], ["--days=1.5"], ["--days="], ["--days=-3"]])("rejects %j", (arg) => {
+    expect(parseDays([arg])).toEqual(WHOLE);
   });
   it("rejects a missing value", () => {
-    expect(parseDays(["--days"])).toEqual({ error: expect.stringContaining("Usage") });
+    expect(parseDays(["--days"])).toEqual(WHOLE);
+  });
+  it("the script prints that message and exits 1", () => {
+    const run = spawnSync(process.execPath, ["scripts/flags-report.mjs", "--days=abc"], {
+      encoding: "utf8", timeout: 10_000,
+      env: { ...process.env, DATABASE_URL: "postgresql://invalid.invalid/x" },
+    });
+    expect(run.status).toBe(1);
+    expect(run.stderr.trim()).toBe("--days must be a whole number");
   });
 });
 

@@ -54,12 +54,14 @@ export function AskQuote({
     if (!target) return;
     const element = target === "confirm" ? confirmButton.current : askButton.current;
     if (element) {
-      pendingFocus.current = null;
       element.focus();
+      if (document.activeElement === element) pendingFocus.current = null;
     }
-  }, [quote, quoting]);
+  }, [quote, quoting, busy]);
 
   async function fetchQuote() {
+    // aria-disabled keeps the trigger focusable while a reply streams, so a click must be ignored here.
+    if (busy || quoting) return;
     setQuoting(true);
     setAskError(null);
     try {
@@ -107,14 +109,14 @@ export function AskQuote({
   }
 
   const trigger = quietTrigger ? (
-    <button ref={askButton} type="button" disabled={busy || quoting} onClick={() => { void fetchQuote(); }}
-      className="min-h-11 min-w-0 rounded-control px-1 py-1.5 text-left text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+    <button ref={askButton} type="button" aria-disabled={busy || undefined} disabled={quoting} onClick={() => { void fetchQuote(); }}
+      className="min-h-11 min-w-0 rounded-control px-1 py-1.5 text-left text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-disabled:opacity-50">
       {triggerLabel}
     </button>
   ) : (
     <Button ref={askButton} type="button" variant="secondary" size="sm"
-      className="min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left"
-      disabled={busy || quoting} onClick={() => { void fetchQuote(); }}>
+      className="min-h-11 h-auto min-w-0 whitespace-normal py-1.5 text-left aria-disabled:opacity-50"
+      aria-disabled={busy || undefined} disabled={quoting} onClick={() => { void fetchQuote(); }}>
       {triggerLabel}
     </Button>
   );
