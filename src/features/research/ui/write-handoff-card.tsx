@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useActionState, useId } from "react";
 import { addSectionAction, type OutlineFormState } from "@/src/features/research/actions/outline";
 import {
-  ASSIST_MODE_DESCRIPTIONS, ASSIST_MODE_LABELS, ASSIST_MODE_ORDER, formatAssistCost,
+  ASSIST_MODE_LABELS, ASSIST_MODE_ORDER, formatAssistCost, PART_MODE_DESCRIPTIONS,
   unavailableReason, type SectionAssist,
 } from "@/src/features/research/domain/assist-mode";
+import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param";
 import { sectionTitleLabels } from "@/src/features/research/domain/section-text";
 import { draftHandoffHref, type DraftRequest, type HandoffSection } from "@/src/features/research/domain/write-handoff";
 import { Badge } from "@/src/ui/badge";
@@ -21,16 +22,21 @@ export type WriteHandoffSection = HandoffSection & {
   chapterTitle?: string;
 };
 
-export function WriteHandoffCard({ projectId, request, sections }: {
+export function WriteHandoffCard({ projectId, sessionId, request, sections }: {
   projectId: string;
+  /** The open chat, kept beside the panel. Null before it is saved. */
+  sessionId: string | null;
   request: DraftRequest;
   sections: readonly WriteHandoffSection[];
 }) {
   const router = useRouter();
+  // The panel opens beside the chat, which stays open and where it was.
+  const openDraft = (sectionId: string, mode?: DraftAssistMode) =>
+    router.push(draftHandoffHref(projectId, sectionId, mode, sessionId), { scroll: false });
   const heading = useId();
   const [addState, addSection, adding] = useActionState(async (state: OutlineFormState, data: FormData) => {
     const result = await addSectionAction(state, data);
-    if (result.createdSectionId) router.push(draftHandoffHref(projectId, result.createdSectionId));
+    if (result.createdSectionId) openDraft(result.createdSectionId);
     return result;
   }, {});
   if (request.kind === "none") return null;
@@ -69,7 +75,7 @@ export function WriteHandoffCard({ projectId, request, sections }: {
             return (
               <Button key={mode} variant="secondary" size="sm" disabled={!offer?.available}
                 aria-labelledby={label} aria-describedby={label + "-details"}
-                onClick={() => router.push(draftHandoffHref(projectId, section.id, mode))}
+                onClick={() => openDraft(section.id, mode)}
                 className="h-auto min-h-11 min-w-0 flex-col items-start justify-start gap-1 rounded-control px-3 py-2 text-left">
                 <span id={label} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>{ASSIST_MODE_LABELS[mode]}</span>{" "}
@@ -77,7 +83,7 @@ export function WriteHandoffCard({ projectId, request, sections }: {
                 </span>
                 <span id={label + "-details"} className="grid gap-1 text-meta font-normal leading-5 text-muted">
                   {offer?.available && hold !== undefined && <span className="tabular-nums">{formatAssistCost(hold)}</span>}
-                  <span>{ASSIST_MODE_DESCRIPTIONS[mode]}</span>
+                  <span>{PART_MODE_DESCRIPTIONS[mode]}</span>
                   {!offer?.available && <span>{unavailableReason(mode, offer?.reason ?? "preference")}</span>}
                 </span>
               </Button>
@@ -88,14 +94,14 @@ export function WriteHandoffCard({ projectId, request, sections }: {
         <div className="flex flex-wrap gap-2">
           {sections.map(({ id, title: sectionTitle }) => (
             <Button key={id} variant="secondary" size="sm" className="h-auto min-h-11 min-w-11 max-w-full whitespace-normal text-left"
-              onClick={() => router.push(draftHandoffHref(projectId, id))}>
+              onClick={() => openDraft(id)}>
               <span className="min-w-0 wrap-anywhere">{sectionLabels.get(id) ?? sectionTitle}</span>
             </Button>
           ))}
         </div>
       ) : !missingTitle && (
         <Button variant="secondary" size="sm" className="min-h-11"
-          onClick={() => router.push("/research/" + encodeURIComponent(projectId) + "?panel=outline")}>Open outline</Button>
+          onClick={() => router.push(panelHrefKeepingChat(projectId, sessionId, "outline"), { scroll: false })}>Open outline</Button>
       )}
     </Card>
   );

@@ -17,6 +17,7 @@ import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
 import { ChatSectionCard } from "@/src/features/research/ui/chat-section-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
 import { PAPER_SEARCH_INTENT } from "@/src/features/research/domain/paper-search-intent";
+import { useKeepChatPlace } from "@/src/features/research/ui/use-keep-chat-place";
 import { Button } from "@/src/ui/button";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { ASK_AGAIN_INTENT, ASK_ALL_INTENT } from "@/src/features/research/domain/reply-flags";
@@ -102,6 +103,7 @@ export function ResearchChat({
   const [composerHeight, setComposerHeight] = useState(0);
   const projectPath = "/research/" + encodeURIComponent(projectId);
   const panel = useResearchContextPanel();
+  const keepPlace = useKeepChatPlace();
   const cardParts = writeSections.map(({ id, title, partTitle, chapterTitle }) =>
     ({ id, title: partTitle ?? title, chapterTitle: chapterTitle ?? "" }));
   const sourcesHref = panel ? panel.tabHref("sources") : projectPath + "?panel=sources";
@@ -336,7 +338,7 @@ export function ResearchChat({
       <div className="min-w-0 flex-1 space-y-5 pt-6"
         style={{ "--chat-composer-height": composerHeight + "px" } as CSSProperties}>
         {turns.length > 0 ? (
-          <ul aria-label="Conversation" className="flex flex-col gap-5">
+          <ul {...keepPlace} aria-label="Conversation" className="flex flex-col gap-5">
             {turns.map((turn, index) => {
               // Use the saved student turn so the assistant cannot create or
               // suppress a handoff and reloading the thread derives it again.
@@ -349,7 +351,7 @@ export function ResearchChat({
               const showHandoff = request && request.kind !== "none" && turn.card?.kind !== "section" &&
                 (turn.role === "user" || turn.text || !sending || index !== turns.length - 1);
               const handoff = showHandoff
-                ? <WriteHandoffCard projectId={projectId} request={request} sections={writeSections} />
+                ? <WriteHandoffCard projectId={projectId} sessionId={sessionId ?? createdSessionId ?? null} request={request} sections={writeSections} />
                 : null;
               return (
                 <Fragment key={index}>
@@ -434,6 +436,9 @@ export function ResearchChat({
         ) : null}
 
       </div>
+      {turns.length === 0 && !launchToken ? (
+        <p className="text-ui text-muted">Start by asking a question, or say “find papers on …”.</p>
+      ) : null}
       <div ref={composerRef} className="sticky bottom-0 bg-background pb-4 pt-3.5">
         <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(draft, findPapers ? PAPER_SEARCH_INTENT : undefined); }}>
           <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}

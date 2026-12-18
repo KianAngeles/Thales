@@ -1,13 +1,15 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
+import { paperPageUrl } from "@/src/features/research/domain/reference-fields";
 import { addedAccessLabel, chatCardAccessLabel, LICENCE_NO_COPY_TEXT, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
 import { LibraryGroup, OUTCOME_TEXT, librarySelectable, libraryKey } from "@/src/features/research/ui/chat-library-group";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
+import { OpenPaperLink } from "@/src/features/research/ui/open-paper-link";
 import {
   AddPdfButton, DROP_TARGET_CLASS, uploadSourcePdf, useRowPdfDrop, type RowUpload,
 } from "@/src/features/research/ui/row-pdf-upload";
@@ -34,8 +36,6 @@ type Outcome = {
   noText?: boolean;
 };
 
-const linkStyle = "font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
 /** What an added row says about its readable copy. */
 function addedText(outcome: Outcome) {
   if (outcome.pdf === "saved") return outcome.noText ? "Added with PDF. Its text could not be extracted." : "Added with PDF";
@@ -53,6 +53,11 @@ function needsCopy(outcome: Outcome | undefined): outcome is Outcome & { sourceI
     && !(outcome.pdf === "saved" && !outcome.noText) && outcome.pdf !== "text";
 }
 
+/** In the project from this card, so the reading quote can name it. */
+function readableOutcome(outcome: Outcome): outcome is Outcome & { sourceId: string } {
+  return (outcome.status === "added" || outcome.status === "merged") && Boolean(outcome.sourceId);
+}
+
 /** A row's access label: what was stored once added or in the project, else what adding would store. */
 function rowAccessLabel(row: PaperCardRow, outcome: Outcome | undefined) {
   if (outcome?.status === "added") return addedAccessLabel(row, outcome);
@@ -60,22 +65,14 @@ function rowAccessLabel(row: PaperCardRow, outcome: Outcome | undefined) {
   return row.projectMatch?.kind === "same" ? scholarAccessLabel(row) : chatCardAccessLabel(row);
 }
 
-function paperUrl(row: PaperCardRow) {
-  if (row.landingUrl && /^https?:\/\//i.test(row.landingUrl)) return row.landingUrl;
-  return row.doi ? "https://doi.org/" + row.doi : null;
-}
-
 /** "Open paper" and "Add PDF" for one row. The whole row is also a drop target. */
 function RowPdfActions({ row, upload, disabled, onFile }: {
   row: PaperCardRow; upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
 }) {
-  const url = paperUrl(row);
+  const url = paperPageUrl(row.landingUrl, row.doi);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-2.5 pl-7">
-      {url ? (
-        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={"Open paper: " + row.title + " (opens in a new tab)"}
-          className={"inline-flex min-h-11 items-center text-meta " + linkStyle}>Open paper</a>
-      ) : null}
+      {url ? <OpenPaperLink url={url} title={row.title} /> : null}
       <AddPdfButton title={row.title} upload={upload} disabled={disabled} onFile={onFile} />
     </div>
   );
@@ -102,6 +99,9 @@ function metaLine(row: PaperCardRow) {
   return [authors, row.year, row.publication].filter((part) => part !== null && part !== undefined && part !== "").join(" · ");
 }
 
+/** The longest the page refresh waits for the reading quote. */
+const MAX_REFRESH_WAIT_MS = 5000;
+
 export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId, timeZone }: ChatPapersCardProps) {
   const router = useRouter();
   const groupId = useId();
@@ -119,6 +119,22 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   const { dropTarget, dropProps: rowDropProps } = useRowPdfDrop();
   // Bumped after a PDF lands on a row, so the reading quote is planned again.
   const [readVersion, setReadVersion] = useState(0);
+  // After an add or an upload, the page refresh waits for the reading quote.
+  // The refresh is the heavier of the two, and run together it slowed the quote
+  // the student is waiting for; the card already shows what was added.
+  const refreshDue = useRef(false);
+  function refreshAfterQuote() {
+    refreshDue.current = true;
+    // A quote that hangs must not leave the rest of the page out of date.
+    window.setTimeout(refreshNow, MAX_REFRESH_WAIT_MS);
+  }
+  function refreshNow() {
+    if (!refreshDue.current) return;
+    refreshDue.current = false;
+    router.refresh();
+  }
+  const refreshOnLeave = useEffectEvent(refreshNow);
+  useEffect(() => () => refreshOnLeave(), []);
 
   const selectable = (row: PaperCardRow) => {
     const done = outcomes.get(row.key)?.status;
@@ -148,7 +164,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   }
 
   const failedKeys = [...outcomes].filter(([, outcome]) => outcome.status === "failed").map(([key]) => key);
-  const addedIds = [...outcomes.values()].flatMap((outcome) => ((outcome.status === "added" || outcome.status === "merged") && outcome.sourceId ? [outcome.sourceId] : []));
+  const addedIds = [...outcomes.values()].filter(readableOutcome).map(({ sourceId }) => sourceId);
   const unreadIds = card.results.flatMap((row) => (row.projectMatch?.needsCard ? [row.projectMatch.sourceId] : []));
   const readIds = addedIds.length > 0 ? addedIds : unreadIds;
   const showMore = canAct && card.pages.length > 0 && card.results.length < 25;
@@ -189,7 +205,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Something went wrong. Try again.");
     } finally {
-      if (anyAdded) router.refresh();
+      if (anyAdded) refreshAfterQuote();
       setSelected((current) => new Set([...current].filter((key) => !["added", "merged", "already", "similar"].includes(next.get(key)?.status ?? ""))));
       setProgress(null);
       setAdding(false);
@@ -212,8 +228,8 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       return next;
     });
     setUpload(key, { busy: false, error: null });
+    refreshAfterQuote();
     setReadVersion((value) => value + 1);
-    router.refresh();
   }
 
   function dropProps(key: string, sourceId: string) {
@@ -328,7 +344,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       {/* Not while adding: each added key would remount it and fetch a fresh quote. */}
       {readIds.length > 0 && !adding ? (
         <ChatPapersReading key={readIds.join(",") + ":" + readVersion} projectId={projectId} sourceIds={readIds}
-          startOpen={addedIds.length > 0} onRunningChange={setReading} />
+          startOpen={addedIds.length > 0} onRunningChange={setReading} onQuoteSettled={refreshNow} />
       ) : null}
     </section>
   );

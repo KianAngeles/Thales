@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
@@ -183,7 +184,7 @@ it("shows each added row's outcome, with Open paper and Add PDF on every row wit
     k6: { status: "added", sourceId: "src-6", pdf: "text" },
   });
   render(<ChatPapersCard card={card([allowedPdf(1), row(2, { landingUrl: "https://journal.example/paper-2" }),
-    arxivPdf(3), allowedPdf(4), row(5, { doi: "10.1/five" }), row(6)])} {...ids} />);
+    arxivPdf(3), allowedPdf(4), row(5, { doi: "10.1000/five" }), row(6)])} {...ids} />);
   fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
   fireEvent.click(screen.getByRole("button", { name: "Add 6 to project" }));
   expect(await screen.findByText("Added with PDF")).toBeTruthy();
@@ -199,7 +200,7 @@ it("shows each added row's outcome, with Open paper and Add PDF on every row wit
   ]);
   const open = screen.getAllByRole("link", { name: /^Open paper/ });
   expect(open.map((link) => link.getAttribute("href"))).toEqual([
-    "https://journal.example/paper-2", "https://doi.org/10.1/five",
+    "https://journal.example/paper-2", "https://doi.org/10.1000/five",
   ]);
   for (const link of open) {
     expect(link.getAttribute("target")).toBe("_blank");
@@ -296,7 +297,8 @@ it("counts progress while adding and saving PDFs", async () => {
   gates[2]();
   expect(await screen.findByText("3 added")).toBeTruthy();
   expect(screen.queryByText(/Adding and saving PDFs/)).toBeNull();
-  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  // After the quote has arrived, and only once.
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
 });
 
 it("offers the reading quote only once every key is done, planning it once", async () => {
@@ -320,6 +322,68 @@ it("offers the reading quote only once every key is done, planning it once", asy
   expect(await screen.findByRole("button", { name: "Read papers" })).toBeTruthy();
   expect(mocks.plan).toHaveBeenCalledTimes(1);
   expect((mocks.plan.mock.calls[0][1] as FormData).getAll("onlySourceIds")).toEqual(["src-k1", "src-k2", "src-k3"]);
+});
+
+it("asks for the quote once even when effects run twice, and refreshes the page only after it arrives", async () => {
+  let finish!: (value: object) => void;
+  mocks.plan.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  answer();
+  render(<StrictMode><ChatPapersCard card={card([row(1)])} {...ids} /></StrictMode>);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  expect(await screen.findByText(/Checking what reading costs/)).toBeTruthy();
+  await waitFor(() => expect(mocks.plan).toHaveBeenCalled());
+  expect(mocks.plan).toHaveBeenCalledTimes(1);
+  expect(mocks.refresh).not.toHaveBeenCalled();
+  finish(plan(1));
+  expect(await screen.findByRole("button", { name: "Read papers" })).toBeTruthy();
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+});
+
+it("still refreshes the page when the quote fails, or when the card goes away first", async () => {
+  mocks.plan.mockRejectedValue(new Error("offline"));
+  answer();
+  const view = render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  expect(await screen.findByText("Couldn't work out the cost. Try again.")).toBeTruthy();
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+  view.unmount();
+
+  mocks.refresh.mockClear();
+  mocks.plan.mockReturnValue(new Promise(() => {}));
+  const second = render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  expect(await screen.findByText(/Checking what reading costs/)).toBeTruthy();
+  second.unmount();
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+});
+
+it("does not hold the page refresh for a quote that never comes", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.plan.mockReturnValue(new Promise(() => {}));
+    answer();
+    render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+    expect(await screen.findByText(/Checking what reading costs/)).toBeTruthy();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("writes the credits left with a thousands separator", async () => {
+  mocks.plan.mockResolvedValue(plan(1, { remainingCredits: 1000 }));
+  answer();
+  render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+  expect(await screen.findByText(/You have 1,000 left\.$/)).toBeTruthy();
 });
 
 it("drops the future-tense label once a row has an outcome", async () => {

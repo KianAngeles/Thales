@@ -594,6 +594,15 @@ export async function saveSourceCard(
   return result.count > 0;
 }
 
+function needsCardWhere(userId: string, projectId: string) {
+  return {
+    projectId,
+    userId,
+    sourceCard: { equals: Prisma.DbNull },
+    document: { extractionStatus: DocumentExtractionStatus.READY },
+  } satisfies Prisma.ResearchSourceWhereInput;
+}
+
 /**
  * Sources that could have a card and do not.
  *
@@ -607,12 +616,7 @@ export async function listSourcesNeedingCards(
   projectId: string,
 ) {
   return prisma.researchSource.findMany({
-    where: {
-      projectId,
-      userId,
-      sourceCard: { equals: Prisma.DbNull },
-      document: { extractionStatus: DocumentExtractionStatus.READY },
-    },
+    where: needsCardWhere(userId, projectId),
     orderBy: { position: "asc" },
     select: {
       id: true,
@@ -620,6 +624,19 @@ export async function listSourcesNeedingCards(
       document: { select: { extractedText: true, extractionStatus: true } },
     },
   });
+}
+
+/**
+ * The same sources by id only, for counting and pricing them. A paper's text
+ * is tens of thousands of characters, and nothing that only counts needs it.
+ */
+export async function listSourceIdsNeedingCards(userId: string, projectId: string): Promise<string[]> {
+  const rows = await prisma.researchSource.findMany({
+    where: needsCardWhere(userId, projectId),
+    orderBy: { position: "asc" },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
 }
 
 /** Whether each of these sources (the caller's own, in this project) has a card. */

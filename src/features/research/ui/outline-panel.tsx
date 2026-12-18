@@ -7,6 +7,7 @@ import {
   generateBriefsAction,
   type OutlineFormState,
 } from "@/src/features/research/actions/outline";
+import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import { MAX_SECTIONS_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
@@ -166,7 +167,7 @@ export function OutlineControls({
 
           {hasOutline && hasResearchQuestion ? (
             <span className="text-meta font-medium text-muted">
-              {`One generation for all ${sectionCount} chapters. ${remainingCredits} of ${allowanceCredits} credits left today.`}
+              {`One generation for all ${sectionCount} chapters. ${formatCredits(remainingCredits)} of ${formatCredits(allowanceCredits)} credits left today.`}
             </span>
           ) : null}
         </div>

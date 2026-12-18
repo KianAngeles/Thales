@@ -169,6 +169,9 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
   // URL it asked for (or any other) arrives.
   const location = path + "?" + params.toString();
   const [pending, setPending] = useState<{ location: string; open: boolean; tab: ContextTab } | null>(null);
+  // Dropped, not just ignored: a link back to the URL the panel was closed on
+  // would otherwise find that old "closed" answer and stay shut.
+  if (pending && pending.location !== location) setPending(null);
   const local = pending?.location === location ? pending : null;
   const urlTab = readPanelSearch(params);
   const tab = local?.tab ?? urlTab ?? preference?.tab ?? "sources";

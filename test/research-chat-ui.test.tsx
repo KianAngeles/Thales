@@ -112,7 +112,7 @@ it("adds a missing standard section using structural fields only and opens it in
 
   fireEvent.click(buttons[0]);
   await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    "/research/project-1?panel=draft&section=new-intro&mode=COACH#research-draft-section",
+    "/research/project-1?panel=draft&section=new-intro&mode=COACH#research-draft-section", { scroll: false },
   ));
   expect(mocks.addSection).toHaveBeenCalledOnce();
   expect(Object.fromEntries(mocks.addSection.mock.calls[0][1])).toEqual({
@@ -140,8 +140,8 @@ it("gives duplicate section buttons distinct accessible labels and routes by id"
   fireEvent.click(card.getByRole("button", { name: "Appendix 1" }));
   fireEvent.click(card.getByRole("button", { name: "Appendix 2" }));
   expect(mocks.push.mock.calls).toEqual([
-    ["/research/project-1?panel=draft&section=sec-3&mode=COACH#research-draft-section"],
-    ["/research/project-1?panel=draft&section=sec-4&mode=COACH#research-draft-section"],
+    ["/research/project-1?panel=draft&section=sec-3&mode=COACH#research-draft-section", { scroll: false }],
+    ["/research/project-1?panel=draft&section=sec-4&mode=COACH#research-draft-section", { scroll: false }],
   ]);
 });
 
@@ -163,7 +163,7 @@ it("shows the real section choices under the reply and restores the card from sa
   render(chat);
   const savedCard = screen.getByRole("group", { name });
   fireEvent.click(within(savedCard).getByRole("button", { name: "Introduction" }));
-  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?panel=draft&section=introduction&mode=COACH#research-draft-section");
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?panel=draft&section=introduction&mode=COACH&chat=saved-chat#research-draft-section", { scroll: false });
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -180,11 +180,12 @@ it("keeps the ordinary chat request and offers section modes once the assistant 
   });
   const coach = within(card).getByRole("button", { name: "Coach Default" });
   expect(within(coach).getByText("up to 69 credits")).toBeTruthy();
+  expect(within(coach).getByText("Questions about your own writing, and what to weigh. Writes nothing into your part.")).toBeTruthy();
   const draft = within(card).getByRole("button", { name: "Draft" });
   expect(within(draft).getByText("up to 202 credits")).toBeTruthy();
   fireEvent.click(draft);
   expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    `/research/project-1?panel=draft&section=introduction&mode=${DraftAssistMode.DRAFT}#research-draft-section`,
+    `/research/project-1?panel=draft&section=introduction&mode=${DraftAssistMode.DRAFT}&chat=saved-chat#research-draft-section`, { scroll: false },
   );
   expect(request).toHaveBeenCalledOnce();
 });
@@ -482,9 +483,31 @@ it("the chat's source links open the Sources tab beside the chat, keeping the op
   </ProjectContextProvider>);
   expect(screen.getByRole("link", { name: "Add a PDF or DOI" }).getAttribute("href"))
     .toBe("/research/project-1?chat=saved-chat&panel=sources&upload=1#source-upload");
-  // At zero sources the composer's own line says how to start; no second line.
   expect(screen.queryByRole("link", { name: "Generate a source card" })).toBeNull();
   expect(screen.queryByText(/or find papers to get started/)).toBeNull();
+});
+
+const START_LINE = "Start by asking a question, or say “find papers on …”.";
+
+it("starts a chat with no turns with one line above the composer, gone after the first message", async () => {
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  const line = screen.getByText(START_LINE);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" });
+  expect(line.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(input, { target: { value: "hello" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(screen.queryByText(START_LINE)).toBeNull();
+  await screen.findByText("An answer from your sources.");
+});
+
+it("shows no start line on a chat with turns, or while a landing question is on its way", () => {
+  const view = render(<ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat" sourceCount={2}
+    initialTurns={[{ role: "user", text: "hello" }, { role: "assistant", text: "hi" }]} />);
+  expect(screen.queryByText(START_LINE)).toBeNull();
+  view.unmount();
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} launchToken="token" />);
+  expect(screen.queryByText(START_LINE)).toBeNull();
 });
 
 it("never shows the get-started line once the chat has turns", () => {

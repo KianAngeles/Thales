@@ -48,6 +48,12 @@ export const ASSIST_MODE_DESCRIPTIONS: Record<DraftAssistMode, string> = {
   DRAFT: "Full prose from this section's sources, written beside your text as an AI draft.",
 };
 
+/** The same modes where the student is writing a part: the chat's cards, which say "part" throughout. */
+export const PART_MODE_DESCRIPTIONS: Record<DraftAssistMode, string> = {
+  ...ASSIST_MODE_DESCRIPTIONS,
+  COACH: "Questions about your own writing, and what to weigh. Writes nothing into your part.",
+};
+
 /** The body of Draft's per-part confirmation: the editor's picker and the chat's section card. */
 export const DRAFT_CONFIRM_BODY =
   "Draft writes full prose for this one section, from its own sources, into the AI column, never into your writing. If you generate a draft, this section's AI-use record says Draft from then on, even if you switch back.";
@@ -55,7 +61,12 @@ export const DRAFT_CONFIRM_BODY =
 const creditFormat = new Intl.NumberFormat("en-US");
 
 export function formatAssistCost(hold: number) {
-  return `up to ${creditFormat.format(hold)} credits`;
+  return `up to ${formatCredits(hold)} credits`;
+}
+
+/** A credit count as every screen writes it: 1,000. */
+export function formatCredits(credits: number) {
+  return creditFormat.format(credits);
 }
 
 /**

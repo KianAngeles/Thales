@@ -21,7 +21,7 @@ import { ResearchLaunchNote } from "@/src/features/research/ui/research-launch-n
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
   listSources,
-  listSourcesNeedingCards,
+  listSourceIdsNeedingCards,
 } from "@/src/features/research/server/sources";
 import { listNotes } from "@/src/features/research/server/notes";
 import { listArtifacts } from "@/src/features/research/server/artifacts";
@@ -113,7 +113,7 @@ export default async function ResearchProjectPage(props: {
   const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats, chatAvailableCount] =
     await Promise.all([
       listSources(appUser.id, project.id),
-      listSourcesNeedingCards(appUser.id, project.id),
+      listSourceIdsNeedingCards(appUser.id, project.id),
       listNotes(appUser.id, project.id),
       listArtifacts(appUser.id, project.id),
       listSections(appUser.id, project.id),

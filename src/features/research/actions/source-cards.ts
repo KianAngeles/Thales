@@ -13,6 +13,7 @@ import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
   listOwnedSourceCardState,
+  listSourceIdsNeedingCards,
   listSourcesNeedingCards,
   readOwnedSource,
   saveSourceCard,
@@ -300,16 +301,20 @@ export async function planMissingCardsAction(
     };
   }
 
-  const project = await readOwnedProject(appUser.id, projectId);
+  // Together, not in turn: a student is looking at "Checking what reading
+  // costs…" while these run, and each is its own round trip to the database.
+  const [project, needing, usage] = await Promise.all([
+    readOwnedProject(appUser.id, projectId),
+    listSourceIdsNeedingCards(appUser.id, projectId),
+    getUsageSnapshotForUser(appUser.id, appUser.timeZone),
+  ]);
 
   if (!project) {
     return { message: "That project could not be found." };
   }
 
   const onlySourceIds = readOnlySourceIds(formData.getAll("onlySourceIds"));
-  const pending = (await listSourcesNeedingCards(appUser.id, projectId)).filter(
-    (source) => !onlySourceIds || onlySourceIds.has(source.id),
-  );
+  const pending = needing.filter((id) => !onlySourceIds || onlySourceIds.has(id));
 
   if (pending.length === 0) {
     if (!onlySourceIds) {
@@ -326,12 +331,10 @@ export async function planMissingCardsAction(
     };
   }
 
-  const usage = await getUsageSnapshotForUser(appUser.id, appUser.timeZone);
-
   return {
     plan: {
       count: pending.length,
-      sourceIds: pending.map((source) => source.id),
+      sourceIds: pending,
       cardCredits: cardEstimate().credits,
       remainingCredits: usage.remainingCredits,
       allowanceCredits: usage.allowanceCredits,

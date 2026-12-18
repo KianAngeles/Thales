@@ -10,6 +10,7 @@ import {
   runCardBatch,
   type BatchProgress,
 } from "@/src/features/research/ui/card-batch-runner";
+import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
@@ -134,7 +135,7 @@ export function BatchCardButton({
             </p>
 
             <p className="mt-3 rounded-panel border border-border bg-surface-2 px-4 py-3 text-ui leading-6 text-muted">
-              {`You have ${plan.remainingCredits} of ${plan.allowanceCredits} credits left today.`}
+              {`You have ${formatCredits(plan.remainingCredits)} of ${formatCredits(plan.allowanceCredits)} credits left today.`}
             </p>
 
             <p className="mt-3 text-ui leading-6 text-muted">

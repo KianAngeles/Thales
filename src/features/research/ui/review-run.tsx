@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { generateProjectReviewAction } from "@/src/features/research/actions/review";
+import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import { Button } from "@/src/ui/button";
 
 type ReviewState = Awaited<ReturnType<typeof generateProjectReviewAction>>;
@@ -37,7 +38,7 @@ export function ReviewRun({ projectId, revision, blocked, estimate, remaining, h
       <p className="text-meta leading-5 text-muted" role="status">
         {blocked ?? (insufficient ? "Your remaining credits are below the estimate. "
           : "")}
-        {estimate !== null ? "Estimated " + estimate + " credits · " + remaining + " remaining" : ""}
+        {estimate !== null ? "Estimated " + formatCredits(estimate) + " credits · " + formatCredits(remaining) + " remaining" : ""}
         {result.saved && !pending ? " · Review saved" : ""}
       </p>
       {result.message ? <p role="alert" className="text-ui text-warning">{result.message}</p> : null}

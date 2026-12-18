@@ -111,7 +111,7 @@ function fixtures(empty = false, withDetail = false): ProjectContextData {
       draft: <p>Draft content</p>, review: <p>Review content</p>,
       outputs: <ContextOutputs root={root} drafts={drafts} rows={rows} artifacts={artifacts}
         qualifyingIds={empty ? [] : ["source-1", "new-1", "new-2"]} review={review}
-        remaining={7} allowance={10} archived={false} />,
+        remaining={1007} allowance={2010} archived={false} />,
       citations: <ContextCitations root={root} project={project}
         {...(({ entries, uncited }) => ({ references: entries, uncited }))(buildProjectReferences(project.citationStyle, sources, drafts))} />,
       project: <ContextProject root={root} project={selectedProject} rows={rows} writingMode="coach_only" />,
@@ -164,6 +164,20 @@ it("uses the existing source row cues, filters sources, and requests detail in p
   fireEvent.click(within(panel).getByRole("button", { name: /Retrieval Practice Trial/ }));
   expect(push).toHaveBeenCalledWith(root + "?panel=sources&source=source-1", { scroll: false });
   expect(within(panel).queryByRole("button", { name: /Move .* up/ })).toBeNull();
+});
+
+it("opens again when a link asks for the tab that was just closed", () => {
+  const data = fixtures();
+  const view = mount({ search: "?panel=question", data });
+  fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+  expect(window.location.search).toBe("");
+  expect(screen.queryByRole("complementary", { name: "Project panel" })).toBeNull();
+  // The same link the first time round: the URL is one the panel was closed on.
+  window.history.replaceState({}, "", root + "?panel=question");
+  view.rerender(<ProjectContextProvider userId={data.userId}>
+    <ContextPanelToggle /><MeasuredContextPanel data={data} />
+  </ProjectContextProvider>);
+  expect(screen.getByRole("complementary", { name: "Project panel" })).toBeTruthy();
 });
 
 it("opens a linked source, places focus on its title and shows saved card anchors and notes", async () => {
@@ -307,7 +321,7 @@ it("shows saved output statuses and hands regeneration to the existing confirmat
   mount({ search: "?panel=outputs" });
   expect(screen.getByText("3 student words · AI writing saved")).toBeTruthy();
   expect(screen.getByText(/Out of date.*2 sources added/)).toBeTruthy();
-  expect(screen.getByText("One generation. 7 of 10 credits left today.")).toBeTruthy();
+  expect(screen.getByText("One generation. 1,007 of 2,010 credits left today.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Regenerate synthesis" }).getAttribute("href"))
     .toBe(root + "?panel=synthesis#synthesis-generate");
 

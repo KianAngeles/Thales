@@ -5,6 +5,7 @@ import {
   generateSynthesisAction,
   type SynthesisFormState,
 } from "@/src/features/research/actions/synthesis";
+import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
@@ -112,7 +113,7 @@ export function SynthesisPanel({
 
           {!belowThreshold ? (
             <span className="text-meta font-medium text-muted">
-              {`One generation. ${remainingCredits} of ${allowanceCredits} credits left today.`}
+              {`One generation. ${formatCredits(remainingCredits)} of ${formatCredits(allowanceCredits)} credits left today.`}
             </span>
           ) : null}
         </div>
