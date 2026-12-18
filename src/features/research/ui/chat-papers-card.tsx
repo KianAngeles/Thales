@@ -99,6 +99,9 @@ function metaLine(row: PaperCardRow) {
   return [authors, row.year, row.publication].filter((part) => part !== null && part !== undefined && part !== "").join(" · ");
 }
 
+/** The longest the page refresh waits for the reading quote. */
+const MAX_REFRESH_WAIT_MS = 5000;
+
 export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId, timeZone }: ChatPapersCardProps) {
   const router = useRouter();
   const groupId = useId();
@@ -120,6 +123,11 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   // The refresh is the heavier of the two, and run together it slowed the quote
   // the student is waiting for; the card already shows what was added.
   const refreshDue = useRef(false);
+  function refreshAfterQuote() {
+    refreshDue.current = true;
+    // A quote that hangs must not leave the rest of the page out of date.
+    window.setTimeout(refreshNow, MAX_REFRESH_WAIT_MS);
+  }
   function refreshNow() {
     if (!refreshDue.current) return;
     refreshDue.current = false;
@@ -197,11 +205,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Something went wrong. Try again.");
     } finally {
-      if (anyAdded) {
-        refreshDue.current = true;
-        // The quote asks for papers by id; with none there is no quote to wait for.
-        if (![...next.values()].some(readableOutcome)) refreshNow();
-      }
+      if (anyAdded) refreshAfterQuote();
       setSelected((current) => new Set([...current].filter((key) => !["added", "merged", "already", "similar"].includes(next.get(key)?.status ?? ""))));
       setProgress(null);
       setAdding(false);
@@ -224,7 +228,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
       return next;
     });
     setUpload(key, { busy: false, error: null });
-    refreshDue.current = true;
+    refreshAfterQuote();
     setReadVersion((value) => value + 1);
   }
 

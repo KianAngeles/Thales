@@ -166,6 +166,20 @@ it("uses the existing source row cues, filters sources, and requests detail in p
   expect(within(panel).queryByRole("button", { name: /Move .* up/ })).toBeNull();
 });
 
+it("opens again when a link asks for the tab that was just closed", () => {
+  const data = fixtures();
+  const view = mount({ search: "?panel=question", data });
+  fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+  expect(window.location.search).toBe("");
+  expect(screen.queryByRole("complementary", { name: "Project panel" })).toBeNull();
+  // The same link the first time round: the URL is one the panel was closed on.
+  window.history.replaceState({}, "", root + "?panel=question");
+  view.rerender(<ProjectContextProvider userId={data.userId}>
+    <ContextPanelToggle /><MeasuredContextPanel data={data} />
+  </ProjectContextProvider>);
+  expect(screen.getByRole("complementary", { name: "Project panel" })).toBeTruthy();
+});
+
 it("opens a linked source, places focus on its title and shows saved card anchors and notes", async () => {
   mount({ search: "?tab=draft&panel=sources&source=source-1", data: fixtures(false, true) });
   const heading = screen.getByRole("heading", { name: paper.title });

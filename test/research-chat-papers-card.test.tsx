@@ -360,6 +360,23 @@ it("still refreshes the page when the quote fails, or when the card goes away fi
   await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
 });
 
+it("does not hold the page refresh for a quote that never comes", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.plan.mockReturnValue(new Promise(() => {}));
+    answer();
+    render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 to project" }));
+    expect(await screen.findByText(/Checking what reading costs/)).toBeTruthy();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("writes the credits left with a thousands separator", async () => {
   mocks.plan.mockResolvedValue(plan(1, { remainingCredits: 1000 }));
   answer();
