@@ -6,7 +6,7 @@ import {
   planMissingCardsAction,
   type BatchCardFormState,
 } from "@/src/features/research/actions/source-cards";
-import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
+import { formatAssistCost, formatCredits } from "@/src/features/research/domain/assist-mode";
 import { runCardBatch, type BatchProgress } from "@/src/features/research/ui/card-batch-runner";
 import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
 import { Button } from "@/src/ui/button";
@@ -25,13 +25,15 @@ export type ChatPapersReadingProps = {
   /** True right after adding; false after a reload, where it starts collapsed. */
   startOpen: boolean;
   onRunningChange?: (running: boolean) => void;
+  /** The quote arrived, or could not be worked out. */
+  onQuoteSettled?: () => void;
 };
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningChange }: ChatPapersReadingProps) {
+export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningChange, onQuoteSettled }: ChatPapersReadingProps) {
   const [view, setView] = useState<View>(startOpen ? "quote" : "collapsed");
   const [token, setToken] = useState(startOpen ? 1 : 0);
   const [state, setState] = useState<BatchCardFormState | null>(null);
@@ -48,13 +50,22 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
   useEffect(() => {
     if (token === 0) return;
     let current = true;
+    const settle = (next: BatchCardFormState) => {
+      if (!current) return;
+      setState(next);
+      onQuoteSettled?.();
+    };
     const formData = new FormData();
     formData.set("projectId", projectId);
     for (const id of sourceIds) formData.append("onlySourceIds", id);
-    planMissingCardsAction({}, formData)
-      .then((next) => { if (current) setState(next); })
-      .catch(() => { if (current) setState({ message: "Couldn't work out the cost. Try again." }); });
-    return () => { current = false; };
+    // Asked a tick later, so an effect that is torn down at once (StrictMode runs
+    // each one twice) asks nothing. Server actions run one at a time: a first
+    // request whose answer is thrown away would hold back the one that counts.
+    const timer = window.setTimeout(() => {
+      planMissingCardsAction({}, formData)
+        .then(settle, () => settle({ message: "Couldn't work out the cost. Try again." }));
+    }, 0);
+    return () => { current = false; window.clearTimeout(timer); };
     // The ids are fixed for this mount; the parent remounts when they change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
@@ -109,7 +120,7 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
           <p className="flex items-center gap-2"><Spinner className="size-4 animate-spin" />Checking what reading costs…</p>
         ) : plan ? (
           <>
-            <p>{`Read the ${plan.count} new ${plan.count === 1 ? "paper" : "papers"} so I can answer from ${plan.count === 1 ? "it" : "them"}? Uses ${formatAssistCost(plan.count * plan.cardCredits)}. You have ${plan.remainingCredits} left.`}</p>
+            <p>{`Read the ${plan.count} new ${plan.count === 1 ? "paper" : "papers"} so I can answer from ${plan.count === 1 ? "it" : "them"}? Uses ${formatAssistCost(plan.count * plan.cardCredits)}. You have ${formatCredits(plan.remainingCredits)} left.`}</p>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="primary" size="sm" className="min-h-11" onClick={() => void start(plan.count)}>Read papers</Button>
               <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={() => setView("collapsed")}>Not now</Button>

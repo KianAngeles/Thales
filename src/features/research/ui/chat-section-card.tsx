@@ -266,7 +266,7 @@ function questionStep({ projectId, sessionId }: Ids) {
   return {
     key: "question",
     text: SAVE_QUESTION_FIRST,
-    action: <Link href={panelHrefKeepingChat(projectId, sessionId || null, "question")} className={cardLinkClass}>Open Question</Link>,
+    action: <Link href={panelHrefKeepingChat(projectId, sessionId || null, "question")} scroll={false} className={cardLinkClass}>Open Question</Link>,
   };
 }
 
@@ -401,7 +401,7 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
   );
   // Every finished run opens the Draft panel on the part, the chat kept beside it.
   useEffect(() => {
-    if (result.done) router.push(result.done.href);
+    if (result.done) router.push(result.done.href, { scroll: false });
   }, [result.done, router]);
 
   // A stored outcome, or the run that just finished: what happened, and the way in.
@@ -505,7 +505,7 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
       {!assist.hasResearchQuestion ? (
         <p className="text-meta text-warning">
           {SAVE_QUESTION_FIRST}{" "}
-          <Link href={panelHrefKeepingChat(projectId, sessionId || null, "question")} className={cardLinkClass}>Open Question</Link>
+          <Link href={panelHrefKeepingChat(projectId, sessionId || null, "question")} scroll={false} className={cardLinkClass}>Open Question</Link>
         </p>
       ) : null}
 

@@ -69,7 +69,7 @@ vi.mock("@/src/features/research/server/library-candidates", async (importActual
   ...(await importActual<typeof import("@/src/features/research/server/library-candidates")>()),
   listLibraryCandidates: mocks.candidates, readLibraryDocuments: mocks.openings,
 }));
-vi.mock("@/src/features/research/server/sources", () => ({ listSourcesNeedingCards: mocks.needing }));
+vi.mock("@/src/features/research/server/sources", () => ({ listSourceIdsNeedingCards: mocks.needing }));
 
 import { POST } from "@/app/api/research/messages/route";
 import { readProjectResearchChat } from "@/src/features/research/server/chats";
@@ -280,7 +280,7 @@ it("annotates reloaded cards: same match with needsCard until its card exists", 
     ],
   });
   mocks.matches.mockResolvedValue([{ id: "src-1", title: "Other", doi: "10.1234/a", year: 2020, externalSource: null, externalId: null, access: "ABSTRACT_ONLY" }]);
-  mocks.needing.mockResolvedValueOnce([{ id: "src-1" }]);
+  mocks.needing.mockResolvedValueOnce(["src-1"]);
   const thread = await readProjectResearchChat("owner", project, "chat-1");
   const rows = thread!.turns.map((turn) => (turn.card as { results: { projectMatch: unknown }[] }).results);
   // The stored access rides along, so the row says what the project holds.

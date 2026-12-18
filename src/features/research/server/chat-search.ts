@@ -16,7 +16,7 @@ import { listLibraryCandidates, placeLibraryDocument, readLibraryDocuments, read
 import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
-import { listSourcesNeedingCards } from "@/src/features/research/server/sources";
+import { listSourceIdsNeedingCards } from "@/src/features/research/server/sources";
 import { prisma } from "@/src/lib/db/client";
 
 export const searchUnavailableReply =
@@ -124,12 +124,12 @@ export async function annotateResearchCards(
   if (!hasPapers && libraryIds.length === 0) return [...cards];
   const [existing, needing, live] = await Promise.all([
     hasPapers ? listScholarMatches(userId, projectId) : [],
-    hasPapers ? listSourcesNeedingCards(userId, projectId) : [],
+    hasPapers ? listSourceIdsNeedingCards(userId, projectId) : [],
     libraryIds.length ? readLibraryLive(userId, projectId, libraryIds) : ({} as LibraryLive),
   ]);
   const liveFor = (matches: LibraryMatch[] | undefined) =>
     matches?.length ? { libraryLive: Object.fromEntries(matches.map((m) => [m.documentId, live[m.documentId] ?? { state: "removed" as const }])) } : {};
-  const needingIds = new Set(needing.map((source) => source.id));
+  const needingIds = new Set(needing);
   return cards.map((card) => {
     if (card?.kind === "no-sources") return { ...card, ...liveFor(card.libraryMatches) };
     if (card?.kind !== "papers") return card;

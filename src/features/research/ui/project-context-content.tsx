@@ -8,6 +8,7 @@ import type { ResearchArtifactRow } from "@/src/features/research/server/artifac
 import type { DraftTabSection } from "@/src/features/research/server/section-draft";
 import type { OpenFinding } from "@/src/features/research/domain/finding-location";
 import { compareSources, describeStaleness } from "@/src/features/research/server/staleness";
+import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import {
   CITATION_STYLE_LABELS, RESEARCH_LEVEL_LABELS, RESEARCH_PAPER_TYPE_LABELS, RESEARCH_TEMPLATE_LABELS,
 } from "@/src/features/research/domain/labels";
@@ -178,7 +179,7 @@ export function ContextOutputs({ root, drafts, artifacts, rows, qualifyingIds, r
         {!archived && hasSynthesis && qualifyingIds.length >= MIN_SYNTHESIS_SOURCES && (
           <div className="space-y-1">
             <ContextLink href={root + "?panel=synthesis#synthesis-generate"} className={linkStyle}>Regenerate synthesis</ContextLink>
-            <p className="text-meta text-faint">One generation. {remaining} of {allowance} credits left today.</p>
+            <p className="text-meta text-faint">One generation. {formatCredits(remaining)} of {formatCredits(allowance)} credits left today.</p>
           </div>
         )}
       </Group>

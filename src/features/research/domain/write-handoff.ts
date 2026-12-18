@@ -1,5 +1,5 @@
 import { DraftAssistMode, ResearchTemplate } from "@prisma/client";
-import { panelHref } from "@/src/features/research/domain/panel-param";
+import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param";
 import { TEMPLATE_PARTS } from "@/src/features/research/domain/template-parts";
 
 /** A chapter has parentId null; a part has its chapter's id. `slot` is the template slot, when known. */
@@ -178,6 +178,9 @@ export function detectDraftRequest(
 export const WRITE_HANDOFF_INTENT = "write-handoff";
 export const WRITE_HANDOFF_REPLY = "Drafting happens one section at a time in the editor. Choose a section below to get started.";
 
-export function draftHandoffHref(projectId: string, sectionId: string, mode: DraftAssistMode = DraftAssistMode.COACH) {
-  return panelHref(projectId, "draft", { section: sectionId, mode }, "research-draft-section");
+/** The Draft panel on a part. From inside a chat, its id keeps that chat open. */
+export function draftHandoffHref(
+  projectId: string, sectionId: string, mode: DraftAssistMode = DraftAssistMode.COACH, chatSessionId: string | null = null,
+) {
+  return panelHrefKeepingChat(projectId, chatSessionId, "draft", { section: sectionId, mode }, "research-draft-section");
 }

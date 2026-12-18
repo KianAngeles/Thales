@@ -20,6 +20,7 @@ import {
   readFormatOptions,
   resolveFormat,
 } from "@/src/features/research/domain/part-formats";
+import { paperPageUrl } from "@/src/features/research/domain/reference-fields";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
 import { annotateResearchCards } from "@/src/features/research/server/chat-search";
 import { describeSectionAssist } from "@/src/features/research/server/draft-assist";
@@ -45,13 +46,13 @@ export function isUsablePart(
 }
 
 const sourceSelect = {
-  id: true, title: true, authors: true, year: true, publication: true, access: true, state: true,
+  id: true, title: true, url: true, doi: true, authors: true, year: true, publication: true, access: true, state: true,
   sourceCard: true, cardPartialRead: true, position: true, cardEditedAt: true, relevance: true, exclusionReason: true,
   document: { select: { extractionStatus: true } },
 } as const;
 
 type SourceRow = {
-  id: string; title: string; authors: unknown; year: number | null; publication: string | null;
+  id: string; title: string; url: string | null; doi: string | null; authors: unknown; year: number | null; publication: string | null;
   access: MatrixSource["access"]; state: MatrixSource["state"]; sourceCard: unknown; cardPartialRead: boolean;
   position: number; cardEditedAt: Date | null; relevance: number | null; exclusionReason: string | null;
   document: { extractionStatus: string } | null;
@@ -107,9 +108,13 @@ export async function resolveCardSectionId(userId: string, projectId: string, ca
   return card.missingPart ? (await findPartForMissing(userId, projectId, card.missingPart))?.id ?? null : null;
 }
 
-/** A `Using` row; one not marked read carries its triage for the card's "Mark read". */
+/** A `Using` row: with its triage when not marked read ("Mark read"), or the paper's page when it has no full text. */
 function sourceRow(source: SourceRow): CardSourceRow<SourceReadState> {
   const state = readState(source);
+  if (state === "no-text") {
+    const url = paperPageUrl(source.url, source.doi);
+    return { id: source.id, title: source.title, state, ...(url ? { url } : {}) };
+  }
   return state === "unmarked"
     ? { id: source.id, title: source.title, state, triage: { relevance: source.relevance, exclusionReason: source.exclusionReason ?? "" } }
     : { id: source.id, title: source.title, state };

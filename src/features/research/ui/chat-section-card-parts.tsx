@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, type ReactNode } from "react";
 import type { DraftAssistMode } from "@prisma/client";
 import type { GuidancePoint } from "@/src/features/research/domain/advice-mood";
-import { ASSIST_MODE_DESCRIPTIONS, ASSIST_MODE_LABELS } from "@/src/features/research/domain/assist-mode";
+import { ASSIST_MODE_LABELS, PART_MODE_DESCRIPTIONS } from "@/src/features/research/domain/assist-mode";
 import {
   isTickable,
   PICKED_STATE_NOTES,
@@ -15,6 +15,7 @@ import {
   type SectionCardLive,
   type UnmarkedSourceRow,
 } from "@/src/features/research/domain/chat-section-card";
+import { OpenPaperLink } from "@/src/features/research/ui/open-paper-link";
 import { AddPdfButton, DROP_TARGET_CLASS, useRowPdfDrop, type RowUpload } from "@/src/features/research/ui/row-pdf-upload";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
@@ -70,7 +71,7 @@ export function PartChoices({ options, disabled, busyId, onPick }: {
 /**
  * What a `Using` row that is not ready to write from can do, by its state:
  * open the source (unmarked, excluded), mark it read (unmarked), read it with
- * Thales (unread), or give it a PDF (no full text). Each refusal shows under
+ * Thales (unread), or open its page and give it a PDF (no full text). Each refusal shows under
  * its own row.
  */
 export type RowActions = {
@@ -104,7 +105,7 @@ function RowNote({ row, noteId, actions, indent }: {
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <p id={noteId} className="text-meta text-muted">{reading ? READING_NOTE : PICKED_STATE_NOTES[row.state]}</p>
         {row.state === "unmarked" || row.state === "excluded" ? (
-          <Link href={actions.openHref(row.id)} aria-label={`Open ${row.title}`}
+          <Link href={actions.openHref(row.id)} scroll={false} aria-label={`Open ${row.title}`}
             className={cardLinkClass + " min-w-11 justify-center text-meta"}>Open</Link>
         ) : null}
         {row.state === "unmarked" ? (
@@ -122,8 +123,11 @@ function RowNote({ row, noteId, actions, indent }: {
           </Button>
         ) : null}
         {row.state === "no-text" ? (
-          <AddPdfButton title={row.title} upload={actions.uploads.get(row.id)} disabled={false}
-            onFile={(file) => actions.upload(row, file)} />
+          <>
+            {row.url ? <OpenPaperLink url={row.url} title={row.title} /> : null}
+            <AddPdfButton title={row.title} upload={actions.uploads.get(row.id)} disabled={false}
+              onFile={(file) => actions.upload(row, file)} />
+          </>
         ) : null}
       </div>
       {refusals.map(({ message }) => <p key={message} role="alert" className="text-meta text-warning">{message}</p>)}
@@ -236,7 +240,7 @@ export function ModeChoices({ offers, selected, onSelect, disabled }: {
                 {ASSIST_MODE_LABELS[mode]}
               </span>
               <span id={inputId + "-details"} className="block space-y-0.5">
-                <span className="block text-meta text-muted">{ASSIST_MODE_DESCRIPTIONS[mode]}</span>
+                <span className="block text-meta text-muted">{PART_MODE_DESCRIPTIONS[mode]}</span>
                 {reason ? <span className="block text-meta text-warning">{reason}</span> : null}
               </span>
             </span>
@@ -276,5 +280,5 @@ export function CoachPoints({ points, projectId, sources }: {
 
 /** `Open <Part>`: the Draft panel on the part, with the chat kept open. */
 export function OpenPart({ href, partTitle }: { href: string; partTitle: string }) {
-  return <Link href={href} className={cardLinkClass + " text-ui"}>{`Open ${partTitle}`}</Link>;
+  return <Link href={href} scroll={false} className={cardLinkClass + " text-ui"}>{`Open ${partTitle}`}</Link>;
 }

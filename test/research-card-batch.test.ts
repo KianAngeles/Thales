@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
   readOwnedProject: vi.fn(),
   listSourcesNeedingCards: vi.fn(),
+  listSourceIdsNeedingCards: vi.fn(),
   saveSourceCard: vi.fn(),
   generateSourceCardFromText: vi.fn(),
   runMetered: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("@/src/server/auth/session", () => ({
 }));
 vi.mock("@/src/features/research/server/sources", () => ({
   listSourcesNeedingCards: mocks.listSourcesNeedingCards,
+  listSourceIdsNeedingCards: mocks.listSourceIdsNeedingCards,
   listOwnedSourceCardState: mocks.listOwnedSourceCardState,
   saveSourceCard: mocks.saveSourceCard,
 }));
@@ -133,6 +135,7 @@ beforeEach(() => {
     pendingSource("s2"),
     pendingSource("s3"),
   ]);
+  mocks.listSourceIdsNeedingCards.mockResolvedValue(["s1", "s2", "s3"]);
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
   mocks.estimateGeneration.mockReturnValue({ credits: 100 });
   mocks.runMetered.mockImplementation(async (_input, work: () => Promise<unknown>) => ({
@@ -177,7 +180,28 @@ describe("the plan", () => {
     const state = await planMissingCardsAction({}, formData);
 
     expect(state.plan?.count).toBe(2);
-    expect(mocks.listSourcesNeedingCards).toHaveBeenCalledWith("user-1", "p1");
+    expect(mocks.listSourceIdsNeedingCards).toHaveBeenCalledWith("user-1", "p1");
+  });
+
+  it("never loads a paper's text, and reads the project, papers and allowance together", async () => {
+    const order: string[] = [];
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    const held = (name: string, value: unknown) => async () => { order.push(name); await gate; return value; };
+    mocks.readOwnedProject.mockImplementation(held("project", { id: "p1" }));
+    mocks.listSourceIdsNeedingCards.mockImplementation(held("papers", ["s1"]));
+    mocks.getUsageSnapshotForUser.mockImplementation(held("usage", { remainingCredits: 640, allowanceCredits: 1000, resetsAt: "x" }));
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+
+    const pending = planMissingCardsAction({}, formData);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const started = [...order].sort();
+    open();
+
+    expect((await pending).plan?.count).toBe(1);
+    expect(started).toEqual(["papers", "project", "usage"]);
+    expect(mocks.listSourcesNeedingCards).not.toHaveBeenCalled();
   });
 
   it("says the chosen papers are already read when each has a card", async () => {

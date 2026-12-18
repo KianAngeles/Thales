@@ -31,9 +31,14 @@ export type SourceReadState = Exclude<PickedState, "removed">;
  */
 export type SourceTriage = { relevance: number | null; exclusionReason: string };
 
-/** One source row in `Using`. Only a row not marked read carries its triage, and it always does. */
+/**
+ * One source row in `Using`. Only a row not marked read carries its triage, and
+ * it always does. A row with no full text carries the paper's page, if it has one.
+ */
 export type CardSourceRow<State extends PickedState = PickedState> = State extends "unmarked"
   ? { id: string; title: string; state: State; triage: SourceTriage }
+  : State extends "no-text"
+  ? { id: string; title: string; state: State; url?: string }
   : { id: string; title: string; state: State };
 
 export type UnmarkedSourceRow = CardSourceRow<"unmarked">;

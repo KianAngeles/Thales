@@ -204,6 +204,30 @@ describe("what's missing, in order", () => {
     expect(within(assigned).queryByRole("checkbox")).toBeNull();
   });
 
+  it("a row with no full text links to the paper's page in a new tab, when there is one", () => {
+    show(ready({
+      picked: [{ id: "n", title: "Paywalled paper", state: "no-text", url: "https://example.org/paper" }, { id: "m", title: "No page", state: "no-text" }],
+      assigned: [{ id: "a", title: "Assigned abstract", state: "no-text", url: "https://doi.org/10.1/a" }, { id: "r", title: "Read one", state: "read" }],
+    }));
+    const links = screen.getAllByRole("link", { name: /^Open paper: / });
+    expect(links.map((link) => [link.getAttribute("aria-label"), link.getAttribute("href")])).toEqual([
+      ["Open paper: Paywalled paper (opens in a new tab)", "https://example.org/paper"],
+      ["Open paper: Assigned abstract (opens in a new tab)", "https://doi.org/10.1/a"],
+    ]);
+    for (const link of links) {
+      expect(link.textContent).toBe("Open paper");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toContain("noopener");
+    }
+    expect(screen.getAllByRole("button", { name: /^Add PDF: / })).toHaveLength(3);
+  });
+
+  it("describes Coach with the word part", () => {
+    show(ready());
+    expect(screen.getByText("Questions about your own writing, and what to weigh. Writes nothing into your part.")).toBeTruthy();
+    expect(screen.queryByText(/Writes nothing into your section/)).toBeNull();
+  });
+
   it("renders a <script> paper title as text", () => {
     const title = "<script>alert(1)</script>";
     const { container } = show(ready({ picked: [{ id: "r", title, state: "read" }] }));
@@ -620,7 +644,7 @@ describe("running", () => {
     show(ready());
     fireEvent.click(radio("Structure"));
     fireEvent.click(runButton("Write structure"));
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(href));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(href, { scroll: false }));
     expect(screen.getByRole("status").textContent).toContain("Done. Structure is in the AI column of Background of the Study.");
     expect(screen.queryByRole("button", { name: "Write structure" })).toBeNull();
   });
@@ -633,7 +657,7 @@ describe("running", () => {
     expect(await screen.findByText("What is new here?")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Background of the Study" }).getAttribute("href")).toBe(href);
     expect(href).toBe("/research/proj?panel=draft&section=p1&mode=COACH&chat=s1#research-draft-section");
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(href));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(href, { scroll: false }));
   });
 
   it("shows a higher price from the server and asks for another press", async () => {

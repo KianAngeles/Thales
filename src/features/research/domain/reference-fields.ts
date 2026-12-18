@@ -51,6 +51,13 @@ export function normalizeReferenceDoi(value: string | null | undefined): string 
   return readReferenceDoi(candidate).toLowerCase() || null;
 }
 
+/** A paper's own page: its link when that is a web address, else its DOI's. */
+export function paperPageUrl(url: string | null | undefined, doi: string | null | undefined): string | null {
+  if (url && /^https?:\/\//i.test(url)) return url;
+  const normalized = normalizeReferenceDoi(doi);
+  return normalized ? "https://doi.org/" + normalized : null;
+}
+
 function readPages(value: string | null | undefined): string {
   return cleanReferenceText(value).replace(/^pp?\.\s*/i, "")
     .replace(/(?<=\d)\s*[-–]\s*(?=[A-Za-z]?\d)/g, "–");

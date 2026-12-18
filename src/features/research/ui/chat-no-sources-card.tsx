@@ -89,7 +89,7 @@ export function ChatNoSourcesCard({ card, onSearch, disabled, sourcesHref, proje
       ) : null}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {sourceCount > 0 && sourcesHref ? (
-          <Link href={sourcesHref} className={buttonVariants({ variant: "primary", size: "sm", className: "min-h-11" })}>
+          <Link href={sourcesHref} scroll={false} className={buttonVariants({ variant: "primary", size: "sm", className: "min-h-11" })}>
             Open Sources
           </Link>
         ) : null}

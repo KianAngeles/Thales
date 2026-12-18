@@ -70,6 +70,21 @@ beforeEach(() => {
   });
 });
 
+it("gives a no-text row the paper's page: its own link, else its DOI, and never an unsafe link", async () => {
+  const bare = { sourceCard: null, document: null };
+  mocks.sections.mockResolvedValue([part("p1", { sources: [
+    source("own", { ...bare, url: "https://example.org/p", doi: "10.1000/x" }),
+    source("doi", { ...bare, url: null, doi: "https://doi.org/10.1000/ABC" }),
+    source("bad", { ...bare, url: "javascript:alert(1)", doi: null }),
+    source("read", { url: "https://example.org/r", doi: null }),
+  ] })]);
+  const view = ready(await annotateSectionCards("u", "proj", [card()]));
+  expect(view.assigned.map((row) => [row.id, "url" in row ? row.url : undefined])).toEqual([
+    ["own", "https://example.org/p"], ["doi", "https://doi.org/10.1000/abc"], ["bad", undefined], ["read", undefined],
+  ]);
+  expect(mocks.sections.mock.calls[0][0].select.sources.select).toMatchObject({ url: true, doi: true });
+});
+
 describe("pickSourcesForSectionCard", () => {
   const papersCard = "\u001eresearch-chat:card\n" + JSON.stringify({ kind: "papers", query: "q", filters: {}, results: [], pages: [], failedProviders: [] });
   const at = (minutes: number) => new Date(Date.UTC(2026, 11, 7, 12, minutes));

@@ -60,6 +60,7 @@ import {
   listSources,
   readOwnedSource,
   refreshAccessTier,
+  listSourceIdsNeedingCards,
   listSourcesNeedingCards,
   reorderSources,
   saveSourceCard,
@@ -613,5 +614,16 @@ describe("ownership on the entry points added since", () => {
     const { where } = mocks.findMany.mock.calls[0][0];
     expect(where.document).toEqual({ extractionStatus: "READY" });
     expect(where.sourceCard).toBeDefined();
+  });
+
+  it("counts the batch's sources by the same rule, without reading any text", async () => {
+    mocks.findMany.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+
+    expect(await listSourceIdsNeedingCards("user-1", "p1")).toEqual(["a", "b"]);
+    await listSourcesNeedingCards("user-1", "p1");
+
+    const [ids, full] = mocks.findMany.mock.calls.map(([args]) => args);
+    expect(ids.select).toEqual({ id: true });
+    expect(ids.where).toEqual(full.where);
   });
 });
