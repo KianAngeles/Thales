@@ -1,6 +1,6 @@
 import "server-only";
 
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   CHECK_CRITIQUE_KINDS,
@@ -343,7 +343,7 @@ export async function runSectionCritique(
         { strict },
       ),
     sourceCount: input.sectionPack.packed.length,
-    attempts: orderAttemptsByPreference(
+    attempts: await attemptsForTurn(
       buildAttempts(CRITIQUE_SCHEMA, "research_section_critique", CRITIQUE_MAX_OUTPUT_TOKENS),
       preferredProvider,
     ),

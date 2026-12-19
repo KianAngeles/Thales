@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import type { QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
 import { prisma } from "@/src/lib/db/client";
+import { isUsageLimitError } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
@@ -287,6 +288,12 @@ export async function createChatQuiz(input: {
       source: input.source,
     });
   } catch (error) {
+    // A refusal, not a failed quiz: as a reply it would be saved, told to "try
+    // again in a moment", and charged for a chat title.
+    if (isUsageLimitError(error)) {
+      throw error;
+    }
+
     const reason = getErrorMessage(
       error,
       "the quiz generator did not respond",

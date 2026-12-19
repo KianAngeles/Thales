@@ -7,6 +7,7 @@ import {
   getOpenRouterProvider,
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
+import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import {
@@ -593,6 +594,12 @@ export async function generateSourceCardFromPdf(
     throw new Error(
       "Gemini is the only model here that can read a PDF directly, and it is not configured. Add GEMINI_API_KEY to use this.",
     );
+  }
+
+  const refuseGemini = geminiLimit();
+
+  if (refuseGemini) {
+    return refuseGemini();
   }
 
   if (input.extractionStatus === DocumentExtractionStatus.READY) {

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { AiProvider, type UsageFeature } from "@prisma/client";
 import { creditsFor, type UsageEstimate } from "@/src/features/usage/domain/credits";
 import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import {
   openPeriod,
   readUsageSnapshot,
@@ -49,8 +50,8 @@ const usageContext = new AsyncLocalStorage<UsageAccumulator>();
 /**
  * Why the gate refused.
  *
- * `reserveCreditsWithEntry` has three independent refusal conditions and they
- * call for three different things from the student. Reporting all of them as
+ * A turn can be refused for different reasons and they call for different
+ * things from the student. Reporting all of them as
  * "your allowance is gone" sent someone with 291 of 1000 credits away to wait
  * nine hours for an allowance they had not spent — the request was simply
  * larger than what remained, and a smaller document would have worked.
@@ -60,7 +61,10 @@ export type UsageLimitReason =
   | "allowance"
   /** Credits remain, but fewer than this one request needs. */
   | "requestTooLarge"
-  /** The Gemini per-day request cap, which is a separate dial from credits. */
+  /**
+   * The Gemini per-day request cap, which is a separate dial from credits. Only
+   * for work Gemini alone can do; anything else goes to the next provider.
+   */
   | "geminiRequests"
   /** Another turn is still holding the budget. Retrying works. */
   | "reserved";
@@ -91,10 +95,9 @@ export class UsageLimitError extends Error {
  * Which of the gate's conditions turned this request away.
  *
  * Read from the snapshot rather than from the failed statement, which returns
- * no rows and so says nothing about why. The order matters: the request cap is
- * checked first because it refuses regardless of how many credits are left,
- * and an exhausted allowance is checked before an oversized request so that
- * "nothing left" is never reported as "too big".
+ * no rows and so says nothing about why. The order matters: an exhausted
+ * allowance is checked before an oversized request so that "nothing left" is
+ * never reported as "too big".
  *
  * **This mirrors the predicate in `reserveCreditsWithEntry`, and is only
  * exhaustive while it does.** The final branch names the one term the earlier
@@ -106,10 +109,6 @@ export function resolveLimitReason(
   snapshot: UsageSnapshot,
   requiredCredits: number,
 ): UsageLimitReason {
-  if (snapshot.geminiRequests >= snapshot.geminiRequestAllowance) {
-    return "geminiRequests";
-  }
-
   if (snapshot.remainingCredits <= 0) {
     return "allowance";
   }
@@ -121,8 +120,8 @@ export function resolveLimitReason(
   // By elimination, and it is exhaustive rather than a guess.
   //
   // `remainingCredits` is `allowanceCredits - spentCredits`, so reaching here
-  // means the request fits in the unspent allowance and the request cap is
-  // clear — yet the gate still refused. The only term left in its predicate is
+  // means the request fits in the unspent allowance — yet the gate still
+  // refused. The only term left in its predicate is
   // `reservedCredits`, so budget held by a turn still in flight is the only
   // thing that can have done it.
   //
@@ -268,6 +267,12 @@ type MeteredTurnInput = {
   estimate: UsageEstimate;
   /** Promise to absorb usage above this turn's server-calculated hold. */
   capChargeAtHold?: boolean;
+  /**
+   * Only Gemini can do this turn, so at the daily Gemini limit it is refused
+   * here, before any hold. Needed by a caller that cannot report a refusal once
+   * the work has started; elsewhere the chain refuses by itself.
+   */
+  needsGemini?: boolean;
 };
 
 /**
@@ -285,6 +290,19 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
     userId: input.userId,
     timeZone: input.timeZone,
   });
+
+  const refuseGemini = period.geminiRequests >= period.geminiRequestAllowance
+    ? async (): Promise<never> => {
+        throw new UsageLimitError(
+          await readUsageSnapshot({ userId: input.userId, timeZone: input.timeZone }),
+          "geminiRequests",
+        );
+      }
+    : null;
+
+  if (refuseGemini && input.needsGemini) {
+    return refuseGemini();
+  }
 
   const entry = await reserveCreditsWithEntry({
     entryId: randomUUID(),
@@ -325,7 +343,7 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
   let settlement: Promise<boolean> | undefined;
 
   return {
-    run: (work) => usageContext.run(accumulator, work),
+    run: (work) => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work)),
     settle: async () => {
       const cleanup = settlement ??= finalize(
         entry.id,

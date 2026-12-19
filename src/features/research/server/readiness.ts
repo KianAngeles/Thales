@@ -13,7 +13,7 @@ import { buildSynthesisDigest, readSectionBrief } from "@/src/features/research/
 import { readGapAnalysis, readThemeMap } from "@/src/features/research/domain/synthesis";
 import { readSubQuestions } from "@/src/features/research/domain/project-fields";
 import { outlineTitleLabels, segmentSectionText } from "@/src/features/research/domain/section-text";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
@@ -268,12 +268,12 @@ const reviewSchema = {
   required: ["findings", "questions"],
 };
 
-export function runProjectReview(input: ReviewInput, preferredProvider?: PreferredProvider) {
+export async function runProjectReview(input: ReviewInput, preferredProvider?: PreferredProvider) {
   return runWithRetry<NonNullable<ReturnType<typeof validateReviewResponse>>>({
     prompt: (strict) => buildReviewPrompt(input, strict),
     overhead: (strict) => buildReviewPrompt(input, strict, false),
     sourceCount: input.sourcePack.packed.length,
-    attempts: orderAttemptsByPreference(
+    attempts: await attemptsForTurn(
       buildAttempts(reviewSchema, "research_project_review", MAX_OUTPUT_TOKENS),
       preferredProvider,
     ),

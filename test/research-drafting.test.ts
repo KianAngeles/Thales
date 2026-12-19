@@ -51,6 +51,7 @@ import {
   BareCitationError,
   buildSourcePack,
 } from "@/src/features/research/server/citation-validation";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import type { SectionPackResult } from "@/src/features/research/server/source-pack";
 
 // The section has two sources. The project has more — but those were never
@@ -521,3 +522,15 @@ describe("the Conceptual Framework diagram (piece 2b)", () => {
   });
 });
 
+describe("when the day's Gemini requests are used up", () => {
+  it("goes to Groq without trying Gemini", async () => {
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.getGroqProvider.mockReturnValue({ id: "GROQ", label: "Groq", endpoint: "https://example.invalid", structuredModel: "groq-test" });
+    mocks.completeStructured.mockResolvedValue({ paragraphs: [{ text: "A relates to B [S1]." }] });
+
+    const run = await withGeminiLimit(async () => { throw new Error("limit"); }, () => runSectionProse(proseInput, "DRAFT"));
+
+    expect(run).toMatchObject({ provider: "GROQ" });
+    expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
+  });
+});

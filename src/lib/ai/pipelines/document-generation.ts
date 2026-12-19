@@ -27,7 +27,7 @@ import {
   MIN_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   geminiFlashcardModel,
@@ -258,8 +258,10 @@ export async function generateSummaryWithFallback(
 
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
+  // The saved summary is not a reading of the document: at the Gemini limit, a
+  // scanned PDF's summary would otherwise be replaced by a rewrite of itself.
   return runChain(
-    orderAttemptsByPreference(attempts, preferredProvider),
+    await attemptsForTurn(attempts, preferredProvider, { ...document, summary: null }),
     grounding,
     "summarise this document",
   );
@@ -397,7 +399,7 @@ export async function generateFlashcardsWithFallback(
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
   return runChain(
-    orderAttemptsByPreference(attempts, preferredProvider),
+    await attemptsForTurn(attempts, preferredProvider, document),
     grounding,
     "make flashcards from this document",
   );
@@ -588,7 +590,7 @@ export async function generateQuizWithFallback(
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
   return runChain(
-    orderAttemptsByPreference(attempts, preferredProvider),
+    await attemptsForTurn(attempts, preferredProvider, document),
     grounding,
     "make a quiz from this document",
   );

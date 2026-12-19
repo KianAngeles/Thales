@@ -40,8 +40,8 @@ export const DEFAULT_ALLOWANCE_CREDITS = 1000;
 
 /**
  * Deliberately under Google's ~20 requests/day free tier, so the app stops
- * before Gemini does and the student gets an explanation instead of the
- * "every model failed" error.
+ * asking before Gemini refuses. From then on other providers answer, and only a
+ * PDF that Gemini alone can read is turned down.
  */
 export const DEFAULT_GEMINI_REQUEST_ALLOWANCE = 18;
 

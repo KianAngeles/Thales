@@ -31,6 +31,7 @@ import {
   resolveChatQuizTarget,
 } from "@/src/features/study-partner/server/quiz";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
+import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { getErrorMessage } from "@/src/lib/errors";
@@ -228,6 +229,8 @@ export async function POST(request: NextRequest) {
       timeZone: appUser.timeZone,
       feature: UsageFeature.CHAT,
       estimate,
+      // A quiz may be made from another document, so its own chain decides.
+      needsGemini: needsGemini(quizIntent ? undefined : documentContext),
     });
   } catch (error) {
     if (isUsageLimitError(error)) {

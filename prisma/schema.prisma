@@ -677,9 +677,8 @@ model UsagePeriod {
   periodEnd DateTime
 
   allowanceCredits       Int @default(1000)
-  /// Gemini's free tier is capped in requests per day, not tokens, so a
-  /// purely token-based bar can read 40% while Google is already refusing
-  /// every call. This is the second dial; the bar shows whichever is worse.
+  /// Gemini's free tier is capped in requests per day, not tokens. Reaching
+  /// this closes Gemini alone: other providers answer and credits go on.
   geminiRequestAllowance Int @default(18)
 
   spentCredits    Int @default(0)

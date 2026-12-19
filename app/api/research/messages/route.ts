@@ -43,6 +43,7 @@ import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
+import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { ASK_AGAIN_INTENT, ASK_ALL_INTENT } from "@/src/features/research/domain/reply-flags";
 import { HISTORY_WINDOW, prepareAskAgain } from "@/src/features/research/server/ask-again";
@@ -196,6 +197,8 @@ async function runMeteredReply(input: ReplyInput) {
       timeZone: appUser.timeZone,
       feature: UsageFeature.CHAT,
       estimate,
+      // Project chats read source cards, never a PDF file.
+      needsGemini: needsGemini(),
       // The student confirmed "up to N credits"; an ask-again turn never costs more.
       ...(askAgain ? { capChargeAtHold: true } : {}),
     });

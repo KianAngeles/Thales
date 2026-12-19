@@ -9,7 +9,7 @@ import {
 } from "@/src/lib/ai/providers/index";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import {
   providerChainError,
   type ProviderFailure,
@@ -492,7 +492,7 @@ export async function runSynthesis(
   preferredProvider?: PreferredProvider,
   degradedGrounding = false,
 ): Promise<SynthesisRun> {
-  const attempts = orderAttemptsByPreference(buildAttempts(), preferredProvider);
+  const attempts = await attemptsForTurn(buildAttempts(), preferredProvider);
 
   if (attempts.length === 0) {
     throw new Error(

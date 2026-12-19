@@ -41,6 +41,7 @@ import {
   validateBriefs,
   type BriefTarget,
 } from "@/src/features/research/server/outline";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import type { SectionBrief } from "@/src/features/research/domain/outline";
 
 /**
@@ -876,5 +877,18 @@ describe("a whole-outline run keeps the project pack — #108", () => {
     const run = await runOutlineBriefs({ ...input, synthesisDigest: "" });
 
     expect(run.briefs.get("sec1")?.genericReason).toBe("no-synthesis");
+  });
+});
+
+describe("when the day's Gemini requests are used up", () => {
+  it("goes to Groq without trying Gemini", async () => {
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.getGroqProvider.mockReturnValue(groq);
+    mocks.completeStructured.mockResolvedValue(answer());
+
+    const run = await withGeminiLimit(async () => { throw new Error("limit"); }, () => runOutlineBriefs(input));
+
+    expect(run).toMatchObject({ provider: "GROQ" });
+    expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
   });
 });

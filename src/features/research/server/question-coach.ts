@@ -9,7 +9,7 @@ import {
 } from "@/src/lib/ai/providers/index";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   RESEARCH_LEVEL_LABELS,
@@ -219,7 +219,7 @@ export async function runQuestionCoach(
   input: QuestionCoachInput,
   preferredProvider?: PreferredProvider,
 ): Promise<CoachRun> {
-  const attempts = orderAttemptsByPreference(buildAttempts(), preferredProvider);
+  const attempts = await attemptsForTurn(buildAttempts(), preferredProvider);
 
   if (attempts.length === 0) {
     throw new Error(

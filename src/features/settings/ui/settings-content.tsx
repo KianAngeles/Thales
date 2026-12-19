@@ -19,6 +19,7 @@ import {
 import { getFlashcardCountForCurrentUser } from "@/src/features/flashcards/server/flashcards";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
+import { nextProviderLabel } from "@/src/lib/ai/turn-attempts";
 import { getUsageSnapshotForUser, readWeeklyUsage } from "@/src/features/usage/server/period";
 
 // The body of the /settings page: every section, in page order.
@@ -137,7 +138,12 @@ export async function SettingsContent({
         identityCount={identities.length}
         googleEnabled={getGoogleAuthState().enabled}
       />
-      <UsageSection usage={usage} timeZone={timeZone} weekly={weekly} />
+      <UsageSection
+        usage={usage}
+        timeZone={timeZone}
+        weekly={weekly}
+        nextProvider={nextProviderLabel(preferences.preferredProvider)}
+      />
       <PlanSection usage={usage} timeZone={timeZone} />
       <DataPrivacySection accountDeletionEnabled={isSupabaseAdminConfigured()} />
     </SettingsShell>
