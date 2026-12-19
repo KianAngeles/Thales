@@ -209,7 +209,7 @@ describe("POST /api/research/messages/quote", () => {
     const response = await quote();
     expect(response.status).toBe(200);
     const question = "Does sleep help memory?";
-    expect(await response.json()).toEqual({ credits: composed(question, plain).length, question });
+    expect(await response.json()).toEqual({ credits: composed(question, plain).length, question, givenCount: 1, availableCount: 1 });
     nothingWritten();
   });
 

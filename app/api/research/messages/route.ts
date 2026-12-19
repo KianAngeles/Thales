@@ -180,7 +180,8 @@ type ReplyInput = {
 async function runMeteredReply(input: ReplyInput) {
   const selectSession = { id: true, title: true, updatedAt: true } as const;
   const { appUser, finalizeResponse, projectId, scope, plan, modelMessage, userContent, estimate, existingSessionId, newSessionData, askAgain, maxCredits } = input;
-  // Changes only when the providers with room for more papers all failed.
+  // Changes when other papers are sent than planned: the providers with room
+  // for more all failed, or Gemini's day reset in between.
   let { context, history } = plan.sent;
   // The quote check comes before anything is metered or saved: an estimate
   // above what the student confirmed means nothing runs and the new price goes
@@ -299,10 +300,11 @@ async function runMeteredReply(input: ReplyInput) {
             if (event.type === "meta") {
               replyProvider = event.provider;
               replyModel = event.model;
-              const changed = event.sent !== undefined && event.sent.context !== context;
-              if (event.sent && changed) {
-                ({ context, history } = event.sent);
-                console.info(`[research.chat] resent with fewer papers: given=${context.sourceIds.length} available=${context.availableCount} historyChars=${historyChars(history)}`);
+              const sent = event.sent ?? plan.full;
+              const changed = sent.context !== context;
+              if (changed) {
+                ({ context, history } = sent);
+                console.info(`[research.chat] sent other papers than planned: given=${context.sourceIds.length} available=${context.availableCount} historyChars=${historyChars(history)}`);
               }
               emit({
                 type: "meta",
@@ -629,12 +631,15 @@ export async function POST(request: NextRequest) {
   // its answer even when no AI key is set. The context is built once, from the
   // papers this question needs: the ones it names, the ones the last two
   // replies cited when it follows up, and the ones its topic matches.
+  // If some must be dropped to fit, a Continue keeps the ones its question named.
+  const continuing = message === continueResearchReply;
+  const cutOffReplyId = earlierMessages.findLast(({ role }) => role === ChatMessageRole.ASSISTANT)?.id ?? "";
   const context = await buildResearchChatContext(appUser.id, projectId, project.title, {
-    question: message,
+    question: continuing ? findRealQuestion(earlierMessages, cutOffReplyId)?.content ?? message : message,
     recentCitedIds: recentCitedSourceIds(earlierMessages),
     // A Continue carries a follow-up cue but no question: it goes on from the
     // papers the cut-off reply was given, not from the ones it had cited.
-    ...(message === continueResearchReply ? { reuseSourceIds: interruptedReplySourceIds(earlierMessages) } : {}),
+    ...(continuing ? { reuseSourceIds: interruptedReplySourceIds(earlierMessages) } : {}),
   });
 
   if (!context) {

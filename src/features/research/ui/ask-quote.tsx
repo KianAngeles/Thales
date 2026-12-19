@@ -40,7 +40,7 @@ export function AskQuote({
   const askButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<"confirm" | "ask" | null>(null);
   const mounted = useRef(true);
-  const [quote, setQuote] = useState<{ credits: number; question: string } | null>(null);
+  const [quote, setQuote] = useState<{ credits: number; question: string; papers?: string } | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
 
@@ -74,7 +74,12 @@ export function AskQuote({
       if (!mounted.current) return;
       if (response.ok && typeof payload?.credits === "number" && typeof payload?.question === "string") {
         pendingFocus.current = "confirm";
-        setQuote({ credits: payload.credits, question: payload.question });
+        // "All" is not offered when only some of the papers fit one request.
+        const some = mode === "all" && typeof payload.givenCount === "number" && payload.givenCount < payload.availableCount;
+        setQuote({
+          credits: payload.credits, question: payload.question,
+          ...(some ? { papers: `Ask again using ${payload.givenCount} of ${payload.availableCount} papers` } : {}),
+        });
       } else {
         pendingFocus.current = "ask";
         setAskError(typeof payload?.message === "string" ? payload.message : quoteFailed);
@@ -126,7 +131,7 @@ export function AskQuote({
       {/* The status region is rendered empty first and filled when the price arrives, so a screen reader announces it. */}
       <div className={quote ? "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" : "contents"}>
         <p id={priceId} role="status" aria-live="polite" className="text-ui text-body">
-          {quote ? `${priceLabel} · up to ${numberFormat.format(quote.credits)} ${quote.credits === 1 ? "credit" : "credits"}` : null}
+          {quote ? `${quote.papers ?? priceLabel} · up to ${numberFormat.format(quote.credits)} ${quote.credits === 1 ? "credit" : "credits"}` : null}
         </p>
         {quote ? (
           <>

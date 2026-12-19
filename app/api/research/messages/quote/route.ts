@@ -67,5 +67,9 @@ export async function POST(request: NextRequest) {
   if (prepared.status === "too-large") {
     return finalizeResponse(NextResponse.json({ message: researchReplyTooLarge }, { status: 413 }));
   }
-  return finalizeResponse(NextResponse.json({ credits: prepared.estimate.credits, question: prepared.turn.question }));
+  return finalizeResponse(NextResponse.json({
+    credits: prepared.estimate.credits, question: prepared.turn.question,
+    // Fewer than all when no provider open to this student can take them all.
+    givenCount: prepared.plan.sent.context.sourceIds.length, availableCount: prepared.plan.sent.context.availableCount,
+  }));
 }

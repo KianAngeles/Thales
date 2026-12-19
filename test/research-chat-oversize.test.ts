@@ -78,6 +78,7 @@ vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
 
 import { POST } from "@/app/api/research/messages/route";
 import { POST as QUOTE } from "@/app/api/research/messages/quote/route";
+import { continueResearchReply, storeResearchReply } from "@/src/features/research/domain/chat-reply";
 import { rankChatSources } from "@/src/features/research/domain/chat-source-selection";
 import { buildResearchChatContext, NOT_SENT_HEADER } from "@/src/features/research/server/research-chat";
 import { promptCharBudget } from "@/src/lib/ai/token-budget";
@@ -289,6 +290,39 @@ describe("2. only Groq is left", () => {
     expect(of(all, "saved")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
   });
 
+  it("keeps the named paper when the student continues a cut-off reply", async () => {
+    mocks.thread.mockReturnValue([
+      question("q1", "Compare Author9 2019 with all my sources"),
+      { ...reply("a1", storeResearchReply(`Sleep fell [S1]. ${fill("earlier", 8_000)}`, true)), researchSourceIds: ["s0", "s1", "s2", "s3", "s4", "s5", "s9"] },
+    ]);
+    await events(await send({ message: continueResearchReply }));
+    const ids = await savedIds();
+    expect(ids.length).toBeLessThan(7);
+    expect(ids).toContain("s9");
+  });
+
+  it("saves an interrupted reply against the papers that were sent", async () => {
+    fetchMock.mockImplementation(async () => Response.json({
+      choices: [{ message: { content: "Sleep fell [S2.1]. Then it" }, finish_reason: "length" }],
+      usage: { prompt_tokens: 1000, completion_tokens: 2048 },
+    }));
+    const all = await events(await send({ message: "Compare Author9 2019 with my sources on exam anxiety and library hours" }));
+    const ids = await savedIds();
+    expect(ids.length).toBeLessThan(12);
+    expect(mocks.saveReply.mock.calls[0][0].data.content).toContain(`[@${ids[1]}#f${ids[1].slice(1)}-0]`);
+    expect(of(all, "interrupted")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
+  });
+
+  it("follows the papers sent when Gemini's day resets between the plan and the turn", async () => {
+    // Used up when the turn is planned; a new day by the time it is metered.
+    mocks.period.mockResolvedValueOnce({ id: "period", geminiRequests: 18, geminiRequestAllowance: 18 })
+      .mockResolvedValue({ id: "next", geminiRequests: 0, geminiRequestAllowance: 18 });
+    const all = await events(await send({ message: WHOLE_PROJECT }));
+    expect(of(all, "meta")).toMatchObject({ provider: "GEMINI", sourceIds: ALL });
+    expect(await savedIds()).toEqual(ALL);
+    expect(of(all, "saved")).toMatchObject({ givenCount: 12 });
+  });
+
   it("ranks named papers first, then by relevance, then in project order", () => {
     const sources = ALL.map((id, i) => ({
       id, title: `Study of ${TOPICS[i]}`, firstAuthorFamily: `Author${i}`, year: 2010 + i, objective: "", findings: [], relevance: "",
@@ -365,6 +399,14 @@ describe("4. the Ask again using all price", () => {
     expect(response.status).toBe(200);
     await response.text();
     expect(mocks.reserve.mock.calls[0][0]).toMatchObject({ estimatedCredits: groqOnly });
+  });
+
+  it("comes with how many papers it covers", async () => {
+    const quoted = await (await quote()).json();
+    expect(quoted).toMatchObject({ availableCount: 12 });
+    expect(quoted.givenCount).toBeLessThan(12);
+    await events(await send({ intent: "ask-all", messageId: "a5", quotedCredits: quoted.credits }));
+    expect(mocks.saveReply.mock.calls[0][0].data.researchSourceIds).toHaveLength(quoted.givenCount);
   });
 
   it("is for every paper while Gemini has requests left", async () => {
