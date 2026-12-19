@@ -1720,10 +1720,10 @@ usage entry marks the fallback counts. Complexity scoring in
   allowance and is otherwise completely silent — the feature works, the bar
   just never moves. If you add an AI feature and it throws, wrap the entry
   point; do not soften the guard.
-- **Two dials, worse one wins.** Credits *and* Gemini requests. Gemini's free
-  tier is capped in requests per day, not tokens, so a purely token-based bar
-  reads 40% while Google is already refusing everything. Expect to see the bar
-  jump on request count with barely any credits spent.
+- **Credits stop the app; Gemini requests only stop Gemini.** The bar shows
+  credits alone. When the day's Gemini requests run out, every chain skips
+  Gemini (`src/lib/ai/turn-attempts.ts`) and only a PDF that Gemini has to open
+  itself is refused. Settings says how many requests are used.
 - **Cleanup retries once.** Release and settlement are idempotent. If both
   attempts fail, the hold is eligible for expiry after five minutes and a
   later metered request sweeps it.

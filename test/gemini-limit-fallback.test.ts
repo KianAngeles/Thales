@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   geminiSummary: vi.fn(),
   geminiText: vi.fn(),
   preferences: vi.fn(),
+  saveQuiz: vi.fn(),
   createSession: vi.fn(),
   createMessage: vi.fn(),
 }));
@@ -58,6 +59,9 @@ vi.mock("@/src/features/research/server/research-chat", () => ({
   }),
 }));
 vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: mocks.preferences }));
+vi.mock("@/src/features/quizzes/server/generation", () => ({
+  generateAndSaveDocumentQuiz: mocks.saveQuiz, quizGenerationDocumentSelect: {},
+}));
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: vi.fn(),
   openPeriod: mocks.openPeriod,
@@ -87,9 +91,10 @@ vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
 import { POST } from "@/app/api/research/messages/route";
 import { generateSourceCardFromPdf } from "@/src/features/research/server/source-cards";
 import { generateChatTitle } from "@/src/features/study-partner/server/chain";
+import { createChatQuiz } from "@/src/features/study-partner/server/quiz";
 import { runMetered } from "@/src/features/usage/server/meter";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
-import { generateSummaryWithFallback } from "@/src/lib/ai/pipelines/document-generation";
+import { generateQuizWithFallback, generateSummaryWithFallback } from "@/src/lib/ai/pipelines/document-generation";
 
 const LIMIT_MESSAGE = /^You have used today's limit of 18 document AI requests\. It resets in /;
 
@@ -230,6 +235,21 @@ describe("documents at 18 of 18 Gemini requests", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mocks.release).toHaveBeenCalledOnce();
     expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("never rewrites a scanned PDF's saved summary from that summary", async () => {
+    const summarised = { ...scannedDocument(), summary: "What Gemini read in the PDF." };
+    await expect(metered(() => generateSummaryWithFallback(summarised))).rejects.toThrow(LIMIT_MESSAGE);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a chat quiz on a scanned PDF instead of replying with a failed quiz", async () => {
+    mocks.saveQuiz.mockImplementation(() => generateQuizWithFallback(scannedDocument()));
+    await expect(metered(() => createChatQuiz({
+      userId: "owner", document: { id: "doc" } as never, intent: {} as never, supabase: {} as never,
+    }))).rejects.toThrow(LIMIT_MESSAGE);
+    // Nothing spent, so the hold goes back and no chat title is paid for.
+    expect(mocks.release).toHaveBeenCalledOnce();
   });
 
   it("refuses a source card that needs Gemini to read the PDF itself", async () => {

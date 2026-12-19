@@ -96,7 +96,7 @@ export function PlanSection({
           leaves it out. */}
       <SettingsRow
         label="Daily Gemini requests"
-        description="Counted in requests, not credits. Gemini is the only model that can read an uploaded PDF, and its free tier is capped per day. When these run out, replies use another model while credits remain."
+        description="Counted in requests, not credits. Gemini is the only model that can read an uploaded PDF, and its free tier is capped per day. When these run out, anything that works from text can use another model. A PDF only Gemini can read waits for the reset."
         control={
           <SettingsValue mono>
             {usage.geminiRequests.toLocaleString()} of{" "}

@@ -258,8 +258,10 @@ export async function generateSummaryWithFallback(
 
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
+  // The saved summary is not a reading of the document: at the Gemini limit, a
+  // scanned PDF's summary would otherwise be replaced by a rewrite of itself.
   return runChain(
-    await attemptsForTurn(attempts, preferredProvider, document),
+    await attemptsForTurn(attempts, preferredProvider, { ...document, summary: null }),
     grounding,
     "summarise this document",
   );
