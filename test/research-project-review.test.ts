@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { AI_USE_SCOPE, buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
 import { buildProjectReferences } from "@/src/features/research/server/references";
 import { prepareProjectReview, buildReviewPrompt, runProjectReview, validateReviewResponse } from "@/src/features/research/server/readiness";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { GET } from "@/app/api/research/[projectId]/export/route";
 
 const mocks = vi.hoisted(() => ({
@@ -352,4 +353,12 @@ describe("the Conceptual Framework diagram in the export (piece 2b)", () => {
     expect(body).not.toContain("Daily screen time");
     expect(body).not.toContain("Attention scores");
   });
+});
+
+it("refuses a project review at the day's Gemini limit when nothing else is configured", async () => {
+  const { input } = prepareProjectReview(project, [], [draft], [], []);
+  const run = withGeminiLimit(async () => { throw new Error("limit"); }, () => runProjectReview(input));
+
+  await expect(run).rejects.toThrow("limit");
+  expect(mocks.generateJson).not.toHaveBeenCalled();
 });

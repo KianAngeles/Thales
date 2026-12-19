@@ -92,12 +92,11 @@ export function PlanSection({
         }
       />
 
-      {/* The second dial, and the one nothing else names. The bar reports
-          whichever of the two is worse, so this cap is what a meter reading
-          100% on a barely-touched credit balance is measuring. */}
+      {/* A limit on one provider rather than on the app, so the usage bar
+          leaves it out. */}
       <SettingsRow
         label="Daily Gemini requests"
-        description="Counted in requests, not credits. Gemini is the only model that can read an uploaded PDF, and its free tier is capped per day, so this can run out while credits remain."
+        description="Counted in requests, not credits. Gemini is the only model that can read an uploaded PDF, and its free tier is capped per day. When these run out, replies use another model while credits remain."
         control={
           <SettingsValue mono>
             {usage.geminiRequests.toLocaleString()} of{" "}

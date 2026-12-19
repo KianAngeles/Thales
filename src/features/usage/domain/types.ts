@@ -21,9 +21,8 @@ export type UsageSnapshot = {
   allowanceCredits: number;
   remainingCredits: number;
   /**
-   * The second dial. `percent` already folds this in — it reports whichever
-   * of the two is worse — so a bar reading 100% with barely any credits spent
-   * has no explanation anywhere until these two are carried out with it.
+   * Gemini's own daily limit, apart from credits. At the limit other providers
+   * answer, so `percent` leaves it out and Settings says it in words.
    */
   geminiRequests: number;
   geminiRequestAllowance: number;

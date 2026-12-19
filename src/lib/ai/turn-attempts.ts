@@ -1,0 +1,53 @@
+import "server-only";
+
+import { AiProvider } from "@prisma/client";
+import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
+import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
+import { resolveFallbackGrounding, type AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
+import { orderAttemptsByPreference, orderedProviders } from "@/src/lib/ai/provider-order";
+import { getGroqProvider, getOpenRouterProvider } from "@/src/lib/ai/providers/index";
+
+// Who may answer this turn. Every chain asks here, so a student who has used
+// the day's Gemini requests is moved to the next provider everywhere at once.
+
+/** Nothing readable survives without the PDF file, which only Gemini can open. */
+function needsPdfFile(document: AiDocumentContext | undefined) {
+  return resolveFallbackGrounding(document).kind === "unavailable";
+}
+
+/**
+ * The attempts a chain may make, in the student's order.
+ *
+ * Once the day's Gemini requests are used up, Gemini is left out. Rejects with
+ * the usage-limit error when that leaves nobody who could do the work.
+ */
+export async function attemptsForTurn<T extends { provider: AiProvider }>(
+  attempts: T[],
+  preferred?: PreferredProvider,
+  document?: AiDocumentContext,
+): Promise<T[]> {
+  const ordered = orderAttemptsByPreference(attempts, preferred);
+  const refuse = geminiLimit();
+  const others = ordered.filter((attempt) => attempt.provider !== AiProvider.GEMINI);
+
+  // No Gemini attempt means no Gemini key, which the chains explain themselves.
+  if (!refuse || others.length === ordered.length) {
+    return ordered;
+  }
+
+  return others.length === 0 || needsPdfFile(document) ? refuse() : others;
+}
+
+/** Who answers once Gemini is used up, for Settings. Null when nobody else is configured. */
+export function nextProviderLabel(preferred?: PreferredProvider): string | null {
+  const configured = [getGroqProvider(), getOpenRouterProvider()];
+
+  return orderedProviders(preferred)
+    .map((id) => configured.find((provider) => provider?.id === id)?.label)
+    .find(Boolean) ?? null;
+}
+
+/** Whether Gemini alone could answer, so a turn can be refused before it starts. */
+export function needsGemini(document?: AiDocumentContext) {
+  return (!getGroqProvider() && !getOpenRouterProvider()) || needsPdfFile(document);
+}

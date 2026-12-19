@@ -9,10 +9,12 @@ export function UsageSection({
   usage,
   timeZone,
   weekly,
+  nextProvider,
 }: {
   usage: UsageSnapshot;
   timeZone: string;
   weekly: WeeklyUsage;
+  nextProvider: string | null;
 }) {
   return (
     <SettingsSection
@@ -21,7 +23,7 @@ export function UsageSection({
       description="Every summary, deck, quiz and chat reply draws on one daily allowance."
       bare
     >
-      <UsagePanel usage={usage} timeZone={timeZone} weekly={weekly} />
+      <UsagePanel usage={usage} timeZone={timeZone} weekly={weekly} nextProvider={nextProvider} />
     </SettingsSection>
   );
 }

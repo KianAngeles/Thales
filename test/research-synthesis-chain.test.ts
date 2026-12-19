@@ -36,6 +36,7 @@ import {
   runSynthesis,
   synthesisRequestSize,
 } from "@/src/features/research/server/synthesis";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { buildSourcePack } from "@/src/features/research/server/citation-validation";
 import {
   classifyProviderFailure,
@@ -202,5 +203,18 @@ describe("synthesisRequestSize — #101", () => {
     expect(sizeFor(12)).toBe(3_000);
     expect(sizeFor(16)).toBeGreaterThan(sizeFor(12));
     expect(sizeFor(25)).toBe(4_916);
+  });
+});
+
+describe("when the day's Gemini requests are used up", () => {
+  it("goes to Groq without trying Gemini", async () => {
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.getGroqProvider.mockReturnValue({ ...groq, maxRequestTokens: null });
+    mocks.completeStructured.mockResolvedValue(answer);
+
+    const run = await withGeminiLimit(async () => { throw new Error("limit"); }, () => runSynthesis(input));
+
+    expect(run).toMatchObject({ provider: "GROQ" });
+    expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
   });
 });

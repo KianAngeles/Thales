@@ -238,7 +238,6 @@ export async function reserveCredits(input: {
            "updatedAt" = now()
      WHERE "id" = ${input.periodId}
        AND "spentCredits" + "reservedCredits" + ${input.credits} <= "allowanceCredits"
-       AND "geminiRequests" < "geminiRequestAllowance"
     RETURNING "id", "dayKey", "periodEnd", "allowanceCredits",
               "geminiRequestAllowance", "spentCredits", "reservedCredits",
               "geminiRequests"
@@ -261,10 +260,11 @@ export async function reserveCredits(input: {
 /**
  * Takes the hold, or returns null.
  *
- * **Two refusal conditions, and `resolveLimitReason` in `server/meter.ts`
- * enumerates exactly these.** It tells the student which one they hit by
- * eliminating the others against a fresh snapshot, so a third condition added
- * here needs a branch there or it will be reported as a concurrent hold.
+ * **Credits are the only refusal condition, and `resolveLimitReason` in
+ * `server/meter.ts` depends on that.** It tells the student why by reading a
+ * fresh snapshot, so another condition added here needs a branch there or it
+ * will be reported as a concurrent hold. The day's Gemini requests are not one:
+ * they close one provider, not the app (`server/gemini-limit.ts`).
  */
 export async function reserveCreditsWithEntry(input: {
   entryId: string;
@@ -281,7 +281,6 @@ export async function reserveCreditsWithEntry(input: {
              "updatedAt" = now()
        WHERE "id" = ${input.periodId}
          AND "spentCredits" + "reservedCredits" + ${input.estimatedCredits} <= "allowanceCredits"
-         AND "geminiRequests" < "geminiRequestAllowance"
       RETURNING "id"
     ), reservation AS MATERIALIZED (
       SELECT reserved."id", clock_timestamp() AS "createdAt"
@@ -459,7 +458,7 @@ export async function readUsageSnapshot(input: {
 
   const spentCredits = breakdown[0]?.spentCredits ?? period.spentCredits;
   const geminiRequests = breakdown[0]?.geminiRequests ?? period.geminiRequests;
-  const percent = usagePercent({ ...period, spentCredits, geminiRequests });
+  const percent = usagePercent({ allowanceCredits: period.allowanceCredits, spentCredits });
   const remainingCredits = Math.max(0, period.allowanceCredits - spentCredits);
 
   let estimatedRequestsRemaining: number | null = null;

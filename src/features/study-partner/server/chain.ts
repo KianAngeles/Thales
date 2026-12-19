@@ -30,7 +30,8 @@ import {
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
 import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type {
   GroundingLevel,
   PreferredProvider,
@@ -334,15 +335,15 @@ function buildAttempts(input: StudyPartnerChainInput, grounding: FallbackGroundi
 
   // Sorted, not assembled in order: the preference moves the queue and cannot
   // shorten it. Turning fallback off is the one thing this setting must never
-  // be able to do.
-  return orderAttemptsByPreference(attempts, input.preferredProvider);
+  // be able to do. Only the day's Gemini limit takes an attempt away.
+  return attemptsForTurn(attempts, input.preferredProvider, input.document);
 }
 
 export async function* streamStudyPartnerReply(
   input: StudyPartnerChainInput,
 ): AsyncGenerator<StudyPartnerChainEvent, void, void> {
   const grounding = resolveFallbackGrounding(input.document);
-  const attempts = buildAttempts(input, grounding);
+  const attempts = await buildAttempts(input, grounding);
 
   if (attempts.length === 0) {
     throw new Error(
@@ -525,7 +526,7 @@ export async function generateChatTitle(input: { message: string; reply: string 
     }
   }
 
-  if (isGeminiConfigured()) {
+  if (isGeminiConfigured() && !geminiLimit()) {
     try {
       const title = sanitizeTitle(await generateGeminiText(prompt));
 

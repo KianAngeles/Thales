@@ -54,6 +54,7 @@ import {
   buildSourcePack,
 } from "@/src/features/research/server/citation-validation";
 import { writeGeneratedProse } from "@/src/features/research/server/section-draft";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import type { GeneratedProse } from "@/src/features/research/server/drafting";
 
 // The section's sources are s1 and s2. The project also has s3, which this
@@ -243,4 +244,11 @@ describe("a critique report has no path into the section", () => {
     expect(keys.filter((key) => columns.includes(key))).toEqual([]);
     expect(Object.isFrozen(report)).toBe(true);
   });
+});
+
+it("refuses a critique at the day's Gemini limit when nothing else is configured", async () => {
+  const run = withGeminiLimit(async () => { throw new Error("limit"); }, () => runSectionCritique(input));
+
+  await expect(run).rejects.toThrow("limit");
+  expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
 });

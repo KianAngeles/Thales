@@ -1,7 +1,7 @@
 import "server-only";
 
 import { AiProvider, DraftAssistMode } from "@prisma/client";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   ADVICE_MOOD_RULES,
@@ -651,7 +651,7 @@ export async function runSectionProse(
     prompt: (strict) => buildProsePrompt(input, mode, { strict }),
     overhead: (strict) => buildProsePrompt(emptyCards(input), mode, { strict }),
     sourceCount: input.sectionPack.packed.length,
-    attempts: orderAttemptsByPreference(
+    attempts: await attemptsForTurn(
       buildAttempts(proseSchema(mode, input.section.format?.diagram), `research_section_${noun}`, MAX_OUTPUT_TOKENS[mode]),
       preferredProvider,
     ),
@@ -691,7 +691,7 @@ export async function runSectionCoach(
     overhead: (strict) =>
       buildCoachPrompt({ ...emptyCards(input), studentText: input.studentText }, { strict }),
     sourceCount: input.sectionPack.packed.length,
-    attempts: orderAttemptsByPreference(
+    attempts: await attemptsForTurn(
       buildAttempts(COACH_SCHEMA, "research_section_coach", MAX_OUTPUT_TOKENS.COACH),
       preferredProvider,
     ),
