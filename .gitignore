@@ -13,6 +13,9 @@
 # testing
 /coverage
 
+# local measurement scripts and their output
+/.measure/
+
 # next.js
 /.next/
 /out/
