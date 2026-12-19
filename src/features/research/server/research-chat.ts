@@ -9,6 +9,7 @@ import {
   chatSourceLabel,
 } from "@/src/features/research/domain/chat-source-labels";
 import {
+  rankChatSources,
   selectChatSources,
   type ChatSourceSelection,
   type SelectableSource,
@@ -20,6 +21,7 @@ import {
   packFromSources,
   renderPack,
   restrictPack,
+  type SourcePackResult,
 } from "@/src/features/research/server/source-pack";
 
 // The project chat's grounding: the whole source pack, as one context.
@@ -52,6 +54,12 @@ export type ResearchChatContext = {
   notSent: Array<{ id: string; label: string; cite: string }>;
   /** Sources that could not take part, for the reply to be honest about. */
   excluded: Array<{ title: string; reason: string }>;
+  /**
+   * This turn with fewer papers, for when no provider can take them all:
+   * largest first, the least useful paper gone each time. Whole papers only,
+   * and never without one the question names.
+   */
+  smaller?: () => ResearchChatContext[];
 };
 
 const CHAT_RULES = [
@@ -116,6 +124,18 @@ export async function buildResearchChatContext(
     };
   };
 
+  const selectable = () => full.packed.map(({ id }): SelectableSource => {
+    const card = readSourceCard(rowById.get(id)?.sourceCard);
+
+    return {
+      ...labelled(id),
+      id,
+      objective: card?.objective ?? "",
+      findings: card?.findings.map((finding) => finding.claim) ?? [],
+      relevance: card?.relevanceToQuestion ?? "",
+    };
+  });
+
   let selection: ChatSourceSelection;
 
   const readable = new Set(full.packed.map(({ id }) => id));
@@ -128,81 +148,93 @@ export async function buildResearchChatContext(
       ? { ids: reused, mode: "subset", reason: "subset" }
       : { ids: full.packed.map(({ id }) => id), mode: "all", reason: "whole-project" };
   } else {
-    const selectable: SelectableSource[] = full.packed.map(({ id }) => {
-      const card = readSourceCard(rowById.get(id)?.sourceCard);
-
-      return {
-        ...labelled(id),
-        id,
-        objective: card?.objective ?? "",
-        findings: card?.findings.map((finding) => finding.claim) ?? [],
-        relevance: card?.relevanceToQuestion ?? "",
-      };
-    });
-
     selection = selectChatSources({
       question: options.question,
       recentCitedIds: options.recentCitedIds ?? [],
-      sources: selectable,
+      sources: selectable(),
     });
   }
 
-  const pack = selection.mode === "all" ? full : restrictPack(full, selection.ids);
-  const chosen = new Set(pack.sourceIds);
-  const notSent = full.packed
-    .filter(({ id }) => !chosen.has(id))
-    .map(({ id }) => ({
-      id,
-      label: chatSourceLabel(labelled(id)),
-      cite: chatSourceCite(labelled(id)),
-    }));
+  const compose = (pack: SourcePackResult, selection: ChatSourceSelection): ResearchChatContext => {
+    const chosen = new Set(pack.sourceIds);
+    const notSent = full.packed
+      .filter(({ id }) => !chosen.has(id))
+      .map(({ id }) => ({
+        id,
+        label: chatSourceLabel(labelled(id)),
+        cite: chatSourceCite(labelled(id)),
+      }));
 
-  // The model must be able to see a named author on the card itself; the
-  // "Also in this project" list shows authors, so without this a sent paper
-  // looks absent when asked about by author. Outside the card budget.
-  const authorLines = new Map<string, string>();
+    // The model must be able to see a named author on the card itself; the
+    // "Also in this project" list shows authors, so without this a sent paper
+    // looks absent when asked about by author. Outside the card budget.
+    const authorLines = new Map<string, string>();
 
-  for (const { id } of pack.packed) {
-    const names = formatAuthorList(readAuthors(rowById.get(id)?.authors));
+    for (const { id } of pack.packed) {
+      const names = formatAuthorList(readAuthors(rowById.get(id)?.authors));
 
-    if (names) {
-      authorLines.set(id, `Authors: ${names}`);
+      if (names) {
+        authorLines.set(id, `Authors: ${names}`);
+      }
     }
-  }
 
-  const text = [
-    ...CHAT_RULES,
-    "",
-    `The project: ${projectTitle}`,
-    `The ${pack.packed.length} sources:`,
-    renderPack(pack.packed, { numberFindings: true, headerLines: authorLines }),
-    ...(selection.mode === "subset" && notSent.length > 0
-      ? ["", NOT_SENT_HEADER, ...notSent.map((entry) => entry.label)]
-      : []),
-  ].join("\n");
+    const text = [
+      ...CHAT_RULES,
+      "",
+      `The project: ${projectTitle}`,
+      `The ${pack.packed.length} sources:`,
+      renderPack(pack.packed, { numberFindings: true, headerLines: authorLines }),
+      ...(selection.mode === "subset" && notSent.length > 0
+        ? ["", NOT_SENT_HEADER, ...notSent.map((entry) => entry.label)]
+        : []),
+    ].join("\n");
+
+    return {
+      // `extractedText` rather than a file: there is no PDF here, and every
+      // provider in the chain can read this. `hasPdfSource: false` keeps the
+      // degraded-grounding badge off a reply that is not degraded — it read
+      // exactly what it was meant to.
+      document: {
+        title: `${projectTitle} — sources`,
+        notes: "",
+        hasPdfSource: false,
+        extractionStatus: DocumentExtractionStatus.READY,
+        extractedText: text,
+      },
+      sourceCount: pack.packed.length,
+      sourceIds: pack.sourceIds,
+      findingIdsBySource: Object.fromEntries(pack.packed.map(({ id, findingIds }) => [id, findingIds ?? []])),
+      availableCount: full.packed.length,
+      selection,
+      notSent,
+      excluded: full.excluded.map((entry) => ({
+        title: entry.title,
+        reason: entry.reason,
+      })),
+    };
+  };
+
+  const pack = selection.mode === "all" ? full : restrictPack(full, selection.ids);
 
   return {
-    // `extractedText` rather than a file: there is no PDF here, and every
-    // provider in the chain can read this. `hasPdfSource: false` keeps the
-    // degraded-grounding badge off a reply that is not degraded — it read
-    // exactly what it was meant to.
-    document: {
-      title: `${projectTitle} — sources`,
-      notes: "",
-      hasPdfSource: false,
-      extractionStatus: DocumentExtractionStatus.READY,
-      extractedText: text,
+    ...compose(pack, selection),
+    smaller: () => {
+      const { named, others } = rankChatSources({ question: options.question ?? "", sources: selectable() });
+      const ranked = [...named, ...others].filter((id) => pack.sourceIds.includes(id));
+      const fewest = Math.max(1, named.filter((id) => pack.sourceIds.includes(id)).length);
+
+      return Array.from({ length: Math.max(0, ranked.length - fewest) }, (_, dropped) => {
+        const kept = new Set(ranked.slice(0, ranked.length - 1 - dropped));
+
+        // Packed afresh from the rows, so a card the whole project's budget
+        // had shortened is whole here. In project order, like the full pack.
+        return compose(packFromSources(rows.filter((row) => kept.has(row.id))), {
+          ids: [...kept],
+          mode: "subset",
+          reason: "request-size",
+        });
+      });
     },
-    sourceCount: pack.packed.length,
-    sourceIds: pack.sourceIds,
-    findingIdsBySource: Object.fromEntries(pack.packed.map(({ id, findingIds }) => [id, findingIds ?? []])),
-    availableCount: full.packed.length,
-    selection,
-    notSent,
-    excluded: pack.excluded.map((entry) => ({
-      title: entry.title,
-      reason: entry.reason,
-    })),
   };
 }
 

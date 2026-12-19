@@ -19,6 +19,32 @@ function messagesChars(messages: ChatCompletionMessage[]) {
   return messages.reduce((total, message) => total + message.content.length, 0);
 }
 
+/** Whether one request of at most `maxRequestTokens` can carry these messages whole. */
+export function requestFits(maxRequestTokens: number, messages: ChatCompletionMessage[]) {
+  return messagesChars(messages) <= promptCharBudget(maxRequestTokens);
+}
+
+/**
+ * The refusal for a request `provider` is known to be too small for, raised
+ * instead of sending one that could only fail.
+ */
+export function tooLargeFor(
+  provider: Pick<OpenAiCompatibleProvider, "label" | "maxRequestTokens">,
+  what: string,
+) {
+  return new ProviderRequestError(
+    provider.label,
+    `${provider.label} accepts too little in one request to read ${what}.`,
+    {
+      kind: "too_large",
+      status: null,
+      retryAfterSeconds: null,
+      tokenLimit: provider.maxRequestTokens ?? null,
+      requestedTokens: null,
+    },
+  );
+}
+
 /**
  * The grounding one request to `provider` can carry, beside everything else
  * `build` puts in the prompt (#95).
@@ -55,17 +81,7 @@ export function groundingFor(
   }
 
   if (room < MIN_FITTED_GROUNDING_CHARS) {
-    throw new ProviderRequestError(
-      provider.label,
-      `${provider.label} accepts too little in one request to read this document.`,
-      {
-        kind: "too_large",
-        status: null,
-        retryAfterSeconds: null,
-        tokenLimit: provider.maxRequestTokens,
-        requestedTokens: null,
-      },
-    );
+    throw tooLargeFor(provider, "this document");
   }
 
   const fitted = resolveFallbackGrounding(document, { maxChars: room });

@@ -426,6 +426,13 @@ it("Confirm sends ask-all with the quoted credits and labels the question", asyn
   expect(screen.getAllByRole("button", { name: askAllName })).toHaveLength(1);
 });
 
+it("prices only the papers that fit, and says so, when not all of them do", async () => {
+  request.mockResolvedValueOnce(json({ credits: 70, question: "What helps sleep?", givenCount: 7, availableCount: 12 }));
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  fireEvent.click(screen.getByRole("button", { name: askAllName }));
+  expect(await screen.findByText("Ask again using 7 of 12 papers · up to 70 credits")).toBeTruthy();
+});
+
 it("Cancel puts the line back and returns focus to Ask again using all", async () => {
   request.mockResolvedValueOnce(json({ credits: 70, question: "What does Smith say?" }));
   renderWithCount([q, answer({ givenCount: 4 })]);

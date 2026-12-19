@@ -63,7 +63,7 @@ it("trims the history it builds: older replies shortened, the last 3 exchanges w
     content: index % 2 === 0 ? "Question " + index : storeResearchReply(long, false),
   }));
   findFlags.mockResolvedValueOnce([{ messageId: "m1", reason: "NO_SOURCE" }]);
-  const history = await buildResearchHistory("u1", messages, pack);
+  const history = (await buildResearchHistory("u1", messages))(pack);
   expect(history).toHaveLength(12);
   expect(history[1].content).toBe(replyFlagNotice("NO_SOURCE"));
   for (const index of [3, 5]) {

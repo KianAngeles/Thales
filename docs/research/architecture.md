@@ -110,6 +110,14 @@ The day has **two limits**, and they stop different things:
   student's preferred order (`lib/ai/turn-attempts.ts`), and only a PDF that
   Gemini has to open itself is refused.
 
+A provider can also be too small for one request: Groq's free tier takes 8,000
+tokens. Synthesis and drafting skip it for a pack that does not fit. The project
+chat does too, and when no other provider answers it sends Groq fewer **whole**
+papers (named ones first, then by the chat selector's score), lists the rest as
+not included, and saves the reply with the papers it was really given
+(`server/chat-request.ts`). A card is never cut: its findings would be read
+under the label of the paper before it.
+
 Eighteen. A student adding twelve papers and synthesising them would, done
 naively, spend twelve Gemini requests on reading PDFs plus one on synthesis, and
 have four left for the rest of the day across the entire app. Research would

@@ -8,7 +8,8 @@ import {
   type AskAgainReason,
 } from "@/src/features/research/domain/chat-reply";
 import { REPLY_FLAG_LABELS } from "@/src/features/research/domain/reply-flags";
-import { buildResearchHistory, type HistoryMessage } from "@/src/features/research/server/chat-history";
+import { buildResearchHistory, type HistoryMessage, type ResearchHistory } from "@/src/features/research/server/chat-history";
+import { planResearchChat, type ResearchChatPlan, type ResearchChatRequest } from "@/src/features/research/server/chat-request";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import {
   buildResearchChatContext,
@@ -29,6 +30,8 @@ export type AskAgainMode = "flag" | "all";
 
 export type AskAgainInput = {
   userId: string;
+  /** What the student asked to be called: it is part of the prompt. */
+  displayName: string | null | undefined;
   projectId: string;
   projectTitle: string;
   sessionId: string;
@@ -39,7 +42,8 @@ export type AskAgainInput = {
 export type AskAgainTurn = {
   question: string;
   reason: AskAgainReason;
-  history: { role: "USER" | "ASSISTANT"; content: string }[];
+  /** The window before the question, numbered for the papers it is sent with. */
+  historyFor: (context: ResearchChatContext) => ResearchHistory;
   /** What the model is told besides the question; none for `all`. */
   instruction: string | null;
 };
@@ -113,7 +117,7 @@ export async function buildAskAgainTurn(
   const options = !found
     ? {}
     : input.mode === "all"
-      ? { all: true }
+      ? { all: true, question: found.question }
       : { question: found.question, recentCitedIds: found.recentCitedIds };
   const context = await buildResearchChatContext(input.userId, input.projectId, input.projectTitle, options);
   if (!context || !found) return { context, turn: null };
@@ -123,7 +127,7 @@ export async function buildAskAgainTurn(
     turn: {
       question: found.question,
       reason: found.reason,
-      history: await buildResearchHistory(input.userId, found.before, context),
+      historyFor: await buildResearchHistory(input.userId, found.before),
       instruction: found.instruction,
     },
   };
@@ -132,9 +136,11 @@ export async function buildAskAgainTurn(
 export type PreparedAskAgain =
   | { status: "no-sources" }
   | { status: "no-reply" }
+  /** No provider open to this student can take even its fewest papers. */
+  | { status: "too-large" }
   | {
     status: "ready";
-    context: ResearchChatContext;
+    plan: ResearchChatPlan & { sent: ResearchChatRequest };
     turn: AskAgainTurn;
     /** What the model is asked. */
     message: string;
@@ -152,10 +158,15 @@ export async function prepareAskAgain(input: AskAgainInput): Promise<PreparedAsk
   if (!context) return { status: "no-sources" };
   if (!turn) return { status: "no-reply" };
   const message = turn.instruction ? `${turn.question}\n\n${turn.instruction}` : turn.question;
-  const estimate = estimateChatTurn({ message, history: turn.history, document: context.document });
+  const plan = await planResearchChat({
+    userId: input.userId, displayName: input.displayName, message, context, historyFor: turn.historyFor,
+  });
+  const { sent } = plan;
+  if (!sent) return { status: "too-large" };
+  const estimate = estimateChatTurn({ message, history: sent.history, document: sent.document });
   return {
     status: "ready",
-    context,
+    plan: { ...plan, sent },
     turn,
     message,
     userContent: storeAskAgainQuestion(turn.question, turn.reason),

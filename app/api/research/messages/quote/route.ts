@@ -3,6 +3,7 @@ import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 import { prepareAskAgain, type AskAgainMode } from "@/src/features/research/server/ask-again";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
+import { researchReplyTooLarge } from "@/src/features/research/domain/chat-reply";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 
 const QUOTE_MODES: readonly AskAgainMode[] = ["flag", "all"];
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
     return finalizeResponse(NextResponse.json({ message: "That project could not be found." }, { status: 404 }));
   }
   const prepared = await prepareAskAgain({
-    userId: appUser.id, projectId, projectTitle: project.title, sessionId, messageId, mode: mode as AskAgainMode,
+    userId: appUser.id, displayName: appUser.displayName, projectId, projectTitle: project.title, sessionId, messageId, mode: mode as AskAgainMode,
   });
   if (prepared.status === "no-sources") {
     return finalizeResponse(NextResponse.json({ message: "Add a source this project can read before asking again." }, { status: 409 }));
@@ -63,5 +64,12 @@ export async function POST(request: NextRequest) {
   if (prepared.status === "no-reply") {
     return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
   }
-  return finalizeResponse(NextResponse.json({ credits: prepared.estimate.credits, question: prepared.turn.question }));
+  if (prepared.status === "too-large") {
+    return finalizeResponse(NextResponse.json({ message: researchReplyTooLarge }, { status: 413 }));
+  }
+  return finalizeResponse(NextResponse.json({
+    credits: prepared.estimate.credits, question: prepared.turn.question,
+    // Fewer than all when no provider open to this student can take them all.
+    givenCount: prepared.plan.sent.context.sourceIds.length, availableCount: prepared.plan.sent.context.availableCount,
+  }));
 }

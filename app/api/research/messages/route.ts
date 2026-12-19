@@ -34,7 +34,7 @@ import {
 import { PAPER_SEARCH_INTENT, parsePaperSearchRequest } from "@/src/features/research/domain/paper-search-intent";
 import { scholarSearchLengths } from "@/src/features/research/domain/scholar";
 import { storeFindingCitations } from "@/src/features/research/domain/chat-citations";
-import { continueResearchReply, findRealQuestion, readResearchCard, readResearchReply, recentCitedSourceIds, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
+import { continueResearchReply, findRealQuestion, readResearchCard, readResearchReply, recentCitedSourceIds, SECTION_CARD_MAX_CANDIDATES, researchReplyFailure, researchReplyTooLarge, storeResearchCard, storeResearchReply, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import { maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { suggestSearchQuery } from "@/src/features/research/domain/suggest-query";
 import { detectDraftRequest, looksLikeDraftRequest, WRITE_HANDOFF_INTENT, WRITE_HANDOFF_REPLY } from "@/src/features/research/domain/write-handoff";
@@ -42,6 +42,8 @@ import { formatFromRequest } from "@/src/features/research/domain/format-request
 import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/research/server/chat-section-card";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
+import { planResearchChat, RESEARCH_CHAT_GROUNDING, type ResearchChatPlan, type ResearchChatRequest } from "@/src/features/research/server/chat-request";
+import { ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
@@ -82,6 +84,11 @@ function noProviderResponse() {
     { message: "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat." },
     { status: 503 },
   );
+}
+
+// Before anything is saved or metered, so the question goes back to the composer.
+function tooLargeResponse() {
+  return NextResponse.json({ message: researchReplyTooLarge }, { status: 413 });
 }
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -154,8 +161,7 @@ type ReplyInput = {
   finalizeResponse: (response: NextResponse) => NextResponse;
   projectId: string;
   scope: ReturnType<typeof projectChatScope>;
-  context: NonNullable<Awaited<ReturnType<typeof buildResearchChatContext>>>;
-  history: Awaited<ReturnType<typeof buildResearchHistory>>;
+  plan: ResearchChatPlan & { sent: ResearchChatRequest };
   /** What the model is asked this turn, which is not always what is stored. */
   modelMessage: string;
   /** The student message as stored. */
@@ -173,7 +179,10 @@ type ReplyInput = {
 // and the stream. A normal turn and an ask-again turn both come through here.
 async function runMeteredReply(input: ReplyInput) {
   const selectSession = { id: true, title: true, updatedAt: true } as const;
-  const { appUser, finalizeResponse, projectId, scope, context, history, modelMessage, userContent, estimate, existingSessionId, newSessionData, askAgain, maxCredits } = input;
+  const { appUser, finalizeResponse, projectId, scope, plan, modelMessage, userContent, estimate, existingSessionId, newSessionData, askAgain, maxCredits } = input;
+  // Changes when other papers are sent than planned: the providers with room
+  // for more all failed, or Gemini's day reset in between.
+  let { context, history } = plan.sent;
   // The quote check comes before anything is metered or saved: an estimate
   // above what the student confirmed means nothing runs and the new price goes
   // back to them.
@@ -261,6 +270,7 @@ async function runMeteredReply(input: ReplyInput) {
         let interrupted = false;
         let replyProvider: AiProvider | null = null;
         let replyModel: string | null = null;
+        let failure: string = researchReplyFailure;
 
         emit({
           type: "session", sessionId: session.id,
@@ -274,24 +284,34 @@ async function runMeteredReply(input: ReplyInput) {
         try {
           for await (const event of streamStudyPartnerReply({
             message: modelMessage,
-            history,
-            document: context.document,
+            history: plan.full.history,
+            document: plan.full.document,
+            // Papers go whole or not at all: a card cut part way leaves
+            // findings under another paper's label.
+            smaller: plan.smaller,
             preferredProvider: preferences.preferredProvider,
             // Forced, whatever the student's setting. A project chat that
             // drew on general knowledge would answer questions about their
             // literature with things no paper in it says.
-            grounding: "strict",
+            grounding: RESEARCH_CHAT_GROUNDING,
             checkCompletion: true,
             displayName: appUser.displayName ?? undefined,
           })) {
             if (event.type === "meta") {
               replyProvider = event.provider;
               replyModel = event.model;
+              const sent = event.sent ?? plan.full;
+              const changed = sent.context !== context;
+              if (changed) {
+                ({ context, history } = sent);
+                console.info(`[research.chat] sent other papers than planned: given=${context.sourceIds.length} available=${context.availableCount} historyChars=${historyChars(history)}`);
+              }
               emit({
                 type: "meta",
                 provider: event.provider,
                 model: event.model,
                 sourceCount: context.sourceCount,
+                ...(changed ? { sourceIds: context.sourceIds, findingIdsBySource: context.findingIdsBySource } : {}),
               });
               continue;
             }
@@ -303,11 +323,12 @@ async function runMeteredReply(input: ReplyInput) {
           console.error("[research.chat] provider reply interrupted:", replyProvider, error);
           fullText = trimInterruptedResearchReply(fullText);
           interrupted = true;
+          if (error instanceof ProviderChainError && error.tooLarge) failure = researchReplyTooLarge;
         }
 
         try {
           if (!fullText.trim()) {
-            emit({ type: "error", message: researchReplyFailure, clearReply: true });
+            emit({ type: "error", message: failure, clearReply: true });
           } else {
             // [S2.3] becomes a stable [@source#finding] before it is stored, so
             // a card edited later cannot retarget an old chip.
@@ -462,7 +483,7 @@ export async function POST(request: NextRequest) {
     // Every read first (the papers are chosen for the re-asked question), then
     // the answers in their order: no readable sources, no provider, no reply.
     const prepared = await prepareAskAgain({
-      userId: appUser.id, projectId, projectTitle: project.title, sessionId: sessionId!, messageId: askAgainMessageId,
+      userId: appUser.id, displayName: appUser.displayName, projectId, projectTitle: project.title, sessionId: sessionId!, messageId: askAgainMessageId,
       mode: askAll ? "all" : "flag",
     });
     if (prepared.status === "no-sources") {
@@ -472,10 +493,10 @@ export async function POST(request: NextRequest) {
     if (prepared.status === "no-reply") {
       return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
     }
+    if (prepared.status === "too-large") return finalizeResponse(tooLargeResponse());
     return runMeteredReply({
       appUser, finalizeResponse, projectId, scope,
-      context: prepared.context,
-      history: prepared.turn.history,
+      plan: prepared.plan,
       modelMessage: prepared.message,
       userContent: prepared.userContent,
       estimate: prepared.estimate,
@@ -610,12 +631,15 @@ export async function POST(request: NextRequest) {
   // its answer even when no AI key is set. The context is built once, from the
   // papers this question needs: the ones it names, the ones the last two
   // replies cited when it follows up, and the ones its topic matches.
+  // If some must be dropped to fit, a Continue keeps the ones its question named.
+  const continuing = message === continueResearchReply;
+  const cutOffReplyId = earlierMessages.findLast(({ role }) => role === ChatMessageRole.ASSISTANT)?.id ?? "";
   const context = await buildResearchChatContext(appUser.id, projectId, project.title, {
-    question: message,
+    question: continuing ? findRealQuestion(earlierMessages, cutOffReplyId)?.content ?? message : message,
     recentCitedIds: recentCitedSourceIds(earlierMessages),
     // A Continue carries a follow-up cue but no question: it goes on from the
     // papers the cut-off reply was given, not from the ones it had cited.
-    ...(message === continueResearchReply ? { reuseSourceIds: interruptedReplySourceIds(earlierMessages) } : {}),
+    ...(continuing ? { reuseSourceIds: interruptedReplySourceIds(earlierMessages) } : {}),
   });
 
   if (!context) {
@@ -634,15 +658,18 @@ export async function POST(request: NextRequest) {
 
   if (!isAnyChatProviderConfigured()) return finalizeResponse(noProviderResponse());
 
-  const history = existingSession
-    ? await buildResearchHistory(appUser.id, earlierMessages, context)
-    : [];
+  const plan = await planResearchChat({
+    userId: appUser.id, displayName: appUser.displayName, message, context,
+    historyFor: await buildResearchHistory(appUser.id, earlierMessages),
+  });
+  const { sent } = plan;
+  if (!sent) return finalizeResponse(tooLargeResponse());
 
   return runMeteredReply({
-    appUser, finalizeResponse, projectId, scope, context, history,
+    appUser, finalizeResponse, projectId, scope, plan: { ...plan, sent },
     modelMessage: message,
     userContent: message,
-    estimate: estimateChatTurn({ message, history, document: context.document }),
+    estimate: estimateChatTurn({ message, history: sent.history, document: sent.document }),
     existingSessionId: existingSession?.id ?? null,
     newSessionData,
     askAgain: false,

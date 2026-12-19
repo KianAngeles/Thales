@@ -49,15 +49,21 @@ export function historyForModel(
   });
 }
 
+export type ResearchHistory = { role: "USER" | "ASSISTANT"; content: string }[];
+
 /**
  * The history the model sees for messages (oldest first), with this student's
  * flags applied, then trimmed. The messages route and both ask-again modes
- * build it here, so they trim alike.
+ * build it here, so they trim alike. Returned per pack, because its citations
+ * are numbered by the papers sent beside it, and a turn may be sent with fewer.
  */
-export async function buildResearchHistory(userId: string, messages: readonly HistoryMessage[], pack: HistoryPack) {
+export async function buildResearchHistory(
+  userId: string, messages: readonly HistoryMessage[],
+): Promise<(pack: HistoryPack) => ResearchHistory> {
   const ids = messages.filter((entry) => entry.role !== "USER").map((entry) => entry.id);
   const flags = ids.length
     ? await prisma.chatReplyFlag.findMany({ where: { userId, messageId: { in: ids } }, select: { messageId: true, reason: true } })
     : [];
-  return trimHistory(historyForModel(messages, new Map(flags.map((flag) => [flag.messageId, flag.reason])), pack));
+  const reasons = new Map(flags.map((flag) => [flag.messageId, flag.reason]));
+  return (pack) => trimHistory(historyForModel(messages, reasons, pack));
 }
