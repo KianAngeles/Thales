@@ -61,7 +61,7 @@ import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
 type Row = { id: string; role: "USER" | "ASSISTANT"; content: string; researchSourceIds?: string[] };
 const project = "project-one";
 const turnFor = async (userId: string, sessionId: string, messageId: string) =>
-  (await buildAskAgainTurn({ userId, projectId: project, projectTitle: "Sleep", sessionId, messageId, mode: "flag" })).turn;
+  (await buildAskAgainTurn({ userId, displayName: null, projectId: project, projectTitle: "Sleep", sessionId, messageId, mode: "flag" })).turn;
 const context = {
   document: { kind: "doc" }, sourceCount: 1, sourceIds: ["s1"], findingIdsBySource: {}, excluded: [],
   availableCount: 1, selection: { ids: ["s1"], mode: "all", reason: "small-project" }, notSent: [],
@@ -135,7 +135,7 @@ describe("buildAskAgainTurn", () => {
     flags.m2.note = "Paper 2 says the opposite";
     const turn = await turnFor("owner", "chat-1", "m2");
     expect(turn).toEqual({
-      question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", history: [], instruction: asNote("Paper 2 says the opposite"),
+      question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", historyFor: expect.any(Function), instruction: asNote("Paper 2 says the opposite"),
     });
   });
 
@@ -148,18 +148,19 @@ describe("buildAskAgainTurn", () => {
     thread = [...earlier, q("m1", storeAskAgainQuestion("Again?", "UNCLEAR")), a("m2"), q("m3", "Later question"), a("m4")];
     flags = { m2: { reason: "UNCLEAR", note: null }, e1: { reason: "OTHER", note: "secret note" } };
     const turn = await turnFor("owner", "chat-1", "m2");
+    const history = turn!.historyFor(context as never);
     expect(turn!.question).toBe("Again?");
-    expect(turn!.history).toHaveLength(HISTORY_WINDOW);
-    expect(turn!.history.at(-1)).toEqual({ role: "USER", content: "question 14" });
-    expect(turn!.history.map((h) => h.content).join("\n")).not.toContain("Later question");
-    expect(turn!.history.map((h) => h.content).join("\n")).not.toContain("secret note");
+    expect(history).toHaveLength(HISTORY_WINDOW);
+    expect(history.at(-1)).toEqual({ role: "USER", content: "question 14" });
+    expect(history.map((h) => h.content).join("\n")).not.toContain("Later question");
+    expect(history.map((h) => h.content).join("\n")).not.toContain("secret note");
   });
 
   it("applies the history rules: an earlier flagged reply is the notice", async () => {
     thread = [q("e0", "First?"), a("e1", "Wrong."), q("m1", "Second?"), a("m2")];
     flags = { m2: { reason: "UNCLEAR", note: null }, e1: { reason: "WRONG_PAPER", note: null } };
     const turn = await turnFor("owner", "chat-1", "m2");
-    expect(turn!.history).toEqual([{ role: "USER", content: "First?" }, { role: "ASSISTANT", content: replyFlagNotice("WRONG_PAPER") }]);
+    expect(turn!.historyFor(context as never)).toEqual([{ role: "USER", content: "First?" }, { role: "ASSISTANT", content: replyFlagNotice("WRONG_PAPER") }]);
   });
 
   it("is null for an unflagged reply, a user message, another user's flag or chat", async () => {
@@ -187,9 +188,10 @@ describe("buildAskAgainTurn", () => {
 
   it("asks with every paper and no instruction for mode all, flag or not", async () => {
     delete flags.m2;
-    const { turn } = await buildAskAgainTurn({ userId: "owner", projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2", mode: "all" });
-    expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", history: [], instruction: null });
-    expect(mocks.buildContext).toHaveBeenCalledWith("owner", project, "Sleep", { all: true });
+    const { turn } = await buildAskAgainTurn({ userId: "owner", displayName: null, projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2", mode: "all" });
+    expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", historyFor: expect.any(Function), instruction: null });
+    expect(turn!.historyFor(context as never)).toEqual([]);
+    expect(mocks.buildContext).toHaveBeenCalledWith("owner", project, "Sleep", { all: true, question: "Does sleep help memory?" });
     expect(mocks.findFlag).not.toHaveBeenCalled();
   });
 

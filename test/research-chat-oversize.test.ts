@@ -1,0 +1,375 @@
+import { AiProvider, ResearchSourceAccess, ResearchSourceState } from "@prisma/client";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// A research question bigger than one Groq request can carry. It used to be
+// sent with the middle of the pack cut out, part way through a card, and saved
+// as an answer from every paper. The real routes, context, chain, meter and
+// provider client run here; the database, sign-in, Gemini and network do not.
+
+const mocks = vi.hoisted(() => ({
+  sources: vi.fn(),
+  thread: vi.fn(),
+  saveQuestion: vi.fn(),
+  saveReply: vi.fn(),
+  period: vi.fn(),
+  reserve: vi.fn(),
+  settle: vi.fn(),
+  release: vi.fn(),
+  groq: vi.fn(),
+  openRouter: vi.fn(),
+  geminiConfigured: vi.fn(),
+  geminiChat: vi.fn(),
+  preferences: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    researchSource: { findMany: mocks.sources },
+    researchSection: { findMany: async () => [] },
+    chatSession: {
+      findFirst: async ({ select }: { select: { messages: { take?: number } } }) => {
+        const thread = mocks.thread();
+        const take = select.messages.take;
+        return { id: "chat", messages: take ? thread.slice(-take).reverse() : thread };
+      },
+      update: mocks.saveQuestion,
+    },
+    chatMessage: { create: mocks.saveReply, findMany: async () => mocks.thread() },
+    chatReplyFlag: { findMany: async () => [], findFirst: async () => null },
+  },
+}));
+vi.mock("@/src/server/guards/require-api-user", () => ({
+  requireApiUser: async () => ({
+    ok: true,
+    appUser: { id: "owner", timeZone: "UTC", displayName: "Sam" },
+    finalizeResponse: (response: Response) => response,
+  }),
+}));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: async () => ({ ok: true }), rateLimits: { chat: {} }, retryAfterSeconds: vi.fn(),
+}));
+vi.mock("@/src/features/research/server/projects", () => ({
+  readOwnedProject: async () => ({ id: "project", title: "Sleep and school", field: null, archivedAt: null, template: "IMRAD" }),
+}));
+vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: mocks.preferences }));
+vi.mock("@/src/features/usage/server/period", () => ({
+  sweepExpiredReservations: vi.fn(),
+  openPeriod: mocks.period,
+  reserveCreditsWithEntry: mocks.reserve,
+  settleReservation: mocks.settle,
+  releaseReservation: mocks.release,
+  readUsageSnapshot: async () => ({}),
+  isGeminiUsedUp: async () => {
+    const period = await mocks.period();
+    return period.geminiRequests >= period.geminiRequestAllowance;
+  },
+}));
+vi.mock("@/src/lib/ai/gemini/client", () => ({
+  isGeminiConfigured: mocks.geminiConfigured, geminiChatModel: "gemini-test", generateGeminiText: vi.fn(),
+}));
+vi.mock("@/src/lib/ai/gemini/chat", () => ({ streamGeminiStudyPartnerReply: mocks.geminiChat }));
+vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
+  ...(await importActual<typeof import("@/src/lib/ai/providers/index")>()),
+  getGroqProvider: mocks.groq,
+  getOpenRouterProvider: mocks.openRouter,
+}));
+
+import { POST } from "@/app/api/research/messages/route";
+import { POST as QUOTE } from "@/app/api/research/messages/quote/route";
+import { rankChatSources } from "@/src/features/research/domain/chat-source-selection";
+import { buildResearchChatContext, NOT_SENT_HEADER } from "@/src/features/research/server/research-chat";
+import { promptCharBudget } from "@/src/lib/ai/token-budget";
+
+const TOO_LARGE = "This question needs more of your papers than the AI can read at once. Ask about fewer papers, or try again later.";
+const GROQ_ROOM = promptCharBudget(8_000);
+
+const TOPICS = [
+  "sleep duration", "teacher workload", "screen time", "school lunches", "class size", "peer tutoring",
+  "homework load", "reading habits", "campus noise", "bullying rates", "library hours", "exam anxiety",
+];
+const fill = (word: string, chars: number) => `${word} `.repeat(Math.ceil(chars / (word.length + 1))).slice(0, chars - 1) + ".";
+
+/** About 2,100 characters rendered: the median of the cards in real projects. */
+function row(i: number) {
+  return {
+    id: `s${i}`, title: `Study of ${TOPICS[i]} number ${i}`, authors: [{ family: `Author${i}`, given: "A" }],
+    year: 2010 + i, publication: "Journal", access: ResearchSourceAccess.FULL_TEXT, state: ResearchSourceState.READ,
+    cardPartialRead: false, position: i,
+    sourceCard: {
+      objective: `Whether ${TOPICS[i]} matters.`,
+      method: { design: "Survey", sample: "200 students", instrument: "", setting: "", yearOfData: "" },
+      findings: Array.from({ length: 5 }, (_, n) => ({ id: `f${i}-${n}`, claim: fill(`result${i}x${n}`, 360), pageRef: "p. 1" })),
+      limitations: [], relevanceToQuestion: "",
+    },
+  };
+}
+
+const question = (id: string, content: string) => ({ id, role: "USER", content });
+const reply = (id: string, content: string, researchSourceIds: string[] = []) => ({ id, role: "ASSISTANT", content, researchSourceIds });
+/** Six exchanges, which trim to the history's 6,000-character limit. */
+const longThread = (replyChars = 1_700) => Array.from({ length: 6 }, (_, i) => [
+  question(`q${i}`, "Compare all my sources on sleep duration"),
+  reply(`a${i}`, `Sleep fell [S1]. ${fill("earlier", replyChars)}`, ["s11"]),
+]).flat();
+
+function provider(id: AiProvider, label: string, maxRequestTokens: number | null) {
+  return {
+    id, label, apiKey: "fixture", endpoint: `https://${label.toLowerCase()}.invalid/chat`,
+    model: `${label}-chat`, structuredModel: `${label}-json`, maxRequestTokens, headers: {}, extraBody: {},
+  };
+}
+const openRouter = () => provider(AiProvider.OPENROUTER, "OpenRouter", null);
+
+const fetchMock = vi.fn();
+type Sent = { host: string; system: string; history: string; chars: number };
+/** Each draft request: the one that carries the papers. */
+const drafts = (): Sent[] => fetchMock.mock.calls
+  .map(([url, init]) => ({ url: String(url), body: JSON.parse(String((init as RequestInit).body)) }))
+  .filter(({ body }) => !body.stream)
+  .map(({ url, body }) => ({
+    host: new URL(url).host,
+    system: body.messages[0].content,
+    history: body.messages.slice(1).map((message: { content: string }) => message.content).join("\n"),
+    chars: body.messages.reduce((total: number, message: { content: string }) => total + message.content.length, 0),
+  }));
+
+const send = (body: Record<string, unknown>) => POST(new NextRequest("http://localhost/api/research/messages", {
+  method: "POST", body: JSON.stringify({ projectId: "project", sessionId: "chat", ...body }),
+}));
+const quote = () => QUOTE(new NextRequest("http://localhost/api/research/messages/quote", {
+  method: "POST", body: JSON.stringify({ projectId: "project", sessionId: "chat", messageId: "a5", mode: "all" }),
+}));
+const events = async (response: Response) => (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+const of = (all: { type: string }[], type: string) => all.find((event) => event.type === type) as Record<string, unknown> | undefined;
+
+/** The cards in a prompt, by label, without the list of papers left out. */
+function cards(system: string) {
+  const [, ...parts] = system.split(NOT_SENT_HEADER)[0].split(/^=== \[S(\d+)\] ===\n/m);
+  return Array.from({ length: parts.length / 2 }, (_, i) => ({ label: Number(parts[i * 2]), text: parts[i * 2 + 1].trim() }));
+}
+
+async function expectWholeCards(system: string, ids: string[]) {
+  const full = cards((await buildResearchChatContext("owner", "project", "Sleep and school"))!.document.extractedText);
+  const sent = cards(system);
+  expect(sent.map((card) => card.label)).toEqual(ids.map((_, i) => i + 1));
+  expect(sent.map((card) => card.text)).toEqual(ids.map((id) => full[Number(id.slice(1))].text));
+  expect(system).not.toContain("characters from the middle of this paper");
+  const left = system.split(NOT_SENT_HEADER)[1] ?? "";
+  for (let i = 0; i < 12; i += 1) {
+    expect(left.includes(`number ${i}\n`) || left.endsWith(`number ${i}`)).toBe(!ids.includes(`s${i}`));
+  }
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
+  mocks.sources.mockResolvedValue(Array.from({ length: 12 }, (_, i) => row(i)));
+  mocks.thread.mockReturnValue(longThread());
+  mocks.saveQuestion.mockResolvedValue({ id: "chat", title: "t", updatedAt: new Date() });
+  mocks.saveReply.mockResolvedValue({ id: "new-reply" });
+  mocks.period.mockResolvedValue({ id: "period", geminiRequests: 18, geminiRequestAllowance: 18 });
+  mocks.reserve.mockResolvedValue({ id: "entry" });
+  mocks.settle.mockResolvedValue(true);
+  mocks.release.mockResolvedValue(true);
+  mocks.groq.mockReturnValue(provider(AiProvider.GROQ, "Groq", 8_000));
+  mocks.openRouter.mockReturnValue(null);
+  mocks.geminiConfigured.mockReturnValue(true);
+  mocks.geminiChat.mockImplementation(async function* () { yield "From Gemini [S1]."; });
+  mocks.preferences.mockResolvedValue({ preferredProvider: "GROQ" });
+  fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+    JSON.parse(String(init.body)).stream
+      ? new Response('data: {"choices":[{"delta":{"content":"Sleep fell [S2.1]."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+      : Response.json({
+          choices: [{ message: { content: "Sleep fell [S2.1]." }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 1000, completion_tokens: 100 },
+        }));
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+const ALL = Array.from({ length: 12 }, (_, i) => `s${i}`);
+const WHOLE_PROJECT = "Which of my sources disagree?";
+
+describe("1. a request too big for Groq", () => {
+  it("goes to OpenRouter with all 12 papers, even when Groq is preferred", async () => {
+    mocks.openRouter.mockReturnValue(openRouter());
+    const all = await events(await send({ message: WHOLE_PROJECT }));
+
+    expect(drafts().map((draft) => draft.host)).toEqual(["openrouter.invalid"]);
+    expect(drafts()[0].chars).toBeGreaterThan(GROQ_ROOM);
+    await expectWholeCards(drafts()[0].system, ALL);
+    expect(of(all, "saved")).toMatchObject({ givenCount: 12, availableCount: 12 });
+  });
+
+  it("goes to Gemini when it still has requests today", async () => {
+    mocks.period.mockResolvedValue({ id: "period", geminiRequests: 3, geminiRequestAllowance: 18 });
+    const all = await events(await send({ message: WHOLE_PROJECT }));
+    expect(of(all, "meta")).toMatchObject({ provider: "GEMINI" });
+    expect(of(all, "saved")).toMatchObject({ givenCount: 12 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("still goes to Groq when it fits", async () => {
+    mocks.openRouter.mockReturnValue(openRouter());
+    mocks.thread.mockReturnValue([]);
+    await events(await send({ message: "Explain Author3 2013" }));
+    expect(drafts().map((draft) => draft.host)).toEqual(["groq.invalid"]);
+  });
+});
+
+describe("2. only Groq is left", () => {
+  async function savedIds() {
+    expect(mocks.saveReply).toHaveBeenCalledOnce();
+    return mocks.saveReply.mock.calls[0][0].data.researchSourceIds as string[];
+  }
+
+  it("drops whole papers, keeps every label and card, and reports the real count", async () => {
+    const all = await events(await send({ message: WHOLE_PROJECT }));
+    const ids = await savedIds();
+
+    expect(drafts()).toHaveLength(1);
+    expect(drafts()[0].chars).toBeLessThanOrEqual(GROQ_ROOM);
+    expect(ids.length).toBeGreaterThanOrEqual(4);
+    expect(ids.length).toBeLessThan(12);
+    // No topic word separates these papers, so ties keep project order.
+    expect(ids).toEqual(ALL.slice(0, ids.length));
+    await expectWholeCards(drafts()[0].system, ids);
+    expect(of(all, "session")).toMatchObject({ sourceIds: ids });
+    expect(of(all, "saved")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
+    // As many as fit: one more paper would have gone over.
+    expect(drafts()[0].chars + 2_100).toBeGreaterThan(GROQ_ROOM);
+  });
+
+  it("re-asking with all papers drops them the same way", async () => {
+    const { credits } = await (await quote()).json();
+    const all = await events(await send({ intent: "ask-all", messageId: "a5", quotedCredits: credits }));
+    const ids = await savedIds();
+    await expectWholeCards(drafts()[0].system, ids);
+    // The question is about sleep duration: that paper leads, the rest tie.
+    expect(ids).toContain("s0");
+    expect(of(all, "saved")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
+  });
+
+  it("keeps a named paper and the most relevant ones over earlier ones", async () => {
+    await events(await send({ message: "Compare Author9 2019 with my sources on exam anxiety and library hours" }));
+    const ids = await savedIds();
+    expect(ids).toEqual(expect.arrayContaining(["s9", "s10", "s11"]));
+    expect(ids).toEqual([...ids].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))));
+    await expectWholeCards(drafts()[0].system, ids);
+  });
+
+  it("writes history citations for the papers that were sent", async () => {
+    await events(await send({ message: WHOLE_PROJECT }));
+    // Earlier replies cited s11, which was dropped: it must not become an [S#].
+    expect(await savedIds()).not.toContain("s11");
+    expect(drafts()[0].history).toContain("Sleep fell (Author11 2021).");
+  });
+
+  it("stores citations against the papers that were sent", async () => {
+    await events(await send({ message: "Compare Author9 2019 with my sources on exam anxiety and library hours" }));
+    const second = (await savedIds())[1];
+    expect(mocks.saveReply.mock.calls[0][0].data.content).toContain(`[@${second}#f${second.slice(1)}-0]`);
+  });
+
+  it("drops papers when OpenRouter was tried first and was busy", async () => {
+    mocks.openRouter.mockReturnValue(openRouter());
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) =>
+      url.includes("openrouter") ? Response.json({ error: { message: "busy" } }, { status: 429 }) : answer(url, init));
+    const all = await events(await send({ message: WHOLE_PROJECT }));
+    const ids = await savedIds();
+
+    expect(drafts().map((draft) => draft.host)).toEqual(["openrouter.invalid", "groq.invalid"]);
+    await expectWholeCards(drafts()[1].system, ids);
+    expect(ids.length).toBeLessThan(12);
+    // The page was told 12 when the stream opened, so it is told again.
+    expect(of(all, "session")).toMatchObject({ sourceIds: ALL });
+    expect(of(all, "meta")).toMatchObject({ provider: "GROQ", sourceIds: ids, sourceCount: ids.length });
+    expect(of(all, "saved")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
+  });
+
+  it("ranks named papers first, then by relevance, then in project order", () => {
+    const sources = ALL.map((id, i) => ({
+      id, title: `Study of ${TOPICS[i]}`, firstAuthorFamily: `Author${i}`, year: 2010 + i, objective: "", findings: [], relevance: "",
+    }));
+    const ranked = rankChatSources({ question: "Does Author7 2017 agree on library hours and homework load?", sources });
+    expect(ranked.named).toEqual(["s7"]);
+    // Two title words match s10 and one matches s6; the rest tie.
+    expect(ranked.others.slice(0, 4)).toEqual(["s10", "s6", "s0", "s1"]);
+    expect(ranked.others).toHaveLength(11);
+  });
+});
+
+describe("3. nobody can take the request", () => {
+  const nothingHappened = () => {
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.saveQuestion).not.toHaveBeenCalled();
+    expect(mocks.saveReply).not.toHaveBeenCalled();
+  };
+
+  it("says so, saves nothing and charges nothing, when not even one paper fits", async () => {
+    mocks.thread.mockReturnValue(longThread(9_000));
+    const response = await send({ message: `${WHOLE_PROJECT} ${fill("detail", 3_800)}` });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ message: TOO_LARGE });
+    nothingHappened();
+  });
+
+  it("says so rather than dropping a paper the student named", async () => {
+    const names = ALL.map((_, i) => `Author${i}`).join(", ");
+    const response = await send({ message: `Compare ${names}` });
+    expect(response.status).toBe(413);
+    expect((await response.json()).message).toBe(TOO_LARGE);
+    nothingHappened();
+  });
+
+  it("says so in the quote too", async () => {
+    mocks.thread.mockReturnValue(longThread(11_000));
+    const response = await quote();
+    expect(response.status).toBe(413);
+    expect((await response.json()).message).toBe(TOO_LARGE);
+  });
+
+  it("says so, charging nothing, when the only provider with room fails", async () => {
+    mocks.openRouter.mockReturnValue(openRouter());
+    mocks.thread.mockReturnValue(longThread(9_000));
+    fetchMock.mockImplementation(async () => Response.json({ error: { message: "busy" } }, { status: 429 }));
+    const all = await events(await send({ message: `${WHOLE_PROJECT} ${fill("detail", 3_800)}` }));
+    expect(of(all, "error")).toMatchObject({ message: TOO_LARGE, clearReply: true });
+    expect(drafts().map((draft) => draft.host)).toEqual(["openrouter.invalid"]);
+    expect(mocks.saveReply).not.toHaveBeenCalled();
+    expect(mocks.settle).not.toHaveBeenCalled();
+    expect(mocks.release).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the ordinary failure message when the request fitted", async () => {
+    mocks.thread.mockReturnValue([]);
+    fetchMock.mockImplementation(async () => Response.json({ error: { message: "busy" } }, { status: 429 }));
+    const all = await events(await send({ message: "Explain Author3 2013" }));
+    expect(of(all, "error")).toMatchObject({ message: expect.stringContaining("The reply could not be finished.") });
+  });
+});
+
+describe("4. the Ask again using all price", () => {
+  const price = async () => (await (await quote()).json()).credits as number;
+
+  it("is for the papers Groq will be sent, and is what the turn holds", async () => {
+    const groqOnly = await price();
+    mocks.openRouter.mockReturnValue(openRouter());
+    expect(groqOnly).toBeLessThan(await price());
+
+    mocks.openRouter.mockReturnValue(null);
+    const response = await send({ intent: "ask-all", messageId: "a5", quotedCredits: groqOnly });
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(mocks.reserve.mock.calls[0][0]).toMatchObject({ estimatedCredits: groqOnly });
+  });
+
+  it("is for every paper while Gemini has requests left", async () => {
+    const atLimit = await price();
+    mocks.period.mockResolvedValue({ id: "period", geminiRequests: 17, geminiRequestAllowance: 18 });
+    expect(await price()).toBeGreaterThan(atLimit);
+  });
+});

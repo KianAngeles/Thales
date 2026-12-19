@@ -61,6 +61,10 @@ export type ResearchChatProps = {
 
 const NO_TURNS: ResearchChatTurn[] = [];
 
+function readSourceIds(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : undefined;
+}
+
 /** The session event's finding numbers, keeping only well-formed entries. */
 function readFindingIdsBySource(value: unknown): Record<string, string[]> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -219,9 +223,7 @@ export function ResearchChat({
             const isNew = !sessionRef.current;
             sessionRef.current = event.sessionId;
             accepted = true;
-            const sourceIds = Array.isArray(event.sourceIds)
-              ? event.sourceIds.filter((id): id is string => typeof id === "string")
-              : undefined;
+            const sourceIds = readSourceIds(event.sourceIds);
             const findingIdsBySource = readFindingIdsBySource(event.findingIdsBySource);
             setTurns((current) => current.map((turn, index) =>
               index === current.length - 1 && turn.role === "assistant" ? { ...turn, sourceIds, findingIdsBySource } : turn));
@@ -280,10 +282,13 @@ export function ResearchChat({
             }
 
             if (event.type === "meta") {
+              // Only there when fewer papers were sent than the session event said.
+              const sourceIds = readSourceIds(event.sourceIds);
               next[next.length - 1] = {
                 ...last,
                 provider: String(event.provider),
                 model: String(event.model),
+                ...(sourceIds ? { sourceIds, findingIdsBySource: readFindingIdsBySource(event.findingIdsBySource) } : {}),
               };
             }
 

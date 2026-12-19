@@ -23,7 +23,8 @@ export type SelectableSource = {
 export type ChatSourceSelection = {
   ids: string[];
   mode: "all" | "subset";
-  reason: "small-project" | "whole-project" | "named-many" | "no-match" | "subset";
+  /** `request-size`: papers were left out because no provider could take them all. */
+  reason: "small-project" | "whole-project" | "named-many" | "no-match" | "subset" | "request-size";
 };
 
 /** The most papers sent for a question that is not about the whole project. */
@@ -204,6 +205,27 @@ function topicScore(source: SelectableSource, terms: readonly string[]): number 
 
     return total;
   }, 0);
+}
+
+/**
+ * The papers in the order they are worth keeping when not all of them fit one
+ * request: those the question names, then the rest by the same topic score the
+ * selection uses, ties in project order.
+ */
+export function rankChatSources(input: {
+  question: string;
+  sources: readonly SelectableSource[];
+}): { named: string[]; others: string[] } {
+  const { question, sources } = input;
+  const named = namedSources(question, sources);
+  const terms = distinctiveTerms(question, named, sources);
+  const others = sources
+    .filter((source) => !named.includes(source))
+    .map((source) => ({ id: source.id, score: topicScore(source, terms) }))
+    // A stable sort, so equal scores stay in project order.
+    .sort((a, b) => b.score - a.score);
+
+  return { named: named.map(({ id }) => id), others: others.map(({ id }) => id) };
 }
 
 /** `recentCitedIds` is most-recent first; ids that are not in `sources` are ignored. */

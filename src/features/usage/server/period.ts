@@ -116,6 +116,13 @@ function findLivePeriod(userId: string, now: Date) {
   });
 }
 
+/** Whether today's Gemini requests are gone. Reads only: a day not yet opened has them all. */
+export async function isGeminiUsedUp(userId: string): Promise<boolean> {
+  const period = await findLivePeriod(userId, new Date());
+
+  return period !== null && period.geminiRequests >= period.geminiRequestAllowance;
+}
+
 /**
  * The current period for a user, created on first use.
  *

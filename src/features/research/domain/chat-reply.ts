@@ -7,6 +7,8 @@ import { citedSourceIds, stableSourceCitations } from "./chat-citations";
 import { isReplyFlagReason } from "./reply-flags";
 
 export const continueResearchReply = "Continue from where you stopped, without repeating the previous points.";
+/** No provider can take the question with even its fewest papers. */
+export const researchReplyTooLarge = "This question needs more of your papers than the AI can read at once. Ask about fewer papers, or try again later.";
 export const researchReplyFailure = "The reply could not be finished. Your message is saved — try asking again.";
 
 // Keep this in Research assistant storage only. Strip it from the transcript

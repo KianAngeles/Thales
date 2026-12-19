@@ -662,3 +662,19 @@ it("resolves a streamed [S1.k] against the pack the route numbered, not the page
   expect(screen.queryByRole("link", { name: /p\. 9/ })).toBeNull();
   expect(screen.getByText("Okano 2019")).toBeTruthy();
 });
+
+it("labels citations by the papers actually sent when fewer went than first planned", async () => {
+  const sources = new Map(["paper-a", "paper-b"].map((id) => [id, { id, label: id }]));
+  request.mockResolvedValueOnce(ndjson(
+    { type: "session", sessionId: "saved-chat", sourceIds: ["paper-a", "paper-b"] },
+    { type: "meta", provider: "GROQ", model: "m", sourceIds: ["paper-b"], findingIdsBySource: {} },
+    { type: "chunk", text: "Sleep fell [S1]." },
+    { type: "saved" },
+  ));
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} sources={sources} />
+  </ProjectContextProvider>);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "Why?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect((await screen.findByRole("button", { name: /Open source/ })).textContent).toBe("paper-b");
+});
