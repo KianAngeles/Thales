@@ -10,8 +10,8 @@
 // no text yet) and otherwise starts a section of its own. Numbers are followed
 // by the main series (4., 5., or IV., V.), which only a heading recognised by
 // its words can open: see mainNumbering(). A recognised heading starts its own
-// section, except where results or discussion open with an introduction or
-// methods of their own ("4.1 Introduction" under "4. Results").
+// section, except where a section opens with an introduction of its own ("3.1
+// Introduction" under "3. Methods"), or results and discussion with a method.
 //
 // Pure, so it is tested without a provider.
 
@@ -207,6 +207,11 @@ function isFindings(kind: PaperSectionKind) {
   return kind === "results" || kind === "discussion";
 }
 
+/** "3.1 Introduction" under one of these introduces the section, not the paper. */
+function mayHaveIntroduction(kind: PaperSectionKind) {
+  return isFindings(kind) || kind === "methods" || kind === "literature";
+}
+
 function outranks(a: SectionNumber, b: SectionNumber) {
   return OUTLINE_ORDER.indexOf(a.style) < OUTLINE_ORDER.indexOf(b.style);
 }
@@ -257,8 +262,8 @@ function mainNumbering() {
     }
 
     // A book chapter with its own "1. Introduction" is numbered like a paper;
-    // a results chapter that opens with one is not.
-    if (main?.style === "chapter" && kind === "introduction" && !(above && isFindings(above.kind))) {
+    // a methods or results chapter that opens with one is not.
+    if (main?.style === "chapter" && kind === "introduction" && !(above && mayHaveIntroduction(above.kind))) {
       return moveOn();
     }
 
@@ -491,11 +496,16 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: Sta
   const afterFindings = isFindings(prev.kind);
 
   if (kind !== "other") {
-    // Results that open with their own introduction, method or summary are still
-    // the results. At the same level it is the paper's: some print Methods last.
+    // A section that opens with its own introduction or summary goes on after
+    // it, and results may open with their method. At the same level it is the
+    // paper's own section: some print Methods last.
     const subsection = c.number ? context.isMain === false : prev.level > 0 && c.level > prev.level;
+    const opening =
+      kind === "introduction" || kind === "abstract"
+        ? mayHaveIntroduction(prev.kind)
+        : (kind === "methods" || kind === "literature") && afterFindings;
 
-    return afterFindings && subsection && !isFindings(kind) && kind !== "limitations";
+    return subsection && opening;
   }
 
   if (BACK_MATTER.test(normalise(c.text))) {

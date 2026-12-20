@@ -1393,6 +1393,54 @@ describe("fix round 4: a results section's own introduction", () => {
   });
 });
 
+describe("a methods or literature section's own introduction", () => {
+  const layout = (headings: string[]) =>
+    headings.map((h, i) => (h.startsWith("#") ? `${h}\n\n${para(`S${i}`)}\n\n` : part(h, para(`S${i}`)))).join("");
+
+  it.each([
+    [["Chapter 3 Methodology", "3.1 Introduction", "3.2 Participants", "3.3 Analysis", "Chapter 4 Results"], ["methods", "results"]],
+    [["Chapter 3 Methodology", "1. Introduction", "2. Participants", "3. Analysis", "Chapter 4 Results"], ["methods", "results"]],
+    [["3. Methods", "3.1 Background", "3.2 Participants", "4. Results"], ["methods", "results"]],
+    [["III. METHODS", "A. Background", "B. Participants", "IV. RESULTS"], ["methods", "results"]],
+    [["## Methods", "### Background", "### Participants", "## Results"], ["methods", "results"]],
+    [["Chapter 2 Review of Related Literature", "2.1 Introduction", "2.2 Foreign Studies", "Chapter 3 Methodology"], ["literature", "methods"]],
+    [["2. Related Work", "2.1 Summary", "2.2 Workload", "3. Methods"], ["literature", "methods"]],
+  ])("stays with the section: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it.each([
+    // The paper's own introduction, at the same level or as a main number.
+    [["Related Work", "Introduction", "Methods"], ["literature", "introduction", "methods"]],
+    [["1. Related Work", "2. Background", "3. Methods"], ["literature", "introduction", "methods"]],
+    // A method or a framework inside the other still starts its own section.
+    [["2. Related Work", "2.1 Research Design", "3. Methods", "3.1 Conceptual Framework", "3.2 Participants"], ["literature", "methods", "methods", "literature"]],
+    [["Chapter 7 Teacher Workload", "1. Introduction", "2. The Problem", "3. Methods", "4. What the Teachers Said"], ["other", "introduction", "other", "methods", "other"]],
+  ])("does not take in a section of its own: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it("sends the participants of a methods chapter, and says the methods were read", () => {
+    const text = [
+      part("Abstract", paras("ABSTRACT", 1, 1_000)),
+      "### CHAPTER II\n\n### REVIEW OF RELATED LITERATURE\n\n",
+      part("2.1 Introduction", paras("LITOPENING", 1, 500)),
+      part("2.2 Foreign Studies", paras("LIT", 10, 2_000)),
+      "### CHAPTER III\n\n### METHODOLOGY\n\n",
+      part("3.1 Introduction", paras("OPENING", 1, 300)),
+      part("3.2 Participants", paras("PARTICIPANTS", 1, 500)),
+      part("3.3 Analysis", paras("ANALYSIS", 4, 700)),
+      "### CHAPTER IV\n\n### RESULTS AND DISCUSSION\n\n" + paras("RESULTS", 8, 1_500),
+    ].join("");
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("PARTICIPANTS-1");
+    expect(result.readParts).toEqual(expect.arrayContaining(["methods", "results"]));
+    expect(result.readParts).not.toContain("introduction");
+    expect([...result.readParts!, ...result.skippedParts!]).toContain("literature");
+  });
+});
+
 describe("the start-and-end cut, which document chat still uses", () => {
   it("still cuts a sectioned paper to its start and its end", () => {
     const text = longPaper();
