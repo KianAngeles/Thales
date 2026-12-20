@@ -1320,6 +1320,78 @@ describe("fix round 4: what may set the main section's number", () => {
   });
 });
 
+describe("fix round 4: a results section's own introduction", () => {
+  // A heading may carry its own #s; the rest are ###.
+  const layout = (headings: string[]) =>
+    headings.map((h, i) => (h.startsWith("#") ? `${h}\n\n${para(`S${i}`)}\n\n` : part(h, para(`S${i}`)))).join("");
+
+  it.each([
+    [["CHAPTER IV", "RESULTS AND DISCUSSION", "4.1 Introduction", "4.2 Teacher Load", "4.3 Sleep", "CHAPTER V", "Conclusions"], ["results", "results", "other", "discussion"]],
+    [["CHAPTER IV", "1. Introduction", "2. Teacher Load", "3. Sleep"], ["results"]],
+    [["4. Results", "4.1 Background", "4.2 Teacher Load", "5. Discussion"], ["results", "discussion"]],
+    [["4. Results", "1. Background", "2. Teacher Load", "5. Discussion"], ["results", "discussion"]],
+    [["5. Discussion", "5.1 Summary", "5.2 Comparison", "6. Ethics"], ["discussion", "other"]],
+    [["IV. RESULTS", "A. Research Design", "B. Teacher Load", "V. DISCUSSION", "A. Theoretical Framework", "B. Meaning"], ["results", "discussion"]],
+    [["## Results", "### Background", "### Teacher Load", "## Discussion"], ["results", "discussion"]],
+  ])("stays with the results or discussion: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it.each([
+    // Printed after the discussion, at the same level or as the next number.
+    [["Results", "Discussion", "Methods"], ["results", "discussion", "methods"]],
+    [["3. Results", "4. Discussion", "5. Methods"], ["results", "discussion", "methods"]],
+    [["Method", "Results", "Method", "Results", "Discussion"], ["methods", "results", "methods", "results", "discussion"]],
+    [["#### Discussion", "### Methods"], ["discussion", "methods"]],
+    // Subsections that were sections of their own still are.
+    [["4. Results", "4.1 Findings", "5. Discussion", "5.1 Limitations", "5.2 Implications"], ["results", "results", "discussion", "limitations", "discussion"]],
+  ])("does not take in a section of its own: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it("does not deepen a markdown heading under a plain numbered one", () => {
+    const body = `4. Discussion\n\n${para("D")}\n\n${part("Methods", para("M"))}`;
+
+    expect(sectionKinds(body)).toEqual(["discussion", "methods"]);
+  });
+
+  it("starts the paper again after a numbered contents list", () => {
+    const contents = ["1. Introduction", "2. Methods", "3. What the Teachers Said", "4. Discussion"];
+    const body = contents.map((h) => `### ${h}\n\n`).join("") + layout([...contents, "5. Ethics"]);
+    const kinds = ["introduction", "methods", "other", "discussion"];
+
+    expect(sectionKinds(body)).toEqual([...kinds, ...kinds, "other"]);
+  });
+
+  it("splits at a later number when the one before it is missing", () => {
+    expect(sectionKinds(layout(["3. Methods", "5. What the Teachers Said", "6. Discussion"]))).toEqual(["methods", "other", "discussion"]);
+    expect(sectionKinds(layout(["3. Methods", "3.1 Sampling", "5. What the Teachers Said"]))).toEqual(["methods", "other"]);
+    expect(sectionKinds(layout(["3. Methods", "1. Sampling", "2. Coding", "5. Ethics"]))).toEqual(["methods"]);
+  });
+
+  it("does not take a year or a page number for a section number", () => {
+    expect(sectionKinds(layout(["4. Results", "2019 cohort", "2020 cohort", "5. Coping", "6. Discussion"]))).toEqual(["results", "other", "discussion"]);
+    expect(sectionKinds(layout(["3. Methods", "120 Journal of Education", "4. What the Teachers Said"]))).toEqual(["methods", "other"]);
+  });
+
+  it("keeps the findings of a results chapter that opens with an introduction", () => {
+    const text = [
+      part("Introduction", paras("INTRO", 3, 1_500)),
+      part("Review of Related Literature", paras("LIT", 10, 2_000)),
+      "### CHAPTER IV\n\n### RESULTS AND DISCUSSION\n\n",
+      part("4.1 Introduction", paras("OPENING", 2, 500)),
+      part("4.2 Teacher Load", paras("LOAD", 4, 1_500)),
+      part("4.3 Sleep", paras("SLEEP", 2, 1_500)),
+      "### CHAPTER V\n\n### Conclusions\n\n" + paras("DISC", 2, 1_000),
+    ].join("");
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("LOAD-4");
+    expect(result.text).toContain("SLEEP-2");
+    expect(result.skippedParts).not.toContain("results");
+  });
+});
+
 describe("the start-and-end cut, which document chat still uses", () => {
   it("still cuts a sectioned paper to its start and its end", () => {
     const text = longPaper();

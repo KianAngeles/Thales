@@ -9,7 +9,9 @@
 // section, a caption after the findings, a table header under a heading with
 // no text yet) and otherwise starts a section of its own. Numbers are followed
 // by the main series (4., 5., or IV., V.), which only a heading recognised by
-// its words can open: see mainNumbering().
+// its words can open: see mainNumbering(). A recognised heading starts its own
+// section, except where results or discussion open with an introduction or
+// methods of their own ("4.1 Introduction" under "4. Results").
 //
 // Pure, so it is tested without a provider.
 
@@ -83,7 +85,8 @@ const ABSTRACT_PARTS =
 // Roman numerals up to 39. Stricter than [ivxlc]+, which would take "civic"
 // and make "C." and "L." sections instead of lettered subsections.
 const ROMAN = "(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})";
-const NUMBER_PREFIX = /^(\d+(?:\.\d+)*)\.?\s/;
+// Two digits at most: "2019 cohort" and "120 Journal of Education" are not numbered.
+const NUMBER_PREFIX = /^(\d{1,2}(?:\.\d+)*)\.?\s/;
 const ROMAN_PREFIX = new RegExp(`^(${ROMAN})\\.\\s`, "i");
 const LETTER_PREFIX = /^[A-Z]\.\s+/;
 // "Chapter 4", "CHAPTER IV - RESULTS", "Chapter 5: Discussion", "Chapter 4. Results".
@@ -200,6 +203,10 @@ const CHAPTER_NUMBER: SectionNumber = { style: "chapter", parts: [] };
 /** Outline order: a lettered heading after a numbered one is a part of it. */
 const OUTLINE_ORDER: SectionNumber["style"][] = ["chapter", "roman", "arabic", "letter", "roman lower"];
 
+function isFindings(kind: PaperSectionKind) {
+  return kind === "results" || kind === "discussion";
+}
+
 function outranks(a: SectionNumber, b: SectionNumber) {
   return OUTLINE_ORDER.indexOf(a.style) < OUTLINE_ORDER.indexOf(b.style);
 }
@@ -210,47 +217,58 @@ function outranks(a: SectionNumber, b: SectionNumber) {
  * - The first recognised heading with a number opens the series. Until then a
  *   number may be the title page's ("3 College of Education"), so it says nothing.
  * - A recognised heading with a later number moves the series on.
- * - An unrecognised one does so only as the very next number, and only when it
- *   is not the next item of a list inside the section: 5. after 4. Results is
- *   a new section, but not after 4. Results, 1., 2., 3., 4.
+ * - An unrecognised one does so too, until a list (1., 2., ...) has begun inside
+ *   the section. Then it must be the very next main number and not the list's
+ *   next item: after 4. Results, 1., 2. a 5. is a new section, but not after
+ *   4. Results, 1., 2., 3., 4.
+ * - A main heading printed again takes the series back to it: the paper itself
+ *   after its contents list, or a heading repeated on the next page.
  * - Any other number (a lower one, 5.1, another style) is inside the section.
  *
  * Returns whether a heading's number is a main section's; null if it cannot
  * tell because no series is open yet. `above` is the section it comes after.
  */
 function mainNumbering() {
-  let main: { style: SectionNumber["style"]; value: number; title: string } | null = null;
-  /** The last item of the list (1., 2., ...) inside the main section. */
+  let main: { style: SectionNumber["style"]; value: number } | null = null;
+  const printed = new Set<string>();
+  /** The last item of the list inside the main section; 0 if none has begun. */
   let listItem = 0;
 
   return (
     { text, number }: { text: string; number: SectionNumber },
     kind: PaperSectionKind,
-    above: SectionNumber | null,
+    above: Working | undefined,
   ): boolean | null => {
     const recognised = kind !== "other";
     const { style, parts } = number;
     const [value] = parts;
-    const title = normalise(text);
+    const whole = parts.length === 1;
+    const printedAs = `${parts.join(".")} ${normalise(text)}`;
     const moveOn = () => {
-      main = { style, value, title };
+      main = { style, value };
+      printed.add(printedAs);
       listItem = 0;
 
       return true;
     };
 
-    // A book chapter with its own "1. Introduction" is numbered like a paper.
-    if (style === "chapter" || (main?.style === "chapter" && kind === "introduction")) {
+    if (style === "chapter") {
+      return moveOn();
+    }
+
+    // A book chapter with its own "1. Introduction" is numbered like a paper;
+    // a results chapter that opens with one is not.
+    if (main?.style === "chapter" && kind === "introduction" && !(above && isFindings(above.kind))) {
       return moveOn();
     }
 
     if (main === null) {
       if (recognised) {
         // "A. Background" under "I. The Problem" is not what the series counts.
-        return above && outranks(above, number) ? null : moveOn();
+        return above?.number && outranks(above.number, number) ? null : moveOn();
       }
 
-      return above?.style === style && parts.length > above.parts.length ? false : null;
+      return above?.number?.style === style && parts.length > above.number.parts.length ? false : null;
     }
 
     if (style !== main.style) {
@@ -258,19 +276,17 @@ function mainNumbering() {
     }
 
     const nextInList = value === listItem + 1;
-    // The same number again: the heading reprinted on its next page, or the
-    // real 3. Methods after a 3. inside section 2.
-    const again = value === main.value && (title === main.title || !nextInList);
+    const movesOn = recognised
+      ? value > main.value || printed.has(printedAs) || (whole && value === main.value && !nextInList)
+      : whole &&
+        value > main.value &&
+        (listItem === 0 || (value === main.value + 1 && !nextInList));
 
-    if (
-      recognised
-        ? value > main.value || again
-        : parts.length === 1 && value === main.value + 1 && !nextInList
-    ) {
+    if (movesOn) {
       return moveOn();
     }
 
-    if (parts.length === 1) {
+    if (whole) {
       listItem = value;
     }
 
@@ -462,7 +478,7 @@ type StayContext = {
   isMain: boolean | null;
 };
 
-/** Does `c`, a heading that is not a section of its own kind, belong to `prev`? */
+/** Does `c` belong to the section `prev`, rather than start one of its own? */
 function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: StayContext) {
   if (prev.preface || c.chapter) {
     return false;
@@ -472,11 +488,19 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: Sta
     return context.absorbIntoAbstract && insideAbstract(prev, c, kind, context.sameKindLater);
   }
 
-  if (kind !== "other" || BACK_MATTER.test(normalise(c.text))) {
-    return false;
+  const afterFindings = isFindings(prev.kind);
+
+  if (kind !== "other") {
+    // Results that open with their own introduction, method or summary are still
+    // the results. At the same level it is the paper's: some print Methods last.
+    const subsection = c.number ? context.isMain === false : prev.level > 0 && c.level > prev.level;
+
+    return afterFindings && subsection && !isFindings(kind) && kind !== "limitations";
   }
 
-  const afterFindings = prev.kind === "results" || prev.kind === "discussion";
+  if (BACK_MATTER.test(normalise(c.text))) {
+    return false;
+  }
 
   if (c.number) {
     // With no main series yet, a number under findings is one of its subsections.
@@ -574,7 +598,7 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
       between: body.slice(prev?.lastHeadingEnd ?? 0, c.lineStart),
       sameKindLater,
       absorbIntoAbstract,
-      isMain: number && isMainNumber({ text: c.text, number }, kind, prev?.number ?? null),
+      isMain: number && isMainNumber({ text: c.text, number }, kind, prev),
     };
 
     if (prev && stays(prev, c, kind, context)) {
