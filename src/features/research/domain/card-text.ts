@@ -12,12 +12,29 @@
 // 1. **Drop the reference list.** It is often a fifth or more of a paper's
 //    extraction, holds no findings, and is exactly where an author-year a card
 //    must never repeat comes from. Losing it is not a partial read.
-// 2. **Keep the beginning and the end.** The abstract, introduction and method
-//    open a paper; the discussion, limitations and conclusion close it — which
-//    between them are most of what a card records. The middle goes, with a
-//    marker the model reads saying how much, and that *is* a partial read.
+// 2. **Keep the parts that hold findings.** The paper is split at its headings
+//    and filled by priority: abstract, results, discussion, limitations, then
+//    the start of the method and of the introduction, then anything else, and
+//    the literature review last. What does not fit is cut at a paragraph or
+//    left out, each with a marker the model reads, and that *is* a partial
+//    read. When the headings cannot be trusted (fewer than two recognised, no
+//    results or discussion among them, or a section read that would hold less
+//    than half the budget) it falls back to the **start and the end** instead:
+//    the middle goes, with a marker saying how much. Document chat always uses
+//    that start-and-end cut.
 //
 // Pure, so the budget arithmetic is tested without a provider.
+
+import {
+  HEADING_LINE,
+  classifyHeading,
+  splitPaperSections,
+  type PaperSection,
+  type PaperSectionKind,
+} from "./paper-sections";
+
+export { classifyHeading, splitPaperSections };
+export type { PaperSection, PaperSectionKind };
 
 /** Of the space kept, how much goes to the start. The rest is the end. */
 const HEAD_SHARE = 0.6;
@@ -43,6 +60,10 @@ export type FittedPaperText = {
   omittedChars: number;
   /** The card will not have read the whole paper. */
   partialRead: boolean;
+  /** Kinds of section the card was built from. Null: whole paper, or start-and-end cut. */
+  readParts: PaperSectionKind[] | null;
+  /** Kinds left out or cut short. Null when readParts is. */
+  skippedParts: PaperSectionKind[] | null;
 };
 
 /**
@@ -98,12 +119,13 @@ function cutAtWhitespace(text: string, at: number, direction: "back" | "forward"
 }
 
 /**
- * The paper, fitted to `maxChars`.
+ * The paper's start and end, with the middle left out.
  *
  * Never longer than `maxChars`, marker included — the budget is a hard ceiling
- * someone else's API enforces, not a target.
+ * someone else's API enforces, not a target. What document chat uses, and what
+ * card reading falls back to.
  */
-export function fitPaperText(extractedText: string, maxChars: number): FittedPaperText {
+export function fitPaperEnds(extractedText: string, maxChars: number): FittedPaperText {
   const originalChars = extractedText.length;
   const stripped = stripReferenceList(extractedText);
   const body = stripped.text;
@@ -115,6 +137,8 @@ export function fitPaperText(extractedText: string, maxChars: number): FittedPap
       referencesRemoved: stripped.removed,
       omittedChars: 0,
       partialRead: false,
+      readParts: null,
+      skippedParts: null,
     };
   }
 
@@ -138,5 +162,302 @@ export function fitPaperText(extractedText: string, maxChars: number): FittedPap
     referencesRemoved: stripped.removed,
     omittedChars,
     partialRead: true,
+    readParts: null,
+    skippedParts: null,
   };
+}
+
+const PRIORITY: PaperSectionKind[] = [
+  "abstract",
+  "results",
+  "discussion",
+  "limitations",
+  "methods",
+  "introduction",
+  "other",
+  "literature",
+];
+
+/** Only these may be shortened without it counting as skipped. */
+const SHORTENED_KINDS: PaperSectionKind[] = ["methods", "introduction"];
+/** Front matter that is left out is reported only when it is this much. */
+const MIN_FRONT_MATTER_SKIPPED = 500;
+
+const METHODS_CHARS = 1_500;
+const INTRODUCTION_CHARS = 1_500;
+/** The least of a section worth sending when it has to be cut mid-paragraph. */
+const MIN_CUT_CHARS = 200;
+const MARKER_SHARE = 0.25;
+const OTHER_MARKER_SHARE = 0.1;
+/** Below this share of the budget, the start and end read more of the paper. */
+const MIN_FILL_SHARE = 0.5;
+
+const PAGE_LINE = /^\[Page (\d+)\]$/;
+
+type Part = {
+  section: PaperSection;
+  /** The section's text without trailing page markers. */
+  clean: string;
+  label: string;
+  preface: boolean;
+  /** More than a heading, page markers and running headers. */
+  hasBody: boolean;
+  /** The page marker in force where the section starts, as a line. */
+  pagePrefix: string;
+};
+
+type Kept = { text: string; bodyChars: number; cut: boolean };
+
+/** Where the first line that is not a heading or page marker starts; -1 if none. */
+function firstBodyText(text: string, skipFirstLine: boolean) {
+  let at = 0;
+
+  for (const [i, line] of text.split("\n").entries()) {
+    const t = line.trim();
+
+    if (!(skipFirstLine && i === 0) && t !== "" && !PAGE_LINE.test(t) && !HEADING_LINE.test(t)) {
+      return at;
+    }
+
+    at += line.length + 1;
+  }
+
+  return -1;
+}
+
+function hasBodyText(text: string, skipFirstLine: boolean) {
+  return firstBodyText(text, skipFirstLine) !== -1;
+}
+
+function withoutTrailingPageMarkers(text: string) {
+  const lines = text.trim().split("\n");
+  let end = lines.length;
+
+  while (end > 0 && (lines[end - 1].trim() === "" || PAGE_LINE.test(lines[end - 1].trimEnd()))) {
+    end--;
+  }
+
+  return lines.slice(0, end).join("\n").trimEnd();
+}
+
+function toParts(body: string, sections: PaperSection[]): Part[] {
+  const pages = [...body.matchAll(/^\[Page (\d+)\]$/gm)].map((m) => ({
+    at: m.index,
+    line: m[0],
+  }));
+
+  return sections.map((section, i) => {
+    const clean = withoutTrailingPageMarkers(body.slice(section.start, section.end));
+    const preface = i === 0 && section.heading === "";
+    const page = pages.filter((p) => p.at < section.start).at(-1);
+
+    return {
+      section,
+      clean,
+      label: preface ? "Start of the paper" : section.heading,
+      preface,
+      hasBody: hasBodyText(clean, !preface),
+      pagePrefix: page && !PAGE_LINE.test(clean.split("\n", 1)[0].trim()) ? `${page.line}\n\n` : "",
+    };
+  });
+}
+
+/** The last paragraph boundary within `cap` that leaves some real text before it. */
+function lastParagraphBoundary(text: string, cap: number, skipFirstLine: boolean) {
+  const bodyFrom = firstBodyText(text, skipFirstLine);
+  let found = -1;
+
+  for (const match of text.matchAll(/\n{2,}/g)) {
+    if (bodyFrom === -1 || match.index > cap) {
+      break;
+    }
+
+    if (match.index > bodyFrom) {
+      found = match.index;
+    }
+  }
+
+  return found;
+}
+
+/**
+ * `text` cut to at most `cap` characters: at a paragraph boundary, or, where
+ * `midParagraph` allows, at whitespace when the boundary would keep less than
+ * half of what fits (a caption line before one long block).
+ */
+function shorten(text: string, cap: number, skipFirstLine: boolean, midParagraph: boolean) {
+  if (text.length <= cap) {
+    return text;
+  }
+
+  const boundary = lastParagraphBoundary(text, cap, skipFirstLine);
+
+  if (boundary !== -1 && !(midParagraph && boundary < cap / 2)) {
+    return withoutTrailingPageMarkers(text.slice(0, boundary));
+  }
+
+  const at = midParagraph ? cutAtWhitespace(text, cap, "back") : 0;
+
+  if (at >= MIN_CUT_CHARS) {
+    return withoutTrailingPageMarkers(text.slice(0, at));
+  }
+
+  return boundary === -1 ? null : withoutTrailingPageMarkers(text.slice(0, boundary));
+}
+
+/** The heading and the first real paragraph under it, at most `chars` long. */
+function openingOf(part: Part, chars: number) {
+  const firstLine = part.clean.split("\n", 1)[0];
+  const rest = part.clean.slice(firstLine.length).trim();
+  const paragraph = rest
+    .split(/\n{2,}/)
+    .find((p) => hasBodyText(`\n${p}`, true));
+
+  if (paragraph === undefined) {
+    return { text: part.clean, cut: false };
+  }
+
+  const kept = paragraph.length > chars ? shorten(paragraph, chars, false, true)! : paragraph;
+  // A page break between the heading and the paragraph goes with the paragraph.
+  const page = [...rest.slice(0, rest.indexOf(paragraph)).matchAll(/^\[Page \d+\]$/gm)].at(-1);
+  const text = `${firstLine}\n\n${page ? `${page[0]}\n\n` : ""}${kept}`;
+
+  return { text, cut: part.clean.slice(part.clean.indexOf(paragraph) + kept.length).trim() !== "" };
+}
+
+/** One section as it goes in the prompt, or null if no useful part of it fits. */
+function render(part: Part, room: number): Kept | null {
+  const { kind } = part.section;
+  let target = part.clean;
+  let targetCut = false;
+
+  if (kind === "methods" && target.length > METHODS_CHARS) {
+    target = shorten(target, METHODS_CHARS, true, true)!;
+    targetCut = true;
+  } else if (kind === "introduction") {
+    ({ text: target, cut: targetCut } = openingOf(part, INTRODUCTION_CHARS));
+  }
+
+  const rest = `\n\n[… rest of ${part.label} not included …]`;
+  const whole = `${part.pagePrefix}${target}${targetCut ? rest : ""}`;
+
+  if (whole.length <= room) {
+    return { text: whole, bodyChars: target.length, cut: targetCut };
+  }
+
+  const cap = room - part.pagePrefix.length - rest.length;
+  const midParagraph = kind !== "other" && kind !== "literature";
+  const cut = cap > 0 ? shorten(target, cap, !part.preface, midParagraph) : null;
+
+  return cut === null
+    ? null
+    : { text: `${part.pagePrefix}${cut}${rest}`, bodyChars: cut.length, cut: true };
+}
+
+const leftOut = (part: Part) => `[${part.label} not included]`;
+
+/**
+ * The paper read by section, or null when its headings cannot be trusted or
+ * the result would hold less than half the budget.
+ */
+function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
+  const parts = toParts(body, splitPaperSections(body)).filter((part) => part.hasBody);
+  const recognised = parts.filter((part) => part.section.kind !== "other");
+
+  if (
+    recognised.length < 2 ||
+    !recognised.some((p) => p.section.kind === "results" || p.section.kind === "discussion")
+  ) {
+    return null;
+  }
+
+  // Reserve a line for each section that may be left out, recognised ones
+  // first, so the budget stays a ceiling with the markers in it.
+  const markers = new Set<Part>();
+  let spent = 0;
+
+  for (const [group, share] of [
+    [recognised, MARKER_SHARE],
+    [parts.filter((p) => p.section.kind === "other"), OTHER_MARKER_SHARE],
+  ] as const) {
+    let groupSpent = 0;
+
+    for (const part of group) {
+      const cost = leftOut(part).length + 2;
+
+      if (groupSpent + cost > maxChars * share) {
+        break;
+      }
+
+      markers.add(part);
+      groupSpent += cost;
+      spent += cost;
+    }
+  }
+
+  const kept = new Map<Part, Kept>();
+
+  for (const kind of PRIORITY) {
+    for (const part of parts.filter((p) => p.section.kind === kind)) {
+      const own = markers.has(part) ? leftOut(part).length + 2 : 0;
+      const piece = render(part, maxChars - spent + own - 2);
+
+      if (piece) {
+        kept.set(part, piece);
+        spent += piece.text.length + 2 - own;
+      }
+    }
+  }
+
+  const text = parts
+    .flatMap((part) => kept.get(part)?.text ?? (markers.has(part) ? [leftOut(part)] : []))
+    .join("\n\n");
+
+  if (kept.size === 0 || text.length > maxChars || text.length < maxChars * MIN_FILL_SHARE) {
+    return null;
+  }
+
+  const unique = (kinds: PaperSectionKind[]) => [...new Set(kinds)];
+  // Everything before the first recognised heading is the title page and the
+  // like. It is never "read", and its loss is reported only when it is sizeable.
+  const front = new Set(parts.slice(0, parts.findIndex((p) => p.section.kind !== "other")));
+  const frontLost = [...front].reduce((sum, p) => sum + p.clean.length - (kept.get(p)?.bodyChars ?? 0), 0);
+
+  return {
+    ...base,
+    text,
+    omittedChars: Math.max(
+      0,
+      body.length - [...kept.values()].reduce((sum, k) => sum + k.bodyChars, 0),
+    ),
+    partialRead: true,
+    readParts: unique(parts.filter((p) => kept.has(p) && !front.has(p)).map((p) => p.section.kind)),
+    skippedParts: unique(
+      parts
+        .filter((p) => {
+          const piece = kept.get(p);
+
+          if (front.has(p)) {
+            return frontLost >= MIN_FRONT_MATTER_SKIPPED && (!piece || piece.cut);
+          }
+
+          return !piece || (piece.cut && !SHORTENED_KINDS.includes(p.section.kind));
+        })
+        .map((p) => p.section.kind),
+    ),
+  };
+}
+
+/**
+ * The paper, fitted to `maxChars` by section where it can be, else by its
+ * start and end. Never longer than `maxChars`, markers included.
+ */
+export function fitPaperText(extractedText: string, maxChars: number): FittedPaperText {
+  const ends = fitPaperEnds(extractedText, maxChars);
+
+  if (!ends.partialRead) {
+    return ends;
+  }
+
+  return fitBySection(stripReferenceList(extractedText).text, maxChars, ends) ?? ends;
 }

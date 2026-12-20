@@ -35,6 +35,10 @@ import {
   type SourceCard,
 } from "@/src/features/research/domain/source-card";
 import { locateFindings } from "@/src/features/research/domain/locate-findings";
+import {
+  skippedPartNames,
+  type ReadParts,
+} from "@/src/features/research/domain/read-parts";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
 import { toMessage } from "@/src/lib/errors";
 
@@ -82,8 +86,8 @@ export type SourceCardRun = {
   degradedGrounding: boolean;
   /**
    * True when part of the paper was left out to fit the provider's request
-   * limit, so the card describes the start and end of a paper it did not read
-   * in full.
+   * limit, so the card describes part of a paper it did not read in full: the
+   * sections it kept (`readParts` on the card), or its start and end.
    */
   partialRead: boolean;
 };
@@ -105,8 +109,32 @@ const FULL_READ_CHARS = 80_000;
  */
 const MIN_PAPER_CHARS = 8_000;
 
-const PARTIAL_READ_RULE =
+export const PARTIAL_READ_RULE =
   "- Only part of this paper is below: its middle was left out to fit, and a bracketed note marks where. Describe only the text you were given, and never guess at what the missing part says — leave a field empty rather than filling it from the gap.";
+
+/**
+ * The partial-read rule for a paper cut by section: what was left out, by
+ * name, instead of "its middle". Never longer than `PARTIAL_READ_RULE`, because
+ * `paperCharBudget` reserves exactly that much room for whichever is used.
+ */
+export function sectionReadRule(parts: ReadParts): string {
+  const skipped = parts.skippedParts ?? [];
+  const names = skippedPartNames(parts);
+  const left =
+    skipped.length === 0
+      ? "some sections were shortened to fit"
+      : `left out: ${names}`;
+  // Longest first; each drops the least. The names go last, and only when the
+  // list is too long to fit beside the instructions.
+  const candidates = [
+    `- Only part of this paper is below (${left}); bracketed notes mark where. Describe only the text you were given; never guess at the rest — leave a field empty instead.`,
+    `- Only part of this paper is below (${left}); bracketed notes mark where. Never guess at the rest — leave a field empty instead.`,
+    `- Only part of this paper is below (${left}). Never guess — leave a field empty instead.`,
+    "- Only part of this paper is below. Never guess at what is missing — leave a field empty rather than filling it from the gap.",
+  ];
+
+  return candidates.find((rule) => rule.length <= PARTIAL_READ_RULE.length) ?? candidates[3];
+}
 
 /**
  * The rules that make this a description of one paper rather than a summary of
@@ -167,7 +195,11 @@ export function prepareCardPrompt(
     "",
     "Rules:",
     ...SOURCE_RULES,
-    fitted.partialRead ? PARTIAL_READ_RULE : null,
+    fitted.partialRead
+      ? fitted.readParts
+        ? sectionReadRule({ readParts: fitted.readParts, skippedParts: fitted.skippedParts })
+        : PARTIAL_READ_RULE
+      : null,
     "",
     `The paper: ${input.title}`,
     input.field ? `The student's field: ${input.field}` : null,
@@ -531,7 +563,12 @@ export async function generateSourceCardFromText(
 
       if (verdict.ok) {
         return {
-          value: locateCard(verdict.card, input.extractedText),
+          value: {
+            // From the fit that answered, never from the model's own JSON.
+            ...locateCard(verdict.card, input.extractedText),
+            readParts: attempt.fitted.readParts,
+            skippedParts: attempt.fitted.skippedParts,
+          },
           provider: provider.id,
           model: provider.structuredModel,
           degradedGrounding: true,
@@ -638,7 +675,11 @@ export async function generateSourceCardFromPdf(
   }
 
   return {
-    value: locateCard(verdict.card, null),
+    value: {
+      ...locateCard(verdict.card, null),
+      readParts: null,
+      skippedParts: null,
+    },
     provider: AiProvider.GEMINI,
     model: geminiResearchModel,
     // Gemini read the file itself, so this card is not built from a

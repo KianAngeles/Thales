@@ -389,3 +389,96 @@ describe("merging a student's edit with the stored card", () => {
     expect(merged.pageCount).toBeNull();
   });
 });
+
+describe("which parts of a paper a card was written from", () => {
+  // The model never decides these: the server sets them from the fit that
+  // actually answered. The reader only has to survive what is stored.
+  it("reads the parts in the order they were stored", () => {
+    const read = readSourceCard({
+      ...card,
+      readParts: ["abstract", "introduction", "results"],
+      skippedParts: ["literature"],
+    });
+
+    expect(read?.readParts).toEqual(["abstract", "introduction", "results"]);
+    expect(read?.skippedParts).toEqual(["literature"]);
+  });
+
+  it("has none on a card from before they were stored", () => {
+    const read = readSourceCard(card);
+
+    expect(read?.readParts).toBeNull();
+    expect(read?.skippedParts).toBeNull();
+    expect(EMPTY_SOURCE_CARD.readParts).toBeNull();
+  });
+
+  it("drops kinds it does not know and repeats", () => {
+    const read = readSourceCard({
+      ...card,
+      readParts: ["abstract", "poetry", 7, null, "results", "abstract"],
+      skippedParts: ["literature", "literature", {}, "appendix"],
+    });
+
+    expect(read?.readParts).toEqual(["abstract", "results"]);
+    expect(read?.skippedParts).toEqual(["literature"]);
+  });
+
+  it("treats anything but a non-empty list of kinds as not recorded", () => {
+    for (const readParts of ["results", {}, 3, [], ["poetry"], [1, null]]) {
+      expect(() => readSourceCard({ ...card, readParts, skippedParts: ["methods"] })).not.toThrow();
+      const read = readSourceCard({ ...card, readParts, skippedParts: ["methods"] });
+
+      expect(read?.readParts).toBeNull();
+      // Skipped parts mean nothing without what was read.
+      expect(read?.skippedParts).toBeNull();
+    }
+  });
+
+  it("reads a missing or junk skipped list as nothing skipped, when parts were read", () => {
+    expect(readSourceCard({ ...card, readParts: ["results"] })?.skippedParts).toEqual([]);
+    expect(
+      readSourceCard({ ...card, readParts: ["results"], skippedParts: "methods" })?.skippedParts,
+    ).toEqual([]);
+  });
+});
+
+describe("an edit keeps what the card read", () => {
+  // cardPartialRead survives an edit, so the explanation of it has to as well.
+  const stored = {
+    objective: "O",
+    rulesVersion: 3,
+    readParts: ["abstract", "results"],
+    skippedParts: ["literature"],
+    findings: [{ claim: "A", id: "a" }],
+  };
+  const ids = () => "new";
+  const edit = () =>
+    readSourceCard({ objective: "O2", findings: [{ claim: "A", id: "a" }] })!;
+
+  it("keeps the stored card's parts", () => {
+    const merged = mergeEditedCard(stored, edit(), ids);
+
+    expect(merged.readParts).toEqual(["abstract", "results"]);
+    expect(merged.skippedParts).toEqual(["literature"]);
+  });
+
+  it("ignores parts sent by the client", () => {
+    const client = { ...edit(), readParts: ["discussion"], skippedParts: [] };
+
+    const merged = mergeEditedCard(stored, client as never, ids);
+
+    expect(merged.readParts).toEqual(["abstract", "results"]);
+    expect(merged.skippedParts).toEqual(["literature"]);
+  });
+
+  it("gives none to a card that was stored without them", () => {
+    const merged = mergeEditedCard(
+      { objective: "O" },
+      { ...edit(), readParts: ["results"] } as never,
+      ids,
+    );
+
+    expect(merged.readParts).toBeNull();
+    expect(merged.skippedParts).toBeNull();
+  });
+});

@@ -17,6 +17,7 @@ import {
   type MatrixRow,
   type MatrixSource,
 } from "@/src/features/research/domain/matrix";
+import { partialReadPackNote } from "@/src/features/research/domain/read-parts";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
 import {
   buildSourcePack,
@@ -93,6 +94,10 @@ const packSourceSelect = {
   position: true,
 } as const;
 
+/** What a partial-read card says when no parts are stored for it. */
+const START_END_READ_NOTE =
+  "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read.";
+
 /** One card as the prompt sees it. Compact: every character is budget. */
 function renderCard(source: {
   title: string;
@@ -129,8 +134,16 @@ function renderCard(source: {
     // Beside the title rather than at the end, where fitting the pack would cut
     // it first. The model should weigh a silence from this source as possibly
     // a gap in the read rather than a gap in the literature.
+    // A card cut by section names what it skipped; one cut from the start and
+    // end, or from before parts were stored, keeps the older sentence. Never
+    // longer than that sentence, so packs do not grow.
     source.cardPartialRead
-      ? "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read."
+      ? card.readParts
+        ? partialReadPackNote(
+            { readParts: card.readParts, skippedParts: card.skippedParts },
+            START_END_READ_NOTE.length,
+          )
+        : START_END_READ_NOTE
       : null,
     source.year ? `Year: ${source.year}` : null,
     source.publication ? `Venue: ${source.publication}` : null,

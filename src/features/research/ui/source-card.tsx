@@ -1,4 +1,5 @@
 import type { SourceCard } from "@/src/features/research/domain/source-card";
+import { partialReadNote } from "@/src/features/research/domain/read-parts";
 import { Badge } from "@/src/ui/badge";
 import { formatDateTime } from "@/src/ui/format/dates";
 
@@ -47,7 +48,10 @@ export function SourceCardView({
   provider: string | null;
   model: string | null;
   degradedGrounding: boolean;
-  /** Built from the start and end of the paper, its middle left out. */
+  /**
+   * Part of the paper was left out. Which parts is on the card when it was cut
+   * by section; otherwise it is the start and end, with the middle left out.
+   */
   partialRead?: boolean;
   generatedAt: Date | null;
   editedAt: Date | null;
@@ -113,12 +117,18 @@ export function SourceCardView({
           the model never saw. */}
       {partialRead ? (
         <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          This paper was too long to send whole to the free model, so the card
-          was written from its beginning and end — the abstract, introduction
-          and method, and the discussion and conclusion. The middle, where
-          results usually are, was not read. Check the findings against the
-          results section of the PDF, or regenerate once a model that takes
-          the whole paper is available.
+          {card.readParts ? (
+            partialReadNote({ readParts: card.readParts, skippedParts: card.skippedParts })
+          ) : (
+            <>
+              This paper was too long to send whole to the free model, so the card
+              was written from its beginning and end — the abstract, introduction
+              and method, and the discussion and conclusion. The middle, where
+              results usually are, was not read. Check the findings against the
+              results section of the PDF, or regenerate once a model that takes
+              the whole paper is available.
+            </>
+          )}
         </p>
       ) : null}
 

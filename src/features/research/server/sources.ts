@@ -674,7 +674,7 @@ export async function updateSourceCard(
       cardDegradedGrounding: false,
       // `cardPartialRead` is deliberately left as it was. A student checking
       // the card against the PDF has vouched for what it says, not read the
-      // middle the model never saw on its behalf.
+      // parts the model never saw on its behalf.
     },
   });
 

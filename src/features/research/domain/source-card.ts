@@ -3,6 +3,8 @@ import {
   MAX_CARD_FINDINGS,
   MAX_CARD_LIMITATIONS,
 } from "@/src/features/research/domain/limits";
+import type { PaperSectionKind } from "@/src/features/research/domain/paper-sections";
+import { readPartKinds } from "@/src/features/research/domain/read-parts";
 
 // The cached structured read of one source — the map step in
 // `docs/research/architecture.md` §3, stored in `ResearchSource.sourceCard`.
@@ -70,6 +72,14 @@ export type SourceCard = {
   pageCount: number | null;
   /** finding id -> running page number the text itself confirms. */
   printedPages: Record<string, string>;
+  /**
+   * Kinds of section the card was written from, in paper order, when the paper
+   * was cut by section. Null: read whole, read from the start and end, or made
+   * before this was recorded. Set by the server, never by the model or a client.
+   */
+  readParts: PaperSectionKind[] | null;
+  /** Kinds left out or cut short. Null exactly when readParts is. */
+  skippedParts: PaperSectionKind[] | null;
 };
 
 /**
@@ -198,6 +208,9 @@ export function mergeEditedCard(
     findings,
     pageCount: previous?.pageCount ?? null,
     printedPages,
+    // Like cardPartialRead, which an edit leaves alone, so what explains it stays too.
+    readParts: previous?.readParts ?? null,
+    skippedParts: previous?.skippedParts ?? null,
     rulesVersion: readCardRulesVersion(stored),
   };
 }
@@ -329,6 +342,8 @@ export function readSourceCard(value: unknown): SourceCard | null {
     return null;
   }
 
+  const readParts = readPartKinds(record.readParts);
+
   return {
     objective,
     method: readMethod(record.method),
@@ -337,6 +352,9 @@ export function readSourceCard(value: unknown): SourceCard | null {
     relevanceToQuestion: readText(record.relevanceToQuestion),
     pageCount: readPositiveInteger(record.pageCount),
     printedPages: readPrintedPages(record.printedPages),
+    readParts,
+    // Skipped parts mean nothing without what was read.
+    skippedParts: readParts ? (readPartKinds(record.skippedParts) ?? []) : null,
   };
 }
 
