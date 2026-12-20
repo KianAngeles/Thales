@@ -1196,6 +1196,41 @@ describe("running headers and footers as real papers print them", () => {
   });
 });
 
+describe("fix round 3: the main section's number", () => {
+  const layout = (headings: string[]) => headings.map((h, i) => part(h, para(`S${i}`))).join("");
+
+  it.each([
+    [["3. Methods", "3.1 Research Design", "4. What the Teachers Said", "5. Discussion"], ["methods", "methods", "other", "discussion"]],
+    [["1. Introduction", "1.1 Background", "2. The Workload Problem", "3. Methods"], ["introduction", "introduction", "other", "methods"]],
+    [["2. Related Work", "2.1 Conceptual Framework", "3. The Teacher Workload Survey"], ["literature", "literature", "other"]],
+    [["II. RELATED WORK", "A. Conceptual Framework", "III. THE TEACHER SURVEY"], ["literature", "literature", "other"]],
+    [["5. Discussion", "5.1 Implications", "6. Ethical Considerations"], ["discussion", "discussion", "other"]],
+  ])("starts the next main section after a recognised subsection: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it.each([
+    [["IV. RESULTS", "A. Findings", "B. Workload", "C. Sleep"], ["results", "results"]],
+    [["V. DISCUSSION", "A. Implications", "B. Comparison"], ["discussion", "discussion"]],
+    [["CHAPTER V", "A. Summary of Findings", "B. Conclusions", "C. Recommendations"], ["other", "discussion", "discussion"]],
+    [["CHAPTER V", "1. Summary of Findings", "2. Conclusions", "3. Recommendations"], ["other", "discussion", "discussion"]],
+    [["5. Discussion", "5.1 Summary of Findings", "5.2 Comparison with Prior Work"], ["discussion", "discussion"]],
+    [["5. Discussion", "5.2 Conclusions", "5.3 Recommendations"], ["discussion", "discussion"]],
+  ])("keeps unrecognised subsections inside findings: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it("still splits lettered main sections", () => {
+    expect(sectionKinds(layout(["C. Results", "D. Ethics"]))).toEqual(["results", "other"]);
+  });
+
+  it("does not take a plain lettered line in the text for a heading", () => {
+    const body = part("Introduction", `A. Background\n\n${para("I")}`);
+
+    expect(sectionHeadings(body)).toEqual(["Introduction"]);
+  });
+});
+
 describe("the start-and-end cut, which document chat still uses", () => {
   it("still cuts a sectioned paper to its start and its end", () => {
     const text = longPaper();

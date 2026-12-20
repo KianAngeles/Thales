@@ -5,9 +5,11 @@
 // is a `CHAPTER IV` line with its title on the next. So the rules here lean on
 // the heading's words and numbers, not its markdown level. A heading they do
 // not recognise stays inside the section above it when it reads as one of its
-// subheadings (deeper, a number inside the section's own, a caption after the
-// findings, a table header under a heading with no text yet) and otherwise
-// starts a section of its own.
+// subheadings (deeper, numbered or lettered other than as the next main
+// section, a caption after the findings, a table header under a heading with
+// no text yet) and otherwise starts a section of its own. Numbers are followed
+// by the main series (4., 5., or IV., V.): a subsection such as 5.1 or A. is
+// part of the main section it sits in, not a new place in the series.
 //
 // Pure, so it is tested without a provider.
 
@@ -226,8 +228,6 @@ type Working = PaperSection & {
   chapterLine: string | null;
   title: string;
   lastHeadingEnd: number;
-  /** A lower number in the section's own series has been seen inside it. */
-  restarted: boolean;
 };
 
 function findCandidates(body: string): Candidate[] {
@@ -278,7 +278,7 @@ function findCandidates(body: string): Candidate[] {
     } else if (wasExpectingTitle && classifyHeading(trimmed, true) !== "other") {
       found.push({ ...base, text: trimmed, level: 0, number: null, chapter: false, titleLine: true });
     } else if (
-      (NUMBER_PREFIX.test(trimmed) || ROMAN_PREFIX.test(trimmed) || LETTER_PREFIX.test(trimmed)) &&
+      (NUMBER_PREFIX.test(trimmed) || ROMAN_PREFIX.test(trimmed)) &&
       // Survey items and references are numbered lines too; only one that
       // reads as a section heading counts.
       classifyHeading(trimmed, true) !== "other"
@@ -383,39 +383,23 @@ function insideAbstract(prev: Working, c: Candidate, kind: PaperSectionKind, sam
   );
 }
 
-/**
- * A numbered or lettered unrecognised heading starts a section only when it
- * carries on the section's own numbering: 5. after 4., V. after IV. Anything
- * else is inside it: 4.1, A., the 1. and 2. a chapter restarts at, and any
- * number once a lower one has been seen inside the section.
- */
-function numberedStays(prev: Working, number: SectionNumber, afterFindings: boolean) {
-  if (prev.chapterLine !== null) {
-    return true;
-  }
-
-  if (prev.number === null) {
-    return afterFindings ? true : null;
-  }
-
-  return !(sameSeries(number, prev.number) && comesAfter(number, prev.number) && !prev.restarted);
-}
+type StayContext = {
+  /** Text between the end of `prev`'s heading and `c`. */
+  between: string;
+  sameKindLater: boolean;
+  absorbIntoAbstract: boolean;
+  /** `c` carries on the main numbering; null if the paper has none yet. */
+  continuesMain: boolean | null;
+};
 
 /** Does `c`, a heading that is not a section of its own kind, belong to `prev`? */
-function stays(
-  prev: Working,
-  c: Candidate,
-  kind: PaperSectionKind,
-  between: string,
-  sameKindLater: boolean,
-  absorbIntoAbstract: boolean,
-) {
+function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: StayContext) {
   if (prev.preface || c.chapter) {
     return false;
   }
 
   if (prev.kind === "abstract") {
-    return absorbIntoAbstract && insideAbstract(prev, c, kind, sameKindLater);
+    return context.absorbIntoAbstract && insideAbstract(prev, c, kind, context.sameKindLater);
   }
 
   if (kind !== "other" || BACK_MATTER.test(normalise(c.text))) {
@@ -425,11 +409,9 @@ function stays(
   const afterFindings = prev.kind === "results" || prev.kind === "discussion";
 
   if (c.number) {
-    const numbered = numberedStays(prev, c.number, afterFindings);
-
-    if (numbered !== null) {
-      return numbered;
-    }
+    // Only the next number of the main series starts a section. With no main
+    // series yet, a number under unnumbered findings is one of its subsections.
+    return context.continuesMain === null ? afterFindings : !context.continuesMain;
   }
 
   if (c.level > prev.level) {
@@ -440,9 +422,8 @@ function stays(
   // and so is the header of a table that opens a numbered section or one with
   // no text yet ("### 3. Methods" then "### Design Participants Exposure").
   return (
-    c.number === null &&
     c.level === prev.level &&
-    (afterFindings || prev.number !== null || (prev.kind !== "other" && !hasText(between)))
+    (afterFindings || prev.number !== null || (prev.kind !== "other" && !hasText(context.between)))
   );
 }
 
@@ -465,6 +446,10 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
   const sections: Working[] = [];
   let seenIntroduction = false;
   let chapterOpen = false;
+  // The number of the main section we are in, and whether a lower number of
+  // its series has turned up inside it (a chapter's own 1., 2.).
+  let main: SectionNumber | null = null;
+  let mainRestarted = false;
 
   candidates.forEach((c, i) => lastIndexOfKind.set(classifyHeading(c.text, true), i));
 
@@ -518,15 +503,31 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
     const kind = classifyHeading(c.text, seenIntroduction);
     const sameKindLater = (lastIndexOfKind.get(kind) ?? -1) > i;
 
-    if (prev && stays(prev, c, kind, body.slice(prev.lastHeadingEnd, c.lineStart), sameKindLater, absorbIntoAbstract)) {
-      if (c.number && prev.number && sameSeries(c.number, prev.number) && comesAfter(prev.number, c.number)) {
-        prev.restarted = true;
-      }
+    const number = c.number;
+    const inMainSeries = number !== null && main !== null && sameSeries(number, main);
+    const continuesMain = main === null ? null : inMainSeries && comesAfter(number!, main) && !mainRestarted;
+    const context = {
+      between: body.slice(prev?.lastHeadingEnd ?? 0, c.lineStart),
+      sameKindLater,
+      absorbIntoAbstract,
+      continuesMain,
+    };
+    const started = !(prev && stays(prev, c, kind, context));
+    const chapter = c.chapter ? splitChapterLine(c.text) : null;
 
-      continue;
+    if (chapter) {
+      main = chapterNumber(chapter);
+      mainRestarted = false;
+    } else if (number && started && (main === null || continuesMain)) {
+      main = number;
+      mainRestarted = false;
+    } else if (inMainSeries && comesAfter(main!, number)) {
+      mainRestarted = true;
     }
 
-    const chapter = c.chapter ? splitChapterLine(c.text) : null;
+    if (!started) {
+      continue;
+    }
 
     sections.push({
       heading: c.text,
@@ -539,7 +540,6 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
       chapterLine: chapter?.line ?? null,
       title: chapter?.rest ?? "",
       lastHeadingEnd: c.lineEnd,
-      restarted: false,
     });
     chapterOpen = c.chapter;
     seenIntroduction ||= kind === "introduction";
@@ -563,7 +563,6 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
         chapterLine: null,
         title: "",
         lastHeadingEnd: 0,
-        restarted: false,
       });
     }
   }
