@@ -8,8 +8,8 @@
 // subheadings (deeper, numbered or lettered other than as the next main
 // section, a caption after the findings, a table header under a heading with
 // no text yet) and otherwise starts a section of its own. Numbers are followed
-// by the main series (4., 5., or IV., V.): a subsection such as 5.1 or A. is
-// part of the main section it sits in, not a new place in the series.
+// by the main series (4., 5., or IV., V.), which only a heading recognised by
+// its words can open: see mainNumbering().
 //
 // Pure, so it is tested without a provider.
 
@@ -163,7 +163,10 @@ export function classifyHeading(heading: string, seenIntroduction: boolean): Pap
   return "other";
 }
 
-type SectionNumber = { style: "arabic" | "roman" | "roman lower" | "letter"; parts: number[] };
+type SectionNumber = {
+  style: "chapter" | "roman" | "arabic" | "letter" | "roman lower";
+  parts: number[];
+};
 
 function romanValue(roman: string) {
   const values: Record<string, number> = { i: 1, v: 5, x: 10 };
@@ -190,22 +193,89 @@ function sectionNumber(text: string): SectionNumber | null {
   return LETTER_PREFIX.test(text) ? { style: "letter", parts: [text.charCodeAt(0) - 64] } : null;
 }
 
-function chapterNumber(chapter: { number: string }): SectionNumber {
-  return /^\d+$/.test(chapter.number)
-    ? { style: "arabic", parts: [Number(chapter.number)] }
-    : { style: "roman", parts: [romanValue(chapter.number)] };
+// A chapter line is a main section of its own style, so that no "1." or "5."
+// inside the chapter is taken for the next chapter.
+const CHAPTER_NUMBER: SectionNumber = { style: "chapter", parts: [] };
+
+/** Outline order: a lettered heading after a numbered one is a part of it. */
+const OUTLINE_ORDER: SectionNumber["style"][] = ["chapter", "roman", "arabic", "letter", "roman lower"];
+
+function outranks(a: SectionNumber, b: SectionNumber) {
+  return OUTLINE_ORDER.indexOf(a.style) < OUTLINE_ORDER.indexOf(b.style);
 }
 
-/** Same style and depth: 5. after 4., V. after IV., but not 4.1 or A. */
-function sameSeries(a: SectionNumber, b: SectionNumber) {
-  return a.style === b.style && a.parts.length === b.parts.length;
-}
+/**
+ * Follows the numbers of a paper's main sections. The rule in plain words:
+ *
+ * - The first recognised heading with a number opens the series. Until then a
+ *   number may be the title page's ("3 College of Education"), so it says nothing.
+ * - A recognised heading with a later number moves the series on.
+ * - An unrecognised one does so only as the very next number, and only when it
+ *   is not the next item of a list inside the section: 5. after 4. Results is
+ *   a new section, but not after 4. Results, 1., 2., 3., 4.
+ * - Any other number (a lower one, 5.1, another style) is inside the section.
+ *
+ * Returns whether a heading's number is a main section's; null if it cannot
+ * tell because no series is open yet. `above` is the section it comes after.
+ */
+function mainNumbering() {
+  let main: { style: SectionNumber["style"]; value: number; title: string } | null = null;
+  /** The last item of the list (1., 2., ...) inside the main section. */
+  let listItem = 0;
 
-/** Does `a` come after `b` in the same series. */
-function comesAfter(a: SectionNumber, b: SectionNumber) {
-  const at = a.parts.findIndex((value, i) => value !== b.parts[i]);
+  return (
+    { text, number }: { text: string; number: SectionNumber },
+    kind: PaperSectionKind,
+    above: SectionNumber | null,
+  ): boolean | null => {
+    const recognised = kind !== "other";
+    const { style, parts } = number;
+    const [value] = parts;
+    const title = normalise(text);
+    const moveOn = () => {
+      main = { style, value, title };
+      listItem = 0;
 
-  return at !== -1 && a.parts[at] > b.parts[at];
+      return true;
+    };
+
+    // A book chapter with its own "1. Introduction" is numbered like a paper.
+    if (style === "chapter" || (main?.style === "chapter" && kind === "introduction")) {
+      return moveOn();
+    }
+
+    if (main === null) {
+      if (recognised) {
+        // "A. Background" under "I. The Problem" is not what the series counts.
+        return above && outranks(above, number) ? null : moveOn();
+      }
+
+      return above?.style === style && parts.length > above.parts.length ? false : null;
+    }
+
+    if (style !== main.style) {
+      return false;
+    }
+
+    const nextInList = value === listItem + 1;
+    // The same number again: the heading reprinted on its next page, or the
+    // real 3. Methods after a 3. inside section 2.
+    const again = value === main.value && (title === main.title || !nextInList);
+
+    if (
+      recognised
+        ? value > main.value || again
+        : parts.length === 1 && value === main.value + 1 && !nextInList
+    ) {
+      return moveOn();
+    }
+
+    if (parts.length === 1) {
+      listItem = value;
+    }
+
+    return false;
+  };
 }
 
 type Candidate = {
@@ -388,8 +458,8 @@ type StayContext = {
   between: string;
   sameKindLater: boolean;
   absorbIntoAbstract: boolean;
-  /** `c` carries on the main numbering; null if the paper has none yet. */
-  continuesMain: boolean | null;
+  /** What mainNumbering() says of `c`'s number; null too if it has none. */
+  isMain: boolean | null;
 };
 
 /** Does `c`, a heading that is not a section of its own kind, belong to `prev`? */
@@ -409,9 +479,8 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: Sta
   const afterFindings = prev.kind === "results" || prev.kind === "discussion";
 
   if (c.number) {
-    // Only the next number of the main series starts a section. With no main
-    // series yet, a number under unnumbered findings is one of its subsections.
-    return context.continuesMain === null ? afterFindings : !context.continuesMain;
+    // With no main series yet, a number under findings is one of its subsections.
+    return context.isMain === null ? afterFindings : !context.isMain;
   }
 
   if (c.level > prev.level) {
@@ -446,10 +515,7 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
   const sections: Working[] = [];
   let seenIntroduction = false;
   let chapterOpen = false;
-  // The number of the main section we are in, and whether a lower number of
-  // its series has turned up inside it (a chapter's own 1., 2.).
-  let main: SectionNumber | null = null;
-  let mainRestarted = false;
+  const isMainNumber = mainNumbering();
 
   candidates.forEach((c, i) => lastIndexOfKind.set(classifyHeading(c.text, true), i));
 
@@ -502,30 +568,16 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
 
     const kind = classifyHeading(c.text, seenIntroduction);
     const sameKindLater = (lastIndexOfKind.get(kind) ?? -1) > i;
-
-    const number = c.number;
-    const inMainSeries = number !== null && main !== null && sameSeries(number, main);
-    const continuesMain = main === null ? null : inMainSeries && comesAfter(number!, main) && !mainRestarted;
+    const chapter = c.chapter ? splitChapterLine(c.text) : null;
+    const number = chapter ? CHAPTER_NUMBER : c.number;
     const context = {
       between: body.slice(prev?.lastHeadingEnd ?? 0, c.lineStart),
       sameKindLater,
       absorbIntoAbstract,
-      continuesMain,
+      isMain: number && isMainNumber({ text: c.text, number }, kind, prev?.number ?? null),
     };
-    const started = !(prev && stays(prev, c, kind, context));
-    const chapter = c.chapter ? splitChapterLine(c.text) : null;
 
-    if (chapter) {
-      main = chapterNumber(chapter);
-      mainRestarted = false;
-    } else if (number && started && (main === null || continuesMain)) {
-      main = number;
-      mainRestarted = false;
-    } else if (inMainSeries && comesAfter(main!, number)) {
-      mainRestarted = true;
-    }
-
-    if (!started) {
+    if (prev && stays(prev, c, kind, context)) {
       continue;
     }
 
@@ -535,7 +587,7 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
       start: c.lineStart,
       end: body.length,
       level: c.level,
-      number: chapter ? chapterNumber(chapter) : c.number,
+      number,
       preface: false,
       chapterLine: chapter?.line ?? null,
       title: chapter?.rest ?? "",

@@ -983,7 +983,7 @@ describe("fix round 2: numbering, prose lines and abstracts", () => {
 
   it.each([
     ["IV. RESULTS with arabic children", [["IV. RESULTS", "R"], ["1. Profile", "A"], ["2. Workload", "B"]]],
-    ["4. Results with restarted numbers", [["4. Results", "R"], ["1. Profile", "A"], ["2. Workload", "B"], ["5. Sleep", "C"]]],
+    ["4. Results with restarted numbers", [["4. Results", "R"], ["1. Profile", "A"], ["2. Workload", "B"], ["3. Pay", "C"], ["4. Rest", "D"], ["5. Sleep", "E"]]],
     ["4. Results with lower roman children", [["4. Results", "R"], ["i. Profile", "A"], ["ii. Workload", "B"]]],
     ["IV. RESULTS with lettered children then I.", [["IV. RESULTS", "R"], ["A. One", "A"], ["B. Two", "B"], ["H. Eight", "C"], ["I. Nine", "D"]]],
   ])("keeps the children of %s in the results", (_name, headings) => {
@@ -1228,6 +1228,95 @@ describe("fix round 3: the main section's number", () => {
     const body = part("Introduction", `A. Background\n\n${para("I")}`);
 
     expect(sectionHeadings(body)).toEqual(["Introduction"]);
+  });
+});
+
+describe("fix round 4: what may set the main section's number", () => {
+  const layout = (headings: string[]) => headings.map((h, i) => part(h, para(`S${i}`))).join("");
+
+  it.each([
+    "J. Reyes and M. Santos",
+    "V. Reyes and M. Santos",
+    "2026 International Conference on Education",
+    "3 College of Education, Angeles City",
+    "1 Department of Education, Angeles City",
+  ])("does not take the title page line %j for a section number", (line) => {
+    const arabic = [line, "Abstract", "1. Introduction", "3. Methods", "4. What the Teachers Said", "5. Discussion"];
+    const roman = [line, "Abstract", "I. INTRODUCTION", "III. METHODS", "IV. WHAT THE TEACHERS SAID", "V. DISCUSSION"];
+    const kinds = ["other", "abstract", "introduction", "methods", "other", "discussion"];
+
+    expect(sectionKinds(layout(arabic))).toEqual(kinds);
+    expect(sectionKinds(layout(roman))).toEqual(kinds);
+    // With no Abstract heading between, as when it was extracted as plain text.
+    expect(sectionKinds(layout(arabic.filter((h) => h !== "Abstract")))).toEqual(
+      kinds.filter((kind) => kind !== "abstract"),
+    );
+    expect(sectionKinds(layout([line, "Methods", "Results", "1. Workload", "2. Sleep", "3. Pay", "Discussion"]))).toEqual([
+      "other",
+      "methods",
+      "results",
+      "discussion",
+    ]);
+  });
+
+  it.each([
+    // A recognised later number ends the restarted 1., 2. of the section before.
+    [["2. Related Work", "1. Workload", "2. Burnout", "3. Methods", "4. What the Teachers Said"], ["literature", "methods", "other"]],
+    [
+      ["3. Methods", "1. Sampling", "2. Coding", "4. Results", "5. Coping Strategies", "6. Discussion", "7. Ethics"],
+      ["methods", "results", "other", "discussion", "other"],
+    ],
+    // So does one with the number an inner heading had already reached.
+    [
+      ["2. Related Work", "1. Workload", "2. Burnout", "3. Conceptual Framework", "3. Methods", "4. What the Teachers Said", "5. Discussion"],
+      ["literature", "literature", "methods", "other", "discussion"],
+    ],
+    [["1. Introduction", "1. Background", "2. The Gap", "2. Methods", "3. What the Teachers Said"], ["introduction", "introduction", "methods", "other"]],
+    // The next main number, when it does not just carry on the inner numbers.
+    [["3. Methods", "1. Sampling", "2. Coding", "4. What the Teachers Said", "5. Discussion"], ["methods", "other", "discussion"]],
+    [["4. Results", "1. Profile", "2. Workload", "5. Sleep"], ["results", "other"]],
+    [["4. Results", "1. Profile", "2. Workload", "3. Pay", "4. Rest", "5. Sleep", "5. Discussion", "6. Ethics"], ["results", "discussion", "other"]],
+  ])("tells the next main section from the inner numbers: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it.each([
+    // The first recognised heading may be a subsection of an unrecognised one.
+    [["Abstract", "1. The Problem", "1.1 Background", "2. What the Teachers Said", "3. Discussion"], ["abstract", "other", "introduction", "other", "discussion"]],
+    [["Abstract", "I. THE PROBLEM", "A. Background", "II. WHAT THE TEACHERS SAID", "III. DISCUSSION"], ["abstract", "other", "introduction", "other", "discussion"]],
+    [["Abstract", "1. The Problem", "1.1 Scope", "2. Methods"], ["abstract", "other", "methods"]],
+    // A section's heading printed again at the top of its next page.
+    [["4. Results", "4 RESULTS", "5. Coping Strategies", "6. Discussion"], ["results", "results", "other", "discussion"]],
+    [["1. Introduction", "1 INTRODUCTION", "2. The Problem", "3. Methods"], ["introduction", "introduction", "other", "methods"]],
+    // Numbers under a chapter line are never chapters, however high they run.
+    [["Chapter 4", "1. Profile", "2. Pay", "3. Sleep", "4. Rest", "5. Implications", "6. Coping"], ["results", "discussion"]],
+    // A book chapter with its own "1. Introduction" is numbered like a paper.
+    [
+      ["Chapter 1", "Teacher Workload", "1. Introduction", "2. The Problem", "3. Methods", "4. What the Teachers Said", "5. Discussion"],
+      ["other", "introduction", "other", "methods", "other", "discussion"],
+    ],
+    [["Chapter 7", "1. Introduction", "2. Methods", "3. What the Teachers Said", "4. Discussion"], ["other", "introduction", "methods", "other", "discussion"]],
+  ])("finds the main section around a subsection: %j", (headings, kinds) => {
+    expect(sectionKinds(layout(headings))).toEqual(kinds);
+  });
+
+  it("keeps or reports a findings section that only its number gives away", () => {
+    const text = [
+      part("3 College of Education, Angeles City", "Santos, A."),
+      part("Abstract", paras("ABSTRACT", 1, 1_000)),
+      part("3. Methods", paras("METHODS", 2, 1_000)),
+      part("1. Sampling", paras("SAMPLING", 2, 1_000)),
+      part("2. Coding", paras("CODING", 2, 1_000)),
+      part("4. What the Teachers Said", paras("SAID", 4, 1_500)),
+      part("5. Discussion", paras("DISC", 8, 1_500)),
+    ].join("");
+    const roomy = fitPaperText(text, 22_000);
+    const tight = fitPaperText(text, 14_000);
+
+    expect(roomy.text).toContain("SAID-4");
+    expect(roomy.readParts).toContain("other");
+    expect(tight.text).toContain("[4. What the Teachers Said not included]");
+    expect(tight.skippedParts).toContain("other");
   });
 });
 
