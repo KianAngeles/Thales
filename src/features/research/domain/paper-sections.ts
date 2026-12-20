@@ -96,13 +96,18 @@ const CHAPTER_LINE = new RegExp(
 );
 const PAGE_MARKER = /^\[Page \d+\]$/;
 
+/** Longer than this, a `#` line is text: extraction keeps real headings far shorter. */
+const MAX_HEADING_CHARS = 200;
+/** A heading by its `#`s, at any depth. */
+export const HEADING_LINE = new RegExp(`^#{1,6}\\s(?!\\s*\\S.{${MAX_HEADING_CHARS}})`);
+
 function normalise(heading: string) {
   return heading
     .replace(/^\s*#{1,6}\s*/, "")
     .replace(LETTER_PREFIX, "")
     .toLowerCase()
     .replace(/&/g, " and ")
-    .replace(/[:.\s]+$/, "")
+    .replace(/(^|[^:.\s])[:.\s]+$/, "$1")
     .replace(new RegExp(`^(?:\\d+(?:\\.\\d+)*\\.?|${ROMAN}\\.)\\s+`), "")
     .replace(/\s+/g, " ")
     .replace(/ of the (?:study|research)$/, "")
@@ -332,7 +337,7 @@ function findCandidates(body: string): Candidate[] {
     const base = { lineStart, lineEnd: (offset += line.length + 1), titleLine: false };
     const markdown = /^(#{1,4})\s+(\S.*)$/.exec(trimmed);
 
-    if (markdown) {
+    if (markdown && markdown[2].length <= MAX_HEADING_CHARS) {
       const text = markdown[2].trim();
 
       expectTitle = false;
@@ -396,34 +401,38 @@ const exactKey = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim(
  */
 function runningLines(body: string, candidates: Candidate[]) {
   const lines = body.split("\n");
-  const lineOf = new Map<number, number>();
+  // For each line: past blank lines, bare page numbers and other headings, is
+  // a page marker next? Worked out in one pass each way.
+  const besideMarker = new Map<number, boolean>();
+  const starts: number[] = [];
   let offset = 0;
 
-  lines.forEach((line, i) => {
-    lineOf.set(offset, i);
+  for (const line of lines) {
+    starts.push(offset);
     offset += line.length + 1;
-  });
+  }
 
-  // Past blank lines, bare page numbers and other headings, is a page marker?
-  const nextToMarker = (c: Candidate) => {
-    const at = lineOf.get(c.lineStart) ?? 0;
+  const pass = (order: number[]) => {
+    let marker = false;
 
-    return [-1, 1].some((step) => {
-      for (let i = at + step; i >= 0 && i < lines.length; i += step) {
-        const t = lines[i].trim();
+    for (const i of order) {
+      const t = lines[i].trim();
 
-        if (PAGE_MARKER.test(t)) {
-          return true;
-        }
+      besideMarker.set(starts[i], marker || besideMarker.get(starts[i]) === true);
 
-        if (t !== "" && !/^\d+$/.test(t) && !/^#{1,6}\s/.test(t)) {
-          return false;
-        }
+      if (PAGE_MARKER.test(t)) {
+        marker = true;
+      } else if (t !== "" && !/^\d+$/.test(t) && !HEADING_LINE.test(t)) {
+        marker = false;
       }
-
-      return false;
-    });
+    }
   };
+  const order = [...lines.keys()];
+
+  pass(order);
+  pass(order.reverse());
+
+  const nextToMarker = (c: Candidate) => besideMarker.get(c.lineStart) === true;
 
   const unrecognised = candidates.filter(
     (c) => c.level > 0 && !c.chapter && classifyHeading(c.text, true) === "other",
@@ -460,7 +469,7 @@ function hasText(text: string) {
   return text.split("\n").some((line) => {
     const t = line.trim();
 
-    return t !== "" && !PAGE_MARKER.test(t) && !/^#{1,6}\s/.test(t);
+    return t !== "" && !PAGE_MARKER.test(t) && !HEADING_LINE.test(t);
   });
 }
 

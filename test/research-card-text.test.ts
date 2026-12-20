@@ -1468,6 +1468,59 @@ describe("a paper with thousands of headings", () => {
   }, 5_000);
 });
 
+// Each of these took over ten seconds when every heading or paragraph went back
+// over the text before it. They check the reading; the time limit is only a bound.
+describe("odd text that must not hold up a request", () => {
+  const SLOW = 10_000;
+  const opening = part("Abstract", paras("ABSTRACT", 1, 1_000)) + part("Results", paras("RESULTS", 8, 1_500));
+
+  it("reads a paper with long gaps between thousands of headings", () => {
+    const gaps = Array.from({ length: 2_900 }, (_, i) => `### a ${i}${"\n".repeat(120)}`).join("");
+    const text = `${opening}${part("Discussion", paras("DISC", 2, 1_500))}${gaps}`;
+
+    expect(sectionKinds(text)).toEqual(["abstract", "results", "discussion"]);
+  }, SLOW);
+
+  it("reads a paper with one endless heading", () => {
+    const text = `${opening}### a${".".repeat(60_000)}x\n\n${part("Discussion", paras("DISC", 2, 1_500))}`;
+    const result = fitPaperText(text, 20_000);
+
+    expect(sectionHeadings(text)).toEqual(["Abstract", "Results", "Discussion"]);
+    expect(result.text).toContain("RESULTS-8");
+    expect(result.text).toContain("DISC-2");
+  }, SLOW);
+
+  it("cuts results made of thousands of tiny paragraphs", () => {
+    const text = `${part("Results", `RESULTS-1\n\n${"#\n\n".repeat(45_000)}`)}${part("Discussion", paras("DISC", 1, 1_000))}`;
+    const result = fitPaperText(text, 79_999);
+
+    expect(result.text.length).toBeLessThanOrEqual(79_999);
+    // As one check each, so a failure does not print the whole text.
+    expect(result.text.startsWith("### Results\n\nRESULTS-1\n\n#\n\n#")).toBe(true);
+    expect(result.text.endsWith("#\n\n[… rest of Results not included …]\n\n[Discussion not included]")).toBe(true);
+    expect(result.text.length).toBeGreaterThan(79_900);
+  }, SLOW);
+
+  it("takes a markdown line over 200 characters for text", () => {
+    const heading = (length: number) => "Results and ".padEnd(length, "x");
+    const body = (length: number) => part("Introduction", para("I")) + part(heading(length), para("R"));
+
+    expect(sectionHeadings(body(200))).toEqual(["Introduction", heading(200)]);
+    expect(sectionHeadings(body(201))).toEqual(["Introduction"]);
+  });
+
+  it("counts such a line as the text of its section", () => {
+    const text =
+      `### Results\n\n### ${para("RESULTS-1", 9_000)}\n\n` +
+      part("Discussion", paras("DISC", 2, 1_500)) +
+      part("Appendix A", paras("APP", 20, 1_500));
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("RESULTS-1");
+    expect(result.readParts).toContain("results");
+  });
+});
+
 describe("the start-and-end cut, which document chat still uses", () => {
   it("still cuts a sectioned paper to its start and its end", () => {
     const text = longPaper();

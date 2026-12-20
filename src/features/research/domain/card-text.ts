@@ -26,6 +26,7 @@
 // Pure, so the budget arithmetic is tested without a provider.
 
 import {
+  HEADING_LINE,
   classifyHeading,
   splitPaperSections,
   type PaperSection,
@@ -192,7 +193,6 @@ const OTHER_MARKER_SHARE = 0.1;
 const MIN_FILL_SHARE = 0.5;
 
 const PAGE_LINE = /^\[Page (\d+)\]$/;
-const HEADING_LINE = /^#{1,6}\s/;
 
 type Part = {
   section: PaperSection;
@@ -208,15 +208,25 @@ type Part = {
 
 type Kept = { text: string; bodyChars: number; cut: boolean };
 
-function hasBodyText(text: string, skipFirstLine: boolean) {
-  return text
-    .split("\n")
-    .slice(skipFirstLine ? 1 : 0)
-    .some((line) => {
-      const t = line.trim();
+/** Where the first line that is not a heading or page marker starts; -1 if none. */
+function firstBodyText(text: string, skipFirstLine: boolean) {
+  let at = 0;
 
-      return t !== "" && !PAGE_LINE.test(t) && !HEADING_LINE.test(t);
-    });
+  for (const [i, line] of text.split("\n").entries()) {
+    const t = line.trim();
+
+    if (!(skipFirstLine && i === 0) && t !== "" && !PAGE_LINE.test(t) && !HEADING_LINE.test(t)) {
+      return at;
+    }
+
+    at += line.length + 1;
+  }
+
+  return -1;
+}
+
+function hasBodyText(text: string, skipFirstLine: boolean) {
+  return firstBodyText(text, skipFirstLine) !== -1;
 }
 
 function withoutTrailingPageMarkers(text: string) {
@@ -253,14 +263,15 @@ function toParts(body: string, sections: PaperSection[]): Part[] {
 
 /** The last paragraph boundary within `cap` that leaves some real text before it. */
 function lastParagraphBoundary(text: string, cap: number, skipFirstLine: boolean) {
+  const bodyFrom = firstBodyText(text, skipFirstLine);
   let found = -1;
 
   for (const match of text.matchAll(/\n{2,}/g)) {
-    if (match.index > cap) {
+    if (bodyFrom === -1 || match.index > cap) {
       break;
     }
 
-    if (hasBodyText(text.slice(0, match.index), skipFirstLine)) {
+    if (match.index > bodyFrom) {
       found = match.index;
     }
   }
