@@ -83,7 +83,7 @@ const ABSTRACT_PARTS =
 const ROMAN = "(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})";
 const NUMBER_PREFIX = /^(\d+(?:\.\d+)*)\.?\s/;
 const ROMAN_PREFIX = new RegExp(`^(${ROMAN})\\.\\s`, "i");
-const LETTER_PREFIX = /^[A-Z]\.\s/;
+const LETTER_PREFIX = /^[A-Z]\.\s+/;
 // "Chapter 4", "CHAPTER IV - RESULTS", "Chapter 5: Discussion", "Chapter 4. Results".
 const CHAPTER_LINE = new RegExp(
   `^(chapter\\s+(${ROMAN}|\\d+))\\b(?:\\s*[-\\u2013\\u2014:.]\\s*|\\s+|$)(.*)$`,
@@ -94,6 +94,7 @@ const PAGE_MARKER = /^\[Page \d+\]$/;
 function normalise(heading: string) {
   return heading
     .replace(/^\s*#{1,6}\s*/, "")
+    .replace(LETTER_PREFIX, "")
     .toLowerCase()
     .replace(/&/g, " and ")
     .replace(/[:.\s]+$/, "")
@@ -160,7 +161,7 @@ export function classifyHeading(heading: string, seenIntroduction: boolean): Pap
   return "other";
 }
 
-type SectionNumber = { style: "arabic" | "roman" | "letter"; parts: number[] };
+type SectionNumber = { style: "arabic" | "roman" | "roman lower" | "letter"; parts: number[] };
 
 function romanValue(roman: string) {
   const values: Record<string, number> = { i: 1, v: 5, x: 10 };
@@ -179,7 +180,9 @@ function sectionNumber(text: string): SectionNumber | null {
   const roman = ROMAN_PREFIX.exec(text);
 
   if (roman) {
-    return { style: "roman", parts: [romanValue(roman[1])] };
+    const upper = roman[1] === roman[1].toUpperCase();
+
+    return { style: upper ? "roman" : "roman lower", parts: [romanValue(roman[1])] };
   }
 
   return LETTER_PREFIX.test(text) ? { style: "letter", parts: [text.charCodeAt(0) - 64] } : null;
@@ -191,17 +194,16 @@ function chapterNumber(chapter: { number: string }): SectionNumber {
     : { style: "roman", parts: [romanValue(chapter.number)] };
 }
 
-/** Is `child` one of `parent`'s own subsections: 4.1 in 4, or A. in IV. */
-function numberedWithin(child: SectionNumber, parent: SectionNumber) {
-  if (child.style === "letter") {
-    return true;
-  }
+/** Same style and depth: 5. after 4., V. after IV., but not 4.1 or A. */
+function sameSeries(a: SectionNumber, b: SectionNumber) {
+  return a.style === b.style && a.parts.length === b.parts.length;
+}
 
-  return (
-    child.style === parent.style &&
-    child.parts.length > parent.parts.length &&
-    parent.parts.every((value, i) => child.parts[i] === value)
-  );
+/** Does `a` come after `b` in the same series. */
+function comesAfter(a: SectionNumber, b: SectionNumber) {
+  const at = a.parts.findIndex((value, i) => value !== b.parts[i]);
+
+  return at !== -1 && a.parts[at] > b.parts[at];
 }
 
 type Candidate = {
@@ -224,6 +226,8 @@ type Working = PaperSection & {
   chapterLine: string | null;
   title: string;
   lastHeadingEnd: number;
+  /** A lower number in the section's own series has been seen inside it. */
+  restarted: boolean;
 };
 
 function findCandidates(body: string): Candidate[] {
@@ -265,15 +269,16 @@ function findCandidates(body: string): Candidate[] {
     }
 
     if (chapter) {
-      // A prose line that starts "Chapter 4 presents ..." is not a heading.
-      if (!chapter.rest || classifyHeading(chapter.rest, true) !== "other") {
+      // A prose line that starts "Chapter 4 presents ..." is not a heading,
+      // and a sentence ends in a full stop.
+      if (!trimmed.endsWith(".") && (!chapter.rest || classifyHeading(chapter.rest, true) !== "other")) {
         found.push({ ...base, text: trimmed, level: 0, number: null, chapter: true });
         expectTitle = !chapter.rest;
       }
     } else if (wasExpectingTitle && classifyHeading(trimmed, true) !== "other") {
       found.push({ ...base, text: trimmed, level: 0, number: null, chapter: false, titleLine: true });
     } else if (
-      (NUMBER_PREFIX.test(trimmed) || ROMAN_PREFIX.test(trimmed)) &&
+      (NUMBER_PREFIX.test(trimmed) || ROMAN_PREFIX.test(trimmed) || LETTER_PREFIX.test(trimmed)) &&
       // Survey items and references are numbered lines too; only one that
       // reads as a section heading counts.
       classifyHeading(trimmed, true) !== "other"
@@ -289,12 +294,17 @@ function runningKey(text: string) {
   return text.toLowerCase().replace(/\d+/g, "").replace(/\s+/g, " ").trim();
 }
 
-/** An unrecognised heading that repeats is a running header, not a section. */
-function runningHeaderKeys(candidates: Candidate[]) {
+/**
+ * An unrecognised heading that repeats at the top of pages is a running header,
+ * not a section. "Experiment 1, 2, 3" repeat too, but each is mid-page.
+ */
+function runningHeaderKeys(body: string, candidates: Candidate[]) {
   const counts = new Map<string, number>();
+  const startsPage = (c: Candidate) =>
+    PAGE_MARKER.test(body.slice(0, c.lineStart).trimEnd().split("\n").at(-1)?.trim() ?? "");
 
   for (const c of candidates) {
-    if (c.level > 0 && !c.chapter && classifyHeading(c.text, true) === "other") {
+    if (c.level > 0 && !c.chapter && startsPage(c) && classifyHeading(c.text, true) === "other") {
       const key = runningKey(c.text);
 
       counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -314,26 +324,29 @@ function hasText(text: string) {
 }
 
 /**
- * Inside an abstract, only its own unnumbered, deeper headings stay. A number
- * ends it. A word like Results counts as the abstract's only if the paper has
- * the same kind of heading again later; otherwise it is the paper's own.
+ * An abstract ends at the next heading, unless that is one of its own: an
+ * unnumbered, deeper structured-abstract heading (Background, Methods, ...)
+ * whose kind comes again later in the paper. Otherwise "Results" is the
+ * paper's own section, not the abstract's.
  */
 function insideAbstract(prev: Working, c: Candidate, kind: PaperSectionKind, sameKindLater: boolean) {
-  if (c.number) {
-    return false;
-  }
-
-  if (prev.level > 0 && c.level > prev.level && ABSTRACT_PARTS.test(normalise(c.text))) {
-    return kind === "other" || sameKindLater;
-  }
-
-  return null;
+  return (
+    c.number === null &&
+    prev.level > 0 &&
+    c.level > prev.level &&
+    ABSTRACT_PARTS.test(normalise(c.text)) &&
+    (kind === "other" || sameKindLater)
+  );
 }
 
-/** A numbered unrecognised heading: a subsection of `prev`, or null if no rule says. */
+/**
+ * A numbered or lettered unrecognised heading starts a section only when it
+ * carries on the section's own numbering: 5. after 4., V. after IV. Anything
+ * else is inside it: 4.1, A., the 1. and 2. a chapter restarts at, and any
+ * number once a lower one has been seen inside the section.
+ */
 function numberedStays(prev: Working, number: SectionNumber, afterFindings: boolean) {
   if (prev.chapterLine !== null) {
-    // Numbering restarts inside a chapter: 1., 2. or 4.1, 4.2 are its sections.
     return true;
   }
 
@@ -341,21 +354,24 @@ function numberedStays(prev: Working, number: SectionNumber, afterFindings: bool
     return afterFindings ? true : null;
   }
 
-  return numberedWithin(number, prev.number);
+  return !(sameSeries(number, prev.number) && comesAfter(number, prev.number) && !prev.restarted);
 }
 
 /** Does `c`, a heading that is not a section of its own kind, belong to `prev`? */
-function stays(prev: Working, c: Candidate, kind: PaperSectionKind, between: string, sameKindLater: boolean) {
+function stays(
+  prev: Working,
+  c: Candidate,
+  kind: PaperSectionKind,
+  between: string,
+  sameKindLater: boolean,
+  absorbIntoAbstract: boolean,
+) {
   if (prev.preface || c.chapter) {
     return false;
   }
 
   if (prev.kind === "abstract") {
-    const inside = insideAbstract(prev, c, kind, sameKindLater);
-
-    if (inside !== null) {
-      return inside;
-    }
+    return absorbIntoAbstract && insideAbstract(prev, c, kind, sameKindLater);
   }
 
   if (kind !== "other" || BACK_MATTER.test(normalise(c.text))) {
@@ -386,9 +402,20 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, between: str
   );
 }
 
+/** Past this, an abstract that took in its sub-headings has taken in the paper. */
+const MAX_ABSTRACT_CHARS = 5_000;
+
 export function splitPaperSections(body: string): PaperSection[] {
+  const sections = splitWith(body, true);
+
+  return sections.some((s) => s.kind === "abstract" && s.end - s.start > MAX_ABSTRACT_CHARS)
+    ? splitWith(body, false)
+    : sections;
+}
+
+function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
   const all = findCandidates(body);
-  const running = runningHeaderKeys(all);
+  const running = runningHeaderKeys(body, all);
   const candidates = all.filter((c) => c.chapter || c.level === 0 || !running.has(runningKey(c.text)));
   const lastIndexOfKind = new Map<PaperSectionKind, number>();
   const sections: Working[] = [];
@@ -407,10 +434,17 @@ export function splitPaperSections(body: string): PaperSection[] {
 
   // A chapter title may wrap over lines. Once it reads as a section it is
   // complete, unless the next line keeps it reading as one.
-  const takesTitleLine = (title: string, line: string) =>
-    title === "" ||
-    classifyHeading(title, seenIntroduction) === "other" ||
-    classifyHeading(`${title} ${line}`, seenIntroduction) !== "other";
+  const takesTitleLine = (title: string, line: string) => {
+    const joined = classifyHeading(`${title} ${line}`.trim(), seenIntroduction) !== "other";
+
+    if (title !== "" && classifyHeading(title, seenIntroduction) !== "other") {
+      return joined;
+    }
+
+    // An unfinished title takes the line if that makes it read as a section;
+    // a line that is a section on its own is not part of the title.
+    return joined || classifyHeading(line, seenIntroduction) === "other";
+  };
 
   for (const [i, c] of candidates.entries()) {
     const prev = sections.at(-1);
@@ -440,7 +474,11 @@ export function splitPaperSections(body: string): PaperSection[] {
     const kind = classifyHeading(c.text, seenIntroduction);
     const sameKindLater = (lastIndexOfKind.get(kind) ?? -1) > i;
 
-    if (prev && stays(prev, c, kind, body.slice(prev.lastHeadingEnd, c.lineStart), sameKindLater)) {
+    if (prev && stays(prev, c, kind, body.slice(prev.lastHeadingEnd, c.lineStart), sameKindLater, absorbIntoAbstract)) {
+      if (c.number && prev.number && sameSeries(c.number, prev.number) && comesAfter(prev.number, c.number)) {
+        prev.restarted = true;
+      }
+
       continue;
     }
 
@@ -457,6 +495,7 @@ export function splitPaperSections(body: string): PaperSection[] {
       chapterLine: chapter?.line ?? null,
       title: chapter?.rest ?? "",
       lastHeadingEnd: c.lineEnd,
+      restarted: false,
     });
     chapterOpen = c.chapter;
     seenIntroduction ||= kind === "introduction";
@@ -480,6 +519,7 @@ export function splitPaperSections(body: string): PaperSection[] {
         chapterLine: null,
         title: "",
         lastHeadingEnd: 0,
+        restarted: false,
       });
     }
   }

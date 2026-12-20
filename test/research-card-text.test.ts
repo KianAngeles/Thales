@@ -978,6 +978,135 @@ describe("fix round 1: layouts that lost the results", () => {
   });
 });
 
+describe("fix round 2: numbering, prose lines and abstracts", () => {
+  const P = (label: string) => para(label);
+
+  it.each([
+    ["IV. RESULTS with arabic children", [["IV. RESULTS", "R"], ["1. Profile", "A"], ["2. Workload", "B"]]],
+    ["4. Results with restarted numbers", [["4. Results", "R"], ["1. Profile", "A"], ["2. Workload", "B"], ["5. Sleep", "C"]]],
+    ["4. Results with lower roman children", [["4. Results", "R"], ["i. Profile", "A"], ["ii. Workload", "B"]]],
+    ["IV. RESULTS with lettered children then I.", [["IV. RESULTS", "R"], ["A. One", "A"], ["B. Two", "B"], ["H. Eight", "C"], ["I. Nine", "D"]]],
+  ])("keeps the children of %s in the results", (_name, headings) => {
+    const body = (headings as string[][]).map(([h, label]) => part(h, P(label))).join("");
+
+    expect(sectionKinds(body)).toEqual(["results"]);
+  });
+
+  it("still splits at the next number in the section's own series", () => {
+    expect(sectionKinds(part("4. Results", P("R")) + part("5. Ethics", P("E")))).toEqual([
+      "results",
+      "other",
+    ]);
+    expect(sectionKinds(part("IV. RESULTS", P("R")) + part("V. Ethics", P("E")))).toEqual([
+      "results",
+      "other",
+    ]);
+    expect(sectionKinds(part("4. Results", P("R")) + part("5. References", P("E")))).toEqual([
+      "results",
+      "other",
+    ]);
+  });
+
+  it.each([
+    "Chapter 5 presents the summary, conclusions, and recommendations.",
+    "Chapter 4 covers the analysis, findings, and discussion.",
+    "Chapter 3 describes the research design, methods and instruments.",
+  ])("does not take the prose line %j for a heading", (line) => {
+    const body = part("Introduction", `${line}\n\n${P("I")}`) + part("Results", P("R"));
+
+    expect(sectionHeadings(body)).toEqual(["Introduction", "Results"]);
+  });
+
+  it("keeps the real discussion when a thesis introduction describes its chapters", () => {
+    const text = [
+      part(
+        "Introduction",
+        "Chapter 5 presents the summary, conclusions, and recommendations.\n\n" + paras("INTRO", 2, 700),
+      ),
+      part("Definition of Terms", paras("DEF", 3, 3_000)),
+      part("Methods", paras("METHODS", 2, 700)),
+      part("Results", paras("RESULTS", 4, 1_500)),
+      part("Discussion", paras("DISC", 3, 1_500)),
+    ].join("");
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("DISC-3");
+    expect(result.text).toContain("RESULTS-4");
+  });
+
+  it("ends an abstract at an unrecognised heading", () => {
+    const body = [
+      part("Abstract", P("A")).replace("###", "##"),
+      part("The Teacher Workload Problem", paras("PROBLEM", 3, 6_000)),
+      part("Methods", P("M")),
+      part("Results", P("R")),
+      part("Discussion", P("D")),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["abstract", "other", "methods", "results", "discussion"]);
+  });
+
+  it("keeps all the results and discussion that fit after a long unrecognised section", () => {
+    const text = [
+      part("Abstract", para("ABSTRACT", 300)).replace("###", "##"),
+      part("The Teacher Workload Problem", para("PROBLEM", 18_000)),
+      part("Methods", paras("METHODS", 2, 700)),
+      part("Results", paras("RESULTS", 3, 1_500)),
+      part("Discussion", paras("DISC", 3, 1_500)),
+    ].join("");
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("RESULTS-3");
+    expect(result.text).toContain("DISC-3");
+  });
+
+  it("keeps no experiment inside the abstract", () => {
+    const experiment = (n: number) =>
+      `### Experiment ${n}\n\n` +
+      part("Method", paras(`M${n}`, 2, 1_500)).replace("###", "####") +
+      part("Results", paras(`R${n}`, 2, 1_500)).replace("###", "####") +
+      part("Discussion", paras(`D${n}`, 2, 1_500)).replace("###", "####");
+    const body = `## Abstract\n\n${P("A")}\n\nIntroduction text with no heading.\n\n${[1, 2, 3].map(experiment).join("")}`;
+    const [abstract] = cardText.splitPaperSections(body);
+
+    expect(abstract.kind).toBe("abstract");
+    expect(body.slice(abstract.start, abstract.end)).not.toContain("Experiment");
+  });
+
+  it("absorbs nothing into an abstract that would be over 5,000 characters", () => {
+    const body = [
+      part("Abstract", para("A", 300)).replace("###", "##"),
+      part("Background", para("B", 3_000)).replace("###", "####"),
+      part("Methods", para("M", 3_000)).replace("###", "####"),
+      part("Introduction", P("I")),
+      part("Methods", P("M2")),
+      part("Results", P("R")),
+    ].join("");
+    const [abstract] = cardText.splitPaperSections(body);
+
+    expect(abstract.end - abstract.start).toBeLessThan(1_000);
+  });
+
+  it.each([
+    ["C. Results", "results"],
+    ["A. Introduction", "introduction"],
+    ["B. Methods", "methods"],
+  ])("classifies the lettered heading %j by its words", (heading, kind) => {
+    expect(cardText.classifyHeading(heading, false)).toBe(kind);
+    expect(sectionKinds(part(heading, P("X")))).toEqual([kind]);
+  });
+
+  it.each([
+    [["CHAPTER I", "THE PROBLEM AND ITS BACKGROUND", "Introduction"], ["other", "introduction"]],
+    [["CHAPTER III", "RESEARCH PROCEDURES", "Research Design"], ["other", "methods"]],
+    [["CHAPTER IV", "PRESENTATION, ANALYSIS AND", "INTERPRETATION OF DATA"], ["results"]],
+  ])("joins or splits a chapter title as it reads: %j", (lines, kinds) => {
+    const body = lines.map((line) => `### ${line}`).join("\n\n") + `\n\n${P("X")}`;
+
+    expect(sectionKinds(body)).toEqual(kinds);
+  });
+});
+
 describe("the start-and-end cut, which document chat still uses", () => {
   it("still cuts a sectioned paper to its start and its end", () => {
     const text = longPaper();
