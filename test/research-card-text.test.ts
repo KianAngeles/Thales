@@ -1441,6 +1441,33 @@ describe("a methods or literature section's own introduction", () => {
   });
 });
 
+describe("a paper with thousands of headings", () => {
+  const withHeadings = (count: number) =>
+    part("Abstract", paras("ABSTRACT", 1, 1_000)) +
+    part("Results", paras("RESULTS", 8, 1_500)) +
+    part("Discussion", paras("DISC", 4, 1_500)) +
+    "### abc\n".repeat(count) +
+    `\n${paras("END", 4, 1_500)}`;
+
+  it("is read by section while the headings are few enough to be a paper's", () => {
+    expect(fitPaperText(withHeadings(1_000), 20_000).readParts).toContain("results");
+  });
+
+  // The extraction limit leaves room for this many. Comparing them with each
+  // other takes a minute, so without the cap this fails on its time limit.
+  it.each([3_001, 35_000])("is cut to its start and end at %i headings", (count) => {
+    const text = withHeadings(count);
+
+    expect(text.length).toBeLessThanOrEqual(400_000);
+
+    const result = fitPaperText(text, 20_000);
+
+    expect(result).toEqual(cardText.fitPaperEnds(text, 20_000));
+    expect(result.readParts).toBeNull();
+    expect(cardText.splitPaperSections(text)).toEqual([{ heading: "", kind: "other", start: 0, end: text.length }]);
+  }, 5_000);
+});
+
 describe("the start-and-end cut, which document chat still uses", () => {
   it("still cuts a sectioned paper to its start and its end", () => {
     const text = longPaper();

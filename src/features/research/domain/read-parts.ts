@@ -10,7 +10,6 @@
 
 import type { PaperSectionKind } from "./paper-sections";
 
-
 const NAMES: Record<PaperSectionKind, string> = {
   abstract: "abstract",
   introduction: "introduction",

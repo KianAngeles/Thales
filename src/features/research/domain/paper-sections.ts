@@ -432,7 +432,13 @@ function runningLines(body: string, candidates: Candidate[]) {
     const groups = new Map<string, Candidate[]>();
 
     for (const c of unrecognised) {
-      groups.set(key(c.text), [...(groups.get(key(c.text)) ?? []), c]);
+      const found = groups.get(key(c.text));
+
+      if (found) {
+        found.push(c);
+      } else {
+        groups.set(key(c.text), [c]);
+      }
     }
 
     return groups;
@@ -533,16 +539,25 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: Sta
 /** Past this, an abstract that took in its sub-headings has taken in the paper. */
 const MAX_ABSTRACT_CHARS = 5_000;
 
+/** Headings are compared with each other, so a crafted file with tens of thousands would hold up a request. */
+const MAX_HEADINGS = 3_000;
+
+/** The sections of a paper; one "other" section when it has too many headings to split. */
 export function splitPaperSections(body: string): PaperSection[] {
-  const sections = splitWith(body, true);
+  const candidates = findCandidates(body);
+
+  if (candidates.length > MAX_HEADINGS) {
+    return [{ heading: "", kind: "other", start: 0, end: body.length }];
+  }
+
+  const sections = splitWith(body, candidates, true);
 
   return sections.some((s) => s.kind === "abstract" && s.end - s.start > MAX_ABSTRACT_CHARS)
-    ? splitWith(body, false)
+    ? splitWith(body, candidates, false)
     : sections;
 }
 
-function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
-  const all = findCandidates(body);
+function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean): PaperSection[] {
   const isRunning = runningLines(body, all);
   const candidates = all.filter((c) => c.chapter || c.level === 0 || !isRunning(c.text));
   const lastIndexOfKind = new Map<PaperSectionKind, number>();
