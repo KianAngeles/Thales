@@ -58,3 +58,57 @@ describe("findings", () => {
     }
   });
 });
+
+describe("the note on a partial read", () => {
+  function renderPartial(parts: Record<string, unknown>, partialRead = true) {
+    render(
+      <SourceCardView
+        card={{ ...EMPTY_SOURCE_CARD, objective: "Whether workload predicts burnout.", ...parts }}
+        provider="GROQ"
+        model="groq-test"
+        degradedGrounding={false}
+        partialRead={partialRead}
+        generatedAt={null}
+        editedAt={null}
+      />,
+    );
+
+    return document.body.textContent ?? "";
+  }
+
+  it("says which parts the card was written from and which were skipped", () => {
+    const text = renderPartial({
+      readParts: ["abstract", "introduction", "methods", "results", "discussion"],
+      skippedParts: ["literature"],
+    });
+
+    expect(text).toContain(
+      "This card was written from the abstract, introduction, methods, results and discussion. The literature review was skipped.",
+    );
+    // The old note would say the results were not read, which is untrue here.
+    expect(text).not.toContain("The middle, where results usually are, was not read");
+  });
+
+  it("keeps today's note for a card from before parts were stored", () => {
+    const text = renderPartial({});
+
+    expect(text).toContain("written from its beginning and end");
+    expect(text).toContain("The middle, where results usually are, was not read");
+  });
+
+  it("keeps today's note for a start-and-end fallback card", () => {
+    const text = renderPartial({ readParts: null, skippedParts: null });
+
+    expect(text).toContain("written from its beginning and end");
+  });
+
+  it("says nothing when the whole paper was read", () => {
+    const text = renderPartial(
+      { readParts: ["abstract", "results"], skippedParts: ["literature"] },
+      false,
+    );
+
+    expect(text).not.toContain("This card was written from");
+    expect(text).not.toContain("beginning and end");
+  });
+});

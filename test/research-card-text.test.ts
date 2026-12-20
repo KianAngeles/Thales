@@ -1431,3 +1431,91 @@ describe("the token budget", () => {
     expect(chars).toBeGreaterThan(20_000);
   });
 });
+
+// The sentence a card carries about what it read. One function builds it, so
+// the card view, the model's rule and the source pack cannot name a part
+// differently. Imported through the namespace for the same reason as above.
+describe("saying which parts a card was written from", () => {
+  const note = (readParts: string[], skippedParts: string[] | null) =>
+    cardText.partialReadNote({ readParts, skippedParts } as never);
+
+  it("names the parts read and the part skipped, in plain words", () => {
+    expect(
+      note(["abstract", "introduction", "methods", "results", "discussion"], ["literature"]),
+    ).toBe(
+      "This card was written from the abstract, introduction, methods, results and discussion. The literature review was skipped.",
+    );
+  });
+
+  it("joins with commas and a final 'and', and none before it", () => {
+    expect(note(["abstract", "results", "discussion"], ["introduction", "methods"])).toBe(
+      "This card was written from the abstract, results and discussion. The introduction and methods were skipped.",
+    );
+  });
+
+  it("joins two parts with 'and' alone", () => {
+    expect(note(["introduction", "literature"], ["results"])).toBe(
+      "This card was written from the introduction and literature review. The results were skipped.",
+    );
+  });
+
+  it("says 'was' for one singular part and 'were' for a plural or for several", () => {
+    expect(note(["results"], ["discussion"])).toContain("The discussion was skipped.");
+    expect(note(["results"], ["methods"])).toContain("The methods were skipped.");
+    expect(note(["abstract"], ["limitations"])).toContain("The limitations were skipped.");
+    expect(note(["abstract"], ["other"])).toContain("The other sections were skipped.");
+  });
+
+  it("calls a part that was only cut short 'remaining'", () => {
+    // Results are in both lists: some were read, the rest was cut at a paragraph.
+    expect(note(["abstract", "results"], ["literature", "results"])).toBe(
+      "This card was written from the abstract and results. The literature review and remaining results were skipped.",
+    );
+    expect(note(["abstract", "other"], ["other"])).toContain("The remaining sections were skipped.");
+    expect(note(["abstract", "discussion"], ["discussion"])).toContain(
+      "The remaining discussion was skipped.",
+    );
+  });
+
+  it("says only what was read when nothing was skipped", () => {
+    expect(note(["abstract", "results"], [])).toBe(
+      "This card was written from the abstract and results.",
+    );
+  });
+});
+
+describe("the note the chat models get about a card read by section", () => {
+  // Packs are budgeted by length, so this line may never be longer than the
+  // start-and-end sentence it replaces, whatever was skipped.
+  const LIMIT = 127;
+  const KINDS = ["abstract", "introduction", "literature", "methods", "results", "discussion", "limitations", "other"];
+  const packNote = (readParts: string[], skippedParts: string[]) =>
+    readParts.length === 0 ? "" : cardText.partialReadPackNote({ readParts, skippedParts } as never, LIMIT);
+
+  it("names what was not read, as the card does", () => {
+    expect(packNote(["abstract", "results"], ["introduction", "methods", "discussion"])).toBe(
+      "Read note: this card did not read the paper's introduction, methods and discussion.",
+    );
+    expect(packNote(["abstract", "discussion"], ["discussion"])).toContain("remaining discussion");
+  });
+
+  it("says only that the paper was shortened when nothing was skipped", () => {
+    const note = packNote(["abstract", "results"], []);
+
+    expect(note).toMatch(/shortened to fit/);
+    expect(note).not.toMatch(/results/);
+  });
+
+  it("is never longer than the sentence it replaces, for any combination", () => {
+    for (let mask = 1; mask < 1 << KINDS.length; mask++) {
+      for (let skipMask = 0; skipMask < 1 << KINDS.length; skipMask++) {
+        const note = packNote(
+          KINDS.filter((_, i) => mask & (1 << i)),
+          KINDS.filter((_, i) => skipMask & (1 << i)),
+        );
+
+        expect(note.length).toBeLessThanOrEqual(LIMIT);
+      }
+    }
+  });
+});

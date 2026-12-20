@@ -388,3 +388,47 @@ describe("restricting the pack", () => {
     ).toEqual(["b"]);
   });
 });
+
+describe("the read note", () => {
+  // The old note said the middle, usually the results, was not read. For a
+  // card built by section that is false, and a model told so would hedge about
+  // results it had.
+  const OLD_NOTE =
+    "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read.";
+
+  async function noteFor(overrides: Record<string, unknown>) {
+    mocks.findMany.mockResolvedValue([source({ id: "a", cardPartialRead: true, ...overrides })]);
+    const result = await assembleSourcePack("user-1", "p1");
+
+    return result.packed[0].text.split("\n").find((line) => line.startsWith("Read note")) ?? null;
+  }
+
+  it("says which parts were skipped for a card read by section", async () => {
+    const note = await noteFor({
+      sourceCard: {
+        ...card,
+        readParts: ["abstract", "introduction", "methods", "results", "discussion"],
+        skippedParts: ["literature"],
+      },
+    });
+
+    expect(note).toContain("literature review");
+    expect(note).not.toContain("start and end");
+    expect(note).not.toContain("usually the results");
+    // Packs are budgeted by length; the note is never longer than it was.
+    expect(note!.length).toBeLessThanOrEqual(OLD_NOTE.length);
+  });
+
+  it("keeps today's sentence for a card with no parts stored", async () => {
+    expect(await noteFor({ sourceCard: card })).toBe(OLD_NOTE);
+  });
+
+  it("has no note for a card that was read whole", async () => {
+    expect(
+      await noteFor({
+        cardPartialRead: false,
+        sourceCard: { ...card, readParts: ["abstract"], skippedParts: [] },
+      }),
+    ).toBeNull();
+  });
+});
