@@ -122,15 +122,18 @@ export function sectionReadRule(parts: ReadParts): string {
   const names = skippedPartNames(parts);
   const left =
     skipped.length === 0
-      ? "some sections were cut short to fit"
-      : `left out to fit: ${names}`;
+      ? "some sections were shortened to fit"
+      : `left out: ${names}`;
+  // Longest first; each drops the least. The names go last, and only when the
+  // list is too long to fit beside the instructions.
   const candidates = [
-    `- Only part of this paper is below (${left}), and bracketed notes mark where. Describe only the text you were given, and never guess at what the missing part says — leave a field empty rather than filling it from the gap.`,
-    `- Only part of this paper is below (${left}); bracketed notes mark where. Never guess at what is missing — leave a field empty rather than filling it from the gap.`,
+    `- Only part of this paper is below (${left}); bracketed notes mark where. Describe only the text you were given; never guess at the rest — leave a field empty instead.`,
+    `- Only part of this paper is below (${left}); bracketed notes mark where. Never guess at the rest — leave a field empty instead.`,
+    `- Only part of this paper is below (${left}). Never guess — leave a field empty instead.`,
     "- Only part of this paper is below. Never guess at what is missing — leave a field empty rather than filling it from the gap.",
   ];
 
-  return candidates.find((rule) => rule.length <= PARTIAL_READ_RULE.length) ?? candidates[2];
+  return candidates.find((rule) => rule.length <= PARTIAL_READ_RULE.length) ?? candidates[3];
 }
 
 /**

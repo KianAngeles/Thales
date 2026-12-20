@@ -33,7 +33,6 @@ import {
 } from "./paper-sections";
 
 export { classifyHeading, splitPaperSections };
-export { partialReadNote, partialReadPackNote } from "./read-parts";
 export type { PaperSection, PaperSectionKind };
 
 /** Of the space kept, how much goes to the start. The rest is the end. */

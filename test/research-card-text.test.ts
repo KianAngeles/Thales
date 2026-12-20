@@ -8,6 +8,7 @@ import {
 // each test that needs one fails on its own instead of the whole file failing
 // to load.
 import * as cardText from "@/src/features/research/domain/card-text";
+import * as readPartsModule from "@/src/features/research/domain/read-parts";
 import {
   estimatePromptTokens,
   promptCharBudget,
@@ -1437,7 +1438,7 @@ describe("the token budget", () => {
 // differently. Imported through the namespace for the same reason as above.
 describe("saying which parts a card was written from", () => {
   const note = (readParts: string[], skippedParts: string[] | null) =>
-    cardText.partialReadNote({ readParts, skippedParts } as never);
+    readPartsModule.partialReadNote({ readParts, skippedParts } as never);
 
   it("names the parts read and the part skipped, in plain words", () => {
     expect(
@@ -1477,10 +1478,13 @@ describe("saying which parts a card was written from", () => {
     );
   });
 
-  it("says only what was read when nothing was skipped", () => {
+  it("says sections were shortened when nothing was skipped", () => {
+    // An ordinary paper loses part of its introduction and methods to fit, and
+    // a note that stopped after the first sentence would read as a whole read.
     expect(note(["abstract", "results"], [])).toBe(
-      "This card was written from the abstract and results.",
+      "This card was written from the abstract and results. Some sections were shortened to fit.",
     );
+    expect(note(["abstract", "results"], null)).toContain("Some sections were shortened to fit.");
   });
 });
 
@@ -1490,7 +1494,7 @@ describe("the note the chat models get about a card read by section", () => {
   const LIMIT = 127;
   const KINDS = ["abstract", "introduction", "literature", "methods", "results", "discussion", "limitations", "other"];
   const packNote = (readParts: string[], skippedParts: string[]) =>
-    readParts.length === 0 ? "" : cardText.partialReadPackNote({ readParts, skippedParts } as never, LIMIT);
+    readParts.length === 0 ? "" : readPartsModule.partialReadPackNote({ readParts, skippedParts } as never, LIMIT);
 
   it("names what was not read, as the card does", () => {
     expect(packNote(["abstract", "results"], ["introduction", "methods", "discussion"])).toBe(

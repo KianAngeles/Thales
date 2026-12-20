@@ -10,16 +10,6 @@
 
 import type { PaperSectionKind } from "./paper-sections";
 
-export const PAPER_SECTION_KINDS: readonly PaperSectionKind[] = [
-  "abstract",
-  "introduction",
-  "literature",
-  "methods",
-  "results",
-  "discussion",
-  "limitations",
-  "other",
-];
 
 const NAMES: Record<PaperSectionKind, string> = {
   abstract: "abstract",
@@ -31,6 +21,9 @@ const NAMES: Record<PaperSectionKind, string> = {
   limitations: "limitations",
   other: "other sections",
 };
+
+/** Every kind, once, derived from the names so the two cannot drift. */
+export const PAPER_SECTION_KINDS = Object.keys(NAMES) as PaperSectionKind[];
 
 /** Names that read as one thing, so "was skipped" rather than "were". */
 const SINGULAR: readonly PaperSectionKind[] = ["abstract", "introduction", "literature", "discussion"];
@@ -69,14 +62,16 @@ export function skippedPartNames(parts: ReadParts): string {
 /**
  * The note on a card built from some of a paper's sections:
  * "This card was written from the abstract and results. The literature review
- * was skipped." Only the first sentence when nothing was skipped.
+ * was skipped." "Some sections were shortened to fit." when nothing was skipped.
  */
 export function partialReadNote(parts: ReadParts): string {
   const read = `This card was written from the ${joinNames(parts.readParts.map((kind) => NAMES[kind]))}.`;
   const skipped = parts.skippedParts ?? [];
 
+  // Nothing skipped is not a whole read: the introduction and methods are
+  // usually shortened to fit, and the note must not read as if they were not.
   if (skipped.length === 0) {
-    return read;
+    return `${read} Some sections were shortened to fit.`;
   }
 
   const names = skippedNames(parts);

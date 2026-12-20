@@ -440,18 +440,38 @@ describe("a paper cut by section", () => {
     expect(combinations).toBe(255 * 256);
   });
 
+  it("keeps the part names, the bracket note and both instructions in the rule for common cases", () => {
+    const cases: [string[], string[], string[]][] = [
+      [["abstract", "introduction", "methods", "results", "discussion"], ["literature"], ["literature review"]],
+      [["abstract", "results", "discussion"], ["introduction", "methods", "discussion"], ["introduction", "methods", "remaining discussion"]],
+      [["abstract", "introduction", "methods", "results", "discussion"], [], ["shortened"]],
+      [["abstract", "results"], ["introduction", "literature", "methods", "discussion"], ["introduction", "literature review", "methods", "discussion"]],
+    ];
+
+    for (const [readParts, skippedParts, names] of cases) {
+      const rule = sourceCards.sectionReadRule({ readParts, skippedParts } as never);
+
+      for (const name of names) {
+        expect(rule).toContain(name);
+      }
+      expect(rule).toMatch(/bracketed notes?/i);
+      expect(rule).toContain("Describe only the text you were given");
+      expect(rule).toMatch(/never guess/i);
+      expect(rule).toMatch(/leave a field empty/i);
+    }
+  });
+
   it("keeps the whole prompt inside the budget", async () => {
     await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
 
-    expect(sentPrompt()).toContain("RESULTS-1");
-    expect(sentPrompt().length).toBeLessThanOrEqual(
-      sourceCards.paperCharBudget(
-        { ...input, extractedText: sectionPaper },
-        { strict: false, maxRequestTokens: groq.maxRequestTokens },
-      ) +
-        sentPrompt().length -
-        sentPrompt().split("The paper's text:\n")[1].length,
+    const paperText = sentPrompt().split("The paper's text:\n")[1];
+    const room = sourceCards.paperCharBudget(
+      { ...input, extractedText: sectionPaper },
+      { strict: false, maxRequestTokens: groq.maxRequestTokens },
     );
+
+    expect(paperText).toContain("RESULTS-1");
+    expect(paperText.length).toBeLessThanOrEqual(room);
     expect(estimatePromptTokens(sentPrompt().length)).toBeLessThanOrEqual(8_000 * 0.9);
   });
 

@@ -94,6 +94,10 @@ const packSourceSelect = {
   position: true,
 } as const;
 
+/** What a partial-read card says when no parts are stored for it. */
+const START_END_READ_NOTE =
+  "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read.";
+
 /** One card as the prompt sees it. Compact: every character is budget. */
 function renderCard(source: {
   title: string;
@@ -185,9 +189,6 @@ function renderCard(source: {
  * case is the one that gets missed — asking whether the *project* is the
  * caller's answers a different question from whether the *source* is.
  */
-const START_END_READ_NOTE =
-  "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read.";
-
 export async function assembleSourcePack(
   userId: string,
   projectId: string,
