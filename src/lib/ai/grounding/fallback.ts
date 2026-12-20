@@ -1,5 +1,5 @@
 import { DocumentExtractionStatus } from "@prisma/client";
-import { fitPaperText } from "@/src/features/research/domain/card-text";
+import { fitPaperEnds } from "@/src/features/research/domain/card-text";
 import {
   fitCollectionNotes,
   type CollectionGroundingSource,
@@ -90,7 +90,7 @@ function fitSections(
   const room = maxChars - prefix.length;
 
   if (extraction && room >= MIN_FITTED_GROUNDING_CHARS) {
-    const fitted = fitPaperText(extraction, room);
+    const fitted = fitPaperEnds(extraction, room);
 
     return { text: `${prefix}${fitted.text}`, partial: fitted.partialRead };
   }
@@ -101,7 +101,7 @@ function fitSections(
     return { text: whole, partial: false };
   }
 
-  const fitted = fitPaperText(whole, maxChars);
+  const fitted = fitPaperEnds(whole, maxChars);
 
   return { text: fitted.text, partial: fitted.partialRead };
 }
