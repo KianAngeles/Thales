@@ -294,24 +294,68 @@ function runningKey(text: string) {
   return text.toLowerCase().replace(/\d+/g, "").replace(/\s+/g, " ").trim();
 }
 
+const exactKey = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
 /**
- * An unrecognised heading that repeats at the top of pages is a running header,
- * not a section. "Experiment 1, 2, 3" repeat too, but each is mid-page.
+ * The lines a paper prints on every page, which are not sections: a school's
+ * name as a header, a "DOI ... Page | 617" footer. An unrecognised heading is
+ * one if its exact text occurs 3 or more times, or, when only a page number
+ * in it changes, if most of its occurrences sit next to a `[Page N]` marker.
+ * "Experiment 1, 2, 3" repeat too, but mid-page.
  */
-function runningHeaderKeys(body: string, candidates: Candidate[]) {
-  const counts = new Map<string, number>();
-  const startsPage = (c: Candidate) =>
-    PAGE_MARKER.test(body.slice(0, c.lineStart).trimEnd().split("\n").at(-1)?.trim() ?? "");
+function runningLines(body: string, candidates: Candidate[]) {
+  const lines = body.split("\n");
+  const lineOf = new Map<number, number>();
+  let offset = 0;
 
-  for (const c of candidates) {
-    if (c.level > 0 && !c.chapter && startsPage(c) && classifyHeading(c.text, true) === "other") {
-      const key = runningKey(c.text);
+  lines.forEach((line, i) => {
+    lineOf.set(offset, i);
+    offset += line.length + 1;
+  });
 
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+  // Past blank lines, bare page numbers and other headings, is a page marker?
+  const nextToMarker = (c: Candidate) => {
+    const at = lineOf.get(c.lineStart) ?? 0;
+
+    return [-1, 1].some((step) => {
+      for (let i = at + step; i >= 0 && i < lines.length; i += step) {
+        const t = lines[i].trim();
+
+        if (PAGE_MARKER.test(t)) {
+          return true;
+        }
+
+        if (t !== "" && !/^\d+$/.test(t) && !/^#{1,6}\s/.test(t)) {
+          return false;
+        }
+      }
+
+      return false;
+    });
+  };
+
+  const unrecognised = candidates.filter(
+    (c) => c.level > 0 && !c.chapter && classifyHeading(c.text, true) === "other",
+  );
+  const group = (key: (text: string) => string) => {
+    const groups = new Map<string, Candidate[]>();
+
+    for (const c of unrecognised) {
+      groups.set(key(c.text), [...(groups.get(key(c.text)) ?? []), c]);
     }
-  }
 
-  return new Set([...counts].filter(([, count]) => count >= 3).map(([key]) => key));
+    return groups;
+  };
+  const exact = new Set(
+    [...group(exactKey)].filter(([, found]) => found.length >= 3).map(([key]) => key),
+  );
+  const loose = new Set(
+    [...group(runningKey)]
+      .filter(([, found]) => found.length >= 3 && found.filter(nextToMarker).length > found.length / 2)
+      .map(([key]) => key),
+  );
+
+  return (text: string) => exact.has(exactKey(text)) || loose.has(runningKey(text));
 }
 
 /** Text that is more than headings and page markers. */
@@ -415,8 +459,8 @@ export function splitPaperSections(body: string): PaperSection[] {
 
 function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
   const all = findCandidates(body);
-  const running = runningHeaderKeys(body, all);
-  const candidates = all.filter((c) => c.chapter || c.level === 0 || !running.has(runningKey(c.text)));
+  const isRunning = runningLines(body, all);
+  const candidates = all.filter((c) => c.chapter || c.level === 0 || !isRunning(c.text));
   const lastIndexOfKind = new Map<PaperSectionKind, number>();
   const sections: Working[] = [];
   let seenIntroduction = false;
@@ -429,7 +473,7 @@ function splitWith(body: string, absorbIntoAbstract: boolean): PaperSection[] {
       const t = line.trim();
       const md = /^#{1,6}\s+(\S.*)$/.exec(t);
 
-      return t === "" || PAGE_MARKER.test(t) || (md !== null && running.has(runningKey(md[1])));
+      return t === "" || PAGE_MARKER.test(t) || (md !== null && isRunning(md[1]));
     });
 
   // A chapter title may wrap over lines. Once it reads as a section it is

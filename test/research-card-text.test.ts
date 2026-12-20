@@ -1107,6 +1107,95 @@ describe("fix round 2: numbering, prose lines and abstracts", () => {
   });
 });
 
+describe("running headers and footers as real papers print them", () => {
+  // Every page ends with a footer, then the next page's marker, its number and
+  // its header, all stored as ### headings.
+  const pageBreak = (page: number) =>
+    `\n\n### SCHOOL OF COMPUTING\n\n[Page ${page}]\n\n${page - 1}\n\n### HOLY ANGEL UNIVERSITY\n\n`;
+
+  function thesis(chapters = true) {
+    let page = 1;
+    const chapter = (number: number, title: string, label: string, count: number) => {
+      const body = Array.from({ length: count }, (_, i) => {
+        const text = para(`${label}-${i + 1}`, 1_500);
+
+        return i % 2 === 1 ? text + pageBreak(++page) : `${text}\n\n`;
+      }).join("");
+
+      return `${chapters ? `### CHAPTER ${number}\n\n` : ""}### ${title}\n\n${body}`;
+    };
+
+    return [
+      chapter(1, "Introduction", "INTRO", 3),
+      chapter(2, "Review of Related Literature", "LIT", 10),
+      chapter(3, "Methodology", "METHODS", 2),
+      chapter(4, "Presentation, Analysis and Interpretation of Data", "RESULTS", 5),
+      chapter(5, "Summary, Conclusions and Recommendations", "DISC", 4),
+    ].join("");
+  }
+
+  it("makes no section of a header or footer printed on every page", () => {
+    const headings = sectionHeadings(thesis());
+
+    expect(headings.some((h) => /SCHOOL OF COMPUTING|HOLY ANGEL/.test(h))).toBe(false);
+    expect(sectionKinds(thesis())).toEqual([
+      "introduction",
+      "literature",
+      "methods",
+      "results",
+      "discussion",
+    ]);
+  });
+
+  it("makes no section of them where the headings are not under chapter lines", () => {
+    expect(sectionHeadings(thesis(false)).some((h) => /SCHOOL OF COMPUTING|HOLY ANGEL/.test(h))).toBe(false);
+    expect(sectionKinds(thesis(false))).toEqual([
+      "introduction",
+      "literature",
+      "methods",
+      "results",
+      "discussion",
+    ]);
+  });
+
+  it("keeps the results and discussion whole from such a thesis", () => {
+    const result = fitPaperText(thesis(), 20_000);
+
+    expect(result.text).toContain("RESULTS-5");
+    expect(result.text).toContain("DISC-4");
+    expect(result.readParts).toEqual(expect.arrayContaining(["results", "discussion"]));
+  });
+
+  it("treats a footer whose number changes, printed before the page marker, as a running line", () => {
+    const page = (n: number) => `\n\n### DOI: https://doi.org/10.63665/temj Page | ${600 + n}\n\n[Page ${n}]\n\n`;
+    const body =
+      part("Abstract", para("A")).trimEnd() +
+      page(2) +
+      part("Introduction", para("I")).trimEnd() +
+      page(3) +
+      part("Results", para("R")).trimEnd() +
+      page(4) +
+      part("Discussion", para("D"));
+
+    expect(sectionHeadings(body)).toEqual(["Abstract", "Introduction", "Results", "Discussion"]);
+  });
+
+  it("treats exact repeats as running lines even with no page markers at all", () => {
+    const line = "\n\n### Journal of Teaching and Learning\n\n";
+    const body =
+      part("Results", para("R1")).trimEnd() + line + para("R2") + line + para("R3") + line + para("R4") + "\n\n" +
+      part("Discussion", para("D"));
+
+    expect(sectionHeadings(body)).toEqual(["Results", "Discussion"]);
+  });
+
+  it("keeps Experiment 1, 2 and 3 mid-page as three headings", () => {
+    const body = [1, 2, 3].map((n) => part(`Experiment ${n}`, para(`E${n}`))).join("");
+
+    expect(sectionHeadings(body)).toEqual(["Experiment 1", "Experiment 2", "Experiment 3"]);
+  });
+});
+
 describe("the start-and-end cut, which document chat still uses", () => {
   it("still cuts a sectioned paper to its start and its end", () => {
     const text = longPaper();
