@@ -170,12 +170,12 @@ const REFERENCE_LIST =
   "Santos, B. (2021). Teachers at risk. Educational Review, 4, 44-60.\n".repeat(80);
 
 // About 40k characters. At a 20k budget what has to go is the literature review.
-function longPaper() {
+function longPaper(options: { intro?: string; literatureHeading?: string } = {}) {
   return (
     [
       part("Abstract", paras("ABSTRACT", 1, 1500), 1),
-      part("Introduction", paras("INTRO", 3, 1400), 2),
-      part("Review of Related Literature", paras("LIT", 8, 2000), 3),
+      options.intro ?? part("Introduction", paras("INTRO", 3, 1400), 2),
+      part(options.literatureHeading ?? "Review of Related Literature", paras("LIT", 8, 2000), 3),
       part("Methods", paras("METHODS", 4, 700), 7),
       part("Results", paras("RESULTS", 6, 1500), 8),
       part("Discussion", paras("DISC", 3, 1700), 10),
@@ -364,9 +364,20 @@ describe("splitting a paper into sections", () => {
       part("Results", para("A3")).replace("###", "####"),
       part("Conclusion", para("A4")).replace("###", "####"),
       part("Introduction", para("I")),
+      part("Methods", para("M")),
+      part("Results", para("R")),
+      part("Discussion", para("D")),
     ].join("");
 
-    expect(sectionKinds(body)).toEqual(["abstract", "introduction"]);
+    // The abstract's own headings are told from the paper's by the same kinds
+    // coming again later.
+    expect(sectionKinds(body)).toEqual([
+      "abstract",
+      "introduction",
+      "methods",
+      "results",
+      "discussion",
+    ]);
   });
 
   it("reads Summary as the abstract only before the introduction", () => {
@@ -683,6 +694,287 @@ describe("fitting by section, more edges", () => {
     expect(result.text.length).toBeLessThanOrEqual(20_000);
     expect(kept.length).toBeLessThanOrEqual(1_500 + 10);
     expect(intro).toContain("[… rest of Introduction not included …]");
+  });
+});
+
+describe("fix round 1: layouts that lost the results", () => {
+  const P = (label: string) => para(label);
+
+  it("keeps numbered children inside an unnumbered Findings section", () => {
+    const body = [
+      part("Findings", P("F")),
+      part("1. Heavy workload", P("A")),
+      part("2. Lost sleep", P("B")),
+      part("Discussion", P("D")),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["results", "discussion"]);
+  });
+
+  it("keeps 4.1 and 4.2 inside Chapter 4 Results", () => {
+    const body = [
+      "### Chapter 4\n\n### Results\n\n" + P("R") + "\n\n",
+      part("4.1 Teacher load", P("A")),
+      part("4.2 Sleep", P("B")),
+      "### Chapter 5\n\n### Discussion\n\n" + P("D"),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["results", "discussion"]);
+  });
+
+  it("keeps restarted numbering inside CHAPTER IV with an odd title", () => {
+    const body =
+      "### CHAPTER IV\n\n### What the Teachers Told Us\n\n" +
+      P("R") +
+      "\n\n" +
+      part("1. Profile of the Respondents", P("A")) +
+      part("2. Workload", P("B"));
+
+    expect(sectionKinds(body)).toEqual(["results"]);
+  });
+
+  it("keeps IEEE lettered subsections in the results, and splits at the next roman section", () => {
+    const body = [
+      part("IV. RESULTS", P("R")),
+      part("A. Setup", P("A")),
+      part("B. Scores", P("B")),
+      part("C. Notes", P("C")),
+      part("D. More", P("D")),
+      part("V. Ethics", P("E")),
+      part("VI. DISCUSSION", P("X")),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["results", "other", "discussion"]);
+    expect(sectionHeadings(body)[1]).toBe("V. Ethics");
+  });
+
+  it.each([
+    [["### CHAPTER III", "### Methodology", "### Research Design"], "methods", "CHAPTER III Methodology"],
+    [["### CHAPTER V", "### Conclusions", "### Overview"], "discussion", "CHAPTER V Conclusions"],
+    [["### Chapter 5", "### Results", "### Demographics"], "results", "Chapter 5 Results"],
+    [["### CHAPTER I", "### Introduction", "### Background of the Study"], "introduction", "CHAPTER I Introduction"],
+  ])("stops joining a chapter title once it is recognised: %j", (lines, kind, heading) => {
+    const sections = cardText.splitPaperSections(`${lines.join("\n\n")}\n\n${P("X")}`);
+
+    expect(sections[0].kind).toBe(kind);
+    expect(sections[0].heading).toBe(heading);
+  });
+
+  it.each([
+    ["### Chapter 4 Results", "results"],
+    ["### Chapter 4. Results", "results"],
+    ["### CHAPTER 3 METHODOLOGY", "methods"],
+    ["### Chapter 5: Discussion", "discussion"],
+    ["### CHAPTER IV - RESULTS", "results"],
+    ["Chapter 4 Results", "results"],
+    ["CHAPTER 3 METHODOLOGY", "methods"],
+    ["### Chapter 4 What We Found", "results"],
+  ])("reads the one-line chapter heading %j", (line, kind) => {
+    const sections = cardText.splitPaperSections(`${line}\n\n${P("X")}`);
+
+    expect(sections).toHaveLength(1);
+    expect(sections[0].kind).toBe(kind);
+    expect(sections[0].heading).toBe(line.replace(/^### /, ""));
+  });
+
+  it("does not take a prose line that starts with Chapter 4 for a heading", () => {
+    const body = [
+      part("Introduction", "Chapter 4 presents the results of the survey.\n\n" + P("I")),
+      part("Results", P("R")),
+    ].join("");
+
+    expect(sectionHeadings(body)).toEqual(["Introduction", "Results"]);
+  });
+
+  it("does not let a structured abstract swallow numbered sections", () => {
+    const body = [
+      part("Abstract", P("A")).replace("###", "##"),
+      part("1. Introduction", P("I")),
+      part("3. Results", P("R")),
+      part("Discussion", P("D")).replace("###", "##"),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["abstract", "introduction", "results", "discussion"]);
+  });
+
+  it("does not let an abstract swallow unnumbered sections that occur once", () => {
+    const body = [
+      part("Abstract", P("A")).replace("###", "##"),
+      part("Introduction", P("I")),
+      part("Results", P("R")),
+      part("Discussion", P("D")).replace("###", "##"),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["abstract", "introduction", "results", "discussion"]);
+  });
+
+  it("does not let a plain 1. Abstract line absorb the headings after it", () => {
+    const body = `1. Abstract\n\n${P("A")}\n\n${part("Introduction", P("I"))}${part("Results", P("R"))}`;
+
+    expect(sectionKinds(body)).toEqual(["abstract", "introduction", "results"]);
+  });
+
+  it("keeps a structured abstract's headings when the same kinds come again later", () => {
+    const body = [
+      "### Abstract\n\n",
+      part("Background", P("A1")).replace("###", "####"),
+      part("Results", P("A3")).replace("###", "####"),
+      part("Introduction", P("I")),
+      part("Results", P("R")),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["abstract", "introduction", "results"]);
+  });
+
+  it("does not report a short title page as sections skipped", () => {
+    const text =
+      part("Burnout in Public School Teachers", "Santos, A. and Reyes, B.") +
+      part("Abstract", para("ABSTRACT", 300)) +
+      part("Results", para("RESULTS-1", 30_000)) +
+      part("Discussion", para("DISC", 500));
+    const result = fitPaperText(text, 10_000);
+
+    expect(result.text).not.toContain("Santos, A.");
+    expect(result.readParts).not.toContain("other");
+    expect(result.skippedParts).not.toContain("other");
+  });
+
+  it("reports a long title page that was left out as skipped", () => {
+    const text =
+      part("Burnout in Public School Teachers", para("FRONT", 700)) +
+      part("Abstract", para("ABSTRACT", 300)) +
+      part("Results", para("RESULTS-1", 30_000)) +
+      part("Discussion", para("DISC", 500));
+    const result = fitPaperText(text, 10_000);
+
+    expect(result.text).not.toContain("FRONT");
+    expect(result.skippedParts).toContain("other");
+  });
+
+  it("never lists the title page as read", () => {
+    const text = part("A Study of Sleep", "Authors line.") + longPaper();
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("Authors line.");
+    expect(result.readParts).not.toContain("other");
+  });
+
+  it("keeps a methods section whose first line is a table header", () => {
+    const body = [
+      part("Abstract", P("A")),
+      "### 3. Methods\n\n### Design Participants Exposure Attention measure\n\n" + P("M") + "\n\n",
+      part("4. Results", P("R")),
+      part("5. Discussion", P("D")),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["abstract", "methods", "results", "discussion"]);
+  });
+
+  it("keeps an unnumbered methods section whose first line is a table header", () => {
+    const body = [
+      part("Abstract", P("A")),
+      "### Methods\n\n### Design Participants Exposure\n\n" + P("M") + "\n\n",
+      part("Results", P("R")),
+    ].join("");
+
+    expect(sectionKinds(body)).toEqual(["abstract", "methods", "results"]);
+  });
+
+  it("still splits at back matter straight after a heading", () => {
+    const body = [part("3. Methods", ""), part("Funding", P("F")), part("Results", P("R"))].join("");
+
+    expect(sectionHeadings(body)).toContain("Funding");
+  });
+
+  it("counts a cut other section as skipped, and as read", () => {
+    const text = [
+      part("Abstract", paras("ABSTRACT", 1, 1_000)),
+      part("Results", paras("RESULTS", 4, 1_500)),
+      part("Discussion", paras("DISC", 2, 1_500)),
+      part("Appendix A", paras("APP", 6, 2_000)),
+    ].join("");
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("APP-1");
+    expect(result.text).toContain("[… rest of Appendix A not included …]");
+    expect(result.readParts).toContain("other");
+    expect(result.skippedParts).toContain("other");
+  });
+
+  it("counts a cut literature review as skipped, and as read", () => {
+    const text = [
+      part("Abstract", paras("ABSTRACT", 1, 1_000)),
+      part("Review of Related Literature", paras("LIT", 8, 2_000)),
+      part("Results", paras("RESULTS", 4, 1_500)),
+      part("Discussion", paras("DISC", 2, 1_500)),
+    ].join("");
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.text).toContain("LIT-1");
+    expect(result.text).not.toContain("LIT-8");
+    expect(result.readParts).toContain("literature");
+    expect(result.skippedParts).toContain("literature");
+  });
+
+  it("keeps a page break between the introduction heading and its paragraph", () => {
+    const intro = "[Page 2]\n\n### Introduction\n\n[Page 3]\n\n" + paras("INTRO", 3, 1_400) + "\n\n";
+    const text = fitPaperText(longPaper({ intro }), 20_000).text;
+
+    expect(text).toMatch(/### Introduction\n\n\[Page 3\]\n\nINTRO-1/);
+  });
+
+  it("does not leave a page marker dangling before a rest marker", () => {
+    const results =
+      para("RESULTS-1", 1_000) + "\n\n" + para("RESULTS-2", 1_000) + "\n\n[Page 5]\n\n" + para("RESULTS-3", 3_000);
+    const text = part("Results", results) + part("Discussion", para("DISC", 500));
+    let sawRest = false;
+
+    for (let budget = 3_000; budget <= 5_000; budget += 100) {
+      const out = fitPaperText(text, budget).text;
+
+      sawRest ||= out.includes("[… rest of Results not included …]");
+      expect(out).not.toMatch(/\[Page \d+\]\s*\n+\[… rest of/);
+    }
+
+    expect(sawRest).toBe(true);
+  });
+
+  it("cuts mid-paragraph when a paragraph boundary would keep almost nothing", () => {
+    // A one-line table caption, then one 18,000-character block.
+    const text =
+      part("Abstract", para("ABSTRACT", 300)) +
+      part("Results", `Table 1. Scores by group\n\n${para("BLOCK", 18_000)}`) +
+      part("Discussion", para("DISC", 300));
+    const result = fitPaperText(text, 10_000);
+
+    expect(result.readParts).toContain("results");
+    expect(result.text.length).toBeGreaterThan(8_000);
+    expect(result.text).toContain("[… rest of Results not included …]");
+  });
+
+  it("takes the title line after a plain CHAPTER line", () => {
+    const body =
+      `CHAPTER III\n\nMETHODOLOGY\n\n${P("M")}\n\n` +
+      `CHAPTER IV\n\nPRESENTATION, ANALYSIS AND INTERPRETATION OF DATA\n\n${P("R")}\n\n` +
+      `CHAPTER V\n\nSUMMARY, CONCLUSIONS AND RECOMMENDATIONS\n\n${P("D")}`;
+
+    expect(sectionKinds(body)).toEqual(["methods", "results", "discussion"]);
+  });
+
+  it("leaves an unrecognised line after a plain CHAPTER line as text", () => {
+    const sections = cardText.splitPaperSections(`CHAPTER II\n\nSome opening words here\n\n${P("X")}`);
+
+    expect(sections).toHaveLength(1);
+    expect(sections[0].heading).toBe("CHAPTER II");
+  });
+
+  it("prints a long heading in its marker exactly", () => {
+    const heading =
+      "Review of Related Literature on the Workload of Teachers in Public Schools in the Philippines and the Effects of Long Hours on Their Health and Classroom Practice";
+    const text = fitPaperText(longPaper({ literatureHeading: heading }), 20_000).text;
+
+    expect(heading.length).toBeGreaterThan(100);
+    expect(text).toContain(`[${heading} not included]`);
   });
 });
 

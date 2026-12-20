@@ -177,8 +177,10 @@ const PRIORITY: PaperSectionKind[] = [
   "literature",
 ];
 
-/** Cutting one of these loses findings, so it counts as skipped. */
-const FINDING_KINDS: PaperSectionKind[] = ["abstract", "results", "discussion", "limitations"];
+/** Only these may be shortened without it counting as skipped. */
+const SHORTENED_KINDS: PaperSectionKind[] = ["methods", "introduction"];
+/** Front matter that is left out is reported only when it is this much. */
+const MIN_FRONT_MATTER_SKIPPED = 500;
 
 const METHODS_CHARS = 1_500;
 const INTRODUCTION_CHARS = 1_500;
@@ -241,7 +243,7 @@ function toParts(body: string, sections: PaperSection[]): Part[] {
     return {
       section,
       clean,
-      label: preface ? "Start of the paper" : section.heading.slice(0, 100),
+      label: preface ? "Start of the paper" : section.heading,
       preface,
       hasBody: hasBodyText(clean, !preface),
       pagePrefix: page && !PAGE_LINE.test(clean.split("\n", 1)[0].trim()) ? `${page.line}\n\n` : "",
@@ -266,6 +268,11 @@ function lastParagraphBoundary(text: string, cap: number, skipFirstLine: boolean
   return found;
 }
 
+/**
+ * `text` cut to at most `cap` characters: at a paragraph boundary, or, where
+ * `midParagraph` allows, at whitespace when the boundary would keep less than
+ * half of what fits (a caption line before one long block).
+ */
 function shorten(text: string, cap: number, skipFirstLine: boolean, midParagraph: boolean) {
   if (text.length <= cap) {
     return text;
@@ -273,17 +280,17 @@ function shorten(text: string, cap: number, skipFirstLine: boolean, midParagraph
 
   const boundary = lastParagraphBoundary(text, cap, skipFirstLine);
 
-  if (boundary !== -1) {
-    return text.slice(0, boundary).trimEnd();
+  if (boundary !== -1 && !(midParagraph && boundary < cap / 2)) {
+    return withoutTrailingPageMarkers(text.slice(0, boundary));
   }
 
-  if (!midParagraph) {
-    return null;
+  const at = midParagraph ? cutAtWhitespace(text, cap, "back") : 0;
+
+  if (at >= MIN_CUT_CHARS) {
+    return withoutTrailingPageMarkers(text.slice(0, at));
   }
 
-  const at = cutAtWhitespace(text, cap, "back");
-
-  return at >= MIN_CUT_CHARS ? text.slice(0, at).trimEnd() : null;
+  return boundary === -1 ? null : withoutTrailingPageMarkers(text.slice(0, boundary));
 }
 
 /** The heading and the first real paragraph under it, at most `chars` long. */
@@ -299,7 +306,9 @@ function openingOf(part: Part, chars: number) {
   }
 
   const kept = paragraph.length > chars ? shorten(paragraph, chars, false, true)! : paragraph;
-  const text = `${firstLine}\n\n${kept}`;
+  // A page break between the heading and the paragraph goes with the paragraph.
+  const page = [...rest.slice(0, rest.indexOf(paragraph)).matchAll(/^\[Page \d+\]$/gm)].at(-1);
+  const text = `${firstLine}\n\n${page ? `${page[0]}\n\n` : ""}${kept}`;
 
   return { text, cut: part.clean.slice(part.clean.indexOf(paragraph) + kept.length).trim() !== "" };
 }
@@ -397,6 +406,10 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
   }
 
   const unique = (kinds: PaperSectionKind[]) => [...new Set(kinds)];
+  // Everything before the first recognised heading is the title page and the
+  // like. It is never "read", and its loss is reported only when it is sizeable.
+  const front = new Set(parts.slice(0, parts.findIndex((p) => p.section.kind !== "other")));
+  const frontLost = [...front].reduce((sum, p) => sum + p.clean.length - (kept.get(p)?.bodyChars ?? 0), 0);
 
   return {
     ...base,
@@ -406,13 +419,17 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
       body.length - [...kept.values()].reduce((sum, k) => sum + k.bodyChars, 0),
     ),
     partialRead: true,
-    readParts: unique(parts.filter((p) => kept.has(p) && !p.preface).map((p) => p.section.kind)),
+    readParts: unique(parts.filter((p) => kept.has(p) && !front.has(p)).map((p) => p.section.kind)),
     skippedParts: unique(
       parts
         .filter((p) => {
           const piece = kept.get(p);
 
-          return !piece || (piece.cut && FINDING_KINDS.includes(p.section.kind));
+          if (front.has(p)) {
+            return frontLost >= MIN_FRONT_MATTER_SKIPPED && (!piece || piece.cut);
+          }
+
+          return !piece || (piece.cut && !SHORTENED_KINDS.includes(p.section.kind));
         })
         .map((p) => p.section.kind),
     ),
