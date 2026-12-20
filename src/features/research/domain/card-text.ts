@@ -230,13 +230,14 @@ function hasBodyText(text: string, skipFirstLine: boolean) {
 }
 
 function withoutTrailingPageMarkers(text: string) {
-  let out = text.trim();
+  const lines = text.trim().split("\n");
+  let end = lines.length;
 
-  while (/(?:^|\n)\[Page \d+\]$/.test(out)) {
-    out = out.replace(/\s*\[Page \d+\]$/, "").trimEnd();
+  while (end > 0 && (lines[end - 1].trim() === "" || PAGE_LINE.test(lines[end - 1].trimEnd()))) {
+    end--;
   }
 
-  return out;
+  return lines.slice(0, end).join("\n").trimEnd();
 }
 
 function toParts(body: string, sections: PaperSection[]): Part[] {

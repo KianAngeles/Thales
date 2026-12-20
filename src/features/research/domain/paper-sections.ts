@@ -314,6 +314,8 @@ type Candidate = {
   chapter: boolean;
   /** A plain line taken as the title of the CHAPTER line before it. */
   titleLine: boolean;
+  /** Where the last line of text before it starts, headings and page markers aside; -1 if none. */
+  lastTextAt: number;
 };
 
 type Working = PaperSection & {
@@ -330,12 +332,17 @@ function findCandidates(body: string): Candidate[] {
   const found: Candidate[] = [];
   let offset = 0;
   let expectTitle = false;
+  let lastTextAt = -1;
 
   for (const line of body.split("\n")) {
     const trimmed = line.trim();
     const lineStart = offset;
-    const base = { lineStart, lineEnd: (offset += line.length + 1), titleLine: false };
+    const base = { lineStart, lineEnd: (offset += line.length + 1), titleLine: false, lastTextAt };
     const markdown = /^(#{1,4})\s+(\S.*)$/.exec(trimmed);
+
+    if (trimmed !== "" && !PAGE_MARKER.test(trimmed) && !HEADING_LINE.test(trimmed)) {
+      lastTextAt = lineStart;
+    }
 
     if (markdown && markdown[2].length <= MAX_HEADING_CHARS) {
       const text = markdown[2].trim();
@@ -464,15 +471,6 @@ function runningLines(body: string, candidates: Candidate[]) {
   return (text: string) => exact.has(exactKey(text)) || loose.has(runningKey(text));
 }
 
-/** Text that is more than headings and page markers. */
-function hasText(text: string) {
-  return text.split("\n").some((line) => {
-    const t = line.trim();
-
-    return t !== "" && !PAGE_MARKER.test(t) && !HEADING_LINE.test(t);
-  });
-}
-
 /**
  * An abstract ends at the next heading, unless that is one of its own: an
  * unnumbered, deeper structured-abstract heading (Background, Methods, ...)
@@ -490,8 +488,6 @@ function insideAbstract(prev: Working, c: Candidate, kind: PaperSectionKind, sam
 }
 
 type StayContext = {
-  /** Text between the end of `prev`'s heading and `c`. */
-  between: string;
   sameKindLater: boolean;
   absorbIntoAbstract: boolean;
   /** What mainNumbering() says of `c`'s number; null too if it has none. */
@@ -541,12 +537,15 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: Sta
   // no text yet ("### 3. Methods" then "### Design Participants Exposure").
   return (
     c.level === prev.level &&
-    (afterFindings || prev.number !== null || (prev.kind !== "other" && !hasText(context.between)))
+    (afterFindings || prev.number !== null || (prev.kind !== "other" && c.lastTextAt < prev.lastHeadingEnd))
   );
 }
 
 /** Past this, an abstract that took in its sub-headings has taken in the paper. */
 const MAX_ABSTRACT_CHARS = 5_000;
+
+/** A chapter's title may wrap over this many lines; what follows is not its title. */
+const MAX_TITLE_LINES = 5;
 
 /** Headings are compared with each other, so a crafted file with tens of thousands would hold up a request. */
 const MAX_HEADINGS = 3_000;
@@ -573,6 +572,7 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
   const sections: Working[] = [];
   let seenIntroduction = false;
   let chapterOpen = false;
+  let titleLines = 0;
   const isMainNumber = mainNumbering();
 
   candidates.forEach((c, i) => lastIndexOfKind.set(classifyHeading(c.text, true), i));
@@ -604,6 +604,7 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
 
     if (
       chapterOpen &&
+      titleLines < MAX_TITLE_LINES &&
       prev &&
       !c.chapter &&
       c.number === null &&
@@ -611,6 +612,7 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
       onlyFiller(body.slice(prev.lastHeadingEnd, c.lineStart)) &&
       takesTitleLine(prev.title, c.text)
     ) {
+      titleLines++;
       prev.title = prev.title ? `${prev.title} ${c.text}` : c.text;
       prev.heading = `${prev.chapterLine} ${prev.title}`;
       prev.lastHeadingEnd = c.lineEnd;
@@ -629,7 +631,6 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
     const chapter = c.chapter ? splitChapterLine(c.text) : null;
     const number = chapter ? CHAPTER_NUMBER : c.number;
     const context = {
-      between: body.slice(prev?.lastHeadingEnd ?? 0, c.lineStart),
       sameKindLater,
       absorbIntoAbstract,
       isMain: number && isMainNumber({ text: c.text, number }, kind, prev),
@@ -652,6 +653,7 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
       lastHeadingEnd: c.lineEnd,
     });
     chapterOpen = c.chapter;
+    titleLines = 0;
     seenIntroduction ||= kind === "introduction";
   }
 

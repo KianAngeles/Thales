@@ -1501,6 +1501,31 @@ describe("odd text that must not hold up a request", () => {
     expect(result.text.length).toBeGreaterThan(79_900);
   }, SLOW);
 
+  it("drops thousands of page markers at the end of a section", () => {
+    const text = `${opening}${"[Page 2]\n\n".repeat(34_000)}${part("Discussion", paras("DISC", 2, 1_500))}`;
+    const result = fitPaperText(text, 20_000);
+
+    expect(result.readParts).toEqual(["abstract", "results", "discussion"]);
+    // The one left is the page the discussion is on.
+    expect(result.text.match(/\[Page 2\]/g)).toHaveLength(1);
+    expect(result.text).toMatch(/\[Page 2\]\n\n### Discussion/);
+  }, SLOW);
+
+  it("ends a chapter's title after a few lines", () => {
+    const lines = Array.from({ length: 1_900 }, (_, i) => `Line ${i}${" .".repeat(90)}`);
+    const text = `${opening}### CHAPTER V\n${lines.map((line) => `### ${line}\n`).join("")}\n${para("X")}`;
+
+    expect(sectionHeadings(text)).toEqual(["Abstract", "Results", `CHAPTER V ${lines.slice(0, 5).join(" ")}`]);
+  }, SLOW);
+
+  it("keeps thousands of headings under a methods heading with no text yet", () => {
+    const headings = Array.from({ length: 2_900 }, (_, i) => `### Topic ${i.toString(26)}${"\n".repeat(120)}`).join("");
+    const text = `### Methods\n${headings}${opening}`;
+
+    expect(sectionKinds(text)).toEqual(["methods", "abstract", "results"]);
+    expect(fitPaperText(text, 20_000).text).toContain("RESULTS-8");
+  }, SLOW);
+
   it("takes a markdown line over 200 characters for text", () => {
     const heading = (length: number) => "Results and ".padEnd(length, "x");
     const body = (length: number) => part("Introduction", para("I")) + part(heading(length), para("R"));
