@@ -11,7 +11,7 @@
 **Design:**
 - After `stripReferenceList`, if the body doesn't fit: split it into sections at markdown headings (`#`–`####`) and numbered heading lines (e.g. `4. Results`, `CHAPTER IV`). Classify each by its heading (case-insensitive):
   - abstract: abstract, summary (only before the introduction)
-  - results: results, findings, results and discussion, analysis and results, presentation and interpretation of data, analysis and interpretation of data; also data analysis and analysis of data, unless the heading is a subsection of the methods or the paper has another results heading (then it is the statistics part of the methods, and is not read as results)
+  - results: results, findings, results and discussion, analysis and results, presentation and interpretation of data, analysis and interpretation of data, presentation (or analysis) and discussion of findings or results; also data analysis and analysis of data, unless the heading is a subsection of the methods or the paper has another results heading (then it is the statistics part of the methods, and is not read as results)
   - discussion: discussion, conclusion(s), summary of findings, conclusions and recommendations, summary, conclusions and recommendations, discussion of findings, discussion of results, implications
   - limitations: limitations, limitations of the study
   - methods: method(s), methodology, research methodology, methodology of the study, materials and methods, research design

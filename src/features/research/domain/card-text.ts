@@ -15,13 +15,13 @@
 // 2. **Keep the parts that hold findings.** The paper is split at its headings
 //    and filled by priority: abstract, results, discussion, limitations, then
 //    the start of the method and of the introduction, then the rest of the
-//    method, then anything else, and the literature review last. What does not fit is cut at a paragraph or
-//    left out, each with a marker the model reads, and that *is* a partial
-//    read. When the headings cannot be trusted (fewer than two recognised, no
-//    results or discussion among them, or a section read that would hold less
-//    than half the budget) it falls back to the **start and the end** instead:
-//    the middle goes, with a marker saying how much. Document chat always uses
-//    that start-and-end cut.
+//    method, then anything else, and the literature review last. What does not
+//    fit is cut at a paragraph or left out, each with a marker the model reads,
+//    and that *is* a partial read. When the headings cannot be trusted (fewer
+//    than two recognised, no results or discussion among them, or a section
+//    read that would hold less than half the budget) it falls back to the
+//    **start and the end** instead: the middle goes, with a marker saying how
+//    much. Document chat always uses that start-and-end cut.
 //
 // Pure, so the budget arithmetic is tested without a provider.
 
@@ -537,7 +537,7 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
             return frontLost >= MIN_FRONT_MATTER_SKIPPED && (!piece || piece.cut);
           }
 
-          return !piece || (piece.cut && !SHORTENED_KINDS.includes(p.section.kind));
+          return !piece || (piece.cut && !(piece.read && SHORTENED_KINDS.includes(p.section.kind)));
         })
         .map((p) => p.section.kind),
     ),

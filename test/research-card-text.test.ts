@@ -245,6 +245,12 @@ describe("classifying a heading", () => {
     ["Analysis of Data", "results"],
     ["Data Analysis and Interpretation", "results"],
     ["CHAPTER IV: DATA ANALYSIS", "results"],
+    // Chapter four of a thesis, however it words it.
+    ["CHAPTER 4: PRESENTATION, ANALYSIS AND DISCUSSION OF FINDINGS", "results"],
+    ["CHAPTER IV PRESENTATION AND DISCUSSION OF RESULTS", "results"],
+    ["CHAPTER 4 DATA ANALYSIS AND DISCUSSION OF FINDINGS", "results"],
+    ["Presentation and Discussion of the Results", "results"],
+    ["Summary and Discussion of Findings", "discussion"],
     ["Research Methodology", "methods"],
     ["CHAPTER III RESEARCH METHODOLOGY", "methods"],
     ["Methodology of the Study", "methods"],
@@ -268,6 +274,7 @@ describe("classifying a heading", () => {
     // How the data were gathered, not what they showed.
     ["Data Collection and Data Analysis", "other"],
     ["2.4 Data Analysis Plan", "other"],
+    ["Data Analysis and Statistical Software", "other"],
   ])("puts %j in %s", (heading, kind) => {
     expect(cardText.classifyHeading(heading, false)).toBe(kind);
   });
@@ -1613,10 +1620,38 @@ describe("a Data Analysis heading, which names a method as often as a finding", 
     ["numbered inside the methods", "### 3. Methods", "### 3.4 Data Analysis", "### 4. What the teachers said"],
     ["lettered inside the methods", "### III. Methods", "### C. Data Analysis", "### IV. What the teachers said"],
     ["deeper than the methods", "## Methods", "### Data Analysis", "## What the teachers said"],
+    ["numbered under an unrecognised title", "### 3. The Study", "### 3.4 Data Analysis", "### 4. What the teachers said"],
   ])("stays in the methods when it is %s", (_, methods, analysis, next) => {
     const body = [methods, analysis, next].map((h) => `${h}\n\n${para("X")}\n\n`).join("");
 
-    expect(split(body)).toEqual([`methods: ${methods.replace(/^#+ /, "")}`, `other: ${next.replace(/^#+ /, "")}`]);
+    expect(split(body)).toEqual([`${methods.includes("Study") ? "other" : "methods"}: ${methods.replace(/^#+ /, "")}`, `other: ${next.replace(/^#+ /, "")}`]);
+  });
+
+  it.each([
+    ["### 3. Methods", "### 3.1 Conceptual Framework", "### 3.4 Data Analysis", "### 4. Teachers' Voices"],
+    ["### III. Methods", "### B. Theoretical Framework", "### C. Data Analysis", "### IV. Teachers' Voices"],
+  ])("is not the results when another part of the methods comes between: %s, %s", (...headings) => {
+    const body = headings.map((h) => `${h}\n\n${para("X")}\n\n`).join("");
+
+    expect(sectionKinds(body)).not.toContain("results");
+  });
+
+  it("is not the results of a thesis whose chapter four presents and discusses them", () => {
+    const body =
+      part("CHAPTER III: METHODOLOGY", para("M")) +
+      part("Research Design", para("RD")) +
+      part("Data Analysis", para("A")) +
+      part("CHAPTER IV: PRESENTATION AND DISCUSSION OF RESULTS", para("R"));
+
+    expect(split(body).filter((s) => s.startsWith("results"))).toEqual([
+      "results: CHAPTER IV: PRESENTATION AND DISCUSSION OF RESULTS",
+    ]);
+  });
+
+  it.each(["2. Data analysis, done in SPSS by two coders.", "2. Data analysis."])("is not a sentence in a list: %s", (line) => {
+    const body = part("Methods", `${para("M")}\n\n${line}\n\n${para("STEP")}`) + part("Discussion", para("D"));
+
+    expect(split(body)).toEqual(["methods: Methods", "discussion: Discussion"]);
   });
 
   it("is not the results of a paper whose Results come later", () => {
@@ -1743,6 +1778,20 @@ describe("page numbers, headers and footers are not a section's text", () => {
 
     expect(result.text).toContain("Table 1. Teachers by school");
     expect(result.readParts).not.toContain("introduction");
+  });
+
+  it("says the methods were skipped when only their captions were sent", () => {
+    const captions = Array.from({ length: 12 }, (_, i) => `Table ${i + 1}. ${"Schools by size ".repeat(8).trim()}`).join("\n\n");
+    const body =
+      part("Abstract", paras("ABSTRACT", 1, 1_000)) +
+      part("Methods", `${captions}\n\n${paras("METHODS", 6, 1_500)}`) +
+      part("Results", paras("RESULTS", 5, 1_500));
+    const result = fitPaperText(body, 10_250);
+
+    expect(result.text).toContain("Table 1. Schools by size");
+    expect(result.text).not.toContain("METHODS-1");
+    expect(result.readParts).toEqual(["abstract", "results"]);
+    expect(result.skippedParts).toContain("methods");
   });
 
   it("falls back rather than say a card was written from nothing", () => {

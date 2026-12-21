@@ -135,15 +135,21 @@ function splitChapterLine(text: string) {
 }
 
 /**
- * "Data Analysis" or "Analysis of Data", alone or leading a longer title. Not
- * "Data Collection and Data Analysis", which is how the study was done.
+ * "Data Analysis" or "Analysis of Data", alone or with its presentation or
+ * interpretation. Not "Data Collection and Data Analysis" or "Data Analysis
+ * and Statistical Software", which are how the study was done.
  */
 function namesDataAnalysis(heading: string) {
   const text = normalise(heading);
-  const [first] = (splitChapterLine(text)?.rest ?? text).split(/,|\band\b|\/|:/);
 
-  return /^(?:data analysis|analysis of data)$/.test(first.trim());
+  return /^(?:data analysis|analysis of data)(?:,? (?:and )?(?:presentation|interpretation)(?: of (?:data|findings|results))?)*$/.test(
+    splitChapterLine(text)?.rest ?? text,
+  );
 }
+
+/** Chapter four of a thesis: "Presentation and Discussion of Findings". Alone, that discussion is one. */
+const PRESENTS_AND_DISCUSSES =
+  /^(?:presentation|(?:data )?analysis|interpretation)\b.*\bdiscussion of (?:the )?(?:findings|results)$/;
 
 /** What a heading says its section is, by its words alone. */
 export function classifyHeading(heading: string, seenIntroduction: boolean): PaperSectionKind {
@@ -176,6 +182,10 @@ function classifyByPhrase(heading: string, seenIntroduction: boolean): PaperSect
     const titled = chapter.rest ? classifyHeading(chapter.rest, seenIntroduction) : "other";
 
     return titled !== "other" ? titled : /^(?:iv|4)$/.test(chapter.number) ? "results" : "other";
+  }
+
+  if (PRESENTS_AND_DISCUSSES.test(text)) {
+    return "results";
   }
 
   const whole = kindOfPhrase(text);
@@ -419,7 +429,8 @@ function findCandidates(body: string): Candidate[] {
       (NUMBER_PREFIX.test(trimmed) || ROMAN_PREFIX.test(trimmed)) &&
       // Survey items and references are numbered lines too; only one that
       // reads as a section heading counts.
-      classifyHeading(trimmed, true) !== "other"
+      classifyHeading(trimmed, true) !== "other" &&
+      !(isOnlyDataAnalysis(trimmed) && trimmed.endsWith("."))
     ) {
       found.push({ ...base, text: trimmed, level: 0, number: sectionNumber(trimmed), chapter: false });
     }
@@ -549,9 +560,7 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: Sta
     const opening =
       kind === "introduction" || kind === "abstract"
         ? mayHaveIntroduction(prev.kind)
-        : ((kind === "methods" || kind === "literature") && afterFindings) ||
-          // "3.4 Data Analysis" is how the study was done, not what it found.
-          (prev.kind === "methods" && isOnlyDataAnalysis(c.text));
+        : (kind === "methods" || kind === "literature") && afterFindings;
 
     return subsection && opening;
   }
@@ -668,23 +677,37 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
     chapterOpen = false;
 
     let kind = classifyHeading(c.text, seenIntroduction);
+    const onlyAnalysis = !c.chapter && isOnlyDataAnalysis(c.text);
+    const chapter = c.chapter ? splitChapterLine(c.text) : null;
+    const number = chapter ? CHAPTER_NUMBER : c.number;
 
-    if (!c.chapter && isOnlyDataAnalysis(c.text) && (seenPlainResults || lastPlainResults > i)) {
-      // A numbered line of plain text that is not a section is only a list item.
-      if (c.level === 0) {
-        continue;
-      }
-
+    if (onlyAnalysis && (seenPlainResults || lastPlainResults > i)) {
       kind = "other";
     }
 
-    const sameKindLater = (lastIndexOfKind.get(kind) ?? -1) > i;
-    const chapter = c.chapter ? splitChapterLine(c.text) : null;
-    const number = chapter ? CHAPTER_NUMBER : c.number;
+    // "3.4" straight after "3. The Study" is inside it, whatever that title says.
+    const nested =
+      onlyAnalysis &&
+      number !== null &&
+      prev?.number?.style === number.style &&
+      prev.number.parts.length < number.parts.length &&
+      prev.number.parts[0] === number.parts[0];
+    const isMain = nested ? false : number && isMainNumber({ text: c.text, number }, kind, prev);
+
+    // "3.4 Data Analysis" is how the study was done, not what it found.
+    if (onlyAnalysis && (number ? !isMain : prev?.kind === "methods" && prev.level > 0 && c.level > prev.level)) {
+      kind = "other";
+    }
+
+    // A numbered line of plain text that is not a section is only a list item.
+    if (onlyAnalysis && kind === "other" && c.level === 0) {
+      continue;
+    }
+
     const context = {
-      sameKindLater,
+      sameKindLater: (lastIndexOfKind.get(kind) ?? -1) > i,
       absorbIntoAbstract,
-      isMain: number && isMainNumber({ text: c.text, number }, kind, prev),
+      isMain,
     };
 
     if (prev && stays(prev, c, kind, context)) {
