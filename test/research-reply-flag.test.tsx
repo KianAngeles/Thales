@@ -343,7 +343,10 @@ it("does not pull focus to Confirm after a stream ends if the student moved on",
   fireEvent.submit(input.closest("form")!);
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   landQuote();
-  await screen.findByRole("button", { name: "Confirm" });
+  // Confirm takes focus once, just after it appears. Moving on before that is
+  // not what this tests, and on a slow machine it made the test fail.
+  const confirm = await screen.findByRole("button", { name: "Confirm" });
+  await waitFor(() => expect(document.activeElement).toBe(confirm));
   const undo = screen.getByRole("button", { name: "Undo" });
   undo.focus();
   release();
