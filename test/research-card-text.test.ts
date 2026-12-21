@@ -533,7 +533,7 @@ describe("fitting a long paper by section", () => {
   });
 
   it("says which parts it read and which it skipped", () => {
-    const result = fitPaperText(longPaper(), 20_000);
+    const result = fitPaperText(longPaper(), 20_500);
 
     expect(result.readParts).toEqual([
       "abstract",
@@ -1737,6 +1737,42 @@ describe("the start of the methods, before the discussion", () => {
     expect(result.skippedParts).not.toContain("methods");
   });
 
+  // A thesis prints its research design under its own heading, and each
+  // experiment has its own method: 1,500 characters each would add up.
+  const severalMethods = (first: number, discussion = 9) =>
+    part("Abstract", paras("ABSTRACT", 1, 1_500), 1) +
+    part("Research Methodology", paras("METHODA", 1, first), 2) +
+    part("Research Design", paras("METHODB", 4, 700), 3) +
+    part("Materials and Methods", paras("METHODC", 4, 700), 4) +
+    part("Results", paras("RESULTS", 6, 1_500), 5) +
+    part("Discussion", paras("DISC", discussion, 1_700), 8) +
+    part("Appendix A", paras("APP", 12, 1_500), 9);
+
+  it("is 1,500 characters for all the methods sections together", () => {
+    const result = fitPaperText(severalMethods(600), 19_000);
+    const { text } = result;
+
+    expect(text).toContain(para("METHODA-1", 600));
+    expect(text).toContain(para("METHODB-1", 700));
+    expect(text).toContain("[Materials and Methods not included]");
+    expect(text).toContain(paras("DISC", 4, 1_700));
+    // A methods section was left out, and the card says so.
+    expect(result.readParts).toContain("methods");
+    expect(result.skippedParts).toContain("methods");
+  });
+
+  it("adds the methods sections it left out once the discussion is in", () => {
+    const result = fitPaperText(severalMethods(1_480, 3), 23_500);
+    const { text } = result;
+
+    expect(text.length).toBeLessThanOrEqual(23_500);
+    expect(text).toContain(paras("DISC", 3, 1_700));
+    expect(text).toContain(paras("METHODB", 4, 700));
+    expect(text).toContain(paras("METHODC", 4, 700));
+    expect(text).not.toContain("APP-1");
+    expect(result.skippedParts).not.toContain("methods");
+  });
+
   it("does not take space from the results", () => {
     const { text } = fitPaperText(hugeResultsPaper(), 20_000);
 
@@ -1785,9 +1821,26 @@ describe("the rest of the methods, in the space that is left", () => {
     const body = withMethods(paras("METHODS", 30, 1_000), part("Limitations", paras("LIMITS", 1, 1_500), 9));
     const { text } = fitPaperText(body, 15_000);
 
-    for (const kept of ["ABSTRACT-1", "RESULTS-4", "DISC-2", "LIMITS-1", "METHODS-1"]) {
+    for (const kept of [
+      paras("RESULTS", 4, 1_500),
+      paras("DISC", 2, 1_500),
+      paras("LIMITS", 1, 1_500),
+      para("METHODS-1", 1_000),
+    ]) {
       expect(text).toContain(kept);
     }
+  });
+
+  it("says the introduction was cut when only a scrap of its first paragraph fits", () => {
+    const cut = fitPaperText(longPaper(), 19_000);
+    const whole = fitPaperText(longPaper(), 20_500);
+
+    expect(cut.text).toContain("INTRO-1");
+    expect(cut.text).not.toContain(para("INTRO-1", 1_400));
+    expect(cut.readParts).toContain("introduction");
+    expect(cut.skippedParts).toContain("introduction");
+    expect(whole.text).toContain(para("INTRO-1", 1_400));
+    expect(whole.skippedParts).toEqual(["literature"]);
   });
 
   it("comes before the introduction", () => {

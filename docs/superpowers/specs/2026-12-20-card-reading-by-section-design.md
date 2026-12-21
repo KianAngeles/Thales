@@ -18,10 +18,10 @@
   - introduction: introduction, background, background of the study
   - literature: literature review, review of related literature, related work, theoretical framework, conceptual framework
   - other: anything else
-- Fill the budget in this order: abstract (whole), results (whole), methods (first 1,500 characters), discussion (whole), limitations (whole), the rest of the methods while room remains, introduction (first paragraph), then other sections in paper order. Literature last. So a discussion too long for the budget is shortened, and does not push out the sample and the design. A section that doesn't fit whole is cut at a paragraph boundary with `[… rest of <Section> not included …]`.
+- Fill the budget in this order: abstract (whole), results (whole), methods (first 1,500 characters, for all the methods sections together), discussion (whole), limitations (whole), the rest of the methods while room remains, introduction (first paragraph), then other sections in paper order. Literature last. So a discussion too long for the budget is shortened, and does not push out the sample and the design. A section that doesn't fit whole is cut at a paragraph boundary with `[… rest of <Section> not included …]`.
 - Kept sections are put back in paper order. Each starts with the nearest preceding `[Page N]` marker if it doesn't already contain one before its first line. Left-out sections become one line each: `[<Section heading> not included]`.
 - Page numbers, and headers and footers repeated on three or more pages, are not a section's text: they are never taken as its first paragraph, and a section that holds nothing else is not listed as read. Nor is one of which only a table or figure caption was sent.
-- Card note, from a new `readParts` list stored in the card JSON: `This card was written from the <parts kept>. The <parts skipped> were skipped.` Old cards and the fallback keep today's note.
+- Card note, from a new `readParts` list stored in the card JSON: `This card was written from the <parts kept>. The <parts skipped> were skipped.` Methods and introduction shortened to the start planned for them do not count as skipped; cut below it for lack of room, or with a methods section left out, they do. Old cards and the fallback keep today's note.
 - Fallback: fewer than 2 recognised headings, or no results/discussion section found → today's start-and-end cut and today's note.
 - Unchanged: budget, model, request count, references stripping, short papers read whole, `cardPartialRead` set whenever anything was left out.
 
