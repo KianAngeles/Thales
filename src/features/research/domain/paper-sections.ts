@@ -151,6 +151,9 @@ function namesDataAnalysis(heading: string) {
 const PRESENTS_AND_DISCUSSES =
   /^(?:presentation|(?:data )?analysis|interpretation)\b.*\bdiscussion of (?:the )?(?:findings|results)$/;
 
+/** In chapter four, the discussion of the findings is where a thesis reports them. */
+const DISCUSSES_FINDINGS = /\bdiscussion of (?:the )?(?:findings|results)\b/;
+
 /** What a heading says its section is, by its words alone. */
 export function classifyHeading(heading: string, seenIntroduction: boolean): PaperSectionKind {
   const kind = classifyByPhrase(heading, seenIntroduction);
@@ -180,8 +183,13 @@ function classifyByPhrase(heading: string, seenIntroduction: boolean): PaperSect
     // "Chapter 4 Results" is what its title says. With no title, or one that
     // says nothing, only chapter four is the results.
     const titled = chapter.rest ? classifyHeading(chapter.rest, seenIntroduction) : "other";
+    const isFour = /^(?:iv|4)$/.test(chapter.number);
 
-    return titled !== "other" ? titled : /^(?:iv|4)$/.test(chapter.number) ? "results" : "other";
+    if (isFour && (titled === "other" || DISCUSSES_FINDINGS.test(chapter.rest))) {
+      return "results";
+    }
+
+    return titled;
   }
 
   if (PRESENTS_AND_DISCUSSES.test(text)) {
@@ -199,8 +207,13 @@ function classifyByPhrase(heading: string, seenIntroduction: boolean): PaperSect
   // "Effect of teaching methods" would be a method section.
   const spaced = ` ${text.replace(/,/g, "")} `;
 
+  // "Results, Analysis and Discussion of Findings" is left to its parts below.
   for (const kind of KIND_ORDER) {
-    if (PHRASES[kind].some((p) => p.split(" ").length >= 3 && spaced.includes(` ${p} `))) {
+    if (
+      PHRASES[kind].some(
+        (p) => p.split(" ").length >= 3 && !DISCUSSES_FINDINGS.test(p) && spaced.includes(` ${p} `),
+      )
+    ) {
       return kind;
     }
   }
@@ -667,9 +680,7 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
       prev.heading = `${prev.chapterLine} ${prev.title}`;
       prev.lastHeadingEnd = c.lineEnd;
 
-      const titleKind = classifyHeading(prev.title, seenIntroduction);
-
-      prev.kind = titleKind !== "other" ? titleKind : classifyHeading(prev.chapterLine!, seenIntroduction);
+      prev.kind = classifyHeading(prev.heading, seenIntroduction);
       seenIntroduction ||= prev.kind === "introduction";
       continue;
     }
@@ -682,6 +693,11 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
     const number = chapter ? CHAPTER_NUMBER : c.number;
 
     if (onlyAnalysis && (seenPlainResults || lastPlainResults > i)) {
+      // A numbered line of plain text that is not a section is only a list item.
+      if (c.level === 0) {
+        continue;
+      }
+
       kind = "other";
     }
 
@@ -699,7 +715,6 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
       kind = "other";
     }
 
-    // A numbered line of plain text that is not a section is only a list item.
     if (onlyAnalysis && kind === "other" && c.level === 0) {
       continue;
     }

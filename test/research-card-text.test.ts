@@ -250,6 +250,12 @@ describe("classifying a heading", () => {
     ["CHAPTER IV PRESENTATION AND DISCUSSION OF RESULTS", "results"],
     ["CHAPTER 4 DATA ANALYSIS AND DISCUSSION OF FINDINGS", "results"],
     ["Presentation and Discussion of the Results", "results"],
+    ["Results, Analysis and Discussion of Findings", "results"],
+    ["Findings: Discussion of Results", "results"],
+    ["CHAPTER IV: DISCUSSION OF FINDINGS", "results"],
+    ["CHAPTER 4 DISCUSSION OF THE RESULTS", "results"],
+    ["CHAPTER 4 RESULTS PRESENTATION AND DISCUSSION OF FINDINGS", "results"],
+    ["CHAPTER V: DISCUSSION OF FINDINGS", "discussion"],
     ["Summary and Discussion of Findings", "discussion"],
     ["Research Methodology", "methods"],
     ["CHAPTER III RESEARCH METHODOLOGY", "methods"],
@@ -1646,6 +1652,33 @@ describe("a Data Analysis heading, which names a method as often as a finding", 
     expect(split(body).filter((s) => s.startsWith("results"))).toEqual([
       "results: CHAPTER IV: PRESENTATION AND DISCUSSION OF RESULTS",
     ]);
+  });
+
+  it.each([
+    ["on one line", "CHAPTER IV: DISCUSSION OF FINDINGS"],
+    ["on the line after", "CHAPTER IV\n\n### DISCUSSION OF FINDINGS"],
+  ])("is not the results of a thesis whose chapter four discusses them, titled %s", (_, chapter) => {
+    const body =
+      part("CHAPTER III: METHODOLOGY", para("M")) +
+      part("Research Design", para("RD")) +
+      part("Data Analysis", para("A")) +
+      part(chapter, para("R")) +
+      part("CHAPTER V: SUMMARY, CONCLUSIONS AND RECOMMENDATIONS", para("D"));
+    const kinds = split(body).filter((s) => /^(?:results|discussion)/.test(s));
+
+    expect(kinds).toEqual([
+      `results: ${chapter.replace("\n\n###", "")}`,
+      "discussion: CHAPTER V: SUMMARY, CONCLUSIONS AND RECOMMENDATIONS",
+    ]);
+  });
+
+  it("does not move the main section numbers on from a list in the methods", () => {
+    const body =
+      part("2. Methods", `${para("M")}\n\n1. Sampling\n\n2. Instruments\n\n3. Data analysis\n\n${para("STEP")}`) +
+      part("3. Teachers' Voices", para("V")) +
+      part("4. Results", para("R"));
+
+    expect(split(body)).toEqual(["methods: 2. Methods", "other: 3. Teachers' Voices", "results: 4. Results"]);
   });
 
   it.each(["2. Data analysis, done in SPSS by two coders.", "2. Data analysis."])("is not a sentence in a list: %s", (line) => {
