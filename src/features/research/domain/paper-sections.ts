@@ -50,10 +50,19 @@ const PHRASES: Record<Exclude<PaperSectionKind, "other">, string[]> = {
     "conclusions",
     "summary of findings",
     "conclusions and recommendations",
+    "discussion of findings",
+    "discussion of results",
     "implications",
   ],
   limitations: ["limitations"],
-  methods: ["method", "methods", "methodology", "materials and methods", "research design"],
+  methods: [
+    "method",
+    "methods",
+    "methodology",
+    "research methodology",
+    "materials and methods",
+    "research design",
+  ],
   introduction: ["introduction", "background"],
   literature: [
     "literature review",
@@ -125,7 +134,42 @@ function splitChapterLine(text: string) {
   return match ? { line: match[1], number: match[2].toLowerCase(), rest: match[3].trim() } : null;
 }
 
+/**
+ * "Data Analysis" or "Analysis of Data", alone or with its presentation or
+ * interpretation. Not "Data Collection and Data Analysis" or "Data Analysis
+ * and Statistical Software", which are how the study was done.
+ */
+function namesDataAnalysis(heading: string) {
+  const text = normalise(heading);
+
+  return /^(?:data analysis|analysis of data)(?:,? (?:and )?(?:presentation|interpretation)(?: of (?:data|findings|results))?)*$/.test(
+    splitChapterLine(text)?.rest ?? text,
+  );
+}
+
+/** Chapter four of a thesis: "Presentation and Discussion of Findings". Alone, that discussion is one. */
+const PRESENTS_AND_DISCUSSES =
+  /^(?:presentation|(?:data )?analysis|interpretation)\b.*\bdiscussion of (?:the )?(?:findings|results)$/;
+
+/** In chapter four, the discussion of the findings is where a thesis reports them. */
+const DISCUSSES_FINDINGS = /\bdiscussion of (?:the )?(?:findings|results)\b/;
+
+/** What a heading says its section is, by its words alone. */
 export function classifyHeading(heading: string, seenIntroduction: boolean): PaperSectionKind {
+  const kind = classifyByPhrase(heading, seenIntroduction);
+
+  return kind === "other" && namesDataAnalysis(heading) ? "results" : kind;
+}
+
+/**
+ * Results by its data analysis alone. In a paper that also has a results
+ * section, that heading is the statistics part of its methods.
+ */
+function isOnlyDataAnalysis(heading: string) {
+  return namesDataAnalysis(heading) && classifyByPhrase(heading, true) === "other";
+}
+
+function classifyByPhrase(heading: string, seenIntroduction: boolean): PaperSectionKind {
   const text = normalise(heading);
 
   // A summary opens a paper as its abstract; late in it, it is only a heading.
@@ -139,8 +183,17 @@ export function classifyHeading(heading: string, seenIntroduction: boolean): Pap
     // "Chapter 4 Results" is what its title says. With no title, or one that
     // says nothing, only chapter four is the results.
     const titled = chapter.rest ? classifyHeading(chapter.rest, seenIntroduction) : "other";
+    const isFour = /^(?:iv|4)$/.test(chapter.number);
 
-    return titled !== "other" ? titled : /^(?:iv|4)$/.test(chapter.number) ? "results" : "other";
+    if (isFour && (titled === "other" || DISCUSSES_FINDINGS.test(chapter.rest))) {
+      return "results";
+    }
+
+    return titled;
+  }
+
+  if (PRESENTS_AND_DISCUSSES.test(text)) {
+    return "results";
   }
 
   const whole = kindOfPhrase(text);
@@ -154,8 +207,13 @@ export function classifyHeading(heading: string, seenIntroduction: boolean): Pap
   // "Effect of teaching methods" would be a method section.
   const spaced = ` ${text.replace(/,/g, "")} `;
 
+  // "Results, Analysis and Discussion of Findings" is left to its parts below.
   for (const kind of KIND_ORDER) {
-    if (PHRASES[kind].some((p) => p.split(" ").length >= 3 && spaced.includes(` ${p} `))) {
+    if (
+      PHRASES[kind].some(
+        (p) => p.split(" ").length >= 3 && !DISCUSSES_FINDINGS.test(p) && spaced.includes(` ${p} `),
+      )
+    ) {
       return kind;
     }
   }
@@ -384,7 +442,8 @@ function findCandidates(body: string): Candidate[] {
       (NUMBER_PREFIX.test(trimmed) || ROMAN_PREFIX.test(trimmed)) &&
       // Survey items and references are numbered lines too; only one that
       // reads as a section heading counts.
-      classifyHeading(trimmed, true) !== "other"
+      classifyHeading(trimmed, true) !== "other" &&
+      !(isOnlyDataAnalysis(trimmed) && trimmed.endsWith("."))
     ) {
       found.push({ ...base, text: trimmed, level: 0, number: sectionNumber(trimmed), chapter: false });
     }
@@ -574,6 +633,10 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
   let chapterOpen = false;
   let titleLines = 0;
   const isMainNumber = mainNumbering();
+  const isPlainResults = (c: Candidate) =>
+    classifyHeading(c.text, true) === "results" && (c.chapter || !isOnlyDataAnalysis(c.text));
+  const lastPlainResults = candidates.findLastIndex(isPlainResults);
+  let seenPlainResults = false;
 
   candidates.forEach((c, i) => lastIndexOfKind.set(classifyHeading(c.text, true), i));
 
@@ -617,23 +680,49 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
       prev.heading = `${prev.chapterLine} ${prev.title}`;
       prev.lastHeadingEnd = c.lineEnd;
 
-      const titleKind = classifyHeading(prev.title, seenIntroduction);
-
-      prev.kind = titleKind !== "other" ? titleKind : classifyHeading(prev.chapterLine!, seenIntroduction);
+      prev.kind = classifyHeading(prev.heading, seenIntroduction);
       seenIntroduction ||= prev.kind === "introduction";
       continue;
     }
 
     chapterOpen = false;
 
-    const kind = classifyHeading(c.text, seenIntroduction);
-    const sameKindLater = (lastIndexOfKind.get(kind) ?? -1) > i;
+    let kind = classifyHeading(c.text, seenIntroduction);
+    const onlyAnalysis = !c.chapter && isOnlyDataAnalysis(c.text);
     const chapter = c.chapter ? splitChapterLine(c.text) : null;
     const number = chapter ? CHAPTER_NUMBER : c.number;
+
+    if (onlyAnalysis && (seenPlainResults || lastPlainResults > i)) {
+      // A numbered line of plain text that is not a section is only a list item.
+      if (c.level === 0) {
+        continue;
+      }
+
+      kind = "other";
+    }
+
+    // "3.4" straight after "3. The Study" is inside it, whatever that title says.
+    const nested =
+      onlyAnalysis &&
+      number !== null &&
+      prev?.number?.style === number.style &&
+      prev.number.parts.length < number.parts.length &&
+      prev.number.parts[0] === number.parts[0];
+    const isMain = nested ? false : number && isMainNumber({ text: c.text, number }, kind, prev);
+
+    // "3.4 Data Analysis" is how the study was done, not what it found.
+    if (onlyAnalysis && (number ? !isMain : prev?.kind === "methods" && prev.level > 0 && c.level > prev.level)) {
+      kind = "other";
+    }
+
+    if (onlyAnalysis && kind === "other" && c.level === 0) {
+      continue;
+    }
+
     const context = {
-      sameKindLater,
+      sameKindLater: (lastIndexOfKind.get(kind) ?? -1) > i,
       absorbIntoAbstract,
-      isMain: number && isMainNumber({ text: c.text, number }, kind, prev),
+      isMain,
     };
 
     if (prev && stays(prev, c, kind, context)) {
@@ -655,6 +744,7 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
     chapterOpen = c.chapter;
     titleLines = 0;
     seenIntroduction ||= kind === "introduction";
+    seenPlainResults ||= isPlainResults(c);
   }
 
   if (sections.length === 0 || sections[0].start > 0) {
