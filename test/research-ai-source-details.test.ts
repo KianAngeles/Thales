@@ -437,6 +437,7 @@ type Where = {
   updatedAt?: Date;
   aiDetailsClaimedAt?: Date | null | { lt: Date };
   OR?: Where[];
+  AND?: Where[];
 };
 
 function makeTable(ids: string[]) {
@@ -472,6 +473,7 @@ function makeTable(ids: string[]) {
           : r.aiDetailsClaimedAt !== null && r.aiDetailsClaimedAt < w.lt;
       if (!ok) return false;
     }
+    if (where.AND && !where.AND.every((clause) => matches(r, clause))) return false;
     if (where.OR && !where.OR.some((clause: Where) => matches(r, clause))) return false;
     return true;
   }
@@ -522,14 +524,41 @@ describe("claiming a source before it is charged", () => {
     expect(table.find("s2").aiDetailsClaimedAt).toEqual(now);
   });
 
-  it("refuses a claim when the source changed since it was listed", async () => {
+  it("refuses a claim when the claim column is not what it was when the run listed the paper", async () => {
     const now = new Date();
     const table = makeTable(["s1"]);
+    table.find("s1").aiDetailsClaimedAt = new Date(now.getTime() - 20 * 60 * 1000);
     useTable(table);
-    const listed = table.find("s1").updatedAt;
 
-    expect(await claimAiDetails("user-1", "p1", "s1", now, new Date(listed.getTime() - 1))).toBe(false);
-    expect(await claimAiDetails("user-1", "p1", "s1", now, listed)).toBe(true);
+    // Listed as unclaimed, but another run has claimed and released it since.
+    expect(await claimAiDetails("user-1", "p1", "s1", now, null)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "s1", now, new Date(0))).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "s1", now, table.find("s1").aiDetailsClaimedAt)).toBe(true);
+  });
+
+  it("an unlisted-claim argument of null matches a never-claimed paper, and omitting it matches anything free", async () => {
+    const now = new Date();
+    const table = makeTable(["s1", "s2"]);
+    useTable(table);
+
+    expect(await claimAiDetails("user-1", "p1", "s1", now, null)).toBe(true);
+    expect(await claimAiDetails("user-1", "p1", "s2", now)).toBe(true);
+  });
+
+  it("refuses another user's source, one in another project, a confirmed one and one with a year", async () => {
+    const now = new Date();
+    const table = makeTable(["theirs", "elsewhere", "confirmed", "dated", "mine"]);
+    table.find("theirs").userId = "user-2";
+    table.find("elsewhere").projectId = "p2";
+    table.find("confirmed").metadataVerified = true;
+    table.find("dated").year = 2020 as never;
+    useTable(table);
+
+    expect(await claimAiDetails("user-1", "p1", "theirs", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "elsewhere", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "confirmed", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "dated", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "mine", now)).toBe(true);
   });
 
   it("release only clears its own claim", async () => {
@@ -541,9 +570,14 @@ describe("claiming a source before it is charged", () => {
 
     await releaseAiDetailsClaim("user-1", "s1", older);
     expect(table.find("s1").aiDetailsClaimedAt).toEqual(newer);
+    expect(await claimAiDetails("user-1", "p1", "s1", new Date(), newer)).toBe(false);
 
+    // Releasing writes an already expired time, so a retry in the same
+    // millisecond can claim it at once, and a run that listed it earlier cannot.
     await releaseAiDetailsClaim("user-1", "s1", newer);
-    expect(table.find("s1").aiDetailsClaimedAt).toBeNull();
+    expect(table.find("s1").aiDetailsClaimedAt).toEqual(new Date(newer.getTime() - AI_DETAILS_CLAIM_MS - 1));
+    expect(await claimAiDetails("user-1", "p1", "s1", newer, null)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "s1", newer, table.find("s1").aiDetailsClaimedAt)).toBe(true);
   });
 
   it("release never throws", async () => {
@@ -626,7 +660,6 @@ describe("claiming a source before it is charged", () => {
     mocks.extractSourceMetadata.mockRejectedValueOnce(new Error("provider blip"));
 
     await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
-    expect(table.find("s1").aiDetailsClaimedAt).toBeNull();
 
     const again = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
     expect(again.filled).toBe(1);
@@ -642,7 +675,7 @@ describe("claiming a source before it is charged", () => {
 
     expect(state.message).toContain("document AI requests");
     expect(mocks.runMetered).toHaveBeenCalledTimes(1);
-    expect(table.find("s1").aiDetailsClaimedAt).toBeNull();
+    expect(await claimAiDetails("user-1", "p1", "s1", new Date(), table.find("s1").aiDetailsClaimedAt)).toBe(true);
   });
 
   it("a usage limit still stops the loop when the release itself fails", async () => {
@@ -655,6 +688,60 @@ describe("claiming a source before it is charged", () => {
     expect(state.message).toContain("document AI requests");
     expect(mocks.runMetered).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+
+  it("an unrelated write to a waiting paper does not make the run skip it", async () => {
+    const table = makeTable(["s1", "s2"]);
+    useTable(table);
+    mocks.extractSourceMetadata.mockImplementation(async (input: { fileNameTitle: string }) => {
+      // Triage, saving a card or attaching a PDF while s1 is running.
+      if (input.fileNameTitle === "s1.pdf") table.find("s2").updatedAt = new Date(Date.now() + 5000);
+      return FOUND;
+    });
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.filled).toBe(2);
+    expect(mocks.runMetered).toHaveBeenCalledTimes(2);
+  });
+
+  it("fills a paper whose claim is 11 minutes old", async () => {
+    const table = makeTable(["s1"]);
+    table.find("s1").aiDetailsClaimedAt = new Date(Date.now() - 11 * 60 * 1000);
+    useTable(table);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(state.filled).toBe(1);
+  });
+
+  it("a claim write that commits but reports an error is released, and nothing was metered", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.updateMany.mockImplementationOnce(async (args: Parameters<typeof table.updateMany>[0]) => {
+      await table.updateMany(args);
+      throw new Error("connection dropped");
+    });
+
+    const failed = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+    expect(failed.filled).toBe(0);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+
+    const again = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+    expect(again.filled).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("a run that lost the claim does not release the winner's", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    const held = new Date();
+    table.find("s1").aiDetailsClaimedAt = held;
+
+    await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(table.find("s1").aiDetailsClaimedAt).toEqual(held);
   });
 
   it("skips a source another run holds, without metering it", async () => {

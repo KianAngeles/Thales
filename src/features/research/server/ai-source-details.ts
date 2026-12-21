@@ -53,7 +53,7 @@ async function readEligible(userId: string, projectId: string, sourceIds: string
       authors: true,
       doi: true,
       year: true,
-      updatedAt: true,
+      aiDetailsClaimedAt: true,
       document: { select: { extractedText: true, extractionStatus: true } },
     },
   });
@@ -78,17 +78,19 @@ export const AI_DETAILS_CLAIM_MS = 10 * 60 * 1000;
  * Takes the one run allowed to charge for this source, in a single conditional
  * write: two tabs confirming the same quote cannot both win it.
  *
- * `unchangedSince` closes the other gap. A paper the model finds nothing for
- * is charged but stays eligible, so a slower run could reach it after a faster
- * one finished and released it. Claiming and releasing both bump updatedAt, so
- * a source touched since the slower run listed it is refused.
+ * `listedClaim` is what the claim column held when the run first listed the
+ * paper (null counts; only undefined means absent). A paper the model finds
+ * nothing for is charged but stays eligible, so a slower run could reach it
+ * after a faster one finished. A release writes a new value, so the slower run
+ * sees a changed column and is refused. An unrelated edit does not touch this
+ * column, so it never makes a run skip a paper.
  */
 export async function claimAiDetails(
   userId: string,
   projectId: string,
   sourceId: string,
   now: Date,
-  unchangedSince?: Date,
+  listedClaim?: Date | null,
 ): Promise<boolean> {
   const { count } = await prisma.researchSource.updateMany({
     where: {
@@ -98,7 +100,7 @@ export async function claimAiDetails(
       metadataVerified: false,
       year: null,
       OR: [{ aiDetailsClaimedAt: null }, { aiDetailsClaimedAt: { lt: new Date(now.getTime() - AI_DETAILS_CLAIM_MS) } }],
-      ...(unchangedSince ? { updatedAt: unchangedSince } : {}),
+      ...(listedClaim !== undefined ? { AND: [{ aiDetailsClaimedAt: listedClaim }] } : {}),
     },
     data: { aiDetailsClaimedAt: now },
   });
@@ -106,15 +108,17 @@ export async function claimAiDetails(
 }
 
 /**
- * Gives the claim back, but only if it is still this run's. Never throws: it
- * runs from a finally, where a throw would replace a usage-limit error and the
- * loop would carry on. A claim left behind simply expires.
+ * Gives the claim back, but only if it is still this run's. It writes a time
+ * that is already expired (not null), so the column changes for runs that
+ * listed the paper earlier, while a retry can claim it at once. Never throws:
+ * it runs from a finally, where a throw would replace a usage-limit error and
+ * the loop would carry on. A claim left behind simply expires.
  */
 export async function releaseAiDetailsClaim(userId: string, sourceId: string, claimedAt: Date): Promise<void> {
   try {
     await prisma.researchSource.updateMany({
       where: { id: sourceId, userId, aiDetailsClaimedAt: claimedAt },
-      data: { aiDetailsClaimedAt: null },
+      data: { aiDetailsClaimedAt: new Date(claimedAt.getTime() - AI_DETAILS_CLAIM_MS - 1) },
     });
   } catch (error) {
     console.warn(`[research.metadata] could not release the claim on ${sourceId}: ${toMessage(error)}`);
@@ -175,13 +179,17 @@ export async function fillAiDetails(input: {
       if (!source) continue;
 
       // Taken before metering, so a second tab confirming the same quote
-      // skips this source instead of charging again.
+      // skips this source instead of charging again. Inside the try: a claim
+      // that committed but reported an error is still released. Only a claim
+      // that came back false is not, because it is not this run's.
       const claimedAt = new Date();
-      if (!(await claimAiDetails(userId, projectId, source.id, claimedAt, listed.updatedAt))) continue;
-
+      let claimed: boolean | undefined;
       // A source confirmed during the model call is charged on purpose: the
       // work was done, and the guarded write below keeps the student's details.
       try {
+        claimed = await claimAiDetails(userId, projectId, source.id, claimedAt, listed.aiDetailsClaimedAt);
+        if (!claimed) continue;
+
         const metered = await runMetered(
           {
             userId,
@@ -212,7 +220,7 @@ export async function fillAiDetails(input: {
         await refreshAccessTier(userId, source.id);
         filled += 1;
       } finally {
-        await releaseAiDetailsClaim(userId, source.id, claimedAt);
+        if (claimed !== false) await releaseAiDetailsClaim(userId, source.id, claimedAt);
       }
     } catch (error) {
       // Every remaining source would be refused the same way.

@@ -175,7 +175,7 @@ export async function prepareAskAgain(input: AskAgainInput): Promise<PreparedAsk
   });
   const { sent } = plan;
   if (!sent) return { status: "too-large" };
-  // The same papers again would be the same answer, paid for twice.
+  // No more papers than the reply already got is not worth a second price.
   if (input.mode === "all" && sent.context.sourceIds.length <= turn.givenCount) {
     return { status: "nothing-more", given: turn.givenCount, available: sent.context.availableCount };
   }
