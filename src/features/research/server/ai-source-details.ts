@@ -53,6 +53,7 @@ async function readEligible(userId: string, projectId: string, sourceIds: string
       authors: true,
       doi: true,
       year: true,
+      updatedAt: true,
       document: { select: { extractedText: true, extractionStatus: true } },
     },
   });
@@ -68,6 +69,56 @@ async function readEligible(userId: string, projectId: string, sourceIds: string
         Boolean(row.document?.extractedText?.trim()),
     }),
   );
+}
+
+/** How long one run's claim on a source holds. Past it, a crashed run's claim no longer blocks. */
+export const AI_DETAILS_CLAIM_MS = 10 * 60 * 1000;
+
+/**
+ * Takes the one run allowed to charge for this source, in a single conditional
+ * write: two tabs confirming the same quote cannot both win it.
+ *
+ * `unchangedSince` closes the other gap. A paper the model finds nothing for
+ * is charged but stays eligible, so a slower run could reach it after a faster
+ * one finished and released it. Claiming and releasing both bump updatedAt, so
+ * a source touched since the slower run listed it is refused.
+ */
+export async function claimAiDetails(
+  userId: string,
+  projectId: string,
+  sourceId: string,
+  now: Date,
+  unchangedSince?: Date,
+): Promise<boolean> {
+  const { count } = await prisma.researchSource.updateMany({
+    where: {
+      id: sourceId,
+      userId,
+      projectId,
+      metadataVerified: false,
+      year: null,
+      OR: [{ aiDetailsClaimedAt: null }, { aiDetailsClaimedAt: { lt: new Date(now.getTime() - AI_DETAILS_CLAIM_MS) } }],
+      ...(unchangedSince ? { updatedAt: unchangedSince } : {}),
+    },
+    data: { aiDetailsClaimedAt: now },
+  });
+  return count === 1;
+}
+
+/**
+ * Gives the claim back, but only if it is still this run's. Never throws: it
+ * runs from a finally, where a throw would replace a usage-limit error and the
+ * loop would carry on. A claim left behind simply expires.
+ */
+export async function releaseAiDetailsClaim(userId: string, sourceId: string, claimedAt: Date): Promise<void> {
+  try {
+    await prisma.researchSource.updateMany({
+      where: { id: sourceId, userId, aiDetailsClaimedAt: claimedAt },
+      data: { aiDetailsClaimedAt: null },
+    });
+  } catch (error) {
+    console.warn(`[research.metadata] could not release the claim on ${sourceId}: ${toMessage(error)}`);
+  }
 }
 
 export async function quoteAiDetails(userId: string, projectId: string, sourceIds: string[]) {
@@ -123,35 +174,46 @@ export async function fillAiDetails(input: {
       const source = (await readEligible(userId, projectId, [listed.id])).find((row) => row.id === listed.id);
       if (!source) continue;
 
-      const metered = await runMetered(
-        {
-          userId,
-          timeZone,
-          feature: UsageFeature.RESEARCH_SOURCE_METADATA,
-          estimate,
-          capChargeAtHold: true,
-        },
-        () =>
-          extractSourceMetadata(
-            {
-              extractedText: source.document?.extractedText ?? null,
-              extractionStatus: source.document?.extractionStatus ?? DocumentExtractionStatus.FAILED,
-              fileNameTitle: source.title,
-              embeddedTitle: null,
-            },
-            preferredProvider,
-          ),
-      );
+      // Taken before metering, so a second tab confirming the same quote
+      // skips this source instead of charging again.
+      const claimedAt = new Date();
+      if (!(await claimAiDetails(userId, projectId, source.id, claimedAt, listed.updatedAt))) continue;
 
-      if (!metered.value) continue;
+      // A source confirmed during the model call is charged on purpose: the
+      // work was done, and the guarded write below keeps the student's details.
+      try {
+        const metered = await runMetered(
+          {
+            userId,
+            timeZone,
+            feature: UsageFeature.RESEARCH_SOURCE_METADATA,
+            estimate,
+            capChargeAtHold: true,
+          },
+          () =>
+            extractSourceMetadata(
+              {
+                extractedText: source.document?.extractedText ?? null,
+                extractionStatus: source.document?.extractionStatus ?? DocumentExtractionStatus.FAILED,
+                fileNameTitle: source.title,
+                embeddedTitle: null,
+              },
+              preferredProvider,
+            ),
+        );
 
-      // Conditional in the write itself: false means it was confirmed after
-      // the re-check above, and nothing was overwritten.
-      if (!(await applyExtractedMetadata(userId, source.id, metered.value))) continue;
-      // The AI step can write an abstract, which changes the access tier; the
-      // tier is derived from stored state, so every writer re-derives it.
-      await refreshAccessTier(userId, source.id);
-      filled += 1;
+        if (!metered.value) continue;
+
+        // Conditional in the write itself: false means it was confirmed after
+        // the re-check above, and nothing was overwritten.
+        if (!(await applyExtractedMetadata(userId, source.id, metered.value))) continue;
+        // The AI step can write an abstract, which changes the access tier; the
+        // tier is derived from stored state, so every writer re-derives it.
+        await refreshAccessTier(userId, source.id);
+        filled += 1;
+      } finally {
+        await releaseAiDetailsClaim(userId, source.id, claimedAt);
+      }
     } catch (error) {
       // Every remaining source would be refused the same way.
       if (isUsageLimitError(error)) return { filled, message: error.message };
