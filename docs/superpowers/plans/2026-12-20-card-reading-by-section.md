@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Same budget, model, request count and credits as today. Short papers (that fit) unchanged.
-- Section kinds and their heading words exactly as listed in the spec; priority: abstract → results → discussion → limitations → methods (first 1,500 chars) → introduction (first paragraph) → other (paper order) → literature.
+- Section kinds and their heading words exactly as listed in the spec; priority: abstract → results → methods (first 1,500 chars) → discussion → limitations → rest of methods → introduction (first paragraph) → other (paper order) → literature.
 - Kept sections are output in paper order; every kept section starts with its nearest preceding `[Page N]` marker when it has none before its first line.
 - Markers (exact): `[<Section heading> not included]` for a left-out section; `[… rest of <Section heading> not included …]` for a section cut at a paragraph boundary.
 - Card note (exact form): `This card was written from the <kept parts>. The <skipped parts> were skipped.` with parts named in plain words (e.g. "abstract, results and discussion"; "introduction and literature review").

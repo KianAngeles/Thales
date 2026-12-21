@@ -13,15 +13,15 @@
 //    extraction, holds no findings, and is exactly where an author-year a card
 //    must never repeat comes from. Losing it is not a partial read.
 // 2. **Keep the parts that hold findings.** The paper is split at its headings
-//    and filled by priority: abstract, results, discussion, limitations, then
-//    the start of the method and of the introduction, then the rest of the
-//    method, then anything else, and the literature review last. What does not
-//    fit is cut at a paragraph or left out, each with a marker the model reads,
-//    and that *is* a partial read. When the headings cannot be trusted (fewer
-//    than two recognised, no results or discussion among them, or a section
-//    read that would hold less than half the budget) it falls back to the
-//    **start and the end** instead: the middle goes, with a marker saying how
-//    much. Document chat always uses that start-and-end cut.
+//    and filled by priority: abstract, results, the start of the method,
+//    discussion, limitations, then the rest of the method, the start of the
+//    introduction, then anything else, and the literature review last. What
+//    does not fit is cut at a paragraph or left out, each with a marker the
+//    model reads, and that *is* a partial read. When the headings cannot be
+//    trusted (fewer than two recognised, no results or discussion among them,
+//    or a section read that would hold less than half the budget) it falls
+//    back to the **start and the end** instead: the middle goes, with a marker
+//    saying how much. Document chat always uses that start-and-end cut.
 //
 // Pure, so the budget arithmetic is tested without a provider.
 
@@ -169,22 +169,29 @@ export function fitPaperEnds(extractedText: string, maxChars: number): FittedPap
   };
 }
 
-const PRIORITY: PaperSectionKind[] = [
+/**
+ * What gets the space first. The methods come twice: their start, which names
+ * the sample and the design, before a long discussion can take all the room,
+ * and the rest of them once the findings are in.
+ */
+const FILL_ORDER: (PaperSectionKind | "rest of methods")[] = [
   "abstract",
   "results",
+  "methods",
   "discussion",
   "limitations",
-  "methods",
+  "rest of methods",
   "introduction",
   "other",
   "literature",
 ];
 
-/** Only these may be shortened without it counting as skipped. */
+/** Only these may be shortened, to the start planned for them, without it counting as skipped. */
 const SHORTENED_KINDS: PaperSectionKind[] = ["methods", "introduction"];
 /** Front matter that is left out is reported only when it is this much. */
 const MIN_FRONT_MATTER_SKIPPED = 500;
 
+/** For all the methods sections together: a thesis or a set of experiments has several. */
 const METHODS_CHARS = 1_500;
 const INTRODUCTION_CHARS = 1_500;
 /** The least of a section worth sending when it has to be cut mid-paragraph. */
@@ -267,6 +274,8 @@ type Kept = {
   cut: boolean;
   /** It holds some of the section's own text, so the card may say it was read. */
   read: boolean;
+  /** Cut below the start planned for it, because the space ran out. */
+  squeezed: boolean;
 };
 
 /** Where the first line that is not a heading, page marker or noise starts; -1 if none. */
@@ -398,18 +407,24 @@ function openingOf(part: Part, chars: number) {
 
 /**
  * One section as it goes in the prompt, or null if no useful part of it fits.
- * The methods are held to their first pass unless `allMethods`.
+ * `methodsChars` is what is left of the methods' first pass, if this is it.
  */
-function render(part: Part, room: number, allMethods = false): Kept | null {
+function render(part: Part, room: number, methodsChars = Infinity): Kept | null {
   const { kind } = part.section;
   const { isNoise } = part;
   let target = part.clean;
   let targetCut = false;
 
-  if (kind === "methods" && !allMethods && target.length > METHODS_CHARS) {
-    target =
-      shorten(target, METHODS_CHARS, { skipFirstLine: true, midParagraph: true, isNoise }) ??
-      target.slice(0, METHODS_CHARS);
+  if (kind === "methods" && target.length > methodsChars) {
+    const start =
+      shorten(target, methodsChars, { skipFirstLine: true, midParagraph: true, isNoise }) ??
+      (methodsChars === METHODS_CHARS ? target.slice(0, METHODS_CHARS) : null);
+
+    if (start === null) {
+      return null;
+    }
+
+    target = start;
     targetCut = true;
   } else if (kind === "introduction") {
     ({ text: target, cut: targetCut } = openingOf(part, INTRODUCTION_CHARS));
@@ -420,16 +435,24 @@ function render(part: Part, room: number, allMethods = false): Kept | null {
   const whole = `${part.pagePrefix}${target}${targetCut ? rest : ""}`;
 
   if (whole.length <= room) {
-    return { text: whole, bodyChars: target.length, cut: targetCut, read: isRead(target) };
+    return { text: whole, bodyChars: target.length, cut: targetCut, read: isRead(target), squeezed: false };
   }
 
   const cap = room - part.pagePrefix.length - rest.length;
   const midParagraph = kind !== "other" && kind !== "literature";
   const cut = cap > 0 ? shorten(target, cap, { skipFirstLine: !part.preface, midParagraph, isNoise }) : null;
 
-  return cut === null
-    ? null
-    : { text: `${part.pagePrefix}${cut}${rest}`, bodyChars: cut.length, cut: true, read: isRead(cut) };
+  if (cut === null) {
+    return null;
+  }
+
+  return {
+    text: `${part.pagePrefix}${cut}${rest}`,
+    bodyChars: cut.length,
+    cut: true,
+    read: isRead(cut),
+    squeezed: kind !== "methods" || methodsChars !== Infinity,
+  };
 }
 
 const leftOut = (part: Part) => `[${part.label} not included]`;
@@ -475,30 +498,25 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
 
   const kept = new Map<Part, Kept>();
 
-  for (const kind of PRIORITY) {
-    if (kind === "other") {
-      // Everything with a claim on the space has had it: the rest of the
-      // methods comes before sections nobody could name.
-      for (const [part, first] of kept) {
-        const more =
-          part.section.kind === "methods" && first.cut
-            ? render(part, maxChars - spent + first.text.length, true)
-            : null;
+  let methodsLeft = METHODS_CHARS;
 
-        if (more && more.bodyChars > first.bodyChars) {
-          kept.set(part, more);
-          spent += more.text.length - first.text.length;
-        }
-      }
-    }
+  for (const step of FILL_ORDER) {
+    const kind = step === "rest of methods" ? "methods" : step;
 
     for (const part of parts.filter((p) => p.section.kind === kind)) {
-      const own = markers.has(part) ? leftOut(part).length + 2 : 0;
-      const piece = render(part, maxChars - spent + own - 2);
+      // What the section holds already, its start or the line that says it was
+      // left out, makes way for what replaces it.
+      const before = kept.get(part);
+      const held = before?.text.length ?? (markers.has(part) ? leftOut(part).length : -2);
+      const piece = render(part, maxChars - spent + held, step === "methods" ? methodsLeft : undefined);
 
-      if (piece) {
+      if (piece && piece.bodyChars > (before?.bodyChars ?? -1)) {
         kept.set(part, piece);
-        spent += piece.text.length + 2 - own;
+        spent += piece.text.length - held;
+
+        if (step === "methods") {
+          methodsLeft -= piece.bodyChars;
+        }
       }
     }
   }
@@ -537,7 +555,7 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
             return frontLost >= MIN_FRONT_MATTER_SKIPPED && (!piece || piece.cut);
           }
 
-          return !piece || (piece.cut && !(piece.read && SHORTENED_KINDS.includes(p.section.kind)));
+          return !piece || (piece.cut && !(piece.read && !piece.squeezed && SHORTENED_KINDS.includes(p.section.kind)));
         })
         .map((p) => p.section.kind),
     ),

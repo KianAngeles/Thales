@@ -341,7 +341,8 @@ describe("a paper cut by section", () => {
       "results",
       "discussion",
     ]);
-    expect(stored?.skippedParts).toEqual(["literature"]);
+    // Only some of the introduction's first paragraph fits after the methods.
+    expect(stored?.skippedParts).toEqual(["introduction", "literature"]);
   });
 
   it("does not take the parts from the model's answer", async () => {
@@ -355,7 +356,7 @@ describe("a paper cut by section", () => {
     const stored = readSourceCard(run.value);
 
     expect(stored?.readParts).toContain("results");
-    expect(stored?.skippedParts).toEqual(["literature"]);
+    expect(stored?.skippedParts).toEqual(["introduction", "literature"]);
   });
 
   it("stores none for a paper that was read whole", async () => {
