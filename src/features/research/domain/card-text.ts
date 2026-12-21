@@ -13,15 +13,15 @@
 //    extraction, holds no findings, and is exactly where an author-year a card
 //    must never repeat comes from. Losing it is not a partial read.
 // 2. **Keep the parts that hold findings.** The paper is split at its headings
-//    and filled by priority: abstract, results, discussion, limitations, then
-//    the start of the method and of the introduction, then the rest of the
-//    method, then anything else, and the literature review last. What does not
-//    fit is cut at a paragraph or left out, each with a marker the model reads,
-//    and that *is* a partial read. When the headings cannot be trusted (fewer
-//    than two recognised, no results or discussion among them, or a section
-//    read that would hold less than half the budget) it falls back to the
-//    **start and the end** instead: the middle goes, with a marker saying how
-//    much. Document chat always uses that start-and-end cut.
+//    and filled by priority: abstract, results, the start of the method,
+//    discussion, limitations, then the rest of the method, the start of the
+//    introduction, then anything else, and the literature review last. What
+//    does not fit is cut at a paragraph or left out, each with a marker the
+//    model reads, and that *is* a partial read. When the headings cannot be
+//    trusted (fewer than two recognised, no results or discussion among them,
+//    or a section read that would hold less than half the budget) it falls
+//    back to the **start and the end** instead: the middle goes, with a marker
+//    saying how much. Document chat always uses that start-and-end cut.
 //
 // Pure, so the budget arithmetic is tested without a provider.
 
@@ -169,12 +169,18 @@ export function fitPaperEnds(extractedText: string, maxChars: number): FittedPap
   };
 }
 
-const PRIORITY: PaperSectionKind[] = [
+/**
+ * What gets the space first. The methods come twice: their start, which names
+ * the sample and the design, before a long discussion can take all the room,
+ * and the rest of them once the findings are in.
+ */
+const FILL_ORDER: (PaperSectionKind | "rest of methods")[] = [
   "abstract",
   "results",
+  "methods",
   "discussion",
   "limitations",
-  "methods",
+  "rest of methods",
   "introduction",
   "other",
   "literature",
@@ -475,10 +481,8 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
 
   const kept = new Map<Part, Kept>();
 
-  for (const kind of PRIORITY) {
-    if (kind === "other") {
-      // Everything with a claim on the space has had it: the rest of the
-      // methods comes before sections nobody could name.
+  for (const step of FILL_ORDER) {
+    if (step === "rest of methods") {
       for (const [part, first] of kept) {
         const more =
           part.section.kind === "methods" && first.cut
@@ -490,9 +494,11 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
           spent += more.text.length - first.text.length;
         }
       }
+
+      continue;
     }
 
-    for (const part of parts.filter((p) => p.section.kind === kind)) {
+    for (const part of parts.filter((p) => p.section.kind === step)) {
       const own = markers.has(part) ? leftOut(part).length + 2 : 0;
       const piece = render(part, maxChars - spent + own - 2);
 

@@ -188,17 +188,24 @@ const REFERENCE_LIST =
   "Santos, B. (2021). Teachers at risk. Educational Review, 4, 44-60.\n".repeat(80);
 
 // About 40k characters. At a 20k budget what has to go is the literature review.
-function longPaper(options: { intro?: string; literatureHeading?: string } = {}) {
+function longPaper(
+  options: { intro?: string; literatureHeading?: string; literature?: string; discussion?: string } = {},
+) {
   return (
     [
       part("Abstract", paras("ABSTRACT", 1, 1500), 1),
       options.intro ?? part("Introduction", paras("INTRO", 3, 1400), 2),
-      part(options.literatureHeading ?? "Review of Related Literature", paras("LIT", 8, 2000), 3),
+      part(options.literatureHeading ?? "Review of Related Literature", options.literature ?? paras("LIT", 8, 2000), 3),
       part("Methods", paras("METHODS", 4, 700), 7),
       part("Results", paras("RESULTS", 6, 1500), 8),
-      part("Discussion", paras("DISC", 3, 1700), 10),
+      part("Discussion", options.discussion ?? paras("DISC", 3, 1700), 10),
     ].join("") + REFERENCE_LIST
   );
+}
+
+// The same 40k characters, with a discussion that would fill a 20k budget by itself.
+function longDiscussionPaper() {
+  return longPaper({ literature: paras("LIT", 3, 2000), discussion: paras("DISC", 9, 1700) });
 }
 
 // Results alone are bigger than the whole budget.
@@ -485,7 +492,7 @@ describe("fitting a long paper by section", () => {
   });
 
   it("keeps only the first 1,500 characters of the methods when nothing more fits", () => {
-    const text = fitPaperText(longPaper(), 19_000).text;
+    const text = fitPaperText(longPaper(), 17_800).text;
     const methods = text.split("### Methods")[1].split("### Results")[0];
     const kept = methods.split("[… rest of Methods not included …]")[0];
 
@@ -898,7 +905,7 @@ describe("fix round 1: layouts that lost the results", () => {
 
   it("never lists the title page as read", () => {
     const text = part("A Study of Sleep", "Authors line.") + longPaper();
-    const result = fitPaperText(text, 20_000);
+    const result = fitPaperText(text, 20_500);
 
     expect(result.text).toContain("Authors line.");
     expect(result.readParts).not.toContain("other");
@@ -1709,6 +1716,35 @@ describe("a Data Analysis heading, which names a method as often as a finding", 
   });
 });
 
+describe("the start of the methods, before the discussion", () => {
+  it("keeps it and all of the results, and shortens the discussion at a paragraph", () => {
+    const result = fitPaperText(longDiscussionPaper(), 20_000);
+    const { text } = result;
+    const methods = text.split("### Methods")[1]?.split("### Results")[0] ?? "";
+    const discussion = text.split("### Discussion")[1] ?? "";
+    const marker = "[… rest of Discussion not included …]";
+
+    expect(longDiscussionPaper().length).toBeGreaterThan(40_000);
+    expect(text.length).toBeLessThanOrEqual(20_000);
+    // The two 700-character paragraphs that fit in the first 1,500 characters.
+    expect(methods).toContain(paras("METHODS", 2, 700));
+    expect(text).toContain(paras("RESULTS", 6, 1_500));
+    expect(text).not.toContain("rest of Results");
+    // Whole paragraphs from the start of the discussion, then the marker.
+    expect(discussion.trim()).toBe(`${paras("DISC", 4, 1_700)}\n\n${marker}`);
+    expect(result.readParts).toEqual(expect.arrayContaining(["methods", "results", "discussion"]));
+    expect(result.skippedParts).toContain("discussion");
+    expect(result.skippedParts).not.toContain("methods");
+  });
+
+  it("does not take space from the results", () => {
+    const { text } = fitPaperText(hugeResultsPaper(), 20_000);
+
+    // As many 3,000-character paragraphs as there is room for after the abstract.
+    expect(text).toContain(paras("RESULTS", 6, 3_000));
+  });
+});
+
 describe("the rest of the methods, in the space that is left", () => {
   const withMethods = (methods: string, last = part("Appendix A", paras("APP", 5, 1_000), 9)) =>
     part("Abstract", paras("ABSTRACT", 1, 1_000), 1) +
@@ -1745,12 +1781,22 @@ describe("the rest of the methods, in the space that is left", () => {
     expect(text).toContain("APP-1");
   });
 
-  it("puts the findings and the introduction first", () => {
-    const { text } = fitPaperText(withMethods(paras("METHODS", 30, 1_000)), 15_000);
+  it("puts the findings, the discussion and the limitations first", () => {
+    const body = withMethods(paras("METHODS", 30, 1_000), part("Limitations", paras("LIMITS", 1, 1_500), 9));
+    const { text } = fitPaperText(body, 15_000);
 
-    for (const kept of ["ABSTRACT-1", "RESULTS-4", "DISC-2", "INTRO-1", "METHODS-1"]) {
+    for (const kept of ["ABSTRACT-1", "RESULTS-4", "DISC-2", "LIMITS-1", "METHODS-1"]) {
       expect(text).toContain(kept);
     }
+  });
+
+  it("comes before the introduction", () => {
+    // Room for the rest of the methods or for the introduction, not for both.
+    const { text } = fitPaperText(withMethods(paras("METHODS", 3, 1_000)), 13_700);
+
+    expect(text).toContain(paras("METHODS", 3, 1_000));
+    expect(text).not.toContain("rest of Methods");
+    expect(text).not.toContain(para("INTRO-1", 1_000));
   });
 
   it("never exceeds the budget, and never keeps less of the methods than the first pass", () => {
