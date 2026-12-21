@@ -46,6 +46,8 @@ export type AskAgainTurn = {
   historyFor: (context: ResearchChatContext) => ResearchHistory;
   /** What the model is told besides the question; none for `all`. */
   instruction: string | null;
+  /** How many papers the reply being re-asked was given. */
+  givenCount: number;
 };
 
 function askAgainInstruction(reason: ChatReplyFlagReason, note: string | null) {
@@ -60,6 +62,8 @@ type FoundQuestion = {
   before: HistoryMessage[];
   /** The papers the two replies before the question cited, most recent first. */
   recentCitedIds: string[];
+  /** How many papers the reply was given; 0 for one saved before that was recorded. */
+  givenCount: number;
 };
 
 // Owner-scoped; null unless the message is a reply in this chat, flagged by
@@ -99,6 +103,7 @@ async function findAskAgainQuestion(input: AskAgainInput): Promise<FoundQuestion
     instruction,
     before: earlier.slice(-HISTORY_WINDOW),
     recentCitedIds: recentCitedSourceIds(earlier),
+    givenCount: reply.researchSourceIds?.length ?? 0,
   };
 }
 
@@ -129,6 +134,7 @@ export async function buildAskAgainTurn(
       reason: found.reason,
       historyFor: await buildResearchHistory(input.userId, found.before),
       instruction: found.instruction,
+      givenCount: found.givenCount,
     },
   };
 }
@@ -138,6 +144,8 @@ export type PreparedAskAgain =
   | { status: "no-reply" }
   /** No provider open to this student can take even its fewest papers. */
   | { status: "too-large" }
+  /** "All" would send no more papers than the reply already got: not worth a price. */
+  | { status: "nothing-more"; given: number; available: number }
   | {
     status: "ready";
     plan: ResearchChatPlan & { sent: ResearchChatRequest };
@@ -148,6 +156,10 @@ export type PreparedAskAgain =
     userContent: string;
     estimate: UsageEstimate;
   };
+
+export function nothingMoreMessage(given: number, available: number) {
+  return `This reply already used every paper that fits right now (${given} of ${available}). Try again later, when all ${available} can be sent.`;
+}
 
 /**
  * The one place a re-ask is composed and priced, per mode, so the quote the
@@ -163,6 +175,10 @@ export async function prepareAskAgain(input: AskAgainInput): Promise<PreparedAsk
   });
   const { sent } = plan;
   if (!sent) return { status: "too-large" };
+  // The same papers again would be the same answer, paid for twice.
+  if (input.mode === "all" && sent.context.sourceIds.length <= turn.givenCount) {
+    return { status: "nothing-more", given: turn.givenCount, available: sent.context.availableCount };
+  }
   const estimate = estimateChatTurn({ message, history: sent.history, document: sent.document });
   return {
     status: "ready",

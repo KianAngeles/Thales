@@ -414,4 +414,51 @@ describe("4. the Ask again using all price", () => {
     mocks.period.mockResolvedValue({ id: "period", geminiRequests: 17, geminiRequestAllowance: 18 });
     expect(await price()).toBeGreaterThan(atLimit);
   });
+
+  const geminiBack = () => mocks.period.mockResolvedValue({ id: "period", geminiRequests: 17, geminiRequestAllowance: 18 });
+  const nothingMore = (given: number) =>
+    `This reply already used every paper that fits right now (${given} of 12). Try again later, when all 12 can be sent.`;
+  /** The reply was given what Groq alone can take, as a real one would have been. */
+  async function replyGivenWhatGroqTakes() {
+    const { givenCount } = await (await quote()).json();
+    // Same thread, so the same history is sent: only what a5 records changes.
+    mocks.thread.mockReturnValue(longThread().map((message) =>
+      message.id === "a5" ? { ...message, researchSourceIds: ALL.slice(0, givenCount) } : message));
+    return givenCount as number;
+  }
+
+  it("refuses when only Groq is left and the reply already got what Groq takes", async () => {
+    const given = await replyGivenWhatGroqTakes();
+    const response = await quote();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ message: nothingMore(given) });
+  });
+
+  it("is still priced when Gemini is back and would send more than the reply got", async () => {
+    const given = await replyGivenWhatGroqTakes();
+    geminiBack();
+    const response = await quote();
+    expect(response.status).toBe(200);
+    const quoted = await response.json();
+    expect(quoted).toMatchObject({ givenCount: 12, availableCount: 12 });
+    expect(quoted.givenCount).toBeGreaterThan(given);
+    expect(quoted.credits).toBeGreaterThan(0);
+  });
+
+  it("refuses the send, charging and saving nothing, when providers changed after the quote", async () => {
+    const given = await replyGivenWhatGroqTakes();
+    geminiBack();
+    const { credits } = await (await quote()).json();
+    // Gemini ran out between the quote and the click.
+    mocks.period.mockResolvedValue({ id: "period", geminiRequests: 18, geminiRequestAllowance: 18 });
+
+    const response = await send({ intent: "ask-all", messageId: "a5", quotedCredits: credits });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ message: nothingMore(given) });
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.saveQuestion).not.toHaveBeenCalled();
+    expect(mocks.saveReply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.geminiChat).not.toHaveBeenCalled();
+  });
 });
