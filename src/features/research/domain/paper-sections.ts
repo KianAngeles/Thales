@@ -50,10 +50,19 @@ const PHRASES: Record<Exclude<PaperSectionKind, "other">, string[]> = {
     "conclusions",
     "summary of findings",
     "conclusions and recommendations",
+    "discussion of findings",
+    "discussion of results",
     "implications",
   ],
   limitations: ["limitations"],
-  methods: ["method", "methods", "methodology", "materials and methods", "research design"],
+  methods: [
+    "method",
+    "methods",
+    "methodology",
+    "research methodology",
+    "materials and methods",
+    "research design",
+  ],
   introduction: ["introduction", "background"],
   literature: [
     "literature review",
@@ -125,7 +134,33 @@ function splitChapterLine(text: string) {
   return match ? { line: match[1], number: match[2].toLowerCase(), rest: match[3].trim() } : null;
 }
 
+/**
+ * "Data Analysis" or "Analysis of Data", alone or leading a longer title. Not
+ * "Data Collection and Data Analysis", which is how the study was done.
+ */
+function namesDataAnalysis(heading: string) {
+  const text = normalise(heading);
+  const [first] = (splitChapterLine(text)?.rest ?? text).split(/,|\band\b|\/|:/);
+
+  return /^(?:data analysis|analysis of data)$/.test(first.trim());
+}
+
+/** What a heading says its section is, by its words alone. */
 export function classifyHeading(heading: string, seenIntroduction: boolean): PaperSectionKind {
+  const kind = classifyByPhrase(heading, seenIntroduction);
+
+  return kind === "other" && namesDataAnalysis(heading) ? "results" : kind;
+}
+
+/**
+ * Results by its data analysis alone. In a paper that also has a results
+ * section, that heading is the statistics part of its methods.
+ */
+function isOnlyDataAnalysis(heading: string) {
+  return namesDataAnalysis(heading) && classifyByPhrase(heading, true) === "other";
+}
+
+function classifyByPhrase(heading: string, seenIntroduction: boolean): PaperSectionKind {
   const text = normalise(heading);
 
   // A summary opens a paper as its abstract; late in it, it is only a heading.
@@ -514,7 +549,9 @@ function stays(prev: Working, c: Candidate, kind: PaperSectionKind, context: Sta
     const opening =
       kind === "introduction" || kind === "abstract"
         ? mayHaveIntroduction(prev.kind)
-        : (kind === "methods" || kind === "literature") && afterFindings;
+        : ((kind === "methods" || kind === "literature") && afterFindings) ||
+          // "3.4 Data Analysis" is how the study was done, not what it found.
+          (prev.kind === "methods" && isOnlyDataAnalysis(c.text));
 
     return subsection && opening;
   }
@@ -574,6 +611,10 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
   let chapterOpen = false;
   let titleLines = 0;
   const isMainNumber = mainNumbering();
+  const isPlainResults = (c: Candidate) =>
+    classifyHeading(c.text, true) === "results" && (c.chapter || !isOnlyDataAnalysis(c.text));
+  const lastPlainResults = candidates.findLastIndex(isPlainResults);
+  let seenPlainResults = false;
 
   candidates.forEach((c, i) => lastIndexOfKind.set(classifyHeading(c.text, true), i));
 
@@ -626,7 +667,17 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
 
     chapterOpen = false;
 
-    const kind = classifyHeading(c.text, seenIntroduction);
+    let kind = classifyHeading(c.text, seenIntroduction);
+
+    if (!c.chapter && isOnlyDataAnalysis(c.text) && (seenPlainResults || lastPlainResults > i)) {
+      // A numbered line of plain text that is not a section is only a list item.
+      if (c.level === 0) {
+        continue;
+      }
+
+      kind = "other";
+    }
+
     const sameKindLater = (lastIndexOfKind.get(kind) ?? -1) > i;
     const chapter = c.chapter ? splitChapterLine(c.text) : null;
     const number = chapter ? CHAPTER_NUMBER : c.number;
@@ -655,6 +706,7 @@ function splitWith(body: string, all: Candidate[], absorbIntoAbstract: boolean):
     chapterOpen = c.chapter;
     titleLines = 0;
     seenIntroduction ||= kind === "introduction";
+    seenPlainResults ||= isPlainResults(c);
   }
 
   if (sections.length === 0 || sections[0].start > 0) {

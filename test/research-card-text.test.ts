@@ -61,6 +61,23 @@ describe("the reference list", () => {
 
     expect(stripReferenceList(text)).toEqual({ text, removed: false });
   });
+
+  it.each(["References:", "References \t ", "REFERENCES : ", "  7.  Works Cited"])("is recognised as %j", (heading) => {
+    const text = `${"Body text. ".repeat(500)}\n\n${heading}\nReyes, A. (2019).`;
+
+    expect(stripReferenceList(text)).toEqual({ text: "Body text. ".repeat(500).trimEnd(), removed: true });
+  });
+
+  it("is looked for in linear time, whatever a file puts after the word", () => {
+    // One line of the word, a run of spaces and a letter took over 40 seconds:
+    // every space was tried as the place the colon might go.
+    const text = `${"Body text. ".repeat(100)}\nreferences${" ".repeat(398_000)}x`;
+    const started = performance.now();
+    const result = stripReferenceList(text);
+
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(result).toEqual({ text, removed: false });
+  }, 10_000);
 });
 
 describe("fitting a paper to a budget", () => {
@@ -220,6 +237,17 @@ describe("classifying a heading", () => {
     ["Implications", "discussion"],
     ["Conclusions and Recommendations", "discussion"],
     ["Summary, Conclusions and Recommendations", "discussion"],
+    ["CHAPTER V SUMMARY, CONCLUSIONS, AND RECOMMENDATIONS", "discussion"],
+    ["Discussion of Findings", "discussion"],
+    ["5. Discussion of Results", "discussion"],
+    ["Data Analysis", "results"],
+    ["4. DATA ANALYSIS", "results"],
+    ["Analysis of Data", "results"],
+    ["Data Analysis and Interpretation", "results"],
+    ["CHAPTER IV: DATA ANALYSIS", "results"],
+    ["Research Methodology", "methods"],
+    ["CHAPTER III RESEARCH METHODOLOGY", "methods"],
+    ["Methodology of the Study", "methods"],
     ["Limitations of the Study", "limitations"],
     ["Limitations", "limitations"],
     ["3.1 Methodology", "methods"],
@@ -237,6 +265,9 @@ describe("classifying a heading", () => {
     // The word alone, inside a longer title, is not a results section.
     ["Effect of teaching methods", "other"],
     ["Results-oriented management", "other"],
+    // How the data were gathered, not what they showed.
+    ["Data Collection and Data Analysis", "other"],
+    ["2.4 Data Analysis Plan", "other"],
   ])("puts %j in %s", (heading, kind) => {
     expect(cardText.classifyHeading(heading, false)).toBe(kind);
   });
@@ -440,8 +471,8 @@ describe("fitting a long paper by section", () => {
     expect(result.text).toContain("[Review of Related Literature not included]");
   });
 
-  it("keeps only the first 1,500 characters of the methods", () => {
-    const text = fitPaperText(longPaper(), 20_000).text;
+  it("keeps only the first 1,500 characters of the methods when nothing more fits", () => {
+    const text = fitPaperText(longPaper(), 19_000).text;
     const methods = text.split("### Methods")[1].split("### Results")[0];
     const kept = methods.split("[… rest of Methods not included …]")[0];
 
@@ -1314,8 +1345,12 @@ describe("fix round 4: what may set the main section's number", () => {
     const roomy = fitPaperText(text, 22_000);
     const tight = fitPaperText(text, 14_000);
 
-    expect(roomy.text).toContain("SAID-4");
+    // The rest of the methods comes first, so what this section loses is reported.
+    expect(roomy.text).toContain("CODING-2");
+    expect(roomy.text).toContain("SAID-1");
+    expect(roomy.text).toContain("[… rest of 4. What the Teachers Said not included …]");
     expect(roomy.readParts).toContain("other");
+    expect(roomy.skippedParts).toContain("other");
     expect(tight.text).toContain("[4. What the Teachers Said not included]");
     expect(tight.skippedParts).toContain("other");
   });
@@ -1543,6 +1578,198 @@ describe("odd text that must not hold up a request", () => {
 
     expect(result.text).toContain("RESULTS-1");
     expect(result.readParts).toContain("results");
+  });
+});
+
+describe("a Data Analysis heading, which names a method as often as a finding", () => {
+  const split = (body: string) => cardText.splitPaperSections(body).map((s) => `${s.kind}: ${s.heading}`);
+  const start = part("Introduction", para("I"));
+
+  it.each(["Data Analysis", "Analysis of Data"])("is the results of a paper with no other results heading: %s", (heading) => {
+    const body = start + part("Methods", para("M")) + part(heading, para("R")) + part("Discussion", para("D"));
+
+    expect(split(body)).toEqual([
+      "introduction: Introduction",
+      "methods: Methods",
+      `results: ${heading}`,
+      "discussion: Discussion",
+    ]);
+  });
+
+  it("is the results when it titles a chapter", () => {
+    const body =
+      part("CHAPTER III", para("M")).replace("CHAPTER III", "CHAPTER III\n\n### RESEARCH METHODOLOGY") +
+      part("CHAPTER IV", para("R")).replace("CHAPTER IV", "CHAPTER IV\n\n### DATA ANALYSIS") +
+      part("CHAPTER V", para("D")).replace("CHAPTER V", "CHAPTER V\n\n### DISCUSSION OF FINDINGS");
+
+    expect(split(body)).toEqual([
+      "methods: CHAPTER III RESEARCH METHODOLOGY",
+      "results: CHAPTER IV DATA ANALYSIS",
+      "discussion: CHAPTER V DISCUSSION OF FINDINGS",
+    ]);
+  });
+
+  it.each([
+    ["numbered inside the methods", "### 3. Methods", "### 3.4 Data Analysis", "### 4. What the teachers said"],
+    ["lettered inside the methods", "### III. Methods", "### C. Data Analysis", "### IV. What the teachers said"],
+    ["deeper than the methods", "## Methods", "### Data Analysis", "## What the teachers said"],
+  ])("stays in the methods when it is %s", (_, methods, analysis, next) => {
+    const body = [methods, analysis, next].map((h) => `${h}\n\n${para("X")}\n\n`).join("");
+
+    expect(split(body)).toEqual([`methods: ${methods.replace(/^#+ /, "")}`, `other: ${next.replace(/^#+ /, "")}`]);
+  });
+
+  it("is not the results of a paper whose Results come later", () => {
+    const body =
+      start + part("Methods", para("M")) + part("Participants", para("P")) + part("Data Analysis", para("A")) + part("Results", para("R"));
+
+    expect(split(body).filter((s) => s.startsWith("results"))).toEqual(["results: Results"]);
+  });
+
+  it("is not the results of a paper that prints its methods last", () => {
+    const body =
+      start + part("Results", para("R")) + part("Discussion", para("D")) + part("Methods", para("M")) + part("Data Analysis", para("A"));
+
+    expect(split(body).filter((s) => s.startsWith("results"))).toEqual(["results: Results"]);
+  });
+
+  it("does not end the methods when it is a plain numbered step in them", () => {
+    const body =
+      part("3. Methods", `${para("M")}\n\n4. Data analysis\n\n${para("STEP")}`) + part("4. Results", para("R"));
+
+    expect(split(body)).toEqual(["methods: 3. Methods", "results: 4. Results"]);
+  });
+});
+
+describe("the rest of the methods, in the space that is left", () => {
+  const withMethods = (methods: string, last = part("Appendix A", paras("APP", 5, 1_000), 9)) =>
+    part("Abstract", paras("ABSTRACT", 1, 1_000), 1) +
+    part("Introduction", paras("INTRO", 2, 1_000), 2) +
+    part("Methods", methods, 3) +
+    part("Results", paras("RESULTS", 4, 1_500), 6) +
+    part("Discussion", paras("DISC", 2, 1_500), 8) +
+    last;
+
+  it("keeps the whole methods when they fit, before the literature review", () => {
+    const result = fitPaperText(longPaper(), 20_500);
+
+    expect(result.text).toContain("METHODS-4");
+    expect(result.text).not.toContain("rest of Methods");
+    expect(result.text).not.toContain("LIT-1");
+    expect(result.readParts).toEqual(["abstract", "introduction", "methods", "results", "discussion"]);
+  });
+
+  it("fills with methods before other sections, and says where they were cut", () => {
+    const { text } = fitPaperText(withMethods(paras("METHODS", 12, 1_000)), 20_000);
+
+    expect(text.length).toBeLessThanOrEqual(20_000);
+    expect(text.length).toBeGreaterThan(18_500);
+    expect(text).toContain("METHODS-7");
+    expect(text).toContain("[… rest of Methods not included …]");
+    expect(text).not.toContain("APP-1");
+    expect(text).toContain("[Appendix A not included]");
+  });
+
+  it("leaves what the methods did not need to the other sections", () => {
+    const { text } = fitPaperText(withMethods(paras("METHODS", 4, 1_000)), 20_000);
+
+    expect(text).toContain("METHODS-4");
+    expect(text).toContain("APP-1");
+  });
+
+  it("puts the findings and the introduction first", () => {
+    const { text } = fitPaperText(withMethods(paras("METHODS", 30, 1_000)), 15_000);
+
+    for (const kept of ["ABSTRACT-1", "RESULTS-4", "DISC-2", "INTRO-1", "METHODS-1"]) {
+      expect(text).toContain(kept);
+    }
+  });
+
+  it("never exceeds the budget, and never keeps less of the methods than the first pass", () => {
+    const body = withMethods(`${paras("METHODS", 1, 1_400)}\n\n${para("BLOCK", 9_000)}`);
+
+    for (let budget = 12_500; budget <= 22_000; budget += 250) {
+      const { text } = fitPaperText(body, budget);
+
+      expect(text.length).toBeLessThanOrEqual(budget);
+      expect(text).toContain("METHODS-1");
+    }
+  });
+});
+
+describe("page numbers, headers and footers are not a section's text", () => {
+  const FOOTER = "Journal of Teacher Research - for review only Page";
+  // A paper as extraction leaves it: the footer, then the page marker.
+  const paged = (intro: string) =>
+    part("Abstract", `${paras("ABSTRACT", 1, 1_000)}\n\n${FOOTER} 1`, 1) +
+    intro +
+    part("Methods", `${paras("METHODS", 2, 1_000)}\n\n${FOOTER} 4`, 4) +
+    part("Results", `${paras("RESULTS", 5, 1_500)}\n\n${FOOTER} 5`, 5) +
+    part("Discussion", `${paras("DISC", 2, 1_500)}\n\n${FOOTER} 6`, 6) +
+    part("Appendix A", paras("APP", 12, 1_500), 7);
+  const introOf = (body: string) => {
+    const result = fitPaperText(body, 20_000);
+
+    return { result, intro: result.text.split("### Introduction")[1]?.split("### Methods")[0] ?? "" };
+  };
+
+  it.each([
+    ["a page number", "3"],
+    ["a page number with its label", "Page 3"],
+    ["a page number between dashes", "- 3 -"],
+    ["a page number and the count", "3 of 12"],
+    ["a footer", `${FOOTER} 3`],
+    ["a footer and a page number", `${FOOTER} 3\n\n3`],
+    ["a table caption", "Table 1. Teachers by school"],
+  ])("reads past %s to the introduction's first paragraph", (_, line) => {
+    const { result, intro } = introOf(
+      paged(`[Page 2]\n\n### Introduction\n\n${line}\n\n[Page 3]\n\n${paras("INTRO", 2, 1_200)}\n\n`),
+    );
+
+    expect(intro).toContain("INTRO-1");
+    expect(intro).not.toContain("INTRO-2");
+    expect(result.readParts).toContain("introduction");
+  });
+
+  it.each(["3", `${FOOTER} 3`])("does not claim a section that holds only %j", (line) => {
+    const { result } = introOf(paged(`[Page 2]\n\n### Introduction\n\n${line}\n\n`));
+
+    expect(result.readParts).toEqual(["abstract", "methods", "results", "discussion", "other"]);
+    expect(result.skippedParts).not.toContain("introduction");
+  });
+
+  it("sends a section that holds only a caption, but does not claim it was read", () => {
+    const { result } = introOf(paged("[Page 2]\n\n### Introduction\n\nTable 1. Teachers by school\n\n"));
+
+    expect(result.text).toContain("Table 1. Teachers by school");
+    expect(result.readParts).not.toContain("introduction");
+  });
+
+  it("falls back rather than say a card was written from nothing", () => {
+    const captions = Array.from({ length: 40 }, (_, i) => `Table ${i + 1}. ${"Scores by school ".repeat(6).trim()}`).join("\n\n");
+    const text = part("Results", captions) + part("Discussion", captions) + part("Limitations", captions);
+    const result = fitPaperText(text, 9_000);
+
+    expect(result).toEqual(cardText.fitPaperEnds(text, 9_000));
+  });
+
+  it("does not claim a literature review cut down to its page footer", () => {
+    const literature = `${FOOTER} 7\n\n[Page 8]\n\n8\n\n${paras("LIT", 2, 9_000)}`;
+    const body = paged(part("Introduction", paras("INTRO", 1, 1_000), 2)).split("[Page 7]")[0] + part("Literature Review", literature, 7);
+    const result = fitPaperText(body, 20_000);
+
+    expect(result.text).toContain("[Literature Review not included]");
+    expect(result.readParts).not.toContain("literature");
+    expect(result.skippedParts).toEqual(["literature"]);
+  });
+
+  it("still takes a short sentence or a line with a number in it for text", () => {
+    for (const line of ["We surveyed 3 schools.", "Table 1 shows who took part."]) {
+      const { intro } = introOf(paged(part("Introduction", `${line}\n\n${paras("INTRO", 2, 1_200)}`, 2)));
+
+      expect(intro).toContain(line);
+      expect(intro).not.toContain("INTRO-1");
+    }
   });
 });
 

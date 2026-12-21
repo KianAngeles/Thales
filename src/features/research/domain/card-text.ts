@@ -14,8 +14,8 @@
 //    must never repeat comes from. Losing it is not a partial read.
 // 2. **Keep the parts that hold findings.** The paper is split at its headings
 //    and filled by priority: abstract, results, discussion, limitations, then
-//    the start of the method and of the introduction, then anything else, and
-//    the literature review last. What does not fit is cut at a paragraph or
+//    the start of the method and of the introduction, then the rest of the
+//    method, then anything else, and the literature review last. What does not fit is cut at a paragraph or
 //    left out, each with a marker the model reads, and that *is* a partial
 //    read. When the headings cannot be trusted (fewer than two recognised, no
 //    results or discussion among them, or a section read that would hold less
@@ -44,10 +44,12 @@ const HEAD_SHARE = 0.6;
  *
  * Anchored to the whole line so "the references cited above" in running prose
  * never matches, and optionally numbered ("7. References") because many
- * papers number their sections.
+ * papers number their sections. The spaces after a colon are matched only if
+ * there is one: two runs of spaces side by side take minutes to rule out on a
+ * line that is mostly spaces.
  */
 const REFERENCES_HEADING =
-  /^[ \t]*(?:\d{1,2}\.?[ \t]+)?(?:references|reference list|bibliography|works cited|literature cited)[ \t]*:?[ \t]*$/gim;
+  /^[ \t]*(?:\d{1,2}\.?[ \t]+)?(?:references|reference list|bibliography|works cited|literature cited)[ \t]*(?::[ \t]*)?$/gim;
 
 export type FittedPaperText = {
   /** What goes in the prompt. */
@@ -194,6 +196,57 @@ const MIN_FILL_SHARE = 0.5;
 
 const PAGE_LINE = /^\[Page (\d+)\]$/;
 
+/** "3", "- 3 -", "Page 3", "Page | 3", "3 of 12", "iv": a page number alone on its line. */
+const PAGE_NUMBER = /^\W{0,5}(?:p(?:age|\.)[\s|]{0,5})?(?:\d{1,4}(?:\s?(?:of|\/)\s?\d{1,4})?|[ivxl]{1,7})\W{0,5}$/i;
+/** "Table 1", "Figure 2. How stress rose". Not "Table 1 shows that stress rose". */
+const CAPTION = /^(?:table|fig(?:ure|\.)?)\s?\d{1,3}(?:\.\d{1,3})?\s?(?:[.:].*)?$/i;
+/** Longer than this, a line is text and not a header, footer or caption. */
+const MAX_FURNITURE_CHARS = 200;
+/** How many lines at the top and bottom of a page may be its header and footer. */
+const EDGE_LINES = 3;
+
+type LineTest = (line: string) => boolean;
+
+/**
+ * Tells the lines printed around a page's text from the text: page numbers,
+ * and the headers and footers found at the edge of three or more pages with
+ * at most their numbers changing.
+ */
+function pageFurniture(body: string): LineTest {
+  const key = (line: string) => line.toLowerCase().replace(/[\d|#]+/g, " ").replace(/\s+/g, " ").trim();
+  const pagesWith = new Map<string, number>();
+  let page: string[] = [];
+  const endPage = () => {
+    const edges = page.length > 2 * EDGE_LINES ? [...page.slice(0, EDGE_LINES), ...page.slice(-EDGE_LINES)] : page;
+
+    for (const k of new Set(edges.filter((line) => line.length <= MAX_FURNITURE_CHARS).map(key))) {
+      pagesWith.set(k, (pagesWith.get(k) ?? 0) + 1);
+    }
+
+    page = [];
+  };
+
+  for (const line of body.split("\n")) {
+    const t = line.trim();
+
+    if (PAGE_LINE.test(t)) {
+      endPage();
+    } else if (t !== "") {
+      page.push(t);
+    }
+  }
+
+  endPage();
+
+  return (line) => {
+    if (line.length > MAX_FURNITURE_CHARS) {
+      return false;
+    }
+
+    return PAGE_NUMBER.test(line) || (/[a-z]/i.test(line) && (pagesWith.get(key(line)) ?? 0) >= 3);
+  };
+}
+
 type Part = {
   section: PaperSection;
   /** The section's text without trailing page markers. */
@@ -204,18 +257,26 @@ type Part = {
   hasBody: boolean;
   /** The page marker in force where the section starts, as a line. */
   pagePrefix: string;
+  /** A line that is not yet the section's text: furniture, or a caption. */
+  isNoise: LineTest;
 };
 
-type Kept = { text: string; bodyChars: number; cut: boolean };
+type Kept = {
+  text: string;
+  bodyChars: number;
+  cut: boolean;
+  /** It holds some of the section's own text, so the card may say it was read. */
+  read: boolean;
+};
 
-/** Where the first line that is not a heading or page marker starts; -1 if none. */
-function firstBodyText(text: string, skipFirstLine: boolean) {
+/** Where the first line that is not a heading, page marker or noise starts; -1 if none. */
+function firstBodyText(text: string, skipFirstLine: boolean, isNoise: LineTest) {
   let at = 0;
 
   for (const [i, line] of text.split("\n").entries()) {
     const t = line.trim();
 
-    if (!(skipFirstLine && i === 0) && t !== "" && !PAGE_LINE.test(t) && !HEADING_LINE.test(t)) {
+    if (!(skipFirstLine && i === 0) && t !== "" && !PAGE_LINE.test(t) && !HEADING_LINE.test(t) && !isNoise(t)) {
       return at;
     }
 
@@ -225,8 +286,8 @@ function firstBodyText(text: string, skipFirstLine: boolean) {
   return -1;
 }
 
-function hasBodyText(text: string, skipFirstLine: boolean) {
-  return firstBodyText(text, skipFirstLine) !== -1;
+function hasBodyText(text: string, skipFirstLine: boolean, isNoise: LineTest) {
+  return firstBodyText(text, skipFirstLine, isNoise) !== -1;
 }
 
 function withoutTrailingPageMarkers(text: string) {
@@ -245,6 +306,9 @@ function toParts(body: string, sections: PaperSection[]): Part[] {
     at: m.index,
     line: m[0],
   }));
+  const isFurniture = pageFurniture(body);
+  const isNoise: LineTest = (line) =>
+    isFurniture(line) || (line.length <= MAX_FURNITURE_CHARS && CAPTION.test(line));
 
   return sections.map((section, i) => {
     const clean = withoutTrailingPageMarkers(body.slice(section.start, section.end));
@@ -256,15 +320,15 @@ function toParts(body: string, sections: PaperSection[]): Part[] {
       clean,
       label: preface ? "Start of the paper" : section.heading,
       preface,
-      hasBody: hasBodyText(clean, !preface),
+      hasBody: hasBodyText(clean, !preface, isFurniture),
       pagePrefix: page && !PAGE_LINE.test(clean.split("\n", 1)[0].trim()) ? `${page.line}\n\n` : "",
+      isNoise,
     };
   });
 }
 
 /** The last paragraph boundary within `cap` that leaves some real text before it. */
-function lastParagraphBoundary(text: string, cap: number, skipFirstLine: boolean) {
-  const bodyFrom = firstBodyText(text, skipFirstLine);
+function lastParagraphBoundary(text: string, cap: number, bodyFrom: number) {
   let found = -1;
 
   for (const match of text.matchAll(/\n{2,}/g)) {
@@ -285,12 +349,17 @@ function lastParagraphBoundary(text: string, cap: number, skipFirstLine: boolean
  * `midParagraph` allows, at whitespace when the boundary would keep less than
  * half of what fits (a caption line before one long block).
  */
-function shorten(text: string, cap: number, skipFirstLine: boolean, midParagraph: boolean) {
+function shorten(
+  text: string,
+  cap: number,
+  { skipFirstLine, midParagraph, isNoise }: { skipFirstLine: boolean; midParagraph: boolean; isNoise: LineTest },
+) {
   if (text.length <= cap) {
     return text;
   }
 
-  const boundary = lastParagraphBoundary(text, cap, skipFirstLine);
+  const bodyFrom = firstBodyText(text, skipFirstLine, isNoise);
+  const boundary = lastParagraphBoundary(text, cap, bodyFrom);
 
   if (boundary !== -1 && !(midParagraph && boundary < cap / 2)) {
     return withoutTrailingPageMarkers(text.slice(0, boundary));
@@ -298,7 +367,7 @@ function shorten(text: string, cap: number, skipFirstLine: boolean, midParagraph
 
   const at = midParagraph ? cutAtWhitespace(text, cap, "back") : 0;
 
-  if (at >= MIN_CUT_CHARS) {
+  if (at >= MIN_CUT_CHARS && at > bodyFrom) {
     return withoutTrailingPageMarkers(text.slice(0, at));
   }
 
@@ -309,15 +378,17 @@ function shorten(text: string, cap: number, skipFirstLine: boolean, midParagraph
 function openingOf(part: Part, chars: number) {
   const firstLine = part.clean.split("\n", 1)[0];
   const rest = part.clean.slice(firstLine.length).trim();
-  const paragraph = rest
-    .split(/\n{2,}/)
-    .find((p) => hasBodyText(`\n${p}`, true));
+  const paragraph = rest.split(/\n{2,}/).find((p) => hasBodyText(p, false, part.isNoise));
 
   if (paragraph === undefined) {
     return { text: part.clean, cut: false };
   }
 
-  const kept = paragraph.length > chars ? shorten(paragraph, chars, false, true)! : paragraph;
+  const kept =
+    paragraph.length > chars
+      ? (shorten(paragraph, chars, { skipFirstLine: false, midParagraph: true, isNoise: part.isNoise }) ??
+        paragraph.slice(0, chars))
+      : paragraph;
   // A page break between the heading and the paragraph goes with the paragraph.
   const page = [...rest.slice(0, rest.indexOf(paragraph)).matchAll(/^\[Page \d+\]$/gm)].at(-1);
   const text = `${firstLine}\n\n${page ? `${page[0]}\n\n` : ""}${kept}`;
@@ -325,33 +396,40 @@ function openingOf(part: Part, chars: number) {
   return { text, cut: part.clean.slice(part.clean.indexOf(paragraph) + kept.length).trim() !== "" };
 }
 
-/** One section as it goes in the prompt, or null if no useful part of it fits. */
-function render(part: Part, room: number): Kept | null {
+/**
+ * One section as it goes in the prompt, or null if no useful part of it fits.
+ * The methods are held to their first pass unless `allMethods`.
+ */
+function render(part: Part, room: number, allMethods = false): Kept | null {
   const { kind } = part.section;
+  const { isNoise } = part;
   let target = part.clean;
   let targetCut = false;
 
-  if (kind === "methods" && target.length > METHODS_CHARS) {
-    target = shorten(target, METHODS_CHARS, true, true)!;
+  if (kind === "methods" && !allMethods && target.length > METHODS_CHARS) {
+    target =
+      shorten(target, METHODS_CHARS, { skipFirstLine: true, midParagraph: true, isNoise }) ??
+      target.slice(0, METHODS_CHARS);
     targetCut = true;
   } else if (kind === "introduction") {
     ({ text: target, cut: targetCut } = openingOf(part, INTRODUCTION_CHARS));
   }
 
+  const isRead = (sent: string) => hasBodyText(sent, !part.preface, isNoise);
   const rest = `\n\n[… rest of ${part.label} not included …]`;
   const whole = `${part.pagePrefix}${target}${targetCut ? rest : ""}`;
 
   if (whole.length <= room) {
-    return { text: whole, bodyChars: target.length, cut: targetCut };
+    return { text: whole, bodyChars: target.length, cut: targetCut, read: isRead(target) };
   }
 
   const cap = room - part.pagePrefix.length - rest.length;
   const midParagraph = kind !== "other" && kind !== "literature";
-  const cut = cap > 0 ? shorten(target, cap, !part.preface, midParagraph) : null;
+  const cut = cap > 0 ? shorten(target, cap, { skipFirstLine: !part.preface, midParagraph, isNoise }) : null;
 
   return cut === null
     ? null
-    : { text: `${part.pagePrefix}${cut}${rest}`, bodyChars: cut.length, cut: true };
+    : { text: `${part.pagePrefix}${cut}${rest}`, bodyChars: cut.length, cut: true, read: isRead(cut) };
 }
 
 const leftOut = (part: Part) => `[${part.label} not included]`;
@@ -398,6 +476,22 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
   const kept = new Map<Part, Kept>();
 
   for (const kind of PRIORITY) {
+    if (kind === "other") {
+      // Everything with a claim on the space has had it: the rest of the
+      // methods comes before sections nobody could name.
+      for (const [part, first] of kept) {
+        const more =
+          part.section.kind === "methods" && first.cut
+            ? render(part, maxChars - spent + first.text.length, true)
+            : null;
+
+        if (more && more.bodyChars > first.bodyChars) {
+          kept.set(part, more);
+          spent += more.text.length - first.text.length;
+        }
+      }
+    }
+
     for (const part of parts.filter((p) => p.section.kind === kind)) {
       const own = markers.has(part) ? leftOut(part).length + 2 : 0;
       const piece = render(part, maxChars - spent + own - 2);
@@ -413,14 +507,16 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
     .flatMap((part) => kept.get(part)?.text ?? (markers.has(part) ? [leftOut(part)] : []))
     .join("\n\n");
 
-  if (kept.size === 0 || text.length > maxChars || text.length < maxChars * MIN_FILL_SHARE) {
-    return null;
-  }
-
   const unique = (kinds: PaperSectionKind[]) => [...new Set(kinds)];
   // Everything before the first recognised heading is the title page and the
   // like. It is never "read", and its loss is reported only when it is sizeable.
   const front = new Set(parts.slice(0, parts.findIndex((p) => p.section.kind !== "other")));
+  const readParts = unique(parts.filter((p) => kept.get(p)?.read && !front.has(p)).map((p) => p.section.kind));
+
+  if (readParts.length === 0 || text.length > maxChars || text.length < maxChars * MIN_FILL_SHARE) {
+    return null;
+  }
+
   const frontLost = [...front].reduce((sum, p) => sum + p.clean.length - (kept.get(p)?.bodyChars ?? 0), 0);
 
   return {
@@ -431,7 +527,7 @@ function fitBySection(body: string, maxChars: number, base: FittedPaperText) {
       body.length - [...kept.values()].reduce((sum, k) => sum + k.bodyChars, 0),
     ),
     partialRead: true,
-    readParts: unique(parts.filter((p) => kept.has(p) && !front.has(p)).map((p) => p.section.kind)),
+    readParts,
     skippedParts: unique(
       parts
         .filter((p) => {
