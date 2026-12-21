@@ -17,8 +17,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: state.push }),
 }));
 vi.mock("next/link", () => ({
-  default: ({ onNavigate, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { onNavigate?: () => void }) => (
-    <a {...props} onClick={(event) => {
+  default: ({ onNavigate, scroll, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { onNavigate?: () => void; scroll?: boolean }) => (
+    <a {...props} data-scroll={String(scroll)} onClick={(event) => {
       event.preventDefault();
       onNavigate?.();
     }} />
@@ -120,6 +120,13 @@ it("a phase in the project column opens that tab instead of replacing the chat",
   expect(within(nav).getByRole("link", { name: /Synthesis/ }).getAttribute("href"))
     .toBe(state.pathname + "?chat=chat-1&panel=synthesis");
   expect(shown(composer())).toBe(true);
+});
+
+it("phase links do not scroll the page", () => {
+  renderWorkspace("?chat=chat-1");
+  const links = within(screen.getByRole("navigation", { name: "Project phases" })).getAllByRole("link");
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) expect(link.getAttribute("data-scroll")).toBe("false");
 });
 
 it("keeps unsaved Draft text when switching tabs and closing the panel", () => {

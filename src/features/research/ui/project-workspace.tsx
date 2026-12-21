@@ -158,7 +158,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
             <div key={item.phase}>
               <div className={"flex min-h-[30px] items-center rounded-row transition-colors " +
                 (phase === item.phase ? "bg-active" : "hover:bg-surface-2")}>
-                <Link href={phaseHref(item.phase)} onNavigate={onNavigate}
+                <Link href={phaseHref(item.phase)} scroll={false} onNavigate={onNavigate}
                   aria-current={phase === item.phase ? "page" : undefined}
                   className="flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-row px-1.5 text-ui text-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:font-medium aria-[current=page]:text-foreground">
                   <span aria-hidden="true" className="w-3.5 shrink-0 font-mono text-label text-faint">{index + 1}</span>
