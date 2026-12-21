@@ -632,7 +632,7 @@ describe("claiming a source before it is charged", () => {
 
   it("a paper the model found nothing for is charged once even when another run reaches it later", async () => {
     // Nothing found means charged but still eligible, so only the changed
-    // updatedAt keeps the slower run from paying for s2 again.
+    // claim column keeps the slower run from paying for s2 again.
     const table = makeTable(["s1", "s2"]);
     useTable(table);
     let open: () => void = () => {};
