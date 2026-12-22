@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useErrorReport } from "@/src/ui/errors/use-error-report";
+import { BrandSymbol } from "@/src/ui/layout/brand-symbol";
 
 // This file replaces the root layout when it fails, so globals.css and the
 // theme cookie are not available. The few Graphite values it needs are
@@ -11,7 +12,7 @@ const styles = `
     --bg: #ffffff; --fg: #171717; --muted: #525252; --faint: #666666;
     --border: #eaeaea; --border-strong: #e2e2e2; --surface: #fafafa;
     --primary: #171717; --primary-strong: #000000; --on-primary: #ffffff;
-    --ring: #737373;
+    --ring: #737373; --brand-ribbon: #b9823a;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -19,7 +20,7 @@ const styles = `
       --bg: #0a0a0a; --fg: #ededed; --muted: #a1a1a1; --faint: #8f8f8f;
       --border: #1f1f1f; --border-strong: #262626; --surface: #111111;
       --primary: #ededed; --primary-strong: #ffffff; --on-primary: #0a0a0a;
-      --ring: #8f8f8f;
+      --ring: #8f8f8f; --brand-ribbon: #d6a96a;
       color-scheme: dark;
     }
   }
@@ -28,7 +29,7 @@ const styles = `
   .ge-main { min-height: 100dvh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
   .ge-box { width: min(100%, 520px); display: flex; flex-direction: column; gap: 10px; }
   .ge-mark { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 14px; font-weight: 600; font-size: 13px; }
-  .ge-mark span { width: 18px; height: 18px; border-radius: 5px; background: var(--fg); }
+  .ge-mark svg { flex-shrink: 0; }
   .ge-title { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 600; }
   .ge-text { margin: 0; max-width: 440px; font-size: 14px; line-height: 1.6; color: var(--muted); }
   .ge-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
@@ -67,7 +68,7 @@ export default function GlobalError({
         <main role="alert" aria-labelledby="global-error-title" className="ge-main">
           <div className="ge-box">
             <p className="ge-mark">
-              <span aria-hidden="true" />
+              <BrandSymbol />
               Thales
             </p>
             <h1 id="global-error-title" className="ge-title">

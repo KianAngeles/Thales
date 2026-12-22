@@ -167,7 +167,7 @@ They are not interchangeable.
 src/ui/
 ├── button, card, dialog, input, textarea, badge, spinner,
 │   empty-state, toast-context, toaster, usage-meter, file-drop-overlay
-├── layout/   app-sidebar, marketing-header, site-mark, user-profile-card
+├── layout/   app-sidebar, marketing-header, brand-symbol, site-mark, user-profile-card
 ├── app/      notice-toast, page-intro, placeholder-panel, time-zone-sync
 └── hooks/    use-file-drag-and-drop, use-open-until-saved
 ```

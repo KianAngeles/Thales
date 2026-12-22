@@ -89,7 +89,8 @@ never committed, so treat this section as the record.
   `foreground`, `body`, `muted`, `faint`, `disabled`; `primary` /
   `primary-strong` / `on-primary` for the one main action on a screen;
   `warning` (amber), the only colour, for warnings and errors and nothing
-  else; `scrim` behind overlays; `ring` for focus. Light is the inverse of
+  else, with one exception: `--brand-ribbon`, the ribbon in the logo;
+  `scrim` behind overlays; `ring` for focus. Light is the inverse of
   dark under the same names. `faint`, `warning` and `ring` were darkened from
   the prototype values so text clears 4.5:1, and the focus ring 3:1, on every
   ground they actually sit on.
