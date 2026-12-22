@@ -158,7 +158,9 @@ async function expectWholeCards(system: string, ids: string[]) {
   const full = cards((await buildResearchChatContext("owner", "project", "Sleep and school"))!.document.extractedText);
   const sent = cards(system);
   expect(sent.map((card) => card.label)).toEqual(ids.map((_, i) => i + 1));
-  expect(sent.map((card) => card.text)).toEqual(ids.map((id) => full[Number(id.slice(1))].text));
+  // A finding's label carries its paper's number in this request.
+  expect(sent.map((card) => card.text)).toEqual(ids.map((id, i) =>
+    full[Number(id.slice(1))].text.replace(/^\[S\d+\./gm, `[S${i + 1}.`)));
   expect(system).not.toContain("characters from the middle of this paper");
   const left = system.split(NOT_SENT_HEADER)[1] ?? "";
   for (let i = 0; i < 12; i += 1) {

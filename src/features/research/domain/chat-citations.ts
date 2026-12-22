@@ -7,8 +7,11 @@ import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 
 export const RESEARCH_CHAT_CITATION_RULE =
   "- After each claim about the papers, cite only the 1 to 3 sources that directly support it. Three is a hard maximum per claim, including across separate brackets. " +
-  "The only allowed citation format is [S<number>], using the exact label from the source pack, one bracket per source, such as [S1][S3]. " +
-  "To point at one finding, write [S2.3] (source 2, finding 3). Never write page numbers; the app adds them. " +
+  "Put each citation right after the claim it supports, not once at the end of a paragraph. " +
+  "Copy labels exactly as the notes show them, one label per bracket. " +
+  "When a claim comes from a numbered finding, cite that finding: [S2.3] is source 2, finding 3. " +
+  "Cite the source alone, such as [S1], only for something that is not a numbered finding, such as its aim, method, sample or limitations, or when you are not sure which finding it is. " +
+  "Never write page numbers; the app adds them. " +
   "Never use bare numbers, numeric ranges, comma-separated labels, source IDs, or the whole pack, " +
   "or write authors, years, or titles as citations. If no source supports a claim, say so. " +
   "Don't write a year in brackets after author names; the citation chip shows it.";

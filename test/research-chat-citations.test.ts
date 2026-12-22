@@ -17,6 +17,21 @@ describe("finding citations", () => {
     expect(RESEARCH_CHAT_CITATION_RULE).toContain("Never write page numbers");
   });
 
+  it("asks for each citation beside its claim, by finding when there is one", () => {
+    expect(RESEARCH_CHAT_CITATION_RULE).toContain(
+      "Put each citation right after the claim it supports, not once at the end of a paragraph. Copy labels exactly as the notes show them, one label per bracket. When a claim comes from a numbered finding, cite that finding: [S2.3] is source 2, finding 3. Cite the source alone, such as [S1], only for something that is not a numbered finding, such as its aim, method, sample or limitations, or when you are not sure which finding it is.",
+    );
+    expect(RESEARCH_CHAT_CITATION_RULE).not.toContain("only allowed citation format");
+  });
+
+  it("keeps the limits on what a citation may be", () => {
+    for (const kept of [
+      "cite only the 1 to 3 sources that directly support it. Three is a hard maximum per claim",
+      "Never use bare numbers, numeric ranges, comma-separated labels, source IDs, or the whole pack, or write authors, years, or titles as citations.",
+      "If no source supports a claim, say so.",
+    ]) expect(RESEARCH_CHAT_CITATION_RULE).toContain(kept);
+  });
+
   it("resolves [S2.3] to source 2 and its third finding id", () => {
     expect(citations("Claim [S2.3].")).toEqual([{ kind: "citation", sourceId: "src-b", findingId: "f3" }]);
   });

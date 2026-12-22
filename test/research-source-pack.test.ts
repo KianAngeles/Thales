@@ -19,6 +19,7 @@ import {
   assembleSectionPack,
   assembleSourcePack,
   renderPack,
+  restrictPack,
 } from "@/src/features/research/server/source-pack";
 import { MAX_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 
@@ -299,15 +300,15 @@ describe("numbered findings for the chat", () => {
     const result = await assembleSourcePack("user-1", "p1");
     const rendered = renderPack(result.packed);
     expect(rendered).toContain("Findings:\n- First. (p. 1)\n- Second.\n- Third. (p. 3)");
-    expect(rendered).not.toContain("F1:");
+    expect(rendered).not.toContain("[S1.1]");
   });
 
-  it("numbers finding lines F<n> and carries ids, an empty id keeping its number", async () => {
+  it("starts each finding line with the label to cite, an empty id keeping its number", async () => {
     mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: twoFindings })]);
     const result = await assembleSourcePack("user-1", "p1");
     expect(result.packed[0].findingIds).toEqual(["f1", "", "f3"]);
     const rendered = renderPack(result.packed, { numberFindings: true });
-    expect(rendered).toContain("Findings:\nF1: First. (p. 1)\nF2: Second.\nF3: Third. (p. 3)");
+    expect(rendered).toContain("Findings:\n[S1.1] First. (p. 1)\n[S1.2] Second.\n[S1.3] Third. (p. 3)");
   });
 
   it("drops the ids of findings the budget trimmed away", async () => {
@@ -324,7 +325,17 @@ describe("numbered findings for the chat", () => {
       expect(entry.findingIds!.length).toBeLessThan(400);
       expect(entry.findingIds![0]).toBe("f0");
     }
-    expect(rendered).toContain("F1: ");
+    expect(rendered).toContain("\n[S1.1] ");
+    expect(rendered).toContain("\n[S3.1] ");
+  });
+
+  it("uses the number a paper has in the papers sent, not in the whole project", async () => {
+    mocks.findMany.mockResolvedValue([source({ id: "a" }), source({ id: "b", sourceCard: twoFindings })]);
+    const result = restrictPack(await assembleSourcePack("user-1", "p1"), ["b"]);
+    const rendered = renderPack(result.packed, { numberFindings: true });
+    expect(rendered).toContain("=== [S1] ===");
+    expect(rendered).toContain("\n[S1.3] Third. (p. 3)");
+    expect(rendered).not.toContain("[S2");
   });
 });
 
@@ -338,13 +349,13 @@ describe("multi-line claims cannot shift finding numbers", () => {
     ],
   };
 
-  it("numbers by finding, so F3 is still the third finding and its id", async () => {
+  it("numbers by finding, so [S1.3] is still the third finding and its id", async () => {
     mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: tricky })]);
     const result = await assembleSourcePack("user-1", "p1");
     expect(result.packed[0].findingIds).toEqual(["f1", "f2", "f3"]);
     const rendered = renderPack(result.packed, { numberFindings: true });
-    expect(rendered).toContain("Findings:\nF1: A\n- B\nF2: C\nD (p. 2)\nF3: E");
-    expect(rendered).not.toContain("F4:");
+    expect(rendered).toContain("Findings:\n[S1.1] A\n- B\n[S1.2] C\nD (p. 2)\n[S1.3] E");
+    expect(rendered).not.toContain("[S1.4]");
   });
 
   it("leaves the default output byte-identical for them", async () => {

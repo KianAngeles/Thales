@@ -31,7 +31,7 @@ vi.mock("@/src/features/research/server/research-chat", () => ({
   buildResearchChatContext: async () => ({
     availableCount: 1, selection: { ids: ["source-1"], mode: "all", reason: "small-project" }, notSent: [],
     document: {
-      title: "Paper", notes: "=== [S1] ===\nF1: Sleep fell.", hasPdfSource: false,
+      title: "Paper", notes: "=== [S1] ===\n[S1.1] Sleep fell.", hasPdfSource: false,
       extractionStatus: DocumentExtractionStatus.READY, extractedText: "",
     },
     sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1"] },
@@ -128,7 +128,7 @@ describe("a project chat reply from a text-only provider", () => {
     expect(hosts()).toEqual(["groq.invalid"]);
     // The draft request itself, with the same limits it had before.
     expect(calls()[0].body).toMatchObject({ stream: true, temperature: 0.5, max_tokens: 2048 });
-    expect(calls()[0].body.messages[0].content).toContain("F1: Sleep fell.");
+    expect(calls()[0].body.messages[0].content).toContain("[S1.1] Sleep fell.");
     expect(events.filter((event) => event.type === "chunk").map((event) => event.text)).toEqual(["Sleep ", "fell [S1.F1]."]);
     expect(events).toContainEqual(expect.objectContaining({ type: "saved", text: "Sleep fell [@source-1#f1]." }));
     // (1000 + 4×200) × 0.6 / 100 = 11, once.
