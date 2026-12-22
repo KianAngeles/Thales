@@ -83,7 +83,7 @@ const spelledNumber = `(?:(?:${tensWords.join("|")})(?:[-\\s](?:${unitWords.join
 ].join("|")})`;
 
 const spelledCountPattern = new RegExp(
-  `\\b(${spelledNumber})\\s+(?:questions?|items?)\\b`,
+  `\\b(${spelledNumber})[-\\s]+(?:questions?|items?)\\b`,
   "i",
 );
 
@@ -114,7 +114,7 @@ const topicNoisePattern =
 // is read separately below and would only pollute the generation prompt.
 const topicCutPatterns = [
   new RegExp(
-    `\\b(?:with|using|containing|including)\\s+(?:only\\s+)?(?=\\d|${spelledNumber})`,
+    `\\b(?:with|using|containing|including)\\s+(?:only\\s+)?(?=\\d|${spelledNumber}(?!\\w|-(?!question|item)))`,
     "i",
   ),
   /,?\s*(?:and\s+)?(?:please\s+)?(?:make|keep)\s+(?:it|them)\b/i,

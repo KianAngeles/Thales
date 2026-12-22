@@ -244,6 +244,10 @@ describe.each(["Gemini", "a fallback"])("what %s sends back", (who) => {
     answer(kind, [...items(kind, 3), item(kind, 1), { prompt: "" }, null]);
 
     await expect(generate(kind, 20)).rejects.toThrow();
+
+    const source = who === "Gemini" ? "Gemini" : "The model";
+    const many = kind === "flashcards" ? "flashcards" : "quiz questions";
+    expect(logged[0]?.[0]).toContain(`${source} did not return enough usable ${many}.`);
   });
 });
 
@@ -278,8 +282,42 @@ describe("cleanStudyItems", () => {
       30,
     ).map((entry) => entry.prompt);
 
-  it("compares prompts without case, punctuation or extra spaces", () => {
-    expect(clean("What is DNA?", "what  is dna", "What, is DNA!")).toEqual(["What is DNA?"]);
+  it("compares prompts without case, sentence punctuation or extra spaces", () => {
+    expect(clean("What is DNA?", "what  is DNA", "What, is DNA?", "What is DNA…")).toEqual([
+      "What is DNA?",
+    ]);
+  });
+
+  it.each([
+    ["What is C?", "What is C#?"],
+    ["What is 5 - 3?", "What is 5 / 3?"],
+    ["Square of -3?", "Square of 3?"],
+    ["What is n!?", "What is n?"],
+    ["What is 50%?", "What is 50?"],
+    ["What is 10²?", "What is 102?"],
+    ["x + 1", "x - 1"],
+    ["What is 3.5?", "What is 35?"],
+    ["What is 1,000?", "What is 1000?"],
+    ["What is f'?", "What is f?"],
+    ["What does ?. do?", "What does do?"],
+  ])("keeps %j and %j apart", (first, second) => {
+    expect(clean(first, second)).toEqual([first, second]);
+  });
+
+  it.each([
+    ["What is DNA?", "What is “DNA”?"],
+    ["What is DNA?", 'What is "DNA"?'],
+    ["What is DNA?", "What is 'DNA'?"],
+    ["What is DNA?", "What is ‘DNA’?"],
+    ["What is the cell's wall?", "What is the cell’s wall?"],
+    ["What is server-only?", "What is server\u2011only?"],
+    ["What is server-only?", "What is server\u2010only?"],
+    ["DNAとは何ですか", "DNAとは何ですか。"],
+    ["DNAとは何ですか", "DNAとは何ですか？"],
+    ["水は、何度で沸騰しますか？", "水は何度で沸騰しますか"],
+    ["「DNA」とは何ですか？", "DNAとは何ですか？"],
+  ])("takes %j and %j for one question", (first, second) => {
+    expect(clean(first, second)).toEqual([first]);
   });
 
   it("tells apart prompts written in another script", () => {
@@ -481,6 +519,23 @@ describe("asking for a number in chat", () => {
     ["make a quiz with fifty-five questions", 30],
   ])("reads %j as %i", (message, count) => {
     expect(MAX_QUIZ_QUESTIONS).toBe(30);
+    expect(detectQuizIntent(message)?.questionCount).toBe(count);
+  });
+
+  it.each([
+    ["quiz me on loans with thirty-year terms", "loans with thirty-year terms"],
+    ["quiz me on loans with twenty-five-year terms", "loans with twenty-five-year terms"],
+    ["quiz me on cells with twenty-five questions", "cells"],
+    ["quiz me on cells with thirty", "cells"],
+  ])("reads the topic of %j as %j", (message, topic) => {
+    expect(detectQuizIntent(message)?.topic).toBe(topic);
+  });
+
+  it.each([
+    ["make a thirty-question quiz", 30],
+    ["make a twenty-five-question quiz", 25],
+    ["make a 30-question quiz", 30],
+  ])("reads %j as %i", (message, count) => {
     expect(detectQuizIntent(message)?.questionCount).toBe(count);
   });
 

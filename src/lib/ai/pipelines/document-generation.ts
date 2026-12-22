@@ -288,21 +288,39 @@ function studySetOptions(kind: StudySetKind, count: number) {
 }
 
 /**
- * Drops a repeated prompt, compared without case, punctuation or extra spaces,
- * then keeps the first `count`.
+ * What two prompts are compared by. Only what cannot change the question is
+ * ignored: a symbol often does, as in C and C#, or 10² and 102.
+ */
+function promptKey(prompt: string) {
+  return (
+    prompt
+      // Not NFKC, which turns 10² into 102.
+      .normalize("NFC")
+      .toLowerCase()
+      // Curly apostrophes, and the non-breaking hyphen Groq writes.
+      .replace(/[‘’ʼ]/g, "'")
+      .replace(/[\u2010\u2011]/g, "-")
+      .replace(/["“”„‟«»‹›「」『』〝〞＂]/g, "")
+      // Single quotes around a word, not an apostrophe or a prime.
+      .replace(/(?<![\p{L}\p{N}])'(.+?)'(?![\p{L}\p{N}])/gu, "$1")
+      // CJK writing puts no space after its punctuation.
+      .replace(/[。｡、､，；？]/g, "")
+      // Elsewhere only where it ends a word, which leaves 3.5 and ?. alone.
+      .replace(/(?<![\s.,;:?…．：])[.,;:?…．：]+(?=$|[\s)\]}）】!！])/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
+/**
+ * Drops a repeated prompt, then keeps the first `count`.
  */
 export function cleanStudyItems<T extends { prompt: string }>(items: T[], count: number): T[] {
   const seen = new Set<string>();
 
   return items
     .filter((item) => {
-      // Only punctuation goes, so any script keeps the letters and marks that
-      // tell its prompts apart.
-      const key = item.prompt
-        .normalize("NFKC")
-        .toLowerCase()
-        .replace(/[\p{P}\s]+/gu, " ")
-        .trim();
+      const key = promptKey(item.prompt);
       const repeated = seen.has(key);
       seen.add(key);
       return !repeated;
