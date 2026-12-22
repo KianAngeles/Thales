@@ -119,7 +119,7 @@ export function studySetPrices(size: StudySourceSize, kind: StudySetKind): Study
 ### Task 3: Every provider makes the size asked for
 
 **Files:**
-- Modify: `src/lib/ai/pipelines/document-generation.ts`, `src/lib/ai/providers/index.ts`, `src/features/flashcards/actions/remediation.ts` (passes 8, today's size, with no word limit), `src/lib/ai/gemini/flashcards.ts`, `src/lib/ai/gemini/quiz.ts`, `src/features/study-partner/domain/quiz-intent.ts`
+- Modify: `src/lib/ai/pipelines/document-generation.ts`, `src/lib/ai/providers/index.ts`, `src/features/flashcards/actions/remediation.ts` (one card per missed question, from 8 to 30, with no word limit), `src/lib/ai/gemini/flashcards.ts`, `src/lib/ai/gemini/quiz.ts`, `src/features/study-partner/domain/quiz-intent.ts`
 - Test: create `test/study-set-generation.test.ts`; modify `test/ai-document-grounding-fit.test.ts` only if a signature change needs it
 
 **Interfaces:**
