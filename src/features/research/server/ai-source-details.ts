@@ -1,6 +1,6 @@
 import "server-only";
 
-import { DocumentExtractionStatus, UsageFeature } from "@prisma/client";
+import { DocumentExtractionStatus, Prisma, UsageFeature } from "@prisma/client";
 import { isEligibleForAiDetails } from "@/src/features/research/domain/ai-details-eligibility";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
@@ -84,6 +84,10 @@ export const AI_DETAILS_CLAIM_MS = 10 * 60 * 1000;
  * after a faster one finished. A release writes a new value, so the slower run
  * sees a changed column and is refused. An unrelated edit does not touch this
  * column, so it never makes a run skip a paper.
+ *
+ * Raw SQL, like the release: Prisma's @updatedAt would move updatedAt on every
+ * claim, and a saved project review hashes it, so a fill that found nothing
+ * would make the review look out of date.
  */
 export async function claimAiDetails(
   userId: string,
@@ -92,19 +96,36 @@ export async function claimAiDetails(
   now: Date,
   listedClaim?: Date | null,
 ): Promise<boolean> {
-  const { count } = await prisma.researchSource.updateMany({
-    where: {
-      id: sourceId,
-      userId,
-      projectId,
-      metadataVerified: false,
-      year: null,
-      OR: [{ aiDetailsClaimedAt: null }, { aiDetailsClaimedAt: { lt: new Date(now.getTime() - AI_DETAILS_CLAIM_MS) } }],
-      ...(listedClaim !== undefined ? { AND: [{ aiDetailsClaimedAt: listedClaim }] } : {}),
-    },
-    data: { aiDetailsClaimedAt: now },
-  });
-  return count === 1;
+  return (await prisma.$executeRaw(aiDetailsClaimSql(userId, projectId, sourceId, now, listedClaim))) === 1;
+}
+
+// Times go in as UTC text cast to timestamp(3), the type and zone Prisma stores
+// them in, so no driver's own conversion of a Date can shift them.
+const at = (date: Date | null) => Prisma.sql`${date ? date.toISOString() : null}::timestamp(3)`;
+
+/** The claim as one statement. Pure; exported so a test can run it in Postgres. */
+export function aiDetailsClaimSql(
+  userId: string,
+  projectId: string,
+  sourceId: string,
+  now: Date,
+  listedClaim?: Date | null,
+): Prisma.Sql {
+  return Prisma.sql`
+    UPDATE "ResearchSource" SET "aiDetailsClaimedAt" = ${at(now)}
+    WHERE "id" = ${sourceId} AND "userId" = ${userId} AND "projectId" = ${projectId}
+      AND "metadataVerified" = false AND "year" IS NULL
+      AND ("aiDetailsClaimedAt" IS NULL OR "aiDetailsClaimedAt" < ${at(new Date(now.getTime() - AI_DETAILS_CLAIM_MS))})
+      ${listedClaim === undefined ? Prisma.empty : Prisma.sql`AND "aiDetailsClaimedAt" IS NOT DISTINCT FROM ${at(listedClaim)}`}
+  `;
+}
+
+/** The release as one statement: only this run's claim, set to an already expired time. */
+export function aiDetailsReleaseSql(userId: string, sourceId: string, claimedAt: Date): Prisma.Sql {
+  return Prisma.sql`
+    UPDATE "ResearchSource" SET "aiDetailsClaimedAt" = ${at(new Date(claimedAt.getTime() - AI_DETAILS_CLAIM_MS - 1))}
+    WHERE "id" = ${sourceId} AND "userId" = ${userId} AND "aiDetailsClaimedAt" = ${at(claimedAt)}
+  `;
 }
 
 /**
@@ -116,10 +137,7 @@ export async function claimAiDetails(
  */
 export async function releaseAiDetailsClaim(userId: string, sourceId: string, claimedAt: Date): Promise<void> {
   try {
-    await prisma.researchSource.updateMany({
-      where: { id: sourceId, userId, aiDetailsClaimedAt: claimedAt },
-      data: { aiDetailsClaimedAt: new Date(claimedAt.getTime() - AI_DETAILS_CLAIM_MS - 1) },
-    });
+    await prisma.$executeRaw(aiDetailsReleaseSql(userId, sourceId, claimedAt));
   } catch (error) {
     console.warn(`[research.metadata] could not release the claim on ${sourceId}: ${toMessage(error)}`);
   }
@@ -147,7 +165,7 @@ export async function fillAiDetails(input: {
   projectId: string;
   sourceIds: string[];
   quotedCredits: number;
-}): Promise<{ filled: number; message?: string; quote?: number }> {
+}): Promise<{ filled: number; skipped?: number; message?: string; quote?: number }> {
   const { userId, timeZone, projectId } = input;
   // Nothing has been charged before the loop, so a read that fails here is a
   // message to show, not an error for the page boundary.
@@ -170,6 +188,9 @@ export async function fillAiDetails(input: {
     return { filled: 0, message: "Details could not be filled in. Nothing was charged — try again in a moment." };
   }
   let filled = 0;
+  // Papers another run held: not charged, and the student is told.
+  let skipped = 0;
+  const done = () => (skipped > 0 ? { filled, skipped } : { filled });
 
   for (const listed of eligible) {
     try {
@@ -188,7 +209,10 @@ export async function fillAiDetails(input: {
       // work was done, and the guarded write below keeps the student's details.
       try {
         claimed = await claimAiDetails(userId, projectId, source.id, claimedAt, listed.aiDetailsClaimedAt);
-        if (!claimed) continue;
+        if (!claimed) {
+          skipped += 1;
+          continue;
+        }
 
         const metered = await runMetered(
           {
@@ -224,11 +248,11 @@ export async function fillAiDetails(input: {
       }
     } catch (error) {
       // Every remaining source would be refused the same way.
-      if (isUsageLimitError(error)) return { filled, message: error.message };
+      if (isUsageLimitError(error)) return { ...done(), message: error.message };
 
       console.warn(`[research.metadata] could not fill in details for ${listed.id}: ${toMessage(error)}`);
     }
   }
 
-  return { filled };
+  return done();
 }

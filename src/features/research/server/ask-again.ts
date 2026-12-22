@@ -46,8 +46,8 @@ export type AskAgainTurn = {
   historyFor: (context: ResearchChatContext) => ResearchHistory;
   /** What the model is told besides the question; none for `all`. */
   instruction: string | null;
-  /** How many papers the reply being re-asked was given. */
-  givenCount: number;
+  /** The papers the reply being re-asked was given. */
+  givenIds: string[];
 };
 
 function askAgainInstruction(reason: ChatReplyFlagReason, note: string | null) {
@@ -62,8 +62,8 @@ type FoundQuestion = {
   before: HistoryMessage[];
   /** The papers the two replies before the question cited, most recent first. */
   recentCitedIds: string[];
-  /** How many papers the reply was given; 0 for one saved before that was recorded. */
-  givenCount: number;
+  /** The papers the reply was given; none for one saved before that was recorded. */
+  givenIds: string[];
 };
 
 // Owner-scoped; null unless the message is a reply in this chat, flagged by
@@ -103,7 +103,7 @@ async function findAskAgainQuestion(input: AskAgainInput): Promise<FoundQuestion
     instruction,
     before: earlier.slice(-HISTORY_WINDOW),
     recentCitedIds: recentCitedSourceIds(earlier),
-    givenCount: reply.researchSourceIds?.length ?? 0,
+    givenIds: reply.researchSourceIds ?? [],
   };
 }
 
@@ -134,7 +134,7 @@ export async function buildAskAgainTurn(
       reason: found.reason,
       historyFor: await buildResearchHistory(input.userId, found.before),
       instruction: found.instruction,
-      givenCount: found.givenCount,
+      givenIds: found.givenIds,
     },
   };
 }
@@ -175,9 +175,19 @@ export async function prepareAskAgain(input: AskAgainInput): Promise<PreparedAsk
   });
   const { sent } = plan;
   if (!sent) return { status: "too-large" };
-  // No more papers than the reply already got is not worth a second price.
-  if (input.mode === "all" && sent.context.sourceIds.length <= turn.givenCount) {
-    return { status: "nothing-more", given: turn.givenCount, available: sent.context.availableCount };
+  // Only papers the reply already had would be the same answer, paid for twice.
+  // "given" counts the reply's papers the project still has, so a deleted one
+  // never makes it read more than "available".
+  if (input.mode === "all") {
+    const given = new Set(turn.givenIds);
+    if (sent.context.sourceIds.every((id) => given.has(id))) {
+      const available = [...sent.context.sourceIds, ...sent.context.notSent.map((paper) => paper.id)];
+      return {
+        status: "nothing-more",
+        given: available.filter((id) => given.has(id)).length,
+        available: sent.context.availableCount,
+      };
+    }
   }
   const estimate = estimateChatTurn({ message, history: sent.history, document: sent.document });
   return {

@@ -21,6 +21,13 @@ function papers(count: number) {
   return count === 1 ? "1 paper" : `${count} papers`;
 }
 
+/** Papers another tab was filling in: this fill left them alone and did not charge. */
+function skippedLine(count: number) {
+  return count === 1
+    ? "1 paper was skipped because another tab is filling it in. You weren't charged for it."
+    : `${count} papers were skipped because another tab is filling them in. You weren't charged for them.`;
+}
+
 export function FillDetailsWithAi({
   projectId,
   sourceIds,
@@ -61,7 +68,7 @@ export function FillDetailsWithAi({
 
   // Confirm unmounts when the fill ends, which would drop focus to the page.
   useEffect(() => {
-    if (state.filled && state.filled > 0) statusLine.current?.focus();
+    if ((state.filled ?? 0) > 0 || (state.skipped ?? 0) > 0) statusLine.current?.focus();
   }, [state]);
 
   useEffect(() => {
@@ -100,6 +107,10 @@ export function FillDetailsWithAi({
   }
 
   const filled = (state.filled ?? 0) > 0 && !quote;
+  const result = quote ? null : [
+    filled ? `Filled in details for ${papers(state.filled ?? 0)}.` : null,
+    (state.skipped ?? 0) > 0 ? skippedLine(state.skipped ?? 0) : null,
+  ].filter(Boolean).join(" ") || null;
   const count = quote ? quote.sourceIds.length : sourceIds.length;
   const label = count === 1 ? "Fill in details with AI" : `Fill in details with AI for ${count} papers`;
   const price = quote
@@ -118,7 +129,7 @@ export function FillDetailsWithAi({
           aria-live="polite"
           className={quote ? "text-ui text-body outline-none" : "text-ui text-muted outline-none"}
         >
-          {price ?? (filled ? `Filled in details for ${papers(state.filled ?? 0)}.` : null)}
+          {price ?? result}
         </p>
 
         {quote ? (

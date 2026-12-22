@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import type { Prisma } from "@prisma/client";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The priced AI details step. It runs only from these actions, after a shown
 // price, and what it charges can never exceed that price.
@@ -7,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   revalidatePath: vi.fn(),
   findMany: vi.fn(),
-  updateMany: vi.fn(),
+  executeRaw: vi.fn(),
   applyExtractedMetadata: vi.fn(),
   refreshAccessTier: vi.fn(),
   extractSourceMetadata: vi.fn(),
@@ -19,7 +22,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/src/lib/db/client", () => ({
-  prisma: { researchSource: { findMany: mocks.findMany, updateMany: mocks.updateMany } },
+  prisma: {
+    researchSource: { findMany: mocks.findMany },
+    $executeRaw: mocks.executeRaw,
+  },
 }));
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: mocks.requireUser,
@@ -58,6 +64,7 @@ import {
 } from "@/src/features/research/server/ai-source-details";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { UsageLimitError } from "@/src/features/usage/server/meter";
+import { prepareProjectReview } from "@/src/features/research/server/readiness";
 
 const PER_SOURCE = 4;
 
@@ -99,7 +106,7 @@ beforeEach(() => {
   mocks.requireUser.mockResolvedValue({ id: "user-1", timeZone: "Asia/Manila" });
   mocks.readOwnedProject.mockResolvedValue({ id: "p1", archivedAt: null });
   mocks.findMany.mockResolvedValue([row("s1"), row("s2")]);
-  mocks.updateMany.mockResolvedValue({ count: 1 });
+  mocks.executeRaw.mockResolvedValue(1);
   mocks.estimateGeneration.mockReturnValue({ credits: PER_SOURCE });
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
   mocks.applyExtractedMetadata.mockResolvedValue(true);
@@ -417,9 +424,21 @@ describe("wording when nothing is eligible", () => {
   });
 });
 
-// A small in-memory table that really evaluates the where the claim writes, so
-// these tests exercise the conditions and not canned counts. Every matching
-// write bumps updatedAt, as Prisma's @updatedAt does.
+// A small in-memory table, so these tests exercise the claim's conditions and
+// not canned counts. The claim and release are raw SQL, and they run as
+// written in Postgres (PGlite), on a copy of the rows in a table built with the
+// real migration; what they changed is copied back.
+let pg: PGlite;
+let pgQueue: Promise<unknown> = Promise.resolve();
+const iso = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
+
+beforeAll(async () => {
+  pg = new PGlite();
+  await pg.exec(`CREATE TABLE "ResearchSource" (
+    "id" TEXT PRIMARY KEY, "userId" TEXT NOT NULL, "projectId" TEXT NOT NULL,
+    "metadataVerified" BOOLEAN NOT NULL, "year" INTEGER, "updatedAt" TIMESTAMP(3) NOT NULL)`);
+  await pg.exec(readFileSync("prisma/migrations/20261221150000_ai_details_claim/migration.sql", "utf8"));
+});
 type FakeRow = ReturnType<typeof row> & {
   userId: string;
   projectId: string;
@@ -434,10 +453,6 @@ type Where = {
   projectId?: string;
   metadataVerified?: boolean;
   year?: number | null;
-  updatedAt?: Date;
-  aiDetailsClaimedAt?: Date | null | { lt: Date };
-  OR?: Where[];
-  AND?: Where[];
 };
 
 function makeTable(ids: string[]) {
@@ -452,9 +467,6 @@ function makeTable(ids: string[]) {
     updatedAt: nextTick(),
   }));
 
-  const same = (a: unknown, b: unknown) =>
-    a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b;
-
   function matches(r: FakeRow, where: Where): boolean {
     if (where.id !== undefined) {
       const ok = typeof where.id === "string" ? r.id === where.id : where.id.in.includes(r.id);
@@ -464,17 +476,6 @@ function makeTable(ids: string[]) {
     if (where.projectId !== undefined && r.projectId !== where.projectId) return false;
     if (where.metadataVerified !== undefined && r.metadataVerified !== where.metadataVerified) return false;
     if (where.year !== undefined && r.year !== where.year) return false;
-    if (where.updatedAt !== undefined && !same(r.updatedAt, where.updatedAt)) return false;
-    if (where.aiDetailsClaimedAt !== undefined) {
-      const w = where.aiDetailsClaimedAt;
-      const ok =
-        w === null || w instanceof Date
-          ? same(r.aiDetailsClaimedAt, w)
-          : r.aiDetailsClaimedAt !== null && r.aiDetailsClaimedAt < w.lt;
-      if (!ok) return false;
-    }
-    if (where.AND && !where.AND.every((clause) => matches(r, clause))) return false;
-    if (where.OR && !where.OR.some((clause: Where) => matches(r, clause))) return false;
     return true;
   }
 
@@ -483,22 +484,53 @@ function makeTable(ids: string[]) {
     find: (id: string) => rows.find((r) => r.id === id)!,
     findMany: async ({ where }: { where: Where }) =>
       rows.filter((r) => matches(r, where)).map((r) => ({ ...r })),
-    updateMany: async ({ where, data }: { where: Where; data: Partial<FakeRow> }) => {
-      const hit = rows.filter((r) => matches(r, where));
-      for (const r of hit) Object.assign(r, data, { updatedAt: nextTick() });
-      return { count: hit.length };
+    executeRaw: (sql: Prisma.Sql) => {
+      const run = pgQueue.then(async () => {
+        await pg.exec(`DELETE FROM "ResearchSource"`);
+        for (const r of rows) {
+          await pg.query(
+            `INSERT INTO "ResearchSource" ("id","userId","projectId","metadataVerified","year","updatedAt","aiDetailsClaimedAt")
+             VALUES ($1, $2, $3, $4, $5, $6::timestamp(3), $7::timestamp(3))`,
+            [r.id, r.userId, r.projectId, r.metadataVerified, r.year, r.updatedAt.toISOString(), r.aiDetailsClaimedAt?.toISOString() ?? null],
+          );
+        }
+        const result = await pg.query(sql.text, sql.values);
+        const after = await pg.query<{ id: string; claimed: string | null; updated: string }>(
+          `SELECT "id", to_char("aiDetailsClaimedAt", ${iso}) AS "claimed", to_char("updatedAt", ${iso}) AS "updated" FROM "ResearchSource"`,
+        );
+        for (const { id, claimed, updated } of after.rows) {
+          const r = rows.find((candidate) => candidate.id === id)!;
+          r.aiDetailsClaimedAt = claimed ? new Date(claimed) : null;
+          r.updatedAt = new Date(updated);
+        }
+        return result.affectedRows ?? 0;
+      });
+      pgQueue = run.catch(() => undefined);
+      return run;
     },
   };
 }
 
 function useTable(table: ReturnType<typeof makeTable>) {
   mocks.findMany.mockImplementation(table.findMany);
-  mocks.updateMany.mockImplementation(table.updateMany);
+  mocks.executeRaw.mockImplementation(table.executeRaw);
   // Like the real guarded write: a filled source gets a year and drops out.
   mocks.applyExtractedMetadata.mockImplementation(async (_user: string, id: string) => {
     table.find(id).year = 2019 as never;
     return true;
   });
+}
+
+const REVIEW_PROJECT = { title: "Sleep", field: null, researchQuestion: "Does sleep help memory?", subQuestions: [] } as never;
+
+/** A saved AI review (both halves) made at this revision. */
+function savedReview(revision: string) {
+  const base = { provider: "GEMINI", model: "m", updatedAt: new Date(0), sourceIds: ["s1"], degradedGrounding: false };
+  const questions = Array.from({ length: 10 }, (_, i) => ({ group: "methods", sectionId: "x", question: `Q${i}?` }));
+  return [
+    { ...base, kind: "READINESS_REPORT", content: { revision, findings: [], excerptedSections: 0 } },
+    { ...base, kind: "DEFENSE_QUESTIONS", content: { revision, questions } },
+  ];
 }
 
 const FOUND = {
@@ -582,7 +614,7 @@ describe("claiming a source before it is charged", () => {
 
   it("release never throws", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.updateMany.mockRejectedValue(new Error("db down"));
+    mocks.executeRaw.mockRejectedValue(new Error("db down"));
 
     await expect(releaseAiDetailsClaim("user-1", "s1", new Date())).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalled();
@@ -680,7 +712,7 @@ describe("claiming a source before it is charged", () => {
 
   it("a usage limit still stops the loop when the release itself fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.updateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValue(new Error("db down"));
+    mocks.executeRaw.mockResolvedValueOnce(1).mockRejectedValue(new Error("db down"));
     mocks.runMetered.mockRejectedValue(limitError());
 
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
@@ -719,8 +751,8 @@ describe("claiming a source before it is charged", () => {
     const table = makeTable(["s1"]);
     useTable(table);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.updateMany.mockImplementationOnce(async (args: Parameters<typeof table.updateMany>[0]) => {
-      await table.updateMany(args);
+    mocks.executeRaw.mockImplementationOnce(async (sql: Prisma.Sql) => {
+      await table.executeRaw(sql);
       throw new Error("connection dropped");
     });
 
@@ -744,8 +776,52 @@ describe("claiming a source before it is charged", () => {
     expect(table.find("s1").aiDetailsClaimedAt).toEqual(held);
   });
 
+  it("a fill that finds nothing leaves updatedAt alone, so a saved project review stays current", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    mocks.extractSourceMetadata.mockResolvedValue(null);
+    const before = table.find("s1").updatedAt;
+    const review = (artifacts: unknown[] = []) =>
+      prepareProjectReview(REVIEW_PROJECT, [], [], [{ ...table.find("s1"), state: "READ" }] as never, artifacts as never);
+    const saved = savedReview(review().revision);
+    expect(review(saved).saved?.outdated).toBe(false);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(state.filled).toBe(0);
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    // The claim and its release did run: the column moved on.
+    expect(table.find("s1").aiDetailsClaimedAt).not.toBeNull();
+    expect(table.find("s1").updatedAt).toEqual(before);
+    expect(review(saved).saved?.outdated).toBe(false);
+  });
+
+  it("counts the papers it skipped because another run holds them, and charges none of them", async () => {
+    const table = makeTable(["s1", "s2", "s3"]);
+    table.find("s1").aiDetailsClaimedAt = new Date();
+    table.find("s3").aiDetailsClaimedAt = new Date();
+    useTable(table);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2", "s3"], 3 * PER_SOURCE));
+
+    expect(state).toEqual({ filled: 1, skipped: 2 });
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports skipped papers beside a usage limit", async () => {
+    const table = makeTable(["s1", "s2"]);
+    table.find("s1").aiDetailsClaimedAt = new Date();
+    useTable(table);
+    mocks.runMetered.mockRejectedValue(limitError());
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state).toMatchObject({ filled: 0, skipped: 1 });
+    expect(state.message).toContain("document AI requests");
+  });
+
   it("skips a source another run holds, without metering it", async () => {
-    mocks.updateMany.mockResolvedValue({ count: 0 });
+    mocks.executeRaw.mockResolvedValue(0);
 
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
 

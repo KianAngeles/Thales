@@ -122,11 +122,22 @@ it("a phase in the project column opens that tab instead of replacing the chat",
   expect(shown(composer())).toBe(true);
 });
 
-it("phase links do not scroll the page", () => {
-  renderWorkspace("?chat=chat-1");
+it("phase links, Next step and Add a chapter or part do not scroll the page", () => {
+  renderWorkspace("?chat=chat-1", { message: "1 source added since this was generated.", href: "/research/project-1?panel=synthesis#synthesis-generate", label: "Review synthesis" });
   const links = within(screen.getByRole("navigation", { name: "Project phases" })).getAllByRole("link");
   expect(links.length).toBeGreaterThan(0);
   for (const link of links) expect(link.getAttribute("data-scroll")).toBe("false");
+  const next = within(screen.getByRole("region", { name: "Next step" })).getByRole("link", { name: "Review synthesis" });
+  expect(next.getAttribute("data-scroll")).toBe("false");
+  cleanup();
+
+  state.search = "?tab=draft";
+  render(<ProjectWorkspace project={project} chats={chats}
+    draft={{ sections: [{ id: "c1", parentId: null, title: "Chapter One", words: 0, wordTarget: 1000 }], paperWords: 0, paperTarget: 1000 }}
+    context={context} chat={{ sourceCount: 3 }} />);
+  const add = screen.getAllByRole("link", { name: "Add a chapter or part in Outline" });
+  expect(add.length).toBeGreaterThan(0);
+  for (const link of add) expect(link.getAttribute("data-scroll")).toBe("false");
 });
 
 it("keeps unsaved Draft text when switching tabs and closing the panel", () => {

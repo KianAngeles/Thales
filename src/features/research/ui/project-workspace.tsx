@@ -82,7 +82,7 @@ function DraftSections({ draft, sectionHref, outlineHref, activeSectionId, onNav
             ))}
           </div>
         ))}
-        <Link href={outlineHref} onNavigate={onNavigate} aria-label="Add a chapter or part in Outline"
+        <Link href={outlineHref} scroll={false} onNavigate={onNavigate} aria-label="Add a chapter or part in Outline"
           className="flex min-h-[30px] items-center gap-1.5 rounded-row px-1.5 text-ui text-faint transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
             <path d="M12 5v14M5 12h14" />
@@ -202,7 +202,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
             <section aria-label="Next step" className="mt-auto space-y-1 rounded-panel border border-border p-3">
               <h3 className="text-label text-faint">Next step</h3>
               <p className="wrap-anywhere text-ui text-foreground">{nextStep.message}</p>
-              <Link href={nextStep.href} onNavigate={onNavigate}
+              <Link href={nextStep.href} scroll={false} onNavigate={onNavigate}
                 className="inline-block text-meta text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground">
                 {nextStep.label}
               </Link>

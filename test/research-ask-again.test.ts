@@ -135,7 +135,7 @@ describe("buildAskAgainTurn", () => {
     flags.m2.note = "Paper 2 says the opposite";
     const turn = await turnFor("owner", "chat-1", "m2");
     expect(turn).toEqual({
-      question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", historyFor: expect.any(Function), instruction: asNote("Paper 2 says the opposite"), givenCount: 0,
+      question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", historyFor: expect.any(Function), instruction: asNote("Paper 2 says the opposite"), givenIds: [],
     });
   });
 
@@ -189,7 +189,7 @@ describe("buildAskAgainTurn", () => {
   it("asks with every paper and no instruction for mode all, flag or not", async () => {
     delete flags.m2;
     const { turn } = await buildAskAgainTurn({ userId: "owner", displayName: null, projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2", mode: "all" });
-    expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", historyFor: expect.any(Function), instruction: null, givenCount: 0 });
+    expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", historyFor: expect.any(Function), instruction: null, givenIds: [] });
     expect(turn!.historyFor(context as never)).toEqual([]);
     expect(mocks.buildContext).toHaveBeenCalledWith("owner", project, "Sleep", { all: true, question: "Does sleep help memory?" });
     expect(mocks.findFlag).not.toHaveBeenCalled();
@@ -352,9 +352,13 @@ describe("POST /api/research/messages, intent ask-again", () => {
 
 describe("asking again using all when no more papers fit", () => {
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
-  const papers = (sent: number) => ({
-    ...context, sourceCount: sent, sourceIds: ids(sent), availableCount: 12, selection: { ids: ids(sent), mode: "all", reason: "small-project" },
+  // Twelve papers in the project; the first `sent` fit, the rest are not sent.
+  const sending = (sent: string[], available = ids(12)) => ({
+    ...context, sourceCount: sent.length, sourceIds: sent, availableCount: available.length,
+    selection: { ids: sent, mode: "all", reason: "small-project" },
+    notSent: available.filter((id) => !sent.includes(id)).map((id) => ({ id, label: id, cite: id })),
   });
+  const papers = (sent: number) => sending(ids(sent));
   const askAll = { userId: "owner", displayName: null, projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2" } as const;
   const sendAll = (extra: Record<string, unknown> = {}) => ask({ intent: "ask-all", ...extra });
   const quoteAll = () => quote({ mode: "all" });
@@ -384,6 +388,26 @@ describe("asking again using all when no more papers fit", () => {
     const prepared = await prepareAskAgain({ ...askAll, mode: "all" });
     expect(prepared.status).toBe("ready");
     expect(mocks.estimate).toHaveBeenCalledTimes(1);
+  });
+
+  it("prepareAskAgain all: a different set of papers of the same size is priced", async () => {
+    mocks.buildContext.mockResolvedValue(sending(ids(12).slice(5)));
+    const prepared = await prepareAskAgain({ ...askAll, mode: "all" });
+    expect(prepared.status).toBe("ready");
+    expect(mocks.estimate).toHaveBeenCalledTimes(1);
+  });
+
+  it("prepareAskAgain all: a paper the reply never had is priced, even with fewer papers in all", async () => {
+    // Two of the reply's seven are deleted and one new paper is added: six now, all sent.
+    const now = [...ids(5), "s20"];
+    mocks.buildContext.mockResolvedValue(sending(now, now));
+    expect((await prepareAskAgain({ ...askAll, mode: "all" })).status).toBe("ready");
+  });
+
+  it("prepareAskAgain all: papers deleted since the reply count only if they still exist, never \"7 of 5\"", async () => {
+    mocks.buildContext.mockResolvedValue(sending(ids(5), ids(5)));
+    expect(await prepareAskAgain({ ...askAll, mode: "all" })).toEqual({ status: "nothing-more", given: 5, available: 5 });
+    expect(mocks.estimate).not.toHaveBeenCalled();
   });
 
   it("prepareAskAgain all: a reply with nothing recorded counts as none given, so it is never refused", async () => {
