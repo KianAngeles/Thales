@@ -144,6 +144,7 @@ it("keeps a one-word topic before a colon, then drops people words, then the top
 it("never goes under 3 words without the name, and never repeats a search", () => {
   expect(joined("Burnout: predictors of job turnover")).toEqual(["Burnout predictors job turnover", "predictors job turnover"]);
   expect(joined("Teenagers: social media and sleep")).toEqual(["Teenagers social media sleep", "social media sleep"]);
+  expect(joined("Burnout : predictors of job turnover")).toEqual(["Burnout predictors job turnover", "predictors job turnover"]);
 });
 
 it("leaves the name out of the last search even when the text repeats it", () => {
@@ -161,6 +162,7 @@ it("leaves out a name that ends in 's", () => {
 
 it("ignores a filler word before a colon", () => {
   expect(joined("Review: remote work and employee productivity")).toEqual(["remote work employee productivity", "remote work employee"]);
+  expect(joined("Review: senior high school students and grades")).toEqual(["senior high school students grades", "senior high school"]);
 });
 
 it.each([
@@ -169,6 +171,10 @@ it.each([
   ["How does the WHO's guidance shape hospital policy?", "WHO guidance shape hospital policy"],
 ])("keeps the acronym in %s", (query, expected) => {
   expect(joined(query)[0]).toBe(expected);
+});
+
+it("keeps the acronyms for arXiv too", () => {
+  expect(arxivKeywords("Study habits of IT students in college")).toEqual(["Study", "habits", "IT"]);
 });
 
 it("drops it, us and who as ordinary words, and in text that is all capitals", () => {

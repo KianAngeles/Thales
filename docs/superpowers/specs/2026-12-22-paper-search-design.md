@@ -39,7 +39,7 @@ Students type questions and titles, and Thales itself suggests searching with th
 5. **A refused meaning search never blocks normal searches.** It has its own back-off and its own limit on simultaneous requests.
 6. **Crossref only when OpenAlex can't be reached,** not when OpenAlex finds nothing. Choosing Crossref in the Provider list still works as today.
 7. **Paging.** One meaning search brings 50 papers, kept for a day. "Show more" and "Load more" read from those. Keyword pages continue with the same keywords. Cards saved before this change keep working.
-8. **arXiv** gets up to 5 keywords for text over 3 words, instead of the whole question as one phrase. A one-word name before a colon is always left out.
+8. **arXiv** gets up to 5 keywords for text over 3 words, instead of the whole question as one phrase. A one-word name before a colon is always left out. IT, US and WHO stay under the same rule as in point 3.
 9. The search box label becomes "Question, title or keywords".
 
 ## Constraints
