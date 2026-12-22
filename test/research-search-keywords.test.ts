@@ -98,3 +98,35 @@ it("keeps several words before a colon", () => {
 it("leaves longer text with only one topic word as typed", () => {
   expect(keywordSteps("what is the effect of sleep")).toEqual([]);
 });
+
+it("does not take an all-capitals title for a steered search", () => {
+  const title = "THE EFFECTS OF SOCIAL MEDIA USE AND SLEEP QUALITY ON STUDENTS";
+  expect(searchesByMeaning(title)).toBe(true);
+  expect(looksLikeTitle(title)).toBe(true);
+  expect(arxivKeywords(title)).toEqual(["SOCIAL", "MEDIA", "SLEEP", "QUALITY"]);
+});
+
+it.each(["sleep NOT insomnia in adolescents", "study habits AND recall in teens"])("still takes %s as steered", (query) => {
+  expect(searchesByMeaning(query)).toBe(false);
+  expect(arxivKeywords(query)).toEqual([]);
+});
+
+it.each([
+  "I'm looking for papers about teen vaping and lung health",
+  "I’m looking for papers about teen vaping and lung health",
+  "Find papers about teen vaping and lung health",
+  "Please show me papers about teen vaping and lung health",
+])("drops the request words in %s", (query) => {
+  expect(joined(query)[0]).toBe("teen vaping lung health");
+});
+
+it("treats composed and decomposed letters as the same text", () => {
+  const composed = "Flooding in Para\u00f1aque City homes";
+  const decomposed = "Flooding in Paran\u0303aque City homes";
+  expect(joined(decomposed)[0]).toBe("Flooding Para\u00f1aque City homes");
+  expect(sameTitle(composed, decomposed)).toBe(true);
+});
+
+it("drops a lone A or I but keeps another lone capital", () => {
+  expect(joined("Can I take A supplement of vitamin D for bone health?")[0]).toBe("take supplement vitamin D bone health");
+});

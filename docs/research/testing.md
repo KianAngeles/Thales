@@ -335,8 +335,8 @@ recorded two-paper fixture and mocked tests. A live check on 22 December 2026
 used 12 OpenAlex requests. Search by meaning answered a question with papers on
 the topic, and its year filter worked. OpenAlex refused it 6 times and one search
 ran past the app's 5-second limit. A pasted title came first through the keyword
-fallback. Still to check live: the book chapter and preprint filters, and a second
-page of a search by meaning.
+fallback. Still to check live: the book chapter and preprint filters, **Open access
+only** with search by meaning, and a second page of a search by meaning.
 
 Crossref cannot apply **Open access only** or **Review**, so automatic search
 skips it as a fallback for those filters. An explicit Crossref search still

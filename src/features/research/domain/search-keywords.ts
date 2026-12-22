@@ -5,15 +5,18 @@ const WORD = /[\p{L}\p{N}]+(?:[-\/'’][\p{L}\p{N}]+)*/gu;
 const QUESTION_START = /^(?:what|how|why|when|where|which|who|whom|whose|is|are|was|were|do|does|did|can|could|should|would|will|may|might|has|have|paano|ano|bakit)\b/i;
 
 // Words that say nothing about the topic (English and some Filipino).
-const DROP = new Set(("a an the of and or not but to in on for with at by from about as into onto than then between among amongst across within without during after before over under through versus vs via per is are was were be been being am do does did done can could should would will may might must shall has have had having there here it its this that these those they them their we us our you your i me my he she his her who whom whose which what when where why how if whether while because so such more most less least very well much many some any all each every both other others new studies research paper papers article articles review analysis investigation investigating exploring examining understanding toward towards using use used uses user effect effects affect affects affected effective effectiveness impact impacts impacted influence influences influenced influencing role relationship relationships relation relations related association associations associated correlation correlations correlate link links linked factor factors cause causes caused lead leads changes compare compared comparison comparative difference differences differ level levels rates number amount daily hours hour frequency significant significantly case based approach start ang ng sa mga ay para paano ano bakit kung epekto nakakaapekto").split(" "));
+const DROP = new Set(("a an the of and or not but to in on for with at by from about as into onto than then between among amongst across within without during after before over under through versus vs via per is are was were be been being am do does did done can could should would will may might must shall has have had having there here it its this that these those they them their we us our you your i me my he she his her who whom whose which what when where why how if whether while because so such more most less least very well much many some any all each every both other others new studies research paper papers article articles review analysis investigation investigating exploring examining understanding toward towards using use used uses user effect effects affect affects affected effective effectiveness impact impacts impacted influence influences influenced influencing role relationship relationships relation relations related association associations associated correlation correlations correlate link links linked factor factors cause causes caused lead leads changes compare compared comparison comparative difference differences differ level levels rates number amount daily hours hour frequency significant significantly case based approach start ang ng sa mga ay para paano ano bakit kung epekto nakakaapekto find show looking please i'm").split(" "));
 // Who was studied: the first words to leave out when a search needs widening.
 const PEOPLE = new Set("student students pupil pupils learner learners teenager teenagers teen teens adolescent adolescents youth children child adults adult people person senior high school college university undergraduate undergraduates grade philippines filipino".split(" "));
 
-const wordsIn = (text: string): string[] => text.match(WORD) ?? [];
+// Composed form (NFC), so an accent typed as its own mark doesn't split a word.
+const wordsIn = (text: string): string[] => text.normalize("NFC").match(WORD) ?? [];
 const withoutPeople = (words: string[]) => words.filter((word) => !PEOPLE.has(word.toLowerCase()));
 
 // Quotes and capital AND, OR, NOT mean the student is steering the search.
-const isSteered = (query: string) => /["“”]/.test(query) || /\b(?:AND|OR|NOT)\b/.test(query);
+// In all-capitals text the capitals say nothing, so only quotes count there.
+const isSteered = (query: string) =>
+  /["“”]/.test(query) || (/\p{Ll}/u.test(query) && /\b(?:AND|OR|NOT)\b/.test(query));
 
 export function searchesByMeaning(query: string): boolean {
   return wordsIn(query).length > 3 && !isSteered(query);
@@ -33,7 +36,7 @@ function topicWords(query: string): string[] {
   const words: string[] = [];
   for (const found of wordsIn(named ? query.slice(colon + 1) : query)) {
     const word = found.replace(/['’]s$/i, "");
-    const key = word.toLowerCase();
+    const key = word.toLowerCase().replace("’", "'");
     // A lone capital can be a name ("Vitamin D"), except the words A and I.
     if (word.length === 1 && !/^(?![AI])\p{Lu}$/u.test(word)) continue;
     // Negated words ("don't", "doesn’t") are filler too.
@@ -70,6 +73,7 @@ export function toKeywordQuery(words: readonly string[]): string {
 
 const plainTitle = (title: string) =>
   title
+    .normalize("NFC")
     .replace(/<[^>]*>/g, "")
     .replace(/&amp;/g, "&")
     .toLowerCase()

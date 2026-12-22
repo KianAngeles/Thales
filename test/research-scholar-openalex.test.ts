@@ -312,6 +312,13 @@ describe("OpenAlex adapter", () => {
     await Promise.all(meaning);
   });
 
+  it("still looks up a DOI after a meaning search is refused", async () => {
+    mocks.fetch.mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "35" } }));
+    await expect(adapter.searchOpenAlexByMeaning({ query: "study habits" })).rejects.toMatchObject({ status: 429 });
+    mockPage(records.openalex.record);
+    await expect(adapter.lookupOpenAlexDoi("10.7717/peerj.4375")).resolves.toMatchObject({ externalId: "W2741809807" });
+  });
+
   it("gives a meaning search a shorter timeout than a normal one", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     mockPage(semantic); mockPage();

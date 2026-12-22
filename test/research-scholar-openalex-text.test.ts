@@ -196,7 +196,7 @@ it("puts a title match before keyword rows and leaves room for it", async () => 
   expect(page.searchedFor).toBe(allTitleWords);
 });
 
-it("counts the title match among the 5 rows that end the keyword searches", async () => {
+it("stops widening when a keyword search returns 5 rows, one of them the title match", async () => {
   mocks.meaning.mockRejectedValue(new Error("refused"));
   mocks.keyword.mockResolvedValueOnce({ results: [titled], nextCursor: null })
     .mockResolvedValueOnce({ results: [...rows(4), titled], nextCursor: null });
@@ -230,4 +230,35 @@ it("leaves the searched words off later pages", async () => {
   const page = await searchOpenAlexText({ query: question }, 5, { provider: "openalex", limit: 5, cursor: "c1", keywords: "social media sleep" });
   expect(page.results).toHaveLength(5);
   expect(page.searchedFor).toBeUndefined();
+});
+
+it("shows a title match from the last row of page 1 once, and loses no paper", async () => {
+  const all = [...rows(19), titled, ...rows(30, "q")];
+  mocks.keyword.mockResolvedValue({ results: [titled], nextCursor: null });
+  meaningOver(all);
+  const first = await searchOpenAlexText({ query: title }, 20);
+  expect(keys(first.results)).toEqual([titled.key, ...keys(rows(19))]);
+  expect(first.next?.cursor).toBe("meaning:20");
+  const second = await searchOpenAlexText({ query: title }, 20, first.next!);
+  expect(keys(second.results)).toEqual(keys(all.slice(20, 40)));
+});
+
+it("puts a title match from a later row first and starts the next page at the first row not shown", async () => {
+  const all = [...rows(30), titled, ...rows(19, "q")];
+  mocks.keyword.mockResolvedValue({ results: [titled], nextCursor: null });
+  meaningOver(all);
+  const first = await searchOpenAlexText({ query: title }, 20);
+  expect(keys(first.results)).toEqual([titled.key, ...keys(rows(19))]);
+  expect(first.next?.cursor).toBe("meaning:19");
+  const second = await searchOpenAlexText({ query: title }, 20, first.next!);
+  expect(second.results[0].key).toBe(all[19].key);
+});
+
+it("loses no row when a meaning page is continued with a smaller limit", async () => {
+  const all = rows(50);
+  meaningOver(all);
+  const first = await searchOpenAlexText({ query: question }, 20);
+  const second = await searchOpenAlexText({ query: question }, 5, { ...first.next!, limit: 5 });
+  expect(keys([...first.results, ...second.results])).toEqual(keys(all.slice(0, 25)));
+  expect(second.next).toEqual({ provider: "openalex", limit: 5, cursor: "meaning:25" });
 });

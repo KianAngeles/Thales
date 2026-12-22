@@ -118,3 +118,17 @@ it("rejects page keywords over 300 characters", () => {
   }).success;
   expect([accepts(300), accepts(301)]).toEqual([true, false]);
 });
+
+it("keeps a refused meaning page for a retry while the arXiv page goes through", async () => {
+  provider.openAlexMeaning.mockRejectedValueOnce(new Error("refused"));
+  provider.arxivSearch.mockResolvedValueOnce({ results: [{ provider: "arxiv" }], nextOffset: null });
+  const meaning = { provider: "openalex", limit: 20, cursor: "meaning:20" } as const;
+  const response = await discoverScholarWorks(
+    { ...query, query: question, pages: [meaning, { provider: "arxiv", limit: 5, offset: 5 }] }, "Computer science",
+  );
+  expect(response.results).toEqual([{ provider: "arxiv" }]);
+  expect(response.pages).toEqual([meaning]);
+  expect(response.failed).toEqual(["openalex"]);
+  expect(provider.openAlexSearch).not.toHaveBeenCalled();
+  expect(provider.crossrefSearch).not.toHaveBeenCalled();
+});
