@@ -1716,15 +1716,16 @@ usage entry marks the fallback counts. Complexity scoring in
 - `studySetPrices` and `estimateStudySet` in
   `src/features/usage/domain/estimates.ts` price both the page and the hold.
   The server prices the source again on submit and runs nothing if the price
-  went up. A set is charged at most the price shown, and 0 if it fails.
+  went up. A set is charged at most the price shown, and 0 if it fails. A quiz
+  made in chat shows no price and isn't capped, but a failed one also costs 0.
 - `OUTPUT_TOKENS_PER_ITEM` (50 per card, 120 per question) was measured on
   2026-12-23 on a long source. Measure again when a model changes.
 - Capped sets store the charged credits on their `UsageEntry`. The real cost
   is in the `[usage] quote cap applied` log line. Section Draft, paper details
   and "ask again" still store the uncapped usage.
 - Groq sometimes rejects its own JSON (`json_validate_failed`). For cards and
-  questions, `src/lib/ai/providers/index.ts` reads the rejected text and keeps
-  the good items. That text is never logged.
+  questions, `src/lib/ai/providers/index.ts` reads the rejected text and
+  `document-generation.ts` keeps the good items. That text is never logged.
 
 ### Things that will bite you
 
