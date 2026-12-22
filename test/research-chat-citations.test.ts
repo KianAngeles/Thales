@@ -126,3 +126,67 @@ describe("historyFindingCitations", () => {
     expect(historyFindingCitations(storeFindingCitations(reply, sources, findings), sources, findings)).toBe(reply);
   });
 });
+
+// Label styles Groq (openai/gpt-oss-120b) wrote in eight recorded answers.
+describe("label styles other than [S1.1]", () => {
+  const ids = ["morgan"];
+  const ordered = { morgan: ["f1", "f2", "f3", "f4"] };
+  const chips = (text: string) =>
+    segmentResearchChatCitations(text, ids, ordered).flatMap((part) => part.kind === "citation" ? [part.findingId ?? part.sourceId] : []);
+  const store = (text: string) => storeFindingCitations(text, ids, ordered);
+  const Z = "\u200b";
+
+  it.each([
+    ["finding 1", "Weaker control. [S1.F1][S1.F2][S1.F3]", ["f1", "f2", "f3"]],
+    ["finding 2", "Weaker control [ S1.1 ]. It stayed modest [ S1.3 ][ S1.4 ].", ["f1", "f3", "f4"]],
+    ["finding 3", `Weaker control [${Z}S1.F1]. It stayed modest [${Z}S1.F3][${Z}S1.F4].`, ["f1", "f3", "f4"]],
+    ["findings 4 and 5", `Weaker control [${Z}S1.1]${Z}. Larger for switching [${Z}S1.2].`, ["f1", "f2"]],
+    ["methods 1 and 2", "**Sample:** 337 adolescents【S1】", ["morgan"]],
+    ["method 3", "337 adolescents.\n\n[S1]", ["morgan"]],
+  ])("reads recorded style: %s", (_, text, expected) => {
+    expect(chips(text)).toEqual(expected);
+    expect(chips(store(text))).toEqual(expected);
+  });
+
+  it("stores each style as a label the app already reads", () => {
+    expect(store("A [S1.F1].")).toBe("A [@morgan#f1].");
+    expect(store(`A [${Z}S1.F2].`)).toBe("A [@morgan#f2].");
+    expect(store("A【S1】.")).toBe("A[S1].");
+    expect(store("A【S1.1】.")).toBe("A[@morgan#f1].");
+    expect(store("A【S1†L3-L5, page 2】.")).toBe("A[S1].");
+    expect(store("A【S1†Table [2]】.")).toBe("A[S1].");
+  });
+
+  it("reads each label of a group, and drops a page label as before", () => {
+    expect(chips("A 【S1.1, S1.F2】.")).toEqual(["f1", "f2"]);
+    expect(chips("A [S1.F1, p. 8].")).toEqual(["f1"]);
+  });
+
+  it("keeps a rewritten label a citation, not the start of a Markdown link", () => {
+    expect(store("A 【S1】(2021).")).toBe("A [S1] (2021).");
+    expect(store("【S1】: Morgan")).toBe("[S1] : Morgan");
+    expect(store("- 【S1】: Morgan")).toBe("- [S1] : Morgan");
+    expect(store("Two findings follow 【S1】: sleep fell.")).toBe("Two findings follow [S1]: sleep fell.");
+  });
+
+  it("reads a label inside another bracket", () => {
+    expect(chips("A [see 【S1.1】].")).toEqual(["f1"]);
+    expect(chips("A 【[S1.F2]】.")).toEqual(["f2"]);
+  });
+
+  it("cites the paper when the finding number does not exist", () => {
+    expect(chips("A [S1.F9].")).toEqual(["morgan"]);
+    expect(store("A 【S1.F9】.")).toBe("A [S1].");
+  });
+
+  it.each([
+    "She used 【重要】 and 【S-curve】 in the title.",
+    "Stage 【S1 phase】 comes first.",
+    `A zero${Z}width character in prose, and [a${Z} note] too.`,
+    "An unfinished 【S1",
+    "Press [F1] for help.",
+  ])("guard: leaves other text exactly as written: %s", (text) => {
+    expect(store(text)).toBe(text);
+    expect(segmentResearchChatCitations(text, ids, ordered)).toEqual([{ kind: "text", value: text }]);
+  });
+});

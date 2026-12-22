@@ -256,8 +256,11 @@ export type MeteredTurn = {
   /**
    * Charges what was spent and returns the fresh snapshot. Safe to call
    * twice; the second call is a no-op.
+   *
+   * `waive` is for a turn that left the student with nothing: it costs 0
+   * credits, while its tokens and Gemini requests are still recorded.
    */
-  settle: () => Promise<UsageSnapshot>;
+  settle: (options?: { waive?: boolean }) => Promise<UsageSnapshot>;
 };
 
 type MeteredTurnInput = {
@@ -344,11 +347,17 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
 
   return {
     run: (work) => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work)),
-    settle: async () => {
+    settle: async ({ waive = false } = {}) => {
+      if (waive && !settlement && accumulator.credits > 0) {
+        // The entry will say 0, so the real cost is only here.
+        console.info("[usage] turn waived", { entryId: entry.id, waivedCredits: accumulator.credits });
+      }
       const cleanup = settlement ??= finalize(
         entry.id,
         period.id,
-        accumulator,
+        // Zero on the entry too, not only as the charge: the breakdown takes
+        // any difference between the two for an absorbed Draft overrun.
+        waive ? { ...accumulator, credits: 0 } : accumulator,
         input.capChargeAtHold ? hold : Infinity,
       );
       if (!(await cleanup) && settlement === cleanup) {

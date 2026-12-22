@@ -29,8 +29,8 @@ import {
 // Folded into a single synthetic `AiDocumentContext` rather than given its own
 // chain — the same trick `collection-grounding.ts` uses for a collection quiz
 // and `generateRemediationFlashcardsAction` before it. The study-partner chain
-// already handles streaming, provider fallback, degraded-grounding reporting
-// and the reformat pass; a second chain for research would be all of that
+// already handles streaming, provider fallback and degraded-grounding reporting;
+// a second chain for research would be all of that
 // again, drifting.
 //
 // Grounding is `PROJECT` level forced to `strict`, whatever the student's

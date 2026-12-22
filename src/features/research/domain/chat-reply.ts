@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { GuidancePoint } from "./advice-mood";
 import type { ScholarResult } from "./scholar";
 import type { MissingPart } from "./write-handoff";
-import { citedSourceIds, stableSourceCitations } from "./chat-citations";
+import { citedSourceIds, normaliseCitationLabels, stableSourceCitations } from "./chat-citations";
 import { isReplyFlagReason } from "./reply-flags";
 
 export const continueResearchReply = "Continue from where you stopped, without repeating the previous points.";
@@ -247,11 +247,12 @@ export function readResearchReply(content: string):
 }
 
 const trailingMarkdownLabel = /(?:^|\n)[ \t]*(?:[-+*]|\d+[.)]|>|#{1,6}(?:[ \t]+[^\n]*)?)\s*$/;
-const completeSentence = /[.!?…]+(?:[*_`"'’”)]|[ \t]*\[(?:S\d|@|\d)[^\]\n]*\])*(?=\s|$)/giu;
+const completeSentence = /[.!?…]+(?:[*_`"'’”)\u200b-\u200d\u2060\ufeff]|[ \t]*\[(?:S\d|@|\d)[^\]\n]*\])*(?=\s|$)/giu;
 
 /** Keep complete prose and its trailing citations; drop the unfinished tail. */
 export function trimInterruptedResearchReply(text: string) {
-  const prose = text.trimEnd();
+  // Raw model text: a citation in another label style still ends its sentence.
+  const prose = normaliseCitationLabels(text).trimEnd();
   let end = 0;
   for (const boundary of prose.matchAll(/\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-+*]|\d+[.)])(?:[ \t]|$))/g)) {
     end = boundary.index;

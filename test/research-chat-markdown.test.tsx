@@ -140,3 +140,16 @@ it("keeps the warning badge when the chip's paper has another year", () => {
   expect(screen.getByText("No source")).toBeTruthy();
   expect(container.textContent).not.toContain("Morgan and De");
 });
+
+it("shows a chip for a label that arrives split across two stream chunks", () => {
+  const first = "A claim [\u200bS1.";
+  const { rerender } = renderText(first);
+  expect(screen.queryByRole("link")).toBeNull();
+  rerender(
+    <ResearchChatMarkdown text={first + "F2]."} answerId="a" sourceIds={["s1"]} sources={sources}
+      projectId="p1" chatSessionId="chat1" findingLocations={{ s1: { f2: location() } }}
+      findingIdsBySource={{ s1: ["f1", "f2"] }} />,
+  );
+  expect(screen.getByRole("link", { name: /Okano 2019 · p\. 344/ })).toBeTruthy();
+  expect(screen.queryByText("No source")).toBeNull();
+});

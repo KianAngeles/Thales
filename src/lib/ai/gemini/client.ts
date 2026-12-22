@@ -62,6 +62,14 @@ export function reportGeminiUsage(
   });
 }
 
+/**
+ * Counts a request that was made but never finished. It used up one of the
+ * day's requests. No tokens are recorded, so it is never charged.
+ */
+export function reportUnfinishedGeminiRequest(model: string) {
+  recordProviderUsage({ provider: AiProvider.GEMINI, model, inputTokens: 0, outputTokens: 0, measured: false });
+}
+
 export function isGeminiConfigured() {
   return Boolean(geminiApiKey);
 }

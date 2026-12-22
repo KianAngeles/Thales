@@ -150,7 +150,7 @@ beforeEach(() => {
   mocks.createMessage.mockResolvedValue({ id: "reply" });
   mocks.geminiChat.mockImplementation(async function* () { yield "From Gemini"; });
   mocks.geminiSummary.mockResolvedValue({ content: "From Gemini" });
-  // The draft, then the streamed reformat pass, each reporting its own tokens.
+  // A project chat reply is one streamed call; a generation is one plain call.
   fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
     JSON.parse(String(init.body)).stream
       ? new Response([
@@ -173,11 +173,11 @@ describe("research chat at 18 of 18 Gemini requests", () => {
     expect(events).toContainEqual(expect.objectContaining({ type: "meta", provider: "GROQ" }));
     expect(events).toContainEqual(expect.objectContaining({ type: "saved" }));
     expect(mocks.geminiChat).not.toHaveBeenCalled();
-    expect(askedHosts()).toEqual(["groq.invalid", "groq.invalid"]);
-    // (1000 + 4×200) × 0.6 / 100 = 11 and (300 + 4×200) × 0.6 / 100 = 7.
+    expect(askedHosts()).toEqual(["groq.invalid"]);
+    // (300 + 4×200) × 0.6 / 100 = 7.
     expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      entryId: "entry", provider: "GROQ", geminiCalls: 0, actualCredits: 18, chargedCredits: 18,
-      inputTokens: 1300, outputTokens: 400,
+      entryId: "entry", provider: "GROQ", geminiCalls: 0, actualCredits: 7, chargedCredits: 7,
+      inputTokens: 300, outputTokens: 200,
     }));
   });
 
