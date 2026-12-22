@@ -35,7 +35,7 @@ const pageLabel = /^(?:p|pp|page|pages)\.?\s*\d/i;
 
 const labelBracket = /\[([^[\]]*)\]|【([^【】]*)】/g;
 const zeroWidth = /[\u200b-\u200d\u2060\ufeff]/g;
-const daggerTail = /†.*?(?=,\s*S\d|$)/gis;
+const daggerTail = /†[\s\S]*?(?=,\s*S\d|$)/gi;
 const modelLabel = /^S\d+(?:\.F?\d+)?$/i;
 
 /**

@@ -124,11 +124,14 @@ function provider(id: AiProvider, label: string, maxRequestTokens: number | null
 const openRouter = () => provider(AiProvider.OPENROUTER, "OpenRouter", null);
 
 const fetchMock = vi.fn();
+const streamed = (content: string, finish_reason: string) => new Response([
+  { choices: [{ delta: { content }, finish_reason }] },
+  { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 100 } },
+].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n");
 type Sent = { host: string; system: string; history: string; chars: number };
-/** Each draft request: the one that carries the papers. */
+/** Every request made: a reply is one call, and it carries the papers. */
 const drafts = (): Sent[] => fetchMock.mock.calls
   .map(([url, init]) => ({ url: String(url), body: JSON.parse(String((init as RequestInit).body)) }))
-  .filter(({ body }) => !body.stream)
   .map(({ url, body }) => ({
     host: new URL(url).host,
     system: body.messages[0].content,
@@ -179,13 +182,7 @@ beforeEach(() => {
   mocks.geminiConfigured.mockReturnValue(true);
   mocks.geminiChat.mockImplementation(async function* () { yield "From Gemini [S1]."; });
   mocks.preferences.mockResolvedValue({ preferredProvider: "GROQ" });
-  fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
-    JSON.parse(String(init.body)).stream
-      ? new Response('data: {"choices":[{"delta":{"content":"Sleep fell [S2.1]."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
-      : Response.json({
-          choices: [{ message: { content: "Sleep fell [S2.1]." }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 1000, completion_tokens: 100 },
-        }));
+  fetchMock.mockImplementation(async () => streamed("Sleep fell [S2.1].", "stop"));
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -302,10 +299,7 @@ describe("2. only Groq is left", () => {
   });
 
   it("saves an interrupted reply against the papers that were sent", async () => {
-    fetchMock.mockImplementation(async () => Response.json({
-      choices: [{ message: { content: "Sleep fell [S2.1]. Then it" }, finish_reason: "length" }],
-      usage: { prompt_tokens: 1000, completion_tokens: 2048 },
-    }));
+    fetchMock.mockImplementation(async () => streamed("Sleep fell [S2.1]. Then it", "length"));
     const all = await events(await send({ message: "Compare Author9 2019 with my sources on exam anxiety and library hours" }));
     const ids = await savedIds();
     expect(ids.length).toBeLessThan(12);
