@@ -154,6 +154,7 @@ describe("label styles other than [S1.1]", () => {
     expect(store("A【S1】.")).toBe("A[S1].");
     expect(store("A【S1.1】.")).toBe("A[@morgan#f1].");
     expect(store("A【S1†L3-L5, page 2】.")).toBe("A[S1].");
+    expect(store("A【S1†Table [2]】.")).toBe("A[S1].");
   });
 
   it("reads each label of a group, and drops a page label as before", () => {
@@ -164,6 +165,8 @@ describe("label styles other than [S1.1]", () => {
   it("keeps a rewritten label a citation, not the start of a Markdown link", () => {
     expect(store("A 【S1】(2021).")).toBe("A [S1] (2021).");
     expect(store("【S1】: Morgan")).toBe("[S1] : Morgan");
+    expect(store("- 【S1】: Morgan")).toBe("- [S1] : Morgan");
+    expect(store("Two findings follow 【S1】: sleep fell.")).toBe("Two findings follow [S1]: sleep fell.");
   });
 
   it("reads a label inside another bracket", () => {

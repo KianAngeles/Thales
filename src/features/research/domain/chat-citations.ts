@@ -33,7 +33,7 @@ const stableId = /^@([A-Za-z0-9_-]+)(?:#([A-Za-z0-9_-]*))?$/;
 const findingLabel = /^S(\d+)\.(\d+)$/i;
 const pageLabel = /^(?:p|pp|page|pages)\.?\s*\d/i;
 
-const labelBracket = /\[([^[\]【】]*)\]|【([^[\]【】]*)】/g;
+const labelBracket = /\[([^[\]【】]*)\]|【([^[\]【】†]*(?:†[^】]*)?)】/g;
 const zeroWidth = /[\u200b-\u200d\u2060\ufeff]/g;
 const daggerTail = /†[\s\S]*?(?=,\s*S\d|$)/gi;
 const modelLabel = /^S\d+(?:\.F?\d+)?$/i;
@@ -53,8 +53,12 @@ export function normaliseCitationLabels(text: string): string {
       !label || modelLabel.test(label) || pageLabel.test(label) || bareNumber.test(label) || bareRange.test(label));
     if (!isCitation) return group;
     const label = `[${inner.replace(/\.F(?=\d)/gi, ".")}]`;
-    // Markdown reads "[S1](2021)" and "[S1]: Morgan" as links, which 【S1】 was not.
-    return label !== group && /[(:]/.test(text[offset + group.length] ?? "") ? `${label} ` : label;
+    // Markdown reads "[S1](2021)", and "[S1]: Morgan" at the start of a line, as
+    // links, which 【S1】 was not.
+    const next = text[offset + group.length];
+    const before = text.slice(text.lastIndexOf("\n", offset) + 1, offset);
+    const isLink = next === "(" || (next === ":" && !/\p{L}/u.test(before));
+    return label !== group && isLink ? `${label} ` : label;
   });
 }
 
