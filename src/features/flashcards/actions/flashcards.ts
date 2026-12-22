@@ -111,6 +111,7 @@ export async function generateFlashcardsAction(
         feature: UsageFeature.FLASHCARDS,
         estimate,
         capChargeAtHold: true,
+        storeChargedCredits: true,
         waiveOnFailure: true,
       },
       () =>

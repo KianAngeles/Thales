@@ -1,4 +1,4 @@
-import { AiProvider, DocumentExtractionStatus, Prisma } from "@prisma/client";
+import { AiProvider, DocumentExtractionStatus, Prisma, UsageFeature } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -77,7 +77,10 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   retryAfterSeconds: vi.fn(),
 }));
 vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: mocks.preferences }));
-vi.mock("@/src/features/usage/server/period", () => ({
+vi.mock("@/src/features/usage/server/period", async (importActual) => ({
+  adjustForAbsorbedCredits: (
+    await importActual<typeof import("@/src/features/usage/server/period")>()
+  ).adjustForAbsorbedCredits,
   sweepExpiredReservations: vi.fn(),
   openPeriod: mocks.openPeriod,
   reserveCreditsWithEntry: mocks.reserve,
@@ -95,6 +98,7 @@ import {
   generateQuizAction,
   quoteCollectionQuizAction,
 } from "@/src/features/quizzes/actions/generate";
+import { buildCollectionGroundingContext } from "@/src/features/documents/server/collection-grounding";
 import { creditsFor } from "@/src/features/usage/domain/credits";
 import {
   estimateStudySet,
@@ -103,6 +107,8 @@ import {
   studySetPrices,
   studySourceSize,
 } from "@/src/features/usage/domain/estimates";
+import { recordProviderUsage, runMetered } from "@/src/features/usage/server/meter";
+import { adjustForAbsorbedCredits } from "@/src/features/usage/server/period";
 
 const supabase = { storage: { from: () => ({ download: mocks.download }) } } as never;
 
@@ -169,8 +175,6 @@ const contextOf = (document: Row) => buildDocumentGroundingContext(document, sup
 const sizeOf = async (document: Row) => studySourceSize([await contextOf(document)]);
 
 type Kind = "flashcards" | "quiz";
-const priceOf = async (document: Row, kind: Kind, count: number) =>
-  estimateStudySet({ size: await sizeOf(document), kind, count }).credits;
 
 // ------------------------------------------------------------- providers
 
@@ -194,6 +198,8 @@ type Ask = { provider: "GEMINI" | "GROQ" | "OPENROUTER"; kind: Kind; count: numb
 
 /** Every request for a set, in order, with the number it asked for. */
 let asks: Ask[] = [];
+/** Prompt tokens Gemini reports for a summary. */
+let summaryTokens: number;
 /** Answers a request for a set. By default Gemini makes all it was asked for. */
 let answer: (ask: Ask) => Response;
 
@@ -225,7 +231,7 @@ const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
 
   if (!schema) {
     // A summary, or the name of a chat.
-    return provider === "GEMINI" ? geminiReply("Overview\nText") : chatReply("A title");
+    return provider === "GEMINI" ? geminiReply("Overview\nText", summaryTokens) : chatReply("A title");
   }
 
   const kind = schema.properties.cards ? "flashcards" : "quiz";
@@ -320,6 +326,7 @@ beforeEach(() => {
     documents: [row({ id: "a", title: "A" }), row({ id: "b", title: "B" })],
   };
   asks = [];
+  summaryTokens = 1_000;
   answer = ({ provider, kind, count }) =>
     provider === "GEMINI" ? geminiReply(written(kind, count)) : chatReply(written(kind, count));
 
@@ -427,9 +434,10 @@ describe.each(generators)("making a set: $name", (generator) => {
     // The student's own number, not the limited one.
     expect(url).toMatch(/&asked=30$/);
 
-    if (generator.name !== "collection quiz") {
-      expect(price).toBe(await priceOf(stored[0]!, kind, 13));
-    }
+    const size = generator.name === "collection quiz"
+      ? studySourceSize([(await buildCollectionGroundingContext(collection, collection.documents, supabase)).source])
+      : await sizeOf(stored[0]!);
+    expect(price).toBe(estimateStudySet({ size, kind, count: 13 }).credits);
   });
 
   it("charges the price shown when two providers cost more", async () => {
@@ -441,9 +449,16 @@ describe.each(generators)("making a set: $name", (generator) => {
     await press(generator, "20", String(price));
 
     expect(asks.map((ask) => ask.provider)).toEqual(["GEMINI", "GROQ"]);
+    // The usage panel reads the entry, so it has to say what was charged. The
+    // tokens are all there, and the real cost is in the log.
     expect(settled()).toEqual([
-      expect.objectContaining({ actualCredits: 560, chargedCredits: price, geminiCalls: 1 }),
+      expect.objectContaining({
+        actualCredits: price, chargedCredits: price, geminiCalls: 1, inputTokens: 60_000,
+      }),
     ]);
+    expect(console.info).toHaveBeenCalledExactlyOnceWith("[usage] quote cap applied", {
+      entryId: "entry", actualCredits: 560, chargedCredits: price,
+    });
   });
 
   it("charges what it cost when that is less than the price", async () => {
@@ -506,8 +521,8 @@ describe.each(generators)("making a set: $name", (generator) => {
     // A reply padded far past the estimate.
     answer = () => rejected(written(kind, 21) + " ".repeat(400_000));
     await press(generator, "30", String(price));
-    expect(settled()[1].actualCredits).toBeGreaterThan(price);
-    expect(settled()[1].chargedCredits).toBe(price);
+    expect(creditsFor({ ...settled()[1], provider: AiProvider.GROQ })).toBeGreaterThan(price);
+    expect(settled()[1]).toMatchObject({ actualCredits: price, chargedCredits: price });
   });
 });
 
@@ -524,8 +539,40 @@ it("charges 145 when Gemini used 200 and failed, and Groq made the quiz for 60",
   await press(generators[1], "20", "145");
 
   expect(settled()).toEqual([
-    expect.objectContaining({ actualCredits: 260, chargedCredits: 145 }),
+    expect.objectContaining({ actualCredits: 145, chargedCredits: 145 }),
   ]);
+
+  // The same day, a section Draft that used 54 for a quoted 34.
+  await runMetered(
+    {
+      userId: "owner", timeZone: "UTC", feature: UsageFeature.RESEARCH_WRITING, capChargeAtHold: true,
+      estimate: { credits: 34, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
+    },
+    async () => recordProviderUsage({
+      provider: AiProvider.GEMINI, model: "test", inputTokens: 5_400, outputTokens: 0, measured: true,
+    }),
+  );
+  const [quiz, draft] = settled();
+
+  expect(adjustForAbsorbedCredits(
+    [
+      { feature: UsageFeature.QUIZ, actualCredits: quiz.actualCredits },
+      { feature: UsageFeature.RESEARCH_WRITING, actualCredits: draft.actualCredits },
+    ],
+    quiz.chargedCredits + draft.chargedCredits,
+  )).toEqual([
+    { feature: UsageFeature.QUIZ, credits: 145 },
+    { feature: UsageFeature.RESEARCH_WRITING, credits: 34 },
+  ]);
+});
+
+it("does not call a saved set failed because the usage could not be read", async () => {
+  mocks.snapshot.mockRejectedValue(new Error("database down"));
+
+  for (const generator of generators) {
+    expect((await press(generator, "10", "999")).url).toContain("generated");
+  }
+  expect(settled().map((entry) => entry.chargedCredits)).toEqual([18, 18, 18]);
 });
 
 it("asks for 30 from a scanned PDF, which can't be counted", async () => {
@@ -688,10 +735,13 @@ describe("Regenerate everything", () => {
 
   it("caps every step at its own hold", async () => {
     stored = [full(8, 10)];
+    summaryTokens = 90_000;
     answer = ({ kind, count }) => geminiReply(written(kind, count), 90_000, 0);
     await regenerate("999");
 
-    expect(settled().slice(1).map((entry) => entry.chargedCredits)).toEqual(held().slice(1));
+    expect(held()).toHaveLength(3);
+    expect(settled().map((entry) => entry.chargedCredits)).toEqual(held());
+    expect(settled().map((entry) => entry.actualCredits)).toEqual(held());
   });
 
   it("charges nothing for the step that failed and keeps the rest", async () => {

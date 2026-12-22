@@ -344,8 +344,8 @@ export async function releaseReservation(input: {
  * Entry and period move together in one statement. The RESERVED predicate is
  * the idempotency key: a retry, expiry race, or simultaneous settle can win
  * once only. The entry keeps all provider usage, except that a waived turn
- * settles at 0 credits. The period receives the charge, which may be lower
- * when a turn has a quoted maximum.
+ * settles at 0 credits and a capped study set at its charge. The period
+ * receives the charge, which may be lower when a turn has a quoted maximum.
  */
 export async function settleReservation(input: {
   entryId: string;
@@ -406,10 +406,14 @@ type UsageBreakdownRow = {
 
 /**
  * What a student is shown for one period: the settled credits per feature,
- * less the credits section Draft absorbed (settled total minus what the
- * period actually charged, never below zero), which all sit in
- * RESEARCH_WRITING. Rows left at zero or below are dropped. Shared by today's
- * card and the weekly read so the two can never disagree.
+ * less the credits the app absorbed (settled total minus what the period
+ * actually charged, never below zero). Rows left at zero or below are dropped.
+ * Shared by today's card and the weekly read so the two can never disagree.
+ *
+ * All of it is taken off RESEARCH_WRITING, which is right for a capped section
+ * Draft. Capped study sets store their charge, so they add nothing here. Paper
+ * details and "ask again" are capped too but store their full usage, so an
+ * overrun of theirs is also taken off RESEARCH_WRITING.
  */
 export function adjustForAbsorbedCredits(
   rows: ReadonlyArray<{ feature: UsageFeature | null; actualCredits: number }>,
@@ -491,8 +495,8 @@ export async function readUsageSnapshot(input: {
     geminiRequestAllowance: period.geminiRequestAllowance,
     estimatedRequestsRemaining,
     resetsAt: period.periodEnd.toISOString(),
-    // Only section Draft can absorb credits; the student breakdown follows
-    // the period's charged total while the entries keep provider totals.
+    // The student breakdown follows the period's charged total, while an entry
+    // can hold more than was charged.
     breakdown: adjustForAbsorbedCredits(breakdown, spentCredits).sort(
       (a, b) => b.credits - a.credits,
     ),

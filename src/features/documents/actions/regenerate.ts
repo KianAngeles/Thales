@@ -156,6 +156,7 @@ export async function regenerateAllAction(
           feature,
           estimate,
           capChargeAtHold: true,
+          storeChargedCredits: true,
           waiveOnFailure: true,
         },
         work,

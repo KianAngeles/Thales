@@ -134,6 +134,7 @@ export async function generateQuizAction(
         feature: UsageFeature.QUIZ,
         estimate,
         capChargeAtHold: true,
+        storeChargedCredits: true,
         waiveOnFailure: true,
       },
       () =>
@@ -456,6 +457,7 @@ export async function generateCollectionQuizAction(
         feature: UsageFeature.COLLECTION_QUIZ,
         estimate,
         capChargeAtHold: true,
+        storeChargedCredits: true,
         waiveOnFailure: true,
       },
       () => generateAndSaveCollectionQuiz({ userId: appUser.id, collection, count }),

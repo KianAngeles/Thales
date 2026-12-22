@@ -271,6 +271,14 @@ type MeteredTurnInput = {
   /** Promise to absorb usage above this turn's server-calculated hold. */
   capChargeAtHold?: boolean;
   /**
+   * Store the charge on the entry instead of what the providers used, so the
+   * usage panel shows a capped turn at what it cost the student. Needed by a
+   * capped turn that isn't a section Draft: the panel takes every absorbed
+   * credit off that one feature (`adjustForAbsorbedCredits`). The real cost
+   * stays in the "quote cap applied" log line.
+   */
+  storeChargedCredits?: boolean;
+  /**
    * Only Gemini can do this turn, so at the daily Gemini limit it is refused
    * here, before any hold. Needed by a caller that cannot report a refusal once
    * the work has started; elsewhere the chain refuses by itself.
@@ -356,9 +364,10 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
         entry.id,
         period.id,
         // Zero on the entry too, not only as the charge: the breakdown takes
-        // any difference between the two for an absorbed Draft overrun.
+        // any difference between the two off section writing.
         waive ? { ...accumulator, credits: 0 } : accumulator,
         input.capChargeAtHold ? hold : Infinity,
+        input.storeChargedCredits ?? false,
       );
       if (!(await cleanup) && settlement === cleanup) {
         settlement = undefined;
@@ -374,7 +383,8 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
 
 export type MeteredResult<T> = {
   value: T;
-  usage: UsageSnapshot;
+  /** Null when the work was done and charged but the balance couldn't be read. */
+  usage: UsageSnapshot | null;
 };
 
 /**
@@ -406,7 +416,14 @@ export async function runMetered<T>(
     throw error;
   }
 
-  return { value, usage: await turn.settle() };
+  try {
+    return { value, usage: await turn.settle() };
+  } catch (snapshotError) {
+    // The work is done and charged. Throwing here would call it a failure, and
+    // the student would pay for it again.
+    console.error("[usage] failed to read usage after a charge:", snapshotError);
+    return { value, usage: null };
+  }
 }
 
 async function finalize(
@@ -414,6 +431,7 @@ async function finalize(
   periodId: string,
   accumulator: UsageAccumulator,
   maximumCharge: number,
+  storeChargedCredits: boolean,
 ) {
   const actualCredits = accumulator.credits;
   const chargedCredits = Math.min(actualCredits, maximumCharge);
@@ -421,7 +439,7 @@ async function finalize(
     ? () => settleReservation({
       entryId,
       periodId,
-      actualCredits,
+      actualCredits: storeChargedCredits ? chargedCredits : actualCredits,
       chargedCredits,
       inputTokens: accumulator.inputTokens,
       outputTokens: accumulator.outputTokens,
@@ -436,8 +454,8 @@ async function finalize(
     try {
       const transitioned = await cleanup();
       if (transitioned && chargedCredits < actualCredits) {
-        // The entry holds the uncapped usage. This event identifies which
-        // overruns were capped among all RESEARCH_WRITING entries.
+        // The uncapped usage. An entry that stores its charge has it nowhere
+        // else, and the others don't say that they were capped.
         console.info("[usage] quote cap applied", { entryId, actualCredits, chargedCredits });
       }
       // A false transition means a previous attempt or the sweep won.

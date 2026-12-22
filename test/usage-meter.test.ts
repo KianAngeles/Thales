@@ -222,6 +222,35 @@ describe("usage reservation lifecycle", () => {
     expect(mocks.settle).not.toHaveBeenCalled();
   });
 
+  it("stores what was charged when the caller asks for it, logging the real cost", async () => {
+    const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await runMetered({ ...writingTurn, capChargeAtHold: true, storeChargedCredits: true }, async () => {
+      reportAttempt();
+      reportAttempt();
+    });
+
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualCredits: 12, chargedCredits: 12, inputTokens: 400, outputTokens: 600, geminiCalls: 2,
+    }));
+    expect(logger).toHaveBeenCalledExactlyOnceWith("[usage] quote cap applied", {
+      entryId: "entry-1", actualCredits: 28, chargedCredits: 12,
+    });
+  });
+
+  it("returns work that succeeded even when the usage can't be read after it", async () => {
+    const failure = new Error("database down");
+    const logger = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.snapshot.mockRejectedValue(failure);
+
+    await expect(runMetered(writingTurn, async () => {
+      reportAttempt();
+      return "saved";
+    })).resolves.toEqual({ value: "saved", usage: null });
+
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chargedCredits: 14 }));
+    expect(logger).toHaveBeenCalledExactlyOnceWith("[usage] failed to read usage after a charge:", failure);
+  });
+
   it("waives a failed run that asked for it, keeping its tokens and Gemini request", async () => {
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     const failure = new Error("unusable answer");
