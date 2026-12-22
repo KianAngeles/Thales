@@ -254,3 +254,31 @@ describe("the page's price equals the server's", () => {
     });
   });
 });
+
+describe("the count is charged once", () => {
+  // A 10-page PDF with no notes, summary or extraction: Gemini reads the file.
+  const size = studySourceSize([
+    {
+      title: "Ten pages",
+      notes: "",
+      summary: null,
+      hasPdfSource: true,
+      file: { mimeType: "application/pdf", dataBase64: Buffer.alloc(450_000).toString("base64") },
+      extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
+      extractedText: "",
+    },
+  ]);
+
+  it.each(KINDS)("scores every count the same (%s)", (kind) => {
+    const scores = [10, 20, 30].map(
+      (count) => estimateStudySet({ size, kind, count }).complexityScore,
+    );
+
+    expect(new Set(scores).size).toBe(1);
+  });
+
+  it("prices a 10-page PDF", () => {
+    expect(studySetPrices(size, "flashcards")).toEqual({ 10: 53, 20: 75, 30: 96 });
+    expect(studySetPrices(size, "quiz")).toEqual({ 10: 83, 20: 135, 30: 187 });
+  });
+});

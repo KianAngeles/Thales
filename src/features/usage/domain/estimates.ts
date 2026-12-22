@@ -14,7 +14,6 @@ import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/featu
 import {
   countReadableWords,
   limitStudySetCount,
-  MAX_STUDY_SET_ITEMS,
   type StudySetKind,
   type StudySetPrices,
 } from "@/src/features/documents/domain/study-set-size";
@@ -326,11 +325,11 @@ export function estimateStudySet(input: {
     // The ceiling is the estimate itself, so it is never clamped below it.
     maxOutputTokens: outputTokens,
     estimatedOutputTokens: outputTokens,
+    // No `requestedItems`: the count is already in the output tokens, and
+    // scoring it as complexity too would charge for it twice.
     signals: {
       hasPdf: input.size.hasPdf,
       documentCount: input.size.documentCount,
-      requestedItems: count,
-      maxRequestedItems: MAX_STUDY_SET_ITEMS,
     },
   });
 }
