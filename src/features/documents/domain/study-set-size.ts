@@ -61,3 +61,13 @@ export function limitStudySetCount(count: number, readableWords: number | null):
 
   return Math.min(count, Math.max(MIN_STUDY_SET_ITEMS, supported));
 }
+
+/**
+ * The count rule every provider is given, so which one answers cannot change
+ * how many come back.
+ */
+export function studySetCountRule(kind: StudySetKind, count: number) {
+  const one = kind === "flashcards" ? "flashcard" : "question";
+
+  return `- Create ${count} ${one}s. If the material does not support that many good, different ones, create as many as it does, down to ${MIN_STUDY_SET_ITEMS}. Never repeat a ${one} or pad with trivia. Never ask about the same fact twice in different words.`;
+}

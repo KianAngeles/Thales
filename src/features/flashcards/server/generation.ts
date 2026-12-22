@@ -75,6 +75,7 @@ export async function generateAndSaveDocumentFlashcards(input: {
     input.source ?? (await buildDocumentGroundingContext(document, input.supabase));
   const generated = await generateFlashcardsWithFallback(
     source,
+    8,
     (await readPreferences(userId)).preferredProvider,
   );
 

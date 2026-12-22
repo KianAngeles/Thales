@@ -186,6 +186,9 @@ export async function generateRemediationFlashcardsAction(
       async () =>
         generateFlashcardsWithFallback(
           syntheticSource,
+          // The usual size. Not limited by word count: each wrong answer is
+          // worth a card however briefly it was written.
+          8,
           (await readPreferences(appUser.id)).preferredProvider,
         ),
     );

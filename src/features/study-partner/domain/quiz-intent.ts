@@ -1,3 +1,9 @@
+import {
+  MAX_STUDY_SET_ITEMS,
+  MIN_STUDY_SET_ITEMS,
+  studySetCountRule,
+} from "@/src/features/documents/domain/study-set-size";
+
 // "Quiz me" is the one thing a student asks chat for that chat cannot
 // answer by talking: it is a request to *make* something. Detecting it is
 // deliberately done here with rules rather than by asking a model, for two
@@ -24,8 +30,10 @@ export type QuizIntent = {
 };
 
 /** The generator's own bounds — see quizSchema in ai/document-generation.ts. */
-export const MIN_QUIZ_QUESTIONS = 4;
-export const MAX_QUIZ_QUESTIONS = 10;
+export const MIN_QUIZ_QUESTIONS = MIN_STUDY_SET_ITEMS;
+export const MAX_QUIZ_QUESTIONS = MAX_STUDY_SET_ITEMS;
+/** When no number is asked for. Chat shows no price first, so this stays small. */
+export const DEFAULT_CHAT_QUIZ_QUESTIONS = 10;
 
 // "quiz", "test me", "practice questions". Deliberately not "test" alone:
 // "test my understanding of recursion" is a quiz request, but "how do I
@@ -56,25 +64,41 @@ const topicPattern =
 
 const countPattern = /\b(\d{1,2})\s*(?:-|\s)?\s*(?:questions?|items?|mcqs?|q)\b/i;
 
-const spelledCounts: Record<string, number> = {
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  twelve: 12,
-  fifteen: 15,
-  twenty: 20,
-};
+// In value order, so a word's place in the list gives its number.
+const unitWords = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const teenWords = [
+  "ten", "eleven", "twelve", "thirteen", "fourteen",
+  "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+];
+const tensWords = [
+  "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
 
-const spelledCountWords = Object.keys(spelledCounts).join("|");
+// A compound is matched whole, or "twenty-five" would read as five and leave
+// "twenty-" behind in the topic. Past thirty is matched for the same reason,
+// then clamped like digits.
+const spelledNumber = `(?:(?:${tensWords.join("|")})(?:[-\\s](?:${unitWords.join("|")}))?|${[
+  ...teenWords,
+  ...unitWords.slice(MIN_STUDY_SET_ITEMS - 1),
+].join("|")})`;
 
 const spelledCountPattern = new RegExp(
-  `\\b(${spelledCountWords})\\s+(?:questions?|items?)\\b`,
+  `\\b(${spelledNumber})\\s+(?:questions?|items?)\\b`,
   "i",
 );
+
+function spelledValue(words: string) {
+  const [first = "", unit] = words.toLowerCase().split(/[-\s]/);
+  const tens = tensWords.indexOf(first);
+
+  if (tens !== -1) {
+    return (tens + 2) * 10 + (unit ? unitWords.indexOf(unit) + 1 : 0);
+  }
+
+  const teen = teenWords.indexOf(first);
+
+  return teen === -1 ? unitWords.indexOf(first) + 1 : teen + 10;
+}
 
 const easyPattern = /\b(easy|easier|simple|simpler|basic|beginner|gentle|light)\b/i;
 const hardPattern =
@@ -90,7 +114,7 @@ const topicNoisePattern =
 // is read separately below and would only pollute the generation prompt.
 const topicCutPatterns = [
   new RegExp(
-    `\\b(?:with|using|containing|including)\\s+(?:only\\s+)?(?=\\d|${spelledCountWords})`,
+    `\\b(?:with|using|containing|including)\\s+(?:only\\s+)?(?=\\d|${spelledNumber})`,
     "i",
   ),
   /,?\s*(?:and\s+)?(?:please\s+)?(?:make|keep)\s+(?:it|them)\b/i,
@@ -127,15 +151,15 @@ function normalizeTopic(raw: string) {
 
 function readQuestionCount(message: string) {
   const digits = countPattern.exec(message)?.[1];
-  const spelled = spelledCountPattern.exec(message)?.[1]?.toLowerCase();
-  const requested = digits ? Number(digits) : spelled ? spelledCounts[spelled] : undefined;
+  const spelled = spelledCountPattern.exec(message)?.[1];
+  const requested = digits ? Number(digits) : spelled ? spelledValue(spelled) : undefined;
 
   if (!requested || !Number.isFinite(requested)) {
     return undefined;
   }
 
-  // Clamped rather than refused: "quiz me with 30 questions" is a clear ask
-  // the generator can only partly honour, and 10 questions is a far better
+  // Clamped rather than refused: "quiz me with 50 questions" is a clear ask
+  // the generator can only partly honour, and 30 questions is a far better
   // answer than an argument about the ceiling.
   return Math.min(Math.max(requested, MIN_QUIZ_QUESTIONS), MAX_QUIZ_QUESTIONS);
 }
@@ -180,15 +204,12 @@ export function detectQuizIntent(message: string): QuizIntent | null {
  * each provider so "10 hard questions on chapter 4" means the same thing
  * whichever model ends up writing the quiz.
  *
- * Replaces the default count rule rather than sitting alongside it: "up to
- * 10, scaled to the material" and "exactly 10" in the same prompt is an
- * instruction a small model resolves however it likes.
+ * One count rule, whether or not a number was asked for: two in the same
+ * prompt is an instruction a small model resolves however it likes.
  */
 export function buildQuizRequestRules(preferences?: QuizIntent): string[] {
   const rules = [
-    preferences?.questionCount
-      ? `- Create exactly ${preferences.questionCount} questions.`
-      : `- Create up to ${MAX_QUIZ_QUESTIONS} questions, scaled to how much the material supports — fewer for thin material, down to a minimum of ${MIN_QUIZ_QUESTIONS}.`,
+    studySetCountRule("quiz", preferences?.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS),
   ];
 
   if (preferences?.difficulty === "easy") {

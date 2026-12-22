@@ -23,10 +23,15 @@ import {
 } from "@/src/lib/ai/providers/index";
 import {
   buildQuizRequestRules,
-  MAX_QUIZ_QUESTIONS,
-  MIN_QUIZ_QUESTIONS,
+  DEFAULT_CHAT_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
+import {
+  MIN_STUDY_SET_ITEMS,
+  studySetCountRule,
+  type StudySetKind,
+} from "@/src/features/documents/domain/study-set-size";
+import { studySetOutputTokens } from "@/src/features/usage/domain/estimates";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
@@ -267,31 +272,82 @@ export async function generateSummaryWithFallback(
   );
 }
 
+// ------------------------------------------------------ cards and questions
+
+/** Longer than other calls: 30 items are a long answer for a free model. */
+const studySetTimeoutMs = 90_000;
+
+/** What a fallback needs to be asked for a whole set and to have it read. */
+function studySetOptions(kind: StudySetKind, count: number) {
+  return {
+    // Half as much again as the estimate, so a wordy set is not cut off.
+    maxTokens: Math.max(4096, Math.ceil(studySetOutputTokens(kind, count) * 1.5)),
+    timeoutMs: studySetTimeoutMs,
+    recoverRejected: true,
+  };
+}
+
+/**
+ * Drops a repeated prompt, compared without case, punctuation or extra spaces,
+ * then keeps the first `count`.
+ */
+export function cleanStudyItems<T extends { prompt: string }>(items: T[], count: number): T[] {
+  const seen = new Set<string>();
+
+  return items
+    .filter((item) => {
+      // Only punctuation goes, so any script keeps the letters and marks that
+      // tell its prompts apart.
+      const key = item.prompt
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/[\p{P}\s]+/gu, " ")
+        .trim();
+      const repeated = seen.has(key);
+      seen.add(key);
+      return !repeated;
+    })
+    .slice(0, count);
+}
+
+/** The minimum is checked after cleaning: repeats are not usable items. */
+function usableItems<T extends { prompt: string }>(items: T[], count: number, failure: string) {
+  const kept = cleanStudyItems(items, count);
+
+  if (kept.length < MIN_STUDY_SET_ITEMS) {
+    throw new Error(failure);
+  }
+
+  return kept;
+}
+
 // ------------------------------------------------------------- flashcards
 
-const flashcardSchema = {
-  type: "object",
-  properties: {
-    cards: {
-      type: "array",
-      minItems: 6,
-      maxItems: 8,
-      items: {
-        type: "object",
-        properties: {
-          prompt: { type: "string" },
-          answer: { type: "string" },
+function buildFlashcardSchema(count: number) {
+  return {
+    type: "object",
+    properties: {
+      cards: {
+        type: "array",
+        minItems: MIN_STUDY_SET_ITEMS,
+        maxItems: count,
+        items: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            answer: { type: "string" },
+          },
+          required: ["prompt", "answer"],
+          additionalProperties: false,
         },
-        required: ["prompt", "answer"],
-        additionalProperties: false,
       },
     },
-  },
-  required: ["cards"],
-  additionalProperties: false,
-} as const;
+    required: ["cards"],
+    additionalProperties: false,
+  } as const;
+}
 
-function parseFlashcards(payload: unknown): GeneratedFlashcard[] {
+function parseFlashcards(payload: unknown, count: number): GeneratedFlashcard[] {
   const cards = (payload as { cards?: Array<{ prompt?: unknown; answer?: unknown }> })?.cards;
 
   const cleaned = (Array.isArray(cards) ? cards : [])
@@ -301,16 +357,13 @@ function parseFlashcards(payload: unknown): GeneratedFlashcard[] {
     }))
     .filter((card) => card.prompt && card.answer);
 
-  if (cleaned.length < 4) {
-    throw new Error("The model did not return enough usable flashcards.");
-  }
-
-  return cleaned;
+  return usableItems(cleaned, count, "The model did not return enough usable flashcards.");
 }
 
 function buildFlashcardMessages(
   document: AiDocumentContext,
   grounding: FallbackGrounding,
+  count: number,
 ): ChatCompletionMessage[] {
   return [
     {
@@ -320,7 +373,7 @@ function buildFlashcardMessages(
         "Stay grounded in the provided material only.",
         "",
         "Rules:",
-        "- Create 8 cards unless the material is too thin, in which case create 6.",
+        studySetCountRule("flashcards", count),
         "- Each card needs a clear prompt and a concise answer.",
         "- Cover definitions, key concepts, important details, and relationships.",
         "- Never invent facts the source does not support.",
@@ -339,10 +392,12 @@ function buildFlashcardMessages(
 
 export async function generateFlashcardsWithFallback(
   document: AiDocumentContext,
+  count: number,
   preferredProvider?: PreferredProvider,
 ) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<GeneratedFlashcard[]>> = [];
+  const schema = buildFlashcardSchema(count);
 
   if (isGeminiConfigured()) {
     attempts.push({
@@ -352,20 +407,25 @@ export async function generateFlashcardsWithFallback(
       degradedGrounding: geminiDegraded(document),
       requiresFallbackGrounding: false,
       run: async () =>
-        (
-          await generateGeminiFlashcards({
-            title: document.title,
-            content: geminiSourceText(document),
-            summary: document.summary ?? undefined,
-            file: document.file
-              ? {
-                  name: document.fileName || "document.pdf",
-                  mimeType: document.file.mimeType,
-                  dataBase64: document.file.dataBase64,
-                }
-              : undefined,
-          })
-        ).cards,
+        usableItems(
+          (
+            await generateGeminiFlashcards({
+              title: document.title,
+              content: geminiSourceText(document),
+              summary: document.summary ?? undefined,
+              count,
+              file: document.file
+                ? {
+                    name: document.fileName || "document.pdf",
+                    mimeType: document.file.mimeType,
+                    dataBase64: document.file.dataBase64,
+                  }
+                : undefined,
+            })
+          ).cards,
+          count,
+          "Gemini did not return enough usable flashcards.",
+        ),
     });
   }
 
@@ -386,12 +446,14 @@ export async function generateFlashcardsWithFallback(
                 provider,
                 document,
                 grounding,
-                (fitted) => buildFlashcardMessages(document, fitted),
-                flashcardSchema,
+                (fitted) => buildFlashcardMessages(document, fitted, count),
+                schema,
               ),
+              count,
             ),
-            { schemaName: "flashcards", schema: flashcardSchema },
+            { schemaName: "flashcards", schema, ...studySetOptions("flashcards", count) },
           ),
+          count,
         ),
     });
   }
@@ -407,19 +469,17 @@ export async function generateFlashcardsWithFallback(
 
 // ------------------------------------------------------------------ quiz
 
-// Built per request rather than declared once: a student who asked for 8
-// questions should have the structured-output schema enforce 8, not leave
-// it to the model to remember halfway through the array.
-function buildQuizSchema(preferences?: QuizIntent) {
-  const questionCount = preferences?.questionCount;
-
+// Built per request rather than declared once: the schema caps the set at what
+// was asked for, rather than leaving it to the model to remember halfway
+// through the array.
+function buildQuizSchema(count: number) {
   return {
     type: "object",
     properties: {
       questions: {
         type: "array",
-        minItems: questionCount ?? MIN_QUIZ_QUESTIONS,
-        maxItems: questionCount ?? MAX_QUIZ_QUESTIONS,
+        minItems: MIN_STUDY_SET_ITEMS,
+        maxItems: count,
         items: {
           type: "object",
           properties: {
@@ -443,7 +503,7 @@ function buildQuizSchema(preferences?: QuizIntent) {
   } as const;
 }
 
-function parseQuizQuestions(payload: unknown): GeneratedQuizQuestion[] {
+function parseQuizQuestions(payload: unknown, count: number): GeneratedQuizQuestion[] {
   const questions = (payload as { questions?: unknown[] })?.questions;
 
   const cleaned = (Array.isArray(questions) ? questions : [])
@@ -475,11 +535,7 @@ function parseQuizQuestions(payload: unknown): GeneratedQuizQuestion[] {
         question.correctChoice < 4,
     );
 
-  if (cleaned.length < 4) {
-    throw new Error("The model did not return enough usable quiz questions.");
-  }
-
-  return cleaned;
+  return usableItems(cleaned, count, "The model did not return enough usable quiz questions.");
 }
 
 function buildQuizMessages(
@@ -528,6 +584,8 @@ export async function generateQuizWithFallback(
 ) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<GeneratedQuizQuestion[]>> = [];
+  const count = preferences?.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS;
+  const schema = buildQuizSchema(count);
 
   if (isGeminiConfigured()) {
     attempts.push({
@@ -537,21 +595,25 @@ export async function generateQuizWithFallback(
       degradedGrounding: geminiDegraded(document),
       requiresFallbackGrounding: false,
       run: async () =>
-        (
-          await generateGeminiQuiz({
-            title: document.title,
-            content: geminiSourceText(document),
-            summary: document.summary ?? undefined,
-            preferences,
-            file: document.file
-              ? {
-                  name: document.fileName || "document.pdf",
-                  mimeType: document.file.mimeType,
-                  dataBase64: document.file.dataBase64,
-                }
-              : undefined,
-          })
-        ).questions,
+        usableItems(
+          (
+            await generateGeminiQuiz({
+              title: document.title,
+              content: geminiSourceText(document),
+              summary: document.summary ?? undefined,
+              preferences,
+              file: document.file
+                ? {
+                    name: document.fileName || "document.pdf",
+                    mimeType: document.file.mimeType,
+                    dataBase64: document.file.dataBase64,
+                  }
+                : undefined,
+            })
+          ).questions,
+          count,
+          "Gemini did not return enough usable quiz questions.",
+        ),
     });
   }
 
@@ -573,16 +635,18 @@ export async function generateQuizWithFallback(
                 document,
                 grounding,
                 (fitted) => buildQuizMessages(document, fitted, preferences),
-                buildQuizSchema(preferences),
+                schema,
               ),
               preferences,
             ),
             {
               schemaName: "quiz",
-              schema: buildQuizSchema(preferences),
+              schema,
               temperature: 0.3,
+              ...studySetOptions("quiz", count),
             },
           ),
+          count,
         ),
     });
   }
