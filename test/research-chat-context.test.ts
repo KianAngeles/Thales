@@ -10,6 +10,7 @@ vi.mock("@/src/lib/db/client", () => ({
 import {
   CARD_TEXT_MAX_LENGTH,
   MAX_CARD_FINDINGS,
+  MAX_CARD_LIMITATIONS,
   MAX_SYNTHESIS_SOURCES,
 } from "@/src/features/research/domain/limits";
 import { truncateGrounding } from "@/src/lib/ai/grounding/fallback";
@@ -99,6 +100,8 @@ describe("buildResearchChatContext", () => {
         .replace(/^\[S\d+\./gm, "[S#.");
 
     expect(cardOf(ctx, "s3")).toBe(cardOf(all, "s3"));
+    expect(text).toContain("\n[S1.1] school lunches finding");
+    expect(all!.document.extractedText).toContain("\n[S4.1] school lunches finding");
     expect(ctx!.findingIdsBySource).toEqual({ s3: ["f3"], s5: ["f5"] });
   });
 
@@ -150,7 +153,7 @@ describe("buildResearchChatContext", () => {
     expect(ctx!.document.extractedText).not.toContain(NOT_SENT_HEADER);
   });
 
-  it("keeps the largest pack whole, with its labels, inside the limit on document text", async () => {
+  it("keeps the largest pack, every card cut to fit and labelled, inside the limit on document text", async () => {
     const long = (label: string) => `${label} ${"x".repeat(CARD_TEXT_MAX_LENGTH)}`.slice(0, CARD_TEXT_MAX_LENGTH);
     mocks.findMany.mockResolvedValue(Array.from({ length: MAX_SYNTHESIS_SOURCES }, (_, i) => ({
       ...row(0),
@@ -160,12 +163,14 @@ describe("buildResearchChatContext", () => {
       sourceCard: {
         ...row(0).sourceCard,
         objective: long("Objective"),
-        findings: Array.from({ length: MAX_CARD_FINDINGS }, (_, n) => ({ id: `f${n}`, claim: `Finding ${n + 1} ${"x".repeat(230)}`, pageRef: "p. 1" })),
+        findings: Array.from({ length: MAX_CARD_FINDINGS }, (_, n) => ({ id: `f${n}`, claim: `Finding ${n + 1}`, pageRef: "p. 1" })),
+        limitations: Array.from({ length: MAX_CARD_LIMITATIONS }, () => long("Limitation")),
       },
     })));
     const text = (await buildResearchChatContext("u", "p", "T"))!.document.extractedText;
 
-    expect(text).toContain(`\n[S${MAX_SYNTHESIS_SOURCES}.${MAX_CARD_FINDINGS}] Finding ${MAX_CARD_FINDINGS} `);
+    expect(text).toContain(`\n[S${MAX_SYNTHESIS_SOURCES}.${MAX_CARD_FINDINGS}] Finding ${MAX_CARD_FINDINGS} (p. 1)`);
+    expect(text.match(/\[This card was truncated to fit the pack\.\]/g)).toHaveLength(MAX_SYNTHESIS_SOURCES);
     expect(truncateGrounding(text)).toBe(text);
   });
 
