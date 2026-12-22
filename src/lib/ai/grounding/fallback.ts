@@ -32,6 +32,12 @@ export type AiDocumentContext = {
   extractionStatus: DocumentExtractionStatus;
   extractedText: string;
   /**
+   * Words of notes and extracted text, for a context whose `notes` also hold
+   * headings and summaries. `null` means they can't be counted. Left out, they
+   * are counted from the fields above.
+   */
+  readableWords?: number | null;
+  /**
    * The documents a collection's `notes` were composed from. Present only for
    * a collection, so fitting to a provider can re-share the budget across
    * every document instead of cutting the composite as one text.
