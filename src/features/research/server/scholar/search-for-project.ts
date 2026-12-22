@@ -8,7 +8,7 @@ import { discoverScholarWorks, searchScholarSchema } from "./discovery";
 type Discovery = Awaited<ReturnType<typeof discoverScholarWorks>>;
 
 export type ScholarProjectSearch =
-  | { ok: true; results: ScholarResult[]; pages: Discovery["pages"]; failed: string[] }
+  | { ok: true; results: ScholarResult[]; pages: Discovery["pages"]; failed: string[]; searchedFor?: string }
   | { ok: false; reason: "unavailable" | "rate-limited"; retryAfterSeconds?: number };
 
 /**
@@ -49,7 +49,7 @@ export async function searchScholarForProject(input: {
       seenDois.add(doi);
       return true;
     });
-    return { ok: true, results, pages: response.pages, failed: response.failed };
+    return { ok: true, results, pages: response.pages, failed: response.failed, searchedFor: response.searchedFor };
   } finally {
     await cleanup;
   }

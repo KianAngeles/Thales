@@ -2,7 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 import { scholarSearchLengths, type ScholarProvider, type ScholarResult } from "@/src/features/research/domain/scholar";
-import { lookupOpenAlexDoi, searchOpenAlex } from "./openalex";
+import { lookupOpenAlexDoi } from "./openalex";
+import { searchOpenAlexText } from "./openalex-text";
 import { lookupCrossrefDoi, searchCrossref } from "./crossref";
 import { lookupArxiv, normalizeArxivId, searchArxiv } from "./arxiv";
 import { enrichScholarResults } from "./semantic-scholar";
@@ -11,7 +12,11 @@ import { normalizeDoi } from "./normalize";
 const activeProvider = z.enum(["openalex", "crossref", "arxiv"]);
 const pageLimit = z.number().int().min(1).max(25);
 const pagination = z.discriminatedUnion("provider", [
-  z.object({ provider: z.literal("openalex"), limit: pageLimit, cursor: z.string().min(1).max(4096) }),
+  z.object({
+    provider: z.literal("openalex"), limit: pageLimit, cursor: z.string().min(1).max(4096),
+    // Missing on pages stored before keyword searches, which continue with the typed query.
+    keywords: z.string().min(3).max(300).optional(),
+  }),
   z.object({ provider: z.enum(["crossref", "arxiv"]), limit: pageLimit, offset: z.number().int().min(1).max(30_000) }),
 ]);
 
@@ -37,7 +42,7 @@ export const searchScholarSchema = z.object({
 type Search = z.infer<typeof searchScholarSchema>;
 type NextPage = z.infer<typeof pagination>;
 type ActiveProvider = z.infer<typeof activeProvider>;
-type Page = { results: ScholarResult[]; next: NextPage | null };
+type Page = { results: ScholarResult[]; next: NextPage | null; searchedFor?: string };
 
 async function searchProvider(
   search: Search,
@@ -46,11 +51,7 @@ async function searchProvider(
   page?: NextPage,
 ): Promise<Page> {
   if (provider === "openalex") {
-    const result = await searchOpenAlex({ ...search, limit, cursor: page?.provider === "openalex" ? page.cursor : null });
-    return {
-      results: result.results,
-      next: result.nextCursor ? { provider, limit, cursor: result.nextCursor } : null,
-    };
+    return searchOpenAlexText(search, limit, page?.provider === "openalex" ? page : undefined);
   }
 
   const offset = page && page.provider !== "openalex" ? page.offset : 0;
@@ -99,9 +100,9 @@ export async function discoverScholarWorks(search: Search, field: string | null,
     const [primary, preprints] = await Promise.all([
       (async () => {
         const openAlex = await attempt("openalex", limit);
-        if (openAlex?.results.length) return openAlex;
-        if (search.openAccessOnly || search.type === "review") return openAlex;
-        return (await attempt("crossref", limit)) ?? openAlex;
+        // Crossref covers an outage. An empty answer stays empty rather than off topic.
+        if (openAlex || search.openAccessOnly || search.type === "review") return openAlex;
+        return attempt("crossref", limit);
       })(),
       includeArxiv ? attempt("arxiv", preprintLimit) : null,
     ]);
@@ -116,6 +117,7 @@ export async function discoverScholarWorks(search: Search, field: string | null,
     unavailable: answered.length === 0,
     failed,
     pages: [...pages.flatMap((page) => page?.next ? [page.next] : []), ...retryPages],
+    searchedFor: pages.find((page) => page?.searchedFor)?.searchedFor,
   };
 }
 
