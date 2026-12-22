@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import type { Prisma } from "@prisma/client";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The priced AI details step. It runs only from these actions, after a shown
 // price, and what it charges can never exceed that price.
@@ -7,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   revalidatePath: vi.fn(),
   findMany: vi.fn(),
+  executeRaw: vi.fn(),
   applyExtractedMetadata: vi.fn(),
   refreshAccessTier: vi.fn(),
   extractSourceMetadata: vi.fn(),
@@ -18,7 +22,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/src/lib/db/client", () => ({
-  prisma: { researchSource: { findMany: mocks.findMany } },
+  prisma: {
+    researchSource: { findMany: mocks.findMany },
+    $executeRaw: mocks.executeRaw,
+  },
 }));
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: mocks.requireUser,
@@ -50,8 +57,14 @@ import {
   fillAiDetailsAction,
   quoteAiDetailsAction,
 } from "@/src/features/research/actions/ai-source-details";
+import {
+  AI_DETAILS_CLAIM_MS,
+  claimAiDetails,
+  releaseAiDetailsClaim,
+} from "@/src/features/research/server/ai-source-details";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { UsageLimitError } from "@/src/features/usage/server/meter";
+import { prepareProjectReview } from "@/src/features/research/server/readiness";
 
 const PER_SOURCE = 4;
 
@@ -93,6 +106,7 @@ beforeEach(() => {
   mocks.requireUser.mockResolvedValue({ id: "user-1", timeZone: "Asia/Manila" });
   mocks.readOwnedProject.mockResolvedValue({ id: "p1", archivedAt: null });
   mocks.findMany.mockResolvedValue([row("s1"), row("s2")]);
+  mocks.executeRaw.mockResolvedValue(1);
   mocks.estimateGeneration.mockReturnValue({ credits: PER_SOURCE });
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
   mocks.applyExtractedMetadata.mockResolvedValue(true);
@@ -407,5 +421,411 @@ describe("wording when nothing is eligible", () => {
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], PER_SOURCE));
 
     expect(state.message).toBe("These papers already have details, or could not be read.");
+  });
+});
+
+// A small in-memory table, so these tests exercise the claim's conditions and
+// not canned counts. The claim and release are raw SQL, and they run as
+// written in Postgres (PGlite), on a copy of the rows in a table built with the
+// real migration; what they changed is copied back.
+let pg: PGlite;
+let pgQueue: Promise<unknown> = Promise.resolve();
+const iso = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
+
+beforeAll(async () => {
+  pg = new PGlite();
+  await pg.exec(`CREATE TABLE "ResearchSource" (
+    "id" TEXT PRIMARY KEY, "userId" TEXT NOT NULL, "projectId" TEXT NOT NULL,
+    "metadataVerified" BOOLEAN NOT NULL, "year" INTEGER, "updatedAt" TIMESTAMP(3) NOT NULL)`);
+  await pg.exec(readFileSync("prisma/migrations/20261221150000_ai_details_claim/migration.sql", "utf8"));
+});
+type FakeRow = ReturnType<typeof row> & {
+  userId: string;
+  projectId: string;
+  metadataVerified: boolean;
+  aiDetailsClaimedAt: Date | null;
+  updatedAt: Date;
+};
+
+type Where = {
+  id?: string | { in: string[] };
+  userId?: string;
+  projectId?: string;
+  metadataVerified?: boolean;
+  year?: number | null;
+};
+
+function makeTable(ids: string[]) {
+  let tick = 1_700_000_000_000;
+  const nextTick = () => new Date((tick += 1000));
+  const rows: FakeRow[] = ids.map((id) => ({
+    ...row(id),
+    userId: "user-1",
+    projectId: "p1",
+    metadataVerified: false,
+    aiDetailsClaimedAt: null,
+    updatedAt: nextTick(),
+  }));
+
+  function matches(r: FakeRow, where: Where): boolean {
+    if (where.id !== undefined) {
+      const ok = typeof where.id === "string" ? r.id === where.id : where.id.in.includes(r.id);
+      if (!ok) return false;
+    }
+    if (where.userId !== undefined && r.userId !== where.userId) return false;
+    if (where.projectId !== undefined && r.projectId !== where.projectId) return false;
+    if (where.metadataVerified !== undefined && r.metadataVerified !== where.metadataVerified) return false;
+    if (where.year !== undefined && r.year !== where.year) return false;
+    return true;
+  }
+
+  return {
+    rows,
+    find: (id: string) => rows.find((r) => r.id === id)!,
+    findMany: async ({ where }: { where: Where }) =>
+      rows.filter((r) => matches(r, where)).map((r) => ({ ...r })),
+    executeRaw: (sql: Prisma.Sql) => {
+      const run = pgQueue.then(async () => {
+        await pg.exec(`DELETE FROM "ResearchSource"`);
+        for (const r of rows) {
+          await pg.query(
+            `INSERT INTO "ResearchSource" ("id","userId","projectId","metadataVerified","year","updatedAt","aiDetailsClaimedAt")
+             VALUES ($1, $2, $3, $4, $5, $6::timestamp(3), $7::timestamp(3))`,
+            [r.id, r.userId, r.projectId, r.metadataVerified, r.year, r.updatedAt.toISOString(), r.aiDetailsClaimedAt?.toISOString() ?? null],
+          );
+        }
+        const result = await pg.query(sql.text, sql.values);
+        const after = await pg.query<{ id: string; claimed: string | null; updated: string }>(
+          `SELECT "id", to_char("aiDetailsClaimedAt", ${iso}) AS "claimed", to_char("updatedAt", ${iso}) AS "updated" FROM "ResearchSource"`,
+        );
+        for (const { id, claimed, updated } of after.rows) {
+          const r = rows.find((candidate) => candidate.id === id)!;
+          r.aiDetailsClaimedAt = claimed ? new Date(claimed) : null;
+          r.updatedAt = new Date(updated);
+        }
+        return result.affectedRows ?? 0;
+      });
+      pgQueue = run.catch(() => undefined);
+      return run;
+    },
+  };
+}
+
+function useTable(table: ReturnType<typeof makeTable>) {
+  mocks.findMany.mockImplementation(table.findMany);
+  mocks.executeRaw.mockImplementation(table.executeRaw);
+  // Like the real guarded write: a filled source gets a year and drops out.
+  mocks.applyExtractedMetadata.mockImplementation(async (_user: string, id: string) => {
+    table.find(id).year = 2019 as never;
+    return true;
+  });
+}
+
+const REVIEW_PROJECT = { title: "Sleep", field: null, researchQuestion: "Does sleep help memory?", subQuestions: [] } as never;
+
+/** A saved AI review (both halves) made at this revision. */
+function savedReview(revision: string) {
+  const base = { provider: "GEMINI", model: "m", updatedAt: new Date(0), sourceIds: ["s1"], degradedGrounding: false };
+  const questions = Array.from({ length: 10 }, (_, i) => ({ group: "methods", sectionId: "x", question: `Q${i}?` }));
+  return [
+    { ...base, kind: "READINESS_REPORT", content: { revision, findings: [], excerptedSections: 0 } },
+    { ...base, kind: "DEFENSE_QUESTIONS", content: { revision, questions } },
+  ];
+}
+
+const FOUND = {
+  title: "T",
+  authors: [{ family: "R", given: "A." }],
+  year: 2019,
+  publication: "J",
+  doi: "",
+  metadataVerified: false,
+};
+
+describe("claiming a source before it is charged", () => {
+  it("a claim newer than 10 minutes blocks; an older one does not", async () => {
+    const now = new Date();
+    const table = makeTable(["s1", "s2"]);
+    table.find("s1").aiDetailsClaimedAt = new Date(now.getTime() - 9 * 60 * 1000);
+    table.find("s2").aiDetailsClaimedAt = new Date(now.getTime() - 11 * 60 * 1000);
+    useTable(table);
+
+    expect(AI_DETAILS_CLAIM_MS).toBe(10 * 60 * 1000);
+    expect(await claimAiDetails("user-1", "p1", "s1", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "s2", now)).toBe(true);
+    expect(table.find("s2").aiDetailsClaimedAt).toEqual(now);
+  });
+
+  it("refuses a claim when the claim column is not what it was when the run listed the paper", async () => {
+    const now = new Date();
+    const table = makeTable(["s1"]);
+    table.find("s1").aiDetailsClaimedAt = new Date(now.getTime() - 20 * 60 * 1000);
+    useTable(table);
+
+    // Listed as unclaimed, but another run has claimed and released it since.
+    expect(await claimAiDetails("user-1", "p1", "s1", now, null)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "s1", now, new Date(0))).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "s1", now, table.find("s1").aiDetailsClaimedAt)).toBe(true);
+  });
+
+  it("an unlisted-claim argument of null matches a never-claimed paper, and omitting it matches anything free", async () => {
+    const now = new Date();
+    const table = makeTable(["s1", "s2"]);
+    useTable(table);
+
+    expect(await claimAiDetails("user-1", "p1", "s1", now, null)).toBe(true);
+    expect(await claimAiDetails("user-1", "p1", "s2", now)).toBe(true);
+  });
+
+  it("refuses another user's source, one in another project, a confirmed one and one with a year", async () => {
+    const now = new Date();
+    const table = makeTable(["theirs", "elsewhere", "confirmed", "dated", "mine"]);
+    table.find("theirs").userId = "user-2";
+    table.find("elsewhere").projectId = "p2";
+    table.find("confirmed").metadataVerified = true;
+    table.find("dated").year = 2020 as never;
+    useTable(table);
+
+    expect(await claimAiDetails("user-1", "p1", "theirs", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "elsewhere", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "confirmed", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "dated", now)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "mine", now)).toBe(true);
+  });
+
+  it("release only clears its own claim", async () => {
+    const older = new Date(Date.now() - 60_000);
+    const newer = new Date();
+    const table = makeTable(["s1"]);
+    table.find("s1").aiDetailsClaimedAt = newer;
+    useTable(table);
+
+    await releaseAiDetailsClaim("user-1", "s1", older);
+    expect(table.find("s1").aiDetailsClaimedAt).toEqual(newer);
+    expect(await claimAiDetails("user-1", "p1", "s1", new Date(), newer)).toBe(false);
+
+    // Releasing writes an already expired time, so a retry in the same
+    // millisecond can claim it at once, and a run that listed it earlier cannot.
+    await releaseAiDetailsClaim("user-1", "s1", newer);
+    expect(table.find("s1").aiDetailsClaimedAt).toEqual(new Date(newer.getTime() - AI_DETAILS_CLAIM_MS - 1));
+    expect(await claimAiDetails("user-1", "p1", "s1", newer, null)).toBe(false);
+    expect(await claimAiDetails("user-1", "p1", "s1", newer, table.find("s1").aiDetailsClaimedAt)).toBe(true);
+  });
+
+  it("release never throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.executeRaw.mockRejectedValue(new Error("db down"));
+
+    await expect(releaseAiDetailsClaim("user-1", "s1", new Date())).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("two concurrent fills of the same source meter and extract once", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    mocks.extractSourceMetadata.mockImplementation(async () => {
+      await gate;
+      return FOUND;
+    });
+
+    const a = fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+    const b = fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    open();
+    const [first, second] = await Promise.all([a, b]);
+
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    expect(mocks.extractSourceMetadata).toHaveBeenCalledTimes(1);
+    expect((first.filled ?? 0) + (second.filled ?? 0)).toBe(1);
+  });
+
+  it("two concurrent fills of several papers charge each once and count only their own", async () => {
+    const table = makeTable(["s1", "s2", "s3"]);
+    useTable(table);
+    mocks.extractSourceMetadata.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return FOUND;
+    });
+
+    const [first, second] = await Promise.all([
+      fillAiDetailsAction({}, fillForm(["s1", "s2", "s3"], 3 * PER_SOURCE)),
+      fillAiDetailsAction({}, fillForm(["s1", "s2", "s3"], 3 * PER_SOURCE)),
+    ]);
+
+    expect(mocks.runMetered).toHaveBeenCalledTimes(3);
+    expect(mocks.applyExtractedMetadata).toHaveBeenCalledTimes(3);
+    expect((first.filled ?? 0) + (second.filled ?? 0)).toBe(3);
+    const titles = mocks.extractSourceMetadata.mock.calls.map(([input]) => input.fileNameTitle).sort();
+    expect(titles).toEqual(["s1.pdf", "s2.pdf", "s3.pdf"]);
+  });
+
+  it("a paper the model found nothing for is charged once even when another run reaches it later", async () => {
+    // Nothing found means charged but still eligible, so only the changed
+    // claim column keeps the slower run from paying for s2 again.
+    const table = makeTable(["s1", "s2"]);
+    useTable(table);
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    mocks.extractSourceMetadata.mockImplementation(async (input: { fileNameTitle: string }) => {
+      if (input.fileNameTitle === "s1.pdf") await gate;
+      return null;
+    });
+
+    const slow = fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+    const fast = fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+    await fast;
+    open();
+    await slow;
+
+    const titles = mocks.extractSourceMetadata.mock.calls.map(([input]) => input.fileNameTitle).sort();
+    expect(titles).toEqual(["s1.pdf", "s2.pdf"]);
+    expect(mocks.runMetered).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases the claim after a failed extraction, so an immediate second fill runs", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.extractSourceMetadata.mockRejectedValueOnce(new Error("provider blip"));
+
+    await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    const again = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+    expect(again.filled).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("a usage limit releases the claim and still stops the loop", async () => {
+    const table = makeTable(["s1", "s2"]);
+    useTable(table);
+    mocks.runMetered.mockRejectedValue(limitError());
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.message).toContain("document AI requests");
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    expect(await claimAiDetails("user-1", "p1", "s1", new Date(), table.find("s1").aiDetailsClaimedAt)).toBe(true);
+  });
+
+  it("a usage limit still stops the loop when the release itself fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.executeRaw.mockResolvedValueOnce(1).mockRejectedValue(new Error("db down"));
+    mocks.runMetered.mockRejectedValue(limitError());
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.message).toContain("document AI requests");
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("an unrelated write to a waiting paper does not make the run skip it", async () => {
+    const table = makeTable(["s1", "s2"]);
+    useTable(table);
+    mocks.extractSourceMetadata.mockImplementation(async (input: { fileNameTitle: string }) => {
+      // Triage, saving a card or attaching a PDF while s1 is running.
+      if (input.fileNameTitle === "s1.pdf") table.find("s2").updatedAt = new Date(Date.now() + 5000);
+      return FOUND;
+    });
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.filled).toBe(2);
+    expect(mocks.runMetered).toHaveBeenCalledTimes(2);
+  });
+
+  it("fills a paper whose claim is 11 minutes old", async () => {
+    const table = makeTable(["s1"]);
+    table.find("s1").aiDetailsClaimedAt = new Date(Date.now() - 11 * 60 * 1000);
+    useTable(table);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(state.filled).toBe(1);
+  });
+
+  it("a claim write that commits but reports an error is released, and nothing was metered", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.executeRaw.mockImplementationOnce(async (sql: Prisma.Sql) => {
+      await table.executeRaw(sql);
+      throw new Error("connection dropped");
+    });
+
+    const failed = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+    expect(failed.filled).toBe(0);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
+
+    const again = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+    expect(again.filled).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("a run that lost the claim does not release the winner's", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    const held = new Date();
+    table.find("s1").aiDetailsClaimedAt = held;
+
+    await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(table.find("s1").aiDetailsClaimedAt).toEqual(held);
+  });
+
+  it("a fill that finds nothing leaves updatedAt alone, so a saved project review stays current", async () => {
+    const table = makeTable(["s1"]);
+    useTable(table);
+    mocks.extractSourceMetadata.mockResolvedValue(null);
+    const before = table.find("s1").updatedAt;
+    const review = (artifacts: unknown[] = []) =>
+      prepareProjectReview(REVIEW_PROJECT, [], [], [{ ...table.find("s1"), state: "READ" }] as never, artifacts as never);
+    const saved = savedReview(review().revision);
+    expect(review(saved).saved?.outdated).toBe(false);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1"], PER_SOURCE));
+
+    expect(state.filled).toBe(0);
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+    // The claim and its release did run: the column moved on.
+    expect(table.find("s1").aiDetailsClaimedAt).not.toBeNull();
+    expect(table.find("s1").updatedAt).toEqual(before);
+    expect(review(saved).saved?.outdated).toBe(false);
+  });
+
+  it("counts the papers it skipped because another run holds them, and charges none of them", async () => {
+    const table = makeTable(["s1", "s2", "s3"]);
+    table.find("s1").aiDetailsClaimedAt = new Date();
+    table.find("s3").aiDetailsClaimedAt = new Date();
+    useTable(table);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2", "s3"], 3 * PER_SOURCE));
+
+    expect(state).toEqual({ filled: 1, skipped: 2 });
+    expect(mocks.runMetered).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports skipped papers beside a usage limit", async () => {
+    const table = makeTable(["s1", "s2"]);
+    table.find("s1").aiDetailsClaimedAt = new Date();
+    useTable(table);
+    mocks.runMetered.mockRejectedValue(limitError());
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state).toMatchObject({ filled: 0, skipped: 1 });
+    expect(state.message).toContain("document AI requests");
+  });
+
+  it("skips a source another run holds, without metering it", async () => {
+    mocks.executeRaw.mockResolvedValue(0);
+
+    const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
+
+    expect(state.filled).toBe(0);
+    expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 });

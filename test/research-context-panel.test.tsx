@@ -539,6 +539,175 @@ it("opens as a sheet when the chat and panel minimums do not fit", () => {
   expect(screen.getByRole("dialog")).toBeTruthy();
 });
 
+it("lands on a hash target when a link reaches the tab that is already open", async () => {
+  // "Next step" uses scroll={false}, which also stops the router's own hash
+  // scroll, so the panel has to land on the target itself.
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?chat=chat-1&panel=citations");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const element = () => <ProjectContextProvider userId="owner"><MeasuredContextPanel data={fixtures()} /></ProjectContextProvider>;
+  const view = render(element());
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(aside.scrollTop).toBe(0);
+
+  window.history.pushState(null, "", root + "?panel=citations#context-uncited-heading");
+  view.rerender(element());
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+  rect.mockRestore();
+});
+
+it("lands on a hash target under StrictMode, whose remount cancels the first frame", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=citations#context-uncited-heading");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  render(<StrictMode><ProjectContextProvider userId="owner"><MeasuredContextPanel data={fixtures()} /></ProjectContextProvider></StrictMode>);
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+  rect.mockRestore();
+});
+
+it("lands when a link keeps the chat open and its query is in another order", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?chat=chat-1&panel=citations");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const element = () => <ProjectContextProvider userId="owner"><MeasuredContextPanel data={fixtures()} /></ProjectContextProvider>;
+  const view = render(element());
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(aside.scrollTop).toBe(0);
+
+  // The href Next step builds: its own query, with the open chat added.
+  window.history.pushState(null, "", root + "?panel=citations&chat=chat-1#context-uncited-heading");
+  view.rerender(element());
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+  rect.mockRestore();
+});
+
+/** Stands in for the Next step link: asks the panel to land as it navigates. */
+function LandingLink({ hash }: { hash: string }) {
+  const panel = useResearchContextPanel() as { landOn?: (hash: string) => void } | null;
+  return <button type="button" onClick={() => panel?.landOn?.(hash)}>Next step</button>;
+}
+
+it("lands on a Next step target even when the query is unchanged, and again after the student scrolls away", async () => {
+  // A new chat's first reply leaves ?panel=…&chat=X: the Next step link has
+  // the same query plus a hash, so only an explicit request can land it.
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=citations&chat=chat-1");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  render(<ProjectContextProvider userId="owner">
+    <LandingLink hash="context-uncited-heading" /><MeasuredContextPanel data={fixtures()} />
+  </ProjectContextProvider>);
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(aside.scrollTop).toBe(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+  window.history.pushState(null, "", root + "?panel=citations&chat=chat-1#context-uncited-heading");
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+
+  aside.scrollTop = 100;
+  fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+  await waitFor(() => expect(aside.scrollTop).toBe(952));
+  rect.mockRestore();
+});
+
+it("lands a Next step request once the tab it opens has rendered", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?chat=chat-1&panel=question");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const element = () => <ProjectContextProvider userId="owner">
+    <LandingLink hash="context-uncited-heading" /><MeasuredContextPanel data={fixtures()} />
+  </ProjectContextProvider>;
+  const view = render(element());
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+
+  // Asked as the link navigates, before the citations tab is shown.
+  fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  window.history.pushState(null, "", root + "?chat=chat-1&panel=citations#context-uncited-heading");
+  view.rerender(element());
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+
+  // Answered once: a later re-render leaves the student's scroll alone.
+  aside.scrollTop = 100;
+  view.rerender(element());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(aside.scrollTop).toBe(100);
+  rect.mockRestore();
+});
+
+it("keeps a landing request made on a URL that still shows an older hash", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=citations&chat=chat-1#context-older");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const element = () => <ProjectContextProvider userId="owner">
+    <LandingLink hash="context-uncited-heading" /><MeasuredContextPanel data={fixtures()} />
+  </ProjectContextProvider>;
+  const view = render(element());
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+  window.history.pushState(null, "", root + "?panel=citations&chat=chat-1#context-uncited-heading");
+  view.rerender(element());
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+  rect.mockRestore();
+});
+
+it("drops a landing request that never landed once the URL brings another hash", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?chat=chat-1&panel=sources");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const element = () => <ProjectContextProvider userId="owner">
+    <LandingLink hash="nowhere-in-the-panel" /><MeasuredContextPanel data={fixtures()} />
+  </ProjectContextProvider>;
+  const view = render(element());
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // A later link to another target must still land on its own hash.
+  window.history.pushState(null, "", root + "?chat=chat-1&panel=citations#context-uncited-heading");
+  view.rerender(element());
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+  rect.mockRestore();
+});
+
+it("does not land again when only the query changes and the hash is the one it already landed on", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=citations#context-uncited-heading");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const element = () => <ProjectContextProvider userId="owner"><MeasuredContextPanel data={fixtures()} /></ProjectContextProvider>;
+  const view = render(element());
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+
+  // The student scrolls the panel, then a new chat's first reply adds ?chat=
+  // to the URL and keeps the hash: the panel must stay where they left it.
+  aside.scrollTop = 100;
+  window.history.replaceState(null, "", root + "?panel=citations&chat=chat-2#context-uncited-heading");
+  view.rerender(element());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(aside.scrollTop).toBe(100);
+  rect.mockRestore();
+});
+
 it("renders no panel on the server, so a docked page never first paints as a sheet", async () => {
   const { renderToString } = await import("react-dom/server");
   window.history.replaceState({}, "", root + "?panel=citations");

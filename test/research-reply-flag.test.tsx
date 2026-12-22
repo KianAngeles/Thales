@@ -343,7 +343,10 @@ it("does not pull focus to Confirm after a stream ends if the student moved on",
   fireEvent.submit(input.closest("form")!);
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   landQuote();
-  await screen.findByRole("button", { name: "Confirm" });
+  // Confirm takes focus once, just after it appears. Moving on before that is
+  // not what this tests, and on a slow machine it made the test fail.
+  const confirm = await screen.findByRole("button", { name: "Confirm" });
+  await waitFor(() => expect(document.activeElement).toBe(confirm));
   const undo = screen.getByRole("button", { name: "Undo" });
   undo.focus();
   release();
@@ -431,6 +434,16 @@ it("prices only the papers that fit, and says so, when not all of them do", asyn
   renderWithCount([q, answer({ givenCount: 4 })]);
   fireEvent.click(screen.getByRole("button", { name: askAllName }));
   expect(await screen.findByText("Ask again using 7 of 12 papers · up to 70 credits")).toBeTruthy();
+});
+
+it("shows the server's message, with no price, when asking again using all is refused", async () => {
+  const message = "This reply already used every paper that fits right now (7 of 12). Try again later, when all 12 can be sent.";
+  request.mockResolvedValueOnce(json({ message }, 409));
+  renderWithCount([q, answer({ givenCount: 4 })]);
+  fireEvent.click(screen.getByRole("button", { name: askAllName }));
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("Cancel puts the line back and returns focus to Ask again using all", async () => {

@@ -49,7 +49,7 @@ vi.mock("@/src/features/usage/server/meter", () => ({ beginMeteredTurn: mocks.be
 
 import { POST } from "@/app/api/research/messages/route";
 import { POST as QUOTE } from "@/app/api/research/messages/quote/route";
-import { buildAskAgainTurn, HISTORY_WINDOW } from "@/src/features/research/server/ask-again";
+import { buildAskAgainTurn, HISTORY_WINDOW, nothingMoreMessage, prepareAskAgain } from "@/src/features/research/server/ask-again";
 import {
   continueResearchReply,
   readAskAgainQuestion,
@@ -135,7 +135,7 @@ describe("buildAskAgainTurn", () => {
     flags.m2.note = "Paper 2 says the opposite";
     const turn = await turnFor("owner", "chat-1", "m2");
     expect(turn).toEqual({
-      question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", historyFor: expect.any(Function), instruction: asNote("Paper 2 says the opposite"),
+      question: "Does sleep help memory?", reason: "NOT_WHAT_PAPER_SAYS", historyFor: expect.any(Function), instruction: asNote("Paper 2 says the opposite"), givenIds: [],
     });
   });
 
@@ -189,7 +189,7 @@ describe("buildAskAgainTurn", () => {
   it("asks with every paper and no instruction for mode all, flag or not", async () => {
     delete flags.m2;
     const { turn } = await buildAskAgainTurn({ userId: "owner", displayName: null, projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2", mode: "all" });
-    expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", historyFor: expect.any(Function), instruction: null });
+    expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", historyFor: expect.any(Function), instruction: null, givenIds: [] });
     expect(turn!.historyFor(context as never)).toEqual([]);
     expect(mocks.buildContext).toHaveBeenCalledWith("owner", project, "Sleep", { all: true, question: "Does sleep help memory?" });
     expect(mocks.findFlag).not.toHaveBeenCalled();
@@ -347,6 +347,124 @@ describe("POST /api/research/messages, intent ask-again", () => {
     mocks.estimate.mockReturnValue({ credits: 50 });
     expect((await ask({ quotedCredits: 50 })).status).toBe(200);
     expect(mocks.beginTurn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("asking again using all when no more papers fit", () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
+  // Twelve papers in the project; the first `sent` fit, the rest are not sent.
+  const sending = (sent: string[], available = ids(12)) => ({
+    ...context, sourceCount: sent.length, sourceIds: sent, availableCount: available.length,
+    selection: { ids: sent, mode: "all", reason: "small-project" },
+    notSent: available.filter((id) => !sent.includes(id)).map((id) => ({ id, label: id, cite: id })),
+  });
+  const papers = (sent: number) => sending(ids(sent));
+  const askAll = { userId: "owner", displayName: null, projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2" } as const;
+  const sendAll = (extra: Record<string, unknown> = {}) => ask({ intent: "ask-all", ...extra });
+  const quoteAll = () => quote({ mode: "all" });
+  const refusal = { message: nothingMoreMessage(7, 12) };
+
+  beforeEach(() => {
+    thread = [q("m1", "Does sleep help memory?"), a("m2", "An answer.", ids(7))];
+    mocks.buildContext.mockResolvedValue(papers(7));
+  });
+
+  it("words it with both counts", () => {
+    expect(nothingMoreMessage(7, 12)).toBe("This reply already used every paper that fits right now (7 of 12). Try again later, when all 12 can be sent.");
+  });
+
+  it("words it without a wait when the reply already used every paper", () => {
+    expect(nothingMoreMessage(5, 5)).toBe("This reply already used all 5 papers.");
+    expect(nothingMoreMessage(1, 1)).toBe("This reply already used the only paper.");
+  });
+
+  it("both routes send that wording when the reply already used every paper", async () => {
+    mocks.buildContext.mockResolvedValue(sending(ids(7), ids(7)));
+    const quoted = await quoteAll();
+    expect(quoted.status).toBe(409);
+    expect(await quoted.json()).toEqual({ message: "This reply already used all 7 papers." });
+    const sent = await sendAll();
+    expect(sent.status).toBe(409);
+    expect(await sent.json()).toEqual({ message: "This reply already used all 7 papers." });
+    nothingWritten();
+  });
+
+  it("prepareAskAgain all: as many papers as the reply was given is nothing-more, and nothing is priced", async () => {
+    expect(await prepareAskAgain({ ...askAll, mode: "all" })).toEqual({ status: "nothing-more", given: 7, available: 12 });
+    expect(mocks.estimate).not.toHaveBeenCalled();
+  });
+
+  it("prepareAskAgain all: fewer papers than the reply was given is nothing-more too", async () => {
+    mocks.buildContext.mockResolvedValue(papers(5));
+    expect(await prepareAskAgain({ ...askAll, mode: "all" })).toEqual({ status: "nothing-more", given: 7, available: 12 });
+  });
+
+  it("prepareAskAgain all: more papers than the reply was given is ready, priced as before", async () => {
+    mocks.buildContext.mockResolvedValue(papers(12));
+    const prepared = await prepareAskAgain({ ...askAll, mode: "all" });
+    expect(prepared.status).toBe("ready");
+    expect(mocks.estimate).toHaveBeenCalledTimes(1);
+  });
+
+  it("prepareAskAgain all: a different set of papers of the same size is priced", async () => {
+    mocks.buildContext.mockResolvedValue(sending(ids(12).slice(5)));
+    const prepared = await prepareAskAgain({ ...askAll, mode: "all" });
+    expect(prepared.status).toBe("ready");
+    expect(mocks.estimate).toHaveBeenCalledTimes(1);
+  });
+
+  it("prepareAskAgain all: a paper the reply never had is priced, even with fewer papers in all", async () => {
+    // Two of the reply's seven are deleted and one new paper is added: six now, all sent.
+    const now = [...ids(5), "s20"];
+    mocks.buildContext.mockResolvedValue(sending(now, now));
+    expect((await prepareAskAgain({ ...askAll, mode: "all" })).status).toBe("ready");
+  });
+
+  it("prepareAskAgain all: papers deleted since the reply count only if they still exist, never \"7 of 5\"", async () => {
+    mocks.buildContext.mockResolvedValue(sending(ids(5), ids(5)));
+    expect(await prepareAskAgain({ ...askAll, mode: "all" })).toEqual({ status: "nothing-more", given: 5, available: 5 });
+    expect(mocks.estimate).not.toHaveBeenCalled();
+  });
+
+  it("prepareAskAgain all: a reply with nothing recorded counts as none given, so it is never refused", async () => {
+    thread = [q("m1", "Does sleep help memory?"), a("m2")];
+    expect((await prepareAskAgain({ ...askAll, mode: "all" })).status).toBe("ready");
+    thread = [q("m1", "Does sleep help memory?"), { ...a("m2"), researchSourceIds: null as never }];
+    expect((await prepareAskAgain({ ...askAll, mode: "all" })).status).toBe("ready");
+  });
+
+  it("prepareAskAgain flag mode never returns nothing-more", async () => {
+    expect((await prepareAskAgain({ ...askAll, mode: "flag" })).status).toBe("ready");
+  });
+
+  it("the quote route answers 409 with the message alone, and holds nothing", async () => {
+    const response = await quoteAll();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual(refusal);
+    nothingWritten();
+    expect(mocks.estimate).not.toHaveBeenCalled();
+  });
+
+  it("the messages route answers 409 with the message alone for ask-all: nothing metered, saved or streamed", async () => {
+    const response = await sendAll();
+    expect(response.status).toBe(409);
+    // No `quote`: the client reads a 409 carrying one as a new price.
+    expect(await response.json()).toEqual(refusal);
+    nothingWritten();
+  });
+
+  it("the quote route still prices a plan that sends more papers", async () => {
+    mocks.buildContext.mockResolvedValue(papers(12));
+    const response = await quoteAll();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ givenCount: 12, availableCount: 12 });
+  });
+
+  it("keeps its order: no provider is 503 before nothing-more", async () => {
+    mocks.configured.mockReturnValue(false);
+    expect((await quoteAll()).status).toBe(503);
+    expect((await sendAll()).status).toBe(503);
+    nothingWritten();
   });
 });
 

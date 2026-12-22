@@ -125,6 +125,14 @@ type ContextControls = {
    * back to when the panel closes, as a citation chip's trigger does.
    */
   followLink: (href?: string, openerId?: string) => void;
+  /**
+   * Lands on `hash` inside the panel once it is shown. For a link with
+   * scroll={false} (Next step): the router then skips its own hash scroll,
+   * and the URL may change by its hash alone, which re-renders nothing here.
+   */
+  landOn: (hash: string) => void;
+  /** The latest landOn request; `count` tells a repeated one apart, `from` is the URL it was made on. */
+  landing: { hash: string; count: number; from: string };
   toggleId: string;
 };
 
@@ -223,6 +231,8 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
 
   // Phase tabs read the URL on the server (the open Draft part, Find papers),
   // so every tab is a navigation; the tree stays mounted across it.
+  const [landing, setLanding] = useState({ hash: "", count: 0, from: "" });
+
   function selectTab(next: ContextTab) {
     setPending({ location, open: true, tab: next });
     remember({ open: true, tab: next });
@@ -237,7 +247,8 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
       resize: setSessionWidth,
       commitWidth: (next) => { setSessionWidth(next); saveWidth(widthKey, next); },
       resetWidth: () => { setSessionWidth(PANEL_DEFAULT); saveWidth(widthKey, PANEL_DEFAULT); },
-      sourceId, citation, closePanel, selectTab,
+      sourceId, citation, closePanel, selectTab, landing,
+      landOn: (hash) => setLanding((current) => ({ hash, count: current.count + 1, from: window.location.href })),
       tabHref: (next, extra, hash) => panelLocation(next, undefined, extra) + (hash ? "#" + hash : ""),
       openPanel: () => selectTab(tab),
       openSourceInPanel: (id, fromCitation) => {
@@ -358,11 +369,34 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
 
   // A link into a tab (`?panel=synthesis#synthesis-themes`) lands on its
   // target: the panel is its own scroll area, which the browser's hash scroll
-  // reached before the panel existed.
+  // reached before the panel existed. A new URL with a new hash lands too: a
+  // link with scroll={false} (the project column's Next step) cancels the
+  // router's own hash scroll, and may reach the tab that is already open. A
+  // query change that keeps the hash it already landed on (a new chat's first
+  // reply adds ?chat=) leaves the panel where the student scrolled it.
   const header = useRef<HTMLElement>(null);
+  const search = useSearchParams().toString();
+  const landed = useRef<{ view: unknown[]; hash: string } | null>(null);
+  // The last landOn request that landed. One still open lands even on a hash
+  // already landed on: the student asked again, maybe after scrolling away.
+  const answered = useRef(0);
   useEffect(() => {
-    const hash = window.location.hash.slice(1);
-    if (!hash) return;
+    let requested = panel.landing.count !== answered.current;
+    // A request that never landed gives way once the URL has moved on to
+    // another hash; the URL it was made on may still show an older one.
+    const urlHash = window.location.hash.slice(1);
+    if (requested && urlHash && urlHash !== panel.landing.hash && window.location.href !== panel.landing.from) {
+      answered.current = panel.landing.count;
+      requested = false;
+    }
+    const hash = requested ? panel.landing.hash : urlHash;
+    const view = [panel.tab, panel.panelId, shownDetail];
+    const last = landed.current;
+    if (!hash) {
+      landed.current = { view, hash };
+      return;
+    }
+    if (!requested && last && last.hash === hash && last.view.every((value, index) => value === view[index])) return;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(decodeURIComponent(hash));
       const scrollArea = document.getElementById(panel.panelId);
@@ -371,11 +405,15 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
       // Any later hash scroll (the browser's, the router's) clears the sticky tabs too.
       scrollArea.style.scrollPaddingTop = offset + "px";
       scrollArea.scrollTop += target.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - offset;
+      // Recorded only once it has landed: a cancelled frame (React's dev
+      // remount, or a quick second change) must not count as landed.
+      landed.current = { view, hash };
+      if (requested) answered.current = panel.landing.count;
     });
     return () => window.cancelAnimationFrame(frame);
     // A new source or finding in an already open tab (a second chip) is a new
     // landing too. Declared after the detail effect, so this scroll runs last.
-  }, [panel.tab, panel.panelId, shownDetail]);
+  }, [panel.tab, panel.panelId, shownDetail, search, panel.landing]);
 
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     const next = event.key === "ArrowRight" ? (active + 1) % tabs.length

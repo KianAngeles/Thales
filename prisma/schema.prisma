@@ -1041,6 +1041,11 @@ model ResearchSource {
   externalId        String? // that provider's identifier
   externalFetchedAt DateTime?
 
+  /// The AI details fill's claim on this source, so two tabs confirming one
+  /// quote cannot both pay. Ignored after 10 minutes. A release writes an
+  /// expired time rather than null, so runs that listed it earlier are refused.
+  aiDetailsClaimedAt DateTime?
+
   position  Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

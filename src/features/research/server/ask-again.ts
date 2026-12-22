@@ -46,6 +46,8 @@ export type AskAgainTurn = {
   historyFor: (context: ResearchChatContext) => ResearchHistory;
   /** What the model is told besides the question; none for `all`. */
   instruction: string | null;
+  /** The papers the reply being re-asked was given. */
+  givenIds: string[];
 };
 
 function askAgainInstruction(reason: ChatReplyFlagReason, note: string | null) {
@@ -60,6 +62,8 @@ type FoundQuestion = {
   before: HistoryMessage[];
   /** The papers the two replies before the question cited, most recent first. */
   recentCitedIds: string[];
+  /** The papers the reply was given; none for one saved before that was recorded. */
+  givenIds: string[];
 };
 
 // Owner-scoped; null unless the message is a reply in this chat, flagged by
@@ -99,6 +103,7 @@ async function findAskAgainQuestion(input: AskAgainInput): Promise<FoundQuestion
     instruction,
     before: earlier.slice(-HISTORY_WINDOW),
     recentCitedIds: recentCitedSourceIds(earlier),
+    givenIds: reply.researchSourceIds ?? [],
   };
 }
 
@@ -129,6 +134,7 @@ export async function buildAskAgainTurn(
       reason: found.reason,
       historyFor: await buildResearchHistory(input.userId, found.before),
       instruction: found.instruction,
+      givenIds: found.givenIds,
     },
   };
 }
@@ -138,6 +144,8 @@ export type PreparedAskAgain =
   | { status: "no-reply" }
   /** No provider open to this student can take even its fewest papers. */
   | { status: "too-large" }
+  /** "All" would send no more papers than the reply already got: not worth a price. */
+  | { status: "nothing-more"; given: number; available: number }
   | {
     status: "ready";
     plan: ResearchChatPlan & { sent: ResearchChatRequest };
@@ -148,6 +156,14 @@ export type PreparedAskAgain =
     userContent: string;
     estimate: UsageEstimate;
   };
+
+export function nothingMoreMessage(given: number, available: number) {
+  // Every paper was already used: there is nothing to wait for.
+  if (given >= available) {
+    return available === 1 ? "This reply already used the only paper." : `This reply already used all ${available} papers.`;
+  }
+  return `This reply already used every paper that fits right now (${given} of ${available}). Try again later, when all ${available} can be sent.`;
+}
 
 /**
  * The one place a re-ask is composed and priced, per mode, so the quote the
@@ -163,6 +179,20 @@ export async function prepareAskAgain(input: AskAgainInput): Promise<PreparedAsk
   });
   const { sent } = plan;
   if (!sent) return { status: "too-large" };
+  // Only papers the reply already had would be the same answer, paid for twice.
+  // "given" counts the reply's papers the project still has, so a deleted one
+  // never makes it read more than "available".
+  if (input.mode === "all") {
+    const given = new Set(turn.givenIds);
+    if (sent.context.sourceIds.every((id) => given.has(id))) {
+      const available = [...sent.context.sourceIds, ...sent.context.notSent.map((paper) => paper.id)];
+      return {
+        status: "nothing-more",
+        given: available.filter((id) => given.has(id)).length,
+        available: sent.context.availableCount,
+      };
+    }
+  }
   const estimate = estimateChatTurn({ message, history: sent.history, document: sent.document });
   return {
     status: "ready",

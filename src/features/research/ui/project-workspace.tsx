@@ -82,7 +82,7 @@ function DraftSections({ draft, sectionHref, outlineHref, activeSectionId, onNav
             ))}
           </div>
         ))}
-        <Link href={outlineHref} onNavigate={onNavigate} aria-label="Add a chapter or part in Outline"
+        <Link href={outlineHref} scroll={false} onNavigate={onNavigate} aria-label="Add a chapter or part in Outline"
           className="flex min-h-[30px] items-center gap-1.5 rounded-row px-1.5 text-ui text-faint transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
             <path d="M12 5v14M5 12h14" />
@@ -123,6 +123,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
   onDelete: (id: string) => void;
 }) {
   const guidanceId = useId();
+  const contextPanel = useResearchContextPanel();
   const [showGuidance, setShowGuidance] = useState(false);
   const phases = getPhases();
   const currentIndex = phases.findIndex((item) => item.phase === project.phase);
@@ -158,7 +159,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
             <div key={item.phase}>
               <div className={"flex min-h-[30px] items-center rounded-row transition-colors " +
                 (phase === item.phase ? "bg-active" : "hover:bg-surface-2")}>
-                <Link href={phaseHref(item.phase)} onNavigate={onNavigate}
+                <Link href={phaseHref(item.phase)} scroll={false} onNavigate={onNavigate}
                   aria-current={phase === item.phase ? "page" : undefined}
                   className="flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-row px-1.5 text-ui text-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:font-medium aria-[current=page]:text-foreground">
                   <span aria-hidden="true" className="w-3.5 shrink-0 font-mono text-label text-faint">{index + 1}</span>
@@ -202,7 +203,12 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
             <section aria-label="Next step" className="mt-auto space-y-1 rounded-panel border border-border p-3">
               <h3 className="text-label text-faint">Next step</h3>
               <p className="wrap-anywhere text-ui text-foreground">{nextStep.message}</p>
-              <Link href={nextStep.href} onNavigate={onNavigate}
+              <Link href={nextStep.href} scroll={false} onNavigate={() => {
+                onNavigate?.();
+                // scroll={false} skips the router's hash scroll: the panel lands itself.
+                const hash = new URL(nextStep.href, "http://localhost").hash.slice(1);
+                if (hash) contextPanel?.landOn(hash);
+              }}
                 className="inline-block text-meta text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground">
                 {nextStep.label}
               </Link>
@@ -228,6 +234,14 @@ export function ProjectWorkspace(props: ProjectWorkspaceProps) {
   return props.context ? (
     <ProjectContextProvider key={props.context.userId} userId={props.context.userId}>{workspace}</ProjectContextProvider>
   ) : workspace;
+}
+
+/** A server-built link (Next step) with the open chat kept, so the chat keeps its place. */
+function keepChat(href: string, chatId: string | null) {
+  if (!chatId) return href;
+  const url = new URL(href, "http://localhost");
+  url.searchParams.set("chat", chatId);
+  return url.pathname + url.search + url.hash;
 }
 
 function ProjectWorkspaceBody({ project, chat, chats, nextStep, context, draft }: ProjectWorkspaceProps) {
@@ -262,7 +276,8 @@ function ProjectWorkspaceBody({ project, chat, chats, nextStep, context, draft }
     ? resolveDraftSelection(draft.sections.map((section, order) => ({ ...section, order })), params.get("section"))?.id ?? null
     : null;
   const columnProps = {
-    project, phase, chats: localChats.rows, nextStep, activeSessionId, draft, activeSectionId,
+    project, phase, chats: localChats.rows, activeSessionId, draft, activeSectionId,
+    nextStep: nextStep ? { ...nextStep, href: keepChat(nextStep.href, params.get("chat")) } : nextStep,
     sectionHref: (id: string) => path + "?panel=draft&section=" + encodeURIComponent(id),
     onRename: (id: string, title: string) => setLocalChats((current) => ({
       ...current, rows: current.rows.map((row) => row.id === id ? { ...row, title } : row),

@@ -13,7 +13,8 @@ import { readOwnedProject } from "@/src/features/research/server/projects";
 // The priced AI details step. Uploads never call it: the student sees a price
 // (quoteAiDetailsAction) and agrees to it (fillAiDetailsAction) first.
 
-export type AiDetailsState = { message?: string; filled?: number; quote?: number };
+/** `skipped`: papers another run was filling in, so this one did not charge for them. */
+export type AiDetailsState = { message?: string; filled?: number; skipped?: number; quote?: number };
 
 const MISSING_REFERENCE = "Project reference is missing.";
 
@@ -87,5 +88,9 @@ export async function fillAiDetailsAction(
   // Revalidated even when a limit stopped it part-way: what was filled is kept.
   if (result.filled > 0) revalidatePath(`/research/${projectId}`);
 
-  return result.message ? { filled: result.filled, message: result.message } : { filled: result.filled };
+  return {
+    filled: result.filled,
+    ...(result.skipped ? { skipped: result.skipped } : {}),
+    ...(result.message ? { message: result.message } : {}),
+  };
 }

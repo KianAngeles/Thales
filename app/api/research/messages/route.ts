@@ -48,7 +48,7 @@ import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { ASK_AGAIN_INTENT, ASK_ALL_INTENT } from "@/src/features/research/domain/reply-flags";
-import { HISTORY_WINDOW, prepareAskAgain } from "@/src/features/research/server/ask-again";
+import { HISTORY_WINDOW, nothingMoreMessage, prepareAskAgain } from "@/src/features/research/server/ask-again";
 import {
   beginMeteredTurn,
   isUsageLimitError,
@@ -494,6 +494,10 @@ export async function POST(request: NextRequest) {
       return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
     }
     if (prepared.status === "too-large") return finalizeResponse(tooLargeResponse());
+    // Message only: a 409 carrying `quote` reads to the client as a new price.
+    if (prepared.status === "nothing-more") {
+      return finalizeResponse(NextResponse.json({ message: nothingMoreMessage(prepared.given, prepared.available) }, { status: 409 }));
+    }
     return runMeteredReply({
       appUser, finalizeResponse, projectId, scope,
       plan: prepared.plan,
