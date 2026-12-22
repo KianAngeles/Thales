@@ -358,14 +358,23 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
 
   // A link into a tab (`?panel=synthesis#synthesis-themes`) lands on its
   // target: the panel is its own scroll area, which the browser's hash scroll
-  // reached before the panel existed. It also runs on each new URL: a link
-  // with scroll={false} (the project column's Next step) cancels the router's
-  // own hash scroll, and may reach the tab that is already open.
+  // reached before the panel existed. A new URL with a new hash lands too: a
+  // link with scroll={false} (the project column's Next step) cancels the
+  // router's own hash scroll, and may reach the tab that is already open. A
+  // query change that keeps the hash it already landed on (a new chat's first
+  // reply adds ?chat=) leaves the panel where the student scrolled it.
   const header = useRef<HTMLElement>(null);
   const search = useSearchParams().toString();
+  const landed = useRef<{ view: unknown[]; hash: string } | null>(null);
   useEffect(() => {
     const hash = window.location.hash.slice(1);
-    if (!hash) return;
+    const view = [panel.tab, panel.panelId, shownDetail];
+    const last = landed.current;
+    if (!hash) {
+      landed.current = { view, hash };
+      return;
+    }
+    if (last && last.hash === hash && last.view.every((value, index) => value === view[index])) return;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(decodeURIComponent(hash));
       const scrollArea = document.getElementById(panel.panelId);
@@ -374,6 +383,9 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
       // Any later hash scroll (the browser's, the router's) clears the sticky tabs too.
       scrollArea.style.scrollPaddingTop = offset + "px";
       scrollArea.scrollTop += target.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - offset;
+      // Recorded only once it has landed: a cancelled frame (React's dev
+      // remount, or a quick second change) must not count as landed.
+      landed.current = { view, hash };
     });
     return () => window.cancelAnimationFrame(frame);
     // A new source or finding in an already open tab (a second chip) is a new
