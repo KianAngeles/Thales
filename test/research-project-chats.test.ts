@@ -423,3 +423,14 @@ it("gives a model reply its givenCount: the papers it was given; none on cards, 
   expect(turns[2]).toMatchObject({ text: "Narrow?", askedAgain: true });
   expect(turns[3].givenCount).toBeUndefined();
 });
+
+it("stores a label split across two stream chunks as the finding it names", async () => {
+  mocks.buildContext.mockResolvedValue({ ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] } });
+  mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
+  mocks.streamReply.mockImplementationOnce(async function* () {
+    yield { type: "chunk", text: "Sleep fell [\u200bS1." };
+    yield { type: "chunk", text: "F2]." };
+  });
+  await (await post(null)).text();
+  expect(mocks.createMessage.mock.calls[0][0].data.content).toBe("Sleep fell [@source-1#f2].");
+});

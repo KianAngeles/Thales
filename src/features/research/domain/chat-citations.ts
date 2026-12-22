@@ -33,6 +33,28 @@ const stableId = /^@([A-Za-z0-9_-]+)(?:#([A-Za-z0-9_-]*))?$/;
 const findingLabel = /^S(\d+)\.(\d+)$/i;
 const pageLabel = /^(?:p|pp|page|pages)\.?\s*\d/i;
 
+const labelBracket = /\[([^[\]]*)\]|【([^【】]*)】/g;
+const zeroWidth = /[\u200b-\u200d\u2060\ufeff]/g;
+const daggerTail = /†.*?(?=,\s*S\d|$)/gis;
+const modelLabel = /^S\d+(?:\.F?\d+)?$/i;
+
+/**
+ * Rewrite the other ways a model writes a pack label to the one the app reads:
+ * `[S1.F2]` to `[S1.2]`, `【S1】` and `【S1†L3-L5】` to `[S1]`, and no
+ * zero-width characters inside the bracket. For raw model text, before anything
+ * looks for citations in it. A bracket holding anything but labels, and the
+ * page numbers that may follow one, is left exactly as written.
+ */
+export function normaliseCitationLabels(text: string): string {
+  return text.replace(labelBracket, (group, square?: string, lenticular?: string) => {
+    const inner = (square ?? lenticular ?? "").replace(zeroWidth, "").replace(daggerTail, "");
+    const labels = inner.split(",").map((label) => label.trim());
+    const isCitation = labels.some((label) => modelLabel.test(label)) && labels.every((label) =>
+      !label || modelLabel.test(label) || pageLabel.test(label) || bareNumber.test(label) || bareRange.test(label));
+    return isCitation ? `[${inner.replace(/\.F(?=\d)/gi, ".")}]` : group;
+  });
+}
+
 type Resolved = { sourceId: string | null; findingId?: string };
 
 function resolveLabel(
@@ -138,7 +160,7 @@ export function segmentResearchChatCitations(
         namesItsChip(match, whole.slice(offset + match.length), sourceIds, findingIdsBySource, authors);
       return keep ? match : "[@]";
     }),
-    text,
+    normaliseCitationLabels(text),
   );
   const parts: ChatCitationPart[] = [];
   let cursor = 0;
@@ -178,14 +200,15 @@ const closedBracket = /\[([^[\]]*)\]/g;
 /**
  * Rewrite `[S2.3]` to the stable `[@<sourceId>#<findingId>]` before a reply is
  * stored, so a card edited later cannot retarget an old chip. `[S2]` is left
- * alone; a finding that cannot be named becomes `[S2]`. Prose is untouched.
+ * alone; a finding that cannot be named becomes `[S2]`. Other label styles are
+ * read as these (see `normaliseCitationLabels`). Prose is untouched.
  */
 export function storeFindingCitations(
   text: string,
   sourceIds: readonly string[],
   findingIdsBySource: FindingIdsBySource,
 ): string {
-  return text.replace(closedBracket, (group, inner: string) => {
+  return normaliseCitationLabels(text).replace(closedBracket, (group, inner: string) => {
     if (!inner.split(",").some((label) => findingLabel.test(label.trim()))) return group;
     const rewritten = inner
       .split(",")

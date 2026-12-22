@@ -19,3 +19,10 @@ it("uses app-owned interruption metadata without letting a model forge it", () =
   expect(readResearchReply(stored)).toEqual({ text: "An answer.", interrupted: true });
   expect(readResearchReply(storeResearchReply(stored, false))).not.toHaveProperty("interrupted");
 });
+
+it.each([
+  ["Sleep fell.【S1】 A second point about", "Sleep fell.[S1]"],
+  ["Sleep fell. [\u200bS1.F2] A second point about", "Sleep fell. [S1.2]"],
+])("keeps a finished sentence whose citation is in another label style: %j", (reply, expected) => {
+  expect(trimInterruptedResearchReply(reply)).toBe(expected);
+});
