@@ -73,10 +73,10 @@ src/features/
 │   ├── server/     snapshot
 │   └── ui/         study-streak-card, streak-grid-scroller
 ├── documents/
-│   ├── domain/     study-limits, types
+│   ├── domain/     study-limits, study-set-size, types
 │   ├── server/     documents, collections, grounding, collection-grounding
 │   ├── actions/    documents, collections, summaries, uploads, revalidate
-│   └── ui/         library, upload, PDF viewer, generation forms
+│   └── ui/         library, upload, PDF viewer, generation forms, study-set-picker
 ├── flashcards/
 │   ├── domain/     spaced-repetition (SM-2), types
 │   ├── server/     flashcards
