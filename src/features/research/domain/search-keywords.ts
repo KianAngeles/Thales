@@ -12,9 +12,11 @@ const PEOPLE = new Set("student students pupil pupils learner learners teenager 
 const wordsIn = (text: string): string[] => text.match(WORD) ?? [];
 const withoutPeople = (words: string[]) => words.filter((word) => !PEOPLE.has(word.toLowerCase()));
 
+// Quotes and capital AND, OR, NOT mean the student is steering the search.
+const isSteered = (query: string) => /["“”]/.test(query) || /\b(?:AND|OR|NOT)\b/.test(query);
+
 export function searchesByMeaning(query: string): boolean {
-  // Quotes and capital AND, OR, NOT mean the student is steering the search.
-  return wordsIn(query).length > 3 && !/["“”]/.test(query) && !/\b(?:AND|OR|NOT)\b/.test(query);
+  return wordsIn(query).length > 3 && !isSteered(query);
 }
 
 export function looksLikeTitle(query: string): boolean {
@@ -34,7 +36,8 @@ function topicWords(query: string): string[] {
     const key = word.toLowerCase();
     // A lone capital can be a name ("Vitamin D"), except the words A and I.
     if (word.length === 1 && !/^(?![AI])\p{Lu}$/u.test(word)) continue;
-    if (DROP.has(key) || seen.has(key)) continue;
+    // Negated words ("don't", "doesn’t") are filler too.
+    if (/n['’]t$/.test(key) || DROP.has(key) || seen.has(key)) continue;
     seen.add(key);
     words.push(word);
   }
@@ -54,6 +57,7 @@ export function keywordSteps(query: string): string[][] {
 }
 
 export function arxivKeywords(query: string): string[] {
+  if (isSteered(query)) return [];
   const all = topicWords(query);
   const topic = withoutPeople(all);
   return (topic.length >= 2 ? topic : all).slice(0, 5);

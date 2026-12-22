@@ -65,3 +65,36 @@ it("compares titles without case, punctuation or markup", () => {
   expect(sameTitle("Sleep and memory", "Sleep and memory in teens")).toBe(false);
   expect(sameTitle("", "")).toBe(false);
 });
+
+it("gives arXiv nothing when the student is steering the search", () => {
+  for (const query of [
+    '"study habits" AND recall in teens',
+    "“study habits” of nursing students",
+    "sleep NOT insomnia in adolescents",
+    "sleep AND memory consolidation research",
+  ]) {
+    expect(arxivKeywords(query)).toEqual([]);
+  }
+  expect(arxivKeywords("sleep and memory consolidation research")).toEqual(["sleep", "memory", "consolidation"]);
+});
+
+it.each([
+  "Why don't teens get enough sleep?",
+  "Why doesn’t teens get enough sleep?",
+  "Why DON'T teens get enough sleep?",
+])("drops the negated word in %s", (query) => {
+  expect(joined(query)).toEqual(["teens get enough sleep", "get enough sleep"]);
+});
+
+it("leaves people words out for arXiv unless fewer than 2 words would remain", () => {
+  expect(arxivKeywords("Does screen time affect sleep in high school students?")).toEqual(["screen", "time", "sleep"]);
+  expect(arxivKeywords("the sleep of college students")).toEqual(["sleep", "college", "students"]);
+});
+
+it("keeps several words before a colon", () => {
+  expect(joined("Deep learning: detecting crop disease")).toEqual(["Deep learning detecting crop disease", "Deep learning detecting"]);
+});
+
+it("leaves longer text with only one topic word as typed", () => {
+  expect(keywordSteps("what is the effect of sleep")).toEqual([]);
+});
