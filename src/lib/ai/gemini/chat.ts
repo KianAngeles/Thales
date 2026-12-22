@@ -8,6 +8,7 @@ import {
   geminiApiKey,
   geminiChatModel,
   reportGeminiUsage,
+  reportUnfinishedGeminiRequest,
   type GeminiUsageMetadata,
 } from "@/src/lib/ai/gemini/client";
 
@@ -266,9 +267,14 @@ export async function* streamGeminiStudyPartnerReply(
   let streamedChars = 0;
   let usage: GeminiUsageMetadata | undefined;
   let finishReason: string | undefined;
+  // Research chat (`checkCompletion`) counts a request that breaks off.
+  const breakOff = (error: unknown): never => {
+    if (checkCompletion) reportUnfinishedGeminiRequest(geminiChatModel);
+    throw error;
+  };
 
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(breakOff);
 
     buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
 
@@ -298,7 +304,7 @@ export async function* streamGeminiStudyPartnerReply(
       }
 
       if (chunk.error?.message) {
-        throw new Error(chunk.error.message);
+        breakOff(new Error(chunk.error.message));
       }
 
       // Cumulative rather than per chunk, so the last one wins.

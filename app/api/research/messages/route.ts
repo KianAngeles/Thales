@@ -271,6 +271,7 @@ async function runMeteredReply(input: ReplyInput) {
         let replyProvider: AiProvider | null = null;
         let replyModel: string | null = null;
         let failure: string = researchReplyFailure;
+        let kept = false;
 
         emit({
           type: "session", sessionId: session.id,
@@ -344,6 +345,7 @@ async function runMeteredReply(input: ReplyInput) {
                 model: replyModel,
               },
             });
+            kept = true;
             // The id lets the client flag this reply without a reload; whether
             // it can be asked again depends on a real question standing behind it.
             const canAskAgain = askAgain || userContent !== continueResearchReply
@@ -360,7 +362,10 @@ async function runMeteredReply(input: ReplyInput) {
           emit({ type: "error", message: researchReplyFailure, clearReply: interrupted });
         } finally {
           try {
-            const usage = await turn.settle();
+            // Only an error reached the student: no usable text, or a reply
+            // that could not be saved. That costs them nothing. A closed page
+            // is not an error, since the reply was still saved.
+            const usage = await turn.settle({ waive: !kept });
 
             emit({ type: "usage", usage });
           } catch (error) {
