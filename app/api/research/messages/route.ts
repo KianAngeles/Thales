@@ -295,6 +295,7 @@ async function runMeteredReply(input: ReplyInput) {
             // literature with things no paper in it says.
             grounding: RESEARCH_CHAT_GROUNDING,
             checkCompletion: true,
+            skipReformat: true,
             displayName: appUser.displayName ?? undefined,
           })) {
             if (event.type === "meta") {

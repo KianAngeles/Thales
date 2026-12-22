@@ -83,6 +83,12 @@ export type StudyPartnerChainInput<T extends SmallerTurn = SmallerTurn> = {
   /** Research chat preserves a usable partial answer when a provider cuts off. */
   checkCompletion?: boolean;
   /**
+   * Stream a text-only provider's first answer as it is written, without the
+   * second call that rewrites it into house style. Research chat sets it: the
+   * rewrite can change the citation labels the reply is stored with.
+   */
+  skipReformat?: boolean;
+  /**
    * Given, this turn's material is never cut to fit. A provider too small for
    * all of it waits until every other has failed, and is then sent the first
    * of these it can carry: largest first. Omitted, a document is cut to fit.
@@ -182,9 +188,6 @@ async function* runFallbackAttempt(
   input: StudyPartnerChainInput,
   grounding: FallbackGrounding,
 ) {
-  // Draft first, then a second pass on the same model that rewrites the
-  // draft into house style. The draft is not streamed to the user because
-  // the reformat pass is what they should actually see.
   // Fitted to this provider's request cap (#95). The history and the message
   // count against it too, so a long conversation leaves less room for the
   // document — which is why this is measured per call rather than once.
@@ -193,6 +196,27 @@ async function* runFallbackAttempt(
         buildFallbackDraftMessages(input, candidate),
       )
     : grounding;
+
+  if (input.skipReformat) {
+    let started = false;
+    for await (const chunk of streamChat(provider, buildFallbackDraftMessages(input, fitted), {
+      temperature: 0.5,
+      maxTokens: 2048,
+      checkCompletion: input.checkCompletion,
+    })) {
+      // Blank space is not an answer yet: a reply of nothing else stays empty,
+      // so the chain moves to the next provider.
+      const text = started ? chunk : chunk.trimStart();
+      if (!text) continue;
+      started = true;
+      yield text;
+    }
+    return;
+  }
+
+  // Draft first, then a second pass on the same model that rewrites the
+  // draft into house style. The draft is not streamed to the user because
+  // the reformat pass is what they should actually see.
   let draftFinish: string | undefined;
   const draft = await completeChat(
     provider,
