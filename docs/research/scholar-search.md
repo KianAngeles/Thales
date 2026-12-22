@@ -117,8 +117,9 @@ a whole question finds little. The query decides the search:
   5 papers. The panel and the chat card then show "Searched for: …". OpenAlex
   refuses free users when it is busy, so this happens often. A refusal does not
   hold back keyword searches or DOI lookups.
-- **A pasted title** also runs the keyword search, and a paper with exactly that
-  title goes first.
+- **A pasted title** also runs the keyword search as typed, and a paper with
+  exactly that title goes first. If the search by meaning brings nothing back and
+  that keyword search found 5 or more papers, they are the answer.
 - **arXiv** gets up to 5 keywords for longer text.
 
 "Show more" never mixes the two kinds of search. If the cached answer has

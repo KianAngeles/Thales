@@ -226,7 +226,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
             {projectId ? <ManualFallback key={response.missing} projectId={projectId} identifier={response.missing} /> : null}
           </div>
         ) : response && !response.results.length && !pending ? (
-          <p className="text-ui text-muted">No papers matched. Try fewer filters or add a source by hand.</p>
+          <p className="text-ui text-muted">No papers matched. Try fewer or broader words, or add a source by hand.</p>
         ) : null}
         {response?.searchedFor ? <p role="status" className="text-meta text-muted">{`Searched for: ${response.searchedFor}`}</p> : null}
         {response?.results.length ? (

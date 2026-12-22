@@ -18,7 +18,9 @@ it.each([
   ["What are the effects of remote work on employee productivity?",
     ["remote work employee productivity", "remote work employee"]],
   ["PORAC-SDSS: A Spatial Decision Support System for Municipal Infrastructure Maintenance and Topographical Hazard Triage in Porac, Pampanga",
-    ["Spatial Decision Support System Municipal Infrastructure Maintenance Topographical", "Spatial Decision Support System Municipal Infrastructure"]],
+    ["PORAC-SDSS Spatial Decision Support System Municipal Infrastructure Maintenance", "Spatial Decision Support System Municipal Infrastructure"]],
+  ["Cyberbullying: Its effects on the mental health of Filipino teenagers",
+    ["Cyberbullying mental health Filipino teenagers", "Cyberbullying mental health"]],
   ["Epekto ng social media sa pagtulog ng mga estudyante",
     ["social media pagtulog estudyante", "social media pagtulog"]],
   ["How does climate change affect rice farming in the Philippines?",
@@ -129,4 +131,47 @@ it("treats composed and decomposed letters as the same text", () => {
 
 it("drops a lone A or I but keeps another lone capital", () => {
   expect(joined("Can I take A supplement of vitamin D for bone health?")[0]).toBe("take supplement vitamin D bone health");
+});
+
+it("keeps a one-word topic before a colon, then drops people words, then the topic itself", () => {
+  expect(joined("Burnout: predictors of job turnover intention among nurses and hospital students")).toEqual([
+    "Burnout predictors job turnover intention nurses hospital students",
+    "Burnout predictors job turnover intention nurses hospital",
+    "predictors job turnover intention",
+  ]);
+});
+
+it("never goes under 3 words without the name, and never repeats a search", () => {
+  expect(joined("Burnout: predictors of job turnover")).toEqual(["Burnout predictors job turnover", "predictors job turnover"]);
+  expect(joined("Teenagers: social media and sleep")).toEqual(["Teenagers social media sleep", "social media sleep"]);
+});
+
+it("leaves the name out of the last search even when the text repeats it", () => {
+  expect(joined("Burnout: how burnout predicts job turnover intention")).toEqual(["Burnout predicts job turnover intention", "predicts job turnover"]);
+});
+
+it("still leaves a one-word name out for arXiv", () => {
+  expect(arxivKeywords("PORAC-SDSS: A Spatial Decision Support System for Municipal Infrastructure Maintenance")).toEqual(["Spatial", "Decision", "Support", "System", "Municipal"]);
+  expect(arxivKeywords("Burnout: how burnout predicts job turnover intention")).toEqual(["burnout", "predicts", "job", "turnover", "intention"]);
+});
+
+it("leaves out a name that ends in 's", () => {
+  expect(joined("Alzheimer's: memory loss and sleep quality")).toEqual(["Alzheimer memory loss sleep quality", "memory loss sleep"]);
+});
+
+it("ignores a filler word before a colon", () => {
+  expect(joined("Review: remote work and employee productivity")).toEqual(["remote work employee productivity", "remote work employee"]);
+});
+
+it.each([
+  ["Study habits of IT students in college", "Study habits IT students college"],
+  ["Vaccine policy in the US and Japan", "Vaccine policy US Japan"],
+  ["How does the WHO's guidance shape hospital policy?", "WHO guidance shape hospital policy"],
+])("keeps the acronym in %s", (query, expected) => {
+  expect(joined(query)[0]).toBe(expected);
+});
+
+it("drops it, us and who as ordinary words, and in text that is all capitals", () => {
+  expect(joined("Does it help us know who needs sleep support?")[0]).toBe("help know needs sleep support");
+  expect(joined("WHO HELPS US MAKE IT THROUGH COLLEGE STRESS")[0]).toBe("HELPS MAKE COLLEGE STRESS");
 });

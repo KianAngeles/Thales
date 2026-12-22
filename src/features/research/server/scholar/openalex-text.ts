@@ -59,13 +59,15 @@ async function searchKeywords(search: TextSearch, limit: number): Promise<TextPa
   return found;
 }
 
-async function findTitle(search: TextSearch): Promise<ScholarResult | undefined> {
-  if (!looksLikeTitle(search.query)) return undefined;
+/** The paper with exactly the pasted title, and the page of results it came in. */
+async function findTitle(search: TextSearch, limit: number): Promise<{ match: ScholarResult; page: TextPage } | null> {
+  if (!looksLikeTitle(search.query)) return null;
   try {
-    const { results } = await searchOpenAlex({ ...search, limit: 5 });
-    return results.find((result) => sameTitle(result.title, search.query));
+    const page = await searchWords(search, limit);
+    const match = page.results.find((result) => sameTitle(result.title, search.query));
+    return match ? { match, page } : null;
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -77,10 +79,11 @@ export async function searchOpenAlexText(search: TextSearch, limit: number, page
   }
   if (!searchesByMeaning(search.query)) return searchWords(search, limit);
 
-  const [meaning, match] = await Promise.all([
+  const [meaning, titled] = await Promise.all([
     searchMeaning(search, limit, 0).catch(() => null),
-    findTitle(search),
+    findTitle(search, limit),
   ]);
+  const match = titled?.match;
   const withoutMatch = (results: ScholarResult[]) => results.filter((result) => result.key !== match?.key);
 
   if (meaning?.results.length) {
@@ -93,9 +96,12 @@ export async function searchOpenAlexText(search: TextSearch, limit: number, page
     };
   }
 
-  if (!match) return searchKeywords(search, limit);
+  if (!titled) return searchKeywords(search, limit);
+  if (titled.page.results.length >= ENOUGH_ROWS) {
+    return { ...titled.page, results: [titled.match, ...withoutMatch(titled.page.results)] };
+  }
   // A keyword cursor cannot step back a row, so room for the match is left up front.
   const found = await searchKeywords(search, Math.max(1, limit - 1)).catch(() => null);
-  if (!found) return { results: [match], next: null };
-  return { ...found, results: [match, ...withoutMatch(found.results)], next: found.next && { ...found.next, limit } };
+  if (!found) return { results: [titled.match], next: null };
+  return { ...found, results: [titled.match, ...withoutMatch(found.results)], next: found.next && { ...found.next, limit } };
 }

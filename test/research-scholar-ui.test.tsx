@@ -135,3 +135,12 @@ it("shows the words searched above the results, keeps them on Load more, and dro
   await screen.findByText("Third paper");
   expect(screen.queryByText(/Searched for/)).toBeNull();
 });
+
+it("suggests other words when no paper matched", async () => {
+  mocks.fetch.mockResolvedValueOnce(Response.json({ results: [], pages: [], failed: [] }));
+  render(<ScholarSearch projectId="paper" archived={false} atCap={false} />);
+  fireEvent.click(screen.getByText("Find scholarly sources"));
+  fireEvent.change(screen.getByLabelText("Question, title or keywords"), { target: { value: "zzqx" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search papers" }));
+  expect(await screen.findByText("No papers matched. Try fewer or broader words, or add a source by hand.")).toBeTruthy();
+});

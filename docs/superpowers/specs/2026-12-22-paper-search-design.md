@@ -1,6 +1,6 @@
 # Paper search that understands questions: short design
 
-Date: 2026-12-22. Status: approved by kian in chat ("looks good"). The parts marked **My call** were added while writing this up.
+Date: 2026-12-22. Status: approved by kian in chat ("looks good"). Points 3 and 4 were updated on 2026-12-23 after a check in the running app. The parts marked **My call** were added while writing this up.
 
 ## Why
 
@@ -30,15 +30,16 @@ Students type questions and titles, and Thales itself suggests searching with th
 2. **3 words or fewer: today's search, unchanged.** Also text with "quotes" or capital AND, OR, NOT, because the student is steering the search. (**My call**)
 3. **If the meaning search is refused, fails, finds nothing or takes over 5 seconds: keywords.**
    - Filler and question words are dropped. Up to 8 words stay, in the student's order.
-   - A one-word name before a colon is dropped ("PORAC-SDSS: ...").
+   - IT, US and WHO stay when they are typed in capitals and the text also has lowercase letters.
    - Words joined by a hyphen or slash are searched as one phrase.
    - Fewer than 5 results: drop the words for who was studied (students, teenagers, senior high school), then the last two words. Never fewer than 2 words, at most 3 searches.
+   - A one-word name before a colon can be the topic ("Cyberbullying: ..."), so it stays until the last search. That search leaves out the name, the words for who was studied and the last two words, keeps at least 3 words, and runs only if at least 3 topic words are left without the name. "Cyberbullying: Its effects on the mental health of Filipino teenagers" tries "Cyberbullying mental health Filipino teenagers", then "Cyberbullying mental health".
    - The student sees "Searched for: social media college students sleep".
-4. **A pasted exact title comes first.** For long text that isn't a question, today's search runs alongside. If one of its top 5 has the same title, that paper goes first. (**My call**: costs one extra search for titles only.)
+4. **A pasted exact title comes first.** For long text that isn't a question, today's search runs alongside and asks for a full page. If a paper on that page has the same title, it goes first. If the meaning search also brought nothing back and the page has 5 or more papers, that page is the answer: no keyword search runs and there is no "Searched for" line. With fewer than 5, the keywords in point 3 are used. (**My call**: costs one extra search for titles only.)
 5. **A refused meaning search never blocks normal searches.** It has its own back-off and its own limit on simultaneous requests.
 6. **Crossref only when OpenAlex can't be reached,** not when OpenAlex finds nothing. Choosing Crossref in the Provider list still works as today.
 7. **Paging.** One meaning search brings 50 papers, kept for a day. "Show more" and "Load more" read from those. Keyword pages continue with the same keywords. Cards saved before this change keep working.
-8. **arXiv** gets up to 5 keywords for text over 3 words, instead of the whole question as one phrase.
+8. **arXiv** gets up to 5 keywords for text over 3 words, instead of the whole question as one phrase. A one-word name before a colon is always left out.
 9. The search box label becomes "Question, title or keywords".
 
 ## Constraints

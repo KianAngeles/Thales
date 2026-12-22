@@ -168,7 +168,7 @@ it("checks a title with the search's own filters and ignores a failed check", as
   meaningOver(rows(50));
   const page = await searchOpenAlexText({ query: title, fromYear: 2020, openAccessOnly: true }, 20);
   expect(mocks.keyword).toHaveBeenCalledOnce();
-  expect(mocks.keyword).toHaveBeenCalledWith(expect.objectContaining({ query: title, fromYear: 2020, openAccessOnly: true, limit: 5 }));
+  expect(mocks.keyword).toHaveBeenCalledWith(expect.objectContaining({ query: title, fromYear: 2020, openAccessOnly: true, limit: 20 }));
   expect(keys(page.results)).toEqual(keys(rows(20)));
   expect(page.next?.cursor).toBe("meaning:20");
 });
@@ -261,4 +261,45 @@ it("loses no row when a meaning page is continued with a smaller limit", async (
   const second = await searchOpenAlexText({ query: question }, 5, { ...first.next!, limit: 5 });
   expect(keys([...first.results, ...second.results])).toEqual(keys(all.slice(0, 25)));
   expect(second.next).toEqual({ provider: "openalex", limit: 5, cursor: "meaning:25" });
+});
+
+it.each([
+  ["is refused", () => mocks.meaning.mockRejectedValue(new Error("refused"))],
+  ["finds nothing", () => mocks.meaning.mockResolvedValue({ results: [], nextOffset: null })],
+])("shows the title check's own list when the meaning search %s", async (_, arrange) => {
+  arrange();
+  mocks.keyword.mockResolvedValueOnce({ results: [...rows(7), titled, ...rows(12, "q")], nextCursor: "c1" });
+  const page = await searchOpenAlexText({ query: title }, 20);
+  expect(keys(page.results)).toEqual([titled.key, ...keys(rows(7)), ...keys(rows(12, "q"))]);
+  expect(keywordQueries()).toEqual([title]);
+  expect(page.searchedFor).toBeUndefined();
+  expect(page.next).toStrictEqual({ provider: "openalex", limit: 20, cursor: "c1" });
+
+  mocks.keyword.mockResolvedValueOnce({ results: rows(20, "r"), nextCursor: null });
+  await searchOpenAlexText({ query: title }, 20, page.next!);
+  expect(mocks.keyword).toHaveBeenLastCalledWith(expect.objectContaining({ query: title, cursor: "c1", limit: 20 }));
+});
+
+it("needs 5 papers from the title check to skip the keyword search", async () => {
+  mocks.meaning.mockRejectedValue(new Error("refused"));
+  mocks.keyword.mockResolvedValueOnce({ results: [...rows(4), titled], nextCursor: null });
+  expect(keys((await searchOpenAlexText({ query: title }, 20)).results)).toEqual([titled.key, ...keys(rows(4))]);
+  expect(keywordQueries()).toEqual([title]);
+
+  mocks.keyword.mockClear();
+  mocks.keyword.mockResolvedValueOnce({ results: [...rows(3), titled], nextCursor: null })
+    .mockResolvedValueOnce({ results: rows(19, "q"), nextCursor: null });
+  const page = await searchOpenAlexText({ query: title }, 20);
+  expect(keywordQueries()).toEqual([title, allTitleWords]);
+  expect(keys(page.results)).toEqual([titled.key, ...keys(rows(19, "q"))]);
+  expect(page.searchedFor).toBe(allTitleWords);
+});
+
+it("uses keywords when the title check returns papers but not that title", async () => {
+  mocks.meaning.mockRejectedValue(new Error("refused"));
+  mocks.keyword.mockResolvedValueOnce({ results: rows(20), nextCursor: "c1" })
+    .mockResolvedValueOnce({ results: rows(20, "q"), nextCursor: "c2" });
+  const page = await searchOpenAlexText({ query: title }, 20);
+  expect(keys(page.results)).toEqual(keys(rows(20, "q")));
+  expect(page.searchedFor).toBe(allTitleWords);
 });
