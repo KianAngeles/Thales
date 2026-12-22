@@ -571,7 +571,7 @@ it("lands on a hash target under StrictMode, whose remount cancels the first fra
   rect.mockRestore();
 });
 
-it("lands on Next step's target when the link keeps the chat open", async () => {
+it("lands when a link keeps the chat open and its query is in another order", async () => {
   viewport(1920);
   window.history.replaceState({}, "", root + "?chat=chat-1&panel=citations");
   const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
@@ -587,6 +587,37 @@ it("lands on Next step's target when the link keeps the chat open", async () => 
   window.history.pushState(null, "", root + "?panel=citations&chat=chat-1#context-uncited-heading");
   view.rerender(element());
   await waitFor(() => expect(aside.scrollTop).toBe(852));
+  rect.mockRestore();
+});
+
+/** Stands in for the Next step link: asks the panel to land as it navigates. */
+function LandingLink({ hash }: { hash: string }) {
+  const panel = useResearchContextPanel() as { landOn?: (hash: string) => void } | null;
+  return <button type="button" onClick={() => panel?.landOn?.(hash)}>Next step</button>;
+}
+
+it("lands on a Next step target even when the query is unchanged, and again after the student scrolls away", async () => {
+  // A new chat's first reply leaves ?panel=…&chat=X: the Next step link has
+  // the same query plus a hash, so only an explicit request can land it.
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?panel=citations&chat=chat-1");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  render(<ProjectContextProvider userId="owner">
+    <LandingLink hash="context-uncited-heading" /><MeasuredContextPanel data={fixtures()} />
+  </ProjectContextProvider>);
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(aside.scrollTop).toBe(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+  window.history.pushState(null, "", root + "?panel=citations&chat=chat-1#context-uncited-heading");
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+
+  aside.scrollTop = 100;
+  fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+  await waitFor(() => expect(aside.scrollTop).toBe(952));
   rect.mockRestore();
 });
 

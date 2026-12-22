@@ -123,6 +123,7 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
   onDelete: (id: string) => void;
 }) {
   const guidanceId = useId();
+  const contextPanel = useResearchContextPanel();
   const [showGuidance, setShowGuidance] = useState(false);
   const phases = getPhases();
   const currentIndex = phases.findIndex((item) => item.phase === project.phase);
@@ -202,7 +203,12 @@ function ProjectColumn({ project, phase, phaseHref, chats, activeSessionId, next
             <section aria-label="Next step" className="mt-auto space-y-1 rounded-panel border border-border p-3">
               <h3 className="text-label text-faint">Next step</h3>
               <p className="wrap-anywhere text-ui text-foreground">{nextStep.message}</p>
-              <Link href={nextStep.href} scroll={false} onNavigate={onNavigate}
+              <Link href={nextStep.href} scroll={false} onNavigate={() => {
+                onNavigate?.();
+                // scroll={false} skips the router's hash scroll: the panel lands itself.
+                const hash = new URL(nextStep.href, "http://localhost").hash.slice(1);
+                if (hash) contextPanel?.landOn(hash);
+              }}
                 className="inline-block text-meta text-muted underline decoration-border-stronger underline-offset-4 hover:text-foreground">
                 {nextStep.label}
               </Link>
@@ -230,7 +236,7 @@ export function ProjectWorkspace(props: ProjectWorkspaceProps) {
   ) : workspace;
 }
 
-/** A server-built link (Next step) with the open chat kept, as the phase links keep it. */
+/** A server-built link (Next step) with the open chat kept, so the chat keeps its place. */
 function keepChat(href: string, chatId: string | null) {
   if (!chatId) return href;
   const url = new URL(href, "http://localhost");
