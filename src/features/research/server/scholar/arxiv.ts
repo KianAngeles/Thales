@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { SaxesParser } from "saxes";
 import { prisma } from "@/src/lib/db/client";
+import { arxivKeywords } from "@/src/features/research/domain/search-keywords";
 import { loadOffsetPage, SCHOLAR_PAGE_SIZE, type OffsetSearch } from "./offset-page";
 import { createProviderRequest, ScholarProviderError } from "./provider-http";
 
@@ -126,8 +127,9 @@ function baseUrl(offset: number, limit: number) {
 export async function searchArxiv(input: OffsetSearch) {
   if (input.type && input.type !== "preprint") return { results: [], nextOffset: null };
   const url = baseUrl(input.offset, input.limit ?? SCHOLAR_PAGE_SIZE);
-  const escaped = input.query.replace(/["\\]/g, "\\$&");
-  let term = 'all:"' + escaped + '"';
+  const phrase = (text: string) => 'all:"' + text.replace(/["\\]/g, "\\$&") + '"';
+  const words = arxivKeywords(input.query);
+  let term = words.length ? words.map(phrase).join(" AND ") : phrase(input.query);
   if (input.fromYear !== undefined || input.toYear !== undefined) {
     const from = String(input.fromYear ?? 1991).padStart(4, "0");
     const to = String(input.toYear ?? 9999).padStart(4, "0");

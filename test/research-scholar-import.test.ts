@@ -176,3 +176,10 @@ it("refuses exact matches and treats title matches as suggestions across access 
   expect(readUploadedDoi("Title\nDOI: 10.7717/PeerJ.4375.")).toBe(result.doi);
   expect(readUploadedDoi("DOI: 10.7717/PeerJ.4375\nhttps://doi.org/10.1234/another")).toBeNull();
 });
+
+it("sends the searched words only when the search has them", async () => {
+  const ask = async () => (await search(request("search", { projectId: "paper", query: "open access" }))).json();
+  expect(await ask()).not.toHaveProperty("searchedFor");
+  mocks.discover.mockResolvedValueOnce({ results: [result], failed: [], pages: [], unavailable: false, searchedFor: "open access" });
+  expect(await ask()).toHaveProperty("searchedFor", "open access");
+});

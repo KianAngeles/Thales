@@ -530,3 +530,21 @@ it("sends a flagged reply as the exact notice, never the note, and strips the as
   expect(JSON.stringify(history)).not.toMatch(/secret note|ask-again/);
   expect(mocks.findFlags).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "owner", messageId: { in: ["m1", "m3"] } } }));
 });
+
+it("stores on the card the words a keyword search used, and nothing when it used none", async () => {
+  mocks.search.mockResolvedValueOnce({ ok: true, results: [paper(1)], pages: [], failed: [], searchedFor: "social media sleep" });
+  await events(await post("find papers on how social media affects sleep"));
+  expect(readResearchCard(savedMessages()[1].content)).toMatchObject({ kind: "papers", searchedFor: "social media sleep" });
+  await events(await post("find papers on sleep and memory"));
+  expect(readResearchCard(savedMessages()[1].content)).not.toHaveProperty("searchedFor");
+  expect(savedMessages()[1].content).not.toContain("searchedFor");
+});
+
+it("leaves the searched words off a card with no web rows", async () => {
+  mocks.candidates.mockResolvedValue([sleepPaper]);
+  mocks.search.mockResolvedValue({ ok: true, results: [], pages: [], failed: [], searchedFor: "social media sleep" });
+  await events(await post("find papers on sleep and memory"));
+  const content = savedMessages()[1].content;
+  expect(readResearchCard(content)).toMatchObject({ kind: "papers", results: [], libraryMatches: [{ documentId: sleepPaper.id }] });
+  expect(content).not.toContain("searchedFor");
+});

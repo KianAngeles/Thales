@@ -141,3 +141,14 @@ it("checks auth, content type and body", async () => {
   const text = new NextRequest("http://localhost/x", { method: "POST", headers: { "content-type": "text/plain" }, body: "x" });
   expect((await POST(text)).status).toBe(415);
 });
+
+it("keeps the searched words on the card and passes a page's keywords on when its limit is shrunk", async () => {
+  mocks.find.mockResolvedValue({ content: storeResearchCard({
+    kind: "papers", query: "how social media affects sleep", searchedFor: "social media sleep", filters: {}, results: many(22),
+    pages: [{ provider: "openalex", limit: 10, cursor: "a", keywords: "social media sleep" }], failedProviders: [],
+  }) });
+  const { card } = await (await POST(request())).json();
+  expect(mocks.search.mock.calls[0][0].pages).toEqual([{ provider: "openalex", limit: 3, cursor: "a", keywords: "social media sleep" }]);
+  expect(card.searchedFor).toBe("social media sleep");
+  expect(readResearchCard(mocks.update.mock.calls[0][0].data.content)).toMatchObject({ searchedFor: "social media sleep" });
+});

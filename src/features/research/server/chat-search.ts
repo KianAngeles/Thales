@@ -201,6 +201,7 @@ export async function runChatPaperSearch(input: {
     results: rows,
     pages: result.pages,
     failedProviders: result.failed,
+    ...(result.searchedFor ? { searchedFor: result.searchedFor } : {}),
     ...(library.matches.length ? { libraryMatches: library.matches } : {}),
   };
   return { kind: "card", content: storeResearchCard(card) };

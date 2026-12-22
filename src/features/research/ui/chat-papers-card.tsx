@@ -254,7 +254,10 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   return (
     <section aria-label="Paper results" className="min-w-0 rounded-panel border border-border bg-surface">
       <header className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border px-3.5 py-2.5">
-        <h3 className="min-w-0 wrap-anywhere text-ui font-medium text-foreground">{`Papers for "${card.query}"`}</h3>
+        <div className="min-w-0">
+          <h3 className="wrap-anywhere text-ui font-medium text-foreground">{`Papers for "${card.query}"`}</h3>
+          {card.searchedFor ? <p className="wrap-anywhere text-meta text-muted">{`Searched for: ${card.searchedFor}`}</p> : null}
+        </div>
         <p className="shrink-0 text-meta text-muted">{headerCount}</p>
       </header>
       {libraryMatches.length > 0 ? (

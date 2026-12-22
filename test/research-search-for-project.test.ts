@@ -47,6 +47,11 @@ it("passes a cleaned query, field and a first page of 10 to discovery", async ()
     expect.objectContaining({ query: "coral reefs", provider: "auto", fromYear: 2020 }), "Biology", { limit: 10 });
 });
 
+it("passes on the keywords the search used", async () => {
+  mocks.discover.mockResolvedValue({ results: [row("a")], pages: [], failed: [], unavailable: false, searchedFor: "coral reefs" });
+  expect(await searchScholarForProject(input)).toMatchObject({ ok: true, searchedFor: "coral reefs" });
+});
+
 it("maps unavailable through", async () => {
   mocks.discover.mockResolvedValue({ results: [], pages: [], failed: [], unavailable: true });
   expect(await searchScholarForProject(input)).toEqual({ ok: false, reason: "unavailable" });

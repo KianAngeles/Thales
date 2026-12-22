@@ -38,6 +38,8 @@ export type PapersCard = {
   /** Opaque next-page cursors from discovery, so "Show more" can continue. */
   pages: unknown[];
   failedProviders: string[];
+  /** The keywords searched, when they were not the query as typed. */
+  searchedFor?: string;
   /** Up to 5 of the student's own Library documents that fit the query. */
   libraryMatches?: LibraryMatch[];
   libraryLive?: LibraryLive;
@@ -127,6 +129,7 @@ const cardSchema = z.discriminatedUnion("kind", [
     results: z.array(scholarResultSchema).max(25),
     pages: z.array(z.unknown()).max(10),
     failedProviders: z.array(z.string().max(100)).max(10),
+    searchedFor: z.string().max(300).optional(),
     libraryMatches: z.array(libraryMatchSchema).max(5).optional(),
     note: z.string().max(300).optional(),
   }),

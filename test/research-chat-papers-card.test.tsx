@@ -5,7 +5,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
-import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
+import { readResearchCard, type PaperCardRow, type PapersCard } from "@/src/features/research/domain/chat-reply";
 
 const mocks = vi.hoisted(() => ({ plan: vi.fn(), next: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), attach: vi.fn() }));
 vi.mock("@/src/features/research/actions/scholar", () => ({ attachScholarPdfAction: mocks.attach }));
@@ -840,4 +840,20 @@ it("keeps labelling a retryable row by what its licence allows after a failed or
   await screen.findByText("Similar title: not added");
   expect(screen.getAllByText("Free to read · add the PDF yourself").length).toBe(2);
   expect(screen.queryByText("Full text available")).toBeNull();
+});
+
+it("says under the title which words were searched, and nothing when the card has none", () => {
+  const { unmount } = render(<ChatPapersCard card={{ ...card([row(1)]), searchedFor: "social media sleep" }} {...ids} />);
+  const line = screen.getByText("Searched for: social media sleep");
+  expect(screen.getByRole("heading", { name: 'Papers for "sleep memory"' }).nextElementSibling).toBe(line);
+  unmount();
+  render(<ChatPapersCard card={card([row(1)])} {...ids} />);
+  expect(screen.queryByText(/Searched for/)).toBeNull();
+});
+
+it("still reads a card stored before the searched words were kept", () => {
+  const old = "\u001eresearch-chat:card\n" + JSON.stringify(card([row(1)]));
+  const read = readResearchCard(old);
+  expect(read).toMatchObject({ kind: "papers", query: "sleep memory" });
+  expect(read).not.toHaveProperty("searchedFor");
 });

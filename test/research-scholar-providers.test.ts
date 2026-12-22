@@ -68,6 +68,21 @@ it("parses a namespaced arXiv feed, rejects XML declarations that can introduce 
   expect(url.searchParams.get("search_query")).toBe('all:"electron \\"scattering\\""');
 });
 
+const ricePhrase = 'all:"machine" AND all:"learning" AND all:"predict" AND all:"rice" AND all:"crop"';
+const riceQuestion = "How can machine learning be used to predict rice crop yield?";
+
+it.each([
+  ["a whole question", riceQuestion, undefined, ricePhrase],
+  ["a whole question with a start year", riceQuestion, 2020,
+    ricePhrase + " AND submittedDate:[202001010000 TO 999912312359]"],
+  ["steered text", '"study habits" AND recall in teens', undefined, 'all:"\\"study habits\\" AND recall in teens"'],
+])("sends arXiv the right search for %s", async (_name, query, fromYear, expected) => {
+  const { searchArxiv } = await import("@/src/features/research/server/scholar/arxiv");
+  mocks.fetch.mockResolvedValueOnce(new Response(atom));
+  await searchArxiv({ query, fromYear, offset: 0 });
+  expect(new URL(String(mocks.fetch.mock.calls[0][0])).searchParams.get("search_query")).toBe(expected);
+});
+
 it("returns no new arXiv request when another instance holds its permit", async () => {
   const { searchArxiv } = await import("@/src/features/research/server/scholar/arxiv");
   mocks.claim.mockResolvedValueOnce([]);
