@@ -131,8 +131,8 @@ type ContextControls = {
    * and the URL may change by its hash alone, which re-renders nothing here.
    */
   landOn: (hash: string) => void;
-  /** The latest landOn request; `count` tells a repeated one apart. */
-  landing: { hash: string; count: number };
+  /** The latest landOn request; `count` tells a repeated one apart, `from` is the URL it was made on. */
+  landing: { hash: string; count: number; from: string };
   toggleId: string;
 };
 
@@ -231,7 +231,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
 
   // Phase tabs read the URL on the server (the open Draft part, Find papers),
   // so every tab is a navigation; the tree stays mounted across it.
-  const [landing, setLanding] = useState({ hash: "", count: 0 });
+  const [landing, setLanding] = useState({ hash: "", count: 0, from: "" });
 
   function selectTab(next: ContextTab) {
     setPending({ location, open: true, tab: next });
@@ -248,7 +248,7 @@ export function ProjectContextProvider({ userId, children }: { userId: string; c
       commitWidth: (next) => { setSessionWidth(next); saveWidth(widthKey, next); },
       resetWidth: () => { setSessionWidth(PANEL_DEFAULT); saveWidth(widthKey, PANEL_DEFAULT); },
       sourceId, citation, closePanel, selectTab, landing,
-      landOn: (hash) => setLanding((current) => ({ hash, count: current.count + 1 })),
+      landOn: (hash) => setLanding((current) => ({ hash, count: current.count + 1, from: window.location.href })),
       tabHref: (next, extra, hash) => panelLocation(next, undefined, extra) + (hash ? "#" + hash : ""),
       openPanel: () => selectTab(tab),
       openSourceInPanel: (id, fromCitation) => {
@@ -381,8 +381,15 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
   // already landed on: the student asked again, maybe after scrolling away.
   const answered = useRef(0);
   useEffect(() => {
-    const requested = panel.landing.count !== answered.current;
-    const hash = requested ? panel.landing.hash : window.location.hash.slice(1);
+    let requested = panel.landing.count !== answered.current;
+    // A request that never landed gives way once the URL has moved on to
+    // another hash; the URL it was made on may still show an older one.
+    const urlHash = window.location.hash.slice(1);
+    if (requested && urlHash && urlHash !== panel.landing.hash && window.location.href !== panel.landing.from) {
+      answered.current = panel.landing.count;
+      requested = false;
+    }
+    const hash = requested ? panel.landing.hash : urlHash;
     const view = [panel.tab, panel.panelId, shownDetail];
     const last = landed.current;
     if (!hash) {
