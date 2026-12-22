@@ -13,7 +13,7 @@ import { SiteMark } from "@/src/ui/layout/site-mark";
 
 const brand = "docs/brand/thales-logo";
 const drawing = readFileSync(`${brand}/svg/symbol-small-on-dark.svg`, "utf8");
-const shapes = (svg: string) => [...svg.matchAll(/ (d|x|y|rx|viewBox|transform|stroke-width)="([^"]*)"/g)].map(([, name, value]) => `${name}=${value}`);
+const shapes = (svg: string) => [...svg.matchAll(/ (d|x|y|rx|viewBox|transform|stroke-width|stroke-linecap|stroke-linejoin)="([^"]*)"/g)].map(([, name, value]) => `${name}=${value}`);
 const symbolIn = (element: ReactElement) => /<svg[\s\S]*?<\/svg>/.exec(renderToStaticMarkup(element))?.[0] ?? "";
 
 describe.each([
@@ -33,6 +33,7 @@ describe.each([
 
     expect(symbol.match(/currentColor/g)).toHaveLength(4);
     expect(symbol.match(/var\(--brand-ribbon\)/g)).toHaveLength(1);
+    expect(symbol).toContain('<path d="M88 88H112V198L100 187L88 198Z" fill="var(--brand-ribbon)"');
     expect(symbol).not.toMatch(/#[0-9a-f]{6}/i);
   });
 });
