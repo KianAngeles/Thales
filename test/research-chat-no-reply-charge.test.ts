@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 // PGlite; what is faked is the network and the chat tables.
 
 const mocks = vi.hoisted(() => ({
-  createSession: vi.fn(), createMessage: vi.fn(), query: vi.fn(), preferred: { value: "GROQ" },
+  createSession: vi.fn(), createMessage: vi.fn(), findSession: vi.fn(), query: vi.fn(), preferred: { value: "GROQ" },
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -22,7 +22,7 @@ vi.mock("@/src/lib/db/client", () => ({
     $queryRaw: ({ text, values }: { text: string; values: unknown[] }) => mocks.query(text, values),
     usagePeriod: { findFirst: async () => (await mocks.query(`SELECT * FROM "UsagePeriod"`))[0] },
     usageEntry: { findMany: async () => [] },
-    chatSession: { create: mocks.createSession },
+    chatSession: { create: mocks.createSession, findFirst: mocks.findSession },
     chatMessage: { create: mocks.createMessage },
     researchSection: { findMany: async () => [] },
   },
@@ -75,6 +75,7 @@ beforeEach(async () => {
   mocks.query.mockImplementation(async (text: string, values: unknown[] = []) => (await db.query(text, values)).rows);
   mocks.createSession.mockResolvedValue({ id: "chat", title: "t", updatedAt: new Date() });
   mocks.createMessage.mockResolvedValue({ id: "reply" });
+  mocks.findSession.mockResolvedValue({ id: "chat" });
   vi.stubGlobal("fetch", vi.fn());
 });
 
@@ -182,6 +183,44 @@ describe.each(providers)("a %s project chat turn", (provider, credits, geminiCal
     await expectFree(events, geminiCalls);
     // What the provider was sent and wrote is still on record.
     expect(await entry()).toMatchObject({ provider, inputTokens: 1000, outputTokens: 200 });
+  });
+
+  it.each(["complete", "output limit"] as const)("is charged when the student deleted the chat while it streamed (%s)", async (ending) => {
+    answers(provider, "Sleep fell [S1.1]. Attention", ending);
+    // Nothing in the error says why: only the missing chat does.
+    mocks.createMessage.mockRejectedValue(new Error("could not save"));
+    mocks.findSession.mockResolvedValue(null);
+    const events = await eventsOf(await ask());
+
+    expect(events.map((event) => event.type)).toContain("error");
+    expect(await period()).toMatchObject({ spentCredits: 40 + credits, reservedCredits: 0, geminiRequests: 3 + geminiCalls });
+    // Looked up as this student's chat in this project, so a deleted project counts too.
+    expect(mocks.findSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "chat", userId: "owner", researchProjectId: "project", researchProject: { userId: "owner" } }),
+    }));
+    expect(events.at(-1)).toMatchObject({ type: "usage", usage: { usedCredits: 40 + credits } });
+  });
+
+  it("guard: a foreign-key error alone doesn't charge while the chat still exists", async () => {
+    answers(provider, "Sleep fell [S1.1].", "complete");
+    mocks.createMessage.mockRejectedValue(Object.assign(new Error("Foreign key constraint violated"), { code: "P2003" }));
+
+    await expectFree(await eventsOf(await ask()), geminiCalls);
+  });
+
+  it("guard: costs nothing when the check for the chat fails too", async () => {
+    answers(provider, "Sleep fell [S1.1].", "complete");
+    mocks.createMessage.mockRejectedValue(new Error("database down"));
+    mocks.findSession.mockRejectedValue(new Error("database down"));
+
+    await expectFree(await eventsOf(await ask()), geminiCalls);
+  });
+
+  it("guard: costs nothing when no usable text is left, even if the chat was deleted", async () => {
+    answers(provider, "Attention", "output limit");
+    mocks.findSession.mockResolvedValue(null);
+
+    await expectFree(await eventsOf(await ask()), geminiCalls);
   });
 
   it.each([["complete", "saved"], ["output limit", "interrupted"]] as const)("guard: is charged when the reply is kept (%s)", async (ending, type) => {

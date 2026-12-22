@@ -140,6 +140,19 @@ async function replyWithoutModel(input: {
   ]);
 }
 
+/**
+ * Whether this student's chat is gone, deleted itself or with its project. If
+ * that can't be read, the answer is no, which keeps the turn free.
+ */
+async function isChatDeleted(scope: ReplyInput["scope"], sessionId: string) {
+  try {
+    return !(await prisma.chatSession.findFirst({ where: { ...scope, id: sessionId }, select: { id: true } }));
+  } catch (error) {
+    console.error("[research.chat] could not check whether the chat still exists:", error);
+    return false;
+  }
+}
+
 // A reply that followed "Continue" can be asked again only if a real question
 // stands behind it. The reply is already saved, so a failed lookup hides the
 // button rather than failing the turn.
@@ -272,6 +285,7 @@ async function runMeteredReply(input: ReplyInput) {
         let replyModel: string | null = null;
         let failure: string = researchReplyFailure;
         let kept = false;
+        let chatDeleted = false;
 
         emit({
           type: "session", sessionId: session.id,
@@ -360,12 +374,14 @@ async function runMeteredReply(input: ReplyInput) {
         } catch (error) {
           console.error("[research.chat] could not save reply:", error);
           emit({ type: "error", message: researchReplyFailure, clearReply: interrupted });
+          if (!kept) chatDeleted = await isChatDeleted(input.scope, session.id);
         } finally {
           try {
             // Only an error reached the student: no usable text, or a reply
-            // that could not be saved. That costs them nothing. A closed page
-            // is not an error, since the reply was still saved.
-            const usage = await turn.settle({ waive: !kept });
+            // that could not be saved. That costs them nothing. Closing the page
+            // is not an error, since the reply was still saved, and deleting the
+            // chat while it streamed is the student's own action: both are charged.
+            const usage = await turn.settle({ waive: !kept && !chatDeleted });
 
             emit({ type: "usage", usage });
           } catch (error) {
