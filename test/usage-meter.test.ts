@@ -130,8 +130,9 @@ describe("usage reservation lifecycle", () => {
   });
 
   it("settles a waived turn at zero credits, keeping its tokens and Gemini request", async () => {
-    vi.spyOn(console, "info").mockImplementation(() => undefined);
-    const turn = await beginMeteredTurn({ ...writingTurn, feature: UsageFeature.CHAT });
+    const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    // An ask-again turn is also capped at its hold; waiving still means 0.
+    const turn = await beginMeteredTurn({ ...writingTurn, feature: UsageFeature.CHAT, capChargeAtHold: true });
     await turn.run(async () => reportAttempt());
     await turn.settle({ waive: true });
     await turn.settle();
@@ -140,6 +141,7 @@ describe("usage reservation lifecycle", () => {
       actualCredits: 0, chargedCredits: 0, inputTokens: 200, outputTokens: 300, geminiCalls: 1, provider: AiProvider.GEMINI,
     }));
     expect(mocks.release).not.toHaveBeenCalled();
+    expect(logger).toHaveBeenCalledExactlyOnceWith("[usage] turn waived", { entryId: "entry-1", waivedCredits: 14 });
   });
 
   it("guard: releases a waived turn that called no provider", async () => {

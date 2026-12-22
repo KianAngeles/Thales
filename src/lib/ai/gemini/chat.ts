@@ -193,6 +193,12 @@ export async function* streamGeminiStudyPartnerReply(
     );
   }
 
+  // Research chat (`checkCompletion`) counts a request that breaks off.
+  const breakOff = (error: unknown): never => {
+    if (checkCompletion) reportUnfinishedGeminiRequest(geminiChatModel);
+    throw error;
+  };
+
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${geminiChatModel}:streamGenerateContent?alt=sse&key=${geminiApiKey}`,
     {
@@ -230,7 +236,11 @@ export async function* streamGeminiStudyPartnerReply(
       }),
       signal: AbortSignal.timeout(60_000),
     },
-  );
+  ).catch((error: unknown) => {
+    // Sent, but no answer in time. Any other failure here never reached Gemini.
+    if (error instanceof DOMException && error.name === "TimeoutError") return breakOff(error);
+    throw error;
+  });
 
   if (!response.ok || !response.body) {
     let message = "Gemini failed to generate a study-partner reply.";
@@ -267,11 +277,6 @@ export async function* streamGeminiStudyPartnerReply(
   let streamedChars = 0;
   let usage: GeminiUsageMetadata | undefined;
   let finishReason: string | undefined;
-  // Research chat (`checkCompletion`) counts a request that breaks off.
-  const breakOff = (error: unknown): never => {
-    if (checkCompletion) reportUnfinishedGeminiRequest(geminiChatModel);
-    throw error;
-  };
 
   while (true) {
     const { done, value } = await reader.read().catch(breakOff);

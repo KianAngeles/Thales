@@ -63,8 +63,8 @@ export function reportGeminiUsage(
 }
 
 /**
- * Counts a request Gemini accepted but never finished. It used up one of the
- * day's requests; what it cost in tokens was never reported, so none are charged.
+ * Counts a request that was made but never finished. It used up one of the
+ * day's requests. No tokens are recorded, so it is never charged.
  */
 export function reportUnfinishedGeminiRequest(model: string) {
   recordProviderUsage({ provider: AiProvider.GEMINI, model, inputTokens: 0, outputTokens: 0, measured: false });

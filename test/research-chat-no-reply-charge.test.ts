@@ -131,6 +131,36 @@ async function expectFree(events: Record<string, unknown>[], geminiCalls: number
   });
 }
 
+describe("a Gemini request that gives no text", () => {
+  const groqAnswers = () => new Response([
+    { choices: [{ delta: { content: "Sleep fell [S1.1]." }, finish_reason: "stop" }] },
+    { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 200 } },
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+  const isGemini = (url: unknown) => String(url).includes("googleapis");
+
+  it.each([
+    ["times out before it answers", async () => { throw new DOMException("The operation timed out.", "TimeoutError"); }, 1],
+    ["breaks off before any text", async () => new Response(`data: ${JSON.stringify({ error: { message: "overloaded" } })}\n\n`), 1],
+    ["is refused", async () => Response.json({ error: { message: "busy" } }, { status: 503 }), 0],
+  ])("counts only if it was really made, and Groq's reply is charged: one that %s", async (_, gemini, counted) => {
+    mocks.preferred.value = "GEMINI";
+    vi.mocked(fetch).mockImplementation(async (url) => isGemini(url) ? gemini() : groqAnswers());
+    const events = await eventsOf(await ask());
+
+    expect(events.map((event) => event.type)).toContain("saved");
+    expect(await period()).toMatchObject({ spentCredits: 51, reservedCredits: 0, geminiRequests: 3 + counted });
+  });
+
+  it("counts a timed-out request, at 0 credits, when nobody else can answer", async () => {
+    mocks.preferred.value = "GEMINI";
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (isGemini(url)) throw new DOMException("The operation timed out.", "TimeoutError");
+      return Response.json({ error: { message: "busy" } }, { status: 429 });
+    });
+    await expectFree(await eventsOf(await ask()), 1);
+  });
+});
+
 describe.each(providers)("a %s project chat turn", (provider, credits, geminiCalls) => {
   it.each(["output limit", "provider error", "connection lost"] as const)("costs nothing when no usable text is left (%s)", async (ending) => {
     answers(provider, "Attention", ending);

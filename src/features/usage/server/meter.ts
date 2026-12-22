@@ -348,6 +348,10 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
   return {
     run: (work) => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work)),
     settle: async ({ waive = false } = {}) => {
+      if (waive && !settlement && accumulator.credits > 0) {
+        // The entry will say 0, so the real cost is only here.
+        console.info("[usage] turn waived", { entryId: entry.id, waivedCredits: accumulator.credits });
+      }
       const cleanup = settlement ??= finalize(
         entry.id,
         period.id,
