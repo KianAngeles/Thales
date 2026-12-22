@@ -382,7 +382,10 @@ export type MeteredResult<T> = {
  * caller wants except the streaming route.
  */
 export async function runMetered<T>(
-  input: MeteredTurnInput,
+  input: MeteredTurnInput & {
+    /** Work that throws has left the student with nothing, so it costs 0. */
+    waiveOnFailure?: boolean;
+  },
   work: () => Promise<T>,
 ): Promise<MeteredResult<T>> {
   const turn = await beginMeteredTurn(input);
@@ -393,9 +396,10 @@ export async function runMetered<T>(
   } catch (error) {
     // A provider that refused before generating anything reported no usage,
     // so a rate-limited attempt costs the student nothing. One that failed
-    // partway through has already spent whatever it spent.
+    // partway through has already spent whatever it spent, unless the caller
+    // promised that a failure is free.
     try {
-      await turn.settle();
+      await turn.settle({ waive: input.waiveOnFailure });
     } catch (snapshotError) {
       console.error("[usage] failed to read usage after cleanup:", snapshotError);
     }

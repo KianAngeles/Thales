@@ -12,8 +12,12 @@ import {
   buildCollectionGroundingContext,
   type CollectionSourceDocument,
 } from "@/src/features/documents/server/collection-grounding";
+import { estimateUsage } from "@/src/features/usage/domain/credits";
 import {
+  estimateChatTurn,
+  estimateGeneration,
   estimateStudySet,
+  regenerateAllPrice,
   storedSourceSize,
   studySetOutputTokens,
   studySetPrices,
@@ -280,5 +284,76 @@ describe("the count is charged once", () => {
   it("prices a 10-page PDF", () => {
     expect(studySetPrices(size, "flashcards")).toEqual({ 10: 53, 20: 75, 30: 96 });
     expect(studySetPrices(size, "quiz")).toEqual({ 10: 83, 20: 135, 30: 187 });
+  });
+});
+
+describe("the price of Regenerate everything", () => {
+  const nothing = { summary: false, flashcards: 0, quiz: 0 };
+
+  it("is the summary's usual hold for a summary", () => {
+    const scan = {
+      ...note(20),
+      summary: "Saved summary.",
+      hasPdfSource: true,
+      file: { mimeType: "application/pdf", dataBase64: Buffer.alloc(450_000).toString("base64") },
+    };
+
+    for (const source of [note(134), note(9_000), scan]) {
+      expect(regenerateAllPrice(studySourceSize([source]), { ...nothing, summary: true })).toBe(
+        estimateGeneration({ documents: [source], structured: false }).credits,
+      );
+    }
+  });
+
+  it("adds up the parts there are, at their own size", () => {
+    const size = studySourceSize([note(2_000)]);
+    const cards = estimateStudySet({ size, kind: "flashcards", count: 8 }).credits;
+    const questions = estimateStudySet({ size, kind: "quiz", count: 30 }).credits;
+
+    expect(regenerateAllPrice(size, nothing)).toBe(0);
+    expect(regenerateAllPrice(size, { ...nothing, flashcards: 8 })).toBe(cards);
+    // Never above 30, however many questions were added by hand.
+    expect(regenerateAllPrice(size, { summary: false, flashcards: 8, quiz: 45 })).toBe(cards + questions);
+    expect(regenerateAllPrice(size, { ...nothing, flashcards: 1 })).toBe(
+      estimateStudySet({ size, kind: "flashcards", count: 4 }).credits,
+    );
+  });
+});
+
+describe("a chat turn's hold", () => {
+  const turn = { message: "quiz me", history: [], document: note(2_000) };
+
+  it("guard: is unchanged when the turn is not a quiz", () => {
+    const { document } = turn;
+
+    expect(estimateChatTurn({ ...turn, message: "explain why" })).toEqual(
+      estimateUsage({
+        provider: "GEMINI",
+        promptChars: 2_400 + "explain why".length + document.title.length + document.notes.length,
+        maxOutputTokens: 2_048,
+        signals: { message: "explain why", hasPdf: false },
+      }),
+    );
+  });
+
+  it("covers every question and the chat's name", () => {
+    expect(estimateChatTurn({ ...turn, quizIntent: { questionCount: 30 } }).outputTokens).toBe(3_664);
+    expect(estimateChatTurn({ ...turn, quizIntent: {} }).outputTokens).toBe(1_264);
+  });
+
+  it("does not count the questions as complexity too", () => {
+    const score = (questionCount: number) =>
+      estimateChatTurn({ ...turn, quizIntent: { questionCount } }).complexityScore;
+
+    expect(score(30)).toBe(score(4));
+  });
+
+  it("follows the document's word limit unless the message names a topic", () => {
+    const short = { ...turn, document: note(134) };
+
+    expect(estimateChatTurn({ ...short, quizIntent: { questionCount: 30 } }).outputTokens).toBe(1_624);
+    expect(
+      estimateChatTurn({ ...short, quizIntent: { questionCount: 30, topic: "cells" } }).outputTokens,
+    ).toBe(3_664);
   });
 });

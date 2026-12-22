@@ -19,6 +19,7 @@ import { DocumentTabs, DocumentWorkspace } from "@/src/features/documents/ui/det
 import { OriginalSource } from "@/src/features/documents/ui/detail/original-source";
 import { PanelEmptyState, PanelHeader } from "@/src/features/documents/ui/detail/panel-header";
 import { ViewButton } from "@/src/features/documents/ui/detail/view-link";
+import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { resolveDocumentView } from "@/src/features/documents/domain/document-view";
 import { choosePrimaryAction } from "@/src/features/documents/domain/library";
 import { formatSummaryForDisplay } from "@/src/features/documents/domain/summary-format";
@@ -62,7 +63,7 @@ function percent(correct: number, total: number) {
 
 export default async function DocumentDetailPage(props: {
   params: Promise<{ documentId: string }>;
-  searchParams: Promise<{ notice?: string; view?: string }>;
+  searchParams: Promise<{ notice?: string; asked?: string; view?: string }>;
 }) {
   const { documentId } = await props.params;
   const searchParams = await props.searchParams;
@@ -86,7 +87,6 @@ export default async function DocumentDetailPage(props: {
     getLatestDocumentChatSessionForCurrentUser(document.id),
     getResearchUseCounts(appUser.id, [document.id]),
   ]);
-  const notice = getDocumentNotice(searchParams.notice);
   const timeZone = resolveTimeZone(appUser.timeZone);
   const now = new Date();
 
@@ -94,6 +94,10 @@ export default async function DocumentDetailPage(props: {
   const cards = flashcardSet?.cards ?? [];
   const cardCount = cards.length;
   const questionCount = quizSet?.questions.length ?? 0;
+  const notice = withShortSetLine(getDocumentNotice(searchParams.notice), searchParams, {
+    flashcards: cardCount,
+    quiz: questionCount,
+  });
   const attempts = quizSet?.attempts ?? [];
   const scored = attempts.filter((attempt) => attempt.totalQuestions > 0);
   const lastAttempt = attempts[0] ?? null;

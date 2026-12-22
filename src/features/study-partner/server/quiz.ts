@@ -3,10 +3,14 @@ import "server-only";
 import { DocumentOrigin, type AiProvider } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
-import type { QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
+import {
+  DEFAULT_CHAT_QUIZ_QUESTIONS,
+  type QuizIntent,
+} from "@/src/features/study-partner/domain/quiz-intent";
+import { shortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { prisma } from "@/src/lib/db/client";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
-import { getErrorMessage } from "@/src/lib/errors";
+import { getErrorMessage, reportInternalError } from "@/src/lib/errors";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
   generateAndSaveDocumentQuiz,
@@ -249,10 +253,14 @@ function buildCreatedReply(input: {
       ? ` focused on ${input.intent.topic}`
       : "";
 
+  // Only against a number the student gave: they never saw the default.
+  const short = shortSetLine(input.questionCount, input.intent.questionCount);
+
   return [
     `Your quiz on **${input.documentTitle}** is ready — ${input.questionCount} ${
       input.questionCount === 1 ? "question" : "questions"
     }${topic}.${difficulty}`,
+    short ? `\n${short}` : "",
     input.regenerated
       ? "\nIt replaced the quiz that was saved on that document, along with its earlier scores."
       : "",
@@ -284,6 +292,7 @@ export async function createChatQuiz(input: {
       userId: input.userId,
       document: input.document,
       supabase: input.supabase,
+      count: input.intent.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
       preferences: input.intent,
       source: input.source,
     });
@@ -310,8 +319,13 @@ export async function createChatQuiz(input: {
 
   // Deliberately outside the try above. The quiz is already written by this
   // point, so a cache-revalidation problem must never be reported back as a
-  // quiz that does not exist.
-  revalidateQuizRoutes(input.document.id);
+  // quiz that does not exist. A throw from here would do that, and leave the
+  // saved quiz uncharged.
+  try {
+    revalidateQuizRoutes(input.document.id);
+  } catch (error) {
+    reportInternalError(error, "study-partner quiz revalidation");
+  }
 
   return {
     status: "created",

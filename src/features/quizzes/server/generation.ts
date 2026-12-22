@@ -16,6 +16,8 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/src/features/documents/server/grounding";
+import { limitStudySetCount } from "@/src/features/documents/domain/study-set-size";
+import { studySourceSize } from "@/src/features/usage/domain/estimates";
 import { prisma } from "@/src/lib/db/client";
 import { PublicError } from "@/src/lib/errors";
 import { recordProgressEvent } from "@/src/server/progress";
@@ -93,6 +95,9 @@ export async function generateAndSaveDocumentQuiz(input: {
   /** Already looked up scoped to `userId` — never trusted from a client. */
   document: QuizGenerationDocument;
   supabase: SupabaseClient;
+  /** How many questions are wanted. Limited here to what the source supports. */
+  count: number;
+  /** What a chat message asked for. `count` decides the number, not this. */
   preferences?: QuizIntent | undefined;
   /**
    * Grounding the caller already built for this document. Chat has one in
@@ -109,7 +114,13 @@ export async function generateAndSaveDocumentQuiz(input: {
     input.source ?? (await buildDocumentGroundingContext(document, input.supabase));
   const generated = await generateQuizWithFallback(
     source,
-    input.preferences,
+    {
+      ...input.preferences,
+      questionCount: limitStudySetCount(
+        input.count,
+        studySourceSize([source]).readableWords,
+      ),
+    },
     (await readPreferences(userId)).preferredProvider,
   );
 

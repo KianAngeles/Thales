@@ -20,7 +20,17 @@ import {
   generateAndSaveDocumentQuiz,
   revalidateQuizRoutes,
 } from "@/src/features/quizzes/server/generation";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import {
+  keptStudySetCount,
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
+import type { UsageEstimate } from "@/src/features/usage/domain/credits";
+import {
+  regenerateAllEstimates,
+  regenerateAllPrice,
+  studySourceSize,
+} from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
 
@@ -37,6 +47,10 @@ import { getErrorMessage } from "@/src/lib/errors";
 //    together races the hold and turns one refusal into three.
 // 3. The grounding is built once and handed to all three, so an attached PDF is
 //    downloaded and base64-ed a single time rather than three.
+//
+// Each set keeps the size it has now, and the price shown is the sum of the
+// steps' holds. Every step is capped at its own and free if it fails, so the
+// total can never pass that price.
 
 const regenerateSelect = {
   ...documentGroundingSelect,
@@ -44,17 +58,21 @@ const regenerateSelect = {
   flashcardSet: {
     select: {
       id: true,
+      _count: { select: { cards: true } },
     },
   },
   quizSet: {
     select: {
       id: true,
+      _count: { select: { questions: true } },
     },
   },
 } as const;
 
 export type RegenerateAllFormState = {
   message?: string;
+  /** The new price, set only when it is above the one the student was shown. */
+  quote?: number;
 };
 
 export async function regenerateAllAction(
@@ -97,7 +115,15 @@ export async function regenerateAllAction(
     };
   }
 
-  if (!document.summary && !document.flashcardSet && !document.quizSet) {
+  // Counted rather than looked up: a deck or quiz emptied by hand is not one
+  // the student was told would be rewritten.
+  const parts = {
+    summary: Boolean(document.summary),
+    flashcards: document.flashcardSet?._count.cards ?? 0,
+    quiz: document.quizSet?._count.questions ?? 0,
+  };
+
+  if (!parts.summary && parts.flashcards === 0 && parts.quiz === 0) {
     return {
       message: "Nothing has been generated for this document yet.",
     };
@@ -105,13 +131,21 @@ export async function regenerateAllAction(
 
   const supabase = await createServerSupabaseClient();
   const source = await buildDocumentGroundingContext(document, supabase);
+  const size = studySourceSize([source]);
+  const price = regenerateAllPrice(size, parts);
+
+  if (price > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: price };
+  }
+
+  const estimates = regenerateAllEstimates(size, parts);
   const failures: string[] = [];
   let succeeded = 0;
 
   async function step(
     label: string,
     feature: UsageFeature,
-    structured: boolean,
+    estimate: UsageEstimate,
     work: () => Promise<unknown>,
   ) {
     try {
@@ -120,7 +154,9 @@ export async function regenerateAllAction(
           userId: appUser.id,
           timeZone: appUser.timeZone,
           feature,
-          estimate: estimateGeneration({ documents: [source], structured }),
+          estimate,
+          capChargeAtHold: true,
+          waiveOnFailure: true,
         },
         work,
       );
@@ -135,8 +171,8 @@ export async function regenerateAllAction(
     }
   }
 
-  if (document.summary) {
-    await step("Summary", UsageFeature.SUMMARY, false, () =>
+  if (estimates.summary) {
+    await step("Summary", UsageFeature.SUMMARY, estimates.summary, () =>
       generateAndSaveDocumentSummary({
         userId: appUser.id,
         document,
@@ -146,23 +182,25 @@ export async function regenerateAllAction(
     );
   }
 
-  if (document.flashcardSet) {
-    await step("Flashcards", UsageFeature.FLASHCARDS, true, () =>
+  if (estimates.flashcards) {
+    await step("Flashcards", UsageFeature.FLASHCARDS, estimates.flashcards, () =>
       generateAndSaveDocumentFlashcards({
         userId: appUser.id,
         document,
         supabase,
+        count: keptStudySetCount(parts.flashcards),
         source,
       }),
     );
   }
 
-  if (document.quizSet) {
-    await step("Quiz", UsageFeature.QUIZ, true, () =>
+  if (estimates.quiz) {
+    await step("Quiz", UsageFeature.QUIZ, estimates.quiz, () =>
       generateAndSaveDocumentQuiz({
         userId: appUser.id,
         document,
         supabase,
+        count: keptStudySetCount(parts.quiz),
         source,
       }),
     );

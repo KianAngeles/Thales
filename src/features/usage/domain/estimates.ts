@@ -8,11 +8,16 @@ import {
   CHARS_PER_TOKEN,
   TOKENS_PER_PDF_PAGE,
 } from "@/src/features/usage/domain/limits";
-import { MAX_QUIZ_QUESTIONS, type QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
+import {
+  DEFAULT_CHAT_QUIZ_QUESTIONS,
+  MAX_QUIZ_QUESTIONS,
+  type QuizIntent,
+} from "@/src/features/study-partner/domain/quiz-intent";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
 import {
   countReadableWords,
+  keptStudySetCount,
   limitStudySetCount,
   type StudySetKind,
   type StudySetPrices,
@@ -49,6 +54,9 @@ function primaryProvider(): AiProvider {
 
 /** The fixed prompt scaffolding every chat turn carries: rules, house-style example. */
 const chatPromptOverheadChars = 2_400;
+
+/** The ceiling the call that names a new chat is given. */
+const chatTitleOutputTokens = 64;
 
 /** Rules and section headings wrapped around generated study material. */
 const generationPromptOverheadChars = 1_200;
@@ -110,6 +118,26 @@ function base64PdfPages(base64Length: number) {
   });
 }
 
+/**
+ * What a chat quiz can write, plus the chat's name.
+ *
+ * A named topic can pick a document other than the attached one, whose length
+ * isn't known yet, so that turn is held for every question asked for.
+ */
+function chatQuizOutputTokens(
+  intent: QuizIntent,
+  document: AiDocumentContext | null | undefined,
+) {
+  const readableWords =
+    intent.topic || !document ? null : studySourceSize([document]).readableWords;
+  const count = limitStudySetCount(
+    intent.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
+    readableWords,
+  );
+
+  return studySetOutputTokens("quiz", count) + chatTitleOutputTokens;
+}
+
 export function estimateChatTurn(input: {
   message: string;
   history: Array<{ content: string }>;
@@ -122,6 +150,9 @@ export function estimateChatTurn(input: {
     (total, entry) => total + entry.content.length,
     0,
   );
+  const quizTokens = input.quizIntent
+    ? chatQuizOutputTokens(input.quizIntent, input.document)
+    : undefined;
 
   return estimateUsage({
     provider: primaryProvider(),
@@ -132,15 +163,15 @@ export function estimateChatTurn(input: {
       (input.navigation?.length ?? 0) +
       documentChars(input.document),
     // The ceiling the chain actually passes, plus headroom for the title
-    // call that closes a first turn.
-    maxOutputTokens: 2_048,
+    // call that closes a first turn. A quiz turn is sized by its questions.
+    maxOutputTokens: quizTokens ?? 2_048,
+    estimatedOutputTokens: quizTokens,
     // The PDF is already in `promptChars` via `groundingChars`, which picks it
     // or the extraction rather than charging for both.
     signals: {
       message: input.message,
+      // No `requestedItems`, as in `estimateStudySet`: they are in the tokens.
       hasPdf: Boolean(input.document?.hasPdfSource),
-      requestedItems: input.quizIntent?.questionCount,
-      maxRequestedItems: MAX_QUIZ_QUESTIONS,
     },
   });
 }
@@ -338,4 +369,38 @@ export function studySetPrices(size: StudySourceSize, kind: StudySetKind): Study
   const price = (count: number) => estimateStudySet({ size, kind, count }).credits;
 
   return { 10: price(10), 20: price(20), 30: price(30) };
+}
+
+/** What a document already has. 0 means there is no such set to rewrite. */
+export type RegenerateAllParts = { summary: boolean; flashcards: number; quiz: number };
+
+/**
+ * The hold each step of "Regenerate everything" takes, null for a step that
+ * won't run. Kept in one place with the price, so the two can't drift apart.
+ */
+export function regenerateAllEstimates(size: StudySourceSize, parts: RegenerateAllParts) {
+  const set = (kind: StudySetKind, items: number) =>
+    items > 0 ? estimateStudySet({ size, kind, count: keptStudySetCount(items) }) : null;
+
+  return {
+    summary: parts.summary
+      ? // The same hold `estimateGeneration` takes for this document's summary.
+        estimateUsage({
+          provider: primaryProvider(),
+          promptChars: size.promptChars,
+          maxOutputTokens: 2_048,
+          signals: { hasPdf: size.hasPdf, documentCount: size.documentCount },
+        })
+      : null,
+    flashcards: set("flashcards", parts.flashcards),
+    quiz: set("quiz", parts.quiz),
+  };
+}
+
+/** The most "Regenerate everything" can cost: the sum of its steps' holds. */
+export function regenerateAllPrice(size: StudySourceSize, parts: RegenerateAllParts): number {
+  return Object.values(regenerateAllEstimates(size, parts)).reduce(
+    (total, estimate) => total + (estimate?.credits ?? 0),
+    0,
+  );
 }
