@@ -20,7 +20,7 @@ type Row = {
   duplicateOf: string | null; ticket: string | null;
   match: { kind: "doi" | "external" | "similar"; id: string; title: string } | null;
 };
-type SearchResponse = { results: Row[]; pages: unknown[]; failed: string[]; missing?: string };
+type SearchResponse = { results: Row[]; pages: unknown[]; failed: string[]; missing?: string; searchedFor?: string };
 type ImportResponse = { status?: string; message?: string; warning?: string | null; sourceId?: string; sourceTitle?: string };
 type Mode = "search" | "identifier";
 const linkStyle = "text-ui font-medium text-foreground underline underline-offset-4 hover:text-foreground";
@@ -101,6 +101,8 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
           request: previous.request,
           response: {
             ...next,
+            // A further page carries no words of its own: keep the first one's.
+            searchedFor: next.searchedFor ?? current.searchedFor,
             results: [...current.results, ...next.results.filter((row) => !keys.has(row.key)).map((row) => ({
               ...row, duplicateOf: row.duplicateOf ?? (row.doi ? byDoi.get(row.doi) ?? null : null),
             }))],
@@ -177,7 +179,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
         }} options={[{ value: "search", label: "Search papers" }, { value: "identifier", label: "Paste DOI or arXiv ID" }]} />
         <form onSubmit={submit} className="space-y-3">
           <label className="block space-y-1.5 text-ui font-medium">
-            <span>{mode === "search" ? "Title or keywords" : "DOI, DOI link, or arXiv ID"}</span>
+            <span>{mode === "search" ? "Question, title or keywords" : "DOI, DOI link, or arXiv ID"}</span>
             {mode === "search"
               ? <Input key="search" name="query" defaultValue={!prefill?.identifier ? prefill?.value : undefined} type="search" placeholder="e.g. retrieval practice" minLength={scholarSearchLengths.query.min} maxLength={scholarSearchLengths.query.max} required className="h-10" />
               : <Input key="doi" name="identifier" defaultValue={prefill?.identifier ? prefill.value : undefined} placeholder="e.g. 10.7717/peerj.4375" minLength={scholarSearchLengths.identifier.min} maxLength={scholarSearchLengths.identifier.max} required className="h-10" />}
@@ -226,6 +228,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
         ) : response && !response.results.length && !pending ? (
           <p className="text-ui text-muted">No papers matched. Try fewer filters or add a source by hand.</p>
         ) : null}
+        {response?.searchedFor ? <p role="status" className="text-meta text-muted">{`Searched for: ${response.searchedFor}`}</p> : null}
         {response?.results.length ? (
           <ul className="divide-y divide-border border-y border-border">
             {response.results.map((row) => {

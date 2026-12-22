@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
   let results: ScholarResult[];
   let pages: unknown[] = [];
   let failed: string[] = [];
+  let searchedFor: string | undefined;
   if (identifier.success) {
     const limit = await checkRateLimit(rateLimits.researchSearch, userId);
     if (!limit.ok) return tooMany(retryAfterSeconds(limit));
@@ -74,6 +75,7 @@ export async function POST(request: NextRequest) {
     results = response.results;
     pages = response.pages;
     failed = response.failed;
+    searchedFor = response.searchedFor;
   } else {
     return json({ message: "Enter a valid search." }, 400);
   }
@@ -82,7 +84,7 @@ export async function POST(request: NextRequest) {
   const seen = new Map<string, string>();
   const uniqueResults = [...new Map(results.map((result) => [result.key, result])).values()];
   return json({
-    pages, failed,
+    pages, failed, searchedFor,
     results: uniqueResults.map((result) => {
       const match = existingScholarMatch(result, existing);
       const identity = result.doi ?? result.key;
