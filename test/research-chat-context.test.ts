@@ -8,6 +8,13 @@ vi.mock("@/src/lib/db/client", () => ({
 }));
 
 import {
+  CARD_TEXT_MAX_LENGTH,
+  MAX_CARD_FINDINGS,
+  MAX_CARD_LIMITATIONS,
+  MAX_SYNTHESIS_SOURCES,
+} from "@/src/features/research/domain/limits";
+import { truncateGrounding } from "@/src/lib/ai/grounding/fallback";
+import {
   buildResearchChatContext,
   countChatSources,
   NOT_SENT_HEADER,
@@ -83,14 +90,18 @@ describe("buildResearchChatContext", () => {
       cite: "(Author0 2010)",
     });
 
-    // Each kept card is the all-papers card, byte for byte.
+    // Each kept card is the all-papers card, byte for byte, but for the paper's
+    // number in its finding labels.
     const cardOf = (c: typeof all, id: string) =>
       c!.document.extractedText
         .split(/=== \[S\d+\] ===\n/)
         .find((part) => part.includes(`Title: ${rows.find((r) => r.id === id)!.title}`))!
-        .split("\n\n")[0];
+        .split("\n\n")[0]
+        .replace(/^\[S\d+\./gm, "[S#.");
 
     expect(cardOf(ctx, "s3")).toBe(cardOf(all, "s3"));
+    expect(text).toContain("\n[S1.1] school lunches finding");
+    expect(all!.document.extractedText).toContain("\n[S4.1] school lunches finding");
     expect(ctx!.findingIdsBySource).toEqual({ s3: ["f3"], s5: ["f5"] });
   });
 
@@ -109,7 +120,7 @@ describe("buildResearchChatContext", () => {
       );
     }
     expect(all!.document.extractedText).toContain("=== [S2] ===\nTitle: Study of teacher workload");
-    expect(all!.document.extractedText).toContain("\nF1: ");
+    expect(all!.document.extractedText).toContain("\n[S2.1] teacher workload finding (p. 1)");
   });
 
   it("replaces the old not-in-this-list rule with the new one", async () => {
@@ -140,6 +151,27 @@ describe("buildResearchChatContext", () => {
     expect(ctx!.sourceCount).toBe(12);
     expect(ctx!.availableCount).toBe(12);
     expect(ctx!.document.extractedText).not.toContain(NOT_SENT_HEADER);
+  });
+
+  it("keeps the largest pack, every card cut to fit and labelled, inside the limit on document text", async () => {
+    const long = (label: string) => `${label} ${"x".repeat(CARD_TEXT_MAX_LENGTH)}`.slice(0, CARD_TEXT_MAX_LENGTH);
+    mocks.findMany.mockResolvedValue(Array.from({ length: MAX_SYNTHESIS_SOURCES }, (_, i) => ({
+      ...row(0),
+      id: `s${i}`,
+      position: i,
+      authors: Array.from({ length: 3 }, () => ({ family: "F".repeat(60), given: "A" })),
+      sourceCard: {
+        ...row(0).sourceCard,
+        objective: long("Objective"),
+        findings: Array.from({ length: MAX_CARD_FINDINGS }, (_, n) => ({ id: `f${n}`, claim: `Finding ${n + 1}`, pageRef: "p. 1" })),
+        limitations: Array.from({ length: MAX_CARD_LIMITATIONS }, () => long("Limitation")),
+      },
+    })));
+    const text = (await buildResearchChatContext("u", "p", "T"))!.document.extractedText;
+
+    expect(text).toContain(`\n[S${MAX_SYNTHESIS_SOURCES}.${MAX_CARD_FINDINGS}] Finding ${MAX_CARD_FINDINGS} (p. 1)`);
+    expect(text.match(/\[This card was truncated to fit the pack\.\]/g)).toHaveLength(MAX_SYNTHESIS_SOURCES);
+    expect(truncateGrounding(text)).toBe(text);
   });
 
   it("is null with nothing readable", async () => {

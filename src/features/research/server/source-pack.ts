@@ -361,9 +361,10 @@ export function packFromSources(
 /**
  * The pack as the prompt sees it: numbered, delimited, nothing else.
  *
- * `numberFindings` is the chat only: each finding line starts `F<n>: ` so the
- * model can cite `[S2.3]`. Numbers follow the recorded finding offsets, never
- * the text's line structure, so a claim containing newlines cannot shift them.
+ * `numberFindings` is the chat only: each finding line starts with the label
+ * to cite it by, `[S2.3] `, so the model has only to copy it. Numbers follow
+ * the recorded finding offsets, never the text's line structure, so a claim
+ * containing newlines cannot shift them.
  * Every other caller keeps the bullet form.
  */
 export function renderPack(
@@ -386,7 +387,7 @@ export function renderPack(
         // From the end, so earlier offsets stay valid as the marker grows.
         for (let number = source.findingStarts.length; number > 0; number -= 1) {
           const at = source.findingStarts[number - 1];
-          text = `${text.slice(0, at)}F${number}: ${text.slice(at + 2)}`;
+          text = `${text.slice(0, at)}[S${source.index}.${number}] ${text.slice(at + 2)}`;
         }
       }
       const header = options.headerLines?.get(source.id);

@@ -38,7 +38,7 @@ vi.mock("@/src/features/research/server/research-chat", () => ({
   buildResearchChatContext: async () => ({
     availableCount: 1, selection: { ids: ["source-1"], mode: "all", reason: "small-project" }, notSent: [],
     document: {
-      title: "Paper", notes: "=== [S1] ===\nF1: Sleep fell.", hasPdfSource: false,
+      title: "Paper", notes: "=== [S1] ===\n[S1.1] Sleep fell.", hasPdfSource: false,
       extractionStatus: DocumentExtractionStatus.READY, extractedText: "",
     },
     sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1"] },
