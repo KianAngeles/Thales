@@ -108,6 +108,18 @@ beforeEach(() => {
   mocks.createMessage.mockResolvedValue({ id: "reply" });
 });
 
+/** A stream that sends these events, then loses its connection. */
+function dropped(...events: object[]) {
+  let sent = false;
+  return new Response(new ReadableStream({
+    pull(controller) {
+      if (sent) return controller.error(new Error("connection reset"));
+      sent = true;
+      controller.enqueue(new TextEncoder().encode(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+    },
+  }));
+}
+
 describe("a project chat reply from a text-only provider", () => {
   it("streams the first answer, with exactly one provider call made and charged", async () => {
     serve({ groq: answer(() => sse(text("Sleep "), text("fell [S1.F1]."), text("", "stop"))) });
@@ -146,6 +158,27 @@ describe("a project chat reply from a text-only provider", () => {
     expect(hosts()).toEqual(["groq.invalid", "openrouter.invalid"]);
     expect(events).toContainEqual(expect.objectContaining({ type: "error", clearReply: true }));
     expect(mocks.createMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the provider reports an error", () => sse(text("Sleep fell [S1.F1]. Attention"), { error: { message: "overloaded" } })],
+    ["the connection is lost", () => dropped(text("Sleep fell [S1.F1]. Attention"))],
+  ])("keeps and charges the one call when %s after text", async (_, failed) => {
+    serve({ groq: failed });
+    const events = await ask();
+
+    expect(hosts()).toEqual(["groq.invalid"]);
+    expect(events).toContainEqual(expect.objectContaining({ type: "interrupted", text: "Sleep fell [@source-1#f1]." }));
+    expect(mocks.release).not.toHaveBeenCalled();
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: "GROQ", outputTokens: 8 }));
+  });
+
+  it("does not charge a provider that fails after only blank space", async () => {
+    serve({ groq: () => dropped(text("\n")), openrouter: complete("Sleep fell [S1].") });
+    await ask();
+
+    expect(hosts()).toEqual(["groq.invalid", "openrouter.invalid"]);
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ inputTokens: 1000, outputTokens: 200 }));
   });
 
   it("starts with the answer, not the blank space before it", async () => {

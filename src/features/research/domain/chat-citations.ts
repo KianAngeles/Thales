@@ -33,7 +33,7 @@ const stableId = /^@([A-Za-z0-9_-]+)(?:#([A-Za-z0-9_-]*))?$/;
 const findingLabel = /^S(\d+)\.(\d+)$/i;
 const pageLabel = /^(?:p|pp|page|pages)\.?\s*\d/i;
 
-const labelBracket = /\[([^[\]]*)\]|【([^【】]*)】/g;
+const labelBracket = /\[([^[\]【】]*)\]|【([^[\]【】]*)】/g;
 const zeroWidth = /[\u200b-\u200d\u2060\ufeff]/g;
 const daggerTail = /†[\s\S]*?(?=,\s*S\d|$)/gi;
 const modelLabel = /^S\d+(?:\.F?\d+)?$/i;
@@ -46,12 +46,15 @@ const modelLabel = /^S\d+(?:\.F?\d+)?$/i;
  * page numbers that may follow one, is left exactly as written.
  */
 export function normaliseCitationLabels(text: string): string {
-  return text.replace(labelBracket, (group, square?: string, lenticular?: string) => {
+  return text.replace(labelBracket, (group: string, square: string | undefined, lenticular: string | undefined, offset: number) => {
     const inner = (square ?? lenticular ?? "").replace(zeroWidth, "").replace(daggerTail, "");
     const labels = inner.split(",").map((label) => label.trim());
     const isCitation = labels.some((label) => modelLabel.test(label)) && labels.every((label) =>
       !label || modelLabel.test(label) || pageLabel.test(label) || bareNumber.test(label) || bareRange.test(label));
-    return isCitation ? `[${inner.replace(/\.F(?=\d)/gi, ".")}]` : group;
+    if (!isCitation) return group;
+    const label = `[${inner.replace(/\.F(?=\d)/gi, ".")}]`;
+    // Markdown reads "[S1](2021)" and "[S1]: Morgan" as links, which 【S1】 was not.
+    return label !== group && /[(:]/.test(text[offset + group.length] ?? "") ? `${label} ` : label;
   });
 }
 

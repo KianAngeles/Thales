@@ -397,9 +397,21 @@ export async function* streamChat(
   let usage: OpenAiUsage | undefined;
   let finishReason: string | undefined;
   let sawDone = false;
+  let answered = false;
+
+  const report = () => reportUsage(provider, provider.model, usage, {
+    inputTokens: approximateTokens(messagesLength(messages)),
+    outputTokens: approximateTokens(streamedChars),
+  });
+  // A caller that checks completion keeps the text of a reply that breaks off,
+  // so that call is charged. One that fails before any text is retried elsewhere.
+  const breakOff = (error: unknown): never => {
+    if (options.checkCompletion && answered) report();
+    throw error;
+  };
 
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(breakOff);
 
     buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
 
@@ -435,7 +447,7 @@ export async function* streamChat(
       }
 
       if (chunk.error?.message) {
-        throw new Error(chunk.error.message);
+        breakOff(new Error(chunk.error.message));
       }
 
       // Arrives on its own at the end, in a chunk with no choices at all.
@@ -449,6 +461,7 @@ export async function* streamChat(
 
       if (text) {
         streamedChars += text.length;
+        answered ||= text.trim().length > 0;
         yield text;
       }
     }
@@ -465,10 +478,7 @@ export async function* streamChat(
   // Reported after the loop rather than per chunk, so one streamed reply
   // is one charge. A reader that stops early leaves this unreached, which
   // is why the turn is settled from a finally rather than from here.
-  reportUsage(provider, provider.model, usage, {
-    inputTokens: approximateTokens(messagesLength(messages)),
-    outputTokens: approximateTokens(streamedChars),
-  });
+  report();
   if (options.checkCompletion && finishReason === "length") throw new ChatStreamInterrupted("output-limit");
   if (options.checkCompletion && !finishReason && !sawDone) throw new ChatStreamInterrupted("missing-finish");
 }

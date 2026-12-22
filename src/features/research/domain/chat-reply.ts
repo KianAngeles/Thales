@@ -247,7 +247,7 @@ export function readResearchReply(content: string):
 }
 
 const trailingMarkdownLabel = /(?:^|\n)[ \t]*(?:[-+*]|\d+[.)]|>|#{1,6}(?:[ \t]+[^\n]*)?)\s*$/;
-const completeSentence = /[.!?…]+(?:[*_`"'’”)]|[ \t]*\[(?:S\d|@|\d)[^\]\n]*\])*(?=\s|$)/giu;
+const completeSentence = /[.!?…]+(?:[*_`"'’”)\u200b-\u200d\u2060\ufeff]|[ \t]*\[(?:S\d|@|\d)[^\]\n]*\])*(?=\s|$)/giu;
 
 /** Keep complete prose and its trailing citations; drop the unfinished tail. */
 export function trimInterruptedResearchReply(text: string) {

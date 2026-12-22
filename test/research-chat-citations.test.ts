@@ -161,6 +161,16 @@ describe("label styles other than [S1.1]", () => {
     expect(chips("A [S1.F1, p. 8].")).toEqual(["f1"]);
   });
 
+  it("keeps a rewritten label a citation, not the start of a Markdown link", () => {
+    expect(store("A 【S1】(2021).")).toBe("A [S1] (2021).");
+    expect(store("【S1】: Morgan")).toBe("[S1] : Morgan");
+  });
+
+  it("reads a label inside another bracket", () => {
+    expect(chips("A [see 【S1.1】].")).toEqual(["f1"]);
+    expect(chips("A 【[S1.F2]】.")).toEqual(["f2"]);
+  });
+
   it("cites the paper when the finding number does not exist", () => {
     expect(chips("A [S1.F9].")).toEqual(["morgan"]);
     expect(store("A 【S1.F9】.")).toBe("A [S1].");
