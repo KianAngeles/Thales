@@ -358,8 +358,11 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
 
   // A link into a tab (`?panel=synthesis#synthesis-themes`) lands on its
   // target: the panel is its own scroll area, which the browser's hash scroll
-  // reached before the panel existed.
+  // reached before the panel existed. It also runs on each new URL: a link
+  // with scroll={false} (the project column's Next step) cancels the router's
+  // own hash scroll, and may reach the tab that is already open.
   const header = useRef<HTMLElement>(null);
+  const search = useSearchParams().toString();
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (!hash) return;
@@ -375,7 +378,7 @@ function ContextTabs({ data, panel }: { data: ProjectContextData; panel: Context
     return () => window.cancelAnimationFrame(frame);
     // A new source or finding in an already open tab (a second chip) is a new
     // landing too. Declared after the detail effect, so this scroll runs last.
-  }, [panel.tab, panel.panelId, shownDetail]);
+  }, [panel.tab, panel.panelId, shownDetail, search]);
 
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     const next = event.key === "ArrowRight" ? (active + 1) % tabs.length
