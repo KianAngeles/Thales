@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import type { StudySetKind } from "@/src/features/documents/domain/study-set-size";
 import { FormMessage, PricedSubmitButton } from "@/src/features/documents/ui/priced-form";
 import { StudySetPicker, type StudySetForm } from "@/src/features/documents/ui/study-set-picker";
@@ -63,6 +64,8 @@ export function ReplaceStudySetDialog({
   submitLabel,
   pendingLabel,
 }: ReplaceStudySetDialogProps) {
+  const warningId = useId();
+
   function close() {
     // A message on screen has been read. One still to come has not, so closing
     // while the request runs leaves it for the page to show.
@@ -71,12 +74,12 @@ export function ReplaceStudySetDialog({
   }
 
   return (
-    <Dialog open={open} onClose={close} title={title}>
+    <Dialog open={open} onClose={close} title={title} describedBy={warning ? warningId : undefined}>
       <form action={form.formAction} className="space-y-4">
         <input type="hidden" name={source.name} value={source.id} />
 
         {warning ? (
-          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
+          <p id={warningId} className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
             {warning}
           </p>
         ) : null}

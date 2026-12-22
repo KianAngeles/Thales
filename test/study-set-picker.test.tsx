@@ -232,6 +232,18 @@ describe("replacing a set", () => {
     await waitFor(() => expect(posted(mocks.quiz)).toEqual([{ documentId: "doc", count: "30", quotedCredits: "205" }]));
   });
 
+  it("announces the warning when the dialog opens, and nothing when there is none", () => {
+    const description = () => {
+      const ids = screen.getByRole("dialog").getAttribute("aria-describedby");
+      return ids && document.getElementById(ids)?.textContent;
+    };
+
+    quiz(10, 3);
+    expect(description()).toBe("This replaces your 10 questions and deletes 3 past scores.");
+    quiz(0, 0);
+    expect(description()).toBeNull();
+  });
+
   it("names only what will be lost", () => {
     expect(quiz(10, 0).getByText("This replaces your 10 questions.")).toBeTruthy();
     expect(quiz(1, 1).getByText("This replaces your 1 question and deletes 1 past score.")).toBeTruthy();

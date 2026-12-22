@@ -17,6 +17,7 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import {
   generateFlashcardsWithFallback,
 } from "@/src/lib/ai/pipelines/document-generation";
+import { MAX_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import { readPreferences } from "@/src/features/settings/server/read";
 import {
   revalidateQuizRoutes,
@@ -32,6 +33,9 @@ import { runMetered } from "@/src/features/usage/server/meter";
 // attempts, but what it produces is a flashcard set: it writes FlashcardSet and
 // Flashcard rows and sends the student to /flashcards. Quiz data is its input,
 // not its subject.
+
+/** The size of a drill deck when fewer questions than this were missed. */
+const MIN_DRILL_CARDS = 8;
 
 export type RemediationFlashcardsFormState = {
   message?: string;
@@ -186,9 +190,10 @@ export async function generateRemediationFlashcardsAction(
       async () =>
         generateFlashcardsWithFallback(
           syntheticSource,
-          // The usual size. Not limited by word count: each wrong answer is
-          // worth a card however briefly it was written.
-          8,
+          // Enough for a card on every missed question, and never fewer than a
+          // short drill. Not limited by word count: a missed question is worth
+          // a card however briefly it was written.
+          Math.min(MAX_STUDY_SET_ITEMS, Math.max(MIN_DRILL_CARDS, missedQuestions.length)),
           (await readPreferences(appUser.id)).preferredProvider,
         ),
     );

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   listDocuments: vi.fn(),
   updateDocument: vi.fn(),
   findCollection: vi.fn(),
+  findAttempt: vi.fn(),
   createSession: vi.fn(),
   transaction: vi.fn(),
   revalidatePath: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock("@/src/lib/db/client", () => ({
       update: mocks.updateDocument,
     },
     collection: { findFirst: mocks.findCollection },
+    quizAttempt: { findFirst: mocks.findAttempt },
     chatSession: { create: mocks.createSession },
     $transaction: mocks.transaction,
   },
@@ -93,17 +95,19 @@ import { POST } from "@/app/api/study-partner/messages/route";
 import { regenerateAllAction } from "@/src/features/documents/actions/regenerate";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { generateFlashcardsAction } from "@/src/features/flashcards/actions/flashcards";
+import { generateRemediationFlashcardsAction } from "@/src/features/flashcards/actions/remediation";
 import {
   generateCollectionQuizAction,
   generateQuizAction,
   quoteCollectionQuizAction,
 } from "@/src/features/quizzes/actions/generate";
 import { buildCollectionGroundingContext } from "@/src/features/documents/server/collection-grounding";
-import { creditsFor } from "@/src/features/usage/domain/credits";
+import { creditsFor, estimateTokensFromChars } from "@/src/features/usage/domain/credits";
 import {
   estimateStudySet,
   regenerateAllPrice,
   storedSourceSize,
+  studySetOutputTokens,
   studySetPrices,
   studySourceSize,
 } from "@/src/features/usage/domain/estimates";
@@ -892,5 +896,45 @@ describe("the page and the server see the same size", () => {
 
     expect(page).toEqual(server);
     expect(studySetPrices(page, "quiz")).toEqual(studySetPrices(server, "quiz"));
+  });
+});
+
+describe("cards from the questions a student missed", () => {
+  /** An attempt on 30 questions, with the first `missed` answered wrong. */
+  async function drill(missed: number) {
+    const questions = Array.from({ length: 30 }, (_, index) => ({
+      id: `q${index}`,
+      prompt: `Question ${index}?`,
+      choices: ["a", "b", "c", "d"],
+      correctChoice: 0,
+      explanation: words(40),
+    }));
+    mocks.findAttempt.mockResolvedValue({
+      id: "attempt",
+      quizSetId: "quiz",
+      answers: Object.fromEntries(questions.map(({ id }, index) => [id, index < missed ? 1 : 0])),
+      quizSet: { documentId: "doc", document: { title: "Biology" }, questions },
+    });
+
+    return submit(generateRemediationFlashcardsAction, { attemptId: "attempt" });
+  }
+
+  it.each([[3, 8], [22, 22], [30, 30]])("for %i missed asks for %i and saves them all", async (missed, count) => {
+    const { url } = await drill(missed);
+
+    expect(url).toContain("notice=remediation-flashcards-added");
+    expect(asks).toEqual([{ provider: "GEMINI", kind: "flashcards", count }]);
+    expect(tx.flashcardSet.create.mock.calls[0]![0].data.cards.create).toHaveLength(count);
+  });
+
+  it("holds enough for 30 cards", async () => {
+    await drill(30);
+    const { contents } = JSON.parse(String(fetchMock.mock.calls[0]![1].body));
+
+    expect(held()[0]).toBeGreaterThanOrEqual(creditsFor({
+      provider: AiProvider.GEMINI,
+      inputTokens: estimateTokensFromChars(JSON.stringify(contents).length),
+      outputTokens: studySetOutputTokens("flashcards", 30),
+    }));
   });
 });

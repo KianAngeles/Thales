@@ -22,6 +22,11 @@ type DialogProps = {
   onClose: () => void;
   title: string;
   description?: string;
+  /**
+   * The id of text in `children` to announce when the dialog opens, for words
+   * that come before the first control and would otherwise be skipped.
+   */
+  describedBy?: string;
   children: ReactNode;
   /**
    * Render the panel even while closed, hidden with `hidden`.
@@ -63,6 +68,7 @@ export function Dialog({
   onClose,
   title,
   description,
+  describedBy,
   children,
   keepMounted = false,
   size = "md",
@@ -184,7 +190,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={description ? descriptionId : undefined}
+        aria-describedby={description ? descriptionId : describedBy}
         className={variant === "sheet"
           ? "relative z-10 h-dvh w-full overflow-y-auto overscroll-contain bg-background pb-[env(safe-area-inset-bottom)]"
           : variant === "drawer"
