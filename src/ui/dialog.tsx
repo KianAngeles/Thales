@@ -6,8 +6,10 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 // app never did: focus moves in on open, is trapped while open, and returns to
 // whatever opened it on close.
 
+// Hidden inputs are left out: they match `input` and report a tab index, but
+// can't take focus, so a form that starts with one would keep it outside.
 const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled], [type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const openDialogs: HTMLElement[] = [];
 
 type DialogProps = {

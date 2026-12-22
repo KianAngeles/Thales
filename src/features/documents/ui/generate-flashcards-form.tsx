@@ -1,52 +1,27 @@
 "use client";
 
-import { useActionState } from "react";
-import {
-  generateFlashcardsAction,
-  type FlashcardFormState,
-} from "@/src/features/flashcards/actions/flashcards";
-import { Button } from "@/src/ui/button";
-import { Spinner } from "@/src/ui/spinner";
+import { generateFlashcardsAction } from "@/src/features/flashcards/actions/flashcards";
+import type { StudySetPrices } from "@/src/features/documents/domain/study-set-size";
+import { DocumentStudySetForm } from "@/src/features/documents/ui/document-study-set-form";
+import { replacedDeckWarning } from "@/src/features/documents/ui/replace-study-set-dialog";
 
 type GenerateFlashcardsFormProps = {
   documentId: string;
-  hasFlashcards: boolean;
+  /** Worked out on the server from the stored document. */
+  prices: StudySetPrices;
+  /** The deck a new one would replace. */
+  existing: { cards: number } | null;
 };
 
-export function GenerateFlashcardsForm({
-  documentId,
-  hasFlashcards,
-}: GenerateFlashcardsFormProps) {
-  const [state, formAction, pending] = useActionState<
-    FlashcardFormState,
-    FormData
-  >(generateFlashcardsAction, {});
-
+export function GenerateFlashcardsForm({ documentId, prices, existing }: GenerateFlashcardsFormProps) {
   return (
-    <form action={formAction} className="space-y-4">
-      <input type="hidden" name="documentId" value={documentId} />
-
-      {state.message ? (
-        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
-          {state.message}
-        </div>
-      ) : null}
-
-      {/* Regenerating is never the next step, so it does not wear the
-          page's one primary button; generating for the first time is. */}
-      <Button
-        type="submit"
-        variant={hasFlashcards ? "secondary" : "primary"}
-        size={hasFlashcards ? "sm" : "lg"}
-        disabled={pending}
-      >
-        {pending ? <Spinner className="size-4 animate-spin" /> : null}
-        {pending
-          ? "Generating flashcards..."
-          : hasFlashcards
-            ? "Regenerate flashcards"
-            : "Generate flashcards"}
-      </Button>
-    </form>
+    <DocumentStudySetForm
+      kind="flashcards"
+      noun="flashcards"
+      action={generateFlashcardsAction}
+      documentId={documentId}
+      prices={prices}
+      replaces={existing && { warning: replacedDeckWarning(existing.cards) }}
+    />
   );
 }

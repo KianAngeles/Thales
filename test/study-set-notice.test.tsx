@@ -100,7 +100,7 @@ beforeEach(() => {
       })),
     },
     quizSet: {
-      ...made, id: "quiz", attempts: [],
+      ...made, id: "quiz", attempts: [], _count: { attempts: 0 },
       questions: Array.from({ length: 13 }, (_, index) => ({ id: `q${index}`, editedAt: null })),
     },
   });

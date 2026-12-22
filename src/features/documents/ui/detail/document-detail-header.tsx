@@ -34,6 +34,8 @@ type DocumentDetailHeaderProps = {
   exportHref: string;
   /** What "Regenerate everything" would rewrite; empty means nothing exists yet. */
   regenerateTargets: string[];
+  /** The most rewriting all of it can cost. */
+  regeneratePrice: number;
   summaryEdited: boolean;
   summaryCount: number;
   flashcardCount: number;
@@ -54,6 +56,7 @@ export function DocumentDetailHeader({
   fileUrl,
   exportHref,
   regenerateTargets,
+  regeneratePrice,
   summaryEdited,
   summaryCount,
   flashcardCount,
@@ -179,6 +182,7 @@ export function DocumentDetailHeader({
         documentId={documentId}
         targets={regenerateTargets}
         summaryEdited={summaryEdited}
+        price={regeneratePrice}
       />
     </header>
   );

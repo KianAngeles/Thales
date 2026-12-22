@@ -788,7 +788,7 @@ export function DocumentsLibrary({
               documentCount={inCollection.length}
               minimumDocuments={MIN_COLLECTION_DOCUMENTS}
               maximumDocuments={MAX_COLLECTION_DOCUMENTS}
-              hasQuiz={Boolean(activeCollection.quizSet)}
+              quiz={activeCollection.quizSet?._count ?? null}
             />
             {isRenamingCollection ? (
               <form key={activeCollection.name} action={renameFormAction} className="flex flex-wrap items-start gap-2">
