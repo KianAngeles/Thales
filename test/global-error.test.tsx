@@ -21,7 +21,8 @@ describe("the global error page", () => {
     const used = new Set([...html.matchAll(/class="([^"]*)"/g)].flatMap(([, names]) => names.split(" ")));
 
     expect(used.size).toBeGreaterThan(5);
-    for (const name of used) expect(css).toMatch(new RegExp(`\\.${name}\\b[^{}]*\\{`));
+    // The class's own rule, not just one like `.ge-btn:hover` or `.ge-main`.
+    for (const name of used) expect(css).toMatch(new RegExp(`^\\.${name} \\{`, "m"));
   });
 
   it("reads as separate words without its styles", () => {

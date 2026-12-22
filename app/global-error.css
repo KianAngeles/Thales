@@ -1,6 +1,7 @@
-/* The global error page replaces the root layout when it fails, so globals.css
-   and the theme cookie are not available. The few Graphite values it needs are
-   repeated here, light by default and dark from the system setting.
+/* The global error page replaces the root layout when it fails, so it can't
+   read the theme cookie and mustn't count on globals.css. The few Graphite
+   values it needs are repeated here, light by default and dark from the system
+   setting.
 
    A file rather than a <style> element, which the production CSP blocks. */
 .ge {
