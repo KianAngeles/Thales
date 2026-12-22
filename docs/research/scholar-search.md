@@ -95,18 +95,43 @@ for the User-Agent. `OPENALEX_API_KEY` is optional for first-page search and DOI
 lookup and required to follow cursors beyond page one. OpenAlex replaced its
 `mailto` polite pool with [API keys](https://help.openalex.org/api/authentication/).
 The adapter searches titles, abstracts and keywords using the
-[scoped search parameter](https://help.openalex.org/api/searching/).
+[scoped search parameter](https://help.openalex.org/api/searching/), or by
+meaning; see [How a query is searched](#how-a-query-is-searched).
 Crossref uses `SCHOLAR_CONTACT_EMAIL` for its polite pool. An optional
 `SEMANTIC_SCHOLAR_API_KEY` enables higher-confidence access to Semantic Scholar
 enrichment. Apply the ScholarCacheEntry migration before enabling discovery.
 The arXiv adapter uses that table to coordinate a deployment-wide request lease.
 
+### How a query is searched
+
+OpenAlex's keyword search only returns papers containing every word typed, so
+a whole question finds little. The query decides the search:
+
+- **3 words or fewer**, or text with quotes or capital AND, OR, NOT: the keyword
+  search, with the text as typed.
+- **Longer text:** [search by meaning](https://help.openalex.org/api/semantic-search/),
+  with the text as typed. One request brings at most 50 papers, and later pages
+  are cut from the cached answer.
+- **If the search by meaning is refused, fails, finds nothing or takes over
+  5 seconds:** up to 3 keyword searches with filler words dropped, stopping at
+  5 papers. The panel and the chat card then show "Searched for: …". OpenAlex
+  refuses free users when it is busy, so this happens often. A refusal does not
+  hold back keyword searches or DOI lookups.
+- **A pasted title** also runs the keyword search, and a paper with exactly that
+  title goes first.
+- **arXiv** gets up to 5 keywords for longer text.
+
+"Show more" never mixes the two kinds of search. If the cached answer has
+expired and the search by meaning is refused, it shows an error to retry. The
+rules are in `domain/search-keywords.ts` and `server/scholar/openalex-text.ts`.
+
 ### Fallback behaviour
 
 Modelled on `lib/ai/provider-order.ts`, and deliberately *not* identical to it:
 
-- **Automatic search** queries OpenAlex first. On failure or an empty result,
-  it tries Crossref if the filters are compatible. Crossref cannot apply
+- **Automatic search** queries OpenAlex first. If OpenAlex cannot be reached,
+  it tries Crossref if the filters are compatible. An empty OpenAlex answer stays
+  empty, because Crossref would fill it with papers off the topic. Crossref cannot apply
   **Open access only** or the **Review** work type, so those filters skip
   Crossref fallback. Automatic search runs arXiv in parallel for relevant
   project fields or when **Preprint** is selected. An explicit arXiv search
@@ -199,8 +224,9 @@ to "Add source", not a destination.
   and — on already-imported results — **In this project**, disabled.
 - Already-imported and duplicate results are marked in the list rather than
   hidden, so a student does not add the same paper twice by not recognising it.
-- **Pagination is cursor-based** where the provider supports it (OpenAlex),
-  offset-based otherwise (Crossref `offset`, arXiv `start`). Never load more
+- **Pagination is cursor-based** where the provider supports it (OpenAlex
+  keywords), offset-based otherwise (Crossref `offset`, arXiv `start`, and
+  OpenAlex by meaning, up to 50 papers). Never load more
   than 25 at a time; never auto-load subsequent pages.
 - Empty states: no results; provider unreachable; query too short; project at
   its source cap.
@@ -282,7 +308,9 @@ model ScholarCacheEntry {
   search route, exactly as `sweepExpiredRateLimits` and
   `sweepExpiredReservations` already do.
 - The cache **fails open**: a cache read error proceeds to the provider.
-- Never cache a failed or partial response.
+- Never cache a failed or partial response. A search by meaning is the one
+  exception: it caches its readable rows even if one is malformed, so that later
+  pages keep their place.
 
 ---
 
