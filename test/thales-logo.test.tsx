@@ -47,7 +47,7 @@ it("guard: the site mark keeps its link and its name", () => {
 
 describe("the ribbon colour", () => {
   const css = readFileSync("app/globals.css", "utf8");
-  const errorPage = readFileSync("app/global-error.tsx", "utf8");
+  const errorPage = readFileSync("app/global-error.css", "utf8");
   /** The declarations after `selector`, up to the closing brace. */
   const block = (source: string, selector: string) => {
     const start = source.indexOf(`${selector} {`);
@@ -58,8 +58,8 @@ describe("the ribbon colour", () => {
     ["light", block(css, "\n:root"), "#b9823a"],
     ["dark, chosen", block(css, '\n:root[data-theme="dark"]'), "#d6a96a"],
     ["dark, from the system", block(css, "  :root:not([data-theme])"), "#d6a96a"],
-    ["the error page in light", block(errorPage, "\n  .ge"), "#b9823a"],
-    ["the error page in dark", block(errorPage, "\n    .ge"), "#d6a96a"],
+    ["the error page in light", block(errorPage, "\n.ge"), "#b9823a"],
+    ["the error page in dark", block(errorPage, "\n  .ge"), "#d6a96a"],
   ])("is set in %s", (_, declarations, colour) => {
     expect(declarations.toLowerCase()).toContain(`--brand-ribbon: ${colour};`);
   });
@@ -67,6 +67,7 @@ describe("the ribbon colour", () => {
 
 describe("the icon and sharing files", () => {
   it.each([
+    ["app/favicon.ico", "favicon.ico"],
     ["app/icon.svg", "svg/favicon.svg"],
     ["app/apple-icon.png", "png/apple-touch-icon.png"],
     ["app/opengraph-image.png", "png/social-card.png"],
@@ -76,7 +77,7 @@ describe("the icon and sharing files", () => {
   });
 
   // Next refuses to build any page when an image inside the .ico has no alpha
-  // channel, so the app's copy is the brand folder's file saved as RGBA.
+  // channel, so a new one has to be saved as RGBA.
   it("app/favicon.ico holds 16, 32 and 48px images that Next can read", () => {
     const ico = readFileSync("app/favicon.ico");
     const images = Array.from({ length: ico.readUInt16LE(4) }, (_, index) => {
