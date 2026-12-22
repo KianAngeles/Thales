@@ -129,6 +129,12 @@ it("phase links, Next step and Add a chapter or part do not scroll the page", ()
   for (const link of links) expect(link.getAttribute("data-scroll")).toBe("false");
   const next = within(screen.getByRole("region", { name: "Next step" })).getByRole("link", { name: "Review synthesis" });
   expect(next.getAttribute("data-scroll")).toBe("false");
+  // It keeps the chat open, as the phase links do, so the chat keeps its place.
+  const href = new URL(next.getAttribute("href")!, "http://localhost");
+  expect(href.pathname).toBe("/research/project-1");
+  expect(href.searchParams.get("chat")).toBe("chat-1");
+  expect(href.searchParams.get("panel")).toBe("synthesis");
+  expect(href.hash).toBe("#synthesis-generate");
   cleanup();
 
   state.search = "?tab=draft";

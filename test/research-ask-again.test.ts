@@ -373,6 +373,22 @@ describe("asking again using all when no more papers fit", () => {
     expect(nothingMoreMessage(7, 12)).toBe("This reply already used every paper that fits right now (7 of 12). Try again later, when all 12 can be sent.");
   });
 
+  it("words it without a wait when the reply already used every paper", () => {
+    expect(nothingMoreMessage(5, 5)).toBe("This reply already used all 5 papers.");
+    expect(nothingMoreMessage(1, 1)).toBe("This reply already used the only paper.");
+  });
+
+  it("both routes send that wording when the reply already used every paper", async () => {
+    mocks.buildContext.mockResolvedValue(sending(ids(7), ids(7)));
+    const quoted = await quoteAll();
+    expect(quoted.status).toBe(409);
+    expect(await quoted.json()).toEqual({ message: "This reply already used all 7 papers." });
+    const sent = await sendAll();
+    expect(sent.status).toBe(409);
+    expect(await sent.json()).toEqual({ message: "This reply already used all 7 papers." });
+    nothingWritten();
+  });
+
   it("prepareAskAgain all: as many papers as the reply was given is nothing-more, and nothing is priced", async () => {
     expect(await prepareAskAgain({ ...askAll, mode: "all" })).toEqual({ status: "nothing-more", given: 7, available: 12 });
     expect(mocks.estimate).not.toHaveBeenCalled();

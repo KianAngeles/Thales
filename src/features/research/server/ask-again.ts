@@ -158,6 +158,10 @@ export type PreparedAskAgain =
   };
 
 export function nothingMoreMessage(given: number, available: number) {
+  // Every paper was already used: there is nothing to wait for.
+  if (given >= available) {
+    return available === 1 ? "This reply already used the only paper." : `This reply already used all ${available} papers.`;
+  }
   return `This reply already used every paper that fits right now (${given} of ${available}). Try again later, when all ${available} can be sent.`;
 }
 

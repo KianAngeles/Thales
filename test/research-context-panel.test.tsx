@@ -571,6 +571,25 @@ it("lands on a hash target under StrictMode, whose remount cancels the first fra
   rect.mockRestore();
 });
 
+it("lands on Next step's target when the link keeps the chat open", async () => {
+  viewport(1920);
+  window.history.replaceState({}, "", root + "?chat=chat-1&panel=citations");
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "context-uncited-heading" ? new DOMRect(0, 900, 300, 20) : new DOMRect(0, 0, 1100, 40);
+  });
+  const element = () => <ProjectContextProvider userId="owner"><MeasuredContextPanel data={fixtures()} /></ProjectContextProvider>;
+  const view = render(element());
+  const aside = screen.getByRole("complementary", { name: "Project panel" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(aside.scrollTop).toBe(0);
+
+  // The href Next step builds: its own query, with the open chat added.
+  window.history.pushState(null, "", root + "?panel=citations&chat=chat-1#context-uncited-heading");
+  view.rerender(element());
+  await waitFor(() => expect(aside.scrollTop).toBe(852));
+  rect.mockRestore();
+});
+
 it("does not land again when only the query changes and the hash is the one it already landed on", async () => {
   viewport(1920);
   window.history.replaceState({}, "", root + "?panel=citations#context-uncited-heading");

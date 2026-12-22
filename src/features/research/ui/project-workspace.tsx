@@ -230,6 +230,14 @@ export function ProjectWorkspace(props: ProjectWorkspaceProps) {
   ) : workspace;
 }
 
+/** A server-built link (Next step) with the open chat kept, as the phase links keep it. */
+function keepChat(href: string, chatId: string | null) {
+  if (!chatId) return href;
+  const url = new URL(href, "http://localhost");
+  url.searchParams.set("chat", chatId);
+  return url.pathname + url.search + url.hash;
+}
+
 function ProjectWorkspaceBody({ project, chat, chats, nextStep, context, draft }: ProjectWorkspaceProps) {
   const params = useSearchParams();
   const path = usePathname();
@@ -262,7 +270,8 @@ function ProjectWorkspaceBody({ project, chat, chats, nextStep, context, draft }
     ? resolveDraftSelection(draft.sections.map((section, order) => ({ ...section, order })), params.get("section"))?.id ?? null
     : null;
   const columnProps = {
-    project, phase, chats: localChats.rows, nextStep, activeSessionId, draft, activeSectionId,
+    project, phase, chats: localChats.rows, activeSessionId, draft, activeSectionId,
+    nextStep: nextStep ? { ...nextStep, href: keepChat(nextStep.href, params.get("chat")) } : nextStep,
     sectionHref: (id: string) => path + "?panel=draft&section=" + encodeURIComponent(id),
     onRename: (id: string, title: string) => setLocalChats((current) => ({
       ...current, rows: current.rows.map((row) => row.id === id ? { ...row, title } : row),
