@@ -66,13 +66,24 @@ describe("the ribbon colour", () => {
 
 describe("the icon and sharing files", () => {
   it.each([
-    ["app/favicon.ico", "favicon.ico"],
     ["app/icon.svg", "svg/favicon.svg"],
     ["app/apple-icon.png", "png/apple-touch-icon.png"],
     ["app/opengraph-image.png", "png/social-card.png"],
     ["app/twitter-image.png", "png/social-card.png"],
   ])("%s is the brand folder's %s", (file, source) => {
     expect(readFileSync(file).equals(readFileSync(`${brand}/${source}`))).toBe(true);
+  });
+
+  // Next refuses to build any page when an image inside the .ico has no alpha
+  // channel, so the app's copy is the brand folder's file saved as RGBA.
+  it("app/favicon.ico holds 16, 32 and 48px images that Next can read", () => {
+    const ico = readFileSync("app/favicon.ico");
+    const images = Array.from({ length: ico.readUInt16LE(4) }, (_, index) => {
+      const png = ico.readUInt32LE(6 + index * 16 + 12);
+      return { size: ico.readUInt32BE(png + 16), colourType: ico[png + 25] };
+    });
+
+    expect(images).toEqual([16, 32, 48].map((size) => ({ size, colourType: 6 })));
   });
 
   it.each(["opengraph-image", "twitter-image"])("%s has its alt text, with no stray newline", (name) => {
