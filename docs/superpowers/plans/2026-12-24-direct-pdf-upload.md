@@ -10,6 +10,20 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-direct-pdf-upload-design.md`
 
+## Changes made while building
+
+These replace the task text below where they differ. The spec's "Changed while building" says why.
+
+- **`PendingUpload.settledAt`** (Task 1): a used pass is settled, not deleted, and stays until the sweep. Settled passes count for neither the space nor the 10.
+- **Placeholder** (Tasks 2 and 5): where the text says a file is removed and its row too, the file is replaced by a placeholder, then the pass is settled. A failed placeholder leaves the pass counting, at the file's real size.
+- **Claim window** (Task 2): finish claims only passes under 2 h 45 min old; the sweep takes those over 3 h.
+- **`withPdfUpload`** (Task 3) became `sendFormPdfs` and the `usePdfUpload` hook, because a send inside a React action holds back navigation.
+- **Server callers** (Task 4) moved to `uploadId` in Task 2, with the function they used.
+- **Closing** (Task 5): a failed or abandoned upload is closed straight away, by its owner, unless it is being finished or is finished.
+- **Storage rules** (Task 5): the delete rule goes as well as the upload rule. Only reading stays.
+- **Deletion** (Task 5): study data and account deletion put placeholders at every address that could still work. A second migration makes `PendingUpload.userId` optional with `ON DELETE SET NULL`, so an account's passes outlive it, without the file's name.
+- **Storage path** (Task 5): `<auth user id>/documents/<random id>.pdf`, without the file's name.
+
 ## Global Constraints
 
 - 20 MB per PDF (`maxPdfUploadBytes`). 100 MB per student (`100 * 1024 * 1024`). At most `MAX_SOURCE_UPLOAD_BATCH` (10) uploads in progress.
