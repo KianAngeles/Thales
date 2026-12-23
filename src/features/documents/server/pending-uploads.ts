@@ -1,5 +1,6 @@
 import "server-only";
 
+import { after } from "next/server";
 import type { Prisma } from "@prisma/client";
 import {
   MAX_STUDENT_STORAGE_BYTES,
@@ -449,19 +450,22 @@ export async function sweepPendingUploads(
 }
 
 let nextSweepAt = 0;
-let sweepInFlight = false;
 
-/** There is no scheduler in this app, so the sweep rides along with uploads. */
+/**
+ * There is no scheduler in this app, so the sweep rides along with uploads. It
+ * runs after the answer, which keeps a serverless host awake until it is done.
+ */
 function maybeSweepPendingUploads() {
   const now = Date.now();
 
-  if (sweepInFlight || now < nextSweepAt) {
+  if (now < nextSweepAt) {
     return;
   }
 
-  nextSweepAt = now + SWEEP_INTERVAL_MS;
-  sweepInFlight = true;
-  void sweepPendingUploads().finally(() => {
-    sweepInFlight = false;
-  });
+  try {
+    after(() => sweepPendingUploads());
+    nextSweepAt = now + SWEEP_INTERVAL_MS;
+  } catch {
+    // `after` throws where there is no request, as in a script. The next upload sweeps.
+  }
 }

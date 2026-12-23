@@ -47,7 +47,7 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   checkRateLimit: async () => ({ ok: true }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`redirect ${url}`); } }));
+vi.mock("next/navigation", async (original) => ({ ...await original<typeof import("next/navigation")>(), redirect: (url: string) => { throw new Error(`redirect ${url}`); } }));
 vi.mock("next/server", async (original) => ({
   ...await original<typeof import("next/server")>(),
   after: (work: () => Promise<unknown>) => { mocks.later.push(work()); },
@@ -421,6 +421,64 @@ describe("a refusal before the upload is finished", () => {
       expect(await attach({ projectId, sourceId, uploadId })).toEqual({ message });
       await expectClosed(uploadId);
     }
+  });
+
+  it("keeps a batch going when files fail unexpectedly: nothing stays open, and a saved PDF is kept", async () => {
+    await project("open");
+    const ids = ["p1", "p2", "p3", "p4", "p5"];
+    for (const id of ids) await sent(id);
+    // The second fails before its upload is taken.
+    const count = prisma.researchSource.count.bind(prisma.researchSource);
+    vi.spyOn(prisma.researchSource, "count").mockImplementationOnce(count).mockImplementationOnce(count)
+      .mockRejectedValueOnce(new Error("the database is away"));
+    // The fourth is saved, but another tab adds a source at the same place first.
+    const create = prisma.researchSource.create.bind(prisma.researchSource);
+    vi.spyOn(prisma.researchSource, "create").mockImplementationOnce(create).mockImplementationOnce(create)
+      .mockImplementationOnce((async (args: Parameters<typeof create>[0]) => {
+        await prisma.researchSource.createMany({ data: [{ id: "other", title: "Other", projectId: "open", userId: "kim", position: args.data.position! }] });
+        return create(args);
+      }) as never);
+
+    const batch = { projectId: "open", uploadId: ids, fileName: ids.map((id) => `${id}.pdf`) };
+    expect(await addSources(batch)).toMatchObject({
+      message: `3 of 5 added. 2 files: p2.pdf, p4.pdf. ${INTERRUPTED.message}`,
+      uploads: [{ name: "p1.pdf" }, { name: "p3.pdf" }, { name: "p5.pdf" }],
+    });
+
+    await expectClosed("p2");
+    expect(await prisma.pendingUpload.count({ where: { settledAt: null } })).toBe(0);
+    expect(await prisma.document.count({ where: { storagePath: pathOf("p4") } })).toBe(1);
+    expect(contentOf("p4")).not.toBe(PLACEHOLDER);
+    expect(await prisma.researchSource.count({ where: { projectId: "open" } })).toBe(4);
+    expect(logged.join()).not.toContain("kim-auth/");
+
+    // Sent again, the saved PDF becomes a source without a second document.
+    const bytes = mocks.files.get(pathOf("p4"))!;
+    await sent("again");
+    mocks.files.set(pathOf("again"), bytes);
+    expect(await addSources({ projectId: "open", uploadId: "again" })).toMatchObject({ saved: true });
+    expect(await prisma.document.count()).toBe(4);
+  });
+
+  it("closes the uploads when the project or the source can't be read", async () => {
+    await project("open");
+    await sources("open", 1);
+    for (const id of ["p1", "p2", "p3"]) await sent(id);
+    const away = () => vi.spyOn(prisma.researchProject, "findFirst").mockRejectedValueOnce(new Error("the database is away"));
+    away();
+    await expect(addSources({ projectId: "open", uploadId: ["p1", "p2"] })).rejects.toThrow("the database is away");
+    away();
+    await expect(attach({ projectId: "open", sourceId: "open-s0", uploadId: "p3" })).rejects.toThrow("the database is away");
+    await Promise.all(mocks.later);
+    for (const id of ["p1", "p2", "p3"]) await expectClosed(id);
+  });
+
+  it("closes the upload when it can't be taken", async () => {
+    await sent("p1");
+    vi.spyOn(prisma.pendingUpload, "updateManyAndReturn").mockRejectedValueOnce(new Error("the database is away"));
+    expect(await finish("p1")).toEqual(INTERRUPTED);
+    await Promise.all(mocks.later);
+    await expectClosed("p1");
   });
 
   it("never closes another student's upload", async () => {

@@ -20,13 +20,19 @@ export async function attachScholarPdfAction(_previous: ScholarUploadState, form
   const sourceId = String(form.get("sourceId") ?? "");
   const uploadId = String(form.get("uploadId") ?? "");
   /** The upload won't be finished, so it stops counting. After the answer, which doesn't wait for it. */
-  const refuse = (message: string) => {
+  const close = () => {
     if (uploadId) after(() => closeUploads(user.id, [uploadId]));
+  };
+  const refuse = (message: string) => {
+    close();
     return { message };
   };
   const [project, source] = await Promise.all([
     readOwnedProject(user.id, projectId), readOwnedSource(user.id, sourceId),
-  ]);
+  ]).catch((error) => {
+    close();
+    throw error;
+  });
   if (!project || !source || source.projectId !== projectId) return refuse("Source not found.");
   if (project.archivedAt) return refuse("Restore this project before attaching a PDF.");
   if (source.access === "FULL_TEXT") return refuse("This source already has a readable PDF.");

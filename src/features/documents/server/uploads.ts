@@ -1,5 +1,6 @@
 import "server-only";
 
+import { after } from "next/server";
 import { STORAGE_FULL_MESSAGE } from "@/src/features/documents/domain/storage-space";
 import {
   PDF_SIZE_MESSAGE,
@@ -21,6 +22,7 @@ import { resolveOwnedCollectionId } from "@/src/features/documents/server/collec
 import {
   claimPass,
   closeRefusedPass,
+  closeUploads,
   hasSpaceFor,
   lockStudent,
   recordRealSize,
@@ -206,7 +208,15 @@ export async function finishPdfUpload(
     return failed(UPLOADS_UNAVAILABLE_MESSAGE);
   }
 
-  const pass = await claimPass(appUser.id, uploadId);
+  let pass: Awaited<ReturnType<typeof claimPass>>;
+
+  try {
+    pass = await claimPass(appUser.id, uploadId);
+  } catch (error) {
+    log.error(`could not take an upload: ${toMessage(error)}`);
+    after(() => closeUploads(appUser.id, [uploadId]));
+    return failed(UPLOAD_INTERRUPTED_MESSAGE);
+  }
 
   if (!pass) {
     return failed(UPLOAD_INTERRUPTED_MESSAGE);

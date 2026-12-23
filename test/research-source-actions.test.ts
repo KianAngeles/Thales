@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ResearchNoteKind,
@@ -618,6 +619,31 @@ describe("uploading several PDFs at once", () => {
     expect(mocks.addUploadedSource).toHaveBeenCalledTimes(2);
     expect(state.message).toContain("notes.txt: Only PDF files can be uploaded.");
     expect(state.sourceId).toBe("s2");
+  });
+
+  it("carries on past a file that fails unexpectedly, names it, and closes its upload", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const id of ["s1", "s2", "s3"]) mocks.addUploadedSource.mockResolvedValueOnce({ ok: true, id });
+    mocks.addUploadedSource.mockRejectedValueOnce(new Error("Unique constraint failed")).mockResolvedValue({ ok: true, id: "s5" });
+
+    const state = await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf"));
+
+    expect(state.saved).toBeFalsy();
+    expect(state.message).toBe("4 of 5 added. d.pdf: The upload was interrupted. Check your connection and try again.");
+    expect(state.uploads?.map((file) => file.name)).toEqual(["a.pdf", "b.pdf", "c.pdf", "e.pdf"]);
+    expect(mocks.closeUploads).toHaveBeenCalledExactlyOnceWith("user-1", ["pass-d.pdf"]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("lets a redirect through, and closes the uploads it had not finished", async () => {
+    mocks.addUploadedSource
+      .mockResolvedValueOnce({ ok: true, id: "s1" })
+      .mockImplementationOnce(async () => redirect("/login"));
+
+    await expect(addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf", "c.pdf"))).rejects.toThrow("NEXT_REDIRECT");
+    expect(mocks.addUploadedSource).toHaveBeenCalledTimes(2);
+    expect(mocks.closeUploads).toHaveBeenCalledExactlyOnceWith("user-1", ["pass-b.pdf", "pass-c.pdf"]);
   });
 
   it("groups an identical failure rather than repeating it per file", async () => {

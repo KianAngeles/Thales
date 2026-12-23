@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
 import {
   ProgressEventType,
@@ -38,6 +38,7 @@ import {
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { toMessage } from "@/src/lib/errors";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 
 // Adding, confirming, triaging and ordering sources.
 //
@@ -214,7 +215,10 @@ export async function addUploadedSourceAction(
     };
   }
 
-  const project = await readOwnedProject(appUser.id, projectId);
+  const project = await readOwnedProject(appUser.id, projectId).catch((error) => {
+    closeUnfinished(files);
+    throw error;
+  });
 
   if (!project) {
     closeUnfinished(files);
@@ -230,7 +234,25 @@ export async function addUploadedSourceAction(
   let capped = false;
 
   for (const [index, file] of files.entries()) {
-    const result = await addUploadedSource(appUser.id, projectId, { uploadId: file.uploadId });
+    let result: Awaited<ReturnType<typeof addUploadedSource>>;
+
+    // One file's unexpected error must not cost the others their report.
+    // Closing leaves an upload alone that was already taken, so a PDF that was
+    // saved before the error stays, and becomes a source when it is sent again.
+    try {
+      result = await addUploadedSource(appUser.id, projectId, { uploadId: file.uploadId });
+    } catch (error) {
+      try {
+        unstable_rethrow(error);
+      } catch (redirected) {
+        closeUnfinished(files.slice(index));
+        throw redirected;
+      }
+      console.warn(`[research.upload] could not add a PDF: ${toMessage(error)}`);
+      closeUnfinished([file]);
+      problems.push({ name: file.name, message: UPLOAD_INTERRUPTED_MESSAGE });
+      continue;
+    }
 
     if (result.ok) {
       addedIds.push(result.id);

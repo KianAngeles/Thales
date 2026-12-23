@@ -15,6 +15,15 @@ const mocks = vi.hoisted(() => ({
   checkRateLimit: vi.fn(),
   sign: vi.fn(),
   remove: vi.fn(),
+  inRequest: true,
+  later: [] as (() => Promise<unknown>)[],
+}));
+
+vi.mock("next/server", () => ({
+  after: (work: () => Promise<unknown>) => {
+    if (!mocks.inRequest) throw new Error("`after` was called outside a request scope.");
+    mocks.later.push(work);
+  },
 }));
 
 vi.mock("@/src/lib/config/env", () => ({
@@ -71,7 +80,7 @@ beforeEach(async () => {
   for (const level of ["warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...parts) => { logged.push(JSON.stringify(parts)); });
   }
-  mocks.hasKey = true;
+  Object.assign(mocks, { hasKey: true, inRequest: true, later: [] });
   mocks.checkRateLimit.mockReset().mockResolvedValue({ ok: true });
   mocks.sign.mockReset().mockImplementation(async (_bucket: string, path: string) => ({
     data: { signedUrl: `http://files.test/${path}?token=SECRET`, token: "SECRET", path }, error: null,
@@ -93,27 +102,29 @@ const saved = (id: string, fileSizeBytes: number, extra: object = {}) => prisma.
 const passes = async () => (await prisma.pendingUpload.findMany({ orderBy: { id: "asc" } })).map((row) => row.id);
 const start = (name: unknown = "Thesis.pdf", size: unknown = MB) => startPdfUploadAction({ name, size } as never);
 
-// First, so that no other test's background sweep is still running.
+// First, so that no other test's upload has already asked for a sweep.
 describe("the sweep that rides along with uploads", () => {
-  it("runs at most once every 10 minutes, and does not hold up the upload", async () => {
-    let release = () => {};
-    mocks.remove.mockImplementationOnce(() => new Promise((done) => { release = () => done({ data: [], error: null }); }));
-    await pass("old1", { createdAt: ago(4 * HOUR) });
-
+  it("is left for the next upload where there is no request, and the upload still starts", async () => {
+    mocks.inRequest = false;
+    await pass("old", { createdAt: ago(4 * HOUR) });
     expect(await start()).toHaveProperty("url");
-    await vi.waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1));
-    expect(await passes()).toContain("old1");
-    release();
-    await vi.waitFor(async () => expect(await passes()).not.toContain("old1"));
+    expect(await passes()).toContain("old");
+  });
 
-    await pass("old2", { createdAt: ago(4 * HOUR) });
+  it("runs after the answer, at most once every 10 minutes", async () => {
+    await pass("old1", { createdAt: ago(4 * HOUR) });
+    expect(await start()).toHaveProperty("url");
+    expect(mocks.later).toHaveLength(1);
+    expect(mocks.remove).not.toHaveBeenCalled();
+    await mocks.later[0]();
+    expect(await passes()).not.toContain("old1");
+
     await start();
-    await new Promise((done) => setTimeout(done, 100));
-    expect(await passes()).toContain("old2");
+    expect(mocks.later).toHaveLength(1);
 
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 10 * 60_000 });
     await start();
-    await vi.waitFor(async () => expect(await passes()).not.toContain("old2"));
+    expect(mocks.later).toHaveLength(2);
   });
 });
 
