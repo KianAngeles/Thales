@@ -15,22 +15,31 @@ export type SegmentedOption<T> = {
   label: string;
 };
 
-type SegmentedProps<T> = {
-  label: string;
+type SegmentedProps<T> = (
+  | { label: string; labelledBy?: undefined }
+  /** The id of visible text that names the group, in place of `label`. */
+  | { label?: undefined; labelledBy: string }
+) & {
   options: SegmentedOption<T>[];
   value: T;
   onChange: (value: T) => void;
   /** Fills the available width, for a chooser row rather than a toolbar. */
   block?: boolean;
+  /** `lg` is a full 44px high and wraps, for a choice inside a form. */
+  size?: "md" | "lg";
+  disabled?: boolean;
   className?: string;
 };
 
 export function Segmented<T extends string | number | boolean>({
   label,
+  labelledBy,
   options,
   value,
   onChange,
   block = false,
+  size = "md",
+  disabled = false,
   className,
 }: SegmentedProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -66,10 +75,13 @@ export function Segmented<T extends string | number | boolean>({
       ref={containerRef}
       role="radiogroup"
       aria-label={label}
+      aria-labelledby={labelledBy}
+      aria-disabled={disabled || undefined}
       onKeyDown={handleKeyDown}
       className={[
         "flex shrink-0 gap-0.5 rounded-control border border-border-strong bg-surface p-0.5",
         block ? "w-full" : "",
+        size === "lg" ? "flex-wrap" : "",
         className,
       ]
         .filter(Boolean)
@@ -85,10 +97,14 @@ export function Segmented<T extends string | number | boolean>({
             role="radio"
             aria-checked={selected}
             tabIndex={selected ? 0 : -1}
+            disabled={disabled}
             onClick={() => onChange(option.value)}
             className={[
-              "rounded-row px-3 py-1 text-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              block ? "flex-1" : "",
+              "rounded-row px-3 py-1 text-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+              // At its own width in `lg`, so a long label takes a second row
+              // on a narrow phone rather than overflowing.
+              block ? (size === "lg" ? "flex-auto" : "flex-1") : "",
+              size === "lg" ? "min-h-11" : "",
               selected
                 ? "bg-active text-foreground"
                 : "text-muted hover:text-foreground",

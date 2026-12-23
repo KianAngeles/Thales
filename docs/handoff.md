@@ -1302,7 +1302,8 @@ Smaller, whenever:
   the prompt line in `document-generation.ts`, and the JSON-schema
   `maxItems` plus prompt line in `gemini.ts`'s direct Gemini path. All four
   moved to 10. No DB constraint existed to change (`QuizQuestion.choices`
-  is an unbounded `String[]`).
+  is an unbounded `String[]`). *Replaced in December 2026: students now choose
+  10, 20 or 30, see "Study set size and price".*
 
   *Flashcard quiz mode.* Reused the existing architecture end to end rather
   than building a parallel system: `submitQuizAttemptAction` (grading, the
@@ -1705,6 +1706,26 @@ usage entry marks the fallback counts. Complexity scoring in
   [#151](https://github.com/KianAngeles/Thales/pull/151). Broader validation
   and calibration of synthesis holds, and right-sizing holds for brief runs,
   remain open under #126.
+
+### Study set size and price
+
+- Students choose 10, 20 or 30 cards or questions. The button shows the most
+  the set can cost. `study-set-size.ts` holds the counts and the word limit:
+  1 item per 10 readable words, never under 4, and no limit when the text
+  can't be counted (a scanned PDF).
+- `studySetPrices` and `estimateStudySet` in
+  `src/features/usage/domain/estimates.ts` price both the page and the hold.
+  The server prices the source again on submit and runs nothing if the price
+  went up. A set is charged at most the price shown, and 0 if it fails. A quiz
+  made in chat shows no price and isn't capped, but a failed one also costs 0.
+- `OUTPUT_TOKENS_PER_ITEM` (50 per card, 120 per question) was measured on
+  2026-12-23 on a long source. Measure again when a model changes.
+- Capped sets store the charged credits on their `UsageEntry`. The real cost
+  is in the `[usage] quote cap applied` log line. Section Draft, paper details
+  and "ask again" still store the uncapped usage.
+- Groq sometimes rejects its own JSON (`json_validate_failed`). For cards and
+  questions, `src/lib/ai/providers/index.ts` reads the rejected text and
+  `document-generation.ts` keeps the good items. That text is never logged.
 
 ### Things that will bite you
 

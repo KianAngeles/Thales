@@ -130,6 +130,7 @@ describe("the document export item", () => {
         fileUrl={null}
         exportHref="/api/documents/d1/export"
         regenerateTargets={[]}
+        regeneratePrice={0}
         summaryEdited={false}
         summaryCount={0}
         flashcardCount={0}

@@ -256,6 +256,9 @@ export async function POST(request: NextRequest) {
         let replyModel: string | null = geminiChatModel;
         let degradedGrounding = false;
         let quizAction: QuizChatAction | null = null;
+        // From the moment a quiz is started until it is saved. A turn that
+        // ends in between left the student with nothing, so it costs 0.
+        let quizUnmade = false;
 
         try {
           if (quizIntent) {
@@ -275,6 +278,7 @@ export async function POST(request: NextRequest) {
                 }),
               );
 
+              quizUnmade = true;
               const outcome = await createChatQuiz({
                 userId: appUser.id,
                 document: target.document,
@@ -289,6 +293,7 @@ export async function POST(request: NextRequest) {
                     : undefined,
               });
 
+              quizUnmade = outcome.status !== "created";
               fullText = outcome.reply;
 
               if (outcome.status === "created") {
@@ -474,7 +479,7 @@ export async function POST(request: NextRequest) {
           );
         } finally {
           try {
-            const usage = await turn.settle();
+            const usage = await turn.settle({ waive: quizUnmade });
 
             controller.enqueue(encodeLine({ type: "usage", usage }));
           } catch (error) {

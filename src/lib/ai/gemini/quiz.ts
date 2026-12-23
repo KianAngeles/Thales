@@ -1,7 +1,9 @@
 import "server-only";
 
+import { MIN_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import {
   buildQuizRequestRules,
+  DEFAULT_CHAT_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
 import {
@@ -90,14 +92,18 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
         ],
         generationConfig: {
           temperature: 0.4,
+          // Thinking would be billed as output and eats into the time limit.
+          thinkingConfig: {
+            thinkingBudget: 0,
+          },
           responseMimeType: "application/json",
           responseJsonSchema: {
             type: "object",
             properties: {
               questions: {
                 type: "array",
-                minItems: 4,
-                maxItems: 10,
+                minItems: MIN_STUDY_SET_ITEMS,
+                maxItems: input.preferences?.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
                 items: {
                   type: "object",
                   properties: {
@@ -134,7 +140,7 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
           },
         },
       }),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(90_000),
     },
   );
 
@@ -185,14 +191,15 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
     throw new Error("Gemini returned invalid quiz JSON.");
   }
 
+  // The caller checks there are enough, once repeats are gone.
   const questions = (parsed.questions ?? [])
     .map((question) => ({
-      prompt: String(question.prompt ?? "").trim(),
-      choices: Array.isArray(question.choices)
+      prompt: String(question?.prompt ?? "").trim(),
+      choices: Array.isArray(question?.choices)
         ? question.choices.map((choice) => String(choice ?? "").trim())
         : [],
-      correctChoice: Number(question.correctChoice),
-      explanation: String(question.explanation ?? "").trim(),
+      correctChoice: Number(question?.correctChoice),
+      explanation: String(question?.explanation ?? "").trim(),
     }))
     .filter(
       (question) =>
@@ -204,10 +211,6 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
         question.correctChoice >= 0 &&
         question.correctChoice < 4,
     );
-
-  if (questions.length < 4) {
-    throw new Error("Gemini did not return enough usable quiz questions.");
-  }
 
   return {
     questions,

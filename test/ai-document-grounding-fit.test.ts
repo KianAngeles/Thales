@@ -262,7 +262,7 @@ describe("what reaches Groq", () => {
       })),
     });
 
-    await generateFlashcardsWithFallback(document());
+    await generateFlashcardsWithFallback(document(), 8);
 
     const [, messages, options] = mocks.completeStructured.mock.calls[0];
     expect(

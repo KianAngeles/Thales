@@ -1,52 +1,30 @@
 "use client";
 
-import { useActionState } from "react";
+import { generateQuizAction } from "@/src/features/quizzes/actions/generate";
+import type { StudySetPrices } from "@/src/features/documents/domain/study-set-size";
+import { DocumentStudySetForm } from "@/src/features/documents/ui/document-study-set-form";
 import {
-  generateQuizAction,
-  type QuizGenerationFormState,
-} from "@/src/features/quizzes/actions/generate";
-import { Button } from "@/src/ui/button";
-import { Spinner } from "@/src/ui/spinner";
+  replacedQuizWarning,
+  type ExistingQuiz,
+} from "@/src/features/documents/ui/replace-study-set-dialog";
 
 type GenerateQuizFormProps = {
   documentId: string;
-  hasQuiz: boolean;
+  /** Worked out on the server from the stored document. */
+  prices: StudySetPrices;
+  /** The quiz a new one would replace. */
+  existing: ExistingQuiz | null;
 };
 
-export function GenerateQuizForm({
-  documentId,
-  hasQuiz,
-}: GenerateQuizFormProps) {
-  const [state, formAction, pending] = useActionState<
-    QuizGenerationFormState,
-    FormData
-  >(generateQuizAction, {});
-
+export function GenerateQuizForm({ documentId, prices, existing }: GenerateQuizFormProps) {
   return (
-    <form action={formAction} className="space-y-4">
-      <input type="hidden" name="documentId" value={documentId} />
-
-      {state.message ? (
-        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
-          {state.message}
-        </div>
-      ) : null}
-
-      {/* Regenerating is never the next step, so it does not wear the
-          page's one primary button; generating for the first time is. */}
-      <Button
-        type="submit"
-        variant={hasQuiz ? "secondary" : "primary"}
-        size={hasQuiz ? "sm" : "lg"}
-        disabled={pending}
-      >
-        {pending ? <Spinner className="size-4 animate-spin" /> : null}
-        {pending
-          ? "Generating quiz..."
-          : hasQuiz
-            ? "Regenerate quiz"
-            : "Generate quiz"}
-      </Button>
-    </form>
+    <DocumentStudySetForm
+      kind="quiz"
+      noun="quiz"
+      action={generateQuizAction}
+      documentId={documentId}
+      prices={prices}
+      replaces={existing && { warning: replacedQuizWarning(existing) }}
+    />
   );
 }

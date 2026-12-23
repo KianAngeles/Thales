@@ -6,8 +6,10 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 // app never did: focus moves in on open, is trapped while open, and returns to
 // whatever opened it on close.
 
+// Hidden inputs are left out: they match `input` and report a tab index, but
+// can't take focus, so a form that starts with one would keep it outside.
 const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled], [type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const openDialogs: HTMLElement[] = [];
 
 type DialogProps = {
@@ -20,6 +22,11 @@ type DialogProps = {
   onClose: () => void;
   title: string;
   description?: string;
+  /**
+   * The id of text in `children` to announce when the dialog opens, for words
+   * that come before the first control and would otherwise be skipped.
+   */
+  describedBy?: string;
   children: ReactNode;
   /**
    * Render the panel even while closed, hidden with `hidden`.
@@ -61,6 +68,7 @@ export function Dialog({
   onClose,
   title,
   description,
+  describedBy,
   children,
   keepMounted = false,
   size = "md",
@@ -182,7 +190,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={description ? descriptionId : undefined}
+        aria-describedby={description ? descriptionId : describedBy}
         className={variant === "sheet"
           ? "relative z-10 h-dvh w-full overflow-y-auto overscroll-contain bg-background pb-[env(safe-area-inset-bottom)]"
           : variant === "drawer"

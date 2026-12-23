@@ -1,4 +1,4 @@
-import { AiProvider } from "@prisma/client";
+import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
   maxGroundingChars,
   type AiDocumentContext,
@@ -8,9 +8,20 @@ import {
   CHARS_PER_TOKEN,
   TOKENS_PER_PDF_PAGE,
 } from "@/src/features/usage/domain/limits";
-import { MAX_QUIZ_QUESTIONS, type QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
+import {
+  DEFAULT_CHAT_QUIZ_QUESTIONS,
+  MAX_QUIZ_QUESTIONS,
+  type QuizIntent,
+} from "@/src/features/study-partner/domain/quiz-intent";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
+import {
+  countReadableWords,
+  keptStudySetCount,
+  limitStudySetCount,
+  type StudySetKind,
+  type StudySetPrices,
+} from "@/src/features/documents/domain/study-set-size";
 
 // Turns the app's own inputs into the hold a turn needs before it runs.
 //
@@ -44,6 +55,9 @@ function primaryProvider(): AiProvider {
 /** The fixed prompt scaffolding every chat turn carries: rules, house-style example. */
 const chatPromptOverheadChars = 2_400;
 
+/** The ceiling the call that names a new chat is given. */
+const chatTitleOutputTokens = 64;
+
 /** Rules and section headings wrapped around generated study material. */
 const generationPromptOverheadChars = 1_200;
 
@@ -64,19 +78,25 @@ const generationPromptOverheadChars = 1_200;
  * provider sends the capped extraction in place of the PDF, and the hold has
  * to survive that too.
  */
-function groundingChars(document: AiDocumentContext | null | undefined) {
-  if (!document) {
-    return 0;
-  }
+function groundingChars(extractedText: string, pdfPages: number) {
+  const extraction = Math.min(extractedText.length, maxGroundingChars);
 
-  const extraction = Math.min(
-    document.extractedText.length,
-    maxGroundingChars,
-  );
+  return Math.max(extraction, pdfPages * TOKENS_PER_PDF_PAGE * CHARS_PER_TOKEN);
+}
 
-  return Math.max(
-    extraction,
-    documentPdfPages(document) * TOKENS_PER_PDF_PAGE * CHARS_PER_TOKEN,
+/** One document's share of a prompt, from a fetched context or a stored row. */
+function textChars(input: {
+  title: string;
+  notes: string;
+  summary?: string | null | undefined;
+  extractedText: string;
+  pdfPages: number;
+}) {
+  return (
+    input.title.length +
+    input.notes.length +
+    (input.summary?.length ?? 0) +
+    groundingChars(input.extractedText, input.pdfPages)
   );
 }
 
@@ -85,23 +105,37 @@ function documentChars(document: AiDocumentContext | null | undefined) {
     return 0;
   }
 
-  return (
-    document.title.length +
-    document.notes.length +
-    (document.summary?.length ?? 0) +
-    groundingChars(document)
-  );
+  return textChars({
+    ...document,
+    pdfPages: document.file ? base64PdfPages(document.file.dataBase64.length) : 0,
+  });
 }
 
-function documentPdfPages(document: AiDocumentContext | null | undefined) {
-  if (!document?.file) {
-    return 0;
-  }
-
+function base64PdfPages(base64Length: number) {
   // Base64 carries three bytes in every four characters.
   return estimatePdfPages({
-    fileSizeBytes: Math.floor((document.file.dataBase64.length * 3) / 4),
+    fileSizeBytes: Math.floor((base64Length * 3) / 4),
   });
+}
+
+/**
+ * What a chat quiz can write, plus the chat's name.
+ *
+ * A named topic can pick a document other than the attached one, whose length
+ * isn't known yet, so that turn is held for every question asked for.
+ */
+function chatQuizOutputTokens(
+  intent: QuizIntent,
+  document: AiDocumentContext | null | undefined,
+) {
+  const readableWords =
+    intent.topic || !document ? null : studySourceSize([document]).readableWords;
+  const count = limitStudySetCount(
+    intent.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
+    readableWords,
+  );
+
+  return studySetOutputTokens("quiz", count) + chatTitleOutputTokens;
 }
 
 export function estimateChatTurn(input: {
@@ -116,6 +150,9 @@ export function estimateChatTurn(input: {
     (total, entry) => total + entry.content.length,
     0,
   );
+  const quizTokens = input.quizIntent
+    ? chatQuizOutputTokens(input.quizIntent, input.document)
+    : undefined;
 
   return estimateUsage({
     provider: primaryProvider(),
@@ -126,15 +163,15 @@ export function estimateChatTurn(input: {
       (input.navigation?.length ?? 0) +
       documentChars(input.document),
     // The ceiling the chain actually passes, plus headroom for the title
-    // call that closes a first turn.
-    maxOutputTokens: 2_048,
+    // call that closes a first turn. A quiz turn is sized by its questions.
+    maxOutputTokens: quizTokens ?? 2_048,
+    estimatedOutputTokens: quizTokens,
     // The PDF is already in `promptChars` via `groundingChars`, which picks it
     // or the extraction rather than charging for both.
     signals: {
       message: input.message,
+      // No `requestedItems`, as in `estimateStudySet`: they are in the tokens.
       hasPdf: Boolean(input.document?.hasPdfSource),
-      requestedItems: input.quizIntent?.questionCount,
-      maxRequestedItems: MAX_QUIZ_QUESTIONS,
     },
   });
 }
@@ -189,4 +226,181 @@ export function estimateGeneration(input: {
       maxRequestedItems: MAX_QUIZ_QUESTIONS,
     },
   });
+}
+
+/**
+ * Output tokens one item costs. Measured on 2026-12-23 from 30-item sets on a
+ * long source: 49.3 per card and 113.0 per question, reasoning tokens
+ * included, each rounded up to the next 10.
+ */
+const OUTPUT_TOKENS_PER_ITEM: Record<StudySetKind, number> = {
+  flashcards: 50,
+  quiz: 120,
+};
+
+/** What a study set is priced from, known before anything is generated. */
+export type StudySourceSize = {
+  promptChars: number;
+  hasPdf: boolean;
+  documentCount: number;
+  /** Notes plus extracted text, never the summary. Null: it can't be counted. */
+  readableWords: number | null;
+};
+
+function documentWords(input: {
+  notes: string;
+  extractedText: string;
+  extractionStatus: DocumentExtractionStatus;
+  hasPdf: boolean;
+}) {
+  const extracted = input.extractionStatus === DocumentExtractionStatus.READY;
+
+  // Gemini reads the PDF itself, so without an extraction the notes say
+  // nothing about how much material there is.
+  if (input.hasPdf && !extracted) {
+    return null;
+  }
+
+  return (
+    countReadableWords(input.notes) +
+    (extracted ? countReadableWords(input.extractedText) : 0)
+  );
+}
+
+export function studySourceSize(
+  documents: Array<AiDocumentContext | null | undefined>,
+): StudySourceSize {
+  const present = documents.filter((document) => document != null);
+  let readableWords: number | null = 0;
+
+  for (const document of present) {
+    const words: number | null =
+      document.readableWords !== undefined
+        ? document.readableWords
+        : documentWords({ ...document, hasPdf: document.hasPdfSource });
+
+    readableWords =
+      words === null || readableWords === null ? null : readableWords + words;
+  }
+
+  return {
+    promptChars: present.reduce(
+      (total, document) => total + documentChars(document),
+      generationPromptOverheadChars,
+    ),
+    hasPdf: present.some((document) => document.hasPdfSource),
+    documentCount: present.length,
+    readableWords,
+  };
+}
+
+/**
+ * The same size from a document's row, so the page can show a price without
+ * downloading the PDF. It has to agree with `studySourceSize` on the context
+ * the server builds, or the price would change between page and click.
+ */
+export function storedSourceSize(record: {
+  title: string;
+  content: string;
+  summary: string | null;
+  extractedText: string | null;
+  extractionStatus: DocumentExtractionStatus;
+  fileSizeBytes: number | null;
+  hasPdf: boolean;
+}): StudySourceSize {
+  const extractedText = record.extractedText ?? "";
+  // The server counts pages from the padded base64 it holds, so the length of
+  // that is worked out here rather than using the file size as it is.
+  const pdfPages =
+    record.hasPdf && record.fileSizeBytes
+      ? base64PdfPages(Math.ceil(record.fileSizeBytes / 3) * 4)
+      : 0;
+
+  return {
+    promptChars:
+      generationPromptOverheadChars +
+      textChars({
+        title: record.title,
+        notes: record.content,
+        summary: record.summary,
+        extractedText,
+        pdfPages,
+      }),
+    hasPdf: record.hasPdf,
+    documentCount: 1,
+    readableWords: documentWords({
+      notes: record.content,
+      extractedText,
+      extractionStatus: record.extractionStatus,
+      hasPdf: record.hasPdf,
+    }),
+  };
+}
+
+export function studySetOutputTokens(kind: StudySetKind, count: number) {
+  return count * OUTPUT_TOKENS_PER_ITEM[kind];
+}
+
+/** The most a set of this size can cost: the hold, and the price on the button. */
+export function estimateStudySet(input: {
+  size: StudySourceSize;
+  kind: StudySetKind;
+  count: number;
+}): UsageEstimate {
+  const count = limitStudySetCount(input.count, input.size.readableWords);
+  const outputTokens = studySetOutputTokens(input.kind, count);
+
+  return estimateUsage({
+    provider: primaryProvider(),
+    promptChars: input.size.promptChars,
+    // The ceiling is the estimate itself, so it is never clamped below it.
+    maxOutputTokens: outputTokens,
+    estimatedOutputTokens: outputTokens,
+    // No `requestedItems`: the count is already in the output tokens, and
+    // scoring it as complexity too would charge for it twice.
+    signals: {
+      hasPdf: input.size.hasPdf,
+      documentCount: input.size.documentCount,
+    },
+  });
+}
+
+export function studySetPrices(size: StudySourceSize, kind: StudySetKind): StudySetPrices {
+  const price = (count: number) => estimateStudySet({ size, kind, count }).credits;
+
+  return { 10: price(10), 20: price(20), 30: price(30) };
+}
+
+/** What a document already has. 0 means there is no such set to rewrite. */
+export type RegenerateAllParts = { summary: boolean; flashcards: number; quiz: number };
+
+/**
+ * The hold each step of "Regenerate everything" takes, null for a step that
+ * won't run. Kept in one place with the price, so the two can't drift apart.
+ */
+export function regenerateAllEstimates(size: StudySourceSize, parts: RegenerateAllParts) {
+  const set = (kind: StudySetKind, items: number) =>
+    items > 0 ? estimateStudySet({ size, kind, count: keptStudySetCount(items) }) : null;
+
+  return {
+    summary: parts.summary
+      ? // The same hold `estimateGeneration` takes for this document's summary.
+        estimateUsage({
+          provider: primaryProvider(),
+          promptChars: size.promptChars,
+          maxOutputTokens: 2_048,
+          signals: { hasPdf: size.hasPdf, documentCount: size.documentCount },
+        })
+      : null,
+    flashcards: set("flashcards", parts.flashcards),
+    quiz: set("quiz", parts.quiz),
+  };
+}
+
+/** The most "Regenerate everything" can cost: the sum of its steps' holds. */
+export function regenerateAllPrice(size: StudySourceSize, parts: RegenerateAllParts): number {
+  return Object.values(regenerateAllEstimates(size, parts)).reduce(
+    (total, estimate) => total + (estimate?.credits ?? 0),
+    0,
+  );
 }

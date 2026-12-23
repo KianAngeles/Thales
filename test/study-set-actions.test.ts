@@ -1,0 +1,940 @@
+import { AiProvider, DocumentExtractionStatus, Prisma, UsageFeature } from "@prisma/client";
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// What a student is charged for a set of cards or questions. The real actions,
+// chat route, provider clients and meter run here; what is faked is the
+// network, the database and storage.
+
+const mocks = vi.hoisted(() => ({
+  user: { id: "owner", timeZone: "UTC" },
+  openPeriod: vi.fn(),
+  reserve: vi.fn(),
+  settle: vi.fn(),
+  release: vi.fn(),
+  snapshot: vi.fn(),
+  preferences: vi.fn(),
+  findDocument: vi.fn(),
+  listDocuments: vi.fn(),
+  updateDocument: vi.fn(),
+  findCollection: vi.fn(),
+  findAttempt: vi.fn(),
+  createSession: vi.fn(),
+  transaction: vi.fn(),
+  revalidatePath: vi.fn(),
+  download: vi.fn(),
+  extract: vi.fn(),
+}));
+
+class Redirected extends Error {
+  constructor(readonly url: string) {
+    super(`redirected to ${url}`);
+  }
+}
+
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Redirected(url);
+  },
+}));
+vi.mock("@/src/lib/config/env", () => ({
+  env: { geminiApiKey: "fixture", groqApiKey: "fixture", openrouterApiKey: "fixture" },
+  isProduction: false,
+}));
+vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
+vi.mock("@/src/lib/pdf/extraction", () => ({ extractPdfMarkdown: mocks.extract }));
+// Only the calls listed here exist outside a transaction, so a set changed any
+// other way than inside one fails the test.
+vi.mock("@/src/lib/db/client", () => ({
+  prisma: {
+    document: {
+      findFirst: mocks.findDocument,
+      findMany: mocks.listDocuments,
+      update: mocks.updateDocument,
+    },
+    collection: { findFirst: mocks.findCollection },
+    quizAttempt: { findFirst: mocks.findAttempt },
+    chatSession: { create: mocks.createSession },
+    $transaction: mocks.transaction,
+  },
+}));
+vi.mock("@/src/lib/supabase/server", () => ({
+  createServerSupabaseClient: async () => supabase,
+}));
+vi.mock("@/src/server/auth/session", () => ({
+  requireOnboardedAppUser: async () => mocks.user,
+}));
+vi.mock("@/src/server/guards/require-api-user", () => ({
+  requireApiUser: async () => ({
+    ok: true,
+    appUser: mocks.user,
+    supabase,
+    finalizeResponse: (response: Response) => response,
+  }),
+}));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  checkRateLimit: async () => ({ ok: true }),
+  rateLimits: { chat: {} },
+  retryAfterSeconds: vi.fn(),
+}));
+vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: mocks.preferences }));
+vi.mock("@/src/features/usage/server/period", async (importActual) => ({
+  adjustForAbsorbedCredits: (
+    await importActual<typeof import("@/src/features/usage/server/period")>()
+  ).adjustForAbsorbedCredits,
+  sweepExpiredReservations: vi.fn(),
+  openPeriod: mocks.openPeriod,
+  reserveCreditsWithEntry: mocks.reserve,
+  settleReservation: mocks.settle,
+  releaseReservation: mocks.release,
+  readUsageSnapshot: mocks.snapshot,
+}));
+
+import { POST } from "@/app/api/study-partner/messages/route";
+import { regenerateAllAction } from "@/src/features/documents/actions/regenerate";
+import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
+import { generateFlashcardsAction } from "@/src/features/flashcards/actions/flashcards";
+import { generateRemediationFlashcardsAction } from "@/src/features/flashcards/actions/remediation";
+import {
+  generateCollectionQuizAction,
+  generateQuizAction,
+  quoteCollectionQuizAction,
+} from "@/src/features/quizzes/actions/generate";
+import { buildCollectionGroundingContext } from "@/src/features/documents/server/collection-grounding";
+import { creditsFor, estimateTokensFromChars } from "@/src/features/usage/domain/credits";
+import {
+  estimateStudySet,
+  regenerateAllPrice,
+  storedSourceSize,
+  studySetOutputTokens,
+  studySetPrices,
+  studySourceSize,
+} from "@/src/features/usage/domain/estimates";
+import { recordProviderUsage, runMetered } from "@/src/features/usage/server/meter";
+import { adjustForAbsorbedCredits } from "@/src/features/usage/server/period";
+
+const supabase = { storage: { from: () => ({ download: mocks.download }) } } as never;
+
+const CHOOSE = "Choose 10, 20 or 30.";
+const CHANGED = "The price changed. Check it and try again.";
+const words = (count: number) =>
+  Array.from({ length: count }, (_, index) => `word${index}`).join(" ");
+
+type Row = {
+  id: string;
+  userId: string;
+  title: string;
+  content: string;
+  storageBucket: string | null;
+  storagePath: string | null;
+  originalFileName: string | null;
+  fileMimeType: string | null;
+  fileSizeBytes: number | null;
+  extractedText: string | null;
+  extractionStatus: DocumentExtractionStatus;
+  ingestionStatus: string;
+  summary: { content: string } | null;
+  flashcardSet: { id: string; _count: { cards: number } } | null;
+  quizSet: { id: string; _count: { questions: number } } | null;
+};
+
+const row = (overrides: Partial<Row> = {}): Row => ({
+  id: "doc",
+  userId: "owner",
+  title: "Biology",
+  content: words(2_000),
+  storageBucket: null,
+  storagePath: null,
+  originalFileName: null,
+  fileMimeType: null,
+  fileSizeBytes: null,
+  extractedText: null,
+  extractionStatus: DocumentExtractionStatus.PENDING,
+  ingestionStatus: "READY",
+  summary: null,
+  flashcardSet: null,
+  quizSet: null,
+  ...overrides,
+});
+
+const pdf = {
+  storageBucket: "documents",
+  storagePath: "owner/doc.pdf",
+  originalFileName: "doc.pdf",
+  fileMimeType: "application/pdf",
+};
+
+/** The rows the database holds. Reads honour the owner, as the real ones do. */
+let stored: Row[] = [];
+let collection: {
+  id: string;
+  userId: string;
+  name: string;
+  quizSet: { id: string } | null;
+  documents: Row[];
+};
+
+const contextOf = (document: Row) => buildDocumentGroundingContext(document, supabase);
+const sizeOf = async (document: Row) => studySourceSize([await contextOf(document)]);
+
+type Kind = "flashcards" | "quiz";
+
+// ------------------------------------------------------------- providers
+
+function items(kind: Kind, count: number) {
+  return Array.from({ length: count }, (_, index) =>
+    kind === "flashcards"
+      ? { prompt: `Prompt ${index + 1}`, answer: `Answer ${index + 1}` }
+      : {
+          prompt: `Prompt ${index + 1}`,
+          choices: ["a", "b", "c", "d"],
+          correctChoice: 0,
+          explanation: `Because ${index + 1}`,
+        },
+  );
+}
+
+const written = (kind: Kind, count: number) =>
+  JSON.stringify({ [kind === "flashcards" ? "cards" : "questions"]: items(kind, count) });
+
+type Ask = { provider: "GEMINI" | "GROQ" | "OPENROUTER"; kind: Kind; count: number };
+
+/** Every request for a set, in order, with the number it asked for. */
+let asks: Ask[] = [];
+/** Prompt tokens Gemini reports for a summary. */
+let summaryTokens: number;
+/** Answers a request for a set. By default Gemini makes all it was asked for. */
+let answer: (ask: Ask) => Response;
+
+const geminiReply = (text: string, input = 1_000, output = 200) =>
+  Response.json({
+    candidates: [{ content: { parts: [{ text }] } }],
+    usageMetadata: { promptTokenCount: input, candidatesTokenCount: output },
+  });
+
+const chatReply = (content: string, input = 1_000, output = 200) =>
+  Response.json({
+    choices: [{ message: { content }, finish_reason: "stop" }],
+    usage: { prompt_tokens: input, completion_tokens: output },
+  });
+
+const busy = () => Response.json({ error: { message: "busy" } }, { status: 429 });
+
+const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
+  const body = JSON.parse(String(init.body));
+  const provider = input.includes("googleapis")
+    ? "GEMINI"
+    : input.includes("groq")
+      ? "GROQ"
+      : "OPENROUTER";
+  const schema =
+    provider === "GEMINI"
+      ? body.generationConfig?.responseJsonSchema
+      : body.response_format?.json_schema.schema;
+
+  if (!schema) {
+    // A summary, or the name of a chat.
+    return provider === "GEMINI" ? geminiReply("Overview\nText", summaryTokens) : chatReply("A title");
+  }
+
+  const kind = schema.properties.cards ? "flashcards" : "quiz";
+  const list = schema.properties.cards ?? schema.properties.questions;
+  const ask: Ask = { provider, kind, count: list.maxItems };
+
+  expect(JSON.stringify(body)).toContain(`- Create ${ask.count} `);
+  asks.push(ask);
+
+  return answer(ask);
+});
+
+// ---------------------------------------------------------------- saving
+
+const tx = {
+  flashcardSet: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+  flashcard: { deleteMany: vi.fn() },
+  quizSet: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+  quizQuestion: { deleteMany: vi.fn() },
+  quizAttempt: { deleteMany: vi.fn() },
+  summary: { upsert: vi.fn() },
+  document: { update: vi.fn() },
+  progressEvent: { create: vi.fn() },
+};
+
+const taken = () =>
+  new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+    code: "P2002",
+    clientVersion: "test",
+  });
+
+// --------------------------------------------------------------- actions
+
+type State = { message?: string; quote?: number };
+type Action = (state: State, form: FormData) => Promise<State>;
+
+/** Runs an action, giving the address it went to or the state it returned. */
+async function submit(action: Action, fields: Record<string, string | undefined>) {
+  const form = new FormData();
+
+  for (const [name, value] of Object.entries(fields)) {
+    if (value !== undefined) form.set(name, value);
+  }
+
+  try {
+    return { state: await action({}, form), url: null };
+  } catch (error) {
+    if (error instanceof Redirected) return { state: null, url: error.url };
+    throw error;
+  }
+}
+
+const generators = [
+  { name: "flashcards", kind: "flashcards", action: generateFlashcardsAction, ids: { documentId: "doc" }, find: mocks.findDocument },
+  { name: "document quiz", kind: "quiz", action: generateQuizAction, ids: { documentId: "doc" }, find: mocks.findDocument },
+  { name: "collection quiz", kind: "quiz", action: generateCollectionQuizAction, ids: { collectionId: "col" }, find: mocks.findCollection },
+] as const;
+
+type Generator = (typeof generators)[number];
+
+const press = (generator: Generator, count?: string, quotedCredits?: string) =>
+  submit(generator.action, { ...generator.ids, count, quotedCredits });
+
+/** The price the student was shown, from the "price changed" answer to 0. */
+async function shownPrice(generator: Generator, count: string) {
+  const { state } = await press(generator, count, "0");
+
+  return state!.quote!;
+}
+
+const held = () => mocks.reserve.mock.calls.map(([input]) => input.estimatedCredits as number);
+const settled = () => mocks.settle.mock.calls.map(([input]) => input);
+
+function expectNothingRan() {
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(mocks.reserve).not.toHaveBeenCalled();
+  expect(mocks.transaction).not.toHaveBeenCalled();
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  for (const level of ["info", "warn", "error"] as const) {
+    vi.spyOn(console, level).mockImplementation(() => {});
+  }
+
+  stored = [row()];
+  collection = {
+    id: "col",
+    userId: "owner",
+    name: "Finals",
+    quizSet: null,
+    documents: [row({ id: "a", title: "A" }), row({ id: "b", title: "B" })],
+  };
+  asks = [];
+  summaryTokens = 1_000;
+  answer = ({ provider, kind, count }) =>
+    provider === "GEMINI" ? geminiReply(written(kind, count)) : chatReply(written(kind, count));
+
+  vi.stubGlobal("fetch", fetchMock);
+
+  mocks.openPeriod.mockResolvedValue({ id: "period", geminiRequests: 0, geminiRequestAllowance: 18 });
+  mocks.reserve.mockResolvedValue({ id: "entry" });
+  mocks.settle.mockResolvedValue(true);
+  mocks.release.mockResolvedValue(true);
+  mocks.snapshot.mockResolvedValue({ remainingCredits: 900, allowanceCredits: 1_000 });
+  mocks.preferences.mockResolvedValue({ preferredProvider: "GEMINI" });
+  mocks.createSession.mockResolvedValue({ id: "chat" });
+  mocks.updateDocument.mockResolvedValue({});
+  mocks.download.mockResolvedValue({ data: null, error: new Error("no file") });
+  mocks.findDocument.mockImplementation(async ({ where }) =>
+    stored.find((entry) => entry.id === where.id && entry.userId === where.userId) ?? null);
+  mocks.listDocuments.mockImplementation(async ({ where }) =>
+    stored.filter((entry) => entry.userId === where.userId));
+  mocks.findCollection.mockImplementation(async ({ where }) =>
+    where.id === collection.id && where.userId === collection.userId ? collection : null);
+  mocks.transaction.mockImplementation(async (work: (client: typeof tx) => unknown) => work(tx));
+  tx.flashcardSet.findUnique.mockResolvedValue(null);
+  tx.quizSet.findUnique.mockResolvedValue(null);
+  tx.quizSet.create.mockResolvedValue({ id: "quiz" });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe.each(generators)("making a set: $name", (generator) => {
+  const { kind } = generator;
+
+  it.each([undefined, "", "15", "40", "1e1", "20 "])("refuses a count of %j before any query", async (count) => {
+    const { state } = await press(generator, count, "999");
+
+    expect(state).toEqual({ message: CHOOSE });
+    expect(generator.find).not.toHaveBeenCalled();
+    expectNothingRan();
+  });
+
+  it("refuses one that is not the student's", async () => {
+    stored = [row({ userId: "someone-else" })];
+    collection.userId = "someone-else";
+    const { state } = await press(generator, "20", "999");
+
+    expect(state!.message).toMatch(/not found\.$/);
+    expect(state!.quote).toBeUndefined();
+    expectNothingRan();
+  });
+
+  it("runs nothing when the price is higher than the one shown", async () => {
+    const price = await shownPrice(generator, "20");
+    const { state } = await press(generator, "20", String(price - 1));
+
+    expect(state).toEqual({ message: CHANGED, quote: price });
+    expectNothingRan();
+  });
+
+  it.each([undefined, "", "abc", "-500", "1e9", "500.5", " 500", "Infinity"])(
+    "takes a shown price of %j for 0",
+    async (quotedCredits) => {
+      const { state } = await press(generator, "20", quotedCredits);
+
+      expect(state).toEqual({ message: CHANGED, quote: expect.any(Number) });
+      expect(state!.quote).toBeGreaterThan(0);
+      expectNothingRan();
+    },
+  );
+
+  it("holds the server's price, whatever was posted above it", async () => {
+    const price = await shownPrice(generator, "20");
+
+    expect((await press(generator, "20", String(price))).url).not.toBeNull();
+    expect((await press(generator, "20", "999999")).url).not.toBeNull();
+    expect(held()).toEqual([price, price]);
+  });
+
+  it.each([10, 20, 30])("asks for %i and saves them all", async (count) => {
+    const { url } = await press(generator, String(count), "999");
+
+    expect(asks).toEqual([{ provider: "GEMINI", kind, count }]);
+    const { create } = kind === "quiz" ? tx.quizSet : tx.flashcardSet;
+    const { data } = create.mock.calls[0]![0];
+    expect((data.questions ?? data.cards).create).toHaveLength(count);
+    expect(url).toContain("notice=");
+    expect(url).not.toContain("asked");
+  });
+
+  it("says how many were asked for when fewer are saved", async () => {
+    answer = () => geminiReply(written(kind, 21));
+
+    expect((await press(generator, "30", "999")).url).toMatch(/&asked=30$/);
+    expect((await press(generator, "20", "999")).url).not.toContain("asked");
+  });
+
+  it("asks for 13 from 134 words, at the price of 13", async () => {
+    stored = [row({ content: words(134) })];
+    collection.documents = [row({ id: "a", content: words(60) }), row({ id: "b", content: words(74) })];
+    const price = await shownPrice(generator, "30");
+    const { url } = await press(generator, "30", String(price));
+
+    expect(asks).toEqual([{ provider: "GEMINI", kind, count: 13 }]);
+    expect(held()).toEqual([price]);
+    // The student's own number, not the limited one.
+    expect(url).toMatch(/&asked=30$/);
+
+    const size = generator.name === "collection quiz"
+      ? studySourceSize([(await buildCollectionGroundingContext(collection, collection.documents, supabase)).source])
+      : await sizeOf(stored[0]!);
+    expect(price).toBe(estimateStudySet({ size, kind, count: 13 }).credits);
+  });
+
+  it("charges the price shown when two providers cost more", async () => {
+    const price = await shownPrice(generator, "20");
+    answer = ({ provider }) =>
+      provider === "GEMINI"
+        ? geminiReply(written(kind, 3), 50_000, 0)
+        : chatReply(written(kind, 20), 10_000, 0);
+    await press(generator, "20", String(price));
+
+    expect(asks.map((ask) => ask.provider)).toEqual(["GEMINI", "GROQ"]);
+    // The usage panel reads the entry, so it has to say what was charged. The
+    // tokens are all there, and the real cost is in the log.
+    expect(settled()).toEqual([
+      expect.objectContaining({
+        actualCredits: price, chargedCredits: price, geminiCalls: 1, inputTokens: 60_000,
+      }),
+    ]);
+    expect(console.info).toHaveBeenCalledExactlyOnceWith("[usage] quote cap applied", {
+      entryId: "entry", actualCredits: 560, chargedCredits: price,
+    });
+  });
+
+  it("charges what it cost when that is less than the price", async () => {
+    await press(generator, "20", "999");
+
+    // (1000 + 4×200) / 100.
+    expect(settled()).toEqual([expect.objectContaining({ actualCredits: 18, chargedCredits: 18 })]);
+  });
+
+  it("costs 0 and touches nothing when no provider's answer is usable", async () => {
+    answer = ({ provider }) =>
+      provider === "GEMINI" ? geminiReply(written(kind, 3)) : chatReply(written(kind, 3));
+    const { state } = await press(generator, "20", "999");
+
+    expect(state!.message).toBeTruthy();
+    expect(state!.quote).toBeUndefined();
+    expect(asks).toHaveLength(3);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    // The tokens and the Gemini request were still used.
+    expect(settled()).toEqual([
+      expect.objectContaining({
+        actualCredits: 0, chargedCredits: 0, inputTokens: 3_000, outputTokens: 600, geminiCalls: 1,
+      }),
+    ]);
+  });
+
+  it("costs 0 when the set can't be saved", async () => {
+    mocks.transaction.mockRejectedValue(new Error("database down"));
+    const { state } = await press(generator, "20", "999");
+
+    expect(state!.message).toMatch(/generation failed\. Try again in a moment\.$/);
+    expect(settled()).toEqual([
+      expect.objectContaining({ actualCredits: 0, chargedCredits: 0, inputTokens: 1_000, geminiCalls: 1 }),
+    ]);
+  });
+
+  it("gives the hold back when no provider answered", async () => {
+    answer = busy;
+    await press(generator, "20", "999");
+
+    expect(mocks.release).toHaveBeenCalledOnce();
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("reads a reply Groq rejected, charging its estimated tokens up to the price", async () => {
+    mocks.preferences.mockResolvedValue({ preferredProvider: "GROQ" });
+    const price = await shownPrice(generator, "30");
+    const rejected = (failed_generation: string) =>
+      Response.json({ error: { code: "json_validate_failed", failed_generation } }, { status: 400 });
+
+    answer = () => rejected(written(kind, 21));
+    expect((await press(generator, "30", String(price))).url).toMatch(/&asked=30$/);
+
+    const [first] = settled();
+    expect(first).toMatchObject({ provider: AiProvider.GROQ, tokensMeasured: false });
+    expect(first.outputTokens).toBeGreaterThan(200);
+    expect(first.chargedCredits).toBe(creditsFor({ ...first, provider: AiProvider.GROQ }));
+    expect(first.chargedCredits).toBeLessThanOrEqual(price);
+
+    // A reply padded far past the estimate.
+    answer = () => rejected(written(kind, 21) + " ".repeat(400_000));
+    await press(generator, "30", String(price));
+    expect(creditsFor({ ...settled()[1], provider: AiProvider.GROQ })).toBeGreaterThan(price);
+    expect(settled()[1]).toMatchObject({ actualCredits: price, chargedCredits: price });
+  });
+});
+
+/** Notes this long make a 20-question quiz cost 145. */
+const QUIZ_145_CHARS = 15_900;
+
+it("charges 145 when Gemini used 200 and failed, and Groq made the quiz for 60", async () => {
+  stored = [row({ content: words(2_000).slice(0, QUIZ_145_CHARS) })];
+  expect(await shownPrice(generators[1], "20")).toBe(145);
+  answer = ({ provider }) =>
+    provider === "GEMINI"
+      ? geminiReply(written("quiz", 3), 20_000, 0)
+      : chatReply(written("quiz", 20), 10_000, 0);
+  await press(generators[1], "20", "145");
+
+  expect(settled()).toEqual([
+    expect.objectContaining({ actualCredits: 145, chargedCredits: 145 }),
+  ]);
+
+  // The same day, a section Draft that used 54 for a quoted 34.
+  await runMetered(
+    {
+      userId: "owner", timeZone: "UTC", feature: UsageFeature.RESEARCH_WRITING, capChargeAtHold: true,
+      estimate: { credits: 34, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
+    },
+    async () => recordProviderUsage({
+      provider: AiProvider.GEMINI, model: "test", inputTokens: 5_400, outputTokens: 0, measured: true,
+    }),
+  );
+  const [quiz, draft] = settled();
+
+  expect(adjustForAbsorbedCredits(
+    [
+      { feature: UsageFeature.QUIZ, actualCredits: quiz.actualCredits },
+      { feature: UsageFeature.RESEARCH_WRITING, actualCredits: draft.actualCredits },
+    ],
+    quiz.chargedCredits + draft.chargedCredits,
+  )).toEqual([
+    { feature: UsageFeature.QUIZ, credits: 145 },
+    { feature: UsageFeature.RESEARCH_WRITING, credits: 34 },
+  ]);
+});
+
+it("does not call a saved set failed because the usage could not be read", async () => {
+  mocks.snapshot.mockRejectedValue(new Error("database down"));
+
+  for (const generator of generators) {
+    expect((await press(generator, "10", "999")).url).toContain("generated");
+  }
+  expect(settled().map((entry) => entry.chargedCredits)).toEqual([18, 18, 18]);
+});
+
+it("asks for 30 from a scanned PDF, which can't be counted", async () => {
+  stored = [row({ ...pdf, content: words(5), extractionStatus: DocumentExtractionStatus.INSUFFICIENT })];
+  mocks.download.mockResolvedValue({ data: new Blob([new Uint8Array(90_000)]), error: null });
+
+  for (const generator of generators.slice(0, 2)) {
+    await press(generator, "30", "999");
+  }
+
+  expect(asks.map((ask) => ask.count)).toEqual([30, 30]);
+});
+
+describe("a set already there", () => {
+  beforeEach(() => {
+    stored = [row({
+      flashcardSet: { id: "deck", _count: { cards: 8 } },
+      quizSet: { id: "quiz", _count: { questions: 10 } },
+    })];
+    collection.quizSet = { id: "quiz" };
+    tx.flashcardSet.findUnique.mockResolvedValue({ id: "deck" });
+    tx.quizSet.findUnique.mockResolvedValue({ id: "quiz" });
+  });
+
+  it("is replaced in one transaction", async () => {
+    const urls = [];
+    for (const generator of generators) urls.push((await press(generator, "10", "999")).url);
+
+    expect(urls).toEqual([
+      "/documents/doc?view=flashcards&notice=flashcards-regenerated",
+      "/documents/doc?view=quiz&notice=quiz-regenerated",
+      "/quizzes?set=quiz&notice=collection-quiz-regenerated",
+    ]);
+    expect(mocks.transaction).toHaveBeenCalledTimes(3);
+    expect(tx.flashcard.deleteMany).toHaveBeenCalledOnce();
+    expect(tx.quizAttempt.deleteMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("is left alone, with its scores and reviews, when the new one is unusable", async () => {
+    answer = ({ provider }) => (provider === "GEMINI" ? geminiReply("{}") : busy());
+    for (const generator of generators) await press(generator, "10", "999");
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    for (const table of [tx.flashcard, tx.quizAttempt, tx.quizQuestion]) {
+      expect(table.deleteMany).not.toHaveBeenCalled();
+    }
+    expect(settled().map((entry) => entry.chargedCredits)).toEqual([0, 0, 0]);
+  });
+});
+
+it("says a quiz is already being made when two requests race, and charges 0", async () => {
+  tx.quizSet.create.mockRejectedValue(taken());
+
+  expect((await press(generators[1], "10", "999")).state).toEqual({
+    message: "A quiz for this document is already being generated.",
+  });
+  expect((await press(generators[2], "10", "999")).state).toEqual({
+    message: "A quiz for this collection is already being generated.",
+  });
+  expect(settled().map((entry) => entry.chargedCredits)).toEqual([0, 0]);
+});
+
+describe("the price of a collection quiz", () => {
+  it("is what the action then holds", async () => {
+    const quoted = await quoteCollectionQuizAction("col");
+    if (!("prices" in quoted)) throw new Error(quoted.message);
+    expectNothingRan();
+    expect(quoted.prices[10]).toBeLessThan(quoted.prices[30]);
+
+    for (const count of [10, 20, 30] as const) {
+      const { url } = await press(generators[2], String(count), String(quoted.prices[count]));
+      expect(url).not.toBeNull();
+    }
+    expect(held()).toEqual([quoted.prices[10], quoted.prices[20], quoted.prices[30]]);
+  });
+
+  it.each([undefined, null, "", "  ", 5, { id: "col" }, ["col"]])("refuses an id of %j before any query", async (id) => {
+    expect(await quoteCollectionQuizAction(id as string)).toEqual({
+      message: "Collection reference is missing.",
+    });
+    expect(mocks.findCollection).not.toHaveBeenCalled();
+  });
+
+  it("is refused for another student's collection", async () => {
+    collection.userId = "someone-else";
+    expect(await quoteCollectionQuizAction("col")).toEqual({ message: "Collection not found." });
+  });
+
+  it("gives the same reasons as the action when there is too little to read", async () => {
+    collection.documents = [row()];
+    const few = await quoteCollectionQuizAction("col");
+    expect(few).toEqual({ message: expect.stringContaining("needs at least 2 documents") });
+    expect((await press(generators[2], "10", "999")).state).toEqual(few);
+
+    collection.documents = [
+      row(),
+      row({ ...pdf, id: "scan", title: "Scan", content: "", extractionStatus: DocumentExtractionStatus.FAILED }),
+    ];
+    const unreadable = await quoteCollectionQuizAction("col");
+    expect(unreadable).toEqual({ message: expect.stringContaining('No readable text could be pulled from "Scan"') });
+    expect((await press(generators[2], "10", "999")).state).toEqual(unreadable);
+    expectNothingRan();
+  });
+
+  it("gives a message, not an error, when the price can't be worked out", async () => {
+    mocks.findCollection.mockRejectedValue(new Error("database down"));
+    expect(await quoteCollectionQuizAction("col")).toEqual({
+      message: "The price could not be worked out. Try again in a moment.",
+    });
+  });
+});
+
+describe("Regenerate everything", () => {
+  const regenerate = (quotedCredits?: string) =>
+    submit(regenerateAllAction, { documentId: "doc", quotedCredits });
+  const full = (cards: number, questions: number, content = words(2_000)) =>
+    row({
+      content,
+      summary: { content: "Saved summary." },
+      flashcardSet: { id: "deck", _count: { cards } },
+      quizSet: { id: "quiz", _count: { questions } },
+    });
+
+  it.each([
+    [8, 10, 8, 10],
+    // Hand-made changes can leave a set outside what is generated.
+    [2, 45, 4, 30],
+  ])("keeps each set's size: %i cards and %i questions", async (cards, questions, askedCards, askedQuestions) => {
+    stored = [full(cards, questions)];
+    const { url } = await regenerate("999");
+
+    expect(asks.map((ask) => ask.count)).toEqual([askedCards, askedQuestions]);
+    expect(url).toBe("/documents/doc?notice=regenerated-all");
+  });
+
+  it("limits both sets by the words there are", async () => {
+    stored = [full(30, 30, words(134))];
+    await regenerate("999");
+
+    expect(asks.map((ask) => ask.count)).toEqual([13, 13]);
+  });
+
+  it("holds, step by step, the one price it shows", async () => {
+    stored = [full(8, 45)];
+    const price = regenerateAllPrice(await sizeOf(stored[0]!), { summary: true, flashcards: 8, quiz: 45 });
+
+    expect((await regenerate(String(price - 1))).state).toEqual({ message: CHANGED, quote: price });
+    expectNothingRan();
+
+    expect((await regenerate(String(price))).url).not.toBeNull();
+    expect(held()).toHaveLength(3);
+    expect(held().reduce((sum, credits) => sum + credits, 0)).toBe(price);
+  });
+
+  it.each([undefined, "lots", "-1"])("takes a shown price of %j for 0", async (quotedCredits) => {
+    stored = [full(8, 10)];
+    expect((await regenerate(quotedCredits)).state).toMatchObject({ message: CHANGED });
+    expectNothingRan();
+  });
+
+  it("caps every step at its own hold", async () => {
+    stored = [full(8, 10)];
+    summaryTokens = 90_000;
+    answer = ({ kind, count }) => geminiReply(written(kind, count), 90_000, 0);
+    await regenerate("999");
+
+    expect(held()).toHaveLength(3);
+    expect(settled().map((entry) => entry.chargedCredits)).toEqual(held());
+    expect(settled().map((entry) => entry.actualCredits)).toEqual(held());
+  });
+
+  it("charges nothing for the step that failed and keeps the rest", async () => {
+    stored = [full(8, 10)];
+    answer = ({ kind, count }) =>
+      geminiReply(kind === "quiz" ? "{}" : written(kind, count));
+    const { url } = await regenerate("999");
+
+    expect(url).toBe("/documents/doc?notice=regenerated-all-partial");
+    expect(settled().map((entry) => entry.chargedCredits)).toEqual([18, 18, 0]);
+    expect(tx.quizAttempt.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("leaves out what the document does not have", async () => {
+    // An emptied deck is not something the dialog lists, so it is not made.
+    stored = [row({ flashcardSet: { id: "deck", _count: { cards: 0 } }, quizSet: { id: "quiz", _count: { questions: 10 } } })];
+    await regenerate("999");
+    expect(asks.map((ask) => ask.kind)).toEqual(["quiz"]);
+    expect(held()).toHaveLength(1);
+
+    stored = [row({ flashcardSet: { id: "deck", _count: { cards: 0 } } })];
+    expect((await regenerate("999")).state).toEqual({
+      message: "Nothing has been generated for this document yet.",
+    });
+  });
+
+  it("refuses another student's document", async () => {
+    stored = [{ ...full(8, 10), userId: "someone-else" }];
+    expect((await regenerate("999")).state).toEqual({ message: "Document not found." });
+    expectNothingRan();
+  });
+});
+
+describe("a quiz made in chat", () => {
+  const LINE = "Made 21 of the 30 you asked for. Thales only keeps good, different ones.";
+
+  async function say(message: string, documentId: string | undefined = "doc") {
+    const response = await POST(new NextRequest("http://localhost/api/study-partner/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message, documentId }),
+    }));
+    const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+
+    return {
+      types: events.map((event) => event.type as string),
+      reply: events.find((event) => event.type === "chunk")?.text as string,
+    };
+  }
+
+  it("has the number asked for, or 10", async () => {
+    await say("quiz me with 25 questions");
+    await say("quiz me");
+    expect(asks.map((ask) => ask.count)).toEqual([25, 10]);
+  });
+
+  it("is limited by the words in the document", async () => {
+    stored = [row({ content: words(134) })];
+    const { reply } = await say("quiz me with 30 questions");
+
+    expect(asks.map((ask) => ask.count)).toEqual([13]);
+    expect(reply).toContain("Made 13 of the 30 you asked for. Thales only keeps good, different ones.");
+  });
+
+  it("says so when fewer were made than the student asked for", async () => {
+    answer = () => geminiReply(written("quiz", 21));
+    expect((await say("quiz me with 30 questions")).reply).toContain(LINE);
+  });
+
+  it("says nothing about numbers the student did not give, or got", async () => {
+    expect((await say("quiz me with 30 questions")).reply).not.toContain("you asked for");
+    answer = () => geminiReply(written("quiz", 6));
+    expect((await say("quiz me")).reply).not.toContain("you asked for");
+  });
+
+  it("holds more for more questions, within what the document supports", async () => {
+    await say("quiz me with 10 questions");
+    await say("quiz me with 30 questions");
+    const [ten, thirty] = held();
+    // 20 questions at 120 tokens, weighted by 4, is 96 credits before complexity.
+    expect(thirty! - ten!).toBeGreaterThan(75);
+
+    stored = [row({ content: words(134) })];
+    await say("quiz me with 30 questions");
+    await say("quiz me with 13 questions");
+    expect(held()[2]).toBe(held()[3]);
+
+    // A named topic can pick another document, so this one says nothing.
+    await say("quiz me on photosynthesis with 30 questions");
+    expect(held()[4]).toBeGreaterThan(held()[2]! + 60);
+  });
+
+  it("costs 0 when it can't be made, with the reply still saved", async () => {
+    answer = ({ provider }) => (provider === "GEMINI" ? geminiReply("{}") : busy());
+    const { reply, types } = await say("quiz me with 30 questions");
+
+    expect(reply).toMatch(/^I couldn't create that quiz/);
+    expect(types).toContain("done");
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(settled()).toEqual([
+      expect.objectContaining({ actualCredits: 0, chargedCredits: 0, geminiCalls: 1 }),
+    ]);
+    expect(settled()[0].inputTokens).toBeGreaterThanOrEqual(1_000);
+  });
+
+  it("is charged once saved, whatever fails after it", async () => {
+    mocks.createSession.mockRejectedValue(new Error("database down"));
+    expect((await say("quiz me")).types).toContain("error");
+    mocks.revalidatePath.mockImplementation(() => {
+      throw new Error("cache down");
+    });
+    expect((await say("quiz me")).types).toContain("quiz_created");
+
+    expect(settled()).toHaveLength(2);
+    for (const entry of settled()) expect(entry.chargedCredits).toBeGreaterThanOrEqual(18);
+  });
+
+  it("guard: charges for asking which document to use, as before", async () => {
+    const { reply } = await say("quiz me", "");
+
+    expect(reply).toContain("which document to use");
+    // Only the chat's name was written: (1000 + 4×200) × 0.6 / 100.
+    expect(settled()).toEqual([expect.objectContaining({ chargedCredits: 11 })]);
+  });
+});
+
+describe("the page and the server see the same size", () => {
+  it.each([
+    ["a note", row({ summary: { content: "Short." } })],
+    ["a PDF", row({
+      ...pdf, content: words(12), summary: { content: "Short." }, fileSizeBytes: 157_499,
+      extractedText: words(700), extractionStatus: DocumentExtractionStatus.READY,
+    })],
+    ["a scanned PDF", row({
+      ...pdf, content: "", fileSizeBytes: 450_000, extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
+    })],
+  ])("for %s", async (_, document) => {
+    mocks.download.mockResolvedValue({
+      data: new Blob([new Uint8Array(document.fileSizeBytes ?? 0)]), error: null,
+    });
+    const page = storedSourceSize({
+      ...document,
+      summary: document.summary?.content ?? null,
+      hasPdf: Boolean(document.storageBucket && document.storagePath),
+    });
+    const server = await sizeOf(document);
+
+    expect(page).toEqual(server);
+    expect(studySetPrices(page, "quiz")).toEqual(studySetPrices(server, "quiz"));
+  });
+});
+
+describe("cards from the questions a student missed", () => {
+  /** An attempt on 30 questions, with the first `missed` answered wrong. */
+  async function drill(missed: number) {
+    const questions = Array.from({ length: 30 }, (_, index) => ({
+      id: `q${index}`,
+      prompt: `Question ${index}?`,
+      choices: ["a", "b", "c", "d"],
+      correctChoice: 0,
+      explanation: words(40),
+    }));
+    mocks.findAttempt.mockResolvedValue({
+      id: "attempt",
+      quizSetId: "quiz",
+      answers: Object.fromEntries(questions.map(({ id }, index) => [id, index < missed ? 1 : 0])),
+      quizSet: { documentId: "doc", document: { title: "Biology" }, questions },
+    });
+
+    return submit(generateRemediationFlashcardsAction, { attemptId: "attempt" });
+  }
+
+  it.each([[3, 8], [22, 22], [30, 30]])("for %i missed asks for %i and saves them all", async (missed, count) => {
+    const { url } = await drill(missed);
+
+    expect(url).toContain("notice=remediation-flashcards-added");
+    expect(asks).toEqual([{ provider: "GEMINI", kind: "flashcards", count }]);
+    expect(tx.flashcardSet.create.mock.calls[0]![0].data.cards.create).toHaveLength(count);
+  });
+
+  it("holds enough for 30 cards", async () => {
+    await drill(30);
+    const { contents } = JSON.parse(String(fetchMock.mock.calls[0]![1].body));
+
+    expect(held()[0]).toBeGreaterThanOrEqual(creditsFor({
+      provider: AiProvider.GEMINI,
+      inputTokens: estimateTokensFromChars(JSON.stringify(contents).length),
+      outputTokens: studySetOutputTokens("flashcards", 30),
+    }));
+  });
+});

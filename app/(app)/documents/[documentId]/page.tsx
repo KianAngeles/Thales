@@ -19,6 +19,12 @@ import { DocumentTabs, DocumentWorkspace } from "@/src/features/documents/ui/det
 import { OriginalSource } from "@/src/features/documents/ui/detail/original-source";
 import { PanelEmptyState, PanelHeader } from "@/src/features/documents/ui/detail/panel-header";
 import { ViewButton } from "@/src/features/documents/ui/detail/view-link";
+import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
+import {
+  regenerateAllPrice,
+  storedSourceSize,
+  studySetPrices,
+} from "@/src/features/usage/domain/estimates";
 import { resolveDocumentView } from "@/src/features/documents/domain/document-view";
 import { choosePrimaryAction } from "@/src/features/documents/domain/library";
 import { formatSummaryForDisplay } from "@/src/features/documents/domain/summary-format";
@@ -62,7 +68,7 @@ function percent(correct: number, total: number) {
 
 export default async function DocumentDetailPage(props: {
   params: Promise<{ documentId: string }>;
-  searchParams: Promise<{ notice?: string; view?: string }>;
+  searchParams: Promise<{ notice?: string; asked?: string; view?: string }>;
 }) {
   const { documentId } = await props.params;
   const searchParams = await props.searchParams;
@@ -86,7 +92,6 @@ export default async function DocumentDetailPage(props: {
     getLatestDocumentChatSessionForCurrentUser(document.id),
     getResearchUseCounts(appUser.id, [document.id]),
   ]);
-  const notice = getDocumentNotice(searchParams.notice);
   const timeZone = resolveTimeZone(appUser.timeZone);
   const now = new Date();
 
@@ -94,10 +99,27 @@ export default async function DocumentDetailPage(props: {
   const cards = flashcardSet?.cards ?? [];
   const cardCount = cards.length;
   const questionCount = quizSet?.questions.length ?? 0;
+  const notice = withShortSetLine(getDocumentNotice(searchParams.notice), searchParams, {
+    flashcards: cardCount,
+    quiz: questionCount,
+  });
   const attempts = quizSet?.attempts ?? [];
   const scored = attempts.filter((attempt) => attempt.totalQuestions > 0);
   const lastAttempt = attempts[0] ?? null;
   const hasSource = Boolean(document.storagePath);
+  // Priced from the row, so the page doesn't have to download the PDF. Both
+  // parts of the file's address are needed, as when the server fetches it.
+  const sourceSize = storedSourceSize({
+    title: document.title,
+    content: document.content,
+    summary: summary?.content ?? null,
+    extractedText: document.extractedText,
+    extractionStatus: document.extractionStatus,
+    fileSizeBytes: document.fileSizeBytes,
+    hasPdf: Boolean(document.storageBucket && document.storagePath),
+  });
+  const flashcardPrices = studySetPrices(sourceSize, "flashcards");
+  const quizPrices = studySetPrices(sourceSize, "quiz");
   const fileUrl = hasSource ? `/api/uploads/documents/${document.id}/file` : null;
 
   const studyPartnerHref = studyPartnerSession
@@ -215,6 +237,11 @@ export default async function DocumentDetailPage(props: {
             fileUrl={fileUrl}
             exportHref={`/api/documents/${document.id}/export`}
             regenerateTargets={regenerateTargets}
+            regeneratePrice={regenerateAllPrice(sourceSize, {
+              summary: Boolean(summary),
+              flashcards: cardCount,
+              quiz: questionCount,
+            })}
             summaryEdited={Boolean(summary?.editedAt)}
             summaryCount={summary ? 1 : 0}
             flashcardCount={cardCount}
@@ -335,7 +362,11 @@ export default async function DocumentDetailPage(props: {
                     <Link href={`/flashcards?set=${flashcardSet.id}`} className={buttonVariants({ size: "sm" })}>
                       Study these cards
                     </Link>
-                    <GenerateFlashcardsForm documentId={document.id} hasFlashcards />
+                    <GenerateFlashcardsForm
+                      documentId={document.id}
+                      prices={flashcardPrices}
+                      existing={{ cards: cardCount }}
+                    />
                   </>
                 }
               />
@@ -364,7 +395,7 @@ export default async function DocumentDetailPage(props: {
             </section>
           ) : (
             <PanelEmptyState description="No flashcards yet. Thales can turn this document into prompt-and-answer cards, scheduled for review as you go.">
-              <GenerateFlashcardsForm documentId={document.id} hasFlashcards={false} />
+              <GenerateFlashcardsForm documentId={document.id} prices={flashcardPrices} existing={null} />
             </PanelEmptyState>
           ),
 
@@ -377,7 +408,11 @@ export default async function DocumentDetailPage(props: {
                     <Link href={`/quizzes?set=${quizSet.id}`} className={buttonVariants({ size: "sm" })}>
                       {lastAttempt ? "Retake quiz" : "Take quiz"}
                     </Link>
-                    <GenerateQuizForm documentId={document.id} hasQuiz />
+                    <GenerateQuizForm
+                      documentId={document.id}
+                      prices={quizPrices}
+                      existing={{ questions: questionCount, attempts: quizSet._count.attempts }}
+                    />
                   </>
                 }
               />
@@ -426,7 +461,7 @@ export default async function DocumentDetailPage(props: {
             </section>
           ) : (
             <PanelEmptyState description="No quiz yet. Thales can write a scored multiple-choice self-test from this document, then track each attempt.">
-              <GenerateQuizForm documentId={document.id} hasQuiz={false} />
+              <GenerateQuizForm documentId={document.id} prices={quizPrices} existing={null} />
             </PanelEmptyState>
           ),
         }}

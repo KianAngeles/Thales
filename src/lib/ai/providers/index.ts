@@ -169,6 +169,23 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
   };
 }
 
+type ProviderErrorPayload = {
+  error?:
+    | { message?: string; code?: string | number; failed_generation?: unknown }
+    | string;
+  message?: string;
+  usage?: OpenAiUsage;
+};
+
+/** A body can be read only once, so whoever needs it reads it through here. */
+async function readErrorPayload(response: Response) {
+  try {
+    return (await response.json()) as ProviderErrorPayload | null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The refusal, with its status kept.
  *
@@ -179,25 +196,19 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
 async function providerError(
   provider: OpenAiCompatibleProvider,
   response: Response,
+  body?: ProviderErrorPayload | null,
 ) {
+  const payload = body === undefined ? await readErrorPayload(response) : body;
   const fallback = `${provider.label} returned ${response.status}.`;
   let message = fallback;
   let code: string | number | null = null;
 
-  try {
-    const payload = (await response.json()) as {
-      error?: { message?: string; code?: string | number } | string;
-      message?: string;
-    };
-
-    if (typeof payload.error === "string") {
-      message = payload.error;
-    } else {
-      message = payload.error?.message || payload.message || fallback;
-      code = payload.error?.code ?? null;
-    }
-  } catch {
-    // An unreadable body still has a status, which is what classifies it.
+  // An unreadable body still has a status, which is what classifies it.
+  if (typeof payload?.error === "string") {
+    message = payload.error;
+  } else {
+    message = payload?.error?.message || payload?.message || fallback;
+    code = payload?.error?.code ?? null;
   }
 
   return new ProviderRequestError(
@@ -299,6 +310,54 @@ function stripJsonCodeFence(text: string) {
   return match ? match[1] : text;
 }
 
+function parseStructured(provider: OpenAiCompatibleProvider, text: string): unknown {
+  try {
+    return JSON.parse(stripJsonCodeFence(text));
+  } catch {
+    // Not the parser's message, which quotes what the model wrote.
+    throw new Error(`${provider.label} returned invalid JSON.`);
+  }
+}
+
+/**
+ * Groq checks the shape after writing, so one bad item rejects the whole reply.
+ * It sends what was written back with the refusal, and those tokens were spent:
+ * count them, and return the text so it can be read like any other reply.
+ * Empty when there is nothing to read.
+ */
+function recoverRejectedReply(
+  provider: OpenAiCompatibleProvider,
+  messages: ChatCompletionMessage[],
+  status: number,
+  payload: ProviderErrorPayload | null,
+) {
+  const error = payload?.error;
+
+  if (
+    provider.id !== AiProvider.GROQ ||
+    status !== 400 ||
+    typeof error !== "object" ||
+    error?.code !== "json_validate_failed"
+  ) {
+    return "";
+  }
+
+  const written = typeof error.failed_generation === "string" ? error.failed_generation : "";
+  const usage = payload?.usage;
+
+  if (
+    written ||
+    (typeof usage?.prompt_tokens === "number" && typeof usage.completion_tokens === "number")
+  ) {
+    reportUsage(provider, provider.structuredModel, usage, {
+      inputTokens: approximateTokens(messagesLength(messages)),
+      outputTokens: approximateTokens(written.length),
+    });
+  }
+
+  return stripReasoningTags(written).trim();
+}
+
 export async function completeStructured(
   provider: OpenAiCompatibleProvider,
   messages: ChatCompletionMessage[],
@@ -307,6 +366,9 @@ export async function completeStructured(
     schema: Record<string, unknown>;
     temperature?: number;
     maxTokens?: number;
+    timeoutMs?: number;
+    /** Read the reply Groq sends back when it rejects one. Cards and questions only. */
+    recoverRejected?: boolean;
   },
 ): Promise<unknown> {
   const response = await fetch(provider.endpoint, {
@@ -328,11 +390,20 @@ export async function completeStructured(
       },
       ...provider.extraBody,
     }),
-    signal: AbortSignal.timeout(requestTimeoutMs),
+    signal: AbortSignal.timeout(options.timeoutMs ?? requestTimeoutMs),
   });
 
   if (!response.ok) {
-    throw await providerError(provider, response);
+    const body = await readErrorPayload(response);
+    const recovered = options.recoverRejected
+      ? recoverRejectedReply(provider, messages, response.status, body)
+      : "";
+
+    if (recovered) {
+      return parseStructured(provider, recovered);
+    }
+
+    throw await providerError(provider, response, body);
   }
 
   const payload = (await response.json()) as {
@@ -358,11 +429,7 @@ export async function completeStructured(
     throw new Error(`${provider.label} returned an empty response.`);
   }
 
-  try {
-    return JSON.parse(stripJsonCodeFence(text)) as unknown;
-  } catch {
-    throw new Error(`${provider.label} returned invalid JSON.`);
-  }
+  return parseStructured(provider, text);
 }
 
 export async function* streamChat(

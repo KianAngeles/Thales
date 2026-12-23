@@ -6,6 +6,10 @@ import {
   reportGeminiUsage,
   type GeminiUsageMetadata,
 } from "@/src/lib/ai/gemini/client";
+import {
+  MIN_STUDY_SET_ITEMS,
+  studySetCountRule,
+} from "@/src/features/documents/domain/study-set-size";
 
 // Turning a document into a deck.
 
@@ -14,6 +18,7 @@ type GenerateGeminiFlashcardsInput = {
   title: string;
   content: string;
   summary?: string | undefined;
+  count: number;
   file?:
     | {
         name: string;
@@ -29,7 +34,7 @@ function buildFlashcardPrompt(input: GenerateGeminiFlashcardsInput) {
     "Stay grounded in the provided material only.",
     "Return cards that are concise, accurate, and useful for active recall.",
     "Rules:",
-    "- Create 8 flashcards unless the material is too thin, in which case return 6.",
+    studySetCountRule("flashcards", input.count),
     "- Each card must have a clear prompt and a concise answer.",
     "- Cover definitions, key concepts, important details, and relationships.",
     "- Do not invent facts that are not supported by the source.",
@@ -85,14 +90,18 @@ export async function generateGeminiFlashcards(
         ],
         generationConfig: {
           temperature: 0.4,
+          // Thinking would be billed as output and eats into the time limit.
+          thinkingConfig: {
+            thinkingBudget: 0,
+          },
           responseMimeType: "application/json",
           responseJsonSchema: {
             type: "object",
             properties: {
               cards: {
                 type: "array",
-                minItems: 6,
-                maxItems: 8,
+                minItems: MIN_STUDY_SET_ITEMS,
+                maxItems: input.count,
                 items: {
                   type: "object",
                   properties: {
@@ -113,7 +122,7 @@ export async function generateGeminiFlashcards(
           },
         },
       }),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(90_000),
     },
   );
 
@@ -164,16 +173,13 @@ export async function generateGeminiFlashcards(
     throw new Error("Gemini returned invalid flashcard JSON.");
   }
 
+  // The caller checks there are enough, once repeats are gone.
   const cards = (parsed.cards ?? [])
     .map((card) => ({
-      prompt: String(card.prompt ?? "").trim(),
-      answer: String(card.answer ?? "").trim(),
+      prompt: String(card?.prompt ?? "").trim(),
+      answer: String(card?.answer ?? "").trim(),
     }))
     .filter((card) => card.prompt && card.answer);
-
-  if (cards.length < 4) {
-    throw new Error("Gemini did not return enough usable flashcards.");
-  }
 
   return {
     cards,
