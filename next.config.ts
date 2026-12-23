@@ -47,6 +47,9 @@ const nextConfig: NextConfig = {
       // not-found page, which can show a student's own chats.
       {
         source: "/film/:file(thales-film-v1\\.(?:mp4|jpg))",
+        // This ignores capitals, so another spelling would cache the not-found
+        // page. Only a page load says `document`, so none of those is kept.
+        missing: [{ type: "header" as const, key: "sec-fetch-dest", value: "document" }],
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ];

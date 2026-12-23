@@ -1,4 +1,5 @@
 import { readdirSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -6,6 +7,8 @@ import {
   unstable_getResponseFromNextConfig as responseFor,
 } from "next/experimental/testing/server";
 import { redirect } from "next/navigation";
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
+import { matchHas } from "next/dist/shared/lib/router/utils/prepare-destination";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -224,7 +227,17 @@ it("the CSP allows our own media, and nothing else in it changed", () => {
 describe("the film's files", () => {
   // Every file there, so a new film fails here until the two rules name it.
   const films = readdirSync("public/film").map((name) => `/film/${name}`);
-  const cacheOf = async (url: string) => (await responseFor({ url, nextConfig })).headers.get("cache-control");
+  // Matched as the server does it, ignoring case. Next's testing helper doesn't.
+  const cacheOf = async (url: string, dest?: string) => {
+    const request = { headers: dest ? { "sec-fetch-dest": dest } : {} } as unknown as IncomingMessage;
+    const rule = (await nextConfig.headers!()).find(
+      ({ source, has, missing }) =>
+        source !== "/:path*" &&
+        getPathMatch(source, { strict: true, removeUnnamedParams: true, sensitive: false })(url) &&
+        matchHas(request, {}, has, missing),
+    );
+    return rule?.headers.find(({ key }) => key === "Cache-Control")?.value ?? null;
+  };
 
   it("skip the sign-in check", () => {
     for (const url of films) expect(proxyRuns({ config, nextConfig, url }), url).toBe(false);
@@ -240,7 +253,21 @@ describe("the film's files", () => {
 
   it("are cached for a year, because a new film gets a new name", async () => {
     expect(films.length).toBeGreaterThan(0);
-    for (const url of films) expect(await cacheOf(url), url).toBe("public, max-age=31536000, immutable");
+    for (const url of films) {
+      for (const dest of [undefined, "video", "image"]) {
+        expect(await cacheOf(url, dest), `${url} ${dest}`).toBe("public, max-age=31536000, immutable");
+      }
+    }
+  });
+
+  // Another spelling matches the rule, but has no file and draws the not-found page.
+  it.each([
+    "/film/thales-film-v1.mp4",
+    "/film/thales-film-v1.jpg",
+    "/FILM/THALES-FILM-V1.MP4",
+    "/Film/thales-film-v1.Jpg",
+  ])("give %s no such cache when it's opened as a page", async (url) => {
+    expect(await cacheOf(url, "document")).toBeNull();
   });
 
   // These draw the not-found page, sidebar and all, which must never be shared.
