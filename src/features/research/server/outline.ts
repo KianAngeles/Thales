@@ -13,6 +13,7 @@ import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/cli
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import {
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
@@ -49,7 +50,6 @@ import {
   type PackedSource,
   type PackTooLarge,
 } from "@/src/features/research/server/source-pack";
-import { toMessage } from "@/src/lib/errors";
 import { startingPartRows } from "@/src/features/research/server/sections";
 
 // Creating the outline skeleton, and generating the briefs that hang off it.
@@ -940,12 +940,7 @@ export async function runOutlineBriefs(
     }
 
     if (failures.length === attempts.length) {
-      console.error(
-        "[research.outline] provider failures:",
-        failures
-          .map(({ label, error }) => `${label}: ${toMessage(error)}`)
-          .join(" | "),
-      );
+      logProviderFailures("research.outline", failures);
 
       // Every provider refused on size, so the actionable sentence is the source
       // count rather than the chain's "try again in a moment" — waiting cannot
@@ -957,10 +952,10 @@ export async function runOutlineBriefs(
       // the chain's message is the more honest one, because a retry genuinely
       // might succeed on Gemini.
       if (tooLarge && sizeRefusals === attempts.length) {
-        throw packTooLargeChainError(tooLarge, "write section briefs for");
+        throw packTooLargeChainError(tooLarge);
       }
 
-      throw providerChainError(failures, "write these section briefs");
+      throw providerChainError(failures);
     }
   }
 

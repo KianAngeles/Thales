@@ -106,7 +106,7 @@ The day has **two limits**, and they stop different things:
 - `allowanceCredits` — 1000 by default, token-weighted. Spent, every AI request
   is refused.
 - `geminiRequestAllowance` — **18 requests per day**. Used up, Gemini alone is
-  skipped: anything that works from text goes to Groq, then OpenRouter, in the
+  skipped: anything that works from text goes to Groq, then OpenRouter if it is on, in the
   student's preferred order (`lib/ai/turn-attempts.ts`), and only a PDF that
   Gemini has to open itself is refused.
 

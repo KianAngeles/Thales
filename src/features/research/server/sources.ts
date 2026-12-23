@@ -546,7 +546,7 @@ export function getSourceCardBlocker(source: {
     // chat. `geminiWasTried` is false: nothing has been attempted for this
     // source, and R2-9 is where a direct Gemini read becomes an explicit,
     // cost-stated choice.
-    return buildScannedPdfMessage(source.title, false);
+    return buildScannedPdfMessage(source.title);
   }
 
   return null;

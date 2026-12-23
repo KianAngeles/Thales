@@ -1,5 +1,6 @@
 import "server-only";
 
+import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import { env } from "@/src/lib/config/env";
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
@@ -107,11 +108,11 @@ export async function generateGeminiText(
   const payload = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: { message?: string };
+    error?: { message?: string; details?: unknown };
   };
 
   if (!response.ok) {
-    throw new Error(payload.error?.message || "Gemini request failed.");
+    throw geminiRequestError(response, payload.error, "Gemini request failed.");
   }
 
   const text = payload.candidates?.[0]?.content?.parts

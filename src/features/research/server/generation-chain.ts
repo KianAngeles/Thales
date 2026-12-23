@@ -10,6 +10,7 @@ import {
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import {
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
@@ -20,7 +21,7 @@ import {
   packTooLargeError,
   type PackTooLarge,
 } from "@/src/features/research/server/source-pack";
-import { PublicError, toMessage } from "@/src/lib/errors";
+import { PublicError } from "@/src/lib/errors";
 
 // The provider chain and retry loop the R5 section calls share — drafting
 // (R5-4) and critique (R5-6). One copy, so the two cannot drift apart in how
@@ -95,7 +96,6 @@ export async function runWithRetry<T>(input: {
   sourceCount: number;
   attempts: Attempt[];
   judge: (raw: unknown, strict: boolean) => Judgement<T>;
-  subject: string;
   unreadable: string;
   /** Prefix for log lines, e.g. `research.draft`. */
   logTag: string;
@@ -164,16 +164,13 @@ export async function runWithRetry<T>(input: {
     }
 
     if (!retry && failures.length === input.attempts.length) {
-      console.error(
-        `[${input.logTag}] provider failures:`,
-        failures.map(({ label, error }) => `${label}: ${toMessage(error)}`).join(" | "),
-      );
+      logProviderFailures(input.logTag, failures);
 
       if (tooLarge && sizeRefusals === input.attempts.length) {
-        throw packTooLargeChainError(tooLarge, input.subject);
+        throw packTooLargeChainError(tooLarge);
       }
 
-      throw providerChainError(failures, input.subject);
+      throw providerChainError(failures);
     }
   }
 

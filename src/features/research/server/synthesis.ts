@@ -11,6 +11,7 @@ import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/cli
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import {
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
@@ -36,7 +37,6 @@ import {
   type PackedSource,
   type PackTooLarge,
 } from "@/src/features/research/server/source-pack";
-import { toMessage } from "@/src/lib/errors";
 
 // The reduce step: one call over the cached cards, producing themes,
 // contradictions and a gap analysis together.
@@ -582,12 +582,7 @@ export async function runSynthesis(
     }
 
     if (failures.length === attempts.length) {
-      console.error(
-        "[research.synthesis] provider failures:",
-        failures
-          .map(({ label, error }) => `${label}: ${toMessage(error)}`)
-          .join(" | "),
-      );
+      logProviderFailures("research.synthesis", failures);
 
       // When *every* provider refused on size, the actionable sentence is the
       // source count rather than "try again" — waiting cannot make a prompt
@@ -599,7 +594,7 @@ export async function runSynthesis(
       // OpenRouter being busy, and there the chain's message is the honest one,
       // because waiting really can fix the second half.
       if (tooLarge && sizeRefusals === attempts.length) {
-        throw packTooLargeChainError(tooLarge, "synthesise");
+        throw packTooLargeChainError(tooLarge);
       }
 
       // By cause, not one sentence for all of them. On the free path the usual
@@ -607,7 +602,7 @@ export async function runSynthesis(
       // trimmed the way a paper can — every card is a source the analysis
       // must see) alongside OpenRouter being busy, and only the second is
       // fixed by waiting.
-      throw providerChainError(failures, "synthesise these sources");
+      throw providerChainError(failures);
     }
   }
 

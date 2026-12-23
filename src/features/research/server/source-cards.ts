@@ -12,6 +12,7 @@ import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/cli
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import {
   failureDetailsOf,
+  logProviderFailures,
   providerChainError,
   ProviderRequestError,
   type ProviderFailure,
@@ -40,7 +41,6 @@ import {
   type ReadParts,
 } from "@/src/features/research/domain/read-parts";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
-import { toMessage } from "@/src/lib/errors";
 
 // The map step: one call per source, over that source alone.
 //
@@ -488,29 +488,6 @@ async function askForCard(
   }
 }
 
-/** Which setting names a retired model, for the log a developer reads. */
-const STRUCTURED_MODEL_SETTING: Record<string, string> = {
-  Groq: "GROQ_STRUCTURED_MODEL",
-  OpenRouter: "OPENROUTER_STRUCTURED_MODEL",
-};
-
-function logProviderFailures(failures: ProviderFailure[]) {
-  console.error(
-    "[research.cards] provider failures:",
-    failures
-      .map(({ label, error }) => {
-        const details = failureDetailsOf(error);
-        const hint =
-          details.kind === "model_unavailable" && STRUCTURED_MODEL_SETTING[label]
-            ? ` (set ${STRUCTURED_MODEL_SETTING[label]} to a current model)`
-            : "";
-
-        return `${label} [${details.kind}${details.status ? ` ${details.status}` : ""}]: ${toMessage(error)}${hint}`;
-      })
-      .join(" | "),
-  );
-}
-
 /**
  * The default path: one card from extracted text, on a cheap provider.
  *
@@ -592,12 +569,12 @@ export async function generateSourceCardFromText(
     }
 
     if (failures.length === providers.length) {
-      logProviderFailures(failures);
+      logProviderFailures("research.cards", failures);
 
       // Public, and chosen by cause: "busy, try again in 40 seconds" and "too
       // large for every provider, waiting will not help" are different
       // instructions, and the old single sentence gave the first for both.
-      throw providerChainError(failures, "build a card for this source");
+      throw providerChainError(failures);
     }
   }
 
@@ -657,6 +634,12 @@ export async function generateSourceCardFromPdf(
       schema: CARD_SCHEMA,
       temperature: 0.2,
       file: input.file,
+    }).catch((error: unknown) => {
+      // Only Gemini can do this, so its failure is every AI failing.
+      const failures = [{ label: "Gemini", error }];
+
+      logProviderFailures("research.cards", failures);
+      throw providerChainError(failures);
     }),
   );
 

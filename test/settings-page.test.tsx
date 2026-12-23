@@ -29,6 +29,7 @@ import { QUIZ_MODE_OPTIONS, START_PAGE_OPTIONS } from "@/src/features/settings/d
 import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
 import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
 import { PreferenceToggle } from "@/src/features/settings/ui/settings-controls";
+import { StudyPartnerSection } from "@/src/features/settings/ui/sections/study-partner";
 import { SettingsRow, SettingsSection } from "@/src/features/settings/ui/settings-primitives";
 import { SETTINGS_SECTION_IDS } from "@/src/features/settings/ui/settings-sections";
 import { SettingsShell } from "@/src/features/settings/ui/settings-shell";
@@ -248,5 +249,23 @@ describe("the Data & privacy section text", () => {
         "Your documents and everything made from them are private to this account. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",
       ),
     ).toBeTruthy();
+  });
+});
+
+describe("the preferred model", () => {
+  const section = (openRouterOn: boolean) => render(
+    <StudyPartnerSection preferredProvider="GEMINI" openRouterOn={openRouterOn} floatingAskWidget askAboutSelection grounding="balanced" />,
+  );
+
+  it("does not offer OpenRouter while it is off", () => {
+    section(false);
+    expect(screen.queryByText("OpenRouter")).toBeNull();
+    expect(screen.getByText("Gemini")).toBeTruthy();
+    expect(screen.getByText("Groq")).toBeTruthy();
+  });
+
+  it("offers it once it is on", () => {
+    section(true);
+    expect(screen.getByText("OpenRouter")).toBeTruthy();
   });
 });

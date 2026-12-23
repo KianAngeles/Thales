@@ -281,7 +281,6 @@ export async function runProjectReview(input: ReviewInput, preferredProvider?: P
       const value = validateReviewResponse(raw, input);
       return value ? { accept: value } : { retry: "Invalid section links, findings, or defense questions." };
     },
-    subject: "review this research project",
     unreadable: "The AI review returned an incomplete report. Try again in a moment.",
     logTag: "research.review",
   });

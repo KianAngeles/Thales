@@ -1,5 +1,6 @@
 import "server-only";
 
+import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import { MIN_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import {
   buildQuizRequestRules,
@@ -153,13 +154,11 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: {
-      message?: string;
-    };
+    error?: { message?: string; details?: unknown };
   };
 
   if (!response.ok) {
-    throw new Error(payload.error?.message || "Gemini failed to generate a quiz.");
+    throw geminiRequestError(response, payload.error, "Gemini failed to generate a quiz.");
   }
 
   const text = payload.candidates?.[0]?.content?.parts

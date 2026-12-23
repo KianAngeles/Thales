@@ -25,6 +25,7 @@ import {
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
 import {
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
@@ -344,22 +345,18 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
     );
   }
 
-  const failures: string[] = [];
-  // Kept whole beside the log lines, so the final message can say whether
-  // waiting will help (#95).
-  const refusals: ProviderFailure[] = [];
+  const failures: ProviderFailure[] = [];
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
       // Every remaining provider is text-only and there is no text, so the
       // chain stops here rather than answering ungrounded.
+      // If Gemini was tried first, its failure is the reason.
       if (failures.length > 0) {
-        console.error("[study-partner] provider failures:", failures.join(" | "));
+        break;
       }
 
-      throw new Error(
-        buildScannedPdfMessage(grounding.documentTitle, failures.length > 0),
-      );
+      throw new Error(buildScannedPdfMessage(grounding.documentTitle));
     }
 
     const iterator = attempt.run()[Symbol.asyncIterator]();
@@ -417,19 +414,17 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
         throw error;
       }
 
-      const failure = `${attempt.label}: ${toMessage(error)}`;
       // Logged as it happens, not only on total failure: a provider that
       // quietly drops out is why a reply carries a backup-model badge.
-      console.warn(`[study-partner] ${failure} — trying the next provider.`);
-      failures.push(failure);
-      refusals.push({ label: attempt.label, error });
+      console.warn(`[study-partner] ${attempt.label}: ${toMessage(error)} — trying the next provider.`);
+      failures.push({ label: attempt.label, error });
       await iterator.return?.(undefined);
     }
   }
 
-  console.error("[study-partner] provider failures:", failures.join(" | "));
+  logProviderFailures("study-partner", failures);
 
-  throw providerChainError(refusals, "answer this");
+  throw providerChainError(failures);
 }
 
 const maxTitleChars = 48;

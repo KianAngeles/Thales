@@ -73,7 +73,7 @@ beforeEach(() => {
   mocks.createMessage.mockResolvedValue({ id: "reply-1" });
   mocks.streamReply.mockImplementation(async function* () { yield { type: "chunk", text: "Saved reply" }; });
   mocks.readProject.mockResolvedValue({ id: project, title: "Project title" });
-  mocks.buildContext.mockResolvedValue({ ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"] });
+  mocks.buildContext.mockResolvedValue({ ...allSent, document: { notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["source-1"] });
   mocks.beginTurn.mockResolvedValue({
     run: (work: () => Promise<void>) => work(),
     settle: async () => ({}),
@@ -336,7 +336,7 @@ it("creates a fresh workspace thread titled from its first message", async () =>
 it("stores [S1.2] as a stable reference and sends the stored text on saved", async () => {
   mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
   mocks.buildContext.mockResolvedValue({
-    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: { notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   mocks.streamReply.mockImplementationOnce(async function* () {
     yield { type: "chunk", text: "Workload matters [S1.2][S1]." };
@@ -350,7 +350,7 @@ it("stores [S1.2] as a stable reference and sends the stored text on saved", asy
 it("sends the pack's finding numbers with the session, so a streamed [S1.2] resolves as the save will", async () => {
   mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
   mocks.buildContext.mockResolvedValue({
-    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: { notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   const [session] = (await (await post(null)).text()).trim().split("\n").map((line) => JSON.parse(line));
   expect(session).toMatchObject({
@@ -362,7 +362,7 @@ it("rewrites an interrupted reply the same way", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
   mocks.buildContext.mockResolvedValue({
-    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: { notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   mocks.streamReply.mockImplementationOnce(async function* () {
     yield { type: "chunk", text: "- Group by theme [S1.1].\n-" };
@@ -380,7 +380,7 @@ it("rewrites an interrupted reply the same way", async () => {
 
 it("sends saved replies back to the model in this pack's labels, never source ids", async () => {
   mocks.buildContext.mockResolvedValue({
-    ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
+    ...allSent, document: { notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] },
   });
   mocks.findFirst.mockResolvedValue({
     id: "saved-chat", messages: [
@@ -425,7 +425,7 @@ it("gives a model reply its givenCount: the papers it was given; none on cards, 
 });
 
 it("stores a label split across two stream chunks as the finding it names", async () => {
-  mocks.buildContext.mockResolvedValue({ ...allSent, document: {}, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] } });
+  mocks.buildContext.mockResolvedValue({ ...allSent, document: { notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["source-1"], findingIdsBySource: { "source-1": ["f1", "f2"] } });
   mocks.create.mockResolvedValue({ id: "saved-chat", title: "Papers", updatedAt: new Date() });
   mocks.streamReply.mockImplementationOnce(async function* () {
     yield { type: "chunk", text: "Sleep fell [\u200bS1." };

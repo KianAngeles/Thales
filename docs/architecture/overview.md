@@ -15,7 +15,7 @@ what they have reviewed, and answers questions about it in chat.
 | Data | Prisma 7 + `@prisma/adapter-pg` over Supabase Postgres |
 | Auth | Supabase Auth (email/password and Google), cookie sessions |
 | Files | Supabase Storage, one bucket, keyed by auth user id |
-| AI | Gemini first, falling back to Groq and OpenRouter |
+| AI | Gemini first, falling back to Groq, then OpenRouter if a model is set for it |
 | Styling | Tailwind v4 |
 
 Two constraints shape more of this codebase than anything else:

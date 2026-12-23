@@ -518,15 +518,11 @@ export function packTooLargeError(
  */
 export function packTooLargeChainError(
   fit: PackTooLarge,
-  subject: string,
 ): ProviderChainError {
-  const limit = fit.limitTokens.toLocaleString("en-US");
-  const estimated = fit.estimatedTokens.toLocaleString("en-US");
-
   const message =
     fit.maxSources <= 0
-      ? `Your sources are too large to ${subject} on the free AI tier — one source card alone exceeds the ${limit}-token limit per request. Nothing was saved, and waiting will not change it. Shortening the cards, or adding a paid provider key, is what would.`
-      : `${fit.sourceCount} sources are too large to ${subject} in one request on the free AI tier — about ${estimated} tokens against a ${limit}-token limit. Nothing was saved, and waiting will not change it. Reduce to ${fit.maxSources} ${fit.maxSources === 1 ? "source" : "sources"} by reordering so the ones you want come first and marking the rest excluded, or add a paid provider key.`;
+      ? "Your source cards are too long for Thales to read in one go. Nothing was saved, and waiting won't help. Shorten the cards and try again."
+      : `${fit.sourceCount} sources are too many for Thales to read in one go. Nothing was saved, and waiting won't help. Use ${fit.maxSources === 1 ? "1 source" : `${fit.maxSources} sources or fewer`}: move the ones you want to the top and exclude the rest.`;
 
   return new ProviderChainError(message, {
     transient: false,

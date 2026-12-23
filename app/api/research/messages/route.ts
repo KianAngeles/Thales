@@ -339,7 +339,10 @@ async function runMeteredReply(input: ReplyInput) {
           console.error("[research.chat] provider reply interrupted:", replyProvider, error);
           fullText = trimInterruptedResearchReply(fullText);
           interrupted = true;
-          if (error instanceof ProviderChainError && error.tooLarge) failure = researchReplyTooLarge;
+          if (error instanceof ProviderChainError) {
+            // Fewer papers may work right now, even if waiting would work too.
+            failure = error.tooLarge ? researchReplyTooLarge : error.message;
+          }
         }
 
         try {

@@ -146,9 +146,8 @@ describe("when every provider refuses", () => {
 
     expect(error).toBeInstanceOf(ProviderChainError);
     expect((error as ProviderChainError).transient).toBe(false);
-    expect((error as Error).message).toMatch(/No available AI model could synthesise these sources/);
-    expect((error as Error).message).toMatch(/waiting will not change this/i);
-    expect((error as Error).message).not.toMatch(/few minutes/);
+    expect((error as Error).message).toMatch(/waiting won't help/);
+    expect((error as Error).message).not.toMatch(/come back/i);
   });
 
   it("says when to retry when Gemini is only at its limit", async () => {
@@ -163,7 +162,7 @@ describe("when every provider refuses", () => {
 
     expect(error.transient).toBe(true);
     expect(error.retryAfterSeconds).toBe(45);
-    expect(error.message).toMatch(/Groq refused it as too large/);
+    expect(error.message).toContain("Come back in about 1 minute.");
   });
 });
 

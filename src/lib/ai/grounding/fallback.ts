@@ -203,15 +203,10 @@ export function resolveFallbackGrounding(
 // The raw provider error is deliberately kept out of this message and
 // logged instead: whoever reads it needs to know what to do next, not what
 // Gemini's API returned.
-export function buildScannedPdfMessage(
-  documentTitle: string,
-  geminiWasTried: boolean,
-) {
+export function buildScannedPdfMessage(documentTitle: string) {
   return [
     `"${documentTitle}" appears to be scanned or image-only, so no text could be extracted from it.`,
-    geminiWasTried
-      ? "Gemini is the only model here that can read that PDF directly, and it is unavailable right now."
-      : "Gemini is the only model here that can read that PDF directly, and it is not configured.",
+    "Gemini is the only model here that can read that PDF directly, and it is not configured.",
     "Try again in a few minutes, or upload a text-based version of the PDF.",
   ].join(" ");
 }

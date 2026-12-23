@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
 vi.mock("@/src/lib/config/env", () => ({
-  env: { groqApiKey: "gsk_test", openrouterApiKey: "sk-or-test" },
+  env: { groqApiKey: "gsk_test", openrouterApiKey: "sk-or-test", openrouterChatModel: "openrouter/test" },
 }));
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
 vi.mock("@/src/features/usage/server/meter", () => ({

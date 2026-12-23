@@ -39,7 +39,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/src/lib/config/env", () => ({
-  env: { geminiApiKey: "fixture", groqApiKey: "fixture", openrouterApiKey: "fixture" },
+  env: { geminiApiKey: "fixture", groqApiKey: "fixture", openrouterApiKey: "fixture", openrouterChatModel: "openrouter/test" },
   isProduction: false,
 }));
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));

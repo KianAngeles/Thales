@@ -222,6 +222,28 @@ describe("research chat at 18 of 18 Gemini requests", () => {
   });
 });
 
+describe("research chat when every AI fails", () => {
+  const errorShown = async () => (await (await ask()).text()).trim().split("\n").map((line) => JSON.parse(line))
+    .find((event) => event.type === "error")?.message;
+
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.openRouter.mockReturnValue(null);
+  });
+
+  it("says when to come back", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: { message: "busy" } }, { status: 429, headers: { "retry-after": "1200" } }));
+    expect(await errorShown()).toBe("Thales is busy right now. Nothing was saved. Come back in about 20 minutes.");
+  });
+
+  it("says Thales can't reach its AI when the key is bad", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ error: { message: "Invalid API Key" } }, { status: 401 }));
+    expect(await errorShown()).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
+  });
+});
+
 describe("documents at 18 of 18 Gemini requests", () => {
   it("summarises a document that has text with Groq", async () => {
     const { value } = await metered(() => generateSummaryWithFallback(textDocument()));

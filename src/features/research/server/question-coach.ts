@@ -24,7 +24,7 @@ import {
   type QuestionCoachResult,
 } from "@/src/features/research/domain/question";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
-import { toMessage } from "@/src/lib/errors";
+import { logProviderFailures, providerChainError, type ProviderFailure } from "@/src/lib/ai/provider-errors";
 
 // The question coach: one ADVICE-level call, no document, no sources.
 //
@@ -232,7 +232,7 @@ export async function runQuestionCoach(
 
   for (const strict of [false, true]) {
     const prompt = buildCoachPrompt(input, { strict });
-    const failures: string[] = [];
+    const failures: ProviderFailure[] = [];
 
     for (const attempt of attempts) {
       let raw: unknown;
@@ -240,7 +240,7 @@ export async function runQuestionCoach(
       try {
         raw = await attempt.run(prompt);
       } catch (error) {
-        failures.push(`${attempt.label}: ${toMessage(error)}`);
+        failures.push({ label: attempt.label, error });
         continue;
       }
 
@@ -274,11 +274,9 @@ export async function runQuestionCoach(
     }
 
     if (failures.length === attempts.length) {
-      console.error("[research.coach] provider failures:", failures.join(" | "));
+      logProviderFailures("research.coach", failures);
 
-      throw new Error(
-        "Every available AI model failed to answer. They may all be rate limited right now — try again in a few minutes.",
-      );
+      throw providerChainError(failures);
     }
   }
 

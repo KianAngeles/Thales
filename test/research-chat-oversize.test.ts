@@ -374,11 +374,11 @@ describe("3. nobody can take the request", () => {
     expect(mocks.release).toHaveBeenCalledOnce();
   });
 
-  it("keeps the ordinary failure message when the request fitted", async () => {
+  it("says Thales is busy when the request fitted", async () => {
     mocks.thread.mockReturnValue([]);
     fetchMock.mockImplementation(async () => Response.json({ error: { message: "busy" } }, { status: 429 }));
     const all = await events(await send({ message: "Explain Author3 2013" }));
-    expect(of(all, "error")).toMatchObject({ message: expect.stringContaining("The reply could not be finished.") });
+    expect(of(all, "error")).toMatchObject({ message: "Thales is busy right now. Nothing was saved. Please come back in a little while." });
   });
 });
 
