@@ -235,12 +235,25 @@ describe("research chat when every AI fails", () => {
   it("says when to come back", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ error: { message: "busy" } }, { status: 429, headers: { "retry-after": "1200" } }));
-    expect(await errorShown()).toBe("Thales is busy right now. Nothing was saved. Come back in about 20 minutes.");
+    expect(await errorShown()).toBe("Thales is busy right now. Your question is saved. Come back in about 20 minutes.");
+    // True: the question went in before any AI was asked.
+    expect(JSON.stringify(mocks.createSession.mock.calls[0])).toContain("What happens to sleep?");
+  });
+
+  it("says so when the free AI is used up for hours", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: { message: "busy" } }, { status: 429, headers: { "retry-after": "18000" } }));
+    expect(await errorShown()).toBe("Thales has used up its free AI for now. Your question is saved. Come back in about 5 hours.");
+  });
+
+  it("says so when no AI answers", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ error: { message: "down" } }, { status: 503 }));
+    expect(await errorShown()).toBe("Thales is busy right now. Your question is saved. Please come back in a little while.");
   });
 
   it("says Thales can't reach its AI when the key is bad", async () => {
     fetchMock.mockImplementation(async () => Response.json({ error: { message: "Invalid API Key" } }, { status: 401 }));
-    expect(await errorShown()).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
+    expect(await errorShown()).toBe("Thales can't reach its AI right now. Your question is saved. Please try again later.");
   });
 });
 

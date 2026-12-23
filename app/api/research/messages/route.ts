@@ -341,7 +341,10 @@ async function runMeteredReply(input: ReplyInput) {
           interrupted = true;
           if (error instanceof ProviderChainError) {
             // Fewer papers may work right now, even if waiting would work too.
-            failure = error.tooLarge ? researchReplyTooLarge : error.message;
+            // The question was saved before any AI was asked; only the reply is missing.
+            failure = error.tooLarge
+              ? researchReplyTooLarge
+              : error.message.replace("Nothing was saved.", "Your question is saved.");
           }
         }
 

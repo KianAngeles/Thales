@@ -378,7 +378,7 @@ describe("3. nobody can take the request", () => {
     mocks.thread.mockReturnValue([]);
     fetchMock.mockImplementation(async () => Response.json({ error: { message: "busy" } }, { status: 429 }));
     const all = await events(await send({ message: "Explain Author3 2013" }));
-    expect(of(all, "error")).toMatchObject({ message: "Thales is busy right now. Nothing was saved. Please come back in a little while." });
+    expect(of(all, "error")).toMatchObject({ message: "Thales is busy right now. Your question is saved. Please come back in a little while." });
   });
 });
 
