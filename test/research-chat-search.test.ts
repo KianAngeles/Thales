@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.sections.mockResolvedValue(chapters);
   mocks.pick.mockResolvedValue([]);
   mocks.annotate.mockImplementation(async (_u: string, _p: string, cards: unknown[]) => cards.map((card) => (card ? { ...(card as object), live: { state: "ready" } } : undefined)));
-  mocks.buildContext.mockResolvedValue({ document: {}, sourceCount: 1, sourceIds: ["s1"], availableCount: 1, selection: { ids: ["s1"], mode: "all", reason: "small-project" }, notSent: [] });
+  mocks.buildContext.mockResolvedValue({ document: { notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["s1"], availableCount: 1, selection: { ids: ["s1"], mode: "all", reason: "small-project" }, notSent: [] });
   mocks.matches.mockResolvedValue([]);
   mocks.needing.mockResolvedValue([]);
   mocks.count.mockResolvedValue(0);

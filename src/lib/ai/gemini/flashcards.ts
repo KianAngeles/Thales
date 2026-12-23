@@ -1,5 +1,6 @@
 import "server-only";
 
+import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import {
   geminiApiKey,
   geminiFlashcardModel,
@@ -135,15 +136,11 @@ export async function generateGeminiFlashcards(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: {
-      message?: string;
-    };
+    error?: { message?: string; details?: unknown };
   };
 
   if (!response.ok) {
-    throw new Error(
-      payload.error?.message || "Gemini failed to generate flashcards.",
-    );
+    throw geminiRequestError(response, payload.error, "Gemini failed to generate flashcards.");
   }
 
   const text = payload.candidates?.[0]?.content?.parts

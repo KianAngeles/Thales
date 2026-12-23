@@ -354,7 +354,6 @@ export async function runSectionCritique(
         ? { accept: validated.findings }
         : { retry: "returned an unusable critique — retrying with the stricter prompt." };
     },
-    subject: "critique this section",
     unreadable:
       "The critique came back unreadable, twice in a row. Nothing in your section changed — try again in a moment.",
     logTag: "research.critique",

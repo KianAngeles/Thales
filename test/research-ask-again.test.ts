@@ -63,7 +63,7 @@ const project = "project-one";
 const turnFor = async (userId: string, sessionId: string, messageId: string) =>
   (await buildAskAgainTurn({ userId, displayName: null, projectId: project, projectTitle: "Sleep", sessionId, messageId, mode: "flag" })).turn;
 const context = {
-  document: { kind: "doc" }, sourceCount: 1, sourceIds: ["s1"], findingIdsBySource: {}, excluded: [],
+  document: { kind: "doc", notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["s1"], findingIdsBySource: {}, excluded: [],
   availableCount: 1, selection: { ids: ["s1"], mode: "all", reason: "small-project" }, notSent: [],
 };
 const q = (id: string, content: string): Row => ({ id, role: "USER", content });
@@ -313,7 +313,7 @@ describe("POST /api/research/messages, intent ask-again", () => {
   it("runs nothing when the price rose since the quote: 409 with the new price", async () => {
     const { credits } = await (await quote()).json();
     // The project gained sources, so the same turn now costs more.
-    mocks.buildContext.mockResolvedValue({ ...context, document: { kind: "bigger" } });
+    mocks.buildContext.mockResolvedValue({ ...context, document: { kind: "bigger", notes: "", extractedText: "" } });
     mocks.estimate.mockReturnValue({ credits: credits + 40 });
     const response = await ask({ quotedCredits: credits });
     expect(response.status).toBe(409);

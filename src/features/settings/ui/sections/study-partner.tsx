@@ -16,11 +16,13 @@ import {
 
 export function StudyPartnerSection({
   preferredProvider,
+  openRouterOn,
   floatingAskWidget,
   askAboutSelection,
   grounding,
 }: {
   preferredProvider: PreferredProvider;
+  openRouterOn: boolean;
   floatingAskWidget: boolean;
   askAboutSelection: boolean;
   grounding: GroundingLevel;
@@ -42,7 +44,7 @@ export function StudyPartnerSection({
             field="preferredProvider"
             label="Preferred model"
             value={preferredProvider}
-            options={AI_PROVIDER_OPTIONS}
+            options={AI_PROVIDER_OPTIONS.filter(({ value }) => openRouterOn || value !== "OPENROUTER")}
           />
         }
       />

@@ -662,7 +662,6 @@ export async function runSectionProse(
         ? { accept: validated }
         : { retry: `returned an unusable ${noun} — retrying with the stricter prompt.` };
     },
-    subject: `write this section's ${noun}`,
     logTag: "research.draft",
     unreadable: `The ${noun} came back unreadable, twice in a row. Nothing was written to your section — try again in a moment.`,
   });
@@ -719,7 +718,6 @@ export async function runSectionCoach(
 
       return { accept: validated.points };
     },
-    subject: "coach this section",
     logTag: "research.draft",
     unreadable:
       "Coach's answer came back unreadable, twice in a row. Nothing was written — try again in a moment.",

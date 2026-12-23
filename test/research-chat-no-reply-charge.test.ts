@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/src/lib/config/env", () => ({
-  env: { geminiApiKey: "fixture", groqApiKey: "fixture", openrouterApiKey: "fixture" }, isProduction: false,
+  env: { geminiApiKey: "fixture", groqApiKey: "fixture", openrouterApiKey: "fixture", openrouterChatModel: "openrouter/test" }, isProduction: false,
 }));
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
 vi.mock("@/src/lib/db/client", () => ({

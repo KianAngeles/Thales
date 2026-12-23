@@ -339,7 +339,13 @@ async function runMeteredReply(input: ReplyInput) {
           console.error("[research.chat] provider reply interrupted:", replyProvider, error);
           fullText = trimInterruptedResearchReply(fullText);
           interrupted = true;
-          if (error instanceof ProviderChainError && error.tooLarge) failure = researchReplyTooLarge;
+          if (error instanceof ProviderChainError) {
+            // Fewer papers may work right now, even if waiting would work too.
+            // The question was saved before any AI was asked; only the reply is missing.
+            failure = error.tooLarge
+              ? researchReplyTooLarge
+              : error.message.replace("Nothing was saved.", "Your question is saved.");
+          }
         }
 
         try {

@@ -256,8 +256,8 @@ describe("when every provider refuses", () => {
 
     expect(error).toBeInstanceOf(ProviderChainError);
     expect((error as ProviderChainError).transient).toBe(false);
-    expect((error as Error).message).not.toMatch(/try again|few minutes/i);
-    expect((error as Error).message).toMatch(/waiting will not change this/i);
+    expect((error as Error).message).not.toMatch(/try again|come back/i);
+    expect((error as Error).message).toMatch(/waiting won't help/);
   });
 
   it("says when to try again when the providers are only busy", async () => {

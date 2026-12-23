@@ -10,6 +10,7 @@ import {
 import { shortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { prisma } from "@/src/lib/db/client";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
+import { ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { getErrorMessage, reportInternalError } from "@/src/lib/errors";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
@@ -301,6 +302,11 @@ export async function createChatQuiz(input: {
     // again in a moment", and charged for a chat title.
     if (isUsageLimitError(error)) {
       throw error;
+    }
+
+    // Already a whole message, with its own advice on when to come back.
+    if (error instanceof ProviderChainError) {
+      return { status: "failed", reply: error.message };
     }
 
     const reason = getErrorMessage(

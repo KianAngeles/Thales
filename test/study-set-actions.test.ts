@@ -39,7 +39,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/src/lib/config/env", () => ({
-  env: { geminiApiKey: "fixture", groqApiKey: "fixture", openrouterApiKey: "fixture" },
+  env: { geminiApiKey: "fixture", groqApiKey: "fixture", openrouterApiKey: "fixture", openrouterChatModel: "openrouter/test" },
   isProduction: false,
 }));
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
@@ -842,7 +842,8 @@ describe("a quiz made in chat", () => {
     answer = ({ provider }) => (provider === "GEMINI" ? geminiReply("{}") : busy());
     const { reply, types } = await say("quiz me with 30 questions");
 
-    expect(reply).toMatch(/^I couldn't create that quiz/);
+    // The shared message, whole: no second "try again in a moment" after it.
+    expect(reply).toMatch(/^Thales is busy right now\. Nothing was saved\. (?:Please come back in a little while|Come back in about \d+ minutes?)\.$/);
     expect(types).toContain("done");
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(mocks.transaction).not.toHaveBeenCalled();

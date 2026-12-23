@@ -2,6 +2,7 @@ import "server-only";
 
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { env } from "@/src/lib/config/env";
+import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
 import { publicEnv } from "@/src/lib/config/public-env";
 
 import { AiProvider } from "@prisma/client";
@@ -17,40 +18,22 @@ import {
 // OpenRouter speak, so one client covers both fallbacks.
 
 const groqApiKey = env.groqApiKey?.trim();
-const openRouterApiKey = env.openrouterApiKey?.trim();
 
-// Both defaults below are free-tier models, and free-tier slugs get retired
-// without notice: `llama-3.3-70b-versatile` and `openai/gpt-oss-20b:free` both
-// started answering 404 in September 2026. Every model here was checked against
-// the live model list and a real request when it was chosen. A retired default
-// fails as "model unavailable" rather than as a rate limit (provider-errors.ts),
-// and each one can be overridden from the environment without a deploy.
-//
-// The robust fix, if this keeps breaking, is a paid slug. On OpenRouter,
-// `openai/gpt-oss-20b` (no `:free`) costs well under a tenth of a cent per
-// source card, reads a whole paper in its 131k context, and does not disappear
-// the way free variants do — but it needs credit on the key, which is why it is
-// not the default.
+// The Groq defaults are free-tier models, and free-tier slugs get retired
+// without notice: `llama-3.3-70b-versatile` started answering 404 in September
+// 2026. A retired one fails as "model unavailable" rather than as a rate limit
+// (provider-errors.ts), and can be overridden from the environment without a
+// deploy. OpenRouter has no default at all: see openrouter-models.ts.
 
 // `openai/gpt-oss-120b` streams its reasoning in a separate field, so the
 // visible reply carries none of it.
 export const groqChatModel =
   env.groqChatModel?.trim() || "openai/gpt-oss-120b";
-// NVIDIA's Nemotron 3 Super: a 262k context, schema-enforced output, and the
-// one free OpenRouter model that returned a valid source card in testing
-// (September 2026) — once reasoning was switched off, below. With it on, the
-// same card took 101 seconds, past `requestTimeoutMs`.
-export const openRouterChatModel =
-  env.openrouterChatModel?.trim() || "nvidia/nemotron-3-super-120b-a12b:free";
 
 // Flashcards and quizzes need a guaranteed shape, not merely valid JSON.
-// These are the models on each provider that enforce a JSON schema server
-// side — notably not the same ones used for prose.
+// This model enforces a JSON schema server side.
 export const groqStructuredModel =
   env.groqStructuredModel?.trim() || "openai/gpt-oss-120b";
-export const openRouterStructuredModel =
-  env.openrouterStructuredModel?.trim() ||
-  "nvidia/nemotron-3-super-120b-a12b:free";
 
 /**
  * The largest request Groq will accept at all.
@@ -143,7 +126,10 @@ export function getGroqProvider(): OpenAiCompatibleProvider | null {
 }
 
 export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
-  if (!openRouterApiKey) {
+  const apiKey = env.openrouterApiKey?.trim();
+  const models = openRouterModels();
+
+  if (!apiKey || !models) {
     return null;
   }
 
@@ -151,10 +137,10 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
     id: AiProvider.OPENROUTER,
     label: "OpenRouter",
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
-    apiKey: openRouterApiKey,
-    model: openRouterChatModel,
-    structuredModel: openRouterStructuredModel,
-    // The free models' context windows are far beyond what any caller sends.
+    apiKey,
+    model: models.chat,
+    structuredModel: models.structured,
+    // OpenRouter models' context windows are far beyond what any caller sends.
     maxRequestTokens: null,
     headers: {
       "http-referer":

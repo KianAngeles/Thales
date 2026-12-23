@@ -543,10 +543,9 @@ export function getSourceCardBlocker(source: {
     status === DocumentExtractionStatus.FAILED
   ) {
     // The shared message, so a scanned PDF reads the same here as it does in
-    // chat. `geminiWasTried` is false: nothing has been attempted for this
-    // source, and R2-9 is where a direct Gemini read becomes an explicit,
+    // chat. Nothing has been attempted for this source, and R2-9 is where a direct Gemini read becomes an explicit,
     // cost-stated choice.
-    return buildScannedPdfMessage(source.title, false);
+    return buildScannedPdfMessage(source.title);
   }
 
   return null;

@@ -308,7 +308,7 @@ describe("when every provider refuses", () => {
 
     expect(failure).toBeInstanceOf(ProviderChainError);
     expect((failure as ProviderChainError).tooLarge).toBe(true);
-    expect((failure as Error).message).toContain("waiting will not change this");
+    expect((failure as Error).message).toContain("waiting won't help");
     expect((failure as Error).message).not.toMatch(/few minutes/);
   });
 
@@ -329,6 +329,6 @@ describe("when every provider refuses", () => {
     );
 
     expect((failure as ProviderChainError).transient).toBe(true);
-    expect((failure as Error).message).toContain("Try again in about 20 seconds");
+    expect((failure as Error).message).toContain("Come back in about 1 minute.");
   });
 });

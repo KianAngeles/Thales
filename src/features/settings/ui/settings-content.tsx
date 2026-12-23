@@ -19,6 +19,7 @@ import {
 import { getFlashcardCountForCurrentUser } from "@/src/features/flashcards/server/flashcards";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
+import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
 import { nextProviderLabel } from "@/src/lib/ai/turn-attempts";
 import { getUsageSnapshotForUser, readWeeklyUsage } from "@/src/features/usage/server/period";
 
@@ -120,6 +121,7 @@ export async function SettingsContent({
       />
       <StudyPartnerSection
         preferredProvider={preferences.preferredProvider}
+        openRouterOn={openRouterModels() !== null}
         floatingAskWidget={preferences.floatingAskWidget}
         askAboutSelection={preferences.askAboutSelection}
         grounding={preferences.grounding}

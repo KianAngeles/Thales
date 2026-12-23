@@ -1,4 +1,4 @@
-import { PublicError } from "@/src/lib/errors";
+import { PublicError, redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Why a provider said no, kept rather than flattened into a sentence.
 //
@@ -64,7 +64,8 @@ export function parseRetryAfter(
     return Math.ceil(fromHeader);
   }
 
-  const match = /try again in\s+((?:\d+(?:\.\d+)?[hms]\s*)+)/i.exec(message);
+  // Gemini says "Please retry in 38.2s".
+  const match = /(?:try again|retry) in\s+((?:\d+(?:\.\d+)?(?:ms|[hms])\s*)+)/i.exec(message);
 
   if (!match) {
     return null;
@@ -72,9 +73,9 @@ export function parseRetryAfter(
 
   let seconds = 0;
 
-  for (const [, amount, unit] of match[1].matchAll(/(\d+(?:\.\d+)?)([hms])/gi)) {
+  for (const [, amount, unit] of match[1].matchAll(/(\d+(?:\.\d+)?)(ms|[hms])/gi)) {
     const value = Number(amount);
-    seconds += unit.toLowerCase() === "h" ? value * 3600 : unit.toLowerCase() === "m" ? value * 60 : value;
+    seconds += value * { h: 3600, m: 60, s: 1, ms: 0.001 }[unit.toLowerCase() as "h" | "m" | "s" | "ms"];
   }
 
   return Math.ceil(seconds);
@@ -90,6 +91,8 @@ function parseTokenCounts(message: string) {
 
 const MODEL_GONE =
   /model_not_found|does not exist|unavailable for free|no endpoints found|is not a valid model/i;
+
+const BAD_KEY = /api key (?:not valid|expired|not found)/i;
 
 /** What an HTTP refusal means, from the parts every provider returns. */
 export function classifyProviderFailure(input: {
@@ -122,7 +125,8 @@ export function classifyProviderFailure(input: {
     };
   }
 
-  if (status === 401 || status === 403) {
+  // Gemini answers a bad key with a plain 400.
+  if (status === 401 || status === 403 || (status === 400 && BAD_KEY.test(message))) {
     return { ...base, kind: "auth" };
   }
 
@@ -131,6 +135,36 @@ export function classifyProviderFailure(input: {
   }
 
   return { ...base, kind: "other" };
+}
+
+/** Google resets daily free quotas at midnight Pacific time. */
+function secondsUntilPacificMidnight(now = new Date()) {
+  const [hours, minutes, seconds] = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric",
+  }).format(now).split(":").map(Number);
+
+  return 86_400 - (hours * 3600 + minutes * 60 + seconds);
+}
+
+/** A Gemini refusal, typed, so a used-up quota or a bad key isn't read as no answer. */
+export function geminiRequestError(
+  response: Pick<Response, "status" | "headers">,
+  error: { message?: string; details?: unknown } | undefined,
+  fallback: string,
+): ProviderRequestError {
+  const message = error?.message || fallback;
+  const details = classifyProviderFailure({
+    status: response.status,
+    message,
+    retryAfter: response.headers.get("retry-after"),
+  });
+
+  // A spent daily quota still says "retry in 38s", which would only fail again.
+  if (details.kind === "rate_limited" && /PerDay/i.test(JSON.stringify(error?.details ?? ""))) {
+    details.retryAfterSeconds = secondsUntilPacificMidnight();
+  }
+
+  return new ProviderRequestError("Gemini", message, details);
 }
 
 /** The details off anything a provider call threw. */
@@ -184,92 +218,81 @@ export class ProviderChainError extends PublicError {
   }
 }
 
-function describeOne(label: string, details: ProviderFailureDetails): string {
-  switch (details.kind) {
-    case "too_large":
-      return details.tokenLimit && details.requestedTokens
-        ? `${label} refused it as too large for its free tier (${details.requestedTokens.toLocaleString("en-US")} tokens against a ${details.tokenLimit.toLocaleString("en-US")}-token limit per request)`
-        : `${label} refused it as too large for its free tier`;
-    case "model_unavailable":
-      return `${label}'s configured model is no longer available`;
-    case "auth":
-      return `${label} rejected its API key`;
-    case "rate_limited":
-      return `${label} is at its rate limit`;
-    case "other":
-      return `${label} did not answer`;
-  }
+/**
+ * Why each provider refused, for the server log only. What the student reads
+ * names no provider, so this is where the real reason has to be.
+ */
+export function logProviderFailures(tag: string, failures: ProviderFailure[]) {
+  console.error(
+    `[${tag}] provider failures:`,
+    failures
+      .map(({ label, error }) => {
+        const { kind, status } = failureDetailsOf(error);
+        const hint = kind === "model_unavailable"
+          ? ` (set ${label.toUpperCase()}_*_MODEL to a current model)`
+          : "";
+
+        return `${label} [${kind}${status ? ` ${status}` : ""}]: ${redactDiagnostic(toMessage(error))}${hint}`;
+      })
+      .join(" | "),
+  );
 }
 
-function formatWait(seconds: number) {
-  if (seconds < 90) {
-    return `${Math.max(1, seconds)} seconds`;
+const LONG_WAIT_SECONDS = 90 * 60;
+
+function busyMessage(waitSeconds: number | null) {
+  if (waitSeconds === null) {
+    return "Thales is busy right now. Nothing was saved. Please come back in a little while.";
   }
 
-  const minutes = Math.ceil(seconds / 60);
-
-  if (minutes < 90) {
-    return `${minutes} minutes`;
+  // Rounded up: a student who comes back early is only refused again.
+  if (waitSeconds >= LONG_WAIT_SECONDS) {
+    return `Thales has used up its free AI for now. Nothing was saved. Come back in about ${Math.ceil(waitSeconds / 3600)} hours.`;
   }
 
-  return `${Math.round(minutes / 60)} hours`;
+  const minutes = Math.max(1, Math.ceil(waitSeconds / 60));
+
+  return `Thales is busy right now. Nothing was saved. Come back in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
 }
 
 /**
  * One message for a chain where every attempt failed, chosen by what will fix
- * it.
+ * it, in words that name no provider and no technical reason.
  *
- * - Anything rate limited: a retry will work, so say when.
- * - Otherwise anything that merely failed to answer: a retry may work.
- * - Otherwise every refusal was too large or misconfigured, and the message
- *   says in so many words that waiting will not help. That is the case the
- *   old wording got backwards.
+ * - Anything rate limited, or that merely failed to answer: come back later,
+ *   and say when if it is known.
+ * - Otherwise anything too large: waiting won't help, a smaller request will.
+ * - Otherwise a retired model or a bad key, which only the owner can fix.
  */
-export function providerChainError(
-  failures: ProviderFailure[],
-  subject: string,
-): ProviderChainError {
-  const described = failures.map(({ label, error }) => ({
-    label,
-    details: failureDetailsOf(error),
-  }));
+export function providerChainError(failures: ProviderFailure[]): ProviderChainError {
+  const details = failures.map(({ error }) => failureDetailsOf(error));
+  const worthRetrying = details.filter(({ kind }) => kind === "rate_limited" || kind === "other");
+  const tooLarge = details.some(({ kind }) => kind === "too_large");
 
-  const rateLimited = described.filter((entry) => entry.details.kind === "rate_limited");
-  const other = described.filter((entry) => entry.details.kind === "other");
-  const tooLarge = described.some((entry) => entry.details.kind === "too_large");
-  const misconfigured =
-    described.length > 0 &&
-    described.every(
-      (entry) =>
-        entry.details.kind === "model_unavailable" || entry.details.kind === "auth",
-    );
-  const reasons = `${described
-    .map((entry) => describeOne(entry.label, entry.details))
-    .join("; ")}.`;
-
-  if (rateLimited.length > 0) {
-    const waits = rateLimited
-      .map((entry) => entry.details.retryAfterSeconds)
+  if (worthRetrying.length > 0) {
+    const waits = worthRetrying
+      .map((entry) => entry.retryAfterSeconds)
       .filter((value): value is number => value !== null);
     const retryAfterSeconds = waits.length > 0 ? Math.min(...waits) : null;
+    // One AI being out for hours says nothing about another that only failed
+    // to answer, so the student isn't sent away for the day.
+    const mayBeSooner =
+      retryAfterSeconds !== null &&
+      retryAfterSeconds >= LONG_WAIT_SECONDS &&
+      waits.length < worthRetrying.length;
 
-    return new ProviderChainError(
-      `The free AI models are busy — ${reasons} Nothing was saved. Try again in ${
-        retryAfterSeconds === null ? "about a minute" : `about ${formatWait(retryAfterSeconds)}`
-      }.`,
-      { transient: true, retryAfterSeconds, tooLarge, misconfigured: false },
-    );
-  }
-
-  if (other.length > 0) {
-    return new ProviderChainError(
-      `The AI models could not ${subject} just now — ${reasons} Nothing was saved. Try again in a moment.`,
-      { transient: true, retryAfterSeconds: null, tooLarge, misconfigured: false },
-    );
+    return new ProviderChainError(busyMessage(mayBeSooner ? null : retryAfterSeconds), {
+      transient: true,
+      retryAfterSeconds,
+      tooLarge,
+      misconfigured: false,
+    });
   }
 
   return new ProviderChainError(
-    `No available AI model could ${subject} — ${reasons} Nothing was saved, and waiting will not change this.`,
-    { transient: false, retryAfterSeconds: null, tooLarge, misconfigured },
+    tooLarge
+      ? "This is too much for Thales to read in one go. Nothing was saved, and waiting won't help. Try a shorter document or fewer papers."
+      : "Thales can't reach its AI right now. Nothing was saved. Please try again later.",
+    { transient: false, retryAfterSeconds: null, tooLarge, misconfigured: !tooLarge },
   );
 }

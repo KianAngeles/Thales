@@ -18,7 +18,7 @@ of its resilience:
 | -------------------- | ----------------------------------------------------------------- |
 | `GEMINI_API_KEY`     | Everything AI. Also the only model that can read a PDF directly.    |
 | `GROQ_API_KEY`       | First fallback. Without it you are back to "Gemini or nothing".     |
-| `OPENROUTER_API_KEY` | Second fallback.                                                    |
+| `OPENROUTER_API_KEY` | Second fallback. Off until a model is also set, see below.          |
 
 #### Check for a space before the `=` in `.env`
 
@@ -41,6 +41,9 @@ Also needed, and already in `.env`: `DATABASE_URL`, `DIRECT_URL`,
 Optional model overrides (sensible defaults are in the code):
 `GEMINI_CHAT_MODEL`, `GROQ_CHAT_MODEL`, `GROQ_STRUCTURED_MODEL`,
 `OPENROUTER_CHAT_MODEL`, `OPENROUTER_STRUCTURED_MODEL`.
+
+OpenRouter has no default model. It is used, and offered in Settings, only when
+one of its two model settings is set; if only one is, it does both jobs.
 
 ### After any schema change, clearing `.next` is mandatory
 

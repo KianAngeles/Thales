@@ -315,7 +315,7 @@ describe("one step of the batch", () => {
 describe("what a step tells the page to do after a refusal", () => {
   it("waits out a rate limit that reopens soon, rather than failing", async () => {
     mocks.generateSourceCardFromText.mockRejectedValue(
-      providerChainError([refused("Groq", 429, "Rate limit reached.", "42")], "build a card"),
+      providerChainError([refused("Groq", 429, "Rate limit reached.", "42")]),
     );
 
     const result = await generateNextMissingCardAction("p1");
@@ -328,7 +328,6 @@ describe("what a step tells the page to do after a refusal", () => {
     mocks.generateSourceCardFromText.mockRejectedValue(
       providerChainError(
         [refused("Groq", 429, "Rate limit reached on tokens per day.", String(MAX_BATCH_WAIT_SECONDS + 1))],
-        "build a card",
       ),
     );
 
@@ -339,14 +338,13 @@ describe("what a step tells the page to do after a refusal", () => {
     mocks.generateSourceCardFromText.mockRejectedValue(
       providerChainError(
         [refused("Groq", 413, "Request too large: Limit 8000, Requested 9332")],
-        "build a card",
       ),
     );
 
     const result = await generateNextMissingCardAction("p1");
 
     expect(result).toMatchObject({ status: "skipped", sourceId: "s1", remaining: 2 });
-    expect((result as { message: string }).message).toMatch(/waiting will not change this/i);
+    expect((result as { message: string }).message).toMatch(/waiting won't help/);
   });
 
   it("skips a source whose card kept citing other papers", async () => {
@@ -364,7 +362,6 @@ describe("what a step tells the page to do after a refusal", () => {
           refused("Groq", 404, "The model does not exist or you do not have access to it."),
           refused("OpenRouter", 404, "This model is unavailable for free."),
         ],
-        "build a card",
       ),
     );
 
@@ -437,7 +434,7 @@ describe("the batch loop", () => {
     sourceId: id,
     title: `Paper ${id}`,
     retryAfterSeconds: seconds,
-    message: "The free AI models are busy.",
+    message: "Thales is busy right now.",
     remaining: 1,
   });
 

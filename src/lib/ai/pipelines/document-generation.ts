@@ -10,6 +10,7 @@ import {
 } from "@/src/lib/ai/grounding/fallback";
 import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
@@ -43,7 +44,7 @@ import {
 import { generateGeminiFlashcards } from "@/src/lib/ai/gemini/flashcards";
 import { generateGeminiQuiz } from "@/src/lib/ai/gemini/quiz";
 import { generateGeminiSummary } from "@/src/lib/ai/gemini/summary";
-import { toMessage } from "@/src/lib/errors";
+import { redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Saved study material follows the same chain as chat: Gemini reads the raw
 // PDF, and the text-only providers work from the extraction captured at
@@ -83,8 +84,6 @@ type Attempt<T> = {
 async function runChain<T>(
   attempts: Array<Attempt<T>>,
   grounding: FallbackGrounding,
-  /** Completes "No available AI model could …" in the failure message. */
-  subject: string,
 ): Promise<GenerationResult<T>> {
   if (attempts.length === 0) {
     throw new Error(
@@ -93,23 +92,15 @@ async function runChain<T>(
   }
 
   const failures: ProviderFailure[] = [];
-  const logFailures = () =>
-    console.error(
-      "[generation] provider failures:",
-      failures
-        .map(({ label, error }) => `${label}: ${toMessage(error)}`)
-        .join(" | "),
-    );
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
+      // Gemini could have read the PDF and failed, so its failure is the reason.
       if (failures.length > 0) {
-        logFailures();
+        break;
       }
 
-      throw new Error(
-        buildScannedPdfMessage(grounding.documentTitle, failures.length > 0),
-      );
+      throw new Error(buildScannedPdfMessage(grounding.documentTitle));
     }
 
     try {
@@ -121,18 +112,15 @@ async function runChain<T>(
       };
     } catch (error) {
       console.warn(
-        `[generation] ${attempt.label}: ${toMessage(error)} — trying the next provider.`,
+        `[generation] ${attempt.label}: ${redactDiagnostic(toMessage(error))} — trying the next provider.`,
       );
       failures.push({ label: attempt.label, error });
     }
   }
 
-  logFailures();
+  logProviderFailures("generation", failures);
 
-  // Chosen by cause (#95): "busy, try again" and "too large for every free
-  // model, waiting will not help" are different instructions, and the old
-  // single sentence gave the first for both.
-  throw providerChainError(failures, subject);
+  throw providerChainError(failures);
 }
 
 function geminiDegraded(document: AiDocumentContext) {
@@ -268,7 +256,6 @@ export async function generateSummaryWithFallback(
   return runChain(
     await attemptsForTurn(attempts, preferredProvider, { ...document, summary: null }),
     grounding,
-    "summarise this document",
   );
 }
 
@@ -481,7 +468,6 @@ export async function generateFlashcardsWithFallback(
   return runChain(
     await attemptsForTurn(attempts, preferredProvider, document),
     grounding,
-    "make flashcards from this document",
   );
 }
 
@@ -674,6 +660,5 @@ export async function generateQuizWithFallback(
   return runChain(
     await attemptsForTurn(attempts, preferredProvider, document),
     grounding,
-    "make a quiz from this document",
   );
 }

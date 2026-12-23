@@ -283,10 +283,9 @@ export const STREAK_COUNTS_AS_OPTIONS: ReadonlyArray<
 /**
  * The three providers, in the order the chain used before this was a choice.
  *
- * All three are offered whether or not their key is configured. An absent key
- * makes a provider unreachable, not unchoosable: the chain skips it and moves
- * on, exactly as it does when one is rate limited, so a preference for it is
- * harmless and becomes live the moment the key is added.
+ * Gemini and Groq are offered whether or not their key is configured: the
+ * chain skips one it cannot reach, so a preference for it is harmless.
+ * OpenRouter is off unless a model is set for it, and Settings hides it then.
  */
 export const AI_PROVIDER_OPTIONS: ReadonlyArray<
   PreferenceOption<PreferredProvider>

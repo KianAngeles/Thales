@@ -1,5 +1,6 @@
 import "server-only";
 
+import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
 import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
@@ -152,15 +153,11 @@ export async function generateGeminiStudyPartnerReply(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: {
-      message?: string;
-    };
+    error?: { message?: string; details?: unknown };
   };
 
   if (!response.ok) {
-    throw new Error(
-      payload.error?.message || "Gemini failed to generate a study-partner reply.",
-    );
+    throw geminiRequestError(response, payload.error, "Gemini failed to generate a study-partner reply.");
   }
 
   const text = payload.candidates?.[0]?.content?.parts
@@ -243,16 +240,10 @@ export async function* streamGeminiStudyPartnerReply(
   });
 
   if (!response.ok || !response.body) {
-    let message = "Gemini failed to generate a study-partner reply.";
+    // The body may not be valid JSON; the status still says what happened.
+    const payload = (await response.json().catch(() => null)) as { error?: { message?: string; details?: unknown } } | null;
 
-    try {
-      const payload = (await response.json()) as { error?: { message?: string } };
-      message = payload.error?.message || message;
-    } catch {
-      // Response body wasn't valid JSON; fall back to the default message.
-    }
-
-    throw new Error(message);
+    throw geminiRequestError(response, payload?.error, "Gemini failed to generate a study-partner reply.");
   }
 
   type StreamChunk = {
