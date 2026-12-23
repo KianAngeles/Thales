@@ -8,9 +8,21 @@ import { ArrowUpRightIcon } from "@/src/features/study-partner/ui/icons";
 
 /**
  * A reply may link to a website or to a page in the app, nothing else. "//x" is
- * another site written like an app path. A refused link shows as plain text.
+ * another site written like an app path, and "/api/..." is not a page: opening
+ * one does something. A refused link shows as plain text.
  */
-const safeUrl = (url: string) => (/^(https?:\/\/|\/(?!\/))/i.test(url) ? url : undefined);
+function safeUrl(url: string) {
+  if (/^https?:\/\//i.test(url)) return url;
+  if (!/^\/(?!\/)/.test(url)) return undefined;
+
+  try {
+    // Read as a browser would, so "/x/../api" and "/%61pi" are seen for what they are.
+    const path = decodeURIComponent(new URL(url, "http://app.invalid").pathname);
+    return /^\/+api(\/|$)/i.test(path) ? undefined : url;
+  } catch {
+    return undefined;
+  }
+}
 
 const markdownComponents: Components = {
   p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
@@ -82,6 +94,8 @@ const markdownComponents: Components = {
       </a>
     );
   },
+  // A picture would load without a click, so only its description is shown.
+  img: ({ alt }) => <>{alt}</>,
   blockquote: ({ children }) => (
     <blockquote className="mb-3 border-l-2 border-border-stronger pl-4 text-muted last:mb-0">
       {children}

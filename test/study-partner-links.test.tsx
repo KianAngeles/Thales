@@ -26,7 +26,7 @@ it("keeps links to the app's own pages", () => {
 
 it.each([
   "javascript:alert(1)", "data:text/html,x", "vbscript:x", "mailto:a@example.com", "irc://example.com", "xmpp:a@example.com",
-  "tel:123", "file:///etc/passwd", "//evil.example", "\\\\evil.example", "evil.example",
+  "tel:123", "file:///etc/passwd", "//evil.example", "\\\\evil.example", "evil.example", "/api/export", "/API/export", "/x/../api/export", "/%61pi/export",
 ])("shows %s as plain text", (url) => {
   expect(link(url)).toBeNull();
 });
@@ -34,4 +34,10 @@ it.each([
 it("keeps a backslash from turning an app path into another site", () => {
   // Browsers read "/\\" as "//". It reaches the link encoded, so it cannot be.
   expect(link("/\\evil.example")?.getAttribute("href")).toBe("/%5Cevil.example");
+});
+
+it("shows a picture's text, never the picture, which would load without a click", () => {
+  const { container } = render(<StudyPartnerMarkdown content="![a chart](/api/export)" />);
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.textContent).toContain("a chart");
 });

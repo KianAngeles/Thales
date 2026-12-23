@@ -133,9 +133,10 @@ once in a new Supabase project's SQL editor; Prisma does not run it.
 transaction pooler, port 6543. Every server opens its own connections, and the
 direct address runs out of them quickly. `DIRECT_URL` is for migrations only.
 
-`lib/db/client.ts` keeps at most 5 connections per server, waits 10 seconds for
+`lib/db/pool.ts` keeps at most 5 connections per server, waits 10 seconds for
 one, closes idle ones after 30 seconds, and gives up on a query after 30
-seconds. None of this limits an AI call: those run between queries, with no
+seconds. A connection whose query timed out is closed, never reused: it could
+still be inside a transaction. None of this limits an AI call: those run between queries, with no
 connection held. The query limit is kept by the app. A `statement_timeout`
 would be a session setting, which the pooler can pass on to another server.
 
@@ -242,9 +243,9 @@ things limit what that can do:
 - **A reply can do nothing by itself.** It is shown or saved for the student who
   asked. No model is given tools, other students' data, or a way to act.
 - **Links in a reply open only http and https sites, or the app's own pages.**
-  Anything else shows as plain text. The rule is in `study-partner-markdown.tsx`,
-  the one place AI Markdown is rendered. Raw HTML is never rendered, and the
-  policy above blocks images from other sites.
+  Anything else, `/api` addresses included, shows as plain text, and pictures
+  show only their description. The rule is in `study-partner-markdown.tsx`,
+  the one place AI Markdown is rendered. Raw HTML is never rendered.
 
 ## Known gaps
 

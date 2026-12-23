@@ -25,6 +25,7 @@ import { buildCardPrompt } from "@/src/features/research/server/source-cards";
 import { buildSourcePack } from "@/src/features/research/server/citation-validation";
 import { buildSynthesisPrompt } from "@/src/features/research/server/synthesis";
 import { streamStudyPartnerReply } from "@/src/features/study-partner/server/chain";
+import { composeCollectionNotes } from "@/src/lib/ai/grounding/collection-notes";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { generateFlashcardsWithFallback, generateQuizWithFallback, generateSummaryWithFallback } from "@/src/lib/ai/pipelines/document-generation";
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
@@ -92,6 +93,22 @@ it.each<[string, () => Promise<unknown>]>([
     expect(prompt).toContain(ATTACK);
     expect(prompt).toContain(STUDY_MATERIAL_RULE);
     expect(prompt.indexOf(STUDY_MATERIAL_RULE)).toBeLessThan(prompt.indexOf(ATTACK));
+  }
+});
+
+it("a collection quiz, with the app's own rules said outside the material", async () => {
+  const source = { name: "Sleep", documents: [{ title: "One", text: ATTACK }, { title: "Two", text: "Screens." }] };
+  const { notes } = composeCollectionNotes(source, 10_000);
+  await generateQuizWithFallback({ ...document, notes, collection: source }).catch(() => {});
+
+  expect(sent.length).toBeGreaterThanOrEqual(2);
+  for (const prompt of sent) {
+    const material = prompt.indexOf("=== Document 1 of 2");
+    for (const rule of ["connect ideas across different documents", "Never attribute a claim to a document that does not contain it"]) {
+      expect(prompt.split(rule)).toHaveLength(2);
+      expect(prompt.indexOf(rule)).toBeLessThan(prompt.indexOf("Document title:"));
+    }
+    expect(material).toBeGreaterThan(prompt.indexOf(STUDY_MATERIAL_RULE));
   }
 });
 

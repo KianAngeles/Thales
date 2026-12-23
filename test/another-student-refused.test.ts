@@ -416,12 +416,14 @@ async function run(who: string, call: Call, id: Ids) {
   aiPrompts.length = 0;
   const before = await rowsOf(OWNER);
   const outcome = await outcomeOf(() => call(id));
-  return { outcome, before, after: await rowsOf(OWNER), prompts: aiPrompts.join("\n"), storage: [...mocks.storage] };
+  return { outcome, before, after: await rowsOf(OWNER), others: await rowsOf(OTHER), prompts: aiPrompts.join("\n"), storage: [...mocks.storage] };
 }
 
 function expectNothingReached(result: Awaited<ReturnType<typeof run>>, name: string) {
   const after = storesIdsUnchecked.has(name) ? result.after.filter((row) => !row.includes('"userId": "other_user"')) : result.after;
   expect(after).toEqual(result.before);
+  // Nor may the owner's words be copied into the other student's rows.
+  expect(result.others.filter((row) => row.includes(SECRET) && !result.before.includes(row))).toEqual([]);
   expect(result.outcome).not.toContain(SECRET);
   expect(result.prompts).not.toContain(SECRET);
   expect(result.storage.filter((path) => path.startsWith(`${OWNER}-auth`))).toEqual([]);

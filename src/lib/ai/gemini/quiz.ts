@@ -1,6 +1,7 @@
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
+import { COLLECTION_RULES } from "@/src/lib/ai/grounding/collection-notes";
 import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import { MIN_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import {
@@ -24,6 +25,8 @@ type GenerateGeminiQuizInput = {
   summary?: string | undefined;
   /** What the student asked for, when the quiz was requested in words. */
   preferences?: QuizIntent | undefined;
+  /** The content is several documents from one collection. */
+  isCollection?: boolean | undefined;
   file?:
     | {
         name: string;
@@ -41,6 +44,7 @@ function buildQuizPrompt(input: GenerateGeminiQuizInput) {
     "Return multiple-choice questions that check understanding, not trivia.",
     "Rules:",
     ...buildQuizRequestRules(input.preferences),
+    ...(input.isCollection ? COLLECTION_RULES : []),
     "- Every question must have exactly 4 answer choices.",
     "- Only one choice may be correct.",
     "- Include a concise explanation for why the correct choice is right.",

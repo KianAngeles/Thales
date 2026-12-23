@@ -8,6 +8,7 @@ import {
   type AiDocumentContext,
   type FallbackGrounding,
 } from "@/src/lib/ai/grounding/fallback";
+import { COLLECTION_RULES } from "@/src/lib/ai/grounding/collection-notes";
 import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
   aiNotSetUp,
@@ -562,6 +563,7 @@ function buildQuizMessages(
         "",
         "Rules:",
         ...buildQuizRequestRules(preferences),
+        ...(document.collection ? COLLECTION_RULES : []),
         "- Every question needs exactly 4 answer choices and only one correct answer.",
         "- correctChoice is the zero-based index of the correct choice. Getting this",
         "  right matters more than anything else: a wrong index teaches the student",
@@ -612,6 +614,7 @@ export async function generateQuizWithFallback(
               content: geminiSourceText(document),
               summary: document.summary ?? undefined,
               preferences,
+              isCollection: Boolean(document.collection),
               file: document.file
                 ? {
                     name: document.fileName || "document.pdf",
