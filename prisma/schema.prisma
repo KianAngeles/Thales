@@ -130,6 +130,7 @@ model User {
   researchNotes     ResearchNote[]
   researchArtifacts ResearchArtifact[]
   researchSections  ResearchSection[]
+  pendingUploads    PendingUpload[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -292,6 +293,27 @@ model Collection {
 
   @@unique([userId, name])
   @@index([userId, updatedAt])
+}
+
+/// One PDF a browser may send straight to storage: the pass behind a one-time
+/// address. The browser only ever sends back its id, never the path.
+model PendingUpload {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storagePath  String    @unique
+  fileName     String
+  declaredSize Int
+  /// When finishing began, so that two requests can't both finish it.
+  claimedAt    DateTime?
+  /// When it was saved or refused. It no longer counts for the student's space,
+  /// but the row stays until the sweep: once the file is deleted, the address
+  /// accepts a new one until it expires.
+  settledAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 model Document {

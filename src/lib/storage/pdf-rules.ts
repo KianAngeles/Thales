@@ -4,8 +4,8 @@
 
 export const maxPdfUploadBytes = 20 * 1024 * 1024;
 
-export const PDF_TYPE_MESSAGE = "Only PDF uploads are supported in this phase.";
-export const PDF_SIZE_MESSAGE = "Keep the PDF under 20 MB for the current upload pipeline.";
+export const PDF_TYPE_MESSAGE = "Only PDF files can be uploaded.";
+export const PDF_SIZE_MESSAGE = "Keep the PDF under 20 MB.";
 
 export function isPdfFile(file: File) {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);

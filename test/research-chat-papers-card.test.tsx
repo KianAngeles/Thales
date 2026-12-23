@@ -254,7 +254,7 @@ it("rejects a file that isn't a PDF with the upload's own message, before sendin
   await screen.findByText("Added: abstract only.");
   const notes = new File(["hello"], "notes.txt", { type: "text/plain" });
   fireEvent.drop(screen.getByTestId("pdf-drop-k1"), { dataTransfer: { files: [notes], types: ["Files"] } });
-  expect((await screen.findByRole("alert")).textContent).toBe("Only PDF uploads are supported in this phase.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Only PDF files can be uploaded.");
   expect(mocks.attach).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Add PDF: Paper 1" })).toBeTruthy();
 });

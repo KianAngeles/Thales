@@ -179,7 +179,7 @@ describe("when the upload itself fails", () => {
   it("passes a validation message straight through", async () => {
     mocks.createPdfDocumentFromUpload.mockResolvedValue({
       status: "invalid",
-      fieldErrors: { file: "Only PDF uploads are supported in this phase." },
+      fieldErrors: { file: "Only PDF files can be uploaded." },
     });
 
     const result = await addUploadedSource("user-1", "p1", form);
@@ -187,7 +187,7 @@ describe("when the upload itself fails", () => {
     expect(result).toEqual({
       ok: false,
       reason: "invalid",
-      message: "Only PDF uploads are supported in this phase.",
+      message: "Only PDF files can be uploaded.",
     });
     expect(mocks.create).not.toHaveBeenCalled();
   });

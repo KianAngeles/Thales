@@ -162,7 +162,7 @@ export async function addManualSourceAction(
  *
  * Built from counts and file names rather than from the first failure:
  * "some of them did not work" is not something anyone can act on, and
- * "chapter-2.pdf: Only PDF uploads are supported in this phase" is.
+ * "chapter-2.pdf: Only PDF files can be uploaded" is.
  *
  * Failures are grouped by message rather than listed one per file. The upload
  * rate limit spends a slot per file and the 20 MB ceiling is checked per file,

@@ -455,7 +455,7 @@ describe("nothing is left out", () => {
 
   // These take no id: they act on the signed-in student alone.
   const withoutId = [
-    "createCollectionAction", "createFlashcardDeckAction", "resetFlashcardSchedulingAction", "createResearchProjectAction", "uploadPdfForComposerAction",
+    "createCollectionAction", "createFlashcardDeckAction", "resetFlashcardSchedulingAction", "createResearchProjectAction", "uploadPdfForComposerAction", "startPdfUploadAction",
     "updateDisplayNameAction", "changePasswordAction", "unlinkGoogleAction", "syncTimeZoneAction", "updatePreferenceAction",
     "clearChatHistoryAction", "deleteStudyDataAction", "deleteAccountAction",
   ];

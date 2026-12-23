@@ -587,7 +587,7 @@ describe("uploading several PDFs at once", () => {
       .mockResolvedValueOnce({
         ok: false,
         reason: "invalid",
-        message: "Only PDF uploads are supported in this phase.",
+        message: "Only PDF files can be uploaded.",
       })
       .mockResolvedValueOnce({ ok: true, id: "s2" });
 
@@ -597,7 +597,7 @@ describe("uploading several PDFs at once", () => {
     );
 
     expect(mocks.addUploadedSource).toHaveBeenCalledTimes(2);
-    expect(state.message).toContain("notes.txt: Only PDF uploads are supported");
+    expect(state.message).toContain("notes.txt: Only PDF files can be uploaded.");
     expect(state.sourceId).toBe("s2");
   });
 
