@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   SETTINGS_GROUPS,
-  SETTINGS_SECTION_IDS,
-  isSettingsSectionId,
+  sectionIdsOf,
+  type SettingsGroup,
   type SettingsSectionId,
 } from "@/src/features/settings/ui/settings-sections";
 
@@ -25,13 +25,22 @@ const REACHED_OFFSET = 96;
 export function SettingsShell({
   children,
   initialSection,
+  ownerGroup,
 }: {
   children: ReactNode;
+  /** The owner's own nav group. Sent by the server, so nobody else receives it. */
+  ownerGroup?: SettingsGroup;
   /** From an old `?section=` link. Scrolled to on load, then swapped for a #hash. */
   initialSection?: string;
 }) {
-  const [active, setActive] = useState<SettingsSectionId>(() =>
-    isSettingsSectionId(initialSection) ? initialSection : "general",
+  // Set once: every save sends the props again, and the effects below must not
+  // start over when it does.
+  const [{ groups, ids }] = useState(() => {
+    const groups = ownerGroup ? [...SETTINGS_GROUPS, ownerGroup] : SETTINGS_GROUPS;
+    return { groups, ids: sectionIdsOf(groups) };
+  });
+  const [active, setActive] = useState<SettingsSectionId>(
+    () => ids.find((id) => id === initialSection) ?? "general",
   );
   // A section the reader picked in the nav. The scroll position decides the
   // highlight everywhere else, but a short section at the end of the page can
@@ -44,14 +53,15 @@ export function SettingsShell({
   // An old link that named a section as a query parameter lands on that
   // section, and the address becomes the anchor form a reader would copy now.
   useEffect(() => {
-    if (!isSettingsSectionId(initialSection)) {
+    const section = ids.find((id) => id === initialSection);
+    if (!section) {
       return;
     }
 
-    document.getElementById(initialSection)?.scrollIntoView({ block: "start" });
-    picked.current = initialSection;
-    window.history.replaceState(window.history.state, "", `/settings#${initialSection}`);
-  }, [initialSection]);
+    document.getElementById(section)?.scrollIntoView({ block: "start" });
+    picked.current = section;
+    window.history.replaceState(window.history.state, "", `/settings#${section}`);
+  }, [ids, initialSection]);
 
   useEffect(() => {
     let frame = 0;
@@ -70,8 +80,8 @@ export function SettingsShell({
       }
       picked.current = null;
 
-      let current: SettingsSectionId = SETTINGS_SECTION_IDS[0];
-      for (const id of SETTINGS_SECTION_IDS) {
+      let current: SettingsSectionId = ids[0];
+      for (const id of ids) {
         const top = document.getElementById(id)?.getBoundingClientRect().top;
         if (top !== undefined && top - REACHED_OFFSET <= 0) {
           current = id;
@@ -84,7 +94,7 @@ export function SettingsShell({
         window.scrollY > 0 &&
         window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
 
-      setActive(atEnd ? SETTINGS_SECTION_IDS[SETTINGS_SECTION_IDS.length - 1] : current);
+      setActive(atEnd ? ids[ids.length - 1] : current);
     }
 
     function schedule() {
@@ -94,8 +104,9 @@ export function SettingsShell({
     }
 
     function followHash() {
-      const id = window.location.hash.slice(1);
-      if (isSettingsSectionId(id)) {
+      const hash = window.location.hash.slice(1);
+      const id = ids.find((section) => section === hash);
+      if (id) {
         picked.current = id;
         setActive(id);
       }
@@ -125,7 +136,7 @@ export function SettingsShell({
       window.removeEventListener("touchstart", release);
       window.removeEventListener("keydown", release);
     };
-  }, []);
+  }, [ids]);
 
   // On a phone the chip row scrolls sideways; keep the current chip in it.
   // Only the row moves, never the page.
@@ -163,7 +174,7 @@ export function SettingsShell({
           ref={chipRow}
           className="flex gap-1.5 overflow-x-auto px-4 py-2 [scrollbar-width:none] md:flex-col md:gap-3.5 md:overflow-visible md:p-0"
         >
-          {SETTINGS_GROUPS.map((group) => {
+          {groups.map((group) => {
             const labelId = `settings-nav-${group.label.toLowerCase()}`;
 
             return (

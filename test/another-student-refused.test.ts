@@ -453,6 +453,8 @@ describe("nothing is left out", () => {
     "updateDisplayNameAction", "changePasswordAction", "unlinkGoogleAction", "syncTimeZoneAction", "updatePreferenceAction",
     "clearChatHistoryAction", "deleteStudyDataAction", "deleteAccountAction",
   ];
+  // Nobody but the owner of Thales may call these: test/invited-students.test.tsx.
+  const ownerOnly = ["inviteStudentsAction", "removeInviteAction"];
   const routesWithoutId = [
     "GET auth/callback", "GET auth/google", "GET auth/google/link", "POST csp-report", "POST errors/client", "GET export", "GET health/db", "GET usage",
   ];
@@ -465,7 +467,7 @@ describe("nothing is left out", () => {
         const source = readFileSync(join(process.cwd(), "src/features", path), "utf8");
         return /^"use server"/m.test(source) ? [...source.matchAll(/^export (?:async function|const) (\w+)/gm)].map((match) => match[1]) : [];
       });
-    expect([...new Set([...listed.filter((name) => !name.includes(" ")), ...withoutId])].sort()).toEqual(found.sort());
+    expect([...new Set([...listed.filter((name) => !name.includes(" ")), ...withoutId, ...ownerOnly])].sort()).toEqual(found.sort());
   });
 
   it("every API route", () => {

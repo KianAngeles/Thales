@@ -199,7 +199,7 @@ export function Dialog({
             : "relative z-10 w-full max-w-[min(22rem,calc(100vw_-_2rem))] overflow-y-auto overscroll-contain border-r border-border-strong bg-sidebar p-4 shadow-[var(--shadow)]"
           : "relative z-10 my-auto w-full rounded-dialog border border-border-strong bg-background p-6 shadow-[var(--shadow)] " + panelWidths[size]}
       >
-        <h2 id={titleId} className={variant !== "modal" ? "sr-only" : "text-title font-semibold text-foreground"}>
+        <h2 id={titleId} className={variant !== "modal" ? "sr-only" : "break-words text-title font-semibold text-foreground"}>
           {title}
         </h2>
         {description ? (

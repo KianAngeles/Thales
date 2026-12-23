@@ -67,6 +67,23 @@ OWNER_EMAIL=owner@example.com
 Both are server-only. Set the real values in `.env` locally and in the hosting
 platform's secret store, never in the repository.
 
+The account with the owner's email has an "Invited students" section in
+Settings, for adding and removing students. Thales doesn't email them.
+
+Before launch:
+
+- Try one real Google sign-in with `INVITE_ONLY=true`.
+- Keep `INVITE_ONLY` on from the first live day.
+- Before inviting anyone, turn off email sign-up in the live Supabase project:
+  under Authentication, Sign In / Providers, turn off the Email provider, and
+  leave "Confirm email" on. Otherwise someone could sign up with an invited
+  student's email and a password of their own. Don't turn off "Allow new users
+  to sign up": that would also stop invited students from signing in with
+  Google for the first time.
+
+A removed student can still download their own PDFs directly from Supabase until
+that sign-in ends.
+
 ## Content Security Policy
 
 Production responses enforce a request-nonce CSP from `proxy.ts`. Next.js 16
