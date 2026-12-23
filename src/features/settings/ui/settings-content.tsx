@@ -1,3 +1,4 @@
+import { usedStorageBytes } from "@/src/features/documents/server/pending-uploads";
 import { AccountSection } from "@/src/features/settings/ui/sections/account";
 import { AppearanceSection } from "@/src/features/settings/ui/sections/appearance";
 import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
@@ -22,6 +23,10 @@ import { resolveTimeZone } from "@/src/lib/time/zone";
 import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
 import { nextProviderLabel } from "@/src/lib/ai/turn-attempts";
 import { getUsageSnapshotForUser, readWeeklyUsage } from "@/src/features/usage/server/period";
+import { toMessage } from "@/src/lib/errors";
+import { createLogger } from "@/src/lib/logger";
+
+const log = createLogger("settings.content");
 
 // The body of the /settings page: every section, in page order.
 //
@@ -35,6 +40,17 @@ import { getUsageSnapshotForUser, readWeeklyUsage } from "@/src/features/usage/s
 // the client boundary sits on the individual controls in settings-controls.tsx,
 // not on the panel: the section stays server-rendered and reads its values
 // here.
+
+/** Saved PDFs and uploads in progress, which is what the limit counts. Null if unreadable. */
+async function readStorageUsed(userId: string) {
+  try {
+    const { saved, pending } = await usedStorageBytes(userId);
+    return saved + pending;
+  } catch (error) {
+    log.warn(`could not read the space used: ${toMessage(error)}`);
+    return null;
+  }
+}
 
 function getProviderLabel(provider: unknown) {
   if (typeof provider !== "string" || provider.length === 0) {
@@ -62,9 +78,10 @@ export async function SettingsContent({
   // the Prisma record the rest of this reads.
   const currentUser = await getCurrentUserState();
   const timeZone = resolveTimeZone(appUser.timeZone);
-  const [usage, weekly] = await Promise.all([
+  const [usage, weekly, storageUsedBytes] = await Promise.all([
     getUsageSnapshotForUser(appUser.id, appUser.timeZone),
     readWeeklyUsage(appUser.id, timeZone),
+    readStorageUsed(appUser.id),
   ]);
   const preferences = await readPreferences(appUser.id);
   // Only for the reset row's confirmation, which has to name what it is about
@@ -147,7 +164,10 @@ export async function SettingsContent({
         nextProvider={nextProviderLabel(preferences.preferredProvider)}
       />
       <PlanSection usage={usage} timeZone={timeZone} />
-      <DataPrivacySection accountDeletionEnabled={isSupabaseAdminConfigured()} />
+      <DataPrivacySection
+        accountDeletionEnabled={isSupabaseAdminConfigured()}
+        storageUsedBytes={storageUsedBytes}
+      />
     </SettingsShell>
   );
 }
