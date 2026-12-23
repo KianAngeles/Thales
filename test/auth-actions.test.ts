@@ -12,8 +12,10 @@ const mocks = vi.hoisted(() => ({
   syncAppUserFromAuth: vi.fn(),
   seedAppearanceCookieForUser: vi.fn(),
   getStartPathForUser: vi.fn(),
+  isInviteOnly: vi.fn(),
 }));
 
+vi.mock("@/src/server/auth/access", () => ({ isInviteOnly: mocks.isInviteOnly }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/src/server/auth/redirects", () => ({
   resolveAppNextPath: (_next: string, fallback: string) => fallback,
@@ -148,5 +150,20 @@ describe("authentication actions", () => {
     ).resolves.toEqual({
       message: "Unable to create your account right now.",
     });
+  });
+
+  it("refuses both while Thales is invite-only, before anything else runs", async () => {
+    mocks.isInviteOnly.mockReturnValue(true);
+    const message =
+      "Thales is invite-only for now. Ask the person who shared it with you for an invite.";
+
+    for (const action of [signInAction, signUpAction]) {
+      await expect(
+        action({}, credentials("student@example.com")),
+      ).resolves.toEqual({ message });
+    }
+
+    expect(mocks.checkAuthRateLimits).not.toHaveBeenCalled();
+    expect(mocks.createServerSupabaseClient).not.toHaveBeenCalled();
   });
 });

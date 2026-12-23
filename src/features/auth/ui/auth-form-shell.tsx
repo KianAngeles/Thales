@@ -28,6 +28,8 @@ type AuthFormShellProps = {
   notice?: AuthNotice;
   next?: string;
   googleAuth?: GoogleAuthConfig;
+  /** No email form, and no way to make an account by email. */
+  googleOnly?: boolean;
 };
 
 export function AuthFormShell({
@@ -41,6 +43,7 @@ export function AuthFormShell({
   notice,
   next,
   googleAuth,
+  googleOnly = false,
 }: AuthFormShellProps) {
   const [state, formAction, pending] = useActionState(action, {});
 
@@ -78,48 +81,54 @@ export function AuthFormShell({
           {googleAuth.enabled ? null : (
             <p className="mt-2 text-meta text-faint">{googleAuth.disabledReason}</p>
           )}
-          <div className="mt-5 flex items-center gap-3 text-meta text-faint">
-            <span aria-hidden="true" className="h-px flex-1 bg-border" />
-            or with email
-            <span aria-hidden="true" className="h-px flex-1 bg-border" />
-          </div>
+          {googleOnly ? null : (
+            <div className="mt-5 flex items-center gap-3 text-meta text-faint">
+              <span aria-hidden="true" className="h-px flex-1 bg-border" />
+              or with email
+              <span aria-hidden="true" className="h-px flex-1 bg-border" />
+            </div>
+          )}
         </div>
       ) : null}
 
-      <form action={formAction} className={googleAuth ? "mt-5 space-y-3.5" : "mt-6 space-y-3.5"}>
-        {next ? <input type="hidden" name="next" value={next} /> : null}
-        <label className="block space-y-1.5">
-          <span className="text-meta font-medium text-foreground">Email</span>
-          <Input type="email" name="email" autoComplete="email" placeholder="name@university.edu" />
-          {state?.fieldErrors?.email ? (
-            <span className="text-meta text-warning">{state.fieldErrors.email}</span>
-          ) : null}
-        </label>
-        <label className="block space-y-1.5">
-          <span className="text-meta font-medium text-foreground">Password</span>
-          <Input
-            type="password"
-            name="password"
-            autoComplete={submitLabel === "Sign in" ? "current-password" : "new-password"}
-            placeholder="Enter your password"
-          />
-          {state?.fieldErrors?.password ? (
-            <span className="text-meta text-warning">
-              {state.fieldErrors.password}
-            </span>
-          ) : null}
-        </label>
-        <Button className="mt-1 w-full" size="lg" type="submit" disabled={pending}>
-          {pending ? "Working…" : submitLabel}
-        </Button>
-      </form>
+      {googleOnly ? null : (
+        <>
+          <form action={formAction} className={googleAuth ? "mt-5 space-y-3.5" : "mt-6 space-y-3.5"}>
+            {next ? <input type="hidden" name="next" value={next} /> : null}
+            <label className="block space-y-1.5">
+              <span className="text-meta font-medium text-foreground">Email</span>
+              <Input type="email" name="email" autoComplete="email" placeholder="name@university.edu" />
+              {state?.fieldErrors?.email ? (
+                <span className="text-meta text-warning">{state.fieldErrors.email}</span>
+              ) : null}
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-meta font-medium text-foreground">Password</span>
+              <Input
+                type="password"
+                name="password"
+                autoComplete={submitLabel === "Sign in" ? "current-password" : "new-password"}
+                placeholder="Enter your password"
+              />
+              {state?.fieldErrors?.password ? (
+                <span className="text-meta text-warning">
+                  {state.fieldErrors.password}
+                </span>
+              ) : null}
+            </label>
+            <Button className="mt-1 w-full" size="lg" type="submit" disabled={pending}>
+              {pending ? "Working…" : submitLabel}
+            </Button>
+          </form>
 
-      <p className="mt-6 text-ui text-muted">
-        {alternateText}{" "}
-        <Link href={alternateHref} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
-          {alternateLabel}
-        </Link>
-      </p>
+          <p className="mt-6 text-ui text-muted">
+            {alternateText}{" "}
+            <Link href={alternateHref} className="font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground">
+              {alternateLabel}
+            </Link>
+          </p>
+        </>
+      )}
     </div>
   );
 }

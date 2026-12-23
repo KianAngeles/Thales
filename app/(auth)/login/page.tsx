@@ -4,6 +4,7 @@ import { AuthFormShell } from "@/src/features/auth/ui/auth-form-shell";
 import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import { getAuthNotice } from "@/src/features/auth/domain/notices";
 import { buildGoogleAuthPath, getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
+import { isInviteOnly } from "@/src/server/auth/access";
 import { getCurrentUserState } from "@/src/server/auth/session";
 import { getStartPathForUser } from "@/src/features/settings/server/read";
 
@@ -27,18 +28,27 @@ export default async function LoginPage(props: {
   }
 
   const googleAuthState = getGoogleAuthState();
+  const inviteOnly = isInviteOnly();
+  // A refused student always learns why, even when a page's own redirect got
+  // here first with no notice.
+  const notice = currentUser?.refused ? "invite-only" : searchParams.notice;
 
   return (
     <AuthFormShell
       title="Sign in"
-      description="Your documents, saved study material and chats are where you left them."
+      description={
+        inviteOnly
+          ? "Thales is invite-only for now. Sign in with the Google account that was invited."
+          : "Your documents, saved study material and chats are where you left them."
+      }
       submitLabel="Sign in"
       alternateHref="/signup"
       alternateLabel="Create an account"
       alternateText="Need a workspace?"
       action={signInAction}
-      notice={getAuthNotice(searchParams.notice)}
+      notice={getAuthNotice(notice)}
       next={next}
+      googleOnly={inviteOnly}
       googleAuth={{
         enabled: googleAuthState.enabled,
         disabledReason: googleAuthState.disabledReason,

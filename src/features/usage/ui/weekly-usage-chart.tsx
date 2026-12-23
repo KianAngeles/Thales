@@ -106,31 +106,34 @@ export function WeeklyUsageChart({ weekly }: { weekly: WeeklyUsage }) {
         </p>
       ) : null}
 
-      <table className="sr-only">
-        <caption>Credits used per day, by group</caption>
-        <thead>
-          <tr>
-            <th scope="col">Day</th>
-            {groupLabels.map(([group, name]) => (
-              <th key={group} scope="col">
-                {name}
-              </th>
-            ))}
-            <th scope="col">Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {weekly.rows.map((row) => (
-            <tr key={row.dayKey}>
-              <th scope="row">{dayLabel(row)}</th>
-              {groupLabels.map(([group]) => (
-                <td key={group}>{row.groups[group].toLocaleString()}</td>
+      {/* On a wrapper, not the table: a table ignores the 1px width and widens the page. */}
+      <div className="sr-only">
+        <table>
+          <caption>Credits used per day, by group</caption>
+          <thead>
+            <tr>
+              <th scope="col">Day</th>
+              {groupLabels.map(([group, name]) => (
+                <th key={group} scope="col">
+                  {name}
+                </th>
               ))}
-              <td>{row.total.toLocaleString()}</td>
+              <th scope="col">Total</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {weekly.rows.map((row) => (
+              <tr key={row.dayKey}>
+                <th scope="row">{dayLabel(row)}</th>
+                {groupLabels.map(([group]) => (
+                  <td key={group}>{row.groups[group].toLocaleString()}</td>
+                ))}
+                <td>{row.total.toLocaleString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

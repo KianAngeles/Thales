@@ -22,6 +22,10 @@ export default async function OnboardingPage(props: {
     redirect("/login");
   }
 
+  if (currentUser.refused) {
+    redirect("/login?notice=invite-only");
+  }
+
   if (!currentUser.appUser) {
     redirect("/login?notice=google-link-review");
   }

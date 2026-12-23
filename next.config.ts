@@ -25,6 +25,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The dev server prints what each server action is sent, which can be
+  // students' emails or a password.
+  logging: { serverFunctions: false },
   experimental: {
     // PDFs don't pass through the app: the browser sends them straight to
     // storage. The host refuses requests over 4.5 MB, so a larger limit here

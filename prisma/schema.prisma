@@ -1315,3 +1315,9 @@ model ResearchArtifact {
   @@unique([projectId, kind])
   @@index([userId, updatedAt])
 }
+
+/// An email the owner has let in. Stored trimmed and in lower case.
+model InvitedEmail {
+  email     String   @id
+  createdAt DateTime @default(now())
+}

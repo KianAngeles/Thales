@@ -4,6 +4,7 @@ import { AuthFormShell } from "@/src/features/auth/ui/auth-form-shell";
 import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import { getAuthNotice } from "@/src/features/auth/domain/notices";
 import { buildGoogleAuthPath, getPostAuthRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
+import { isInviteOnly } from "@/src/server/auth/access";
 import { getCurrentUserState } from "@/src/server/auth/session";
 
 export default async function SignupPage(props: {
@@ -11,6 +12,13 @@ export default async function SignupPage(props: {
 }) {
   const searchParams = await props.searchParams;
   const next = resolveAppNextPath(searchParams.next, "");
+
+  // Nothing to sign up for: an invited student's account is made when they
+  // sign in with Google.
+  if (isInviteOnly()) {
+    redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+  }
+
   const currentUser = await getCurrentUserState();
 
   if (currentUser?.appUser) {

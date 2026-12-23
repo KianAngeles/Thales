@@ -3,6 +3,7 @@ import { AccountSection } from "@/src/features/settings/ui/sections/account";
 import { AppearanceSection } from "@/src/features/settings/ui/sections/appearance";
 import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
 import { GeneralSection } from "@/src/features/settings/ui/sections/general";
+import { InvitesSection } from "@/src/features/settings/ui/sections/invites";
 import { NotificationsSection } from "@/src/features/settings/ui/sections/notifications";
 import { PlanSection } from "@/src/features/settings/ui/sections/plan";
 import { ResearchSection } from "@/src/features/settings/ui/sections/research";
@@ -10,7 +11,9 @@ import { StreaksSection } from "@/src/features/settings/ui/sections/streaks";
 import { StudyPartnerSection } from "@/src/features/settings/ui/sections/study-partner";
 import { StudyReviewSection } from "@/src/features/settings/ui/sections/study-review";
 import { UsageSection } from "@/src/features/settings/ui/sections/usage";
+import { OWNER_SETTINGS_GROUP } from "@/src/features/settings/ui/settings-sections";
 import { SettingsShell } from "@/src/features/settings/ui/settings-shell";
+import { isInviteOnly, isOwnerEmail } from "@/src/server/auth/access";
 import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
 import {
@@ -18,6 +21,7 @@ import {
   requireOnboardedAppUser,
 } from "@/src/server/auth/session";
 import { getFlashcardCountForCurrentUser } from "@/src/features/flashcards/server/flashcards";
+import { listInvites } from "@/src/features/settings/server/invites";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { resolveTimeZone } from "@/src/lib/time/zone";
 import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
@@ -87,6 +91,8 @@ export async function SettingsContent({
   // Only for the reset row's confirmation, which has to name what it is about
   // to touch rather than say "all cards" over an unknown number.
   const flashcardCount = await getFlashcardCountForCurrentUser();
+  // Null for a student, whose page then has no trace of the section.
+  const invites = isOwnerEmail(appUser.email) ? await listInvites() : null;
 
   const providerLabel = getProviderLabel(
     currentUser?.authUser.app_metadata?.provider,
@@ -100,7 +106,10 @@ export async function SettingsContent({
   );
 
   return (
-    <SettingsShell initialSection={initialSection}>
+    <SettingsShell
+      initialSection={initialSection}
+      {...(invites ? { ownerGroup: OWNER_SETTINGS_GROUP } : {})}
+    >
       {/* Page order. It matches SETTINGS_GROUPS, which the section nav is
           drawn from. */}
       <GeneralSection
@@ -168,6 +177,7 @@ export async function SettingsContent({
         accountDeletionEnabled={isSupabaseAdminConfigured()}
         storageUsedBytes={storageUsedBytes}
       />
+      {invites ? <InvitesSection invites={invites} inviteOnly={isInviteOnly()} /> : null}
     </SettingsShell>
   );
 }

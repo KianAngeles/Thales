@@ -1,3 +1,4 @@
+import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
@@ -84,6 +85,12 @@ export async function* streamStudyPartnerMessage({
       message?: string;
       usage?: UsageSnapshot;
     } | null;
+
+    // A removed student is still signed in, so signing in again wouldn't help.
+    // The message is the server's own constant.
+    if (response.status === 403 && payload?.message === inviteOnlyMessage) {
+      throw new Error(inviteOnlyMessage);
+    }
 
     // Typed rather than left to a string match on the message. This fires even
     // when the client thinks it is signed in — a refresh token can die while

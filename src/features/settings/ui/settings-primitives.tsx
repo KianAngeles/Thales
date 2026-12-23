@@ -93,7 +93,7 @@ export function SettingsRow({
     // this file knowing which density is active.
     <div className="row-density flex flex-col gap-2.5 border-t border-border px-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0 flex-1">
-        <p className={"text-ui font-medium " + (tone === "danger" ? "text-warning" : "text-foreground")}>
+        <p className={"break-words text-ui font-medium " + (tone === "danger" ? "text-warning" : "text-foreground")}>
           {label}
         </p>
         {description ? (
