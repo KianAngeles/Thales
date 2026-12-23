@@ -6,6 +6,24 @@ import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRightIcon } from "@/src/features/study-partner/ui/icons";
 
+/**
+ * A reply may link to a website or to a page in the app, nothing else. "//x" is
+ * another site written like an app path, and "/api/..." is not a page: opening
+ * one does something. A refused link shows as plain text.
+ */
+function safeUrl(url: string) {
+  if (/^https?:\/\//i.test(url)) return url;
+  if (!/^\/(?!\/)/.test(url)) return undefined;
+
+  try {
+    // Read as a browser would, so "/x/../api" and "/%61pi" are seen for what they are.
+    const path = decodeURIComponent(new URL(url, "http://app.invalid").pathname);
+    return /^\/+api(\/|$)/i.test(path) ? undefined : url;
+  } catch {
+    return undefined;
+  }
+}
+
 const markdownComponents: Components = {
   p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
   strong: ({ children }) => (
@@ -44,9 +62,11 @@ const markdownComponents: Components = {
   ),
   li: ({ children }) => <li className="pl-1">{children}</li>,
   a: ({ children, href }) => {
+    if (!href) return <>{children}</>;
+
     // Links into the app stay in this tab and route client-side; only
     // genuinely external links open a new one.
-    const isInternal = href?.startsWith("/") ?? false;
+    const isInternal = href.startsWith("/");
 
     if (isInternal) {
       // A pointer to somewhere in the app is a thing to go and do, not a
@@ -54,7 +74,7 @@ const markdownComponents: Components = {
       // context listed, so this never dresses up an invented destination.
       return (
         <Link
-          href={href!}
+          href={href}
           className="mx-0.5 inline-flex items-center gap-1 rounded-row border border-border-strong bg-surface-2 px-1.5 font-medium text-foreground transition-colors hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {children}
@@ -74,6 +94,8 @@ const markdownComponents: Components = {
       </a>
     );
   },
+  // A picture would load without a click, so only its description is shown.
+  img: ({ alt }) => <>{alt}</>,
   blockquote: ({ children }) => (
     <blockquote className="mb-3 border-l-2 border-border-stronger pl-4 text-muted last:mb-0">
       {children}
@@ -115,7 +137,7 @@ type MarkdownOptions = Pick<Options, "components" | "rehypePlugins" | "skipHtml"
 
 export function StudyPartnerMarkdown({ content, components, ...options }: MarkdownOptions & { content: string }) {
   return (
-    <ReactMarkdown {...options} remarkPlugins={[remarkGfm]} components={{ ...markdownComponents, ...components }}>
+    <ReactMarkdown {...options} urlTransform={safeUrl} remarkPlugins={[remarkGfm]} components={{ ...markdownComponents, ...components }}>
       {content}
     </ReactMarkdown>
   );

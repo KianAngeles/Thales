@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider } from "@prisma/client";
 import {
   completeStructured,
@@ -97,6 +98,7 @@ export function buildSynthesisPrompt(
     ...(options.strict ? STRICTER_PREFIX : []),
     "You are analysing a set of papers a student has read, to help them write a literature review.",
     "You have their structured notes on each paper — not the papers themselves. Work only from what is below.",
+    STUDY_MATERIAL_RULE,
     "",
     "Rules:",
     ...CITATION_RULES,

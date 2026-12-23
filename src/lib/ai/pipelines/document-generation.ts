@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
   resolveFallbackGrounding,
@@ -7,6 +8,7 @@ import {
   type AiDocumentContext,
   type FallbackGrounding,
 } from "@/src/lib/ai/grounding/fallback";
+import { COLLECTION_RULES } from "@/src/lib/ai/grounding/collection-notes";
 import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
   aiNotSetUp,
@@ -181,6 +183,7 @@ function buildSummaryMessages(
       content: [
         "You are generating a study summary for a student.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         summaryStructure,
       ].join("\n"),
@@ -378,6 +381,7 @@ function buildFlashcardMessages(
       content: [
         "You are generating study flashcards for a student, returned as JSON.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         "Rules:",
         studySetCountRule("flashcards", count),
@@ -555,9 +559,11 @@ function buildQuizMessages(
       content: [
         "You are generating a self-test quiz for a student, returned as JSON.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         "Rules:",
         ...buildQuizRequestRules(preferences),
+        ...(document.collection ? COLLECTION_RULES : []),
         "- Every question needs exactly 4 answer choices and only one correct answer.",
         "- correctChoice is the zero-based index of the correct choice. Getting this",
         "  right matters more than anything else: a wrong index teaches the student",
@@ -608,6 +614,7 @@ export async function generateQuizWithFallback(
               content: geminiSourceText(document),
               summary: document.summary ?? undefined,
               preferences,
+              isCollection: Boolean(document.collection),
               file: document.file
                 ? {
                     name: document.fileName || "document.pdf",

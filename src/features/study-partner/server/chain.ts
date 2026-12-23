@@ -168,6 +168,7 @@ function buildGeminiDocumentInput(document: StudyPartnerDocumentContext) {
     summary: document.summary ?? undefined,
     fileName: document.fileName,
     file: document.file,
+    hasOwnRules: document.hasOwnRules,
   };
 }
 

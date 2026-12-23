@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
   completeStructured,
@@ -193,6 +194,7 @@ export function prepareCardPrompt(
   const prompt = [
     ...(options.strict ? STRICTER_PREFIX : []),
     "Read this paper and produce a structured card describing it.",
+    STUDY_MATERIAL_RULE,
     "",
     "Rules:",
     ...SOURCE_RULES,

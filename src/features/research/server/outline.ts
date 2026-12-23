@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { createHash } from "node:crypto";
 import { AiProvider, type Prisma, type ResearchTemplate } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
@@ -349,6 +350,7 @@ export function buildOutlinePrompt(
   return [
     ...(options.strict ? STRICTER_PREFIX : []),
     "You are helping a student turn their research into a writing plan. For each section of their paper, write a brief.",
+    STUDY_MATERIAL_RULE,
     hasSources
       ? "You have their structured notes on the papers they have read — not the papers themselves. Work only from what is below."
       : unassignedSection

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { DocumentExtractionStatus } from "@prisma/client";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { RESEARCH_CHAT_CITATION_RULE } from "@/src/features/research/domain/chat-citations";
@@ -65,6 +66,7 @@ export type ResearchChatContext = {
 const CHAT_RULES = [
   "You are helping a student think about the papers they have collected for a literature review.",
   "You have their structured notes on each paper, numbered below — not the papers themselves.",
+  STUDY_MATERIAL_RULE,
   "",
   "Rules:",
   RESEARCH_CHAT_CITATION_RULE,
@@ -200,6 +202,7 @@ export async function buildResearchChatContext(
         hasPdfSource: false,
         extractionStatus: DocumentExtractionStatus.READY,
         extractedText: text,
+        hasOwnRules: true,
       },
       sourceCount: pack.packed.length,
       sourceIds: pack.sourceIds,

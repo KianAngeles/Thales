@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { DocumentExtractionStatus } from "@prisma/client";
 import {
   completeStructured,
@@ -108,6 +109,7 @@ const RESPONSE_SCHEMA: Record<string, unknown> = {
 function buildPrompt(openingText: string): string {
   return [
     "Read the opening pages of this paper and return its bibliographic details.",
+    STUDY_MATERIAL_RULE,
     "",
     "Rules:",
     "- Copy what is printed. Do not infer, complete, or correct anything.",

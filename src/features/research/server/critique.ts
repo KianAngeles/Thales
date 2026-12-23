@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
@@ -191,6 +192,7 @@ export function buildCritiquePrompt(
   return [
     ...(options.strict ? CITATION_STRICT_PREFIX : []),
     "You are reviewing one section a student wrote for their own paper. You do not rewrite it. You point out problems for them to fix themselves.",
+    STUDY_MATERIAL_RULE,
     `Research question: ${input.researchQuestion ?? "(not yet saved)"}`,
     // Named as a part of its chapter when it is one (piece 2a).
     `${sectionLine({ ...section, wordTarget: null })} Level: ${input.level}. Paper type: ${input.paperType}.`,

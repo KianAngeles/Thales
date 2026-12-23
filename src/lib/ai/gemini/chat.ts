@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
@@ -37,6 +38,8 @@ type GenerateGeminiStudyPartnerReplyInput = {
         content: string;
         summary?: string | undefined;
         fileName?: string | null | undefined;
+        /** See `AiDocumentContext.hasOwnRules`. */
+        hasOwnRules?: boolean | undefined;
         file?:
           | {
               mimeType: string;
@@ -74,6 +77,7 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
   return [
     "You are Thales Study Partner, an AI study assistant inside a document-centered workspace.",
     "Be clear, practical, and academically grounded.",
+    ...(input.attachedDocument?.hasOwnRules ? [] : [STUDY_MATERIAL_RULE]),
     "Rules:",
     "- If a document is attached, stay grounded in that document and say when the answer is not supported by the attached material.",
     "- If no document is attached, answer in general study mode and do not claim document grounding.",

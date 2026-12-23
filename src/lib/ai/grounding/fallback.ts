@@ -32,6 +32,12 @@ export type AiDocumentContext = {
   extractionStatus: DocumentExtractionStatus;
   extractedText: string;
   /**
+   * `extractedText` opens with the app's own rules, STUDY_MATERIAL_RULE among
+   * them (project chat). Saying that rule around the text as well would tell
+   * the model to ignore those too.
+   */
+  hasOwnRules?: boolean;
+  /**
    * Words of notes and extracted text, for a context whose `notes` also hold
    * headings and summaries. `null` means they can't be counted. Left out, they
    * are counted from the fields above.

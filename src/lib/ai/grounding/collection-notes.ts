@@ -17,14 +17,21 @@ export type CollectionGroundingSource = {
   documents: CollectionDocumentText[];
 };
 
+/**
+ * Said with the prompt's other rules, never inside the notes: the model is told
+ * to ignore instructions it finds there.
+ */
+export const COLLECTION_RULES = [
+  "- Write questions that draw on the collection as a whole, and make at least some of them connect ideas across different documents.",
+  "- Never attribute a claim to a document that does not contain it.",
+];
+
 const TRUNCATION_NOTE = "\n[This document's text was truncated to fit the collection.]";
 
 function preamble(source: CollectionGroundingSource) {
   return [
     `This is a study collection named "${source.name}", containing ${source.documents.length} documents.`,
     "Each document is delimited below by its own header line.",
-    "Write questions that draw on the collection as a whole, and make at least some of them connect ideas across different documents.",
-    "Never attribute a claim to a document that does not contain it.",
   ].join("\n");
 }
 
