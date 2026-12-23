@@ -51,6 +51,9 @@ function accountDeletionPartialMessage(storageWarningCount: number) {
   return `Your account data was deleted, but the sign-in itself could not be removed.${storageDetail} Contact support to finish closing the account.`;
 }
 
+/** Double the default, as for deleting a project: a large library takes longer to cascade. */
+const DELETION_LIMIT = { timeout: 10_000 };
+
 /** What a deletion has to clear from storage once it is committed. */
 type StoredFiles = { documents: StoredFile[]; passes: Awaited<ReturnType<typeof takeOverPasses>> };
 
@@ -174,7 +177,7 @@ export async function deleteStudyDataAction(
       await tx.collection.deleteMany({ where });
 
       return { ...files, projectCount: projects.count };
-    });
+    }, DELETION_LIMIT);
   } catch {
     return {
       message:
@@ -255,7 +258,7 @@ export async function deleteAccountAction(
       });
 
       return claimed;
-    });
+    }, DELETION_LIMIT);
   } catch (error) {
     if (!prepared) {
       logger.error("Could not prepare account deletion", {

@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import type { PrismaClient } from "@prisma/client";
@@ -623,6 +624,54 @@ describe.each([
       expect(await prisma.pendingUpload.count()).toBe(what === "study data" ? 1 : 0);
       expect(mocks.sign).toHaveBeenCalledTimes(what === "study data" ? 1 : 0);
     });
+  });
+});
+
+// Students can't remove files with their own session, so every delete has to go
+// through the server's key. The session double above fails on any use in storage.
+describe("every delete works without the student's own access to storage", () => {
+  const form = (name: string, value: string) => { const data = new FormData(); data.set(name, value); return data; };
+  const documents = () => import("@/src/features/documents/actions/documents");
+  const projects = () => import("@/src/features/research/actions/projects");
+
+  it.each([
+    ["a document", async (id: string) => (await documents()).deleteDocumentAction(form("documentId", id))],
+    ["several documents", async (id: string) => { await (await documents()).deleteDocumentsAction([id, "old"]); }],
+    ["a project", async (id: string) => {
+      await prisma.document.updateMany({ data: { origin: "RESEARCH_SOURCE" } });
+      await prisma.researchProject.create({ data: { id: "project", title: "P", field: "Health", template: "FIVE_CHAPTER", userId: "kim" } });
+      await prisma.researchSource.createMany({ data: [id, "old"].map((documentId, position) => ({ title: "S", projectId: "project", userId: "kim", position, documentId, access: "FULL_TEXT" as const })) });
+      return (await projects()).deleteResearchProjectAction({}, form("projectId", "project"));
+    }],
+    ["study data", deleteData],
+    ["an account", deleteAccount],
+  ])("%s", async (what, remove) => {
+    const id = await saved("saved");
+    await savedLongAgo("old");
+    await remove(id).catch((error: Error) => { if (!error.message.startsWith("redirect ")) throw error; });
+    await expectClosed("saved");
+    expect(mocks.files.has(pathOf("old"))).toBe(what === "a document");
+    expect(await prisma.document.count()).toBe(what === "a document" ? 1 : 0);
+    expect(logged).toEqual([]);
+  });
+
+  it("and no code removes a file in another way", () => {
+    const files = ["src", "app", "scripts"].flatMap((folder) =>
+      readdirSync(folder, { recursive: true, encoding: "utf8" }).map((path) => `${folder}/${path.replaceAll("\\", "/")}`));
+    const removing = files.filter((path) => /\.(ts|tsx|mjs|js)$/.test(path))
+      .filter((path) => /\.storage\s*\.from\([^)]*\)\s*\.remove\(/.test(readFileSync(path, "utf8")));
+    expect(removing.sort()).toEqual([
+      "scripts/cleanup-orphan-documents.mjs",
+      "scripts/dedupe-documents.mjs",
+      "src/features/documents/server/pending-uploads.ts",
+      "src/features/documents/server/remove-stored-files.ts",
+      "src/features/documents/server/uploads.ts",
+    ]);
+    for (const path of removing) {
+      const source = readFileSync(path, "utf8");
+      expect(source, path).toMatch(/createSupabaseAdminClient\(\)|SUPABASE_SERVICE_ROLE_KEY/);
+      expect(source, path).not.toMatch(/createServerSupabaseClient|createRouteHandlerSupabaseClient|SUPABASE_ANON_KEY/);
+    }
   });
 });
 

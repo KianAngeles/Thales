@@ -38,7 +38,8 @@ are not required. Deployment environments must configure real database and
 Supabase values and whichever optional provider credentials they enable
 (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, Google OAuth keys, and
 `SUPABASE_SERVICE_ROLE_KEY`); those values must remain in the hosting platform's
-secret store, never in GitHub workflow YAML.
+secret store, never in GitHub workflow YAML. `SUPABASE_SERVICE_ROLE_KEY` is
+needed for PDF uploads, for removing stored PDFs and for deleting accounts.
 
 `DATABASE_URL` must be Supabase's pooled address (transaction pooler, port 6543),
 not the direct one. See `docs/architecture/security.md`.
