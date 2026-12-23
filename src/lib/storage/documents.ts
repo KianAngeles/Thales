@@ -12,7 +12,6 @@ export const documentStorageBucket = env.supabaseStorageBucket;
 export { maxPdfUploadBytes } from "@/src/lib/storage/pdf-rules";
 const pdfHeaderSearchBytes = 1024;
 
-
 export function getPdfTitleFromFileName(fileName: string) {
   const normalized = fileName.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
 

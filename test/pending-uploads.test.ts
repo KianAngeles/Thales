@@ -33,6 +33,7 @@ vi.mock("@/src/lib/supabase/admin", () => ({
   createSupabaseAdminClient: () => mocks.hasKey
     ? { storage: { from: (bucket: string) => ({
       createSignedUploadUrl: (path: string) => mocks.sign(bucket, path),
+      upload: async () => ({ data: {}, error: null }),
       remove: (paths: string[]) => mocks.remove(bucket, paths),
     }) } }
     : null,
@@ -312,6 +313,17 @@ describe("the sweep", () => {
 
     expect(await uploads.sweepPendingUploads()).toBe(1);
     expect(await passes()).toEqual([]);
+  });
+
+  it("keeps a pass that a close or a deletion took meanwhile, so its new placeholder stays on record", async () => {
+    await pass("taken", { createdAt: ago(4 * HOUR) });
+    await pass("left", { createdAt: ago(4 * HOUR) });
+    mocks.remove.mockImplementationOnce(async () => {
+      await uploads.closeUploads("kim", ["taken"]);
+      return { data: [], error: null };
+    });
+    expect(await uploads.sweepPendingUploads()).toBe(1);
+    expect(await passes()).toEqual(["taken"]);
   });
 
   it("takes another age", async () => {

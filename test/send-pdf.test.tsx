@@ -456,6 +456,36 @@ describe("closing an upload that won't be finished", () => {
     expect(closed()).toHaveLength(1);
   });
 
+  // The back/forward cache: `pagehide` came, but the page is shown again later.
+  it("ends as usual when the page comes back and the send goes through, without closing again", async () => {
+    const sent = sendPdf(pdf());
+    await tick();
+    leavePage();
+    FakeXhr.all[0].respond(200);
+    // The id is closed, so the server refuses to finish it.
+    expect(await sent).toEqual({ uploadId: "up-1" });
+    leavePage();
+    expect(closed()).toEqual([["up-1"]]);
+  });
+
+  it("carries on with a batch when the page comes back, and closes each file at most once", async () => {
+    const result = sendFormPdfs(formOf("a.pdf", "b.pdf", "c.pdf", "d.pdf"));
+    await tick();
+    FakeXhr.all[0].respond(200);
+    await tick();
+    leavePage();
+    FakeXhr.all[1].onerror?.();
+    await tick();
+    FakeXhr.all[2].respond(200);
+    await tick();
+    leavePage();
+    FakeXhr.all[3].respond(200);
+    const { form, failed } = await result;
+    expect(form.getAll("uploadId")).toEqual(["up-1", "up-3", "up-4"]);
+    expect(failed).toEqual([{ name: "b.pdf", message: INTERRUPTED }]);
+    expect(closed()).toEqual([["up-1", "up-2"], ["up-3", "up-4"]]);
+  });
+
   it.each([["the page goes away", false], ["the form goes away", true]])(
     "closes every file of a batch when %s, those already sent included", async (_how, aborts) => {
       const controller = new AbortController();
@@ -671,6 +701,18 @@ describe("the Library form", () => {
     view.unmount();
     await settle(() => drop(new TypeError("Failed to fetch")));
     expect(closed()).toEqual([]);
+  });
+
+  it("shows the server's interrupted message when the page comes back after its upload was closed", async () => {
+    mocks.finish.mockResolvedValue({ message: INTERRUPTED });
+    fillIn();
+    await submit();
+    leavePage();
+    await settle(() => FakeXhr.all[0].respond(200));
+    await tick();
+    expect(closed()).toEqual([["up-1"]]);
+    expect(status()).toBe(INTERRUPTED);
+    expectFormKept();
   });
 
   it("never enables the button between sending and the server's answer", async () => {

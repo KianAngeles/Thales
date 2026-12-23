@@ -279,6 +279,38 @@ describe("the add-source dialog", () => {
     expect(screen.getByText("details found from its DOI")).toBeTruthy();
   });
 
+  it("lets the same link open it again when it was clicked while the PDF was read", async () => {
+    const address = "/research/p1?panel=sources&upload=1";
+    const linked = (openRequested: boolean) => (
+      <AddSourceDialog projectId="p1" atCap={false} sourceCount={2} maxSources={50} openRequested={openRequested} />
+    );
+    let finish!: (state: object) => void;
+    mocks.addSources.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    window.history.replaceState(null, "", address);
+    const { rerender } = render(linked(true));
+    choose(files(), pdf("a.pdf"));
+    fireEvent.submit(files().form!);
+    await tick();
+    await respond(0);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(window.location.search).toBe("?panel=sources");
+
+    // The router waits for the upload's action, so the page never sees the
+    // address change: the request stays as it was.
+    window.history.replaceState(null, "", address);
+    rerender(linked(true));
+    await settle(() => finish({
+      saved: true, tally: { added: 1, total: 1, duplicateNames: [], problems: [], capped: false },
+      uploads: [{ name: "a.pdf", sourceId: "s1", details: "doi" }],
+    }));
+    await tick();
+    expect(window.location.search).toBe("?panel=sources");
+
+    rerender(linked(false));
+    rerender(linked(true));
+    expect(screen.getByText("details found from its DOI")).toBeTruthy();
+  });
+
   it("names every file when some fail and then the connection drops", async () => {
     mocks.addSources.mockRejectedValue(new TypeError("Failed to fetch"));
     await submitBatch(batch("a.pdf", "b.pdf", "c.pdf"));
@@ -392,6 +424,28 @@ describe("the Study Partner composer", () => {
     // Out of date once something else is chosen.
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Nothing/ }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["a message is sent some other way", { sending: true }],
+    ["a document is attached from the header", { groundedDocumentId: "d2", groundedDocumentTitle: "Two" }],
+    ["a document is detached from the header", { groundedDocumentId: "" }],
+  ])("takes the message away when %s", async (_how, change) => {
+    const composing = (props: object = {}) => (
+      <StudyPartnerComposer variant="immersive" returnTo="study-partner" groundedDocumentId="d1" groundedDocumentTitle="One" {...props} />
+    );
+    const { rerender } = render(composing());
+    await pick();
+    await respond(0, 500);
+    expect(screen.getByRole("alert").textContent).toBe(INTERRUPTED);
+    rerender(composing(change));
+    expect(screen.queryByRole("alert")).toBeNull();
+    // A later failure shows again.
+    await pick();
+    await respond(1, 500);
+    expect(screen.getByRole("alert").textContent).toBe(INTERRUPTED);
+    rerender(composing({ ...change, sending: false }));
+    expect(screen.getByRole("alert").textContent).toBe(INTERRUPTED);
   });
 
   it("says why after a drop, with the menu closed", async () => {
@@ -651,6 +705,14 @@ describe("Add PDF on a row", () => {
     expect(region.textContent).toBe("Reading your PDF…");
     await settle(() => finish({ saved: true, textExtracted: true }));
     expect(region.textContent).toBe("PDF attached.");
+  });
+
+  it("says the upload was interrupted when the connection drops while it is attached", async () => {
+    mocks.attach.mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<Rows />);
+    await pick("s1");
+    await respond(0);
+    expect(row("s1").getByRole("alert").textContent).toBe(INTERRUPTED);
   });
 
   it("says why when it can't be sent, and sends a row only once at a time", async () => {

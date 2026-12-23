@@ -153,9 +153,10 @@ uses it. That clean-up runs when someone starts an upload.
 It only takes the student's own uploads that nobody has begun to finish, and
 answers the same whatever the ids were.
 
-Finishing, closing and deleting each take a pass with one conditional update, so
-only one of them can have it. A finish saves its document only if it still has
-the pass.
+Finishing and closing each take a pass with one conditional update, so only one
+of them can have it. Deleting study data or an account deliberately takes over a
+pass that a finish holds: a finish saves its document only if it still has the
+pass, so that one then saves nothing.
 
 ## Database connections
 

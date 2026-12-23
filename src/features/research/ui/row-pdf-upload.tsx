@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition, type DragEvent } from "reac
 import { sendPdf, type UploadStep } from "@/src/features/documents/ui/send-pdf";
 import { UploadBar, UploadStatus, uploadStepText } from "@/src/features/documents/ui/upload-progress";
 import { attachScholarPdfAction } from "@/src/features/research/actions/scholar";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 import { Button } from "@/src/ui/button";
 
 // "Add PDF" on a chat card row: a picker, plus the whole row as a drop target.
@@ -33,7 +34,7 @@ async function uploadSourcePdf(
     return result.saved ? { saved: true, textExtracted: result.textExtracted !== false } : { saved: false, error: result.message ?? FAILED };
   } catch (error) {
     unstable_rethrow(error);
-    return { saved: false, error: FAILED };
+    return { saved: false, error: UPLOAD_INTERRUPTED_MESSAGE };
   }
 }
 

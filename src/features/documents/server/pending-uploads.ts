@@ -401,11 +401,12 @@ export async function sweepPendingUploads(
     }
 
     const cutoff = new Date(Date.now() - olderThanMs);
+    const isOld = {
+      createdAt: { lt: cutoff },
+      OR: [{ claimedAt: null }, { claimedAt: { lt: cutoff } }],
+    };
     const old = await prisma.pendingUpload.findMany({
-      where: {
-        createdAt: { lt: cutoff },
-        OR: [{ claimedAt: null }, { claimedAt: { lt: cutoff } }],
-      },
+      where: isOld,
       orderBy: { createdAt: "asc" },
       take: SWEEP_BATCH_SIZE,
       select: { id: true, storagePath: true },
@@ -435,8 +436,10 @@ export async function sweepPendingUploads(
       }
     }
 
+    // Asked again: a close or a deletion may have taken one meanwhile, and its
+    // new placeholder needs the record.
     const removed = await prisma.pendingUpload.deleteMany({
-      where: { id: { in: done.map((row) => row.id) } },
+      where: { id: { in: done.map((row) => row.id) }, ...isOld },
     });
     return removed.count;
   } catch (error) {

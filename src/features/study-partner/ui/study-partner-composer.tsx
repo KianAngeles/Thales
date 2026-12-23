@@ -229,6 +229,15 @@ export function StudyPartnerComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when a new upload result arrives, not on every onAttachmentChange identity change
   }, [uploadState]);
 
+  // A suggested prompt and the header act without going through this form.
+  const [seenSending, setSeenSending] = useState(sending);
+  const [seenDocumentId, setSeenDocumentId] = useState(groundedDocumentId);
+  if (sending !== seenSending || groundedDocumentId !== seenDocumentId) {
+    setSeenSending(sending);
+    setSeenDocumentId(groundedDocumentId);
+    if (sending || groundedDocumentId !== seenDocumentId) setPassedUpload(uploadState);
+  }
+
   const uploadMessage = uploading
     ? droppedWhileUploading ? "Wait for this upload to finish, then add the next PDF." : null
     : uploadState !== passedUpload ? uploadState.message : null;

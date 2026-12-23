@@ -11,8 +11,9 @@ import { supabaseUrl } from "@/src/lib/config/public-env";
 // addresses, and adding or removing any file, which their own sessions can't do.
 //
 // The key is optional in `config/env.ts` for the same reason it is checked
-// rather than asserted here: without it, only those two are refused. Every other
-// feature is session-scoped, so failing startup would be the wrong trade.
+// rather than asserted here: without it, uploads and account deletion are
+// refused, and other deletions succeed but leave their files in storage. Every
+// other feature is session-scoped, so failing startup would be the wrong trade.
 
 const serviceRoleKey = env.supabaseServiceRoleKey;
 

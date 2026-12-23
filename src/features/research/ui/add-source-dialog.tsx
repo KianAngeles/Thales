@@ -108,12 +108,13 @@ export function AddSourceDialog({
 
   useEffect(() => {
     // Consume the request when the existing dialog closes, so the same link
-    // can open it again without losing the workspace URL.
+    // can open it again without losing the workspace URL. Again when an upload
+    // ends: a link clicked meanwhile puts the parameter back, unseen here.
     if (!openRequested || open) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("upload");
     window.history.replaceState(null, "", url);
-  }, [openRequested, open]);
+  }, [openRequested, open, uploading]);
 
   // Followed here instead of with a `key`: a new dialog would stop an upload
   // that is still running and lose what the last one found.
