@@ -36,7 +36,10 @@ vi.mock("@/src/lib/config/public-env", () => ({
 }));
 vi.mock("@/src/ui/app/notice-toast", () => ({ NoticeToast: () => null }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`redirect ${url}`); } }));
+vi.mock("next/navigation", () => {
+  const redirect = (url: string) => { throw new Error(`redirect ${url}`); };
+  return { redirect, permanentRedirect: redirect, notFound: () => { throw new Error("not found"); } };
+});
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   cookies: async () => ({
@@ -191,6 +194,36 @@ const signupPage = async (query: { notice?: string; next?: string } = {}) =>
 const onboardingPage = async () =>
   (await import("@/app/(auth)/onboarding/page")).default({ searchParams: Promise.resolve({}) });
 const sessions = () => import("@/src/server/auth/session");
+/** The page alone: following a link inside the app doesn't run the shell's own check again. */
+const openPage = async (path: string): Promise<unknown> => {
+  const { pathname, searchParams } = new URL(path, "http://localhost");
+  const pages: Record<string, () => Promise<{ default: unknown }>> = {
+    "/home": () => import("@/app/(app)/home/page"),
+    "/library": () => import("@/app/(app)/library/page"),
+    "/study": () => import("@/app/(app)/study/page"),
+    "/quizzes": () => import("@/app/(app)/quizzes/page"),
+    "/flashcards": () => import("@/app/(app)/flashcards/page"),
+    "/research": () => import("@/app/(app)/research/page"),
+    "/study-partner": () => import("@/app/(app)/study-partner/page"),
+  };
+  const page = (await pages[pathname]()).default as (props: object) => Promise<unknown>;
+  return page({ params: Promise.resolve({}), searchParams: Promise.resolve(Object.fromEntries(searchParams)) });
+};
+const LINKS = [
+  "/library", "/study", "/quizzes", "/quizzes?set=mine", "/flashcards", "/flashcards?set=mine",
+  "/research", "/study-partner", "/study-partner?session=mine",
+];
+/** Every address on the way, from the link to the page that shows itself. */
+async function follow(path: string) {
+  const trail = [path];
+  for (;;) {
+    const at = new URL(trail.at(-1)!, "http://localhost");
+    const next = await redirectOf(() => at.pathname === "/login" ? loginPage(Object.fromEntries(at.searchParams)) : openPage(trail.at(-1)!));
+    if (next === "stayed") return trail;
+    trail.push(next);
+    expect(trail.length, trail.join(" -> ")).toBeLessThan(5);
+  }
+}
 const guard = async (mode: "json" | "redirect") =>
   (await import("@/src/server/guards/require-api-user")).requireApiUser(request("/api/x"), { mode, next: "/library" });
 const credentials = () => {
@@ -333,7 +366,16 @@ describe.each(refusedStudents)("%s", (_who, arrive) => {
     await expect(redirectOf(auth.requireOnboardedAppUser)).resolves.toBe(refused);
     await expect(redirectOf(auth.resolveAppShellViewer)).resolves.toBe(refused);
     await expect(redirectOf(onboardingPage)).resolves.toBe(refused);
-    await expect(auth.getOptionalOnboardedAppUser()).resolves.toBeNull();
+    await expect(redirectOf(auth.getOptionalOnboardedAppUser)).resolves.toBe(refused);
+  });
+
+  it.each(["/home", ...LINKS])("is told why when they click to %s from an open page", async (link) => {
+    const trail = await follow(link);
+
+    // The sign-in page is where it ends: it shows itself, with the message.
+    expect(trail.at(-1)).toBe("/login?notice=invite-only");
+    expect(trail.filter((path) => path.startsWith("/login"))).toHaveLength(1);
+    expect((await loginPage({ notice: "invite-only" })).props.notice?.message).toBe(INVITE_ONLY);
   });
 
   it("gets no further in the API", async () => {
@@ -373,6 +415,18 @@ describe.each(refusedStudents)("%s", (_who, arrive) => {
     }
     // Told why, even when a page's own redirect dropped the notice.
     expect((await loginPage({ next: "/library" })).props.notice?.message).toBe(INVITE_ONLY);
+  });
+});
+
+describe("a visitor who isn't signed in", () => {
+  it.each(["true", "false"])("still gets empty pages, with the switch %s", async (inviteOnly) => {
+    mocks.inviteOnly = inviteOnly;
+
+    await expect((await sessions()).getOptionalOnboardedAppUser()).resolves.toBeNull();
+    for (const link of ["/home", "/library", "/study", "/study-partner"]) {
+      await expect(follow(link)).resolves.toEqual([link]);
+    }
+    await expect(follow("/quizzes")).resolves.toEqual(["/quizzes", "/study"]);
   });
 });
 
@@ -513,6 +567,27 @@ describe("with the switch off", () => {
     });
     await expect(emails()).resolves.toEqual(["lee@example.com", "sam@example.com"]);
     expect(deletions()).toEqual([]);
+  });
+
+  it("every page opens for a student who isn't on the list, with their own work", async () => {
+    const { id } = await account(LEE, "lee@example.com");
+    await prisma.document.create({ data: { title: "Sleep", content: "Notes about sleep.", userId: id } });
+    signedInAs(viaGoogle(LEE, "lee@example.com"));
+
+    await without("InvitedEmail", async () => {
+      await expect((await sessions()).getOptionalOnboardedAppUser()).resolves.toMatchObject({ id });
+      for (const link of ["/home", "/library", "/study", "/research", "/study-partner"]) {
+        await expect(follow(link)).resolves.toEqual([link]);
+      }
+      const { listDocumentPageForCurrentUser } = await import("@/src/features/documents/server/documents");
+      expect(JSON.stringify(await listDocumentPageForCurrentUser())).toContain("Sleep");
+    });
+  });
+
+  it("someone signed in without an account still gets empty data", async () => {
+    signedInAs(viaGoogle(LEE, "lee@example.com"));
+
+    await expect((await sessions()).getOptionalOnboardedAppUser()).resolves.toBeNull();
   });
 
   it("the link to Google doesn't ask for an account first", async () => {

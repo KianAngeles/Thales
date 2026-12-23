@@ -21,7 +21,7 @@ The first live version is for a few invited testers. All students share the same
 - **The list:** each email shows "Joined" or "Not yet", with a Remove button that asks first. (**My call**: asking first)
 - **Sign-in while on:** Google only. The email and password form is hidden, and the server refuses it too.
 - **Not invited:** back to the sign-in page with a plain message, signed out. No Thales account is made. The sign-in record that Supabase made is deleted.
-- **Removed:** access ends at the next page or request. Their work is kept. Inviting them again brings it back.
+- **Removed:** access ends at the next page or request. Their work is kept. Inviting them again brings it back. A link in a page that is already open takes them to the sign-in page with the same message, not to empty pages that look as if their work was deleted.
 - **When off:** sign-in works exactly as today, and the owner's section says the list isn't in use.
 
 ## Constraints

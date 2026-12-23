@@ -74,7 +74,8 @@ export async function mayUseThales(email: string): Promise<boolean>; // true whe
   - Callback, invited: the account is made as today.
   - Callback, not invited: no `User` row, signed out, `/login?notice=invite-only`, in both the normal and the popup flow. The Supabase record is deleted with the admin client only when no `User` row has that auth id or that email. If the deletion fails, the student is still refused and it's logged.
   - Callback: needs a Google identity whose email is the account's email. Otherwise refused, with nothing deleted.
-  - `requireAppUser`, `requireOnboardedAppUser`, `resolveAppShellViewer` and the onboarding page send a refused student to `/login?notice=invite-only`. `getOptionalOnboardedAppUser` gives null.
+  - `requireAppUser`, `requireOnboardedAppUser`, `getOptionalOnboardedAppUser`, `resolveAppShellViewer` and the onboarding page send a refused student to `/login?notice=invite-only`. `getOptionalOnboardedAppUser` still gives null to a visitor who isn't signed in.
+  - A removed student who follows a link from an open page to Library, Study, Quizzes, Flashcards, Research or Study Partner gets the message each time, without a loop.
   - The login page shows itself to a refused student and doesn't redirect them.
   - `requireApiUser`: 403 with the message for `json`, the login page for `redirect`.
   - A refused student's chat message and generation reach no AI provider and change no usage row.

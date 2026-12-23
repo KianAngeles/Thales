@@ -96,6 +96,10 @@ export const requireOnboardedAppUser = cache(async () => {
  * pages an anonymous visitor is allowed to browse, which return empty data
  * rather than redirecting.
  *
+ * A signed-in student who isn't invited is told so instead. Following a link
+ * doesn't run the shell's check again, and empty pages would look as if their
+ * work was deleted. So nothing the sign-in page needs may call this.
+ *
  * Do not short-circuit before `getCurrentUserState()`. It reads cookies, and
  * that read is the only thing keeping these pages dynamic. Returning early
  * without it would let the anonymous render be prerendered at build time and
@@ -103,6 +107,10 @@ export const requireOnboardedAppUser = cache(async () => {
  */
 export const getOptionalOnboardedAppUser = cache(async () => {
   const currentUser = await getCurrentUserState();
+
+  if (currentUser?.refused) {
+    redirect("/login?notice=invite-only");
+  }
 
   if (!currentUser?.appUser?.onboardingCompleted) {
     return null;
