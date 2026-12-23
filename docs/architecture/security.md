@@ -71,8 +71,9 @@ response you hand back.
 
 **Every `/api` route must call the guard.** `proxy.ts`'s matcher deliberately
 excludes `/api`, and the onboarding check needs Prisma, which the proxy has no
-business reaching. Six routes each carried their own copy of that check before
-it existed; duplicating an authorization check is worse than duplicating
+business reaching. The exceptions are the sign-in routes, the health check, and the two
+routes a browser posts reports to. Routes once carried their own copy of that
+check; duplicating an authorization check is worse than duplicating
 anything else, because forgetting to copy it fails open and silently.
 
 The guard also hands back the Supabase client it built, so a route needing one
@@ -92,12 +93,51 @@ after the fetch.
 await prisma.document.findFirst({ where: { id, userId: appUser.id } });
 ```
 
-Around 124 such filters exist. Keeping all queries inside `features/*/server/`
+`test/another-student-refused.test.ts` runs every server action and API route
+that takes an id as a student the id does not belong to, against the real
+schema in memory. A new one fails the test until it is added there.
+
+Keeping all queries inside `features/*/server/`
 is what makes that auditable: there is one layer to read, and a query outside it
 is visible as a layering violation before it is a security question.
 
 Non-owned records resolve through `notFound()` rather than a 403, so the
 existence of another user's document is not observable.
+
+### The database's own rules
+
+Supabase also offers the database to browsers directly, through its public API
+and the public `anon` key. The app never uses that, and it is closed twice:
+
+- **No permissions.** The `anon` and `authenticated` roles have none on any
+  table.
+- **Row level security is on for every table, with no policies,** so those roles
+  would see no rows even if a permission were granted by mistake. Prisma
+  connects as the tables' owner, which these rules do not apply to: they are a
+  second lock, and the `userId` filter stays the check that counts.
+
+A migration that creates a table must also turn this on:
+`ALTER TABLE "Name" ENABLE ROW LEVEL SECURITY;`.
+`test/row-level-security.test.ts` runs every migration and fails if one forgot.
+
+## File storage
+
+One private bucket, `documents`: PDFs only, 20 MB each. A signed-in student can
+add, read and delete files only in the folder named after their own auth user
+id. Nobody can overwrite a file. The rules are in `supabase/storage.sql`, to run
+once in a new Supabase project's SQL editor; Prisma does not run it.
+
+## Database connections
+
+**The live app must use Supabase's pooled address** in `DATABASE_URL`: the
+transaction pooler, port 6543. Every server opens its own connections, and the
+direct address runs out of them quickly. `DIRECT_URL` is for migrations only.
+
+`lib/db/client.ts` keeps at most 5 connections per server, waits 10 seconds for
+one, closes idle ones after 30 seconds, and gives up on a query after 30
+seconds. None of this limits an AI call: those run between queries, with no
+connection held. The query limit is kept by the app. A `statement_timeout`
+would be a session setting, which the pooler can pass on to another server.
 
 ## Rate limiting
 
@@ -107,10 +147,16 @@ request.
 | Rule | Limit | Keyed on |
 | --- | --- | --- |
 | `signIn` | 10 / 5 min | submitted email |
+| `signInNetwork` | 30 / 5 min | network address |
 | `signUp` | 5 / hour | submitted email |
+| `signUpNetwork` | 100 / 10 min | network address |
 | `export` | 5 / hour | user id |
 | `chat` | 30 / min | user id |
 | `upload` | 20 / 10 min | user id |
+| `researchSearch` | 30 / 5 min | user id |
+| `researchImport` | 60 / hour | user id |
+| `researchPdfFetch` | 20 / hour | user id |
+| `researchFlag` | 30 / hour | user id |
 
 Sign-in is keyed on the submitted email because a sign-in attempt has no user id
 yet — establishing one is what it is trying to do.
@@ -176,21 +222,34 @@ it" is not an authorization check.
 DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and a
 `Permissions-Policy` denying camera, microphone, and geolocation.
 
-**There is no Content-Security-Policy, deliberately.** It is the header that
-matters most and also the one that breaks an app silently: react-pdf loads a
-worker, the Supabase client opens its own connections, Tailwind injects styles.
-A policy nobody has exercised in a real browser is either loose enough to be
-meaningless or tight enough to break the document viewer in a way no build step
-catches. Adding one is worthwhile — as a change that can be verified against a
-running page.
+**There is a Content-Security-Policy.** `proxy.ts` sets it on every page with a
+fresh nonce per request, from `server/security/csp.ts`. Scripts need the nonce,
+images and fonts come only from the app itself, connections go only to the app
+and to Supabase, and nothing may frame the app. It is enforced in production (unless `CSP_REPORT_ONLY=true`)
+and report-only in development. Browsers report violations to
+`/api/csp-report`.
+
+## Text sent to an AI
+
+A document, paper or web page can hold text written to steer a model. Three
+things limit what that can do:
+
+- **Every prompt that carries such text says it is study material** and that
+  instructions inside it must be ignored: `STUDY_MATERIAL_RULE` in
+  `lib/ai/prompt/study-material.ts`, placed ahead of the text.
+  `test/study-material-rule.test.ts` checks the prompts. It is an instruction,
+  not a guarantee; a model can still be fooled.
+- **A reply can do nothing by itself.** It is shown or saved for the student who
+  asked. No model is given tools, other students' data, or a way to act.
+- **Links in a reply open only http and https sites, or the app's own pages.**
+  Anything else shows as plain text. The rule is in `study-partner-markdown.tsx`,
+  the one place AI Markdown is rendered. Raw HTML is never rendered, and the
+  policy above blocks images from other sites.
 
 ## Known gaps
 
-- **No CSP** (above).
 - **Google-only accounts cannot set a password.** The settings row says Google
   cannot be disconnected until a password is set, and nothing offers a way to
   set one. Carried over from the settings plan; see
   `docs/settings-implementation.md`.
-- **No tests.** `typecheck`, `lint`, and `build` are the entire safety net.
-- **Rate limits are per-user, not per-IP.** Unauthenticated abuse of routes
-  outside sign-in is uncapped.
+- **Limits on signed-in actions are per user, not per network.**

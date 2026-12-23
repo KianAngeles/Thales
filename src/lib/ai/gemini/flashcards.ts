@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import {
   geminiApiKey,
@@ -33,6 +34,7 @@ function buildFlashcardPrompt(input: GenerateGeminiFlashcardsInput) {
   return [
     "You are generating study flashcards for a student.",
     "Stay grounded in the provided material only.",
+    STUDY_MATERIAL_RULE,
     "Return cards that are concise, accurate, and useful for active recall.",
     "Rules:",
     studySetCountRule("flashcards", input.count),

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import {
   geminiApiKey,
@@ -27,6 +28,7 @@ function buildSummaryPrompt(input: GenerateGeminiSummaryInput) {
   return [
     "You are generating a study summary for a student.",
     "Stay grounded in the provided material only.",
+    STUDY_MATERIAL_RULE,
     "Write in plain text using exactly these sections:",
     "Overview",
     "Key Points",

@@ -21,6 +21,15 @@ const pool =
   globalForPrisma.pgPool ??
   new Pool({
     connectionString,
+    // Per server. Supabase's pooler shares the real connections between
+    // servers, so each one keeps few.
+    max: 5,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+    // Counts one query, never an AI call: those run between queries, with no
+    // connection held. Not `statement_timeout`, a session setting that the
+    // transaction pooler would pass on to whoever gets the connection next.
+    query_timeout: 30_000,
   });
 
 const prisma =

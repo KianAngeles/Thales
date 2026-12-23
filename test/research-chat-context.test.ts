@@ -13,6 +13,7 @@ import {
   MAX_CARD_LIMITATIONS,
   MAX_SYNTHESIS_SOURCES,
 } from "@/src/features/research/domain/limits";
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { truncateGrounding } from "@/src/lib/ai/grounding/fallback";
 import {
   buildResearchChatContext,
@@ -77,6 +78,10 @@ describe("buildResearchChatContext", () => {
     expect(ctx!.notSent).toHaveLength(10);
 
     const text = ctx!.document.extractedText;
+    // Ahead of the papers' own text, with the app's other rules.
+    expect(ctx!.document.hasOwnRules).toBe(true);
+    expect(text.indexOf(STUDY_MATERIAL_RULE)).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf(STUDY_MATERIAL_RULE)).toBeLessThan(text.indexOf("=== [S1] ==="));
 
     expect(text).toContain("The 2 sources:");
     expect(text).toContain("=== [S1] ===");

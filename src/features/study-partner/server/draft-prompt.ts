@@ -1,3 +1,4 @@
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
 import {
   resolveFallbackGrounding,
@@ -55,6 +56,7 @@ export function buildFallbackDraftMessages(
   const systemLines = [
     "You are Thales Study Partner, an AI study assistant inside a document-centered workspace.",
     "Be clear, practical, and academically grounded.",
+    ...(input.document?.hasOwnRules ? [] : [STUDY_MATERIAL_RULE]),
     "",
     "Rules:",
     "- If document material is provided below, stay grounded in it and say plainly when the answer is not supported by that material.",

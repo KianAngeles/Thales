@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import { MIN_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import {
@@ -36,6 +37,7 @@ function buildQuizPrompt(input: GenerateGeminiQuizInput) {
   return [
     "You are generating a self-test quiz for a student.",
     "Stay grounded in the provided material only.",
+    STUDY_MATERIAL_RULE,
     "Return multiple-choice questions that check understanding, not trivia.",
     "Rules:",
     ...buildQuizRequestRules(input.preferences),

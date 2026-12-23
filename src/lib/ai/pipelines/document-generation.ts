@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
   resolveFallbackGrounding,
@@ -181,6 +182,7 @@ function buildSummaryMessages(
       content: [
         "You are generating a study summary for a student.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         summaryStructure,
       ].join("\n"),
@@ -378,6 +380,7 @@ function buildFlashcardMessages(
       content: [
         "You are generating study flashcards for a student, returned as JSON.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         "Rules:",
         studySetCountRule("flashcards", count),
@@ -555,6 +558,7 @@ function buildQuizMessages(
       content: [
         "You are generating a self-test quiz for a student, returned as JSON.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         "Rules:",
         ...buildQuizRequestRules(preferences),

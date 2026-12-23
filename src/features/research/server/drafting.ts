@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DraftAssistMode } from "@prisma/client";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
@@ -313,6 +314,7 @@ export function buildProsePrompt(
   return [
     ...(options.strict ? CITATION_STRICT_PREFIX : []),
     ...task,
+    STUDY_MATERIAL_RULE,
     ...(diagram ? [DIAGRAM_REQUEST[diagram]] : []),
     ...contextLines(input),
     "Rules:",
@@ -334,6 +336,7 @@ export function buildCoachPrompt(
   return [
     ...(options.strict ? [...CITATION_STRICT_PREFIX, ...ADVICE_MOOD_STRICT_PREFIX] : []),
     "You are coaching a student who is writing one section of their own paper. You do not write any of it. You ask the questions that move their writing forward.",
+    STUDY_MATERIAL_RULE,
     ...contextLines(input),
     studentText.length > 0
       ? `What the student has written for this section so far:\n"""\n${studentText}\n"""`
