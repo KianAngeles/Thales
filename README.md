@@ -49,6 +49,24 @@ When it is absent, the server derives the limiter key from an existing
 server-only database or service-role credential so raw account and network
 identifiers are never stored.
 
+## Invite-only
+
+Two settings decide who may use Thales.
+
+- `INVITE_ONLY`: whether only invited emails may use it. Leave it unset and it is
+  on in production and off otherwise. `false` turns it off, so anyone can sign
+  in. Any other value turns it on.
+- `OWNER_EMAIL`: your own email. It is always let in while invite-only is on.
+  Without it, only invited emails get in and the server logs an error.
+
+```bash
+INVITE_ONLY=true
+OWNER_EMAIL=owner@example.com
+```
+
+Both are server-only. Set the real values in `.env` locally and in the hosting
+platform's secret store, never in the repository.
+
 ## Content Security Policy
 
 Production responses enforce a request-nonce CSP from `proxy.ts`. Next.js 16
