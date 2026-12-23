@@ -11,7 +11,7 @@ import { LibraryGroup, OUTCOME_TEXT, librarySelectable, libraryKey } from "@/src
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
 import { OpenPaperLink } from "@/src/features/research/ui/open-paper-link";
 import {
-  AddPdfButton, DROP_TARGET_CLASS, uploadSourcePdf, useRowPdfDrop, type RowUpload,
+  AddPdfButton, DROP_TARGET_CLASS, useRowPdfDrop, useRowPdfUploads, type RowUpload,
 } from "@/src/features/research/ui/row-pdf-upload";
 import { Button } from "@/src/ui/button";
 
@@ -115,7 +115,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
   const canAct = Boolean(sessionId && messageId);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [anyway, setAnyway] = useState<ReadonlySet<string>>(new Set());
-  const [uploads, setUploads] = useState<ReadonlyMap<string, RowUpload>>(new Map());
+  const { uploads, upload: uploadPdf } = useRowPdfUploads(projectId, pdfSaved);
   const { dropTarget, dropProps: rowDropProps } = useRowPdfDrop();
   // Bumped after a PDF lands on a row, so the reading quote is planned again.
   const [readVersion, setReadVersion] = useState(0);
@@ -212,24 +212,16 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
     }
   }
 
-  function setUpload(key: string, upload: RowUpload) {
-    setUploads((current) => new Map(current).set(key, upload));
-  }
-
-  // The same path as uploading on the source (ui/row-pdf-upload.tsx).
-  async function uploadPdf(key: string, sourceId: string, file: File) {
-    setUpload(key, { busy: true, error: null });
-    const result = await uploadSourcePdf(projectId, sourceId, file);
-    if (!result.saved) return setUpload(key, { busy: false, error: result.error });
+  function pdfSaved(key: string, textExtracted: boolean) {
     setOutcomes((current) => {
       const next = new Map(current);
       const outcome = next.get(key);
-      if (outcome) next.set(key, { ...outcome, pdf: "saved", noText: !result.textExtracted });
+      if (outcome) next.set(key, { ...outcome, pdf: "saved", noText: !textExtracted });
       return next;
     });
-    setUpload(key, { busy: false, error: null });
     refreshAfterQuote();
     setReadVersion((value) => value + 1);
+    return null;
   }
 
   function dropProps(key: string, sourceId: string) {

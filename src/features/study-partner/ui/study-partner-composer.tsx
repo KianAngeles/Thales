@@ -12,6 +12,7 @@ import {
   uploadPdfForComposerAction,
   type ComposerUploadState,
 } from "@/src/features/documents/actions/uploads";
+import { uploadStepText, usePdfUpload } from "@/src/features/documents/ui/upload-progress";
 import { AttachmentCard } from "@/src/features/study-partner/ui/attachment-card";
 import {
   CheckIcon,
@@ -122,10 +123,12 @@ export function StudyPartnerComposer({
     StudyPartnerFormState,
     FormData
   >(sendStudyPartnerMessageAction, {});
-  const [uploadState, uploadAction, uploading] = useActionState<
-    ComposerUploadState,
-    FormData
-  >(uploadPdfForComposerAction, {});
+  const {
+    state: uploadState,
+    submit: submitUpload,
+    pending: uploading,
+    step: uploadStep,
+  } = usePdfUpload<ComposerUploadState>(uploadPdfForComposerAction, {});
 
   const [open, setOpen] = useState(false);
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
@@ -143,17 +146,29 @@ export function StudyPartnerComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachTriggerRef = useRef<HTMLButtonElement>(null);
 
+  function sendChosenFile() {
+    const input = fileInputRef.current;
+
+    setUploadingFileName(input?.files?.[0]?.name ?? null);
+    uploadFormRef.current?.requestSubmit();
+    // The form was read just now. Emptied, the picker reports the same file
+    // when it is chosen again after a failure.
+    if (input) {
+      input.value = "";
+    }
+  }
+
   useImperativeHandle(ref, () => ({
     submitFile(file: File) {
-      if (!fileInputRef.current || !uploadFormRef.current) {
+      // One at a time, so the card keeps showing the file being sent.
+      if (uploading || !fileInputRef.current || !uploadFormRef.current) {
         return;
       }
 
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(file);
       fileInputRef.current.files = dataTransfer.files;
-      setUploadingFileName(file.name);
-      uploadFormRef.current.requestSubmit();
+      sendChosenFile();
     },
     restoreDraft(message: string) {
       const textarea = textareaRef.current;
@@ -340,11 +355,11 @@ export function StudyPartnerComposer({
                 ) : (
                   <UploadIcon className="size-4 shrink-0" />
                 )}
-                {uploading ? "Uploading..." : "Upload a new PDF"}
+                {uploadStep ? uploadStepText(uploadStep) : uploading ? "Uploading..." : "Upload a new PDF"}
               </button>
             </div>
 
-            {uploadState.message ? (
+            {!uploading && uploadState.message ? (
               <p
                 role="alert"
                 className="px-2.5 pb-1 pt-1.5 text-meta text-warning"
@@ -360,6 +375,7 @@ export function StudyPartnerComposer({
             <AttachmentCard
               title={attachmentCardTitle}
               loading={uploading}
+              step={uploadStep}
               onRemove={uploading ? undefined : () => selectDocument("", "")}
             />
           ) : null}
@@ -425,16 +441,13 @@ export function StudyPartnerComposer({
         </div>
 
         {allowDocumentSelection ? (
-          <form ref={uploadFormRef} action={uploadAction} className="hidden">
+          <form ref={uploadFormRef} onSubmit={submitUpload} className="hidden">
             <input
               ref={fileInputRef}
               type="file"
               name="file"
               accept="application/pdf,.pdf"
-              onChange={() => {
-                setUploadingFileName(fileInputRef.current?.files?.[0]?.name ?? null);
-                uploadFormRef.current?.requestSubmit();
-              }}
+              onChange={sendChosenFile}
             />
           </form>
         ) : null}

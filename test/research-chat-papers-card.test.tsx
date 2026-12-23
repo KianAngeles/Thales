@@ -6,9 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPapersCard } from "@/src/features/research/ui/chat-papers-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
 import { readResearchCard, type PaperCardRow, type PapersCard } from "@/src/features/research/domain/chat-reply";
+import { ADDRESS, InstantXhr } from "@/test/support/fake-upload";
 
-const mocks = vi.hoisted(() => ({ plan: vi.fn(), next: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), attach: vi.fn() }));
+const mocks = vi.hoisted(() => ({ plan: vi.fn(), next: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), attach: vi.fn(), start: vi.fn() }));
 vi.mock("@/src/features/research/actions/scholar", () => ({ attachScholarPdfAction: mocks.attach }));
+vi.mock("@/src/features/documents/actions/pdf-upload", () => ({ startPdfUploadAction: mocks.start }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/src/features/research/actions/source-cards", () => ({
   planMissingCardsAction: mocks.plan, generateNextMissingCardAction: mocks.next,
@@ -17,6 +19,8 @@ vi.mock("@/src/features/research/actions/source-cards", () => ({
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("fetch", mocks.fetch);
+  vi.stubGlobal("XMLHttpRequest", InstantXhr);
+  mocks.start.mockResolvedValue({ uploadId: "up-1", url: ADDRESS });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -224,7 +228,8 @@ it("uploads a PDF on a row through the source upload path, updates that row and 
   expect(mocks.attach.mock.calls[0][0]).toEqual({});
   expect(form.get("projectId")).toBe("p1");
   expect(form.get("sourceId")).toBe("src-1");
-  expect(form.get("file")).toBe(file);
+  expect(form.get("uploadId")).toBe("up-1");
+  expect(form.has("file")).toBe(false);
   expect(screen.queryByRole("button", { name: "Add PDF: Paper 1" })).toBeNull();
   await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
   expect((mocks.plan.mock.calls[1][1] as FormData).getAll("onlySourceIds")).toEqual(["src-1"]);

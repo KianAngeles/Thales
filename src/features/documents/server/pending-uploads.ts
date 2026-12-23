@@ -14,7 +14,13 @@ import {
   documentStorageBucket,
   maxPdfUploadBytes,
 } from "@/src/lib/storage/documents";
-import { PDF_SIZE_MESSAGE, PDF_TYPE_MESSAGE } from "@/src/lib/storage/pdf-rules";
+import {
+  PDF_SIZE_MESSAGE,
+  PDF_TYPE_MESSAGE,
+  TOO_MANY_PENDING_MESSAGE,
+  TOO_MANY_UPLOADS_MESSAGE,
+  UPLOADS_UNAVAILABLE_MESSAGE,
+} from "@/src/lib/storage/pdf-rules";
 import { createSupabaseAdminClient } from "@/src/lib/supabase/admin";
 import { requireOnboardedAppUser, requireUser } from "@/src/server/auth/session";
 import { checkRateLimit, rateLimits } from "@/src/server/guards/rate-limit";
@@ -34,11 +40,6 @@ export const PENDING_UPLOAD_LIFETIME_MS = 3 * 60 * 60_000;
 
 /** How long a pass can be finished. Shorter, so that a finish and the sweep never meet. */
 const FINISH_WINDOW_MS = PENDING_UPLOAD_LIFETIME_MS - 15 * 60_000;
-
-export const UPLOADS_UNAVAILABLE_MESSAGE =
-  "Uploads aren't available right now. Please try again later.";
-const TOO_MANY_UPLOADS_MESSAGE =
-  "You have too many uploads in progress. Wait for one to finish, then try again.";
 
 const MAX_FILE_NAME_LENGTH = 255;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -134,7 +135,7 @@ async function reservePass(data: {
     const used = await readStorageUse(tx, data.userId);
 
     if (used.pendingCount >= MAX_SOURCE_UPLOAD_BATCH) {
-      return { message: TOO_MANY_UPLOADS_MESSAGE };
+      return { message: TOO_MANY_PENDING_MESSAGE };
     }
     if (!hasRoom(used, data.declaredSize)) {
       return { message: STORAGE_FULL_MESSAGE };
@@ -152,7 +153,7 @@ export async function startPdfUpload(
   const limit = await checkRateLimit(rateLimits.upload, appUser.id);
 
   if (!limit.ok) {
-    return { message: "Too many uploads at once. Wait a few minutes and try again." };
+    return { message: TOO_MANY_UPLOADS_MESSAGE };
   }
 
   const authUser = await requireUser();

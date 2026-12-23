@@ -1,7 +1,12 @@
 import "server-only";
 
 import { STORAGE_FULL_MESSAGE } from "@/src/features/documents/domain/storage-space";
-import { PDF_SIZE_MESSAGE, UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
+import {
+  PDF_SIZE_MESSAGE,
+  TOO_MANY_UPLOADS_MESSAGE,
+  UPLOAD_INTERRUPTED_MESSAGE,
+  UPLOADS_UNAVAILABLE_MESSAGE,
+} from "@/src/lib/storage/pdf-rules";
 import {
   DocumentIngestionStatus,
   DocumentOrigin,
@@ -19,7 +24,6 @@ import {
   hasSpaceFor,
   lockStudent,
   recordRealSize,
-  UPLOADS_UNAVAILABLE_MESSAGE,
   type AdminClient,
 } from "@/src/features/documents/server/pending-uploads";
 import { prisma } from "@/src/lib/db/client";
@@ -162,7 +166,7 @@ export async function storePdfBytes(
   const limit = await checkRateLimit(rateLimits.upload, appUser.id);
 
   if (!limit.ok) {
-    return failed("Too many uploads at once. Wait a few minutes and try again.");
+    return failed(TOO_MANY_UPLOADS_MESSAGE);
   }
 
   const authUser = await requireUser();

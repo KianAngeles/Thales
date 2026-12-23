@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Component, startTransition, useState, type ReactNode } from "react";
 import { getRedirectError } from "next/dist/client/components/redirect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,54 +23,9 @@ import {
 } from "@/src/features/documents/ui/documents-upload-context";
 import { sendFormPdfs, sendPdf } from "@/src/features/documents/ui/send-pdf";
 import { UploadPdfForm } from "@/src/features/documents/ui/upload-pdf-form";
+import { ADDRESS, choose, FakeXhr, pdf, settle, tick } from "@/test/support/fake-upload";
 
 const INTERRUPTED = "The upload was interrupted. Check your connection and try again.";
-const ADDRESS = "https://storage.test/upload?token=secret-token";
-
-class FakeXhr {
-  static all: FakeXhr[] = [];
-  upload: { onprogress: ((event: unknown) => void) | null } = { onprogress: null };
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onabort: (() => void) | null = null;
-  status = 0;
-  method = "";
-  url = "";
-  headers: Record<string, string> = {};
-  body: unknown = null;
-  aborted = false;
-
-  constructor() {
-    FakeXhr.all.push(this);
-  }
-  open(method: string, url: string) {
-    this.method = method;
-    this.url = url;
-  }
-  setRequestHeader(name: string, value: string) {
-    this.headers[name.toLowerCase()] = value;
-  }
-  send(body: unknown) {
-    this.body = body;
-  }
-  abort() {
-    this.aborted = true;
-    this.onabort?.();
-  }
-  progress(loaded: number, total: number) {
-    this.upload.onprogress?.({ lengthComputable: true, loaded, total });
-  }
-  respond(status: number) {
-    this.status = status;
-    this.onload?.();
-  }
-}
-
-const pdf = (name = "thesis.pdf", type = "application/pdf") =>
-  new File(["%PDF-1.7"], name, { type });
-
-const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-const settle = (work: () => void) => act(async () => { work(); });
 
 /** The one listener that asks before the page is left, if it is there. */
 function asksBeforeLeaving() {
@@ -254,6 +209,21 @@ describe("sendPdf", () => {
     expect(await sent).toEqual({ message: INTERRUPTED });
   });
 
+  it("gives up when the address hasn't come after 60 seconds", async () => {
+    vi.useFakeTimers();
+    mocks.start.mockReturnValue(new Promise(() => {}));
+    const sent = sendPdf(pdf());
+    let ended = false;
+    void sent.then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(ended).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await sent).toMatchObject({ message: INTERRUPTED });
+    expect(asksBeforeLeaving()).toBe(false);
+    expect(FakeXhr.all).toHaveLength(0);
+  });
+
   it("gives storage a full 60 seconds to answer after the last byte", async () => {
     vi.useFakeTimers();
     const sent = sendPdf(pdf());
@@ -320,12 +290,59 @@ describe("sendFormPdfs", () => {
     ]);
   });
 
-  it("gives the message when a file can't be sent", async () => {
-    const result = sendFormPdfs(formWith(pdf()));
+  it("carries on past a file that can't be sent, and says which one and why", async () => {
+    mocks.start
+      .mockResolvedValueOnce({ uploadId: "up-1", url: ADDRESS })
+      .mockResolvedValueOnce({ uploadId: "up-2", url: ADDRESS })
+      .mockResolvedValueOnce({ uploadId: "up-3", url: ADDRESS });
+    const result = sendFormPdfs(formWith(pdf("a.pdf"), pdf("b.pdf"), pdf("notes.docx", "application/msword"), pdf("d.pdf")));
     await tick();
-    FakeXhr.all[0].onerror?.();
+    FakeXhr.all[0].respond(200);
+    await tick();
+    FakeXhr.all[1].onerror?.();
+    await tick();
+    FakeXhr.all[2].respond(200);
 
-    expect(await result).toEqual({ message: INTERRUPTED });
+    const { form, failed } = await result;
+    expect(form.getAll("uploadId")).toEqual(["up-1", "up-3"]);
+    expect(form.getAll("fileName")).toEqual(["a.pdf", "d.pdf"]);
+    expect(failed).toEqual([
+      { name: "b.pdf", message: INTERRUPTED },
+      { name: "notes.docx", message: "Only PDF files can be uploaded." },
+    ]);
+  });
+
+  it.each([
+    "You have too many uploads in progress. Wait for one to finish, then try again.",
+    "Too many uploads at once. Wait a few minutes and try again.",
+    "Your storage is full (100 MB). Delete a PDF you no longer need, then try again.",
+    "Uploads aren't available right now. Please try again later.",
+  ])("stops when the rest would fail the same way: %s", async (message) => {
+    mocks.start.mockResolvedValueOnce({ uploadId: "up-1", url: ADDRESS }).mockResolvedValue({ message });
+    const result = sendFormPdfs(formWith(pdf("a.pdf"), pdf("b.pdf"), pdf("c.pdf")));
+    await tick();
+    FakeXhr.all[0].respond(200);
+
+    const { form, failed } = await result;
+    expect(form.getAll("uploadId")).toEqual(["up-1"]);
+    expect(failed).toEqual([{ name: "b.pdf", message }, { name: "c.pdf", message }]);
+    expect(mocks.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops when it is aborted, or when the address doesn't come", async () => {
+    const controller = new AbortController();
+    const aborted = sendFormPdfs(formWith(pdf("a.pdf"), pdf("b.pdf")), { signal: controller.signal });
+    await tick();
+    controller.abort();
+    expect((await aborted).failed).toHaveLength(2);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    mocks.start.mockClear().mockReturnValue(new Promise(() => {}));
+    const hung = sendFormPdfs(formWith(pdf("a.pdf"), pdf("b.pdf")));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect((await hung).failed).toHaveLength(2);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -344,16 +361,6 @@ describe("the Library form", () => {
     fireEvent.change(field("collectionId"), { target: { value: "c1" } });
     choose(field("file"), pdf());
     return view;
-  }
-
-  /** jsdom has no file dialog and no DataTransfer, so the list is filled from inside. */
-  function choose(input: HTMLInputElement, file: File) {
-    const inside = (object: object) =>
-      (object as Record<symbol, unknown>)[
-        Object.getOwnPropertySymbols(object).find((key) => key.description?.includes("impl"))!
-      ];
-    (inside(input.files!) as unknown[]).push(inside(file));
-    expect(input.files).toHaveLength(1);
   }
 
   const submit = async () => {
@@ -437,6 +444,19 @@ describe("the Library form", () => {
     // Gone during the next try, so the same reason is announced again.
     await submit();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't look idle while the server answers a form with no file", async () => {
+    let finish!: (state: object) => void;
+    mocks.finish.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    render(libraryForm);
+    await submit();
+    expect(button().disabled).toBe(true);
+    expect(mocks.start).not.toHaveBeenCalled();
+
+    await settle(() => finish({ fieldErrors: { file: "Choose a PDF file to upload." } }));
+    expect(screen.getByRole("alert").textContent).toBe("Choose a PDF file to upload.");
+    expect(button().disabled).toBe(false);
   });
 
   it("doesn't start twice on a double submit", async () => {

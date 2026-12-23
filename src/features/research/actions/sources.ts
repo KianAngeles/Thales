@@ -7,10 +7,12 @@ import {
   ResearchSourceState,
 } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import {
-  MAX_SOURCE_UPLOAD_BATCH,
-  MAX_SOURCES_PER_PROJECT,
-} from "@/src/features/research/domain/limits";
+  sourceCapMessage,
+  summariseUpload,
+  type UploadTally,
+} from "@/src/features/research/domain/upload-summary";
 import {
   manualSourceSchema,
   triageSchema,
@@ -56,6 +58,8 @@ export type SourceFormState = {
   mergeOffers?: UploadMergeOffer[];
   /** Every file that landed, with how its details were found, for the result view. */
   uploads?: UploadedFile[];
+  /** What `message` was built from, so the form can add files it couldn't send. */
+  tally?: UploadTally;
 };
 
 export type UploadedFile = { name: string; sourceId: string; details: UploadDetails };
@@ -119,10 +123,6 @@ function readManualInput(formData: FormData) {
   };
 }
 
-function capMessage() {
-  return `This project already has ${MAX_SOURCES_PER_PROJECT} sources, which is the limit. Remove one before adding another.`;
-}
-
 export async function addManualSourceAction(
   _prevState: SourceFormState,
   formData: FormData,
@@ -149,74 +149,12 @@ export async function addManualSourceAction(
   const result = await createManualSource(appUser.id, projectId, parsed.data);
 
   if (!result.ok) {
-    return { message: capMessage() };
+    return { message: sourceCapMessage() };
   }
 
   revalidatePath(`/research/${projectId}`);
 
   return { saved: true, sourceId: result.id };
-}
-
-/**
- * What a partly-successful batch tells the student.
- *
- * Built from counts and file names rather than from the first failure:
- * "some of them did not work" is not something anyone can act on, and
- * "chapter-2.pdf: Only PDF files can be uploaded" is.
- *
- * Failures are grouped by message rather than listed one per file. The upload
- * rate limit spends a slot per file and the 20 MB ceiling is checked per file,
- * so either one fails every remaining PDF identically — and eight copies of
- * one sentence is a wall the student stops reading before the end of it.
- */
-function summariseUpload(input: {
-  added: number;
-  total: number;
-  duplicateNames: string[];
-  problems: { name: string; message: string }[];
-  capped: boolean;
-}): string {
-  const lines: string[] = [];
-
-  if (input.added > 0) {
-    lines.push(`${input.added} of ${input.total} added.`);
-  }
-
-  if (input.duplicateNames.length === 1) {
-    lines.push(
-      `${input.duplicateNames[0]} is already a source in this project.`,
-    );
-  } else if (input.duplicateNames.length > 1) {
-    lines.push(
-      `${input.duplicateNames.length} of those are already sources in this project.`,
-    );
-  }
-
-  const namesByMessage = new Map<string, string[]>();
-
-  for (const problem of input.problems) {
-    namesByMessage.set(problem.message, [
-      ...(namesByMessage.get(problem.message) ?? []),
-      problem.name,
-    ]);
-  }
-
-  for (const [message, names] of namesByMessage) {
-    lines.push(
-      names.length === 1
-        ? `${names[0]}: ${message}`
-        : `${names.length} files: ${message}`,
-    );
-  }
-
-  // Last, and unattributed to any one file: the cap is a fact about the
-  // project, and pinning it on whichever PDF happened to be next would read
-  // as that file being the problem.
-  if (input.capped) {
-    lines.push(capMessage());
-  }
-
-  return lines.join(" ");
 }
 
 /**
@@ -333,22 +271,19 @@ export async function addUploadedSourceAction(
     revalidatePath(`/research/${projectId}`);
   }
 
+  const tally = { added: addedIds.length, total: files.length, duplicateNames, problems, capped };
+
   // `saved` is what closes the dialog, so it is set only when every file
   // landed. Anything less and the dialog holds with the summary on screen —
   // whatever did land is already behind it, and a batch that quietly swallowed
   // two duplicates would be the same silent loss the batch cap exists to stop.
   if (addedIds.length === files.length) {
-    return { saved: true, sourceId: addedIds[0], uploads };
+    return { saved: true, sourceId: addedIds[0], uploads, tally };
   }
 
   return {
-    message: summariseUpload({
-      added: addedIds.length,
-      total: files.length,
-      duplicateNames,
-      problems,
-      capped,
-    }),
+    message: summariseUpload(tally),
+    tally,
     sourceId: addedIds[0] ?? firstDuplicateId,
     ...(mergeOffers.length ? { mergeOffers } : {}),
     ...(uploads.length ? { uploads } : {}),

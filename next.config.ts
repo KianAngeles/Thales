@@ -26,13 +26,14 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   experimental: {
-    proxyClientMaxBodySize: "20mb",
+    // PDFs don't pass through the app: the browser sends them straight to
+    // storage. The host refuses requests over 4.5 MB, so a larger limit here
+    // would only work on a developer's computer.
+    proxyClientMaxBodySize: "4mb",
     serverActions: {
-      // Next 16.3 exposes one global Server Action limit, not a per-action
-      // override. Completed PDF upload actions need this allowance; auth
-      // actions enforce their much smaller credential limits in their schema
-      // before reaching persistence or an external provider.
-      bodySizeLimit: "20mb",
+      // One limit for every action, because Next has none per action. Auth
+      // actions enforce their much smaller credential limits in their schema.
+      bodySizeLimit: "4mb",
     },
   },
   async headers() {
