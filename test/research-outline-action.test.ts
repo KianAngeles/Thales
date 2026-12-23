@@ -307,7 +307,7 @@ describe("the refusals spend nothing", () => {
 
     const state = await generateBriefsAction({}, form({ projectId: "p1" }));
 
-    expect(state.message).toContain("No AI provider is configured");
+    expect(state.message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 

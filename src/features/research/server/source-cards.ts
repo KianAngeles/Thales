@@ -11,6 +11,7 @@ import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import {
+  aiNotSetUp,
   failureDetailsOf,
   logProviderFailures,
   providerChainError,
@@ -517,9 +518,7 @@ export async function generateSourceCardFromText(
     // way an ordinary card must not spend one of eighteen daily requests —
     // that is property 2, and the direct read is where a student chooses
     // otherwise, knowing the cost.
-    throw new Error(
-      "Source cards are built by Groq or OpenRouter so they cost no Gemini requests, and neither is configured. Add GROQ_API_KEY or OPENROUTER_API_KEY, or use the direct Gemini read on this source.",
-    );
+    throw aiNotSetUp("source-cards", "GROQ_API_KEY");
   }
 
   let citationExamples: string[] = [];
@@ -605,9 +604,7 @@ export async function generateSourceCardFromPdf(
   },
 ): Promise<SourceCardRun> {
   if (!isGeminiConfigured()) {
-    throw new Error(
-      "Gemini is the only model here that can read a PDF directly, and it is not configured. Add GEMINI_API_KEY to use this.",
-    );
+    throw aiNotSetUp("source-cards", "GEMINI_API_KEY");
   }
 
   const refuseGemini = geminiLimit();

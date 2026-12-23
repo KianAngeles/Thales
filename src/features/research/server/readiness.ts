@@ -24,6 +24,7 @@ import type { ResearchArtifactRow } from "./artifacts";
 import type { DraftTabSection } from "./section-draft";
 import type { OutlineSection } from "./sections";
 import type { listSources } from "./sources";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 const MAX_OUTPUT_TOKENS = 4096;
 const MAX_DRAFT_EXCERPT = 1200;
@@ -139,7 +140,7 @@ export function prepareProjectReview(
   ])).digest("hex");
   const blocked = report.missingResearchQuestion ? "Save a research question before running the AI review."
     : report.mode === "structure-only" ? "Save student writing in a section to unlock the AI review."
-      : !isAnyChatProviderConfigured() ? "An AI provider must be configured to run the review." : null;
+      : !isAnyChatProviderConfigured() ? aiNotSetUp("review").message : null;
 
   let excerptedSections = 0;
   const input: ReviewInput = {

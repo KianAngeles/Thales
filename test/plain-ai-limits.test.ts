@@ -217,6 +217,99 @@ describe("when only a retired model or a bad key is to blame", () => {
   });
 });
 
+describe("a scanned PDF when the student prefers Groq", () => {
+  const runs: [string, () => Promise<unknown>][] = [
+    ["a summary", () => generateSummaryWithFallback(scanned(), "GROQ")],
+    ["flashcards", () => generateFlashcardsWithFallback(scanned(), 8, "GROQ")],
+    ["a quiz", () => generateQuizWithFallback(scanned(), undefined, "GROQ")],
+    ["a chat", async () => {
+      for await (const event of streamStudyPartnerReply({ message: "Why?", history: [], document: scanned(), preferredProvider: "GROQ" } as never)) void event;
+    }],
+  ];
+
+  it("is read by Gemini, the only AI that can", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ candidates: [{ content: { parts: [{ text: "What the scan says." }] } }] }));
+
+    expect((await generateSummaryWithFallback(scanned(), "GROQ")).provider).toBe("GEMINI");
+    expect(askedHosts()).toEqual(["generativelanguage.googleapis.com"]);
+  });
+
+  it.each(runs)("asks only Gemini for %s, and says when its free use is gone", async (_what, run) => {
+    answers(wait(5 * 3600), noAnswer);
+
+    expect(await shown(run)).toBe("Thales has used up its free AI for now. Nothing was saved. Come back in about 5 hours.");
+    expect(askedHosts()).toEqual(["generativelanguage.googleapis.com"]);
+  });
+
+  it("is read by Gemini even when a saved summary gives Groq something to work from", async () => {
+    answers(noAnswer, noAnswer);
+    await shown(() => generateFlashcardsWithFallback({ ...scanned(), summary: "What the scan says." }, 8, "GROQ"));
+    expect(askedHosts()).toEqual(["generativelanguage.googleapis.com", "api.groq.com"]);
+  });
+
+  it("never has its saved summary rewritten from itself when Gemini is used up", async () => {
+    answers(wait(5 * 3600), noAnswer);
+    expect(await shown(() => generateSummaryWithFallback({ ...scanned(), summary: "What the scan says." }, "GROQ")))
+      .toBe("Thales has used up its free AI for now. Nothing was saved. Come back in about 5 hours.");
+    expect(askedHosts()).toEqual(["generativelanguage.googleapis.com"]);
+  });
+
+  it("still goes to Groq first when the text can be read", async () => {
+    answers(noAnswer, noAnswer);
+    await shown(() => generateSummaryWithFallback(document(), "GROQ"));
+    expect(askedHosts()[0]).toBe("api.groq.com");
+  });
+});
+
+describe("when no AI is set up", () => {
+  async function without(keys: string[], run: (load: { pipeline: typeof import("@/src/lib/ai/pipelines/document-generation"); chain: typeof import("@/src/features/study-partner/server/chain"); coach: typeof import("@/src/features/research/server/question-coach"); cards: typeof import("@/src/features/research/server/source-cards") }) => Promise<unknown>) {
+    vi.resetModules();
+    const { env } = await import("@/src/lib/config/env");
+    const saved = { ...env };
+    Object.assign(env, Object.fromEntries(keys.map((key) => [key, undefined])));
+    try {
+      const load = {
+        pipeline: await import("@/src/lib/ai/pipelines/document-generation"),
+        chain: await import("@/src/features/study-partner/server/chain"),
+        coach: await import("@/src/features/research/server/question-coach"),
+        cards: await import("@/src/features/research/server/source-cards"),
+      };
+      const { getErrorMessage: message } = await import("@/src/lib/errors");
+      return await run(load).then(() => "NO ERROR", (error: unknown) => message(error, "GENERIC FALLBACK"));
+    } finally {
+      Object.assign(env, saved);
+    }
+  }
+
+  const all = ["geminiApiKey", "groqApiKey", "openrouterApiKey"];
+  const card = {
+    title: "Scan", extractedText: "word ".repeat(400), extractionStatus: DocumentExtractionStatus.READY,
+    researchQuestion: null, field: null,
+  };
+
+  it.each<[string, string[], Parameters<typeof without>[1]]>([
+    ["a summary", all, ({ pipeline }) => pipeline.generateSummaryWithFallback(document())],
+    ["a chat", all, async ({ chain }) => {
+      for await (const event of chain.streamStudyPartnerReply({ message: "Why?", history: [] } as never)) void event;
+    }],
+    ["the question coach", all, ({ coach: module }) => module.runQuestionCoach({
+      topic: "Sleep", field: null, paperType: Object.values(ResearchPaperType)[0], level: Object.values(ResearchLevel)[0],
+    })],
+    ["a source card", all, ({ cards }) => cards.generateSourceCardFromText(card)],
+    ["a scanned PDF with no Gemini", ["geminiApiKey"], ({ pipeline }) => pipeline.generateSummaryWithFallback(scanned())],
+    ["a chat on a scanned PDF with no Gemini", ["geminiApiKey"], async ({ chain }) => {
+      for await (const event of chain.streamStudyPartnerReply({ message: "Why?", history: [], document: scanned() } as never)) void event;
+    }],
+    ["a card read from the PDF with no Gemini", ["geminiApiKey"], ({ cards }) => cards.generateSourceCardFromPdf({
+      ...card, extractedText: "", extractionStatus: DocumentExtractionStatus.INSUFFICIENT, file: { mimeType: "application/pdf", dataBase64: "JVBERi0=" },
+    })],
+  ])("says so plainly for %s, and logs which key is missing", async (_what, keys, run) => {
+    expect(await without(keys, run)).toBe(UNREACHABLE);
+    expect(logged.join("\n")).toMatch(/not set up: .*GEMINI_API_KEY|not set up: .*GROQ_API_KEY/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("OpenRouter", () => {
   it("is off with only a key, and is never asked", async () => {
     answers(noAnswer, noAnswer);

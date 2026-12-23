@@ -3,7 +3,6 @@ import "server-only";
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import {
-  buildScannedPdfMessage,
   resolveFallbackGrounding,
   truncateGrounding,
   type AiDocumentContext,
@@ -25,6 +24,7 @@ import {
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
 import {
+  aiNotSetUp,
   logProviderFailures,
   providerChainError,
   type ProviderFailure,
@@ -340,23 +340,20 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
   const attempts = await buildAttempts(input, grounding);
 
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY.",
-    );
+    throw aiNotSetUp("study-partner");
   }
 
   const failures: ProviderFailure[] = [];
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
-      // Every remaining provider is text-only and there is no text, so the
-      // chain stops here rather than answering ungrounded.
-      // If Gemini was tried first, its failure is the reason.
+      // Every AI left works from text and there is none. Gemini goes first for
+      // such a PDF, so its failure is the reason, or its key is missing.
       if (failures.length > 0) {
         break;
       }
 
-      throw new Error(buildScannedPdfMessage(grounding.documentTitle));
+      throw aiNotSetUp("study-partner", "GEMINI_API_KEY");
     }
 
     const iterator = attempt.run()[Symbol.asyncIterator]();

@@ -24,7 +24,7 @@ import {
   type QuestionCoachResult,
 } from "@/src/features/research/domain/question";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
-import { logProviderFailures, providerChainError, type ProviderFailure } from "@/src/lib/ai/provider-errors";
+import { aiNotSetUp, logProviderFailures, providerChainError, type ProviderFailure } from "@/src/lib/ai/provider-errors";
 
 // The question coach: one ADVICE-level call, no document, no sources.
 //
@@ -222,9 +222,7 @@ export async function runQuestionCoach(
   const attempts = await attemptsForTurn(buildAttempts(), preferredProvider);
 
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before running the coach.",
-    );
+    throw aiNotSetUp("question-coach");
   }
 
   let lastRejection: "unparseable" | "citation" = "unparseable";

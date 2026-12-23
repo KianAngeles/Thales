@@ -2,7 +2,6 @@ import "server-only";
 
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
-  buildScannedPdfMessage,
   resolveFallbackGrounding,
   truncateGrounding,
   type AiDocumentContext,
@@ -10,6 +9,7 @@ import {
 } from "@/src/lib/ai/grounding/fallback";
 import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
+  aiNotSetUp,
   logProviderFailures,
   providerChainError,
   type ProviderFailure,
@@ -86,21 +86,20 @@ async function runChain<T>(
   grounding: FallbackGrounding,
 ): Promise<GenerationResult<T>> {
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY.",
-    );
+    throw aiNotSetUp("generation");
   }
 
   const failures: ProviderFailure[] = [];
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
-      // Gemini could have read the PDF and failed, so its failure is the reason.
+      // Every AI left works from text and there is none. Gemini goes first for
+      // such a PDF, so its failure is the reason, or its key is missing.
       if (failures.length > 0) {
         break;
       }
 
-      throw new Error(buildScannedPdfMessage(grounding.documentTitle));
+      throw aiNotSetUp("generation", "GEMINI_API_KEY");
     }
 
     try {
@@ -251,11 +250,14 @@ export async function generateSummaryWithFallback(
 
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
-  // The saved summary is not a reading of the document: at the Gemini limit, a
+  // The saved summary is not a reading of the document: with Gemini out, a
   // scanned PDF's summary would otherwise be replaced by a rewrite of itself.
+  const unsummarised = { ...document, summary: null };
+  const withoutSummary = resolveFallbackGrounding(unsummarised);
+
   return runChain(
-    await attemptsForTurn(attempts, preferredProvider, { ...document, summary: null }),
-    grounding,
+    await attemptsForTurn(attempts, preferredProvider, unsummarised),
+    withoutSummary.kind === "unavailable" ? withoutSummary : grounding,
   );
 }
 

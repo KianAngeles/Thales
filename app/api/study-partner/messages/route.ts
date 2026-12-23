@@ -37,6 +37,7 @@ import { buildSessionTitle } from "@/src/features/study-partner/domain/session-t
 import { getErrorMessage } from "@/src/lib/errors";
 import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 function encodeLine(payload: Record<string, unknown>) {
   return new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
@@ -142,10 +143,7 @@ export async function POST(request: NextRequest) {
   if (!isAnyChatProviderConfigured()) {
     return finalizeResponse(
       NextResponse.json(
-        {
-          message:
-            "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
-        },
+        { message: aiNotSetUp("study-partner").message },
         { status: 503 },
       ),
     );

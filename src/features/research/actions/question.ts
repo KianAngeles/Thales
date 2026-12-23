@@ -24,6 +24,7 @@ import {
   runQuestionCoach,
 } from "@/src/features/research/server/question-coach";
 import { getErrorMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // The two entry points of the Question phase: ask the coach, and save what the
 // student settled on.
@@ -82,8 +83,7 @@ export async function runQuestionCoachAction(
   if (!isAnyChatProviderConfigured()) {
     return {
       topic,
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before running the coach.",
+      message: aiNotSetUp("question-coach").message,
     };
   }
 

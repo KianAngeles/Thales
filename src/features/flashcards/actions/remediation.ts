@@ -26,6 +26,7 @@ import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Building a remediation deck from the questions a student keeps getting wrong.
 //
@@ -55,10 +56,7 @@ export async function generateRemediationFlashcardsAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating flashcards.",
-    };
+    return { message: aiNotSetUp("flashcards").message };
   }
 
   const attempt = await prisma.quizAttempt.findFirst({

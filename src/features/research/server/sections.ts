@@ -1,6 +1,6 @@
 import "server-only";
 
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { Prisma, ResearchArtifactKind, type DraftAssistMode, type ResearchTemplate } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { assignmentRefusal } from "@/src/features/research/domain/outline";
@@ -157,7 +157,7 @@ async function nextOrder(userId: string, projectId: string): Promise<number> {
  */
 export function newSectionId(): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-  return "c" + [...randomBytes(24)].map((byte) => alphabet[byte % alphabet.length]).join("");
+  return "c" + Array.from({ length: 24 }, () => alphabet[randomInt(alphabet.length)]).join("");
 }
 
 export type CreateChapterInput = {

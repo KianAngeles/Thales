@@ -685,7 +685,7 @@ describe("the retry loop", () => {
     mocks.isGeminiConfigured.mockReturnValue(false);
 
     await expect(runOutlineBriefs(input)).rejects.toThrow(
-      /No AI provider is configured/,
+      "Thales can't reach its AI right now. Nothing was saved. Please try again later.",
     );
     expect(mocks.completeStructured).not.toHaveBeenCalled();
   });

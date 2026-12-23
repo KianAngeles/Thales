@@ -10,6 +10,7 @@ import {
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import {
+  aiNotSetUp,
   logProviderFailures,
   providerChainError,
   type ProviderFailure,
@@ -101,9 +102,7 @@ export async function runWithRetry<T>(input: {
   logTag: string;
 }): Promise<{ value: T; provider: AiProvider; model: string }> {
   if (input.attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY first.",
-    );
+    throw aiNotSetUp("research");
   }
 
   let bareCitation: BareCitationError | null = null;

@@ -243,8 +243,9 @@ function splitLineIntoCells(line: Line, bodyHeight: number) {
   return cells.filter((cell, index) => cell.length > 0 || index < cells.length - 1);
 }
 
+/** Backslashes right before a bar are doubled, or they would undo its escape and split the cell. */
 function escapeTableCell(cell: string) {
-  return cell.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+  return cell.replace(/(\\*)\|/g, "$1$1\\|").replace(/\s+/g, " ").trim();
 }
 
 function renderTable(rows: string[][]) {

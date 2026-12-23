@@ -13,6 +13,7 @@ import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/cli
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import {
+  aiNotSetUp,
   logProviderFailures,
   providerChainError,
   type ProviderFailure,
@@ -822,9 +823,7 @@ export async function runOutlineBriefs(
   const attempts = await attemptsForTurn(buildAttempts(), preferredProvider);
 
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
-    );
+    throw aiNotSetUp("outline");
   }
 
   // Keyed on the synthesis, not on the pack; and for a section, on its

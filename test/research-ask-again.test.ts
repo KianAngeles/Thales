@@ -244,7 +244,9 @@ describe("POST /api/research/messages/quote", () => {
 
   it("is 503 without a provider, so no price is shown for a turn that cannot run", async () => {
     mocks.configured.mockReturnValue(false);
-    expect((await quote()).status).toBe(503);
+    const response = await quote();
+    expect(response.status).toBe(503);
+    expect((await response.json()).message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     nothingWritten();
   });
 });
@@ -306,7 +308,9 @@ describe("POST /api/research/messages, intent ask-again", () => {
 
   it("is 503 without a provider, writing nothing", async () => {
     mocks.configured.mockReturnValue(false);
-    expect((await ask()).status).toBe(503);
+    const response = await ask();
+    expect(response.status).toBe(503);
+    expect((await response.json()).message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     nothingWritten();
   });
 

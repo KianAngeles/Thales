@@ -1,6 +1,6 @@
 import "server-only";
 
-import { AiProvider } from "@prisma/client";
+import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { resolveFallbackGrounding, type AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
@@ -15,8 +15,17 @@ function needsPdfFile(document: AiDocumentContext | undefined) {
   return resolveFallbackGrounding(document).kind === "unavailable";
 }
 
+/** A PDF with no text of its own. Notes or a summary may exist, but only Gemini can read it. */
+function isScannedPdf(document: AiDocumentContext | undefined) {
+  return needsPdfFile(document) || Boolean(
+    document?.file &&
+    !(document.extractionStatus === DocumentExtractionStatus.READY && document.extractedText.trim()),
+  );
+}
+
 /**
- * The attempts a chain may make, in the student's order.
+ * The attempts a chain may make, in the student's order, except that Gemini
+ * goes first for a PDF nobody else can read.
  *
  * Once the day's Gemini requests are used up, Gemini is left out. Rejects with
  * the usage-limit error when that leaves nobody who could do the work.
@@ -26,7 +35,7 @@ export async function attemptsForTurn<T extends { provider: AiProvider }>(
   preferred?: PreferredProvider,
   document?: AiDocumentContext,
 ): Promise<T[]> {
-  const ordered = orderAttemptsByPreference(attempts, preferred);
+  const ordered = orderAttemptsByPreference(attempts, isScannedPdf(document) ? "GEMINI" : preferred);
   const refuse = geminiLimit();
   const others = ordered.filter((attempt) => attempt.provider !== AiProvider.GEMINI);
 

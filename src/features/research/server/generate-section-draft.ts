@@ -30,6 +30,7 @@ import {
 } from "@/src/features/research/server/section-draft";
 import { getErrorMessage } from "@/src/lib/errors";
 import type { DraftFormState } from "@/src/features/research/actions/draft";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // The one generation core for a section (R5-4, research piece 5). The editor's
 // `generateSectionDraftAction` and the chat's section card both run through it,
@@ -116,10 +117,7 @@ export async function generateSectionDraft(
   const { projectId, sectionId, mode } = input;
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before drafting.",
-    };
+    return { message: aiNotSetUp("draft").message };
   }
 
   const project = await readOwnedProject(appUser.id, projectId);

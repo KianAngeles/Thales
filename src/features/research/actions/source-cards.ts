@@ -27,7 +27,7 @@ import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { mergeEditedCard, readSourceCard } from "@/src/features/research/domain/source-card";
 import { MAX_BATCH_WAIT_SECONDS } from "@/src/features/research/domain/limits";
 import { getErrorMessage } from "@/src/lib/errors";
-import { ProviderChainError } from "@/src/lib/ai/provider-errors";
+import { aiNotSetUp, ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
 
 // Generating one source card, on either path.
@@ -74,10 +74,7 @@ export async function generateSourceCardAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GROQ_API_KEY or OPENROUTER_API_KEY before generating source cards.",
-    };
+    return { message: aiNotSetUp("source-cards", "GROQ_API_KEY").message };
   }
 
   const source = await readOwnedSource(appUser.id, sourceId);
@@ -169,10 +166,7 @@ export async function generateSourceCardFromPdfAction(
   if (!isGeminiConfigured()) {
     // Checked before the confirmation, so the student is never asked to
     // approve a cost that could not have been paid.
-    return {
-      message:
-        "Gemini is the only model here that can read a PDF directly, and it is not configured. Add GEMINI_API_KEY to use this.",
-    };
+    return { message: aiNotSetUp("source-cards", "GEMINI_API_KEY").message };
   }
 
   const source = await readOwnedSource(appUser.id, sourceId);
@@ -295,10 +289,7 @@ export async function planMissingCardsAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GROQ_API_KEY or OPENROUTER_API_KEY before generating source cards.",
-    };
+    return { message: aiNotSetUp("source-cards", "GROQ_API_KEY").message };
   }
 
   // Together, not in turn: a student is looking at "Checking what reading
@@ -430,8 +421,7 @@ export async function generateNextMissingCardAction(
   if (!isAnyChatProviderConfigured()) {
     return {
       status: "stopped",
-      message:
-        "No AI provider is configured yet. Add GROQ_API_KEY or OPENROUTER_API_KEY before generating source cards.",
+      message: aiNotSetUp("source-cards", "GROQ_API_KEY").message,
     };
   }
 
