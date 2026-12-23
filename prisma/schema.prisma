@@ -299,12 +299,14 @@ model Collection {
 /// address. The browser only ever sends back its id, never the path.
 model PendingUpload {
   id           String    @id @default(cuid())
-  userId       String
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Empty once the account is deleted: the address may still work, so the row
+  /// stays for the sweep.
+  userId       String?
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   storagePath  String    @unique
   fileName     String
   declaredSize Int
-  /// When finishing began, so that two requests can't both finish it.
+  /// When finishing, closing or a deletion took it, so that only one of them can.
   claimedAt    DateTime?
   /// When it was saved or refused. It no longer counts for the student's space,
   /// but the row stays until the sweep: once the file is deleted, the address

@@ -1,6 +1,16 @@
 "use server";
 
+import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import {
+  closeTakenPasses,
+  lockStudent,
+  takeOverPasses,
+} from "@/src/features/documents/server/pending-uploads";
+import {
+  removeFilesWithoutPass,
+  type StoredFile,
+} from "@/src/features/documents/server/remove-stored-files";
 import { prisma } from "@/src/lib/db/client";
 import {
   getOptionalUser,
@@ -31,16 +41,6 @@ import { createLogger } from "@/src/lib/logger";
 const mistypedPhrase = "That confirmation did not match. Nothing was deleted.";
 const logger = createLogger("settings.data-privacy");
 
-type StorageRemovalClient = {
-  storage: {
-    from: (bucket: string) => {
-      remove: (
-        paths: string[],
-      ) => Promise<{ error: { message?: string } | null }>;
-    };
-  };
-};
-
 function accountDeletionPartialMessage(storageWarningCount: number) {
   const storageDetail = storageWarningCount
     ? ` ${storageWarningCount} uploaded ${
@@ -51,68 +51,44 @@ function accountDeletionPartialMessage(storageWarningCount: number) {
   return `Your account data was deleted, but the sign-in itself could not be removed.${storageDetail} Contact support to finish closing the account.`;
 }
 
+/** What a deletion has to clear from storage once it is committed. */
+type StoredFiles = { documents: StoredFile[]; passes: Awaited<ReturnType<typeof takeOverPasses>> };
+
 /**
- * Removes every stored PDF belonging to a set of documents.
- *
- * Driven off the `storagePath` the rows already carry rather than by listing
- * the user's storage prefix. Those paths are what the app itself wrote, so this
- * deletes exactly what these documents own and nothing that merely shares a
- * prefix. Failures are counted, never thrown: the database rows are already
- * gone by this point, and refusing to report success over an orphaned object
- * would tell the user their data is still there when it is not.
+ * The first steps of the transaction that deletes a student's documents. The
+ * lock comes first: a save, or a new upload, comes either before all of this or
+ * after it. The paths are read before the delete, because after it there is no
+ * row left to learn them from.
  */
-async function removeStoredFiles(
-  files: Array<{ storageBucket: string | null; storagePath: string | null }>,
-  storageClient?: StorageRemovalClient,
-) {
-  const removable = files.filter(
-    (file): file is { storageBucket: string; storagePath: string } =>
-      Boolean(file.storageBucket && file.storagePath),
+async function claimStoredFiles(tx: Prisma.TransactionClient, userId: string): Promise<StoredFiles> {
+  await lockStudent(tx, userId);
+  const documents = await tx.document.findMany({
+    where: { userId },
+    select: { storageBucket: true, storagePath: true },
+  });
+  const passes = await takeOverPasses(
+    tx,
+    userId,
+    documents.flatMap((document) => document.storagePath ?? []),
   );
 
-  if (removable.length === 0) {
-    return 0;
-  }
+  return { documents, passes };
+}
 
-  const supabase = storageClient ?? (await createServerSupabaseClient());
-  const byBucket = new Map<string, string[]>();
+/**
+ * Clears a deletion's files, after its commit. An address that could still work
+ * gets a placeholder; the other files are removed. Returns how many are still
+ * there. Never throws: the rows are already gone, so a failure here must not
+ * tell the student that their data is still there.
+ */
+async function clearStoredFiles({ documents, passes }: StoredFiles) {
+  const withPass = new Set(passes.map((pass) => pass.storagePath));
+  const left = await Promise.all([
+    closeTakenPasses(passes),
+    removeFilesWithoutPass(documents.filter((file) => !withPass.has(file.storagePath ?? ""))),
+  ]);
 
-  for (const file of removable) {
-    byBucket.set(file.storageBucket, [
-      ...(byBucket.get(file.storageBucket) ?? []),
-      file.storagePath,
-    ]);
-  }
-
-  let warnings = 0;
-
-  for (const [bucket, paths] of byBucket) {
-    // One call per bucket rather than one per file. `remove` takes a list, and
-    // a library of two hundred PDFs is two hundred round trips otherwise.
-    try {
-      const { error } = await supabase.storage.from(bucket).remove(paths);
-
-      if (!error) {
-        continue;
-      }
-
-      warnings += paths.length;
-      logger.error("Stored files could not be removed", {
-        bucket,
-        fileCount: paths.length,
-        message: error.message,
-      });
-    } catch (error) {
-      warnings += paths.length;
-      logger.error("Stored file removal threw", {
-        bucket,
-        fileCount: paths.length,
-        error,
-      });
-    }
-  }
-
-  return warnings;
+  return left[0] + left[1];
 }
 
 /**
@@ -178,32 +154,27 @@ export async function deleteStudyDataAction(
     return { message: mistypedPhrase };
   }
 
-  // Read before the delete: after it there is no row left to learn the path
-  // from, and an object nobody can name is an object nobody can remove.
-  const documents = await prisma.document.findMany({
-    where: { userId: appUser.id },
-    select: { storageBucket: true, storagePath: true },
-  });
-
-  // Declared out here for the same reason clearChatHistoryAction does it: the
-  // count is read after the catch, and a const inside the try is not in scope
-  // there.
-  let projects: { count: number };
+  let deleted: StoredFiles & { projectCount: number };
 
   try {
-    [projects] = await prisma.$transaction([
+    deleted = await prisma.$transaction(async (tx) => {
+      const files = await claimStoredFiles(tx, appUser.id);
+      const where = { userId: appUser.id };
+
       // First, and independent of everything below it in R0. From R2 a
       // project owns sources that point at documents with SetNull, so taking
       // the projects out before the documents avoids nulling columns on rows
       // that are about to be deleted anyway.
-      prisma.researchProject.deleteMany({ where: { userId: appUser.id } }),
-      prisma.progressEvent.deleteMany({ where: { userId: appUser.id } }),
-      prisma.quizSet.deleteMany({ where: { userId: appUser.id } }),
-      prisma.flashcardSet.deleteMany({ where: { userId: appUser.id } }),
-      prisma.summary.deleteMany({ where: { userId: appUser.id } }),
-      prisma.document.deleteMany({ where: { userId: appUser.id } }),
-      prisma.collection.deleteMany({ where: { userId: appUser.id } }),
-    ]);
+      const projects = await tx.researchProject.deleteMany({ where });
+      await tx.progressEvent.deleteMany({ where });
+      await tx.quizSet.deleteMany({ where });
+      await tx.flashcardSet.deleteMany({ where });
+      await tx.summary.deleteMany({ where });
+      await tx.document.deleteMany({ where });
+      await tx.collection.deleteMany({ where });
+
+      return { ...files, projectCount: projects.count };
+    });
   } catch {
     return {
       message:
@@ -211,7 +182,7 @@ export async function deleteStudyDataAction(
     };
   }
 
-  const storageWarningCount = await removeStoredFiles(documents);
+  const storageWarningCount = await clearStoredFiles(deleted);
 
   revalidatePath("/library");
   revalidatePath("/home");
@@ -225,10 +196,10 @@ export async function deleteStudyDataAction(
 
   return {
     ok: true,
-    deletedCount: documents.length,
+    deletedCount: deleted.documents.length,
     // Counted separately rather than folded into deletedCount: a project is
     // not a document, and the toast names the two apart.
-    deletedProjectCount: projects.count,
+    deletedProjectCount: deleted.projectCount,
     storageWarningCount,
   };
 }
@@ -238,14 +209,15 @@ export async function deleteStudyDataAction(
  *
  * The order is deliberate, because the failure directions are not symmetric.
  *
- *   1. `prisma.user.deleteMany`, which cascades every table — documents
- *      included — without treating a duplicate request as an error.
- *   2. Storage through the admin client, after no live document row can point
+ *   1. The database: `user.deleteMany`, which cascades every table — documents
+ *      included — without treating a duplicate request as an error. Only upload
+ *      passes stay, without their owner or file name, for the sweep.
+ *   2. The Supabase auth user, which needs the service role key.
+ *   3. Storage through the admin client, after no live document row can point
  *      at an object being removed.
- *   3. The Supabase auth user, which needs the service role key.
  *
- * Doing 3 before 1 would leave a Prisma row nobody can ever sign in to reach.
- * Doing 2 before 1 can leave live document rows pointing at files that are
+ * Doing 2 before 1 would leave a Prisma row nobody can ever sign in to reach.
+ * Doing 3 before 1 can leave live document rows pointing at files that are
  * already gone. The service role key is checked before any external mutation,
  * and every failure after the database delete is reported as partial rather
  * than claiming nothing changed.
@@ -269,33 +241,34 @@ export async function deleteAccountAction(
     };
   }
 
-  let documents: Array<{
-    storageBucket: string | null;
-    storagePath: string | null;
-  }>;
+  let files: StoredFiles;
+  let prepared = false;
 
   try {
-    documents = await prisma.document.findMany({
-      where: { userId: appUser.id },
-      select: { storageBucket: true, storagePath: true },
+    files = await prisma.$transaction(async (tx) => {
+      const claimed = await claimStoredFiles(tx, appUser.id);
+      // The passes outlive the account, so the file's name goes from every one.
+      await tx.pendingUpload.updateMany({ where: { userId: appUser.id }, data: { fileName: "" } });
+      prepared = true;
+      await tx.user.deleteMany({
+        where: { id: appUser.id, authUserId: authUser.id },
+      });
+
+      return claimed;
     });
   } catch (error) {
-    logger.error("Could not prepare account deletion", {
-      appUserId: appUser.id,
-      error,
-    });
+    if (!prepared) {
+      logger.error("Could not prepare account deletion", {
+        appUserId: appUser.id,
+        error,
+      });
 
-    return {
-      message:
-        "Could not prepare your account for deletion. Nothing was removed — try again in a moment.",
-    };
-  }
+      return {
+        message:
+          "Could not prepare your account for deletion. Nothing was removed — try again in a moment.",
+      };
+    }
 
-  try {
-    await prisma.user.deleteMany({
-      where: { id: appUser.id, authUserId: authUser.id },
-    });
-  } catch (error) {
     logger.error("Database account deletion failed", {
       appUserId: appUser.id,
       authUserId: authUser.id,
@@ -323,7 +296,7 @@ export async function deleteAccountAction(
   // storage first would leave a window where another sign-in could recreate
   // the app user through auth synchronization. The service-role client stays
   // authorized for the best-effort orphan cleanup even after auth deletion.
-  const storageWarningCount = await removeStoredFiles(documents, admin);
+  const storageWarningCount = await clearStoredFiles(files);
 
   if (authDeleteThrew) {
     logger.error("Auth user deletion threw after account data was removed", {

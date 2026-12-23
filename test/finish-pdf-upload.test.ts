@@ -208,8 +208,9 @@ describe("a finished upload", () => {
     // Passes first: a file saved in between is then counted twice, never missed.
     expect(inside[1]).toMatch(/FROM .*"PendingUpload"/);
     expect(inside[2]).toMatch(/FROM .*"Document"/);
-    expect(inside[3]).toMatch(/^INSERT INTO "public"."Document"/);
-    expect(inside[4]).toMatch(/^UPDATE "public"."PendingUpload" SET/);
+    // Settled first, and only while this finish still has the pass.
+    expect(inside[3]).toMatch(/^UPDATE "public"."PendingUpload" SET .*"claimedAt" = .*"settledAt" IS NULL/);
+    expect(inside[4]).toMatch(/^INSERT INTO "public"."Document"/);
     expect(inside.length).toBeLessThanOrEqual(6);
   });
 

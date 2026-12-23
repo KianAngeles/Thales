@@ -2,13 +2,16 @@ import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import type { PrismaClient } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
+import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DELETE_ACCOUNT_PHRASE, DELETE_DATA_PHRASE } from "@/src/features/settings/domain/data-privacy";
 import { createDatabase } from "./support/database";
 import { makePdf } from "./support/pdf";
 
-// Uploads that end without a document: closed by the browser, or refused before
-// they are finished. Runs against the real schema in memory. Storage is a double
-// that, like Supabase, refuses a second file while one is there.
+// Uploads that end without a document: closed by the browser, refused before they
+// are finished, or left behind by a deletion. Runs against the real schema in
+// memory. Storage is a double that, like Supabase, refuses a second file while
+// one is there.
 
 const mocks = vi.hoisted(() => ({
   databaseUrl: "",
@@ -153,6 +156,11 @@ async function expectClosed(id: string) {
   expect(contentOf(id)).toBe(PLACEHOLDER);
   expect(put(id)).toBe(409);
   expect(await pass(id)).toMatchObject({ claimedAt: expect.any(Date), settledAt: expect.any(Date) });
+}
+/** Run something in place of, before or after the next transaction. */
+function nextTransaction(replace: (run: () => Promise<unknown>) => Promise<unknown>) {
+  const original = prisma.$transaction.bind(prisma) as (...args: unknown[]) => Promise<unknown>;
+  return vi.spyOn(prisma, "$transaction").mockImplementationOnce(((...args: unknown[]) => replace(() => original(...args))) as never);
 }
 
 describe("closing an upload", () => {
@@ -411,5 +419,226 @@ describe("a refusal before the upload is finished", () => {
     expect((await pass("p1")).settledAt).toBeNull();
     release();
     await Promise.all(mocks.later);
+  });
+});
+
+const deleteData = async () => (await import("@/src/features/settings/actions/data-privacy")).deleteStudyDataAction(DELETE_DATA_PHRASE);
+const deleteAccount = async () => (await import("@/src/features/settings/actions/data-privacy")).deleteAccountAction(DELETE_ACCOUNT_PHRASE);
+const start = async () => (await import("@/src/features/documents/actions/pdf-upload")).startPdfUploadAction({ name: "Late.pdf", size: MB });
+/** A document whose upload is still on record. */
+async function saved(id: string) {
+  await sent(id);
+  const result = await finish(id);
+  if (result.status !== "success") throw new Error("not saved");
+  return result.documentId;
+}
+/** A document from before uploads had passes. */
+async function savedLongAgo(id: string) {
+  put(id);
+  await prisma.document.create({ data: { id, userId: "kim", title: id, content: "", storageBucket: "documents", storagePath: pathOf(id), fileSizeBytes: 9 } });
+}
+const clearFiles = async () => {
+  await prisma.pendingUpload.updateMany({ data: { createdAt: ago(4 * HOUR), claimedAt: ago(4 * HOUR) } });
+  return passes.sweepPendingUploads();
+};
+
+describe.each([
+  ["study data", deleteData, { userId: "kim", fileName: "My thesis.pdf" }],
+  ["an account", deleteAccount, { userId: null, fileName: "" }],
+])("deleting %s", (what, remove, kept) => {
+  it("closes every address that could still work, and removes the files that have no pass", async () => {
+    await saved("saved");
+    await sent("unfinished");
+    await sent("finishing", { claimedAt: new Date() });
+    await sent("old-unfinished", { createdAt: ago(4 * HOUR) });
+    await savedLongAgo("old");
+    settledWhenPlaced = [];
+
+    expect(await remove()).toMatchObject({ ok: true, storageWarningCount: 0 });
+
+    expect(await prisma.document.count()).toBe(0);
+    for (const id of ["saved", "unfinished", "finishing", "old-unfinished"]) {
+      await expectClosed(id);
+      expect(await pass(id)).toMatchObject(kept);
+    }
+    expect(settledWhenPlaced).toEqual([false, false, false, false]);
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith([pathOf("old")]);
+    expect(mocks.files.has(pathOf("old"))).toBe(false);
+  });
+
+  it("leaves an upload alone that already has its placeholder", async () => {
+    await sent("refused");
+    await close("refused");
+    mocks.upload.mockClear();
+    const before = await pass("refused");
+    expect(await remove()).toMatchObject({ ok: true, storageWarningCount: 0 });
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(await pass("refused")).toEqual({ ...before, ...kept });
+    expect(contentOf("refused")).toBe(PLACEHOLDER);
+  });
+
+  it("leaves another student's uploads and documents alone", async () => {
+    await sent("lees", { userId: "lee" });
+    await prisma.document.create({ data: { id: "lees", userId: "lee", title: "Lee", content: "" } });
+    const before = await pass("lees");
+    await remove();
+    expect(await pass("lees")).toEqual(before);
+    expect(await prisma.document.count()).toBe(1);
+  });
+
+  it("takes the passes over before anything else can go wrong, and lets the clean-up finish", async () => {
+    await saved("saved");
+    await sent("unfinished");
+    const seen: unknown[] = [];
+    mocks.upload.mockImplementation(async () => {
+      // As it would be if the server stopped here.
+      seen.push([await prisma.document.count(), await prisma.pendingUpload.count({ where: { claimedAt: { not: null }, settledAt: null } })]);
+      return { data: null, error: new Error("storage is away") };
+    });
+
+    expect(await remove()).toMatchObject({ ok: true, storageWarningCount: 2 });
+    expect(seen).toEqual([[0, 2], [0, 2]]);
+    for (const id of ["saved", "unfinished"]) expect(await pass(id)).toMatchObject({ ...kept, settledAt: null });
+
+    expect(await clearFiles()).toBe(2);
+    expect(mocks.files.size).toBe(0);
+    expect(await prisma.pendingUpload.count()).toBe(0);
+  });
+
+  it("has its placeholders and passes removed by the clean-up", async () => {
+    await saved("saved");
+    await sent("unfinished");
+    await remove();
+    expect(mocks.files.size).toBe(2);
+    expect(await passes.sweepPendingUploads()).toBe(0);
+    expect(await clearFiles()).toBe(2);
+    expect(mocks.files.size).toBe(0);
+    expect(await prisma.pendingUpload.count()).toBe(0);
+  });
+
+  it("changes nothing when the database refuses", async () => {
+    await saved("saved");
+    await sent("unfinished");
+    const before = [await pass("saved"), await pass("unfinished")];
+
+    await db.exec(`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+      CREATE TRIGGER refuse BEFORE DELETE ON "Document" FOR EACH ROW EXECUTE FUNCTION refuse();`);
+    try {
+      const result = await remove();
+      expect(result.ok).not.toBe(true);
+      expect(result.message).toMatch(/Nothing was removed/);
+    } finally {
+      await db.exec('DROP TRIGGER refuse ON "Document"; DROP FUNCTION refuse();');
+    }
+    expect([await pass("saved"), await pass("unfinished")]).toEqual(before);
+    expect(await prisma.document.count()).toBe(1);
+    expect(contentOf("saved")).not.toBe(PLACEHOLDER);
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("closes many addresses a few at a time", async () => {
+    await prisma.pendingUpload.createMany({ data: Array.from({ length: 25 }, (_, index) => ({
+      id: `p${index}`, userId: "kim", storagePath: pathOf(`p${index}`), fileName: "x.pdf", declaredSize: 1,
+    })) });
+    let now = 0;
+    let most = 0;
+    mocks.upload.mockImplementation(async (path: string, body: Uint8Array<ArrayBuffer>) => {
+      most = Math.max(most, (now += 1));
+      await new Promise((done) => setTimeout(done, 5));
+      now -= 1;
+      mocks.files.set(path, body);
+      return { data: { path }, error: null };
+    });
+    expect(await remove()).toMatchObject({ ok: true, storageWarningCount: 0 });
+    expect(await prisma.pendingUpload.count({ where: { settledAt: { not: null } } })).toBe(25);
+    expect(most).toBe(10);
+  });
+
+  it("locks the student first, and keeps the transaction short", async () => {
+    await saved("saved");
+    const query = vi.spyOn(Client.prototype, "query");
+    await remove();
+    const all = query.mock.calls.map(([first]) => { const text = first as unknown as string | { text: string }; return typeof text === "string" ? text : text.text; });
+    const begin = all.findIndex((text) => /^BEGIN/i.test(text));
+    const inside = all.slice(begin + 1, all.findIndex((text, index) => index > begin && /^COMMIT/i.test(text)));
+    expect(inside[0]).toMatch(/FROM "User" WHERE "id" = \$1 FOR UPDATE/);
+    expect(inside.length).toBeLessThanOrEqual(12);
+  });
+
+  describe("against a finish at the same time", () => {
+    it.each([
+      ["while the file is read", () => mocks.download.mockImplementationOnce(async (path: string) => {
+        const file = mocks.files.get(path)!;
+        await remove();
+        return { data: new Blob([file]), error: null };
+      })],
+      ["just before the document is saved", () => nextTransaction(async (run) => { await remove(); return run(); })],
+    ])("saves no document when the deletion comes first, %s", async (_when, deleteDuring) => {
+      await sent("p1");
+      deleteDuring();
+      expect(await finish("p1")).toEqual(INTERRUPTED);
+      expect(await prisma.document.count()).toBe(0);
+      await expectClosed("p1");
+      expect(mocks.upload).toHaveBeenCalledTimes(1);
+      expect(await pass("p1")).toMatchObject(kept);
+    });
+
+    it("deletes the document when the finish comes first", async () => {
+      await sent("p1");
+      nextTransaction(async (run) => { const result = await run(); await remove(); return result; });
+      await finish("p1");
+      expect(await prisma.document.count()).toBe(0);
+      await expectClosed("p1");
+    });
+
+    it("leaves nothing behind when both come at once", async () => {
+      await sent("p1");
+      await Promise.all([finish("p1"), remove()]);
+      expect(await prisma.document.count()).toBe(0);
+      await expectClosed("p1");
+    });
+  });
+
+  describe("against a start at the same time", () => {
+    const only = () => prisma.pendingUpload.findFirstOrThrow();
+
+    it("closes an address that was being made", async () => {
+      mocks.sign.mockImplementationOnce(async () => { await remove(); return { data: { signedUrl: "http://files.test/x" }, error: null }; });
+      await start();
+      const row = await only();
+      expect(row).toMatchObject({ userId: kept.userId, settledAt: expect.any(Date) });
+      expect(new TextDecoder().decode(mocks.files.get(row.storagePath))).toBe(PLACEHOLDER);
+    });
+
+    it("keeps the pass of its placeholder when the address could not be made after all", async () => {
+      mocks.sign.mockImplementationOnce(async () => { await remove(); return { data: null, error: new Error("The resource already exists") }; });
+      expect(await start()).toHaveProperty("message");
+      expect(mocks.files.has((await only()).storagePath)).toBe(true);
+    });
+
+    it("gives an address with a pass, or none, when the start comes second", async () => {
+      nextTransaction(async (run) => { await remove(); return run(); });
+      const result = await start();
+      expect("url" in result).toBe(what === "study data");
+      expect(await prisma.pendingUpload.count()).toBe(what === "study data" ? 1 : 0);
+      expect(mocks.sign).toHaveBeenCalledTimes(what === "study data" ? 1 : 0);
+    });
+  });
+});
+
+describe("deleting without a service role key", () => {
+  it("counts study data's files as warnings, and keeps the passes for the clean-up", async () => {
+    await saved("saved");
+    await savedLongAgo("old");
+    mocks.hasKey = false;
+    expect(await deleteData()).toMatchObject({ ok: true, deletedCount: 2, storageWarningCount: 2 });
+    expect(await pass("saved")).toMatchObject({ settledAt: null });
+  });
+
+  it("refuses an account before anything is touched", async () => {
+    await saved("saved");
+    mocks.hasKey = false;
+    expect((await deleteAccount()).message).toMatch(/Your data has not been touched/);
+    expect(await prisma.document.count()).toBe(1);
   });
 });

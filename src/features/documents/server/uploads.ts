@@ -149,6 +149,9 @@ const invalid = (fieldErrors: PdfUploadFieldErrors): PdfUploadResult => ({
   fieldErrors,
 });
 
+/** A deletion took the pass while its upload was being finished. The deletion closes the address. */
+class PassTakenOver extends Error {}
+
 function adminClient() {
   const admin = createSupabaseAdminClient();
 
@@ -233,7 +236,7 @@ export async function finishPdfUpload(
       bytes,
       fileName: pass.fileName,
       storagePath: pass.storagePath,
-      passId: pass.id,
+      pass,
     });
   } catch (error) {
     // Sign-in came before the claim, so no redirect ends up here. The pass
@@ -245,15 +248,21 @@ export async function finishPdfUpload(
 }
 
 /**
- * Check a PDF and save it as a document. With a `passId` the file is already at
+ * Check a PDF and save it as a document. With a `pass` the file is already at
  * `storagePath`; without one, it is put there once it has passed every check.
  */
 async function savePdf(
   admin: AdminClient,
   userId: string,
-  input: PdfDetails & { bytes: Uint8Array; fileName: string; storagePath: string; passId?: string },
+  input: PdfDetails & {
+    bytes: Uint8Array;
+    fileName: string;
+    storagePath: string;
+    pass?: { id: string; claimedAt: Date | null };
+  },
 ): Promise<PdfUploadResult> {
-  const { bytes, fileName, storagePath, passId, origin = DocumentOrigin.LIBRARY } = input;
+  const { bytes, fileName, storagePath, pass, origin = DocumentOrigin.LIBRARY } = input;
+  const passId = pass?.id;
   const size = bytes.length;
   const title = (input.title ?? "").trim();
   const collectionId = await resolveOwnedCollectionId(userId, input.collectionId ?? null);
@@ -382,7 +391,21 @@ async function savePdf(
         return null;
       }
 
-      const created = await tx.document.create({
+      if (pass) {
+        // Only while this finish still has the pass: deleting the study data or
+        // the account takes it over. The real size is what counts if deleting
+        // the document reopens the pass.
+        const { count } = await tx.pendingUpload.updateMany({
+          where: { id: pass.id, claimedAt: pass.claimedAt, settledAt: null },
+          data: { settledAt: new Date(), declaredSize: size },
+        });
+
+        if (count === 0) {
+          throw new PassTakenOver();
+        }
+      }
+
+      return tx.document.create({
         data: {
           title: title || getPdfTitleFromFileName(fileName),
           content: "",
@@ -404,23 +427,18 @@ async function savePdf(
         },
         select: { id: true, title: true },
       });
-
-      if (passId) {
-        // The real size is what counts if deleting the document reopens the pass.
-        await tx.pendingUpload.update({
-          where: { id: passId },
-          data: { settledAt: new Date(), declaredSize: size },
-          select: { id: true },
-        });
-      }
-
-      return created;
     });
 
     if (document) {
       return succeed(document, { reused: false, embeddedTitle });
     }
   } catch (error) {
+    if (error instanceof PassTakenOver) {
+      const interrupted = failed(UPLOAD_INTERRUPTED_MESSAGE);
+      // With no pass left, nobody else would close the address.
+      const taken = await prisma.pendingUpload.count({ where: { id: passId } });
+      return taken > 0 ? interrupted : refuse(interrupted);
+    }
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
       return recover(error);
     }

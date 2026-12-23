@@ -25,6 +25,19 @@ const plural = (count: number) => `${count} stored file${count === 1 ? "" : "s"}
  * already checked to belong to this student.
  */
 export async function removeStoredDocumentFiles(files: readonly StoredFile[]): Promise<number> {
+  const paths = files.flatMap((file) => (file.storageBucket && file.storagePath) || []);
+  if (paths.length === 0) return 0;
+  try {
+    const closed = await closeDeletedPasses(paths);
+    return closed.failed + (await removeFilesWithoutPass(files.filter((file) => !closed.paths.has(file.storagePath ?? ""))));
+  } catch (error) {
+    log.warn(`could not remove ${plural(paths.length)}: ${toMessage(error)}`);
+    return paths.length;
+  }
+}
+
+/** The same, for files that are known to have no pass. */
+export async function removeFilesWithoutPass(files: readonly StoredFile[]): Promise<number> {
   const byBucket = new Map<string, string[]>();
   for (const { storageBucket, storagePath } of files) {
     if (!storageBucket || !storagePath) continue;
@@ -35,15 +48,9 @@ export async function removeStoredDocumentFiles(files: readonly StoredFile[]): P
   let left = 0;
   if (waiting === 0) return 0;
   try {
-    const closed = await closeDeletedPasses([...byBucket.values()].flat());
-    left += closed.failed;
-    waiting -= closed.paths.size;
-    if (waiting === 0) return left;
     const admin = createSupabaseAdminClient();
     if (!admin) throw new Error("no Supabase service role key is set");
-    for (const [bucket, all] of byBucket) {
-      const paths = all.filter((path) => !closed.paths.has(path));
-      if (paths.length === 0) continue;
+    for (const [bucket, paths] of byBucket) {
       const { error } = await admin.storage.from(bucket).remove(paths);
       waiting -= paths.length;
       if (!error) continue;

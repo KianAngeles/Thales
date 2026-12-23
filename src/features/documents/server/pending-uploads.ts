@@ -44,6 +44,7 @@ const FINISH_WINDOW_MS = PENDING_UPLOAD_LIFETIME_MS - 15 * 60_000;
 const MAX_FILE_NAME_LENGTH = 255;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
 const SWEEP_BATCH_SIZE = 500;
+const PLACEHOLDERS_AT_ONCE = 10;
 
 /**
  * What takes a file's place when its address may still work. An address accepts
@@ -203,9 +204,10 @@ export async function startPdfUpload(
   } catch (error) {
     log.error(`could not start an upload: ${toMessage(error)}`);
 
-    // Nobody was given the address, so the pass can go at once.
+    // Nobody was given the address, so the pass can go at once, unless a
+    // deletion took it meanwhile: then it keeps track of a placeholder.
     if (uploadId) {
-      await prisma.pendingUpload.deleteMany({ where: { id: uploadId } }).catch((cause) => {
+      await prisma.pendingUpload.deleteMany({ where: { id: uploadId, claimedAt: null } }).catch((cause) => {
         log.warn(`could not remove an unused pass: ${toMessage(cause)}`);
       });
     }
@@ -228,7 +230,7 @@ export async function claimPass(userId: string, uploadId: string) {
       createdAt: { gt: new Date(Date.now() - FINISH_WINDOW_MS) },
     },
     data: { claimedAt: new Date() },
-    select: { id: true, storagePath: true, fileName: true },
+    select: { id: true, storagePath: true, fileName: true, claimedAt: true },
   });
   return pass ?? null;
 }
@@ -251,7 +253,12 @@ async function placePlaceholder(admin: AdminClient, storagePath: string) {
  * unsettled, so it still counts and the sweep cleans it up. Returns those.
  */
 async function closePasses(admin: AdminClient, passes: readonly Pass[]): Promise<Pass[]> {
-  const placed = await Promise.all(passes.map((pass) => placePlaceholder(admin, pass.storagePath)));
+  const placed: boolean[] = [];
+
+  for (let start = 0; start < passes.length; start += PLACEHOLDERS_AT_ONCE) {
+    const few = passes.slice(start, start + PLACEHOLDERS_AT_ONCE);
+    placed.push(...(await Promise.all(few.map((pass) => placePlaceholder(admin, pass.storagePath)))));
+  }
   const closed = passes.filter((_, index) => placed[index]);
 
   if (closed.length > 0) {
@@ -338,14 +345,43 @@ export async function closeDeletedPasses(
     log.warn(`could not reopen ${passes.length} upload(s): ${toMessage(error)}`);
     return { paths, failed: passes.length };
   }
+
+  return { paths, failed: await closeTakenPasses(passes) };
+}
+
+/**
+ * Take every pass of a student whose address could still find its path empty
+ * once their documents are deleted. For the transaction that deletes them, after
+ * `lockStudent`. Close the passes once it is committed: if that never happens,
+ * the sweep removes their files.
+ *
+ * A settled pass whose path no document uses has its placeholder already.
+ */
+export async function takeOverPasses(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  documentPaths: string[],
+): Promise<Pass[]> {
+  return tx.pendingUpload.updateManyAndReturn({
+    where: { userId, OR: [{ settledAt: null }, { storagePath: { in: documentPaths } }] },
+    data: { claimedAt: new Date(), settledAt: null },
+    select: { id: true, storagePath: true },
+  });
+}
+
+/** Close passes that a deletion took. Returns how many files are still there. Never throws. */
+export async function closeTakenPasses(passes: readonly Pass[]): Promise<number> {
+  if (passes.length === 0) {
+    return 0;
+  }
   const admin = createSupabaseAdminClient();
 
   if (!admin) {
     log.error("can't close upload addresses: no Supabase service role key is set");
-    return { paths, failed: passes.length };
+    return passes.length;
   }
 
-  return { paths, failed: (await closePasses(admin, passes)).length };
+  return (await closePasses(admin, passes)).length;
 }
 
 /**
