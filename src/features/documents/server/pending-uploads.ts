@@ -262,6 +262,32 @@ async function closePasses(admin: AdminClient, passes: readonly Pass[]): Promise
   return passes.filter((_, index) => !placed[index]);
 }
 
+/**
+ * Close uploads that won't be finished. Takes each one the way a finish does, so
+ * only one of the two can win: an upload being finished, or finished, is left
+ * alone. Ids that are unknown or someone else's are ignored. Never throws.
+ */
+export async function closeUploads(userId: string, uploadIds: readonly string[]) {
+  const ids = uploadIds.slice(0, MAX_SOURCE_UPLOAD_BATCH);
+  const admin = createSupabaseAdminClient();
+
+  if (!admin) {
+    log.error("can't close uploads: no Supabase service role key is set");
+    return;
+  }
+
+  try {
+    const passes = await prisma.pendingUpload.updateManyAndReturn({
+      where: { id: { in: ids }, userId, claimedAt: null, settledAt: null },
+      data: { claimedAt: new Date() },
+      select: { id: true, storagePath: true },
+    });
+    await closePasses(admin, passes);
+  } catch (error) {
+    log.warn(`could not close uploads: ${toMessage(error)}`);
+  }
+}
+
 /** For a claimed upload whose file stays until the sweep: count what it really takes. Never throws. */
 export async function recordRealSize(passId: string, bytes: number) {
   await prisma.pendingUpload

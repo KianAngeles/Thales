@@ -30,9 +30,12 @@ const mocks = vi.hoisted(() => ({
   resolveNoteSource: vi.fn(),
   runMetered: vi.fn(),
   fillDetailsForUpload: vi.fn(),
+  closeUploads: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("next/server", () => ({ after: (work: () => unknown) => work() }));
+vi.mock("@/src/features/documents/server/pending-uploads", () => ({ closeUploads: mocks.closeUploads }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: mocks.requireUser,

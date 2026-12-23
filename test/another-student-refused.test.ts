@@ -348,6 +348,7 @@ const cases: Record<string, Call> = {
 
   "GET documents/[documentId]/export": async (id) => (await import("@/app/api/documents/[documentId]/export/route")).GET(get("/x"), { params: Promise.resolve({ documentId: id("document") }) }),
   "GET uploads/documents/[documentId]/file": async (id) => (await import("@/app/api/uploads/documents/[documentId]/file/route")).GET(get("/x"), { params: Promise.resolve({ documentId: id("pdf") }) }),
+  "POST uploads/close": async (id) => (await import("@/app/api/uploads/close/route")).POST(post("/x", { uploadIds: [id("pass")] })),
   "GET research/[projectId]/export": async (id) => (await import("@/app/api/research/[projectId]/export/route")).GET(get("/x?appendix=1"), { params: Promise.resolve({ projectId: id("project") }) }),
   "GET study-partner/widget": async (id) => (await import("@/app/api/study-partner/widget/route")).GET(get(`/x?documentId=${id("document")}`)),
   "POST study-partner/messages": async (id) => (await import("@/app/api/study-partner/messages/route")).POST(post("/x", { message: "Why?", sessionId: id("chat"), documentId: id("document") })),
@@ -376,6 +377,9 @@ const reads = new Set([
  * as a removed source.
  */
 const storesIdsUnchecked = new Set(["editBriefAction", "updateArtifactAction"]);
+
+/** Answers everyone the same, so that an id can't be tried out. Only the owner's rows change. */
+const answersTheSame = new Set(["POST uploads/close"]);
 
 beforeAll(async () => {
   db = await createDatabase();
@@ -429,7 +433,8 @@ describe.each(Object.entries(cases))("%s", (name, call) => {
     const all = await run(OTHER, call, (thing) => `${OWNER}_${thing}`);
     expectNothingReached(all, name);
     // The owner's own call did something this one did not.
-    expect([own.outcome, own.after.length, own.prompts.length > 0]).not.toEqual([all.outcome, all.after.length, all.prompts.length > 0]);
+    if (answersTheSame.has(name)) expect(all.outcome).toBe(own.outcome);
+    else expect([own.outcome, own.after.length, own.prompts.length > 0]).not.toEqual([all.outcome, all.after.length, all.prompts.length > 0]);
 
     if (used.size > 1) {
       for (const foreign of used) {

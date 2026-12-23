@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { DocumentOrigin } from "@prisma/client";
+import { closeUploads } from "@/src/features/documents/server/pending-uploads";
 import { finishPdfUpload } from "@/src/features/documents/server/uploads";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -16,14 +18,19 @@ export async function attachScholarPdfAction(_previous: ScholarUploadState, form
   const user = await requireOnboardedAppUser();
   const projectId = String(form.get("projectId") ?? "");
   const sourceId = String(form.get("sourceId") ?? "");
+  const uploadId = String(form.get("uploadId") ?? "");
+  /** The upload won't be finished, so it stops counting. After the answer, which doesn't wait for it. */
+  const refuse = (message: string) => {
+    if (uploadId) after(() => closeUploads(user.id, [uploadId]));
+    return { message };
+  };
   const [project, source] = await Promise.all([
     readOwnedProject(user.id, projectId), readOwnedSource(user.id, sourceId),
   ]);
-  if (!project || !source || source.projectId !== projectId) return { message: "Source not found." };
-  if (project.archivedAt) return { message: "Restore this project before attaching a PDF." };
-  if (source.access === "FULL_TEXT") return { message: "This source already has a readable PDF." };
+  if (!project || !source || source.projectId !== projectId) return refuse("Source not found.");
+  if (project.archivedAt) return refuse("Restore this project before attaching a PDF.");
+  if (source.access === "FULL_TEXT") return refuse("This source already has a readable PDF.");
 
-  const uploadId = String(form.get("uploadId") ?? "");
   if (!uploadId) return { message: "Choose a PDF to attach." };
   const result = await finishPdfUpload({ uploadId, title: source.title.slice(0, 120), origin: DocumentOrigin.RESEARCH_SOURCE });
   if (result.status === "error") return { message: result.message };

@@ -1,0 +1,415 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import type { PrismaClient } from "@prisma/client";
+import { NextRequest, NextResponse } from "next/server";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDatabase } from "./support/database";
+import { makePdf } from "./support/pdf";
+
+// Uploads that end without a document: closed by the browser, or refused before
+// they are finished. Runs against the real schema in memory. Storage is a double
+// that, like Supabase, refuses a second file while one is there.
+
+const mocks = vi.hoisted(() => ({
+  databaseUrl: "",
+  hasKey: true,
+  user: "kim",
+  signedIn: true,
+  files: new Map<string, Uint8Array<ArrayBuffer>>(),
+  upload: vi.fn(),
+  download: vi.fn(),
+  remove: vi.fn(),
+  sign: vi.fn(),
+  deleteUser: vi.fn(),
+  later: [] as Promise<unknown>[],
+}));
+
+vi.mock("@/src/lib/config/env", () => ({
+  isProduction: false,
+  env: { get databaseUrl() { return mocks.databaseUrl; }, supabaseStorageBucket: "documents" },
+}));
+vi.mock("@/src/server/auth/session", () => ({
+  requireOnboardedAppUser: async () => ({ id: mocks.user }),
+  requireUser: async () => ({ id: `${mocks.user}-auth` }),
+  getOptionalUser: async () => ({ id: `${mocks.user}-auth` }),
+}));
+vi.mock("@/src/server/guards/require-api-user", () => ({
+  requireApiUser: async () => mocks.signedIn
+    ? { ok: true, appUser: { id: mocks.user }, finalizeResponse: (response: Response) => response }
+    : { ok: false, response: NextResponse.json({ message: "Not authenticated." }, { status: 401 }) },
+}));
+vi.mock("@/src/server/guards/rate-limit", () => ({
+  rateLimits: { upload: { scope: "upload" } },
+  checkRateLimit: async () => ({ ok: true }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`redirect ${url}`); } }));
+vi.mock("next/server", async (original) => ({
+  ...await original<typeof import("next/server")>(),
+  after: (work: () => Promise<unknown>) => { mocks.later.push(work()); },
+}));
+vi.mock("@/src/lib/supabase/admin", () => ({
+  createSupabaseAdminClient: () => mocks.hasKey
+    ? {
+      auth: { admin: { deleteUser: mocks.deleteUser } },
+      storage: { from: () => ({
+        createSignedUploadUrl: mocks.sign, upload: mocks.upload, download: mocks.download, remove: mocks.remove,
+      }) },
+    }
+    : null,
+}));
+// Any use of the student's own session in storage fails the test.
+vi.mock("@/src/lib/supabase/server", () => ({
+  createServerSupabaseClient: async () => ({
+    auth: { signOut: async () => ({ error: null }) },
+    get storage() { throw new Error("the student's session was used in storage"); },
+  }),
+}));
+
+const MB = 1024 * 1024;
+const HOUR = 60 * 60_000;
+const PLACEHOLDER = "%PDF-1.4\n%%EOF\n";
+const INTERRUPTED = { status: "error", message: "The upload was interrupted. Check your connection and try again." };
+
+let db: PGlite;
+let server: PGLiteSocketServer;
+let prisma: PrismaClient;
+let pool: { end(): Promise<void> } | undefined;
+let logged: string[];
+/** For each placeholder, whether its pass was already settled when it went in. */
+let settledWhenPlaced: boolean[];
+let passes: typeof import("@/src/features/documents/server/pending-uploads");
+let uploads: typeof import("@/src/features/documents/server/uploads");
+
+beforeAll(async () => {
+  db = await createDatabase();
+  server = new PGLiteSocketServer({ db, port: 0, host: "127.0.0.1", maxConnections: 20 });
+  await server.start();
+  mocks.databaseUrl = `postgresql://postgres@${server.getServerConn()}/postgres?sslmode=disable`;
+  ({ prisma } = await import("@/src/lib/db/client"));
+  pool = (globalThis as { pgPool?: typeof pool }).pgPool;
+  passes = await import("@/src/features/documents/server/pending-uploads");
+  uploads = await import("@/src/features/documents/server/uploads");
+}, 60_000);
+
+afterAll(async () => { await pool?.end(); await server?.stop(); await db?.close(); });
+
+beforeEach(async () => {
+  logged = [];
+  settledWhenPlaced = [];
+  for (const level of ["warn", "error"] as const) {
+    vi.spyOn(console, level).mockImplementation((...parts) => { logged.push(JSON.stringify(parts)); });
+  }
+  Object.assign(mocks, { hasKey: true, user: "kim", signedIn: true, later: [] });
+  mocks.files.clear();
+  mocks.sign.mockReset().mockImplementation(async (path: string) => ({ data: { signedUrl: `http://files.test/${path}?token=SECRET` }, error: null }));
+  mocks.download.mockReset().mockImplementation(async (path: string) => {
+    const bytes = mocks.files.get(path);
+    return bytes ? { data: new Blob([bytes]), error: null } : { data: null, error: new Error("Object not found") };
+  });
+  mocks.upload.mockReset().mockImplementation(async (path: string, body: Uint8Array<ArrayBuffer>, options: { upsert: boolean }) => {
+    if (mocks.files.has(path) && !options.upsert) return { data: null, error: new Error("The resource already exists") };
+    settledWhenPlaced.push(Boolean((await prisma.pendingUpload.findUnique({ where: { storagePath: path } }))?.settledAt));
+    mocks.files.set(path, body);
+    return { data: { path }, error: null };
+  });
+  mocks.remove.mockReset().mockImplementation(async (paths: string[]) => {
+    for (const path of paths) mocks.files.delete(path);
+    return { data: [], error: null };
+  });
+  mocks.deleteUser.mockReset().mockResolvedValue({ error: null });
+  await db.exec('TRUNCATE "User", "PendingUpload" CASCADE');
+  await prisma.user.createMany({ data: ["kim", "lee"].map((id) => ({ id, authUserId: `${id}-auth`, email: `${id}@example.test` })) });
+});
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+const ago = (ms: number) => new Date(Date.now() - ms);
+const pathOf = (id: string) => `kim-auth/documents/${id}.pdf`;
+/** The browser's PUT to its one-time address: 409 while anything is at the path. */
+function put(id: string, bytes: Uint8Array<ArrayBuffer> = makePdf()) {
+  if (mocks.files.has(pathOf(id))) return 409;
+  mocks.files.set(pathOf(id), bytes);
+  return 200;
+}
+/** A pass whose file has arrived. */
+async function sent(id: string, extra: object = {}) {
+  put(id);
+  await prisma.pendingUpload.create({
+    data: { id, userId: "kim", storagePath: pathOf(id), fileName: "My thesis.pdf", declaredSize: MB, ...extra },
+  });
+}
+const pass = (id: string) => prisma.pendingUpload.findUniqueOrThrow({ where: { id } });
+const contentOf = (id: string) => new TextDecoder().decode(mocks.files.get(pathOf(id)));
+const finish = (uploadId: string) => uploads.finishPdfUpload({ uploadId });
+const close = (...ids: string[]) => passes.closeUploads("kim", ids);
+const storageFails = [
+  ["returns an error", async () => ({ data: null, error: new Error("storage is away") })],
+  ["throws", async () => { throw new Error("storage is away"); }],
+] as const;
+
+/** The address is dead, and the pass no longer counts. */
+async function expectClosed(id: string) {
+  expect(contentOf(id)).toBe(PLACEHOLDER);
+  expect(put(id)).toBe(409);
+  expect(await pass(id)).toMatchObject({ claimedAt: expect.any(Date), settledAt: expect.any(Date) });
+}
+
+describe("closing an upload", () => {
+  it("puts the placeholder in place first, then settles the record", async () => {
+    await sent("p1");
+    await close("p1");
+    await expectClosed("p1");
+    expect(settledWhenPlaced).toEqual([false]);
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await passes.usedStorageBytes("kim")).toEqual({ saved: 0, pending: 0 });
+    expect(logged).toEqual([]);
+  });
+
+  it("closes one whose file never arrived, so that it can't arrive later", async () => {
+    await sent("p1");
+    mocks.files.clear();
+    await close("p1");
+    await expectClosed("p1");
+  });
+
+  it("is only for the student who owns the upload", async () => {
+    await sent("p1");
+    const before = await pass("p1");
+    await passes.closeUploads("lee", ["p1"]);
+    expect(await pass("p1")).toEqual(before);
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["already being finished", { claimedAt: new Date() }],
+    ["finished", { claimedAt: new Date(), settledAt: new Date() }],
+    ["settled without a claim", { settledAt: new Date() }],
+  ])("never touches an upload that is %s", async (_what, extra) => {
+    await sent("p1", extra);
+    const before = await pass("p1");
+    const file = mocks.files.get(pathOf("p1"));
+    await close("p1");
+    expect(await pass("p1")).toEqual(before);
+    expect(mocks.files.get(pathOf("p1"))).toBe(file);
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it("does nothing the second time", async () => {
+    await sent("p1");
+    await close("p1");
+    const before = await pass("p1");
+    await close("p1");
+    expect(await pass("p1")).toEqual(before);
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("happens once when it is asked twice at the same time", async () => {
+    await sent("p1");
+    await Promise.all([close("p1"), close("p1")]);
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+    await expectClosed("p1");
+  });
+
+  it.each(storageFails)("leaves the upload counting when the placeholder %s, for the clean-up after 3 hours", async (_how, upload) => {
+    await sent("p1");
+    mocks.upload.mockImplementation(upload);
+    await close("p1");
+    expect(await pass("p1")).toMatchObject({ claimedAt: expect.any(Date), settledAt: null });
+    expect(await passes.usedStorageBytes("kim")).toEqual({ saved: 0, pending: MB });
+
+    await prisma.pendingUpload.update({ where: { id: "p1" }, data: { createdAt: ago(4 * HOUR), claimedAt: ago(4 * HOUR) } });
+    expect(await passes.sweepPendingUploads()).toBe(1);
+    expect(mocks.files.size).toBe(0);
+  });
+
+  it("is done by the 3-hour clean-up when the browser never managed to ask", async () => {
+    await sent("p1", { createdAt: ago(3 * HOUR + 1_000) });
+    expect(await passes.sweepPendingUploads()).toBe(1);
+    expect(mocks.files.size).toBe(0);
+  });
+
+  it("closes the ones it can and ignores the rest, at most 10 at a time", async () => {
+    for (let index = 0; index < 11; index += 1) await sent(`p${index}`);
+    await sent("lees", { userId: "lee" });
+    await close("lees", "unknown", "a", ...Array.from({ length: 11 }, (_, index) => `p${index}`));
+    const settled = await prisma.pendingUpload.count({ where: { settledAt: { not: null } } });
+    expect(settled).toBe(7);
+    expect((await pass("lees")).claimedAt).toBeNull();
+  });
+
+  it("never throws, and leaves the upload free without a service role key", async () => {
+    await sent("p1");
+    await expect(close("a\u0000b")).resolves.toBeUndefined();
+    mocks.hasKey = false;
+    await close("p1");
+    expect((await pass("p1")).claimedAt).toBeNull();
+    expect(logged.join()).toContain("no Supabase service role key");
+  });
+});
+
+describe("closing against finishing", () => {
+  it("loses to a finish that began first: the document is saved and its file is kept", async () => {
+    await sent("p1");
+    const file = mocks.files.get(pathOf("p1"));
+    // The student leaves while it says "Reading your PDF…".
+    mocks.download.mockImplementationOnce(async () => {
+      await close("p1");
+      return { data: new Blob([file!]), error: null };
+    });
+    expect(await finish("p1")).toMatchObject({ status: "success" });
+    await close("p1");
+    expect(await prisma.document.findMany()).toMatchObject([{ storagePath: pathOf("p1"), originalFileName: "My thesis.pdf" }]);
+    expect(mocks.files.get(pathOf("p1"))).toBe(file);
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it("wins when it came first: nothing is saved", async () => {
+    await sent("p1");
+    await close("p1");
+    expect(await finish("p1")).toEqual(INTERRUPTED);
+    expect(await prisma.document.count()).toBe(0);
+    await expectClosed("p1");
+  });
+
+  it("has one winner when both come at once", async () => {
+    await sent("p1");
+    const [result] = await Promise.all([finish("p1"), close("p1")]);
+    const saved = result.status === "success";
+    expect(await prisma.document.count()).toBe(saved ? 1 : 0);
+    expect(contentOf("p1") === PLACEHOLDER).toBe(!saved);
+  });
+});
+
+describe("POST /api/uploads/close", () => {
+  async function post(body: unknown, type = "application/json") {
+    const { POST } = await import("@/app/api/uploads/close/route");
+    return POST(new NextRequest("http://localhost/api/uploads/close", {
+      method: "POST", headers: { "content-type": type }, body: typeof body === "string" ? body : JSON.stringify(body),
+    }));
+  }
+
+  it("closes the student's uploads, and answers the same whatever the ids were", async () => {
+    await sent("p1");
+    await sent("lees", { userId: "lee" });
+    await sent("finishing", { claimedAt: new Date() });
+    for (const uploadIds of [["p1"], ["p1"], ["lees"], ["finishing"], ["unknown"], ["a\u0000b"]]) {
+      const response = await post({ uploadIds });
+      expect([response.status, await response.text()]).toEqual([204, ""]);
+    }
+    await expectClosed("p1");
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("needs a signed-in student", async () => {
+    await sent("p1");
+    mocks.signedIn = false;
+    expect((await post({ uploadIds: ["p1"] })).status).toBe(401);
+    expect((await pass("p1")).claimedAt).toBeNull();
+  });
+
+  it.each([
+    ["broken JSON", "{", 400],
+    ["no list", {}, 400],
+    ["an empty list", { uploadIds: [] }, 400],
+    ["ids that aren't text", { uploadIds: [{ not: "" }] }, 400],
+    ["more than 10 ids", { uploadIds: Array.from({ length: 11 }, (_, index) => `p${index}`) }, 400],
+    ["null", null, 400],
+  ])("refuses %s", async (_what, body, status) => {
+    expect((await post(body)).status).toBe(status);
+  });
+
+  it("takes JSON only, which another site can't send without permission", async () => {
+    await sent("p1");
+    expect((await post({ uploadIds: ["p1"] }, "text/plain")).status).toBe(415);
+    expect((await pass("p1")).claimedAt).toBeNull();
+  });
+});
+
+describe("a refusal before the upload is finished", () => {
+  const form = (fields: Record<string, string | string[]>) => {
+    const data = new FormData();
+    for (const [name, values] of Object.entries(fields)) for (const value of [values].flat()) data.append(name, value);
+    return data;
+  };
+  const addSources = async (fields: Record<string, string | string[]>) => {
+    const result = await (await import("@/src/features/research/actions/sources")).addUploadedSourceAction({}, form(fields));
+    await Promise.all(mocks.later);
+    return result;
+  };
+  const attach = async (fields: Record<string, string>) => {
+    const result = await (await import("@/src/features/research/actions/scholar")).attachScholarPdfAction({}, form(fields));
+    await Promise.all(mocks.later);
+    return result;
+  };
+  const project = (id: string, extra: object = {}) => prisma.researchProject.create({ data: { id, title: id, field: "Health", template: "FIVE_CHAPTER", userId: "kim", ...extra } as never });
+  const sources = (projectId: string, count: number, extra: object = {}) => prisma.researchSource.createMany({
+    data: Array.from({ length: count }, (_, position) => ({ id: `${projectId}-s${position}`, title: "S", projectId, userId: "kim", position, ...extra })),
+  });
+
+  it("closes the uploads when the project is missing or not named", async () => {
+    await sent("p1");
+    await sent("p2");
+    expect(await addSources({ projectId: "gone", uploadId: ["p1"] })).toEqual({ message: "That project could not be found." });
+    await expectClosed("p1");
+    expect(await addSources({ uploadId: ["p2"] })).toEqual({ message: "Project reference is missing." });
+    await expectClosed("p2");
+  });
+
+  it("closes the uploads when there are too many", async () => {
+    await project("full");
+    await sent("p1");
+    const uploadId = ["p1", ...Array.from({ length: 10 }, (_, index) => `x${index}`)];
+    expect((await addSources({ projectId: "full", uploadId })).message).toMatch(/^That is 11 files/);
+    await expectClosed("p1");
+  });
+
+  it("closes every upload it won't finish when the project is full, and only those", async () => {
+    const { MAX_SOURCES_PER_PROJECT } = await import("@/src/features/research/domain/limits");
+    await project("full");
+    await sources("full", MAX_SOURCES_PER_PROJECT - 1);
+    for (const id of ["p1", "p2", "p3"]) await sent(id);
+    const result = await addSources({ projectId: "full", uploadId: ["p1", "p2", "p3"], fileName: ["1", "2", "3"] });
+    expect(result).toMatchObject({ tally: { added: 1, capped: true } });
+    expect(await prisma.document.findMany()).toMatchObject([{ storagePath: pathOf("p1") }]);
+    expect(contentOf("p1")).not.toBe(PLACEHOLDER);
+    await expectClosed("p2");
+    await expectClosed("p3");
+  });
+
+  it("closes the upload when a source can't take a PDF", async () => {
+    await project("open");
+    await project("archived", { archivedAt: new Date() });
+    await prisma.document.create({ data: { id: "read", userId: "kim", title: "Read", content: "" } });
+    await sources("open", 1, { access: "FULL_TEXT", documentId: "read" });
+    await sources("archived", 1);
+    const refusals = [
+      ["p1", "open", "gone", "Source not found."],
+      ["p2", "archived", "archived-s0", "Restore this project before attaching a PDF."],
+      ["p3", "open", "open-s0", "This source already has a readable PDF."],
+    ];
+    for (const [uploadId, projectId, sourceId, message] of refusals) {
+      await sent(uploadId);
+      expect(await attach({ projectId, sourceId, uploadId })).toEqual({ message });
+      await expectClosed(uploadId);
+    }
+  });
+
+  it("never closes another student's upload", async () => {
+    await sent("lees", { userId: "lee" });
+    await addSources({ projectId: "gone", uploadId: ["lees"] });
+    expect((await pass("lees")).claimedAt).toBeNull();
+  });
+
+  it("answers without waiting for the closing", async () => {
+    await sent("p1");
+    let release = () => {};
+    mocks.upload.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ data: {}, error: null }); }));
+    const { addUploadedSourceAction } = await import("@/src/features/research/actions/sources");
+    expect(await addUploadedSourceAction({}, form({ projectId: "gone", uploadId: "p1" }))).toEqual({ message: "That project could not be found." });
+    await vi.waitFor(() => expect(mocks.upload).toHaveBeenCalled());
+    expect((await pass("p1")).settledAt).toBeNull();
+    release();
+    await Promise.all(mocks.later);
+  });
+});

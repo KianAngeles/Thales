@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The browser's half of an upload: ask for a one-time address, send the file
 // there, then call the form's action with the upload's id.
 
-const mocks = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
+const mocks = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn(), fetch: vi.fn() }));
 
 vi.mock("@/src/features/documents/actions/pdf-upload", () => ({
   startPdfUploadAction: mocks.start,
@@ -34,9 +34,15 @@ function asksBeforeLeaving() {
   return event.defaultPrevented;
 }
 
+/** The uploads the browser asked the server to close, one list for each request. */
+const closed = () => mocks.fetch.mock.calls.map(([, init]) => (JSON.parse(init.body) as { uploadIds: string[] }).uploadIds);
+const leavePage = () => window.dispatchEvent(new Event("pagehide"));
+
 beforeEach(() => {
   FakeXhr.all = [];
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.fetch.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
   mocks.start.mockReset().mockResolvedValue({ uploadId: "up-1", url: ADDRESS });
   mocks.finish.mockReset().mockResolvedValue({});
 });
@@ -346,6 +352,176 @@ describe("sendFormPdfs", () => {
   });
 });
 
+describe("closing an upload that won't be finished", () => {
+  const formOf = (...names: string[]) => {
+    const form = new FormData();
+    names.forEach((name) => form.append("file", pdf(name)));
+    return form;
+  };
+  beforeEach(() => {
+    let passes = 0;
+    mocks.start.mockImplementation(async () => ({ uploadId: `up-${(passes += 1)}`, url: ADDRESS }));
+  });
+
+  it("tells the server once, in a request that outlives the page and holds only the id", async () => {
+    const sent = sendPdf(pdf());
+    await tick();
+    FakeXhr.all[0].onerror?.();
+    await sent;
+    expect(mocks.fetch).toHaveBeenCalledExactlyOnceWith("/api/uploads/close", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ uploadIds: ["up-1"] }),
+      keepalive: true,
+    });
+  });
+
+  it("closes a refused send, and never one that arrived", async () => {
+    const refused = sendPdf(pdf());
+    await tick();
+    FakeXhr.all[0].respond(400);
+    await refused;
+    const arrived = sendPdf(pdf());
+    await tick();
+    FakeXhr.all[1].respond(200);
+    await arrived;
+    leavePage();
+    expect(closed()).toEqual([["up-1"]]);
+  });
+
+  it("closes a send that stalls", async () => {
+    vi.useFakeTimers();
+    const sent = sendPdf(pdf());
+    await vi.advanceTimersByTimeAsync(60_000);
+    await sent;
+    expect(closed()).toEqual([["up-1"]]);
+  });
+
+  it("closes a send that is aborted, once", async () => {
+    const controller = new AbortController();
+    const sent = sendPdf(pdf(), { signal: controller.signal });
+    await tick();
+    controller.abort();
+    await sent;
+    leavePage();
+    expect(closed()).toEqual([["up-1"]]);
+  });
+
+  it("closes an upload whose address arrives after an abort", async () => {
+    let arrive!: (pass: object) => void;
+    mocks.start.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    const controller = new AbortController();
+    const sent = sendPdf(pdf(), { signal: controller.signal });
+    controller.abort();
+    expect(closed()).toEqual([]);
+    arrive({ uploadId: "late", url: ADDRESS });
+    await sent;
+    expect(closed()).toEqual([["late"]]);
+    expect(FakeXhr.all).toHaveLength(0);
+  });
+
+  it("closes an upload whose address arrives after the 60-second limit", async () => {
+    vi.useFakeTimers();
+    let arrive!: (pass: object) => void;
+    mocks.start.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    const sent = sendPdf(pdf());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await sent).toMatchObject({ message: INTERRUPTED });
+    arrive({ uploadId: "late", url: ADDRESS });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed()).toEqual([["late"]]);
+  });
+
+  it("has nothing to close when a late answer is a refusal or an error", async () => {
+    vi.useFakeTimers();
+    for (const late of [() => Promise.resolve({ message: "No." }), () => Promise.reject(new Error("offline"))]) {
+      let answer!: () => void;
+      mocks.start.mockReturnValue(new Promise((resolve) => { answer = () => resolve(late()); }));
+      const sent = sendPdf(pdf());
+      await vi.advanceTimersByTimeAsync(60_000);
+      await sent;
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(closed()).toEqual([]);
+  });
+
+  it("closes when the page goes away during sending", async () => {
+    const sent = sendPdf(pdf());
+    await tick();
+    leavePage();
+    expect(closed()).toEqual([["up-1"]]);
+    FakeXhr.all[0].abort();
+    await sent;
+    expect(closed()).toHaveLength(1);
+  });
+
+  it.each([["the page goes away", false], ["the form goes away", true]])(
+    "closes every file of a batch when %s, those already sent included", async (_how, aborts) => {
+      const controller = new AbortController();
+      const result = sendFormPdfs(formOf("a.pdf", "b.pdf", "c.pdf"), { signal: controller.signal });
+      await tick();
+      FakeXhr.all[0].respond(200);
+      await tick();
+      if (aborts) controller.abort();
+      else leavePage();
+      expect(closed()).toEqual([["up-1", "up-2"]]);
+      controller.abort();
+      await result;
+      expect(closed()).toHaveLength(1);
+    });
+
+  it("closes the files already sent at once when the next address is still awaited", async () => {
+    const controller = new AbortController();
+    let arrive!: (pass: object) => void;
+    mocks.start.mockResolvedValueOnce({ uploadId: "up-1", url: ADDRESS })
+      .mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+    const result = sendFormPdfs(formOf("a.pdf", "b.pdf"), { signal: controller.signal });
+    await tick();
+    FakeXhr.all[0].respond(200);
+    await tick();
+    controller.abort();
+    expect(closed()).toEqual([["up-1"]]);
+    arrive({ uploadId: "late", url: ADDRESS });
+    await result;
+    expect(closed()).toEqual([["up-1"], ["late"]]);
+  });
+
+  it("closes only the failed file of a batch that carries on", async () => {
+    const result = sendFormPdfs(formOf("a.pdf", "b.pdf"));
+    await tick();
+    FakeXhr.all[0].onerror?.();
+    await tick();
+    FakeXhr.all[1].respond(200);
+    expect((await result).form.getAll("uploadId")).toEqual(["up-2"]);
+    leavePage();
+    expect(closed()).toEqual([["up-1"]]);
+  });
+
+  it("closes the files already sent when the student has to sign in again", async () => {
+    const redirect = getRedirectError("/sign-in", "push");
+    mocks.start.mockResolvedValueOnce({ uploadId: "up-1", url: ADDRESS }).mockRejectedValueOnce(redirect);
+    const result = sendFormPdfs(formOf("a.pdf", "b.pdf"));
+    const thrown = expect(result).rejects.toBe(redirect);
+    await tick();
+    FakeXhr.all[0].respond(200);
+    await thrown;
+    expect(closed()).toEqual([["up-1"]]);
+  });
+
+  it.each([
+    ["fails", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["throws", () => { throw new Error("blocked"); }],
+    ["never answers", () => new Promise(() => {})],
+  ])("says the same, without waiting, when closing %s", async (_how, answer) => {
+    mocks.fetch.mockImplementation(answer);
+    const sent = sendPdf(pdf());
+    await tick();
+    FakeXhr.all[0].onerror?.();
+    expect(await sent).toEqual({ message: INTERRUPTED });
+  });
+});
+
 describe("the Library form", () => {
   const field = (name: string) =>
     document.querySelector(`[name="${name}"]`) as HTMLInputElement;
@@ -481,6 +657,20 @@ describe("the Library form", () => {
     expect(FakeXhr.all[0].aborted).toBe(true);
     expect(asksBeforeLeaving()).toBe(false);
     expect(mocks.finish).not.toHaveBeenCalled();
+  });
+
+  it("closes nothing once the server has the upload: leaving during the reading, or a dropped connection", async () => {
+    let drop!: (error: Error) => void;
+    mocks.finish.mockReturnValue(new Promise((_, reject) => { drop = reject; }));
+    const view = fillIn();
+    await submit();
+    await settle(() => FakeXhr.all[0].respond(200));
+    expect(screen.getByText("Reading your PDF…")).toBeTruthy();
+
+    leavePage();
+    view.unmount();
+    await settle(() => drop(new TypeError("Failed to fetch")));
+    expect(closed()).toEqual([]);
   });
 
   it("never enables the button between sending and the server's answer", async () => {

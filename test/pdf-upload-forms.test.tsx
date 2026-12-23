@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(), addSources: vi.fn(), attach: vi.fn(), compose: vi.fn(), push: vi.fn(), refresh: vi.fn(),
-  replace: vi.fn(), reply: vi.fn(),
+  replace: vi.fn(), reply: vi.fn(), fetch: vi.fn(),
 }));
 
 vi.mock("@/src/features/documents/actions/pdf-upload", () => ({ startPdfUploadAction: mocks.start }));
@@ -58,6 +58,9 @@ const TOO_MANY = "Too many uploads at once. Wait a few minutes and try again.";
 const files = () => document.querySelector('input[type="file"]') as HTMLInputElement;
 const bar = () => screen.getByRole("progressbar");
 const sent = (action: typeof mocks.attach) => [...(action.mock.calls[0].at(-1) as FormData).entries()];
+/** The uploads the browser asked the server to close, one list for each request. */
+const closed = () => mocks.fetch.mock.calls
+  .filter(([url]) => url === "/api/uploads/close").map(([, init]) => JSON.parse(init.body).uploadIds);
 const progress = (request: FakeXhr, percent: number) => settle(() => request.progress(percent, 100));
 const respond = async (index: number, status = 200) => {
   await settle(() => FakeXhr.all[index].respond(status));
@@ -99,6 +102,8 @@ beforeEach(() => {
   mocks.attach.mockReset().mockResolvedValue({});
   mocks.compose.mockReset().mockResolvedValue({});
   mocks.push.mockReset();
+  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.fetch.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
 });
 
 afterEach(() => {
@@ -690,7 +695,7 @@ describe("every form", () => {
     }, mocks.attach],
   ];
 
-  it.each(forms)("%s lets the student leave while it sends, and stops the upload", async (_name, form, begin, action) => {
+  it.each(forms)("%s lets the student leave while it sends, and stops and closes the upload", async (_name, form, begin, action) => {
     render(<Page>{form}</Page>);
     begin();
     await tick();
@@ -701,6 +706,21 @@ describe("every form", () => {
     expect(FakeXhr.all[0].aborted).toBe(true);
     await tick();
     expect(action).not.toHaveBeenCalled();
+    expect(closed()).toEqual([["up-1"]]);
+  });
+
+  it.each(forms)("%s closes nothing when the student leaves while the PDF is read", async (_name, form, begin, action) => {
+    let finish!: (state: object) => void;
+    action.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    render(<Page>{form}</Page>);
+    begin();
+    await tick();
+    await respond(0);
+    expect(action).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("pagehide"));
+    cleanup();
+    await settle(() => finish({}));
+    expect(closed()).toEqual([]);
   });
 
   it.each(forms)("%s sends a signed-out student to sign in, from either step", async (_name, form, begin, action) => {

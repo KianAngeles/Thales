@@ -11,7 +11,7 @@ import {
 
 // The browser's half of an upload: the file goes straight to storage, and the
 // app only ever gets the upload's id. The address is a secret for as long as it
-// works, so it stays inside `sendPdf` and out of every message.
+// works, so it stays inside `sendOne` and out of every message.
 
 export type UploadStep = { phase: "sending"; percent: number } | { phase: "reading" };
 
@@ -32,17 +32,89 @@ const STOPS_A_BATCH = new Set([
 const interrupted = () => ({ message: UPLOAD_INTERRUPTED_MESSAGE });
 
 /**
+ * Tell the server that these uploads won't be finished. Not a server action:
+ * those wait for each other, and can't be sent while a page closes. A failure is
+ * silent, because the server clears old uploads by itself.
+ */
+async function closeUploads(uploadIds: string[]) {
+  try {
+    await fetch("/api/uploads/close", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ uploadIds }),
+      keepalive: true,
+    });
+  } catch {}
+}
+
+/** The uploads of one submit that the form's action doesn't have yet. */
+type HeldUploads = { add: (id: string) => void; close: (id: string) => void };
+
+/**
+ * Run a submit's sending. If the student leaves meanwhile, every upload it still
+ * holds is closed. Once this ends, nothing is: the form's action has them.
+ */
+async function holdingUploads<T>(
+  signal: AbortSignal | undefined,
+  send: (held: HeldUploads) => Promise<T>,
+): Promise<T> {
+  const ids = new Set<string>();
+  const closeAll = () => {
+    if (ids.size > 0) {
+      void closeUploads([...ids]);
+      ids.clear();
+    }
+  };
+
+  window.addEventListener("pagehide", closeAll);
+  signal?.addEventListener("abort", closeAll);
+
+  try {
+    return await send({
+      add: (id) => ids.add(id),
+      close: (id) => {
+        // Not there when leaving has closed it already.
+        if (ids.delete(id)) {
+          void closeUploads([id]);
+        }
+      },
+    });
+  } catch (error) {
+    closeAll();
+    throw error;
+  } finally {
+    window.removeEventListener("pagehide", closeAll);
+    signal?.removeEventListener("abort", closeAll);
+  }
+}
+
+/**
  * Ask for the address. Null when no answer comes. Next runs a page's server
  * actions one at a time, so the wait can also run out behind another slow one.
  */
 async function askForPass(input: { name: string; size: number }) {
   let stalled: ReturnType<typeof setTimeout> | undefined;
+  let gaveUp = false;
+  const asked = startPdfUploadAction(input);
+
+  // Nobody is waiting for an address that comes too late.
+  void asked.then(
+    (pass) => {
+      if (gaveUp && "uploadId" in pass) {
+        void closeUploads([pass.uploadId]);
+      }
+    },
+    () => {},
+  );
 
   try {
     return await Promise.race([
-      startPdfUploadAction(input),
+      asked,
       new Promise<null>((resolve) => {
-        stalled = setTimeout(() => resolve(null), STALLED_MS);
+        stalled = setTimeout(() => {
+          gaveUp = true;
+          resolve(null);
+        }, STALLED_MS);
       }),
     ]);
   } finally {
@@ -98,9 +170,23 @@ function putPdf(
 /** `stop`: the next file would fail the same way. */
 type NotSent = { message: string; stop?: true };
 
+type SendOptions = { onStep?: (step: UploadStep) => void; signal?: AbortSignal };
+
+/**
+ * Send one PDF. Call the form's action with the id in the same step as the
+ * answer: from then on, leaving the page no longer closes the upload.
+ */
 export async function sendPdf(
   file: File,
-  { onStep, signal }: { onStep?: (step: UploadStep) => void; signal?: AbortSignal } = {},
+  options: SendOptions = {},
+): Promise<{ uploadId: string } | NotSent> {
+  return holdingUploads(options.signal, (held) => sendOne(file, options, held));
+}
+
+async function sendOne(
+  file: File,
+  { onStep, signal }: SendOptions,
+  held: HeldUploads,
 ): Promise<{ uploadId: string } | NotSent> {
   const problem = pdfFileProblem(file);
 
@@ -129,18 +215,19 @@ export async function sendPdf(
     if ("message" in pass) {
       return pass;
     }
-    if (signal?.aborted) {
-      return interrupted();
-    }
+    held.add(pass.uploadId);
 
-    const sent = await putPdf(
-      pass.url,
-      file,
-      (percent) => onStep?.({ phase: "sending", percent }),
-      signal,
-    );
+    const sent =
+      !signal?.aborted &&
+      (await putPdf(
+        pass.url,
+        file,
+        (percent) => onStep?.({ phase: "sending", percent }),
+        signal,
+      ));
 
-    if (!sent) {
+    if (!sent || signal?.aborted) {
+      held.close(pass.uploadId);
       return interrupted();
     }
     onStep?.({ phase: "reading" });
@@ -164,13 +251,20 @@ export type SendFailure = { name: string; message: string };
  */
 export async function sendFormPdfs(
   form: FormData,
-  {
-    onStep,
-    signal,
-  }: {
-    onStep?: (step: UploadStep, index: number, count: number) => void;
-    signal?: AbortSignal;
-  } = {},
+  options: BatchOptions = {},
+): Promise<{ form: FormData; failed: SendFailure[] }> {
+  return holdingUploads(options.signal, (held) => sendAll(form, options, held));
+}
+
+type BatchOptions = {
+  onStep?: (step: UploadStep, index: number, count: number) => void;
+  signal?: AbortSignal;
+};
+
+async function sendAll(
+  form: FormData,
+  { onStep, signal }: BatchOptions,
+  held: HeldUploads,
 ): Promise<{ form: FormData; failed: SendFailure[] }> {
   const fields = new FormData();
   const files: File[] = [];
@@ -186,10 +280,11 @@ export async function sendFormPdfs(
   }
 
   for (const [index, file] of files.entries()) {
-    const sent = await sendPdf(file, {
-      onStep: (step) => onStep?.(step, index, files.length),
-      signal,
-    });
+    const sent = await sendOne(
+      file,
+      { onStep: (step) => onStep?.(step, index, files.length), signal },
+      held,
+    );
 
     if ("uploadId" in sent) {
       fields.append("uploadId", sent.uploadId);

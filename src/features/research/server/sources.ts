@@ -263,8 +263,7 @@ export async function addUploadedSource(
   projectId: string,
   file: { uploadId: string; title?: string },
 ): Promise<AddUploadedSourceResult> {
-  // Checked before the upload is finished. At the cap, the file is left for the
-  // sweep of unfinished uploads.
+  // Checked before the upload is finished. At the cap, the caller closes it.
   if ((await countSources(userId, projectId)) >= MAX_SOURCES_PER_PROJECT) {
     return { ok: false, reason: "cap" };
   }

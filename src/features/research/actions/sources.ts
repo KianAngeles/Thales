@@ -2,10 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import {
   ProgressEventType,
   ResearchSourceState,
 } from "@prisma/client";
+import { closeUploads } from "@/src/features/documents/server/pending-uploads";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import {
@@ -178,10 +180,6 @@ export async function addUploadedSourceAction(
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
 
-  if (!projectId) {
-    return { message: "Project reference is missing." };
-  }
-
   // Each upload's name is the `fileName` at the same place in the form. It only
   // names the file in the summary below. Paired before empty entries are
   // dropped, so that the two can't slip out of step.
@@ -194,6 +192,15 @@ export async function addUploadedSourceAction(
     }))
     .filter((file) => file.uploadId);
 
+  /** Uploads that won't be finished stop counting. After the answer, which doesn't wait for it. */
+  const closeUnfinished = (unfinished: typeof files) =>
+    after(() => closeUploads(appUser.id, unfinished.map((file) => file.uploadId)));
+
+  if (!projectId) {
+    if (files.length > 0) closeUnfinished(files);
+    return { message: "Project reference is missing." };
+  }
+
   if (files.length === 0) {
     return { message: "Choose at least one PDF to upload." };
   }
@@ -201,6 +208,7 @@ export async function addUploadedSourceAction(
   // Refused whole rather than truncated to the first ten, and refused here —
   // before the project read and before any file is touched.
   if (files.length > MAX_SOURCE_UPLOAD_BATCH) {
+    closeUnfinished(files);
     return {
       message: `That is ${files.length} files. Add up to ${MAX_SOURCE_UPLOAD_BATCH} at a time.`,
     };
@@ -209,6 +217,7 @@ export async function addUploadedSourceAction(
   const project = await readOwnedProject(appUser.id, projectId);
 
   if (!project) {
+    closeUnfinished(files);
     return { message: "That project could not be found." };
   }
 
@@ -220,7 +229,7 @@ export async function addUploadedSourceAction(
   let firstDuplicateId: string | undefined;
   let capped = false;
 
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     const result = await addUploadedSource(appUser.id, projectId, { uploadId: file.uploadId });
 
     if (result.ok) {
@@ -261,6 +270,7 @@ export async function addUploadedSourceAction(
       // after it fails the same way, so the loop stops rather than spending
       // nine more round trips to learn the same thing nine more times.
       capped = true;
+      closeUnfinished(files.slice(index));
       break;
     }
 
