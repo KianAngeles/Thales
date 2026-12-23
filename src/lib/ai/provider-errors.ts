@@ -1,4 +1,4 @@
-import { PublicError, toMessage } from "@/src/lib/errors";
+import { PublicError, redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Why a provider said no, kept rather than flattened into a sentence.
 //
@@ -65,7 +65,7 @@ export function parseRetryAfter(
   }
 
   // Gemini says "Please retry in 38.2s".
-  const match = /(?:try again|retry) in\s+((?:\d+(?:\.\d+)?[hms]\s*)+)/i.exec(message);
+  const match = /(?:try again|retry) in\s+((?:\d+(?:\.\d+)?(?:ms|[hms])\s*)+)/i.exec(message);
 
   if (!match) {
     return null;
@@ -73,9 +73,9 @@ export function parseRetryAfter(
 
   let seconds = 0;
 
-  for (const [, amount, unit] of match[1].matchAll(/(\d+(?:\.\d+)?)([hms])/gi)) {
+  for (const [, amount, unit] of match[1].matchAll(/(\d+(?:\.\d+)?)(ms|[hms])/gi)) {
     const value = Number(amount);
-    seconds += unit.toLowerCase() === "h" ? value * 3600 : unit.toLowerCase() === "m" ? value * 60 : value;
+    seconds += value * { h: 3600, m: 60, s: 1, ms: 0.001 }[unit.toLowerCase() as "h" | "m" | "s" | "ms"];
   }
 
   return Math.ceil(seconds);
@@ -232,7 +232,7 @@ export function logProviderFailures(tag: string, failures: ProviderFailure[]) {
           ? ` (set ${label.toUpperCase()}_*_MODEL to a current model)`
           : "";
 
-        return `${label} [${kind}${status ? ` ${status}` : ""}]: ${toMessage(error)}${hint}`;
+        return `${label} [${kind}${status ? ` ${status}` : ""}]: ${redactDiagnostic(toMessage(error))}${hint}`;
       })
       .join(" | "),
   );

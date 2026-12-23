@@ -200,6 +200,15 @@ describe("when only a retired model or a bad key is to blame", () => {
     },
   );
 
+  it("never logs a key a provider quoted back", async () => {
+    const key = "AIza" + "x".repeat(35);
+    answers({ status: 403, message: `Consumer 'api_key:${key}' has been suspended.` }, retiredModel);
+
+    await summary();
+    expect(logged.join("\n")).toContain("has been suspended");
+    expect(logged.join("\n")).not.toContain(key);
+  });
+
   it("still stops a batch, because every card would fail the same way", async () => {
     answers(badGeminiKey, retiredModel);
     const error = await generateSummaryWithFallback(document()).catch((caught: unknown) => caught);

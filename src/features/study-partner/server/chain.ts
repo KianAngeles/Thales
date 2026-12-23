@@ -40,7 +40,7 @@ import {
   houseStyleRules,
   turnFits,
 } from "@/src/features/study-partner/server/draft-prompt";
-import { toMessage } from "@/src/lib/errors";
+import { redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Gemini answers first because it is the only provider here that can read
 // an uploaded PDF directly. Groq and OpenRouter are text-only stand-ins
@@ -416,7 +416,7 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
 
       // Logged as it happens, not only on total failure: a provider that
       // quietly drops out is why a reply carries a backup-model badge.
-      console.warn(`[study-partner] ${attempt.label}: ${toMessage(error)} — trying the next provider.`);
+      console.warn(`[study-partner] ${attempt.label}: ${redactDiagnostic(toMessage(error))} — trying the next provider.`);
       failures.push({ label: attempt.label, error });
       await iterator.return?.(undefined);
     }

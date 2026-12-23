@@ -158,6 +158,7 @@ describe("reading how long to wait", () => {
   it("falls back to the sentence in the message", () => {
     expect(parseRetryAfter(null, "Please try again in 7.66s.")).toBe(8);
     expect(parseRetryAfter(null, "Please try again in 1m2.5s.")).toBe(63);
+    expect(parseRetryAfter(null, "Please retry in 494.361931ms.")).toBe(1);
     expect(parseRetryAfter(null, "Please try again in 2h3m.")).toBe(7380);
   });
 

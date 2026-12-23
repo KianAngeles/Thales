@@ -44,7 +44,7 @@ import {
 import { generateGeminiFlashcards } from "@/src/lib/ai/gemini/flashcards";
 import { generateGeminiQuiz } from "@/src/lib/ai/gemini/quiz";
 import { generateGeminiSummary } from "@/src/lib/ai/gemini/summary";
-import { toMessage } from "@/src/lib/errors";
+import { redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Saved study material follows the same chain as chat: Gemini reads the raw
 // PDF, and the text-only providers work from the extraction captured at
@@ -112,7 +112,7 @@ async function runChain<T>(
       };
     } catch (error) {
       console.warn(
-        `[generation] ${attempt.label}: ${toMessage(error)} — trying the next provider.`,
+        `[generation] ${attempt.label}: ${redactDiagnostic(toMessage(error))} — trying the next provider.`,
       );
       failures.push({ label: attempt.label, error });
     }
