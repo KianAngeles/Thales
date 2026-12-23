@@ -5,7 +5,7 @@ import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import type { PrismaClient } from "@prisma/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Client } from "pg";
-import type { ReactElement } from "react";
+import { Component, type ReactElement, type ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "@/next.config";
 import { MAX_INVITES, MAX_INVITE_TEXT_LENGTH, parseInviteEmails } from "@/src/features/settings/domain/invites";
@@ -37,7 +37,8 @@ vi.mock("@/src/lib/config/env", () => ({
 }));
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {}, supabaseUrl: "http://supabase.test", supabaseAnonKey: "anon", siteUrl: "http://localhost" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
-vi.mock("next/navigation", () => ({
+vi.mock("next/navigation", async (original) => ({
+  unstable_rethrow: (await original<typeof import("next/navigation")>()).unstable_rethrow,
   redirect: (url: string) => { throw new Error(`redirect ${url}`); },
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/settings",
@@ -151,6 +152,12 @@ describe("parseInviteEmails", () => {
   it("refuses lookalike letters, control characters and overlong emails", () => {
     const bad = ["\u212Aim@x.edu", "\u0430na@x.edu", "a\u0000@x.edu", `${"a".repeat(65)}@x.edu`, `a@${"b.".repeat(130)}edu`];
     expect(parseInviteEmails(bad.join("\n"))).toEqual({ emails: [], invalid: bad });
+  });
+
+  it("never takes a quoted email for the name of one on the next line", () => {
+    for (const gap of ["\n", "\r\n", " \n\t"]) {
+      expect(parseInviteEmails(`"ben@x.edu"${gap}<ana@a.edu>`)).toEqual({ emails: ["ana@a.edu"], invalid: ['"ben@x.edu"'] });
+    }
   });
 
   it("gives nothing for an empty box", () => {
@@ -492,6 +499,78 @@ describe("the section", () => {
 
     expect(mocks.show).toHaveBeenCalledWith({ tone: "error", message: "Could not remove that invite. Try again in a moment." });
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("keeps the text and says so when the connection is lost while inviting", async () => {
+    mocks.invite = async () => { throw new TypeError("Failed to fetch"); };
+    render(draw([]));
+    await send("ana@example.com\nben@example.com");
+
+    expect(box().value).toBe("ana@example.com\nben@example.com");
+    expect(screen.getByRole("status").textContent).toBe("The connection was lost, so we can't tell if they were invited. Please try again.");
+    expect(box().getAttribute("aria-invalid")).toBeNull();
+
+    mocks.invite = async () => ({ added: 0, alreadyInvited: 2, invalid: [] });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Invite" })); });
+    expect(screen.getByRole("status").textContent).toBe("2 already on the list.");
+  });
+
+  it("keeps the dialog and claims nothing when the connection is lost while removing", async () => {
+    mocks.remove = async () => { throw new TypeError("Failed to fetch"); };
+    render(draw(["sam@example.com"]));
+    fireEvent.click(screen.getByRole("button", { name: "Remove sam@example.com" }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" })); });
+
+    expect(mocks.show).toHaveBeenCalledExactlyOnceWith({
+      tone: "error", message: "The connection was lost, so we can't tell if the invite was removed. Please try again.",
+    });
+    expect(screen.getByRole("dialog", { name: "Remove sam@example.com?" })).toBeTruthy();
+  });
+
+  it("lets Next's own redirect through, from both", async () => {
+    const redirect = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/login;307;" });
+    class Boundary extends Component<{ children: ReactNode }> {
+      state = { digest: "" };
+      static getDerivedStateFromError(error: { digest?: string }) { return { digest: error.digest ?? "none" }; }
+      render() { return this.state.digest ? <p>caught {this.state.digest}</p> : this.props.children; }
+    }
+    mocks.invite = mocks.remove = async () => { throw redirect; };
+
+    render(<Boundary>{draw([])}</Boundary>);
+    await send("ana@example.com");
+    expect(screen.getByText(`caught ${redirect.digest}`)).toBeTruthy();
+    cleanup();
+
+    render(<Boundary>{draw(["sam@example.com"])}</Boundary>);
+    fireEvent.click(screen.getByRole("button", { name: "Remove sam@example.com" }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" })); });
+    expect(screen.getByText(`caught ${redirect.digest}`)).toBeTruthy();
+    expect(mocks.show).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keyboard focus in the dialog while removing, and removes once", async () => {
+    let finish = (result: { message?: string }) => { void result; };
+    const remove = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    mocks.remove = remove;
+    render(draw(["sam@example.com"]));
+    fireEvent.click(screen.getByRole("button", { name: "Remove sam@example.com" }));
+    const [confirm, cancel] = within(screen.getByRole("dialog")).getAllByRole("button") as HTMLButtonElement[];
+    confirm.focus();
+    await act(async () => { fireEvent.click(confirm); });
+
+    for (const button of [confirm, cancel]) {
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+    }
+    expect(document.activeElement).toBe(confirm);
+    fireEvent.click(confirm);
+    fireEvent.click(cancel);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(remove).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    await act(async () => { finish({}); });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   // No layout here, so this checks the classes that do the work at 390 px.

@@ -28,7 +28,7 @@ export function parseInviteEmails(text: string): { emails: string[]; invalid: st
   const invalid = new Set<string>();
 
   // A quoted name can hold a comma: "Cruz, Ana" <ana@school.edu>
-  const parts = text.replace(/"[^"\n]*"\s*(?=<)/g, "").split(/[\r\n,;]/);
+  const parts = text.replace(/"[^"\r\n]*"[ \t]*(?=<)/g, "").split(/[\r\n,;]/);
 
   for (const part of parts) {
     let unread: string[] = [];

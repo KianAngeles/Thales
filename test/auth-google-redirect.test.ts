@@ -13,6 +13,8 @@ vi.mock("@/src/lib/supabase/route-handler", async () => {
     return { auth: { signInWithOAuth: mocks.start, exchangeCodeForSession: mocks.exchange, signOut: mocks.signOut } };
   } };
 });
+vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => null }));
 vi.mock("@/src/lib/config/public-env", () => ({ supabaseAnonKey: "test", supabaseUrl: "https://example.supabase.co" }));
 import { GET as start } from "@/app/api/auth/google/route";
 import { GET as callback } from "@/app/api/auth/callback/route";

@@ -148,6 +148,8 @@ export async function GET(request: NextRequest) {
 
       if (ownGoogle) {
         await deleteUnusedSignIn(data.user.id, email);
+      } else {
+        log.warn("Refused a sign-in: no Google sign-in has the account's email");
       }
 
       return backToLogin("invite-only");

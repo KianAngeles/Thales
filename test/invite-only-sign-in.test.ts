@@ -263,8 +263,12 @@ describe("coming back from Google", () => {
     await invite("sam@example.com");
 
     for (const who of [viaGoogle(LEE, email, "other@example.com"), { id: LEE, email }, { id: LEE, email, identities: [{ provider: "email", identity_data: { email } }] }]) {
+      logged = "";
       await expect(comeBackFromGoogle(who)).resolves.toBe("/login?notice=invite-only");
       expect([...mocks.jar.keys()]).toEqual([]);
+      // One fixed line, naming nobody.
+      expect(logged.trim().split("\n")).toEqual([expect.stringContaining("Refused a sign-in: no Google sign-in has the account's email")]);
+      for (const secret of [email, "other@example.com", LEE]) expect(logged).not.toContain(secret);
     }
     await expect(emails()).resolves.toEqual([]);
     expect(deletions()).toEqual([]);

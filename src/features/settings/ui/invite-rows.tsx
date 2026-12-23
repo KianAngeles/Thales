@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { inviteStudentsAction, removeInviteAction } from "@/src/features/settings/actions/invites";
 import type { InviteResult } from "@/src/features/settings/domain/invites";
@@ -44,8 +45,18 @@ export function InviteRows({ invites }: { invites: Array<{ email: string; joined
   }, [removing]);
 
   function remove(email: string) {
+    if (pending) return;
+
     startTransition(async () => {
-      const result = await removeInviteAction(email);
+      let result: { message?: string };
+
+      try {
+        result = await removeInviteAction(email);
+      } catch (error) {
+        unstable_rethrow(error);
+        // It may have been removed before the connection went.
+        result = { message: "The connection was lost, so we can't tell if the invite was removed. Please try again." };
+      }
 
       if (result.message) {
         show({ tone: "error", message: result.message });
@@ -104,10 +115,11 @@ export function InviteRows({ invites }: { invites: Array<{ email: string; joined
         description="They'll lose access straight away. Their work is kept, and inviting them again brings it back."
       >
         <div className="flex flex-wrap gap-3">
-          <Button variant="danger" disabled={pending} onClick={() => removing && remove(removing)}>
+          {/* Not `disabled` while it works: that would drop the focus. */}
+          <Button variant="danger" aria-disabled={pending} onClick={() => removing && remove(removing)}>
             {pending ? "Removing…" : "Remove"}
           </Button>
-          <Button variant="secondary" disabled={pending} onClick={close}>
+          <Button variant="secondary" aria-disabled={pending} onClick={close}>
             Cancel
           </Button>
         </div>
@@ -127,7 +139,21 @@ function InviteForm() {
     if (pending || !text.trim()) return;
 
     startTransition(async () => {
-      const next = await inviteStudentsAction(text);
+      let next: InviteResult;
+
+      try {
+        next = await inviteStudentsAction(text);
+      } catch (error) {
+        unstable_rethrow(error);
+        // They may have been saved before the connection went. Sending them again is harmless.
+        next = {
+          added: 0,
+          alreadyInvited: 0,
+          invalid: [],
+          message: "The connection was lost, so we can't tell if they were invited. Please try again.",
+        };
+      }
+
       setResult(next);
       // Only what couldn't be read stays, unless nothing was added at all.
       if (!next.message) setText(next.invalid.join("\n"));
