@@ -4,8 +4,16 @@
 
 export const maxPdfUploadBytes = 20 * 1024 * 1024;
 
-export const PDF_TYPE_MESSAGE = "Only PDF uploads are supported in this phase.";
-export const PDF_SIZE_MESSAGE = "Keep the PDF under 20 MB for the current upload pipeline.";
+export const PDF_TYPE_MESSAGE = "Only PDF files can be uploaded.";
+export const PDF_SIZE_MESSAGE = "Keep the PDF under 20 MB.";
+export const UPLOAD_INTERRUPTED_MESSAGE =
+  "The upload was interrupted. Check your connection and try again.";
+export const UPLOADS_UNAVAILABLE_MESSAGE =
+  "Uploads aren't available right now. Please try again later.";
+export const TOO_MANY_PENDING_MESSAGE =
+  "You have too many uploads in progress. Wait for one to finish, then try again.";
+export const TOO_MANY_UPLOADS_MESSAGE =
+  "Too many uploads at once. Wait a few minutes and try again.";
 
 export function isPdfFile(file: File) {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);

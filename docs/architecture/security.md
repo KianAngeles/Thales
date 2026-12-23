@@ -123,9 +123,40 @@ A migration that creates a table must also turn this on:
 ## File storage
 
 One private bucket, `documents`: PDFs only, 20 MB each. A signed-in student can
-add, read and delete files only in the folder named after their own auth user
-id. Nobody can overwrite a file. The rules are in `supabase/storage.sql`, to run
-once in a new Supabase project's SQL editor; Prisma does not run it.
+only read, and only in the folder named after their own auth user id. They can't
+add, change or delete a file directly: the server does that for them, with the
+service role key. The rules are in `supabase/storage.sql`, to run once in a new
+Supabase project's SQL editor; Prisma does not run it.
+
+A path is the student's folder and a random id ending in `.pdf`. The file's name
+is in the database only. Files from before this change keep their paths.
+
+### How a PDF is uploaded
+
+1. The browser sends the file's name and size. The server checks them and the
+   student's space, writes a `PendingUpload` row (the pass), and returns its id
+   and a one-time address.
+2. The browser sends the PDF straight to storage. The address is a secret while
+   it works, so it is never logged or shown.
+3. The browser sends back the id. The server finds the pass by id and owner,
+   reads the file from storage and checks it before saving a document. It never
+   takes a path, bucket or owner from the browser.
+
+**An address works again whenever its path is empty,** until it expires after 2
+hours. So a path with a live address is never left empty: a file that isn't kept
+is replaced by a tiny placeholder, and only then is its pass settled. If the
+placeholder fails, the pass keeps counting toward the student's space. Passes
+older than 3 hours are cleared with whatever is at their path, unless a document
+uses it. That clean-up runs when someone starts an upload.
+
+`POST /api/uploads/close` closes an upload that failed or that the student left.
+It only takes the student's own uploads that nobody has begun to finish, and
+answers the same whatever the ids were.
+
+Finishing and closing each take a pass with one conditional update, so only one
+of them can have it. Deleting study data or an account deliberately takes over a
+pass that a finish holds: a finish saves its document only if it still has the
+pass, so that one then saves nothing.
 
 ## Database connections
 
@@ -184,7 +215,7 @@ zod schemas in `features/*/domain/schemas.ts`, parsed at the action boundary.
 Credentials are converted. Three boundaries were assessed and deliberately left
 as hand-written checks — quiz question editing (ordered per-field messages and
 cross-field rules that `superRefine` would risk reordering, one call site),
-uploads (`instanceof File`, MIME, byte size — zod adds nothing), and the
+uploads (name, size, then the file itself — zod adds nothing), and the
 data-privacy typed phrase (already one shared `phraseMatches` both sides
 import). Converting them would have been ceremony.
 
@@ -203,18 +234,27 @@ it" is not an authorization check.
 
 ## Secrets and data
 
-- `SUPABASE_SERVICE_ROLE_KEY` bypasses RLS. One caller: deleting the Supabase
-  auth user in `deleteAccountAction`. `lib/supabase/admin.ts` returns `null`
-  rather than throwing when it is unset, so the UI can disable the row instead
-  of the server failing to boot.
+- `SUPABASE_SERVICE_ROLE_KEY` bypasses RLS. Two uses: deleting the Supabase auth
+  user in `deleteAccountAction`, and students' PDFs, which means making upload
+  addresses, reading and saving uploads, and removing files. It can reach
+  anyone's file, so paths come only from rows already checked to belong to the
+  student. `lib/supabase/admin.ts` returns `null` rather than throwing when it
+  is unset: uploads and account deletion are then refused, and other deletions
+  leave their files behind.
 - Uploaded PDFs are served through short-lived signed URLs, never public links.
   Storage paths are prefixed with the auth user id.
-- Account deletion orders Prisma → admin-authorized Storage cleanup → auth
-  user. Removing storage first can leave live document rows pointing at missing
-  PDFs if the database delete fails; removing the login first can leave a row
-  nobody can sign in to reach. Failures after the database delete are reported
-  as partial completion, and duplicate database/auth deletions are treated as
-  the requested end state.
+- Account deletion orders Prisma → auth user → admin-authorized Storage cleanup.
+  Removing storage first can leave live document rows pointing at missing PDFs
+  if the database delete fails; removing the login first can leave a row nobody
+  can sign in to reach. Failures after the database delete are reported as
+  partial completion, and duplicate database/auth deletions are treated as the
+  requested end state.
+- **What an account deletion leaves until the clean-up:** the passes of recent
+  uploads, without their owner or file name, and a placeholder at each of their
+  paths. The path still holds the old auth user id. If a placeholder failed, the
+  PDF itself is still there. All of it goes the first time someone starts an
+  upload at least 3 hours later. Deleting study data leaves the same, but the
+  passes keep their owner.
 - Personal data never goes in a URL or query string.
 
 ## Response headers

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { DraftAssistMode } from "@prisma/client";
 import {
   addSectionCardPartAction,
@@ -36,7 +36,7 @@ import { startReading, stopReading, useReadingSourceIds } from "@/src/features/r
 import {
   CardShell, cardLinkClass, CardSteps, CoachPoints, ModeChoices, OpenPart, PartChoices, UsingPapers,
 } from "@/src/features/research/ui/chat-section-card-parts";
-import { uploadSourcePdf, type RowUpload } from "@/src/features/research/ui/row-pdf-upload";
+import { useRowPdfUploads } from "@/src/features/research/ui/row-pdf-upload";
 import { PartFormatFields } from "@/src/features/research/ui/part-format-control";
 import { Button } from "@/src/ui/button";
 
@@ -208,25 +208,11 @@ const SAVED_WITHOUT_TEXT = "The PDF was saved, but its text could not be read. T
 
 function useRowUploads(projectId: string) {
   const router = useRouter();
-  const [uploads, setUploads] = useState<ReadonlyMap<string, RowUpload>>(new Map());
-  // Read synchronously, so two quick drops on one row send one upload.
-  const busy = useRef(new Set<string>());
-  async function upload(row: CardSourceRow, file: File) {
-    if (busy.current.has(row.id)) return;
-    busy.current.add(row.id);
-    const set = (next: RowUpload) => setUploads((current) => new Map(current).set(row.id, next));
-    set({ busy: true, error: null });
-    try {
-      const result = await uploadSourcePdf(projectId, row.id, file);
-      if (!result.saved) return set({ busy: false, error: result.error });
-      // A scanned PDF is stored but has no text: the row stays as it was, so say why.
-      set({ busy: false, error: result.textExtracted ? null : SAVED_WITHOUT_TEXT });
-      router.refresh();
-    } finally {
-      busy.current.delete(row.id);
-    }
-  }
-  return { upload, uploads };
+  return useRowPdfUploads(projectId, (_sourceId, textExtracted) => {
+    router.refresh();
+    // A scanned PDF is stored but has no text: the row stays as it was, so say why.
+    return textExtracted ? null : SAVED_WITHOUT_TEXT;
+  });
 }
 
 function Refusal({ message }: { message: string | null | undefined }) {
@@ -484,7 +470,7 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
           readIt: (row) => { void reader.readIt(row); },
           readCredits: reader.creditsFor,
           reading: reader.reading,
-          upload: (row, file) => { void uploads.upload(row, file); },
+          upload: (row, file) => { void uploads.upload(row.id, row.id, file); },
           uploads: uploads.uploads,
           refusals: [reader.refusal, marking.refusal].filter((refusal) => refusal !== null),
         }}

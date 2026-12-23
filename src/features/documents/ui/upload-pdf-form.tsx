@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useCallback, useRef } from "react";
+import { useCallback, useRef } from "react";
 import {
   uploadPdfDocumentAction,
   type UploadDocumentFormState,
 } from "@/src/features/documents/actions/uploads";
 import { useRegisterDocumentsUploadHandler } from "@/src/features/documents/ui/documents-upload-context";
+import { UploadProgress, usePdfUpload } from "@/src/features/documents/ui/upload-progress";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import type { CollectionSummary } from "@/src/features/documents/domain/types";
@@ -15,16 +16,16 @@ export function UploadPdfForm({
 }: {
   collections: CollectionSummary[];
 }) {
-  const [state, formAction, pending] = useActionState<
-    UploadDocumentFormState,
-    FormData
-  >(uploadPdfDocumentAction, {});
+  const { state, submit, pending, step } = usePdfUpload<UploadDocumentFormState>(
+    uploadPdfDocumentAction,
+    {},
+  );
 
-  const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const attachFile = useCallback((file: File) => {
-    if (!fileInputRef.current) {
+    // Off while a file is being sent, so the form keeps showing that file.
+    if (!fileInputRef.current || fileInputRef.current.disabled) {
       return;
     }
 
@@ -38,13 +39,7 @@ export function UploadPdfForm({
   useRegisterDocumentsUploadHandler(attachFile);
 
   return (
-    <form ref={formRef} action={formAction} className="space-y-4">
-      {state.message ? (
-        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
-          {state.message}
-        </div>
-      ) : null}
-
+    <form onSubmit={submit} className="space-y-4">
       <label className="block space-y-2">
         <span className="text-ui font-semibold text-foreground">
           Document title
@@ -54,8 +49,8 @@ export function UploadPdfForm({
           placeholder="Optional. Defaults to the PDF filename."
           maxLength={120}
         />
-        {state.fieldErrors?.title ? (
-          <span className="text-ui text-warning">{state.fieldErrors.title}</span>
+        {!pending && state.fieldErrors?.title ? (
+          <span role="alert" className="text-ui text-warning">{state.fieldErrors.title}</span>
         ) : null}
       </label>
 
@@ -85,10 +80,11 @@ export function UploadPdfForm({
           type="file"
           accept="application/pdf,.pdf"
           required
+          disabled={pending}
           className="h-auto px-3 py-3 file:mr-4 file:rounded-full file:border file:border-border file:bg-surface-2 file:px-4 file:py-2 file:text-ui file:font-semibold file:text-foreground"
         />
-        {state.fieldErrors?.file ? (
-          <span className="text-ui text-warning">{state.fieldErrors.file}</span>
+        {!pending && state.fieldErrors?.file ? (
+          <span role="alert" className="text-ui text-warning">{state.fieldErrors.file}</span>
         ) : null}
       </label>
 
@@ -97,9 +93,12 @@ export function UploadPdfForm({
         it, summarize it, and ask questions about it.
       </p>
 
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
-        {pending ? "Uploading PDF..." : "Upload PDF"}
-      </Button>
+      <div>
+        <UploadProgress step={step} message={state.message} />
+        <Button type="submit" size="lg" className="w-full" disabled={pending}>
+          Upload PDF
+        </Button>
+      </div>
     </form>
   );
 }

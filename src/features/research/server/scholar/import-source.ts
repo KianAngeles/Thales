@@ -7,7 +7,7 @@ import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { prisma } from "@/src/lib/db/client";
 import { env } from "@/src/lib/config/env";
-import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { storePdfBytes } from "@/src/features/documents/server/uploads";
 import { licenceNameFromUrl, MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
 import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
@@ -133,11 +133,10 @@ export async function attachOpenAccessPdf(
       failed(host, index, message);
       continue;
     }
-    const data = new FormData();
-    data.set("file", new File([bytes], "scholarly-paper.pdf", { type: "application/pdf" }));
-    data.set("title", result.title.slice(0, 120));
-    const stored = await createPdfDocumentFromUpload(data, DocumentOrigin.RESEARCH_SOURCE);
-    // An upload or storage error (rate limit, storage down) would fail for every
+    const stored = await storePdfBytes({
+      bytes, fileName: "scholarly-paper.pdf", title: result.title.slice(0, 120), origin: DocumentOrigin.RESEARCH_SOURCE,
+    });
+    // An upload or storage error (rate limit, storage down or full) would fail for every
     // copy, so stop; a file that is not a usable PDF may have a better copy elsewhere.
     if (stored.status === "error") {
       failed(host, index, stored.message);

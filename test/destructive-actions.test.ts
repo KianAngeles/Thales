@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   researchDeleteMany: vi.fn(),
   documentFindMany: vi.fn(),
+  passesTakeOver: vi.fn(),
   transaction: vi.fn(),
   userDeleteMany: vi.fn(),
   getOptionalUser: vi.fn(),
@@ -22,8 +23,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
-vi.mock("@/src/lib/db/client", () => ({
-  prisma: {
+vi.mock("@/src/lib/config/env", () => ({ env: { supabaseStorageBucket: "documents" } }));
+vi.mock("@/src/lib/db/client", () => {
+  const prisma = {
+    $queryRaw: async () => [],
+    // Uploads that still have a pass: test/closed-uploads.test.ts.
+    pendingUpload: { updateManyAndReturn: mocks.passesTakeOver, updateMany: async () => ({ count: 0 }) },
     chatSession: { deleteMany: mocks.deleteMany },
     // Research gets its own spy rather than sharing the sweep’s: an
     // assertion about the project delete must not pass on a neighbour’s call.
@@ -35,9 +40,10 @@ vi.mock("@/src/lib/db/client", () => ({
     document: { deleteMany: vi.fn(), findMany: mocks.documentFindMany },
     collection: { deleteMany: vi.fn() },
     user: { deleteMany: mocks.userDeleteMany },
-    $transaction: mocks.transaction,
-  },
-}));
+    $transaction: (work: (tx: unknown) => unknown) => mocks.transaction(() => work(prisma)),
+  };
+  return { prisma };
+});
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: mocks.requireUser,
   getOptionalUser: mocks.getOptionalUser,
@@ -51,7 +57,6 @@ vi.mock("@/src/lib/supabase/admin", () => ({
 vi.mock("@/src/lib/supabase/server", () => ({
   createServerSupabaseClient: async () => ({
     auth: { signOut: mocks.signOut },
-    storage: { from: () => ({ remove: mocks.storageRemove }) },
   }),
 }));
 vi.mock("@/src/lib/logger", () => ({
@@ -67,6 +72,11 @@ import {
   deleteAccountAction,
   deleteStudyDataAction,
 } from "@/src/features/settings/actions/data-privacy";
+
+beforeEach(() => {
+  mocks.transaction.mockReset().mockImplementation((run: () => unknown) => run());
+  mocks.passesTakeOver.mockReset().mockResolvedValue([]);
+});
 
 describe("destructive actions", () => {
   beforeEach(() => {
@@ -103,21 +113,10 @@ describe("deleting study data", () => {
   beforeEach(() => {
     mocks.researchDeleteMany.mockReset();
     mocks.documentFindMany.mockReset();
-    mocks.transaction.mockReset();
     mocks.revalidatePath.mockReset();
     mocks.requireUser.mockResolvedValue({ id: "user-1" });
     mocks.documentFindMany.mockResolvedValue([]);
-    // $transaction resolves one result per operation, in order. The project
-    // sweep is first, so its count is the one the toast reports.
-    mocks.transaction.mockResolvedValue([
-      { count: 2 },
-      { count: 0 },
-      { count: 0 },
-      { count: 0 },
-      { count: 0 },
-      { count: 0 },
-      { count: 0 },
-    ]);
+    mocks.researchDeleteMany.mockResolvedValue({ count: 2 });
   });
 
   it("sweeps research projects, scoped to the caller", async () => {
@@ -134,7 +133,10 @@ describe("deleting study data", () => {
     // Not a separate write before or after it: a partial delete that took the
     // documents and left the projects would be worse than either outcome.
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
-    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(7);
+    mocks.researchDeleteMany.mockClear();
+    mocks.transaction.mockImplementation(() => { throw new Error("never began"); });
+    expect((await deleteStudyDataAction(DELETE_DATA_PHRASE)).message).toMatch(/Nothing was removed/);
+    expect(mocks.researchDeleteMany).not.toHaveBeenCalled();
   });
 
   it("reports how many projects went, so the toast can say so", async () => {

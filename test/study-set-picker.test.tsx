@@ -377,7 +377,8 @@ describe("a collection quiz", () => {
     expect(dialog()).toBeNull();
     expect(screen.getAllByRole("button")).toEqual([button("Generate collection quiz")]);
     expect(button("Generate collection quiz").disabled).toBe(false);
-    expect(document.activeElement).toBe(button("Generate collection quiz"));
+    // Focus comes back an effect later than the message.
+    await waitFor(() => expect(document.activeElement).toBe(button("Generate collection quiz")));
 
     press("Generate collection quiz");
     await screen.findByRole("dialog");
@@ -394,7 +395,7 @@ describe("a collection quiz", () => {
     press("Cancel");
     // The button was disabled during the check, so the dialog had no opener to
     // give focus back to.
-    expect(document.activeElement).toBe(button("Generate collection quiz"));
+    await waitFor(() => expect(document.activeElement).toBe(button("Generate collection quiz")));
 
     press("Generate collection quiz");
     await screen.findByRole("dialog");

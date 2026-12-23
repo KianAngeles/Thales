@@ -81,6 +81,7 @@ describe("requireApiUser callers", () => {
     "app/api/study-partner/widget/route.ts",
     "app/api/study-partner/messages/route.ts",
     "app/api/uploads/documents/[documentId]/file/route.ts",
+    "app/api/uploads/close/route.ts",
     "app/api/research/messages/route.ts",
   ];
 

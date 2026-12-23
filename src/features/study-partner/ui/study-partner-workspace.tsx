@@ -130,12 +130,11 @@ export function StudyPartnerWorkspace({
   const { requireAuth, promptSignIn } = useSignInPrompt();
   const { applyUsage } = useUsage();
 
-  // Lives here (not in the composer) because the composer remounts the
-  // instant a brand-new chat's first message completes — router.replace
-  // below assigns the session its real ?session= id, which changes the
-  // composer's `key`. Grounding state needs to survive that remount so
-  // follow-up messages ("summarize", "what else does it say") keep using
-  // the document without re-attaching.
+  // Lives here (not in the composer) because the header and the prompts use
+  // it too. It survives the moment a brand-new chat's first message completes
+  // and router.replace below gives it its real ?session= id, so follow-up
+  // messages ("summarize", "what else does it say") keep using the document
+  // without re-attaching.
   const [groundedDocumentId, setGroundedDocumentId] = useState(
     selectedAttachment?.id ?? "",
   );
@@ -147,19 +146,24 @@ export function StudyPartnerWorkspace({
   const [attachmentChipVisible, setAttachmentChipVisible] = useState(
     Boolean(selectedAttachment),
   );
-  const autoAssignedSessionIdRef = useRef<string | null>(null);
+  // Counts the chats opened on this page. A new chat that gets its real id is
+  // still the same one, so this, unlike the address, says which chat the
+  // student is in. It is the composer's `key`: a PDF being sent carries on when
+  // the first message is answered, and stops when another chat is opened.
+  const [conversation, setConversation] = useState(0);
+  const [autoAssigned, setAutoAssigned] = useState<{ conversation: number; sessionId: string } | null>(null);
 
   if (viewKey !== trackedViewKey) {
     setTrackedViewKey(viewKey);
     setLocalMessages(activeSession?.messages ?? []);
     setSendError(null);
 
-    if (requestedSessionId !== autoAssignedSessionIdRef.current) {
+    if (requestedSessionId !== autoAssigned?.sessionId || autoAssigned?.conversation !== conversation) {
       // A genuine navigation to a different conversation (or a fresh blank
-      // chat) — reset grounding. If requestedSessionId DOES match the ref,
-      // this viewKey change was just our own router.replace right after
-      // creating a new session from the first message, so grounding is
-      // deliberately left alone.
+      // chat) — reset grounding. If both DO match, this viewKey change was
+      // just our own router.replace right after creating a new session from
+      // the first message, so grounding is deliberately left alone.
+      setConversation(conversation + 1);
       setGroundedDocumentId(selectedAttachment?.id ?? "");
       setGroundedDocumentTitle(selectedAttachment?.title ?? "");
       setAttachmentChipVisible(Boolean(selectedAttachment));
@@ -330,7 +334,7 @@ export function StudyPartnerWorkspace({
         }
 
         if (doneEvent && !activeSessionId) {
-          autoAssignedSessionIdRef.current = doneEvent.sessionId;
+          setAutoAssigned({ conversation, sessionId: doneEvent.sessionId });
           router.replace(`/study-partner?session=${doneEvent.sessionId}`, { scroll: false });
           // replace() only swaps search params, which does not re-run the
           // shared layout that renders the sidebar's chat list. Without this
@@ -381,7 +385,7 @@ export function StudyPartnerWorkspace({
         setSending(false);
       }
     },
-    [activeSessionId, router, requireAuth, promptSignIn, applyUsage],
+    [activeSessionId, conversation, router, requireAuth, promptSignIn, applyUsage],
   );
 
   const sendPrompt = useCallback(
@@ -412,7 +416,7 @@ export function StudyPartnerWorkspace({
 
   const composer = (
     <StudyPartnerComposer
-      key={requestedSessionId ?? `new:${requestedDocumentId ?? "general"}`}
+      key={conversation}
       ref={composerRef}
       variant="immersive"
       returnTo="study-partner"

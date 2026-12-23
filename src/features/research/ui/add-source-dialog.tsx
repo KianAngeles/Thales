@@ -1,13 +1,28 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   addManualSourceAction,
   addUploadedSourceAction,
   type SourceFormState,
 } from "@/src/features/research/actions/sources";
+import {
+  UploadProgress,
+  usePdfUpload,
+  type FormUploadStep,
+} from "@/src/features/documents/ui/upload-progress";
 import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
+import { withSendFailures } from "@/src/features/research/domain/upload-summary";
 import { addFromLibraryAction, type LibraryAddState } from "@/src/features/research/actions/library-sources";
 import { FillDetailsWithAi } from "@/src/features/research/ui/fill-details-with-ai";
 import { AddFromLibrary } from "@/src/features/research/ui/add-from-library";
@@ -47,7 +62,7 @@ type AddSourceProps = {
 export function ProjectSourceUpload({ archived, ...props }: AddSourceProps & { archived: boolean }) {
   const params = useSearchParams();
   const requested = !archived && readPanelSearch(params) === "sources" && params.get("upload") === "1";
-  return <AddSourceDialog key={requested ? "open-upload" : "default"} {...props} initiallyOpen={requested} />;
+  return <AddSourceDialog {...props} openRequested={requested} />;
 }
 
 export function AddSourceDialog({
@@ -55,14 +70,17 @@ export function AddSourceDialog({
   atCap,
   sourceCount,
   maxSources,
-  initiallyOpen = false,
+  openRequested = false,
 }: AddSourceProps & {
-  initiallyOpen?: boolean;
+  /** The address asks for the upload form. Turning true opens it. */
+  openRequested?: boolean;
 }) {
-  const [uploadState, uploadAction, uploading] = useActionState<
-    SourceFormState,
-    FormData
-  >(addUploadedSourceAction, {});
+  const {
+    state: uploadState,
+    submit: submitUpload,
+    pending: uploading,
+    step: uploadStep,
+  } = usePdfUpload<SourceFormState>(addUploadedSourceAction, {}, withSendFailures);
   const [manualState, manualAction, savingManual] = useActionState<
     SourceFormState,
     FormData
@@ -81,7 +99,7 @@ export function AddSourceDialog({
     () => (showsResult ? { ...uploadState, saved: false } : uploadState),
     [showsResult, uploadState],
   );
-  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(closingState, initiallyOpen && !atCap);
+  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(closingState, openRequested && !atCap);
   const [libraryOpen, setLibraryOpen] = useOpenUntilSaved(libraryState);
   const [manualOpen, setManualOpen] = useOpenUntilSaved(manualState);
   const [route, setRoute] = useState<Route>("upload");
@@ -90,12 +108,21 @@ export function AddSourceDialog({
 
   useEffect(() => {
     // Consume the request when the existing dialog closes, so the same link
-    // can open it again without losing the workspace URL.
-    if (!initiallyOpen || open) return;
+    // can open it again without losing the workspace URL. Again when an upload
+    // ends: a link clicked meanwhile puts the parameter back, unseen here.
+    if (!openRequested || open) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("upload");
     window.history.replaceState(null, "", url);
-  }, [initiallyOpen, open]);
+  }, [openRequested, open, uploading]);
+
+  // Followed here instead of with a `key`: a new dialog would stop an upload
+  // that is still running and lose what the last one found.
+  const [seenRequest, setSeenRequest] = useState(openRequested);
+  if (openRequested !== seenRequest) {
+    setSeenRequest(openRequested);
+    if (openRequested && !atCap) show("upload");
+  }
 
   function show(next: Route) {
     setRoute(next);
@@ -154,8 +181,9 @@ export function AddSourceDialog({
             <UploadSourceForm
               projectId={projectId}
               state={uploadState}
-              formAction={uploadAction}
+              onSubmit={submitUpload}
               pending={uploading}
+              step={uploadStep}
               maxAtOnce={Math.min(
                 MAX_SOURCE_UPLOAD_BATCH,
                 Math.max(maxSources - sourceCount, 1),
@@ -216,7 +244,7 @@ function UploadResult({
   return (
     <div className="space-y-4">
       {state.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
+        <p role="alert" className="break-words rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
           {state.message}
         </p>
       ) : null}
@@ -260,14 +288,16 @@ function UploadResult({
 function UploadSourceForm({
   projectId,
   state,
-  formAction,
+  onSubmit,
   pending,
+  step,
   maxAtOnce,
 }: {
   projectId: string;
   state: SourceFormState;
-  formAction: (payload: FormData) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   pending: boolean;
+  step: FormUploadStep | null;
   maxAtOnce: number;
 }) {
   const inputId = useId();
@@ -279,7 +309,8 @@ function UploadSourceForm({
   const handleDropFiles = useCallback((dropped: File[]) => {
     const input = inputRef.current;
 
-    if (!input) {
+    // Off while files are being sent, so the list keeps showing those.
+    if (!input || input.disabled) {
       return;
     }
 
@@ -313,7 +344,19 @@ function UploadSourceForm({
   });
 
   return (
-    <form action={formAction} className="space-y-4" {...dragHandlers}>
+    <form
+      onSubmit={(event) => {
+        // The button is off as well, but nothing may be sent for a batch that
+        // is going to be refused.
+        if (tooMany) {
+          event.preventDefault();
+          return;
+        }
+        onSubmit(event);
+      }}
+      className="space-y-4"
+      {...dragHandlers}
+    >
       <input type="hidden" name="projectId" value={projectId} />
 
       <div className="space-y-2">
@@ -348,6 +391,7 @@ function UploadSourceForm({
             accept="application/pdf"
             multiple
             required
+            disabled={pending}
             onChange={(event) =>
               setFileNames(
                 Array.from(event.target.files ?? [], (file) => file.name),
@@ -358,7 +402,10 @@ function UploadSourceForm({
 
           <label
             htmlFor={inputId}
-            className="flex cursor-pointer flex-col items-center gap-3 px-6 py-8 text-center"
+            className={[
+              "flex flex-col items-center gap-3 px-6 py-8 text-center",
+              pending ? "cursor-not-allowed" : "cursor-pointer",
+            ].join(" ")}
           >
             <span
               className={[
@@ -416,11 +463,7 @@ function UploadSourceForm({
           already in the project, which is information, not a failure. The
           same box carries a partly-successful batch's summary, for the same
           reason — some of it worked, and the student needs to read which. */}
-      {state.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          {state.message}
-        </p>
-      ) : null}
+      <UploadProgress step={step} message={pending ? undefined : state.message} />
 
       <p className="text-meta leading-5 text-muted">
         The citation is filled in automatically where it can be, and shows as

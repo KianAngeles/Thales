@@ -42,6 +42,22 @@ describe("every table owned by a user cascades from it", () => {
   );
 });
 
+it("leaves only upload passes behind, without their owner", () => {
+  // An address can work for 2 hours, so its pass must outlive the account. The
+  // clean-up needs the path, not the student.
+  const optional = schema.split(/\r?\n/).filter((line) => /^\s*user\s+User\?\s/.test(line));
+  expect(optional).toHaveLength(1);
+  expect(optional[0]).toContain("onDelete: SetNull");
+  expect(schema.match(/model PendingUpload \{[^}]*\}/)?.[0]).toContain(optional[0].trim());
+
+  const sql = readFileSync(join(process.cwd(), "prisma/migrations/20261224130000_pending_upload_outlives_account/migration.sql"), "utf8");
+  expect(sql.replace(/^--.*$/gm, "").split(";").map((statement) => statement.trim()).filter(Boolean)).toEqual([
+    'ALTER TABLE "PendingUpload" DROP CONSTRAINT "PendingUpload_userId_fkey"',
+    'ALTER TABLE "PendingUpload" ALTER COLUMN "userId" DROP NOT NULL',
+    'ALTER TABLE "PendingUpload" ADD CONSTRAINT "PendingUpload_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE',
+  ]);
+});
+
 describe("the ResearchProject migration", () => {
   // The schema is what Prisma believes; the migration is what the database was
   // actually given. Risk 4 in §12 is that the two drift — a constraint was

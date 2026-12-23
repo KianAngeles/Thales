@@ -10,6 +10,11 @@ const FILE = "supabase/storage.sql";
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 let db: PGlite;
+/** What a student could do directly with the old rules: add a file, then delete it. */
+let before: unknown[];
+
+const add = (folder: string, bucket = "documents") =>
+  `INSERT INTO storage.objects VALUES ('${bucket}', '${folder}/paper.pdf')`;
 
 async function as(user: string | null, sql: string) {
   await db.exec(`SET ROLE ${user ? "authenticated" : "anon"}; SET test.uid = '${user ?? ""}';`);
@@ -22,9 +27,7 @@ async function as(user: string | null, sql: string) {
   }
 }
 
-beforeAll(async () => {
-  db = new PGlite();
-  await db.exec(`
+const STORAGE = `
     CREATE ROLE anon; CREATE ROLE authenticated;
     CREATE SCHEMA auth; CREATE SCHEMA storage;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid', true), '')::uuid $$;
@@ -35,7 +38,23 @@ beforeAll(async () => {
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     GRANT USAGE ON SCHEMA auth, storage TO anon, authenticated;
     GRANT ALL ON storage.objects TO anon, authenticated;
-  `);
+`;
+
+/** What this file set up before uploads went through one-time addresses. */
+const OLD_RULES = `
+  CREATE POLICY "Users can upload their own document files" ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'documents' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);
+  CREATE POLICY "Users can view their own document uploads" ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'documents' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);
+  CREATE POLICY "Users can delete their own document uploads" ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'documents' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);
+`;
+
+beforeAll(async () => {
+  db = new PGlite();
+  await db.exec(STORAGE);
+  await db.exec(OLD_RULES);
+  before = [await as(A, add(A)), await as(A, "DELETE FROM storage.objects")];
   if (existsSync(FILE)) {
     // Twice: running it again on a project that already has the rules is safe.
     await db.exec(readFileSync(FILE, "utf8"));
@@ -52,26 +71,24 @@ it("makes one private bucket for PDFs up to 20 MB, the app's own limit", async (
 });
 
 describe("a student's files", () => {
-  it("can be added, read and deleted by that student only", async () => {
-    const add = (folder: string, bucket = "documents") =>
-      `INSERT INTO storage.objects VALUES ('${bucket}', '${folder}/paper.pdf')`;
-
-    expect(await as(A, add(A))).toBe(1);
-    expect(await as(B, add(A))).toBe("refused");
-    expect(await as(null, add(A))).toBe("refused");
-    expect(await as(A, add(A, "other"))).toBe("refused");
-
-    const count = async (user: string | null) => {
+  it("can be read by that student only, and added, changed or deleted by nobody directly", async () => {
+    expect(before).toEqual([1, 1]);
+    // The server's key skips these rules, as the table's owner does here.
+    await db.exec(add(A));
+    const names = async (user: string | null) => {
       await db.exec(`SET ROLE ${user ? "authenticated" : "anon"}; SET test.uid = '${user ?? ""}';`);
-      const { rows } = await db.query("SELECT * FROM storage.objects");
+      const { rows } = await db.query("SELECT name FROM storage.objects");
       await db.exec("RESET ROLE");
-      return rows.length;
+      return rows;
     };
-    expect([await count(A), await count(B), await count(null)]).toEqual([1, 0, 0]);
+    expect([await names(A), await names(B), await names(null)]).toEqual([[{ name: `${A}/paper.pdf` }], [], []]);
 
-    expect(await as(B, "UPDATE storage.objects SET name = 'x'")).toBe(0);
-    expect(await as(B, "DELETE FROM storage.objects")).toBe(0);
-    expect(await as(null, "DELETE FROM storage.objects")).toBe(0);
-    expect(await as(A, "DELETE FROM storage.objects")).toBe(1);
+    for (const user of [A, B, null]) {
+      expect(await as(user, add(A))).toBe("refused");
+      expect(await as(user, add(A, "other"))).toBe("refused");
+      expect(await as(user, "UPDATE storage.objects SET name = 'x'")).toBe(0);
+      expect(await as(user, "DELETE FROM storage.objects")).toBe(0);
+    }
+    expect(await names(A)).toHaveLength(1);
   });
 });

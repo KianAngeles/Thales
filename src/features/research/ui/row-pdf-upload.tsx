@@ -1,34 +1,85 @@
 "use client";
 
-import { useRef, useState, type DragEvent } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useEffect, useRef, useState, useTransition, type DragEvent } from "react";
+import { sendPdf, type UploadStep } from "@/src/features/documents/ui/send-pdf";
+import { UploadBar, UploadStatus, uploadStepText } from "@/src/features/documents/ui/upload-progress";
 import { attachScholarPdfAction } from "@/src/features/research/actions/scholar";
-import { pdfFileProblem } from "@/src/lib/storage/pdf-rules";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 import { Button } from "@/src/ui/button";
 
 // "Add PDF" on a chat card row: a picker, plus the whole row as a drop target.
 // Shared by the results card and the section card. The upload is the same path
-// as uploading on the source: the action checks the project, the file's type,
-// size and content, and links it to this source.
+// as uploading on the source: the file goes to storage, then the action checks
+// the project and the file and links it to this source.
 
-export type RowUpload = { busy: boolean; error: string | null };
+export type RowUpload = { busy: boolean; error: string | null; step?: UploadStep; saved?: boolean };
 
-export type UploadResult = { saved: true; textExtracted: boolean } | { saved: false; error: string };
+type UploadResult = { saved: true; textExtracted: boolean } | { saved: false; error: string };
 
 const FAILED = "The PDF could not be attached. Try again.";
 
-export async function uploadSourcePdf(projectId: string, sourceId: string, file: File): Promise<UploadResult> {
-  const problem = pdfFileProblem(file);
-  if (problem) return { saved: false, error: problem };
+async function uploadSourcePdf(
+  projectId: string, sourceId: string, file: File,
+  options: { onStep: (step: UploadStep) => void; signal: AbortSignal },
+): Promise<UploadResult> {
+  const sent = await sendPdf(file, options);
+  if ("message" in sent) return { saved: false, error: sent.message };
   const form = new FormData();
   form.set("projectId", projectId);
   form.set("sourceId", sourceId);
-  form.set("file", file);
+  form.set("uploadId", sent.uploadId);
   try {
     const result = await attachScholarPdfAction({}, form);
     return result.saved ? { saved: true, textExtracted: result.textExtracted !== false } : { saved: false, error: result.message ?? FAILED };
-  } catch {
-    return { saved: false, error: FAILED };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { saved: false, error: UPLOAD_INTERRUPTED_MESSAGE };
   }
+}
+
+/**
+ * The uploads of a card's rows, by row. Two rows can upload at once; one row
+ * can't twice. Leaving the page stops them. `onSaved` may give back a note to
+ * show under the row.
+ */
+export function useRowPdfUploads(
+  projectId: string,
+  onSaved: (key: string, textExtracted: boolean) => string | null,
+) {
+  const [uploads, setUploads] = useState<ReadonlyMap<string, RowUpload>>(new Map());
+  // Read synchronously, so two quick drops on one row send one upload.
+  const sending = useRef(new Map<string, AbortController>());
+  const [, startRedirect] = useTransition();
+
+  useEffect(() => {
+    const running = sending.current;
+    return () => running.forEach((controller) => controller.abort());
+  }, []);
+
+  async function upload(key: string, sourceId: string, file: File) {
+    if (sending.current.has(key)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    sending.current.set(key, controller);
+    const set = (next: RowUpload) => setUploads((current) => new Map(current).set(key, next));
+    set({ busy: true, error: null });
+    try {
+      const result = await uploadSourcePdf(projectId, sourceId, file, {
+        onStep: (step) => set({ busy: true, error: null, step }), signal,
+      });
+      if (signal.aborted) return;
+      const error = result.saved ? onSaved(key, result.textExtracted) : result.error;
+      set({ busy: false, error, saved: !error });
+    } catch (error) {
+      // A redirect to sign in. Only a throw in a transition reaches the page.
+      startRedirect(() => { throw error; });
+    } finally {
+      sending.current.delete(key);
+    }
+  }
+
+  return { uploads, upload };
 }
 
 /** The button, its hidden picker, the drop hint, and the row's upload error. */
@@ -36,12 +87,15 @@ export function AddPdfButton({ title, upload, disabled, onFile }: {
   title: string; upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const text = upload?.step ? uploadStepText(upload.step) : upload?.busy ? "Adding PDF…" : "Add PDF";
   return (
     <>
-      <Button type="button" variant="secondary" size="sm" className="min-h-11" aria-label={"Add PDF: " + title}
+      <Button type="button" variant="secondary" size="sm" className="min-h-11 tabular-nums" aria-label={text + ": " + title}
         disabled={disabled || upload?.busy} aria-busy={upload?.busy || undefined} onClick={() => input.current?.click()}>
-        {upload?.busy ? "Adding PDF…" : "Add PDF"}
+        {text}
       </Button>
+      {upload?.step ? <UploadBar step={upload.step} label={"PDF upload: " + title} className="w-24" /> : null}
+      <UploadStatus step={upload?.step} end={upload?.saved ? "PDF attached." : ""} />
       <input ref={input} type="file" accept="application/pdf,.pdf" hidden aria-label={"Choose a PDF for " + title}
         onChange={(event) => {
           const file = event.target.files?.[0];

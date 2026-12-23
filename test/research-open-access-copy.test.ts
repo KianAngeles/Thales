@@ -17,7 +17,7 @@ vi.mock("@/src/features/research/server/scholar/pdf-fetch", () => ({
 vi.mock("@/src/features/research/server/scholar/europe-pmc", () => ({
   checkEuropePmcOpenAccess: mocks.check, fetchEuropePmcText: mocks.fetchText,
 }));
-vi.mock("@/src/features/documents/server/uploads", () => ({ createPdfDocumentFromUpload: vi.fn() }));
+vi.mock("@/src/features/documents/server/uploads", () => ({ storePdfBytes: vi.fn() }));
 vi.mock("@/src/lib/db/client", () => ({
   prisma: {
     document: { findUnique: mocks.findDocument, create: mocks.createDocument, findFirst: mocks.documentFind },

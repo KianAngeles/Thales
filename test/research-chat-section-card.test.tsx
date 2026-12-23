@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), setTarget: vi.fn(), run: vi.fn(), addPart: vi.fn(), addSection: vi.fn(),
   triage: vi.fn(),
-  addCardPart: vi.fn(), createOutline: vi.fn(), plan: vi.fn(), next: vi.fn(), attach: vi.fn(),
+  addCardPart: vi.fn(), createOutline: vi.fn(), plan: vi.fn(), next: vi.fn(), attach: vi.fn(), start: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh, replace: mocks.replace }),
@@ -21,6 +21,7 @@ vi.mock("@/src/features/research/actions/outline", () => ({
 }));
 vi.mock("@/src/features/research/actions/source-cards", () => ({ planMissingCardsAction: mocks.plan, generateNextMissingCardAction: mocks.next }));
 vi.mock("@/src/features/research/actions/scholar", () => ({ attachScholarPdfAction: mocks.attach }));
+vi.mock("@/src/features/documents/actions/pdf-upload", () => ({ startPdfUploadAction: mocks.start }));
 // The Sources tab's own triage action: the only way a source becomes Read.
 vi.mock("@/src/features/research/actions/sources", () => ({ setSourceTriageAction: mocks.triage }));
 
@@ -34,9 +35,14 @@ import { panelHrefKeepingChat } from "@/src/features/research/domain/panel-param
 import { BENEFICIARY_REQUIRED } from "@/src/features/research/domain/part-formats";
 import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
 import type { WriteHandoffSection } from "@/src/features/research/ui/write-handoff-card";
+import { ADDRESS, InstantXhr } from "@/test/support/fake-upload";
 
-beforeEach(() => { vi.resetAllMocks(); });
-afterEach(() => { cleanup(); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("XMLHttpRequest", InstantXhr);
+  mocks.start.mockResolvedValue({ uploadId: "up-1", url: ADDRESS });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 type Ready = Extract<SectionCardLive, { state: "ready" }>;
 type Assist = NonNullable<Ready["assist"]>;
@@ -482,7 +488,7 @@ describe("a paper with no full text yet", () => {
     fireEvent.change(screen.getByLabelText("Choose a PDF for Bare pick"), { target: { files: [pdf()] } });
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
     const sent = form(mocks.attach.mock.calls[0]);
-    expect([sent.get("projectId"), sent.get("sourceId"), (sent.get("file") as File).name]).toEqual(["proj", "n", "paper.pdf"]);
+    expect([sent.get("projectId"), sent.get("sourceId"), sent.get("uploadId"), sent.has("file")]).toEqual(["proj", "n", "up-1", false]);
   });
 
   it("takes a PDF dropped on the row", async () => {

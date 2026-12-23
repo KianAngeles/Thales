@@ -607,7 +607,7 @@ describe("the upload result view", () => {
   it("keeps merge offers and a partial-upload message beside the result", async () => {
     actions.addUploadedSourceAction.mockResolvedValue({
       saved: true,
-      message: "1 of 2 PDFs were added. x.pdf: Only PDF uploads are supported.",
+      message: "1 of 2 added. x.pdf: Only PDF files can be uploaded.",
       uploads: [{ name: "a.pdf", sourceId: "s1", details: "none" }],
       mergeOffers: [{ sourceId: "s1", documentId: "d1", title: "A matching study" }],
     });

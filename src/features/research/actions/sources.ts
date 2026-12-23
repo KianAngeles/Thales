@@ -1,16 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { after } from "next/server";
 import {
   ProgressEventType,
   ResearchSourceState,
 } from "@prisma/client";
+import { closeUploads } from "@/src/features/documents/server/pending-uploads";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import {
-  MAX_SOURCE_UPLOAD_BATCH,
-  MAX_SOURCES_PER_PROJECT,
-} from "@/src/features/research/domain/limits";
+  sourceCapMessage,
+  summariseUpload,
+  type UploadTally,
+} from "@/src/features/research/domain/upload-summary";
 import {
   manualSourceSchema,
   triageSchema,
@@ -34,6 +38,7 @@ import {
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { toMessage } from "@/src/lib/errors";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 
 // Adding, confirming, triaging and ordering sources.
 //
@@ -56,6 +61,8 @@ export type SourceFormState = {
   mergeOffers?: UploadMergeOffer[];
   /** Every file that landed, with how its details were found, for the result view. */
   uploads?: UploadedFile[];
+  /** What `message` was built from, so the form can add files it couldn't send. */
+  tally?: UploadTally;
 };
 
 export type UploadedFile = { name: string; sourceId: string; details: UploadDetails };
@@ -119,10 +126,6 @@ function readManualInput(formData: FormData) {
   };
 }
 
-function capMessage() {
-  return `This project already has ${MAX_SOURCES_PER_PROJECT} sources, which is the limit. Remove one before adding another.`;
-}
-
 export async function addManualSourceAction(
   _prevState: SourceFormState,
   formData: FormData,
@@ -149,7 +152,7 @@ export async function addManualSourceAction(
   const result = await createManualSource(appUser.id, projectId, parsed.data);
 
   if (!result.ok) {
-    return { message: capMessage() };
+    return { message: sourceCapMessage() };
   }
 
   revalidatePath(`/research/${projectId}`);
@@ -158,74 +161,12 @@ export async function addManualSourceAction(
 }
 
 /**
- * What a partly-successful batch tells the student.
- *
- * Built from counts and file names rather than from the first failure:
- * "some of them did not work" is not something anyone can act on, and
- * "chapter-2.pdf: Only PDF uploads are supported in this phase" is.
- *
- * Failures are grouped by message rather than listed one per file. The upload
- * rate limit spends a slot per file and the 20 MB ceiling is checked per file,
- * so either one fails every remaining PDF identically — and eight copies of
- * one sentence is a wall the student stops reading before the end of it.
- */
-function summariseUpload(input: {
-  added: number;
-  total: number;
-  duplicateNames: string[];
-  problems: { name: string; message: string }[];
-  capped: boolean;
-}): string {
-  const lines: string[] = [];
-
-  if (input.added > 0) {
-    lines.push(`${input.added} of ${input.total} added.`);
-  }
-
-  if (input.duplicateNames.length === 1) {
-    lines.push(
-      `${input.duplicateNames[0]} is already a source in this project.`,
-    );
-  } else if (input.duplicateNames.length > 1) {
-    lines.push(
-      `${input.duplicateNames.length} of those are already sources in this project.`,
-    );
-  }
-
-  const namesByMessage = new Map<string, string[]>();
-
-  for (const problem of input.problems) {
-    namesByMessage.set(problem.message, [
-      ...(namesByMessage.get(problem.message) ?? []),
-      problem.name,
-    ]);
-  }
-
-  for (const [message, names] of namesByMessage) {
-    lines.push(
-      names.length === 1
-        ? `${names[0]}: ${message}`
-        : `${names.length} files: ${message}`,
-    );
-  }
-
-  // Last, and unattributed to any one file: the cap is a fact about the
-  // project, and pinning it on whichever PDF happened to be next would read
-  // as that file being the problem.
-  if (input.capped) {
-    lines.push(capMessage());
-  }
-
-  return lines.join(" ");
-}
-
-/**
  * Adding one to ten PDFs in a single submission.
  *
  * The fan-out lives here rather than in `addUploadedSource`, which stays the
- * whole add-by-upload flow for exactly one file: the storage write, the
- * content hash, the dedupe and the cap check are all per-file, and a second
- * entry point taking a list would be a second place for the cap to be missed.
+ * whole add-by-upload flow for exactly one file: the content hash, the dedupe
+ * and the cap check are all per-file, and a second entry point taking a list
+ * would be a second place for the cap to be missed.
  *
  * Sequential on purpose, twice over. `position` is assigned per insert from
  * the current maximum, so a parallel fan-out would interleave the batch and
@@ -240,33 +181,47 @@ export async function addUploadedSourceAction(
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
 
+  // Each upload's name is the `fileName` at the same place in the form. It only
+  // names the file in the summary below. Paired before empty entries are
+  // dropped, so that the two can't slip out of step.
+  const names = formData.getAll("fileName");
+  const files = formData
+    .getAll("uploadId")
+    .map((entry, index) => ({
+      uploadId: typeof entry === "string" ? entry : "",
+      name: String(names[index] || "A PDF"),
+    }))
+    .filter((file) => file.uploadId);
+
+  /** Uploads that won't be finished stop counting. After the answer, which doesn't wait for it. */
+  const closeUnfinished = (unfinished: typeof files) =>
+    after(() => closeUploads(appUser.id, unfinished.map((file) => file.uploadId)));
+
   if (!projectId) {
+    if (files.length > 0) closeUnfinished(files);
     return { message: "Project reference is missing." };
   }
-
-  // Empty entries are dropped rather than sent on: a `multiple` file input
-  // that was touched and then cleared submits one zero-byte File, which would
-  // come back as "Choose a PDF file to upload." about a file nobody picked.
-  const files = formData
-    .getAll("file")
-    .filter((entry): entry is File => entry instanceof File && entry.size > 0);
 
   if (files.length === 0) {
     return { message: "Choose at least one PDF to upload." };
   }
 
   // Refused whole rather than truncated to the first ten, and refused here —
-  // before the project read and before any file is touched — so that saying
-  // no costs no storage object and leaves nothing to roll back.
+  // before the project read and before any file is touched.
   if (files.length > MAX_SOURCE_UPLOAD_BATCH) {
+    closeUnfinished(files);
     return {
       message: `That is ${files.length} files. Add up to ${MAX_SOURCE_UPLOAD_BATCH} at a time.`,
     };
   }
 
-  const project = await readOwnedProject(appUser.id, projectId);
+  const project = await readOwnedProject(appUser.id, projectId).catch((error) => {
+    closeUnfinished(files);
+    throw error;
+  });
 
   if (!project) {
+    closeUnfinished(files);
     return { message: "That project could not be found." };
   }
 
@@ -278,13 +233,26 @@ export async function addUploadedSourceAction(
   let firstDuplicateId: string | undefined;
   let capped = false;
 
-  for (const file of files) {
-    // A fresh FormData per file, so the shared pipeline keeps seeing the one
-    // `file` field it has always read.
-    const single = new FormData();
-    single.set("file", file);
+  for (const [index, file] of files.entries()) {
+    let result: Awaited<ReturnType<typeof addUploadedSource>>;
 
-    const result = await addUploadedSource(appUser.id, projectId, single);
+    // One file's unexpected error must not cost the others their report.
+    // Closing leaves an upload alone that was already taken, so a PDF that was
+    // saved before the error stays, and becomes a source when it is sent again.
+    try {
+      result = await addUploadedSource(appUser.id, projectId, { uploadId: file.uploadId });
+    } catch (error) {
+      try {
+        unstable_rethrow(error);
+      } catch (redirected) {
+        closeUnfinished(files.slice(index));
+        throw redirected;
+      }
+      console.warn(`[research.upload] could not add a PDF: ${toMessage(error)}`);
+      closeUnfinished([file]);
+      problems.push({ name: file.name, message: UPLOAD_INTERRUPTED_MESSAGE });
+      continue;
+    }
 
     if (result.ok) {
       addedIds.push(result.id);
@@ -324,6 +292,7 @@ export async function addUploadedSourceAction(
       // after it fails the same way, so the loop stops rather than spending
       // nine more round trips to learn the same thing nine more times.
       capped = true;
+      closeUnfinished(files.slice(index));
       break;
     }
 
@@ -334,22 +303,19 @@ export async function addUploadedSourceAction(
     revalidatePath(`/research/${projectId}`);
   }
 
+  const tally = { added: addedIds.length, total: files.length, duplicateNames, problems, capped };
+
   // `saved` is what closes the dialog, so it is set only when every file
   // landed. Anything less and the dialog holds with the summary on screen —
   // whatever did land is already behind it, and a batch that quietly swallowed
   // two duplicates would be the same silent loss the batch cap exists to stop.
   if (addedIds.length === files.length) {
-    return { saved: true, sourceId: addedIds[0], uploads };
+    return { saved: true, sourceId: addedIds[0], uploads, tally };
   }
 
   return {
-    message: summariseUpload({
-      added: addedIds.length,
-      total: files.length,
-      duplicateNames,
-      problems,
-      capped,
-    }),
+    message: summariseUpload(tally),
+    tally,
     sourceId: addedIds[0] ?? firstDuplicateId,
     ...(mergeOffers.length ? { mergeOffers } : {}),
     ...(uploads.length ? { uploads } : {}),

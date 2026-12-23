@@ -243,7 +243,7 @@ describe("relabelled options keep their stored values", () => {
 
 describe("the Data & privacy section text", () => {
   it("says flagged replies are kept and when they are deleted", () => {
-    render(<DataPrivacySection accountDeletionEnabled />);
+    render(<DataPrivacySection accountDeletionEnabled storageUsedBytes={0} />);
     expect(
       screen.getByText(
         "Your documents and everything made from them are private to this account. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",

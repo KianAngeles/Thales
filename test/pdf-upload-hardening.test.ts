@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   update: vi.fn(),
   extractPdfMarkdown: vi.fn(),
-  createSupabase: vi.fn(),
+  aggregate: vi.fn(),
   upload: vi.fn(),
 }));
 
@@ -24,13 +24,16 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   rateLimits: { upload: {} },
 }));
 vi.mock("@/src/lib/db/client", () => ({
-  prisma: { document: { findUnique: mocks.findUnique, update: mocks.update } },
+  prisma: {
+    document: { findUnique: mocks.findUnique, update: mocks.update, aggregate: mocks.aggregate },
+    pendingUpload: { aggregate: mocks.aggregate },
+  },
 }));
 vi.mock("@/src/lib/pdf/extraction", () => ({
   extractPdfMarkdown: mocks.extractPdfMarkdown,
 }));
-vi.mock("@/src/lib/supabase/server", () => ({
-  createServerSupabaseClient: mocks.createSupabase,
+vi.mock("@/src/lib/supabase/admin", () => ({
+  createSupabaseAdminClient: () => ({ storage: { from: () => ({ upload: mocks.upload }) } }),
 }));
 vi.mock("@/src/lib/config/env", () => ({
   env: { supabaseStorageBucket: "documents" },
@@ -39,15 +42,10 @@ vi.mock("@/src/features/documents/actions/revalidate", () => ({
   revalidateDocumentRoutes: vi.fn(),
 }));
 
-import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { storePdfBytes } from "@/src/features/documents/server/uploads";
 
-function uploadForm(contents: string) {
-  const formData = new FormData();
-  formData.set(
-    "file",
-    new File([contents], "lecture.pdf", { type: "application/pdf" }),
-  );
-  return formData;
+function pdf(contents: string) {
+  return { bytes: new TextEncoder().encode(contents), fileName: "lecture.pdf" };
 }
 
 describe("PDF upload hardening", () => {
@@ -58,21 +56,19 @@ describe("PDF upload hardening", () => {
     mocks.resolveOwnedCollectionId.mockResolvedValue(null);
     mocks.checkRateLimit.mockResolvedValue({ ok: true });
     mocks.findUnique.mockResolvedValue(null);
-    mocks.createSupabase.mockResolvedValue({
-      storage: { from: () => ({ upload: mocks.upload }) },
-    });
+    mocks.aggregate.mockResolvedValue({ _sum: {}, _count: 0 });
   });
 
   it("rejects a renamed non-PDF before hashing, parsing, or storage", async () => {
     await expect(
-      createPdfDocumentFromUpload(uploadForm("hello")),
+      storePdfBytes(pdf("hello")),
     ).resolves.toEqual({
       status: "invalid",
       fieldErrors: { file: "This file is not a valid PDF." },
     });
     expect(mocks.findUnique).not.toHaveBeenCalled();
     expect(mocks.extractPdfMarkdown).not.toHaveBeenCalled();
-    expect(mocks.createSupabase).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
   });
 
   it("does not create a storage object when parsing or a budget fails", async () => {
@@ -85,16 +81,13 @@ describe("PDF upload hardening", () => {
     });
 
     await expect(
-      createPdfDocumentFromUpload(
-        uploadForm("%PDF-1.7\n%%EOF"),
-      ),
+      storePdfBytes(pdf("%PDF-1.7\n%%EOF")),
     ).resolves.toEqual({
       status: "invalid",
       fieldErrors: {
         file: "This PDF is too complex to process safely. Try a shorter or simplified copy.",
       },
     });
-    expect(mocks.createSupabase).not.toHaveBeenCalled();
     expect(mocks.upload).not.toHaveBeenCalled();
   });
 
@@ -106,7 +99,7 @@ describe("PDF upload hardening", () => {
       async (origin) => {
         mocks.extractPdfMarkdown.mockResolvedValue(parsed);
         mocks.findUnique.mockResolvedValue({ id: "doc-1", title: "Paper", origin, collectionId: null });
-        await expect(createPdfDocumentFromUpload(uploadForm("%PDF-1.7\n%%EOF"))).resolves.toMatchObject({
+        await expect(storePdfBytes(pdf("%PDF-1.7\n%%EOF"))).resolves.toMatchObject({
           status: "success", documentId: "doc-1", reused: true,
         });
         expect(mocks.update).toHaveBeenCalledWith({ where: { id: "doc-1" }, data: { origin: "LIBRARY" } });
@@ -116,7 +109,7 @@ describe("PDF upload hardening", () => {
     it("leaves the origin alone for an upload that is not to the Library", async () => {
       mocks.extractPdfMarkdown.mockResolvedValue(parsed);
       mocks.findUnique.mockResolvedValue({ id: "doc-1", title: "Paper", origin: "RESEARCH_SOURCE", collectionId: "c1" });
-      await createPdfDocumentFromUpload(uploadForm("%PDF-1.7\n%%EOF"), "CHAT_ATTACHMENT" as never);
+      await storePdfBytes({ ...pdf("%PDF-1.7\n%%EOF"), origin: "CHAT_ATTACHMENT" });
       expect(mocks.update).not.toHaveBeenCalled();
     });
   });
