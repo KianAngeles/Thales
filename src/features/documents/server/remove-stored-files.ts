@@ -1,8 +1,9 @@
 import "server-only";
 
 import { closeDeletedPasses } from "@/src/features/documents/server/pending-uploads";
+import { toMessage } from "@/src/lib/errors";
 import { createLogger } from "@/src/lib/logger";
-import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/src/lib/supabase/admin";
 
 const log = createLogger("documents.storage");
 
@@ -19,6 +20,9 @@ const plural = (count: number) => `${count} stored file${count === 1 ? "" : "s"}
  * A file uploaded in the last few hours may still have a working address, which
  * would accept a new file once this one is gone. Those are replaced by a
  * placeholder instead (`closeDeletedPasses`).
+ *
+ * The admin client can remove anyone's file, so pass only paths read from rows
+ * already checked to belong to this student.
  */
 export async function removeStoredDocumentFiles(files: readonly StoredFile[]): Promise<number> {
   const byBucket = new Map<string, string[]>();
@@ -35,11 +39,12 @@ export async function removeStoredDocumentFiles(files: readonly StoredFile[]): P
     left += closed.failed;
     waiting -= closed.paths.size;
     if (waiting === 0) return left;
-    const supabase = await createServerSupabaseClient();
+    const admin = createSupabaseAdminClient();
+    if (!admin) throw new Error("no Supabase service role key is set");
     for (const [bucket, all] of byBucket) {
       const paths = all.filter((path) => !closed.paths.has(path));
       if (paths.length === 0) continue;
-      const { error } = await supabase.storage.from(bucket).remove(paths);
+      const { error } = await admin.storage.from(bucket).remove(paths);
       waiting -= paths.length;
       if (!error) continue;
       left += paths.length;
@@ -47,7 +52,7 @@ export async function removeStoredDocumentFiles(files: readonly StoredFile[]): P
     }
   } catch (error) {
     left += waiting;
-    log.warn(`could not remove ${plural(waiting)}: ${error instanceof Error ? error.message : "unknown error"}`);
+    log.warn(`could not remove ${plural(waiting)}: ${toMessage(error)}`);
   }
   return left;
 }

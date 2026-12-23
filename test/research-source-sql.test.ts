@@ -16,7 +16,7 @@ vi.mock("@/src/lib/db/client", () => ({
   },
 }));
 vi.mock("@/src/features/documents/server/uploads", () => ({
-  createPdfDocumentFromUpload: vi.fn(),
+  finishPdfUpload: vi.fn(),
 }));
 
 import { reorderSources } from "@/src/features/research/server/sources";

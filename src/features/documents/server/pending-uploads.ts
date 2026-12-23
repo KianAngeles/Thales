@@ -7,6 +7,7 @@ import {
 } from "@/src/features/documents/domain/storage-space";
 import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import { prisma } from "@/src/lib/db/client";
+import { toMessage } from "@/src/lib/errors";
 import { createLogger } from "@/src/lib/logger";
 import {
   buildDocumentStoragePath,
@@ -51,8 +52,6 @@ const PLACEHOLDER = new TextEncoder().encode("%PDF-1.4\n%%EOF\n");
 
 export type AdminClient = NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
 type Pass = { id: string; storagePath: string };
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Leave `finishing` out: the upload being finished is counted by its real size. */
 async function readStorageUse(db: Prisma.TransactionClient, userId: string, finishing?: string) {
@@ -201,12 +200,12 @@ export async function startPdfUpload(
 
     return { uploadId, url: data.signedUrl };
   } catch (error) {
-    log.error(`could not start an upload: ${messageOf(error)}`);
+    log.error(`could not start an upload: ${toMessage(error)}`);
 
     // Nobody was given the address, so the pass can go at once.
     if (uploadId) {
       await prisma.pendingUpload.deleteMany({ where: { id: uploadId } }).catch((cause) => {
-        log.warn(`could not remove an unused pass: ${messageOf(cause)}`);
+        log.warn(`could not remove an unused pass: ${toMessage(cause)}`);
       });
     }
 
@@ -240,7 +239,7 @@ async function placePlaceholder(admin: AdminClient, storagePath: string) {
     .then(({ error }) => error, (error: unknown) => error);
 
   if (failure) {
-    log.warn(`could not replace an upload that is not kept: ${messageOf(failure)}`);
+    log.warn(`could not replace an upload that is not kept: ${toMessage(failure)}`);
   }
   return !failure;
 }
@@ -257,9 +256,16 @@ async function closePasses(admin: AdminClient, passes: readonly Pass[]): Promise
   if (closed.length > 0) {
     await prisma.pendingUpload
       .updateMany({ where: { id: { in: closed.map((pass) => pass.id) } }, data: { settledAt: new Date() } })
-      .catch((error) => log.warn(`could not settle ${closed.length} upload(s): ${messageOf(error)}`));
+      .catch((error) => log.warn(`could not settle ${closed.length} upload(s): ${toMessage(error)}`));
   }
   return passes.filter((_, index) => !placed[index]);
+}
+
+/** For a claimed upload whose file stays until the sweep: count what it really takes. Never throws. */
+export async function recordRealSize(passId: string, bytes: number) {
+  await prisma.pendingUpload
+    .updateMany({ where: { id: passId, settledAt: null }, data: { declaredSize: bytes } })
+    .catch((error) => log.warn(`could not record an upload's real size: ${toMessage(error)}`));
 }
 
 /** Close the address of a claimed upload that isn't kept. Never throws. */
@@ -267,10 +273,7 @@ export async function closeRefusedPass(admin: AdminClient, pass: Pass, realSize:
   const failed = await closePasses(admin, [pass]);
 
   if (failed.length > 0) {
-    // The file is still there, so count what it really takes.
-    await prisma.pendingUpload
-      .updateMany({ where: { id: pass.id }, data: { declaredSize: realSize } })
-      .catch((error) => log.warn(`could not record an upload's real size: ${messageOf(error)}`));
+    await recordRealSize(pass.id, realSize);
   }
 }
 
@@ -282,10 +285,14 @@ export async function closeRefusedPass(admin: AdminClient, pass: Pass, realSize:
 export async function closeDeletedPasses(
   storagePaths: string[],
 ): Promise<{ paths: Set<string>; failed: number }> {
-  const passes = await prisma.pendingUpload.findMany({
-    where: { storagePath: { in: storagePaths } },
-    select: { id: true, storagePath: true },
-  });
+  const find = () =>
+    prisma.pendingUpload.findMany({
+      where: { storagePath: { in: storagePaths } },
+      select: { id: true, storagePath: true },
+    });
+  // Tried twice: without an answer no file can be removed, and nothing comes
+  // back later for one that has no pass.
+  const passes = await find().catch(find);
   const paths = new Set(passes.map((pass) => pass.storagePath));
 
   if (passes.length === 0) {
@@ -294,10 +301,16 @@ export async function closeDeletedPasses(
 
   // Settled when the document was saved. Undone first, so that a failure from
   // here on leaves the file counted, at the real size recorded back then.
-  await prisma.pendingUpload.updateMany({
-    where: { id: { in: passes.map((pass) => pass.id) } },
-    data: { settledAt: null },
-  });
+  try {
+    await prisma.pendingUpload.updateMany({
+      where: { id: { in: passes.map((pass) => pass.id) } },
+      data: { settledAt: null },
+    });
+  } catch (error) {
+    // The files stay, which keeps the addresses closed until the sweep.
+    log.warn(`could not reopen ${passes.length} upload(s): ${toMessage(error)}`);
+    return { paths, failed: passes.length };
+  }
   const admin = createSupabaseAdminClient();
 
   if (!admin) {
@@ -354,7 +367,7 @@ export async function sweepPendingUploads(
         .then(({ error }) => error, (error: unknown) => error);
 
       if (failure) {
-        log.warn(`could not remove ${unused.length} old upload(s): ${messageOf(failure)}`);
+        log.warn(`could not remove ${unused.length} old upload(s): ${toMessage(failure)}`);
         done = old.filter((row) => inUse.has(row.storagePath));
       }
     }
@@ -364,7 +377,7 @@ export async function sweepPendingUploads(
     });
     return removed.count;
   } catch (error) {
-    log.warn(`old upload cleanup failed: ${messageOf(error)}`);
+    log.warn(`old upload cleanup failed: ${toMessage(error)}`);
     return 0;
   }
 }

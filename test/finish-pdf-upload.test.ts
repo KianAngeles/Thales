@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   databaseUrl: "",
   hasKey: true,
   checkRateLimit: vi.fn(),
+  requireUser: vi.fn(),
   files: new Map<string, Uint8Array<ArrayBuffer>>(),
   download: vi.fn(),
   upload: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock("@/src/lib/config/env", () => ({
   env: { get databaseUrl() { return mocks.databaseUrl; }, supabaseStorageBucket: "documents" },
 }));
 vi.mock("@/src/server/auth/session", () => ({
-  requireOnboardedAppUser: async () => ({ id: "kim" }),
+  requireOnboardedAppUser: mocks.requireUser,
   requireUser: async () => ({ id: "kim-auth" }),
 }));
 vi.mock("@/src/server/guards/rate-limit", () => ({
@@ -39,12 +40,13 @@ vi.mock("@/src/lib/supabase/admin", () => ({
     ? { storage: { from: (bucket: string) => ({
       download: (path: string) => mocks.download(bucket, path),
       upload: (path: string, body: Uint8Array, options: object) => mocks.upload(bucket, path, body, options),
-      remove: (paths: string[]) => mocks.remove("admin", bucket, paths),
+      remove: (paths: string[]) => mocks.remove(bucket, paths),
     }) } }
     : null,
 }));
+// Nothing here may rely on what a student's own session is allowed to do in storage.
 vi.mock("@/src/lib/supabase/server", () => ({
-  createServerSupabaseClient: async () => ({ storage: { from: (bucket: string) => ({ remove: (paths: string[]) => mocks.remove("student", bucket, paths) }) } }),
+  createServerSupabaseClient: async () => { throw new Error("the student's session was used"); },
 }));
 
 const MB = 1024 * 1024;
@@ -92,6 +94,7 @@ beforeEach(async () => {
   }
   mocks.hasKey = true;
   mocks.files.clear();
+  mocks.requireUser.mockReset().mockResolvedValue({ id: "kim" });
   mocks.checkRateLimit.mockReset().mockResolvedValue({ ok: true });
   mocks.download.mockReset().mockImplementation(async (_bucket: string, path: string) => {
     const bytes = mocks.files.get(path);
@@ -106,7 +109,7 @@ beforeEach(async () => {
     mocks.files.set(path, body);
     return { data: { path }, error: null };
   });
-  mocks.remove.mockReset().mockImplementation(async (_who: string, _bucket: string, paths: string[]) => {
+  mocks.remove.mockReset().mockImplementation(async (_bucket: string, paths: string[]) => {
     for (const path of paths) mocks.files.delete(path);
     return { data: [], error: null };
   });
@@ -263,6 +266,44 @@ describe("an upload that can't be claimed", () => {
     expect(await finish("p1")).toEqual(UNAVAILABLE);
     expect((await pass("p1")).claimedAt).toBeNull();
     expect(logged.join()).toContain("no Supabase service role key");
+  });
+});
+
+describe("a database error after the claim", () => {
+  it.each([
+    ["the collection is looked up", () => vi.spyOn(prisma.collection, "findFirst")],
+    ["the Library is searched", () => vi.spyOn(prisma.document, "findUnique")],
+  ])("leaves the pass for the sweep at the file's real size when it happens while %s", async (_when, query) => {
+    const bytes = (await sent("p1", makePdf(), { declaredSize: 1 }))!;
+    query().mockRejectedValueOnce(new Error("database is away") as never);
+    expect(await finish("p1", { collectionId: "mine" })).toEqual(INTERRUPTED);
+    await expectLeft("p1", bytes.length);
+    expect(mocks.files.get(pathOf("p1"))).toBe(bytes);
+    expect(logged.join()).toContain("database is away");
+  });
+
+  it("knows the real size even after the PDF was read", async () => {
+    const bytes = (await sent("p1", makePdf(), { declaredSize: 1 }))!;
+    // The save fails, and so does looking whether it went through.
+    nextTransaction(async () => { throw new Error("connection lost"); }).mockRejectedValueOnce(new Error("still away"));
+    expect(await finish("p1")).toEqual(INTERRUPTED);
+    await expectLeft("p1", bytes.length);
+  });
+
+  it("keeps a pass settled when its address was already closed", async () => {
+    const bytes = makePdf();
+    await sent("p1", bytes);
+    nextTransaction(async (run) => { await saved("winner", { contentHash: await hashOf(bytes) }); return run(); });
+    vi.spyOn(prisma.document, "findUnique").mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("database is away"));
+    expect(await finish("p1")).toEqual(INTERRUPTED);
+    await expectClosed("p1");
+  });
+
+  it("still lets a sign-in redirect through, and takes no pass", async () => {
+    await sent("p1");
+    mocks.requireUser.mockRejectedValue(new Error("NEXT_REDIRECT"));
+    await expect(finish("p1")).rejects.toThrow("NEXT_REDIRECT");
+    expect((await pass("p1")).claimedAt).toBeNull();
   });
 });
 
@@ -434,12 +475,13 @@ describe("a save that fails for an unknown reason", () => {
     expect((await pass("p1")).settledAt).not.toBeNull();
   });
 
-  it("leaves the file and the pass when it can't tell", async () => {
-    const bytes = await sent("p1");
+  it("leaves the file and the pass when it can't tell, at the real size", async () => {
+    const bytes = (await sent("p1"))!;
+    const size = bytes.length;
     nextTransaction(async () => { throw new Error("connection lost"); }).mockRejectedValueOnce(new Error("still away"));
     expect(await finish("p1")).toEqual(INTERRUPTED);
     expect(mocks.files.get(pathOf("p1"))).toBe(bytes);
-    await expectLeft("p1");
+    await expectLeft("p1", size);
     expect(logged.join()).toContain("still away");
   });
 
@@ -489,7 +531,7 @@ describe("deleting a document", () => {
     expect(settledWhenPlaced).toEqual([false, false]);
     expect((await pass("p1")).settledAt).not.toBeNull();
     expect((await pass("p2")).settledAt).not.toBeNull();
-    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("student", "documents", [pathOf("old")]);
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("documents", [pathOf("old")]);
     expect(await pass("unrelated")).toMatchObject({ claimedAt: null, settledAt: null });
   });
 
@@ -528,9 +570,31 @@ describe("deleting a document", () => {
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
+  it("looks for passes a second time when the first look fails", async () => {
+    await justSaved("p1");
+    put("old", makePdf());
+    vi.spyOn(prisma.pendingUpload, "findMany").mockRejectedValueOnce(new Error("a blip"));
+    expect(await remove("p1", "old")).toBe(0);
+    await expect(pass("p1")).resolves.toMatchObject({ settledAt: expect.any(Date) });
+    expect(contentOf("p1")).toBe(PLACEHOLDER);
+    expect(mocks.files.has(pathOf("old"))).toBe(false);
+  });
+
+  it("still removes files that have no pass when the passes can't be reopened", async () => {
+    const bytes = makePdf();
+    await sent("p1", bytes);
+    await finish("p1");
+    put("old", makePdf());
+    vi.spyOn(prisma.pendingUpload, "updateMany").mockRejectedValueOnce(new Error("database is away"));
+    expect(await remove("p1", "old")).toBe(1);
+    // Its file stays, so the address stays closed until the sweep.
+    expect(mocks.files.get(pathOf("p1"))).toBe(bytes);
+    expect(mocks.files.has(pathOf("old"))).toBe(false);
+  });
+
   it("never throws, and leaves the files, when the passes can't be read", async () => {
     await justSaved("p1");
-    vi.spyOn(prisma.pendingUpload, "findMany").mockRejectedValueOnce(new Error("database is away"));
+    vi.spyOn(prisma.pendingUpload, "findMany").mockRejectedValueOnce(new Error("a blip")).mockRejectedValueOnce(new Error("database is away"));
     expect(await remove("p1")).toBe(1);
     expect(mocks.remove).not.toHaveBeenCalled();
     expect(logged.join()).toContain("database is away");
@@ -592,9 +656,33 @@ describe("a PDF the server already holds", () => {
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
-  it("reports a failed upload, and saves nothing", async () => {
-    mocks.upload.mockResolvedValue({ data: null, error: new Error("storage is away") });
+  it.each([
+    ["reports an error", async () => ({ data: null, error: new Error("storage is away") })],
+    ["throws", async () => { throw new Error("storage is away"); }],
+  ])("saves nothing when the upload %s, and removes the file in case it got there", async (_how, answer) => {
+    mocks.upload.mockImplementation(async (_bucket: string, path: string, body: Uint8Array<ArrayBuffer>) => {
+      mocks.files.set(path, body);
+      return answer();
+    });
     expect(await store()).toEqual({ status: "error", message: "The PDF upload failed: storage is away" });
     expect(await prisma.document.count()).toBe(0);
+    expect(mocks.files.size).toBe(0);
+    expect(logged.join()).not.toContain("untracked");
+  });
+
+  it("logs that a file may remain, without its path, when that can't be undone", async () => {
+    mocks.upload.mockResolvedValue({ data: null, error: new Error("storage is away") });
+    mocks.remove.mockResolvedValue({ data: null, error: new Error("still away") });
+    expect(await store()).toMatchObject({ status: "error" });
+    expect(logged.join()).toContain("an untracked file may remain");
+    expect(logged.join()).not.toContain("kim-auth");
+  });
+
+  it("logs the same when it can't tell whether the document was saved", async () => {
+    nextTransaction(async () => { throw new Error("connection lost"); }).mockRejectedValueOnce(new Error("still away"));
+    expect(await store()).toEqual(INTERRUPTED);
+    expect(mocks.files.size).toBe(1);
+    expect(logged.join()).toContain("an untracked file may remain");
+    expect(logged.join()).not.toContain("kim-auth");
   });
 });

@@ -24,14 +24,14 @@ const mocks = vi.hoisted(() => ({
   aggregate: vi.fn(),
   transaction: vi.fn(),
   executeRaw: vi.fn(),
-  createPdfDocumentFromUpload: vi.fn(),
+  finishPdfUpload: vi.fn(),
 }));
 
 // The upload pipeline reaches Supabase, which reads the public env at import.
 // These tests cover the database half of the module; the upload wiring has its
 // own tests, and standing the whole auth stack up here would test neither.
 vi.mock("@/src/features/documents/server/uploads", () => ({
-  createPdfDocumentFromUpload: mocks.createPdfDocumentFromUpload,
+  finishPdfUpload: mocks.finishPdfUpload,
 }));
 
 vi.mock("@/src/lib/db/client", () => ({

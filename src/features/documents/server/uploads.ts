@@ -18,10 +18,12 @@ import {
   closeRefusedPass,
   hasSpaceFor,
   lockStudent,
+  recordRealSize,
   UPLOADS_UNAVAILABLE_MESSAGE,
   type AdminClient,
 } from "@/src/features/documents/server/pending-uploads";
 import { prisma } from "@/src/lib/db/client";
+import { toMessage } from "@/src/lib/errors";
 import { createLogger } from "@/src/lib/logger";
 import { createSupabaseAdminClient } from "@/src/lib/supabase/admin";
 import { extractPdfMarkdown } from "@/src/lib/pdf/extraction";
@@ -142,7 +144,6 @@ const invalid = (fieldErrors: PdfUploadFieldErrors): PdfUploadResult => ({
   status: "invalid",
   fieldErrors,
 });
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function adminClient() {
   const admin = createSupabaseAdminClient();
@@ -215,17 +216,28 @@ export async function finishPdfUpload(
     bytes = new Uint8Array(await data.arrayBuffer());
   } catch (error) {
     // The pass stays claimed, and the sweep removes whatever is there.
-    log.warn(`could not read an uploaded PDF: ${messageOf(error)}`);
+    log.warn(`could not read an uploaded PDF: ${toMessage(error)}`);
     return failed(UPLOAD_INTERRUPTED_MESSAGE);
   }
 
-  return savePdf(admin, appUser.id, {
-    ...details,
-    bytes,
-    fileName: pass.fileName,
-    storagePath: pass.storagePath,
-    passId: pass.id,
-  });
+  // Read now, because the parser empties the bytes it is given.
+  const size = bytes.length;
+
+  try {
+    return await savePdf(admin, appUser.id, {
+      ...details,
+      bytes,
+      fileName: pass.fileName,
+      storagePath: pass.storagePath,
+      passId: pass.id,
+    });
+  } catch (error) {
+    // Sign-in came before the claim, so no redirect ends up here. The pass
+    // stays claimed, and the sweep removes the file.
+    log.error(`could not finish an upload: ${toMessage(error)}`);
+    await recordRealSize(pass.id, size);
+    return failed(UPLOAD_INTERRUPTED_MESSAGE);
+  }
 }
 
 /**
@@ -238,6 +250,7 @@ async function savePdf(
   input: PdfDetails & { bytes: Uint8Array; fileName: string; storagePath: string; passId?: string },
 ): Promise<PdfUploadResult> {
   const { bytes, fileName, storagePath, passId, origin = DocumentOrigin.LIBRARY } = input;
+  const size = bytes.length;
   const title = (input.title ?? "").trim();
   const collectionId = await resolveOwnedCollectionId(userId, input.collectionId ?? null);
   let stored = Boolean(passId);
@@ -245,7 +258,7 @@ async function savePdf(
   /** The file isn't kept. An address that still works must not find its path empty. */
   async function discard() {
     if (passId) {
-      await closeRefusedPass(admin, { id: passId, storagePath }, bytes.length);
+      await closeRefusedPass(admin, { id: passId, storagePath }, size);
     } else if (stored) {
       const failure = await admin.storage
         .from(documentStorageBucket)
@@ -253,7 +266,7 @@ async function savePdf(
         .then(({ error }) => error, (error: unknown) => error);
 
       if (failure) {
-        log.warn(`could not remove a PDF that was not saved: ${messageOf(failure)}`);
+        log.warn(`could not remove a PDF that was not saved, so an untracked file may remain: ${toMessage(failure)}`);
       }
     }
   }
@@ -272,7 +285,7 @@ async function savePdf(
   if (title.length > 120) {
     return refuse(invalid({ title: "Keep the title under 120 characters." }));
   }
-  if (bytes.length > maxPdfUploadBytes) {
+  if (size > maxPdfUploadBytes) {
     return refuse(invalid({ file: PDF_SIZE_MESSAGE }));
   }
   if (!hasPdfSignature(bytes)) {
@@ -291,12 +304,13 @@ async function savePdf(
   }
 
   // Checked again when the document is saved. This one saves a pointless upload.
-  if (!passId && !(await hasSpaceFor(prisma, userId, bytes.length))) {
+  if (!passId && !(await hasSpaceFor(prisma, userId, size))) {
     return failed(STORAGE_FULL_MESSAGE);
   }
 
-  // The parser may take over the buffer it is given, so it gets its own copy.
-  const extraction = await extractPdfMarkdown(bytes.slice());
+  // The parser empties the bytes it is given, so it gets a copy when they are
+  // still to be uploaded.
+  const extraction = await extractPdfMarkdown(passId ? bytes : bytes.slice());
 
   if (extraction.status === "FAILED") {
     return refuse(
@@ -310,23 +324,27 @@ async function savePdf(
   }
 
   if (!passId) {
-    const { error } = await admin.storage.from(documentStorageBucket).upload(storagePath, bytes, {
-      cacheControl: "3600",
-      contentType: "application/pdf",
-      upsert: false,
-    });
+    const failure = await admin.storage
+      .from(documentStorageBucket)
+      .upload(storagePath, bytes, {
+        cacheControl: "3600",
+        contentType: "application/pdf",
+        upsert: false,
+      })
+      .then(({ error }) => error, (error: unknown) => error);
 
-    if (error) {
-      return failed(getStorageUploadErrorMessage(error.message));
-    }
+    // Even a failed upload may have left the file there.
     stored = true;
+    if (failure) {
+      return refuse(failed(getStorageUploadErrorMessage(toMessage(failure))));
+    }
   }
 
   const embeddedTitle = extraction.embeddedTitle ?? null;
 
   /** A save that timed out may still have gone through, so look before removing anything. */
   async function recover(cause: unknown): Promise<PdfUploadResult> {
-    log.error(`could not save an uploaded PDF: ${messageOf(cause)}`);
+    log.error(`could not save an uploaded PDF: ${toMessage(cause)}`);
     let document: { id: string; title: string } | null;
 
     try {
@@ -336,7 +354,12 @@ async function savePdf(
         return tx.document.findFirst({ where: { userId, storagePath }, select: { id: true, title: true } });
       });
     } catch (error) {
-      log.warn(`could not check whether a PDF was saved, so its file is left: ${messageOf(error)}`);
+      log.warn(
+        `could not check whether a PDF was saved, so ${passId ? "its file is left" : "an untracked file may remain"}: ${toMessage(error)}`,
+      );
+      if (passId) {
+        await recordRealSize(passId, size);
+      }
       return failed(UPLOAD_INTERRUPTED_MESSAGE);
     }
 
@@ -351,7 +374,7 @@ async function savePdf(
     const document = await prisma.$transaction(async (tx) => {
       await lockStudent(tx, userId);
 
-      if (!(await hasSpaceFor(tx, userId, bytes.length, passId))) {
+      if (!(await hasSpaceFor(tx, userId, size, passId))) {
         return null;
       }
 
@@ -373,7 +396,7 @@ async function savePdf(
           storagePath,
           originalFileName: fileName,
           fileMimeType: "application/pdf",
-          fileSizeBytes: bytes.length,
+          fileSizeBytes: size,
         },
         select: { id: true, title: true },
       });
@@ -382,7 +405,7 @@ async function savePdf(
         // The real size is what counts if deleting the document reopens the pass.
         await tx.pendingUpload.update({
           where: { id: passId },
-          data: { settledAt: new Date(), declaredSize: bytes.length },
+          data: { settledAt: new Date(), declaredSize: size },
           select: { id: true },
         });
       }
