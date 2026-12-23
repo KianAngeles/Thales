@@ -89,15 +89,9 @@ function sourceForm(overrides: Record<string, string> = {}) {
   return form;
 }
 
-function pdf(name: string) {
-  return new File([new Uint8Array([37, 80, 68, 70])], name, {
-    type: "application/pdf",
-  });
-}
-
 /**
- * The upload form as the dialog submits it: one `projectId` and one or more
- * `file` entries under the same name. Defaults to a single PDF, so the
+ * The upload form as the dialog submits it: one `projectId`, and an `uploadId`
+ * and a `fileName` for each PDF already sent to storage. Defaults to a single PDF, so the
  * one-file path stays the one most of these tests exercise.
  */
 function uploadForm(...names: string[]) {
@@ -105,7 +99,8 @@ function uploadForm(...names: string[]) {
   form.set("projectId", "p1");
 
   for (const name of names.length > 0 ? names : ["burnout.pdf"]) {
-    form.append("file", pdf(name));
+    form.append("uploadId", `pass-${name}`);
+    form.append("fileName", name);
   }
 
   return form;
@@ -461,9 +456,9 @@ describe("uploading several PDFs at once", () => {
     expect(mocks.addUploadedSource).toHaveBeenCalledTimes(3);
     expect(
       mocks.addUploadedSource.mock.calls.map(
-        (call: unknown[]) => ((call[2] as FormData).get("file") as File).name,
+        (call: unknown[]) => call[2],
       ),
-    ).toEqual(["a.pdf", "b.pdf", "c.pdf"]);
+    ).toEqual([{ uploadId: "pass-a.pdf" }, { uploadId: "pass-b.pdf" }, { uploadId: "pass-c.pdf" }]);
     expect(state.saved).toBe(true);
   });
 
@@ -473,9 +468,30 @@ describe("uploading several PDFs at once", () => {
     // loop and assign every position from the same stale maximum.
     await addUploadedSourceAction({}, uploadForm("a.pdf", "b.pdf"));
 
-    for (const call of mocks.addUploadedSource.mock.calls) {
-      expect((call[2] as FormData).getAll("file")).toHaveLength(1);
+    expect(mocks.addUploadedSource).toHaveBeenCalledTimes(2);
+    expect(mocks.addUploadedSource).toHaveBeenLastCalledWith("user-1", "p1", { uploadId: "pass-b.pdf" });
+  });
+
+  it("asks for a PDF when no upload is named", async () => {
+    const form = new FormData();
+    form.set("projectId", "p1");
+    form.append("uploadId", "");
+    form.append("file", new File(["%PDF-1.4"], "a.pdf"));
+
+    expect(await addUploadedSourceAction({}, form)).toEqual({ message: "Choose at least one PDF to upload." });
+    expect(mocks.addUploadedSource).not.toHaveBeenCalled();
+  });
+
+  it("names each file by its place in the form, past an empty entry", async () => {
+    mocks.addUploadedSource.mockResolvedValue({ ok: false, reason: "invalid", message: "Bad PDF" });
+    const form = new FormData();
+    form.set("projectId", "p1");
+    for (const [id, name] of [["", "gone.pdf"], ["pass-b", "b.pdf"]]) {
+      form.append("uploadId", id);
+      form.append("fileName", name);
     }
+
+    expect((await addUploadedSourceAction({}, form)).message).toBe("b.pdf: Bad PDF");
   });
 
   it("refuses more than ten without touching a file", async () => {

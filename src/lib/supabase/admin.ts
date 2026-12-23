@@ -8,7 +8,7 @@ import { supabaseUrl } from "@/src/lib/config/public-env";
 // kept apart from the two that carry a session and is never constructed on a
 // path that does not need it. Two callers today: deleting the Supabase auth
 // user, which `auth.admin` is the only API for, and PDF uploads, which need it
-// to make one-time upload addresses and to remove files left unfinished.
+// to make one-time upload addresses, and to read, save and clear their files.
 //
 // The key is optional in `config/env.ts` for the same reason it is checked
 // rather than asserted here: without it, only those two are refused. Every other

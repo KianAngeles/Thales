@@ -9,7 +9,7 @@ const models = vi.hoisted(() => ({
 }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { researchSource: models.source, document: models.document } }));
 vi.mock("@/src/lib/config/env", () => ({ env: {} }));
-vi.mock("@/src/features/documents/server/uploads", () => ({ createPdfDocumentFromUpload: vi.fn() }));
+vi.mock("@/src/features/documents/server/uploads", () => ({ storePdfBytes: vi.fn() }));
 
 const discovered: ScholarResult = {
   key: "openalex:W1", externalId: "W1", doi: "10.1234/same", provider: "openalex",

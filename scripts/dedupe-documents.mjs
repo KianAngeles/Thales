@@ -146,9 +146,12 @@ async function main() {
 
       await prisma.document.delete({ where: { id: extra.id } });
 
-      const { error } = await supabase.storage
-        .from(extra.storageBucket)
-        .remove([extra.storagePath]);
+      // A recent upload's address would accept a new file once this one is gone,
+      // so the app's own sweep removes that file later.
+      const recent = await prisma.pendingUpload.count({ where: { storagePath: extra.storagePath } });
+      const { error } = recent
+        ? { error: null }
+        : await supabase.storage.from(extra.storageBucket).remove([extra.storagePath]);
 
       if (error) {
         console.log(`  ! Removed ${extra.id} but its file stayed in storage: ${error.message}`);

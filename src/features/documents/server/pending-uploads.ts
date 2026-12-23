@@ -26,11 +26,13 @@ import { checkRateLimit, rateLimits } from "@/src/server/guards/rate-limit";
 const log = createLogger("documents.pending-uploads");
 
 /**
- * How long a pass can be finished, and how old it must be before the sweep may
- * take it. One number for both, so the two can never meet. The address itself
+ * How old a pass must be before the sweep may take it. The address itself
  * stops working after 2 hours.
  */
 export const PENDING_UPLOAD_LIFETIME_MS = 3 * 60 * 60_000;
+
+/** How long a pass can be finished. Shorter, so that a finish and the sweep never meet. */
+const FINISH_WINDOW_MS = PENDING_UPLOAD_LIFETIME_MS - 15 * 60_000;
 
 export const UPLOADS_UNAVAILABLE_MESSAGE =
   "Uploads aren't available right now. Please try again later.";
@@ -41,25 +43,39 @@ const MAX_FILE_NAME_LENGTH = 255;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
 const SWEEP_BATCH_SIZE = 500;
 
+/**
+ * What takes a file's place when its address may still work. An address accepts
+ * a new file once its path is empty, but never while something is there.
+ */
+const PLACEHOLDER = new TextEncoder().encode("%PDF-1.4\n%%EOF\n");
+
+export type AdminClient = NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
+type Pass = { id: string; storagePath: string };
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-async function readStorageUse(db: Prisma.TransactionClient, userId: string) {
+/** Leave `finishing` out: the upload being finished is counted by its real size. */
+async function readStorageUse(db: Prisma.TransactionClient, userId: string, finishing?: string) {
   const since = new Date(Date.now() - PENDING_UPLOAD_LIFETIME_MS);
-  // Some documents are text only and have no file.
-  const saved = await db.document.aggregate({
-    where: { userId, storagePath: { not: null } },
-    _sum: { fileSizeBytes: true },
-  });
+  // Passes first: a file saved between the two reads is then counted twice,
+  // never missed.
+  //
   // Passes the sweep may already take are left out, so old ones it hasn't
   // reached yet can't block a new upload.
   const pending = await db.pendingUpload.aggregate({
     where: {
       userId,
       settledAt: null,
+      ...(finishing ? { id: { not: finishing } } : {}),
       OR: [{ createdAt: { gte: since } }, { claimedAt: { gte: since } }],
     },
     _sum: { declaredSize: true },
     _count: true,
+  });
+  // Some documents are text only and have no file.
+  const saved = await db.document.aggregate({
+    where: { userId, storagePath: { not: null } },
+    _sum: { fileSizeBytes: true },
   });
 
   return {
@@ -67,6 +83,24 @@ async function readStorageUse(db: Prisma.TransactionClient, userId: string) {
     pending: pending._sum.declaredSize ?? 0,
     pendingCount: pending._count,
   };
+}
+
+const hasRoom = (used: { saved: number; pending: number }, bytes: number) =>
+  used.saved + used.pending + bytes <= MAX_STUDENT_STORAGE_BYTES;
+
+/** One request per student at a time, so two can't both take the last space. */
+export async function lockStudent(tx: Prisma.TransactionClient, userId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+}
+
+/** Whether the student has room for this many bytes more. */
+export async function hasSpaceFor(
+  db: Prisma.TransactionClient,
+  userId: string,
+  bytes: number,
+  finishing?: string,
+) {
+  return hasRoom(await readStorageUse(db, userId, finishing), bytes);
 }
 
 /** Bytes in the student's saved PDFs, and in their uploads in progress. */
@@ -79,7 +113,8 @@ export async function usedStorageBytes(
 
 /** What is wrong with the file the browser describes, or null. */
 function describedFileProblem(name: unknown, size: unknown): string | null {
-  if (typeof name !== "string" || !/\.pdf$/i.test(name)) return PDF_TYPE_MESSAGE;
+  // The database refuses a NUL, and no real file name has a control character.
+  if (typeof name !== "string" || !/\.pdf$/i.test(name) || /\p{Cc}/u.test(name)) return PDF_TYPE_MESSAGE;
   if (name.length > MAX_FILE_NAME_LENGTH) {
     return `Keep the file name to ${MAX_FILE_NAME_LENGTH} characters or fewer.`;
   }
@@ -96,14 +131,13 @@ async function reservePass(data: {
   declaredSize: number;
 }): Promise<{ id: string } | { message: string }> {
   return prisma.$transaction(async (tx) => {
-    // One request per student at a time, so two can't both take the last space.
-    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${data.userId} FOR UPDATE`;
+    await lockStudent(tx, data.userId);
     const used = await readStorageUse(tx, data.userId);
 
     if (used.pendingCount >= MAX_SOURCE_UPLOAD_BATCH) {
       return { message: TOO_MANY_UPLOADS_MESSAGE };
     }
-    if (used.saved + used.pending + data.declaredSize > MAX_STUDENT_STORAGE_BYTES) {
+    if (!hasRoom(used, data.declaredSize)) {
       return { message: STORAGE_FULL_MESSAGE };
     }
 
@@ -178,6 +212,100 @@ export async function startPdfUpload(
 
     return { message: UPLOADS_UNAVAILABLE_MESSAGE };
   }
+}
+
+/**
+ * Take the pass, so that only one request can finish it. Null for a pass that
+ * is unknown, someone else's, already taken, or too old.
+ */
+export async function claimPass(userId: string, uploadId: string) {
+  const [pass] = await prisma.pendingUpload.updateManyAndReturn({
+    where: {
+      id: uploadId,
+      userId,
+      claimedAt: null,
+      settledAt: null,
+      createdAt: { gt: new Date(Date.now() - FINISH_WINDOW_MS) },
+    },
+    data: { claimedAt: new Date() },
+    select: { id: true, storagePath: true, fileName: true },
+  });
+  return pass ?? null;
+}
+
+async function placePlaceholder(admin: AdminClient, storagePath: string) {
+  const failure = await admin.storage
+    .from(documentStorageBucket)
+    .upload(storagePath, PLACEHOLDER, { contentType: "application/pdf", upsert: true })
+    .then(({ error }) => error, (error: unknown) => error);
+
+  if (failure) {
+    log.warn(`could not replace an upload that is not kept: ${messageOf(failure)}`);
+  }
+  return !failure;
+}
+
+/**
+ * Close the addresses of files that aren't kept: put a placeholder at each
+ * path, and only then settle its pass. A pass whose placeholder fails stays
+ * unsettled, so it still counts and the sweep cleans it up. Returns those.
+ */
+async function closePasses(admin: AdminClient, passes: readonly Pass[]): Promise<Pass[]> {
+  const placed = await Promise.all(passes.map((pass) => placePlaceholder(admin, pass.storagePath)));
+  const closed = passes.filter((_, index) => placed[index]);
+
+  if (closed.length > 0) {
+    await prisma.pendingUpload
+      .updateMany({ where: { id: { in: closed.map((pass) => pass.id) } }, data: { settledAt: new Date() } })
+      .catch((error) => log.warn(`could not settle ${closed.length} upload(s): ${messageOf(error)}`));
+  }
+  return passes.filter((_, index) => !placed[index]);
+}
+
+/** Close the address of a claimed upload that isn't kept. Never throws. */
+export async function closeRefusedPass(admin: AdminClient, pass: Pass, realSize: number) {
+  const failed = await closePasses(admin, [pass]);
+
+  if (failed.length > 0) {
+    // The file is still there, so count what it really takes.
+    await prisma.pendingUpload
+      .updateMany({ where: { id: pass.id }, data: { declaredSize: realSize } })
+      .catch((error) => log.warn(`could not record an upload's real size: ${messageOf(error)}`));
+  }
+}
+
+/**
+ * For files whose documents were just deleted: close the address of each one
+ * whose pass is still in the table. Returns every path that had a pass, for the
+ * caller to leave alone, and how many of those files are still there.
+ */
+export async function closeDeletedPasses(
+  storagePaths: string[],
+): Promise<{ paths: Set<string>; failed: number }> {
+  const passes = await prisma.pendingUpload.findMany({
+    where: { storagePath: { in: storagePaths } },
+    select: { id: true, storagePath: true },
+  });
+  const paths = new Set(passes.map((pass) => pass.storagePath));
+
+  if (passes.length === 0) {
+    return { paths, failed: 0 };
+  }
+
+  // Settled when the document was saved. Undone first, so that a failure from
+  // here on leaves the file counted, at the real size recorded back then.
+  await prisma.pendingUpload.updateMany({
+    where: { id: { in: passes.map((pass) => pass.id) } },
+    data: { settledAt: null },
+  });
+  const admin = createSupabaseAdminClient();
+
+  if (!admin) {
+    log.error("can't close upload addresses: no Supabase service role key is set");
+    return { paths, failed: passes.length };
+  }
+
+  return { paths, failed: (await closePasses(admin, passes)).length };
 }
 
 /**

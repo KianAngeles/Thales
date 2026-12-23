@@ -9,7 +9,7 @@ import { DocumentExtractionStatus, DocumentOrigin } from "@prisma/client";
 // asserts the research path goes through it rather than beside it.
 
 const mocks = vi.hoisted(() => ({
-  createPdfDocumentFromUpload: vi.fn(),
+  finishPdfUpload: vi.fn(),
   count: vi.fn(),
   create: vi.fn(),
   findFirst: vi.fn(),
@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/src/features/documents/server/uploads", () => ({
-  createPdfDocumentFromUpload: mocks.createPdfDocumentFromUpload,
+  finishPdfUpload: mocks.finishPdfUpload,
 }));
 
 vi.mock("@/src/lib/db/client", () => ({
@@ -43,7 +43,7 @@ import * as scholarPdf from "@/src/features/research/domain/scholar-pdf";
 import { addUploadedSource } from "@/src/features/research/server/sources";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 
-const form = new FormData();
+const form = { uploadId: "pass-1" };
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) {
@@ -53,7 +53,7 @@ beforeEach(() => {
   mocks.findFirst.mockResolvedValue(null);
   mocks.aggregate.mockResolvedValue({ _max: { position: null } });
   mocks.create.mockResolvedValue({ id: "s1" });
-  mocks.createPdfDocumentFromUpload.mockResolvedValue({
+  mocks.finishPdfUpload.mockResolvedValue({
     status: "success",
     documentId: "d1",
     documentTitle: "A paper",
@@ -70,7 +70,7 @@ describe("reusing the existing upload path", () => {
   it("goes through the shared pipeline rather than a second one", async () => {
     await addUploadedSource("user-1", "p1", form);
 
-    expect(mocks.createPdfDocumentFromUpload).toHaveBeenCalledTimes(1);
+    expect(mocks.finishPdfUpload).toHaveBeenCalledTimes(1);
   });
 
   it("tags the document as a research source", async () => {
@@ -78,10 +78,10 @@ describe("reusing the existing upload path", () => {
     // filter, which is only possible because they are tagged here.
     await addUploadedSource("user-1", "p1", form);
 
-    expect(mocks.createPdfDocumentFromUpload).toHaveBeenCalledWith(
-      form,
-      DocumentOrigin.RESEARCH_SOURCE,
-    );
+    expect(mocks.finishPdfUpload).toHaveBeenCalledWith({
+      uploadId: "pass-1",
+      origin: DocumentOrigin.RESEARCH_SOURCE,
+    });
   });
 
   it("creates exactly one source for the document", async () => {
@@ -94,7 +94,7 @@ describe("reusing the existing upload path", () => {
 
 describe("a reused document", () => {
   it("is reported, so the title the student may have chosen is left alone", async () => {
-    mocks.createPdfDocumentFromUpload.mockResolvedValue({
+    mocks.finishPdfUpload.mockResolvedValue({
       status: "success",
       documentId: "d1",
       documentTitle: "A paper",
@@ -116,7 +116,7 @@ describe("the cap is checked before anything is stored", () => {
     const result = await addUploadedSource("user-1", "p1", form);
 
     expect(result).toEqual({ ok: false, reason: "cap" });
-    expect(mocks.createPdfDocumentFromUpload).not.toHaveBeenCalled();
+    expect(mocks.finishPdfUpload).not.toHaveBeenCalled();
   });
 });
 
@@ -156,7 +156,7 @@ describe("a PDF already in this project", () => {
   it("says so rather than adding the same paper twice", async () => {
     // The upload path reuses a Document by content hash, so without this the
     // reference list would carry one paper under two entries.
-    mocks.createPdfDocumentFromUpload.mockResolvedValue({
+    mocks.finishPdfUpload.mockResolvedValue({
       status: "success",
       documentId: "d1",
       documentTitle: "A paper",
@@ -177,7 +177,7 @@ describe("a PDF already in this project", () => {
 
 describe("when the upload itself fails", () => {
   it("passes a validation message straight through", async () => {
-    mocks.createPdfDocumentFromUpload.mockResolvedValue({
+    mocks.finishPdfUpload.mockResolvedValue({
       status: "invalid",
       fieldErrors: { file: "Only PDF files can be uploaded." },
     });
@@ -193,7 +193,7 @@ describe("when the upload itself fails", () => {
   });
 
   it("passes a storage or rate-limit message straight through", async () => {
-    mocks.createPdfDocumentFromUpload.mockResolvedValue({
+    mocks.finishPdfUpload.mockResolvedValue({
       status: "error",
       message: "Too many uploads at once. Wait a few minutes and try again.",
     });
@@ -220,13 +220,12 @@ describe("when the upload itself fails", () => {
 
 describe("a student's own upload is not licence-checked", () => {
   it("still stores a CC BY-NC paper, and no licence rule is consulted", async () => {
-    const own = new FormData();
-    own.set("file", new File(["%PDF-1.4 CC BY-NC licensed paper"], "cc-by-nc-paper.pdf", { type: "application/pdf" }));
+    const own = { uploadId: "pass-2", title: "A CC BY-NC licensed paper" };
 
     const result = await addUploadedSource("user-1", "p1", own);
 
     expect(result).toEqual({ ok: true, id: "s1" });
-    expect(mocks.createPdfDocumentFromUpload).toHaveBeenCalledWith(own, DocumentOrigin.RESEARCH_SOURCE);
+    expect(mocks.finishPdfUpload).toHaveBeenCalledWith({ ...own, origin: DocumentOrigin.RESEARCH_SOURCE });
     for (const [name, value] of Object.entries(scholarPdf)) {
       if (typeof value === "function") expect(vi.mocked(value as () => unknown), name).not.toHaveBeenCalled();
     }

@@ -9,7 +9,7 @@ import { env } from "@/src/lib/config/env";
 // callers between them would be filing for its own sake.
 
 export const documentStorageBucket = env.supabaseStorageBucket;
-export { isPdfFile, maxPdfUploadBytes } from "@/src/lib/storage/pdf-rules";
+export { maxPdfUploadBytes } from "@/src/lib/storage/pdf-rules";
 const pdfHeaderSearchBytes = 1024;
 
 function sanitizeFileName(fileName: string) {

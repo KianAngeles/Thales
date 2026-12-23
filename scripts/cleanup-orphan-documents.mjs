@@ -32,8 +32,16 @@ function describe(row) {
 }
 
 async function removeFiles(rows) {
+  // A file uploaded in the last few hours may have an address that would accept
+  // a new file once this one is gone. The app's own sweep removes those later.
+  const passes = await prisma.pendingUpload.findMany({
+    where: { storagePath: { in: rows.flatMap((row) => row.storagePath ?? []) } }, select: { storagePath: true },
+  });
+  const recent = new Set(passes.map((pass) => pass.storagePath));
+  if (recent.size > 0) console.log(`Left ${recent.size} recently uploaded file(s) for the app to remove.`);
   const byBucket = new Map();
   for (const row of rows) {
+    if (recent.has(row.storagePath)) continue;
     if (row.storageBucket && row.storagePath) byBucket.set(row.storageBucket, [...(byBucket.get(row.storageBucket) ?? []), row.storagePath]);
   }
   if (byBucket.size === 0) return;

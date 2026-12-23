@@ -1,5 +1,6 @@
 import "server-only";
 
+import { closeDeletedPasses } from "@/src/features/documents/server/pending-uploads";
 import { createLogger } from "@/src/lib/logger";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 
@@ -12,23 +13,41 @@ const plural = (count: number) => `${count} stored file${count === 1 ? "" : "s"}
 /**
  * Remove stored PDFs after their rows are gone. Best effort: a failure is
  * logged (in the message text, which the dev log keeps) and never thrown, so
- * it can't undo the delete that came before it.
+ * it can't undo the delete that came before it. Returns how many files are
+ * still there.
+ *
+ * A file uploaded in the last few hours may still have a working address, which
+ * would accept a new file once this one is gone. Those are replaced by a
+ * placeholder instead (`closeDeletedPasses`).
  */
-export async function removeStoredDocumentFiles(files: readonly StoredFile[]) {
+export async function removeStoredDocumentFiles(files: readonly StoredFile[]): Promise<number> {
   const byBucket = new Map<string, string[]>();
   for (const { storageBucket, storagePath } of files) {
     if (!storageBucket || !storagePath) continue;
     byBucket.set(storageBucket, [...(byBucket.get(storageBucket) ?? []), storagePath]);
   }
-  if (byBucket.size === 0) return;
+  // Files not dealt with yet, and files that could not be removed.
+  let waiting = [...byBucket.values()].reduce((sum, paths) => sum + paths.length, 0);
+  let left = 0;
+  if (waiting === 0) return 0;
   try {
+    const closed = await closeDeletedPasses([...byBucket.values()].flat());
+    left += closed.failed;
+    waiting -= closed.paths.size;
+    if (waiting === 0) return left;
     const supabase = await createServerSupabaseClient();
-    for (const [bucket, paths] of byBucket) {
+    for (const [bucket, all] of byBucket) {
+      const paths = all.filter((path) => !closed.paths.has(path));
+      if (paths.length === 0) continue;
       const { error } = await supabase.storage.from(bucket).remove(paths);
-      if (error) log.warn(`could not remove ${plural(paths.length)} from ${bucket}: ${error.message}`);
+      waiting -= paths.length;
+      if (!error) continue;
+      left += paths.length;
+      log.warn(`could not remove ${plural(paths.length)} from ${bucket}: ${error.message}`);
     }
   } catch (error) {
-    const count = [...byBucket.values()].reduce((sum, paths) => sum + paths.length, 0);
-    log.warn(`could not remove ${plural(count)}: ${error instanceof Error ? error.message : "unknown error"}`);
+    left += waiting;
+    log.warn(`could not remove ${plural(waiting)}: ${error instanceof Error ? error.message : "unknown error"}`);
   }
+  return left;
 }

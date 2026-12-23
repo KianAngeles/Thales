@@ -10,7 +10,7 @@ import {
   type ResearchSourceAccess,
 } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
-import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { finishPdfUpload } from "@/src/features/documents/server/uploads";
 import { documentGroundingSelect } from "@/src/features/documents/server/grounding";
 import { buildScannedPdfMessage } from "@/src/lib/ai/grounding/fallback";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
@@ -252,27 +252,24 @@ export type AddUploadedSourceResult =
 /**
  * The whole add-by-upload flow, in one call.
  *
- * Reuses `createPdfDocumentFromUpload` rather than repeating it: the rate
- * limit, the 20 MB cap, content hashing, dedupe, storage, and the extraction
- * pass are the existing pipeline, unchanged. The only thing this adds is the
+ * Reuses `finishPdfUpload` rather than repeating it: the 20 MB cap, the
+ * student's space, content hashing, dedupe, and the extraction pass are the
+ * existing pipeline, unchanged. The only thing this adds is the
  * `DocumentOrigin.RESEARCH_SOURCE` tag from decision D1, which is what keeps
  * forty papers out of the student's own document library.
  */
 export async function addUploadedSource(
   userId: string,
   projectId: string,
-  formData: FormData,
+  file: { uploadId: string; title?: string },
 ): Promise<AddUploadedSourceResult> {
-  // Checked before the file is stored, so hitting the cap costs no storage
-  // object and leaves nothing to roll back.
+  // Checked before the upload is finished. At the cap, the file is left for the
+  // sweep of unfinished uploads.
   if ((await countSources(userId, projectId)) >= MAX_SOURCES_PER_PROJECT) {
     return { ok: false, reason: "cap" };
   }
 
-  const upload = await createPdfDocumentFromUpload(
-    formData,
-    DocumentOrigin.RESEARCH_SOURCE,
-  );
+  const upload = await finishPdfUpload({ ...file, origin: DocumentOrigin.RESEARCH_SOURCE });
 
   if (upload.status === "invalid") {
     return {

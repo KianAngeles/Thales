@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { DocumentOrigin } from "@prisma/client";
-import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { finishPdfUpload } from "@/src/features/documents/server/uploads";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { prisma } from "@/src/lib/db/client";
@@ -23,12 +23,9 @@ export async function attachScholarPdfAction(_previous: ScholarUploadState, form
   if (project.archivedAt) return { message: "Restore this project before attaching a PDF." };
   if (source.access === "FULL_TEXT") return { message: "This source already has a readable PDF." };
 
-  const upload = new FormData();
-  upload.set("title", source.title.slice(0, 120));
-  const file = form.get("file");
-  if (!(file instanceof File) || !file.size) return { message: "Choose a PDF to attach." };
-  upload.set("file", file);
-  const result = await createPdfDocumentFromUpload(upload, DocumentOrigin.RESEARCH_SOURCE);
+  const uploadId = String(form.get("uploadId") ?? "");
+  if (!uploadId) return { message: "Choose a PDF to attach." };
+  const result = await finishPdfUpload({ uploadId, title: source.title.slice(0, 120), origin: DocumentOrigin.RESEARCH_SOURCE });
   if (result.status === "error") return { message: result.message };
   if (result.status === "invalid") return { message: result.fieldErrors.file ?? "Choose a readable PDF." };
 

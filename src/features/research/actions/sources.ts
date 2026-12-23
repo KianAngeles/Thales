@@ -223,9 +223,9 @@ function summariseUpload(input: {
  * Adding one to ten PDFs in a single submission.
  *
  * The fan-out lives here rather than in `addUploadedSource`, which stays the
- * whole add-by-upload flow for exactly one file: the storage write, the
- * content hash, the dedupe and the cap check are all per-file, and a second
- * entry point taking a list would be a second place for the cap to be missed.
+ * whole add-by-upload flow for exactly one file: the content hash, the dedupe
+ * and the cap check are all per-file, and a second entry point taking a list
+ * would be a second place for the cap to be missed.
  *
  * Sequential on purpose, twice over. `position` is assigned per insert from
  * the current maximum, so a parallel fan-out would interleave the batch and
@@ -244,20 +244,24 @@ export async function addUploadedSourceAction(
     return { message: "Project reference is missing." };
   }
 
-  // Empty entries are dropped rather than sent on: a `multiple` file input
-  // that was touched and then cleared submits one zero-byte File, which would
-  // come back as "Choose a PDF file to upload." about a file nobody picked.
+  // Each upload's name is the `fileName` at the same place in the form. It only
+  // names the file in the summary below. Paired before empty entries are
+  // dropped, so that the two can't slip out of step.
+  const names = formData.getAll("fileName");
   const files = formData
-    .getAll("file")
-    .filter((entry): entry is File => entry instanceof File && entry.size > 0);
+    .getAll("uploadId")
+    .map((entry, index) => ({
+      uploadId: typeof entry === "string" ? entry : "",
+      name: String(names[index] || "A PDF"),
+    }))
+    .filter((file) => file.uploadId);
 
   if (files.length === 0) {
     return { message: "Choose at least one PDF to upload." };
   }
 
   // Refused whole rather than truncated to the first ten, and refused here —
-  // before the project read and before any file is touched — so that saying
-  // no costs no storage object and leaves nothing to roll back.
+  // before the project read and before any file is touched.
   if (files.length > MAX_SOURCE_UPLOAD_BATCH) {
     return {
       message: `That is ${files.length} files. Add up to ${MAX_SOURCE_UPLOAD_BATCH} at a time.`,
@@ -279,12 +283,7 @@ export async function addUploadedSourceAction(
   let capped = false;
 
   for (const file of files) {
-    // A fresh FormData per file, so the shared pipeline keeps seeing the one
-    // `file` field it has always read.
-    const single = new FormData();
-    single.set("file", file);
-
-    const result = await addUploadedSource(appUser.id, projectId, single);
+    const result = await addUploadedSource(appUser.id, projectId, { uploadId: file.uploadId });
 
     if (result.ok) {
       addedIds.push(result.id);

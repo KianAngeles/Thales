@@ -14,7 +14,7 @@ vi.mock("@/src/lib/db/client", () => ({
     document: { findFirst: mocks.documentFind },
   },
 }));
-vi.mock("@/src/features/documents/server/uploads", () => ({ createPdfDocumentFromUpload: mocks.upload }));
+vi.mock("@/src/features/documents/server/uploads", () => ({ storePdfBytes: mocks.upload }));
 vi.mock("@/src/features/research/server/scholar/pdf-fetch", async (original) => ({
   ...(await original<typeof import("@/src/features/research/server/scholar/pdf-fetch")>()),
   fetchScholarPdf: mocks.fetchPdf,
@@ -156,6 +156,9 @@ it("tries the next link when the first is refused, and stops at the first PDF th
   expect(mocks.fetchPdf.mock.calls.map(([url, , license]) => [url, license])).toEqual([
     ["https://refuses.example/x.pdf", null], ["https://works.example/x.pdf", "cc-by"],
   ]);
+  expect(mocks.upload).toHaveBeenCalledExactlyOnceWith({
+    bytes: new TextEncoder().encode("%PDF-1.4"), fileName: "scholarly-paper.pdf", title: "Sleep and memory", origin: "RESEARCH_SOURCE",
+  });
   // Host and reason go in the message text: the dev log drops context objects.
   expect(mocks.info).toHaveBeenCalledWith("open-access PDF link failed: refuses.example (try 1 of 3): The publisher did not provide a downloadable PDF.");
   expect(mocks.info).toHaveBeenCalledWith("open-access PDF saved: works.example (try 2 of 3)");
@@ -183,6 +186,15 @@ it("stops at an upload or storage error instead of downloading more copies", asy
   mocks.upload.mockResolvedValueOnce({ status: "error", message: "Too many uploads at once. Try again shortly." });
   const saved = await attachOpenAccessPdf("owner", "project", "source", paper(), [link("https://a.example/x.pdf"), link("https://b.example/x.pdf")]);
   expect(saved).toEqual({ saved: false, message: "Too many uploads at once. Try again shortly." });
+  expect(mocks.fetchPdf).toHaveBeenCalledTimes(1);
+});
+
+it("stops when the student's storage is full, and says so", async () => {
+  const message = "Your storage is full (100 MB). Delete a PDF you no longer need, then try again.";
+  mocks.fetchPdf.mockResolvedValue(new TextEncoder().encode("%PDF-1.4"));
+  mocks.upload.mockResolvedValue({ status: "error", message });
+  const saved = await attachOpenAccessPdf("owner", "project", "source", paper(), [link("https://a.example/x.pdf"), link("https://b.example/x.pdf")]);
+  expect(saved).toEqual({ saved: false, message });
   expect(mocks.fetchPdf).toHaveBeenCalledTimes(1);
 });
 

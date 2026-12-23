@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { resolveOwnedCollectionId } from "@/src/features/documents/server/collections";
-import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import { removeStoredDocumentFiles } from "@/src/features/documents/server/remove-stored-files";
 import { revalidateDocumentRoutes } from "@/src/features/documents/actions/revalidate";
 
 export type DocumentFormState = {
@@ -217,15 +217,8 @@ export async function deleteDocumentAction(formData: FormData) {
     redirect("/library?notice=missing");
   }
 
-  if (existingDocument.storageBucket && existingDocument.storagePath) {
-    const supabase = await createServerSupabaseClient();
-    const { error } = await supabase.storage
-      .from(existingDocument.storageBucket)
-      .remove([existingDocument.storagePath]);
-
-    if (error) {
-      redirect("/library?notice=deleted-storage-warning");
-    }
+  if ((await removeStoredDocumentFiles([existingDocument])) > 0) {
+    redirect("/library?notice=deleted-storage-warning");
   }
 
   redirect("/library?notice=deleted");
@@ -322,22 +315,7 @@ export async function deleteDocumentsAction(
     },
   });
 
-  let storageWarningCount = 0;
-  const supabase = await createServerSupabaseClient();
-
-  for (const document of ownedDocuments) {
-    if (!document.storageBucket || !document.storagePath) {
-      continue;
-    }
-
-    const { error } = await supabase.storage
-      .from(document.storageBucket)
-      .remove([document.storagePath]);
-
-    if (error) {
-      storageWarningCount += 1;
-    }
-  }
+  const storageWarningCount = await removeStoredDocumentFiles(ownedDocuments);
 
   revalidatePath("/library");
   revalidatePath("/home");

@@ -6,6 +6,7 @@ import type { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "./support/database";
+import { makePdf } from "./support/pdf";
 
 // Every server action and API route that takes an id, called for real by a
 // student the id does not belong to, against the real schema in memory. Only
@@ -50,12 +51,12 @@ const supabase = vi.hoisted(() => () => ({
       upload: async (path: string) => { mocks.storage.push(path); return { data: { path }, error: null }; },
       remove: async (paths: string[]) => { mocks.storage.push(...paths); return { data: paths, error: null }; },
       createSignedUrl: async (path: string) => { mocks.storage.push(path); return { data: { signedUrl: `http://files.test/${path}` }, error: null }; },
-      download: async (path: string) => { mocks.storage.push(path); return { data: new Blob(["%PDF-1.4"]), error: null }; },
+      download: async (path: string) => { mocks.storage.push(path); return { data: new Blob([makePdf()]), error: null }; },
     }),
   },
 }));
 vi.mock("@/src/lib/supabase/server", () => ({ createServerSupabaseClient: async () => supabase() }));
-vi.mock("@/src/lib/supabase/admin", () => ({ createAdminSupabaseClient: supabase, getSupabaseAdmin: supabase }));
+vi.mock("@/src/lib/supabase/admin", () => ({ createSupabaseAdminClient: supabase }));
 vi.mock("@/src/lib/supabase/route-handler", async (original) => ({
   ...await original<typeof import("@/src/lib/supabase/route-handler")>(),
   createRouteHandlerSupabaseClient: supabase,
@@ -89,6 +90,7 @@ async function seed(who: string) {
 
   await prisma.user.create({ data: { id: userId, authUserId: `${who}-auth`, email: `${who}@example.test`, onboardingCompleted: true, timeZone: "UTC" } });
   await prisma.collection.create({ data: { id: id("collection"), name: text, userId } });
+  await prisma.pendingUpload.create({ data: { id: id("pass"), userId, storagePath: `${who}-auth/documents/pass.pdf`, fileName: `${text}.pdf`, declaredSize: 9 } });
   await prisma.document.create({ data: {
     id: id("document"), title: text, content: long, userId, collectionId: id("collection"),
     summary: { create: { id: id("summary"), content: text, model: "m", userId } },
@@ -167,27 +169,13 @@ const rowsOf = async (who: string) => {
 type Ids = (thing: string) => string;
 type Call = (id: Ids) => Promise<unknown>;
 
-const form = (fields: Record<string, string | string[] | File>) => {
+const form = (fields: Record<string, string | string[]>) => {
   const data = new FormData();
   for (const [name, value] of Object.entries(fields)) {
     for (const entry of Array.isArray(value) ? value : [value]) data.append(name, entry);
   }
   return data;
 };
-/** A real one-page PDF, different each time so none is refused as a repeat. */
-function file() {
-  const line = `BT /F1 12 Tf 40 700 Td (Sleep and screen time, copy ${Math.random()}) Tj ET`;
-  const objects = [
-    "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
-    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
-    `<</Length ${line.length}>>stream\n${line}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-  ];
-  let body = "%PDF-1.4\n";
-  const at = objects.map((object, index) => { const start = body.length; body += `${index + 1} 0 obj${object}endobj\n`; return start; });
-  const xref = body.length;
-  body += `xref\n0 6\n0000000000 65535 f \n${at.map((start) => `${String(start).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
-  return new File([body], "paper.pdf", { type: "application/pdf" });
-}
 const get = (path: string) => new NextRequest(`http://localhost${path}`);
 const post = (path: string, body: unknown) => new NextRequest(`http://localhost${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 
@@ -268,7 +256,8 @@ const cases: Record<string, Call> = {
   deleteCollectionAction: async (id) => (await collections()).deleteCollectionAction(form({ collectionId: id("collection") })),
   generateSummaryAction: async (id) => (await summaries()).generateSummaryAction({}, form({ documentId: id("document"), quotedCredits: CREDITS })),
   updateSummaryAction: async (id) => (await summaries()).updateSummaryAction({}, form({ documentId: id("document"), content: "A summary rewritten by hand." })),
-  uploadPdfDocumentAction: async (id) => (await uploads()).uploadPdfDocumentAction({}, form({ title: "New", file: file(), collectionId: id("collection") })),
+  uploadPdfDocumentAction: async (id) => (await uploads()).uploadPdfDocumentAction({}, form({ title: "New", uploadId: id("pass"), collectionId: id("collection") })),
+  uploadPdfForComposerAction: async (id) => (await uploads()).uploadPdfForComposerAction({}, form({ uploadId: id("pass") })),
   regenerateAllAction: async (id) => (await regenerate()).regenerateAllAction({} as never, form({ documentId: id("document"), quotedCredits: CREDITS })),
   renameFlashcardDeckAction: async (id) => (await decks()).renameFlashcardDeckAction({}, form({ flashcardSetId: id("deck"), title: "New" })),
   deleteFlashcardDeckAction: async (id) => (await decks()).deleteFlashcardDeckAction(form({ flashcardSetId: id("deck") })),
@@ -330,7 +319,7 @@ const cases: Record<string, Call> = {
   flagReplyAction: async (id) => (await flags()).flagReplyAction({}, form({ messageId: id("projectanswer"), reason: "NO_SOURCE" })),
   unflagReplyAction: async (id) => (await flags()).unflagReplyAction({}, form({ messageId: id("projectanswer") })),
   generateProjectReviewAction: async (id) => (await review()).generateProjectReviewAction({}, form({ projectId: id("project"), quotedCredits: CREDITS, revision: await revisionOf(id("project")) })),
-  attachScholarPdfAction: async (id) => (await scholar()).attachScholarPdfAction({}, form({ projectId: id("project"), sourceId: id("source2"), file: file() })),
+  attachScholarPdfAction: async (id) => (await scholar()).attachScholarPdfAction({}, form({ projectId: id("project"), sourceId: id("source2"), uploadId: id("pass") })),
   resolveScholarUploadAction: async (id) => (await scholar()).resolveScholarUploadAction({}, form({ projectId: id("project"), sourceId: id("source2"), documentId: id("upload"), choice: "separate" })),
   saveSectionTextAction: async (id) => (await sectionText()).saveSectionTextAction({ projectId: id("project"), sectionId: id("emptypart"), text: "New", basis: "" }),
   generateSourceCardAction: async (id) => (await cards()).generateSourceCardAction({}, form({ sourceId: id("unread"), quotedCredits: CREDITS })),
@@ -341,7 +330,7 @@ const cases: Record<string, Call> = {
     objective: "New", method: { design: "", sample: "", instrument: "", setting: "", yearOfData: "" }, findings: [{ claim: "New", pageRef: "", quote: "" }], limitations: [], relevanceToQuestion: "",
   }) })),
   addManualSourceAction: async (id) => (await sources()).addManualSourceAction({}, form({ projectId: id("project"), title: "New", authors: "[]" })),
-  addUploadedSourceAction: async (id) => (await sources()).addUploadedSourceAction({}, form({ projectId: id("project"), title: "New", file: file() })),
+  addUploadedSourceAction: async (id) => (await sources()).addUploadedSourceAction({}, form({ projectId: id("project"), fileName: "paper.pdf", uploadId: id("pass") })),
   confirmSourceMetadataAction: async (id) => (await sources()).confirmSourceMetadataAction({}, form({ sourceId: id("source"), title: "New", authors: "[]" })),
   setSourceTriageAction: async (id) => (await sources()).setSourceTriageAction({}, form({ sourceId: id("source"), state: "READ", relevance: "3" })),
   reorderSourcesAction: async (id) => (await sources()).reorderSourcesAction({}, form({ projectId: id("project"), orderedIds: ["source2", "source", "unread", "read2", "read3", "scanned"].map(id).join(",") })),
@@ -455,7 +444,7 @@ describe("nothing is left out", () => {
 
   // These take no id: they act on the signed-in student alone.
   const withoutId = [
-    "createCollectionAction", "createFlashcardDeckAction", "resetFlashcardSchedulingAction", "createResearchProjectAction", "uploadPdfForComposerAction", "startPdfUploadAction",
+    "createCollectionAction", "createFlashcardDeckAction", "resetFlashcardSchedulingAction", "createResearchProjectAction", "startPdfUploadAction",
     "updateDisplayNameAction", "changePasswordAction", "unlinkGoogleAction", "syncTimeZoneAction", "updatePreferenceAction",
     "clearChatHistoryAction", "deleteStudyDataAction", "deleteAccountAction",
   ];

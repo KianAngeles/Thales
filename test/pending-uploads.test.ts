@@ -141,6 +141,9 @@ describe("starting an upload", () => {
   it.each([
     ["a Word file", "thesis.docx", MB, "Only PDF files can be uploaded."],
     ["a name that is not text", ["a.pdf"], MB, "Only PDF files can be uploaded."],
+    ["a name with a NUL", "a\u0000.pdf", MB, "Only PDF files can be uploaded."],
+    ["a name with a line break", "a\n.pdf", MB, "Only PDF files can be uploaded."],
+    ["a name with a C1 control", "a\u0085.pdf", MB, "Only PDF files can be uploaded."],
     ["an empty file", "a.pdf", 0, "Choose a PDF file to upload."],
     ["a negative size", "a.pdf", -1, "Choose a PDF file to upload."],
     ["a size that is not whole", "a.pdf", 1.5, "Choose a PDF file to upload."],
@@ -222,6 +225,9 @@ describe("starting an upload", () => {
     const inside = sent.slice(begin + 1, commit);
     expect(inside[0]).toMatch(/FROM "User" WHERE "id" = \$1 FOR UPDATE/);
     expect(inside.at(-1)).toMatch(/^INSERT INTO "public"."PendingUpload"/);
+    // Passes first: a file saved in between is then counted twice, never missed.
+    expect(inside[1]).toMatch(/FROM .*"PendingUpload"/);
+    expect(inside[2]).toMatch(/FROM .*"Document"/);
     expect(inside.length).toBeLessThanOrEqual(4);
   });
 
