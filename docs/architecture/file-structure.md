@@ -18,8 +18,8 @@ docs/           These files.
 
 ```
 app/
-├── (marketing)/            Browsable signed out
-│   └── about/
+├── (marketing)/
+│   └── about/              Old address; redirects to /
 ├── (auth)/                 login, signup, onboarding
 ├── (app)/                  The protected shell
 │   ├── layout.tsx          Sidebar, usage context, chat widget
@@ -33,7 +33,8 @@ app/
 │   ├── study-partner/{messages,widget}/
 │   ├── uploads/documents/[documentId]/file/
 │   └── usage/
-├── layout.tsx  page.tsx  globals.css
+├── layout.tsx  globals.css
+├── page.tsx                The public home page
 ```
 
 Route groups `(marketing)`, `(auth)`, `(app)` do not appear in URLs; they exist
@@ -167,7 +168,7 @@ They are not interchangeable.
 src/ui/
 ├── button, card, dialog, input, textarea, badge, spinner,
 │   empty-state, toast-context, toaster, usage-meter, file-drop-overlay
-├── layout/   app-sidebar, marketing-header, brand-symbol, site-mark, user-profile-card
+├── layout/   app-sidebar, brand-symbol, site-mark, user-profile-card
 ├── app/      notice-toast, page-intro, placeholder-panel, time-zone-sync
 └── hooks/    use-file-drag-and-drop, use-open-until-saved
 ```

@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { BrandSymbol } from "@/src/ui/layout/brand-symbol";
 
-// Defaults into the app rather than to "/", which redirects to Home anyway —
-// the marketing header passes /about so its own logo does not throw visitors
-// into the product mid-read.
+// Defaults into the app rather than to "/", the public home page, which would
+// only send a signed-in student on to Home.
 export function SiteMark({ href = "/home", className }: { href?: string; className?: string }) {
   return (
     <Link

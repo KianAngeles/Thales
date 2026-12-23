@@ -40,7 +40,14 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // A new film gets a new file name, so a saved copy never goes stale.
+      {
+        source: "/film/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
   },
   // The Graphite navigation renamed four sections. Bookmarks, emailed links
   // and old `next=` values still point at the old addresses, so each one
