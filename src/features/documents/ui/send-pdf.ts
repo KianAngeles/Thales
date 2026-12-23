@@ -8,11 +8,10 @@ import { pdfFileProblem, UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pd
 
 export type UploadStep = { phase: "sending"; percent: number } | { phase: "reading" };
 
-const interrupted = () => ({ message: UPLOAD_INTERRUPTED_MESSAGE });
+/** How long a send may go without any progress, or without an answer after the last byte. */
+const STALLED_MS = 60_000;
 
-function askBeforeLeaving(event: BeforeUnloadEvent) {
-  event.preventDefault();
-}
+const interrupted = () => ({ message: UPLOAD_INTERRUPTED_MESSAGE });
 
 /** `XMLHttpRequest`, because `fetch` gives no upload progress. */
 function putPdf(
@@ -24,13 +23,20 @@ function putPdf(
   return new Promise((resolve) => {
     const request = new XMLHttpRequest();
     const stop = () => request.abort();
+    let stalled: ReturnType<typeof setTimeout> | undefined;
+    const waitForMore = () => {
+      clearTimeout(stalled);
+      stalled = setTimeout(stop, STALLED_MS);
+    };
     const end = (sent: boolean) => {
+      clearTimeout(stalled);
       signal?.removeEventListener("abort", stop);
       resolve(sent);
     };
     let shown = 0;
 
     request.upload.onprogress = ({ lengthComputable, loaded, total }) => {
+      waitForMore();
       // Rounded down, so 100 means that everything was sent.
       const percent = lengthComputable && total > 0 ? Math.floor((loaded * 100) / total) : 0;
 
@@ -48,6 +54,7 @@ function putPdf(
     // The bucket takes nothing else, and `file.type` can be empty or wrong.
     request.setRequestHeader("content-type", "application/pdf");
     request.send(file);
+    waitForMore();
   });
 }
 
@@ -64,8 +71,11 @@ export async function sendPdf(
     return interrupted();
   }
 
+  // One for each send, so that a send that ends doesn't take another's away.
+  const askBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault();
+
   onStep?.({ phase: "sending", percent: 0 });
-  window.addEventListener("beforeunload", askBeforeLeaving);
+  window.addEventListener("beforeunload", askBeforeLeaving, { signal });
 
   try {
     // The server sees only the name, and some phones leave the ending off.
@@ -100,44 +110,44 @@ export async function sendPdf(
   }
 }
 
-/** Wraps a form action: sends each chosen PDF first, then calls it with `uploadId` fields instead of `file`. */
-export function withPdfUpload<S extends { message?: string }>(
-  action: (state: S, form: FormData) => Promise<S>,
-  onStep?: (step: UploadStep, index: number, count: number) => void,
-  signal?: AbortSignal,
-): (state: S, form: FormData) => Promise<S> {
-  return async (state, form) => {
-    const fields = new FormData();
-    const files: File[] = [];
+/**
+ * Send each PDF in the form's `file` fields, one after another. Gives back the
+ * form for the action, with `uploadId` and `fileName` fields instead of `file`.
+ */
+export async function sendFormPdfs(
+  form: FormData,
+  {
+    onStep,
+    signal,
+  }: {
+    onStep?: (step: UploadStep, index: number, count: number) => void;
+    signal?: AbortSignal;
+  } = {},
+): Promise<{ form: FormData } | { message: string }> {
+  const fields = new FormData();
+  const files: File[] = [];
 
-    for (const [name, value] of form) {
-      if (name !== "file") {
-        fields.append(name, value);
-      } else if (value instanceof File && value.name) {
-        // A picker left empty still gives a file, with no name.
-        files.push(value);
-      }
+  for (const [name, value] of form) {
+    if (name !== "file") {
+      fields.append(name, value);
+    } else if (value instanceof File && value.name) {
+      // A picker left empty still gives a file, with no name.
+      files.push(value);
     }
+  }
 
-    for (const [index, file] of files.entries()) {
-      const sent = await sendPdf(file, {
-        onStep: (step) => onStep?.(step, index, files.length),
-        signal,
-      });
+  for (const [index, file] of files.entries()) {
+    const sent = await sendPdf(file, {
+      onStep: (step) => onStep?.(step, index, files.length),
+      signal,
+    });
 
-      if ("message" in sent) {
-        return { message: sent.message } as S;
-      }
-      fields.append("uploadId", sent.uploadId);
-      fields.append("fileName", file.name);
+    if ("message" in sent) {
+      return sent;
     }
+    fields.append("uploadId", sent.uploadId);
+    fields.append("fileName", file.name);
+  }
 
-    try {
-      return await action(state, fields);
-    } catch (error) {
-      unstable_rethrow(error);
-      // The connection dropped. Thrown on, it would replace the page and lose the form.
-      return { message: UPLOAD_INTERRUPTED_MESSAGE } as S;
-    }
-  };
+  return { form: fields };
 }

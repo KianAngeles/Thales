@@ -1,57 +1,86 @@
 "use client";
 
-import {
-  startTransition,
-  useActionState,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-import { withPdfUpload, type UploadStep } from "@/src/features/documents/ui/send-pdf";
+import { unstable_rethrow } from "next/navigation";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { sendFormPdfs, type UploadStep } from "@/src/features/documents/ui/send-pdf";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 import { ProgressBar } from "@/src/ui/usage-meter";
 
 /**
  * A form that sends PDFs. Use `submit` as the form's `onSubmit`, not its
  * `action`: React empties a form after its action, and a failed upload has to
  * leave everything as the student filled it in.
+ *
+ * Only the action runs in a transition. React holds back every other transition
+ * while one is pending, and the router shows pages with them, so a send inside
+ * one would keep the student on this page until it ended.
  */
 export function usePdfUpload<S extends { message?: string }>(
   action: (state: S, form: FormData) => Promise<S>,
-  initialState: Awaited<S>,
+  initialState: S,
 ) {
+  const [state, setState] = useState(initialState);
+  // Set from the submit until the answer, so there is no gap between the two parts.
   const [step, setStep] = useState<UploadStep | null>(null);
+  const [, startFinish] = useTransition();
   const current = useRef<AbortController | null>(null);
-  const [state, run, pending] = useActionState<S, { form: FormData; signal: AbortSignal }>(
-    async (previous, { form, signal }) => {
-      try {
-        return await withPdfUpload(action, (next) => setStep(next), signal)(previous, form);
-      } finally {
-        current.current = null;
-      }
-    },
-    initialState,
-  );
 
   useEffect(() => () => current.current?.abort(), []);
+
+  function done(next?: S) {
+    current.current = null;
+    setStep(null);
+    if (next) {
+      setState(next);
+    }
+  }
+
+  async function send(form: FormData, signal: AbortSignal) {
+    let sent: Awaited<ReturnType<typeof sendFormPdfs>>;
+
+    try {
+      sent = await sendFormPdfs(form, { onStep: (next) => setStep(next), signal });
+    } catch (error) {
+      // A redirect to sign in. Only a throw in a transition reaches the page.
+      startFinish(() => {
+        throw error;
+      });
+      return;
+    }
+
+    if (signal.aborted) {
+      return done();
+    }
+    if ("message" in sent) {
+      return done({ message: sent.message } as S);
+    }
+
+    const { form: fields } = sent;
+
+    startFinish(async () => {
+      try {
+        done(await action(state, fields));
+      } catch (error) {
+        unstable_rethrow(error);
+        // The connection dropped. Thrown on, it would replace the page and lose the form.
+        done({ message: UPLOAD_INTERRUPTED_MESSAGE } as S);
+      }
+    });
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     // The ref catches a second submit that comes before the button is disabled.
-    if (pending || current.current) {
+    if (step || current.current) {
       return;
     }
 
-    const form = new FormData(event.currentTarget);
-    const controller = new AbortController();
-    current.current = controller;
-    // Outside the transition, or it would not show until the upload is over.
-    setStep({ phase: "sending", percent: 0 });
-    startTransition(() => run({ form, signal: controller.signal }));
+    current.current = new AbortController();
+    void send(new FormData(event.currentTarget), current.current.signal);
   }
 
-  return { state, submit, pending, step: pending ? step : null };
+  return { state, submit, pending: step !== null, step };
 }
 
 /**

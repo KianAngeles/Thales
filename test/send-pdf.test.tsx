@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Component, startTransition, useState, type ReactNode } from "react";
 import { getRedirectError } from "next/dist/client/components/redirect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +17,11 @@ vi.mock("@/src/features/documents/actions/uploads", () => ({
   uploadPdfDocumentAction: mocks.finish,
 }));
 
-import { sendPdf, withPdfUpload } from "@/src/features/documents/ui/send-pdf";
+import {
+  DocumentsUploadHandlerProvider,
+  useDocumentsUploadHandlerRef,
+} from "@/src/features/documents/ui/documents-upload-context";
+import { sendFormPdfs, sendPdf } from "@/src/features/documents/ui/send-pdf";
 import { UploadPdfForm } from "@/src/features/documents/ui/upload-pdf-form";
 
 const INTERRUPTED = "The upload was interrupted. Check your connection and try again.";
@@ -83,6 +88,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -127,14 +133,18 @@ describe("sendPdf", () => {
   });
 
   it("adds .pdf to the name of a PDF that lacks it", async () => {
-    void sendPdf(pdf("Scan 12"));
+    const sent = sendPdf(pdf("Scan 12"));
     await tick();
+    FakeXhr.all[0].respond(200);
+    await sent;
     expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ name: "Scan 12.pdf" }));
   });
 
   it("always sends application/pdf, whatever the file says", async () => {
-    void sendPdf(pdf("thesis.PDF", "application/octet-stream"));
+    const sent = sendPdf(pdf("thesis.PDF", "application/octet-stream"));
     await tick();
+    FakeXhr.all[0].respond(200);
+    await sent;
     expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ name: "thesis.PDF" }));
     expect(FakeXhr.all[0].headers).toEqual({ "content-type": "application/pdf" });
   });
@@ -203,9 +213,65 @@ describe("sendPdf", () => {
       expect(asksBeforeLeaving()).toBe(false);
     }
   });
+
+  it("still asks before leaving when another upload on the page has ended", async () => {
+    const first = sendPdf(pdf());
+    const second = sendPdf(pdf());
+    await tick();
+    FakeXhr.all[0].respond(200);
+    await first;
+    expect(asksBeforeLeaving()).toBe(true);
+    FakeXhr.all[1].respond(200);
+    await second;
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("stops asking at once when it is aborted while it waits for the address", async () => {
+    mocks.start.mockReturnValue(new Promise(() => {}));
+    const controller = new AbortController();
+    void sendPdf(pdf(), { signal: controller.signal });
+    expect(asksBeforeLeaving()).toBe(true);
+    controller.abort();
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("gives up when nothing has moved for 60 seconds", async () => {
+    vi.useFakeTimers();
+    const sent = sendPdf(pdf());
+    await vi.advanceTimersByTimeAsync(0);
+    const [request] = FakeXhr.all;
+
+    // Each sign of progress starts the wait again, even within one percent.
+    await vi.advanceTimersByTimeAsync(59_000);
+    request.progress(1, 1000);
+    await vi.advanceTimersByTimeAsync(59_000);
+    request.progress(2, 1000);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(request.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request.aborted).toBe(true);
+    expect(await sent).toEqual({ message: INTERRUPTED });
+  });
+
+  it("gives storage a full 60 seconds to answer after the last byte", async () => {
+    vi.useFakeTimers();
+    const sent = sendPdf(pdf());
+    await vi.advanceTimersByTimeAsync(0);
+    const [request] = FakeXhr.all;
+
+    await vi.advanceTimersByTimeAsync(50_000);
+    request.progress(1000, 1000);
+    await vi.advanceTimersByTimeAsync(59_000);
+    request.respond(200);
+    expect(await sent).toEqual({ uploadId: "up-1" });
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(request.aborted).toBe(false);
+  });
 });
 
-describe("withPdfUpload", () => {
+describe("sendFormPdfs", () => {
   function formWith(...files: File[]) {
     const form = new FormData();
     form.set("title", "My thesis");
@@ -214,18 +280,12 @@ describe("withPdfUpload", () => {
     return form;
   }
 
-  it("calls the action with the upload's id and the file's name, never the file", async () => {
-    const action = vi.fn(async (state: { message?: string }, form: FormData) => {
-      void state;
-      void form;
-      return { message: "from the action" } as { message?: string };
-    });
-    const result = withPdfUpload(action)({}, formWith(pdf()));
+  it("gives back the form with the upload's id and the file's name, never the file", async () => {
+    const result = sendFormPdfs(formWith(pdf()));
     await tick();
     FakeXhr.all[0].respond(200);
 
-    expect(await result).toEqual({ message: "from the action" });
-    expect([...action.mock.calls[0][1].entries()]).toEqual([
+    expect([...((await result) as { form: FormData }).form.entries()]).toEqual([
       ["title", "My thesis"],
       ["collectionId", "c1"],
       ["uploadId", "up-1"],
@@ -237,14 +297,10 @@ describe("withPdfUpload", () => {
     mocks.start
       .mockResolvedValueOnce({ uploadId: "up-1", url: ADDRESS })
       .mockResolvedValueOnce({ uploadId: "up-2", url: ADDRESS });
-    const action = vi.fn(async (state: { message?: string }, form: FormData) => {
-      void form;
-      return state;
-    });
     const steps: unknown[] = [];
-    const result = withPdfUpload(action, (step, index, count) =>
-      steps.push([step.phase, index, count]),
-    )({}, formWith(pdf("a.pdf"), pdf("b.pdf")));
+    const result = sendFormPdfs(formWith(pdf("a.pdf"), pdf("b.pdf")), {
+      onStep: (step, index, count) => steps.push([step.phase, index, count]),
+    });
     await tick();
     expect(mocks.start).toHaveBeenCalledTimes(1);
 
@@ -252,9 +308,8 @@ describe("withPdfUpload", () => {
     await tick();
     expect(mocks.start).toHaveBeenCalledTimes(2);
     FakeXhr.all[1].respond(200);
-    await result;
 
-    const form = action.mock.calls[0][1];
+    const { form } = (await result) as { form: FormData };
     expect(form.getAll("uploadId")).toEqual(["up-1", "up-2"]);
     expect(form.getAll("fileName")).toEqual(["a.pdf", "b.pdf"]);
     expect(steps).toEqual([
@@ -265,31 +320,12 @@ describe("withPdfUpload", () => {
     ]);
   });
 
-  it("doesn't call the action when a file can't be sent", async () => {
-    const action = vi.fn();
-    const result = withPdfUpload(action)({}, formWith(pdf()));
+  it("gives the message when a file can't be sent", async () => {
+    const result = sendFormPdfs(formWith(pdf()));
     await tick();
     FakeXhr.all[0].onerror?.();
 
     expect(await result).toEqual({ message: INTERRUPTED });
-    expect(action).not.toHaveBeenCalled();
-  });
-
-  it("lets the action redirect, and calls any other throw an interruption", async () => {
-    const redirect = getRedirectError("/documents/d1", "push");
-    const action = vi.fn().mockRejectedValueOnce(redirect).mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    const run = withPdfUpload(action);
-
-    const first = run({}, formWith(pdf()));
-    const redirected = expect(first).rejects.toBe(redirect);
-    await tick();
-    FakeXhr.all[0].respond(200);
-    await redirected;
-
-    const second = run({}, formWith(pdf()));
-    await tick();
-    FakeXhr.all[1].respond(200);
-    expect(await second).toEqual({ message: INTERRUPTED });
   });
 });
 
@@ -299,11 +335,11 @@ describe("the Library form", () => {
   const button = () => screen.getByRole("button") as HTMLButtonElement;
   const status = () => screen.getByRole("status").textContent;
 
+  const libraryForm = <UploadPdfForm collections={[{ id: "c1", name: "Biology" }] as never} />;
+
   /** The real form, filled in the way a student would. */
-  function fillIn() {
-    const view = render(
-      <UploadPdfForm collections={[{ id: "c1", name: "Biology" }] as never} />,
-    );
+  function fillIn(page: ReactNode = libraryForm) {
+    const view = render(page);
     fireEvent.change(field("title"), { target: { value: "My thesis" } });
     fireEvent.change(field("collectionId"), { target: { value: "c1" } });
     choose(field("file"), pdf());
@@ -329,6 +365,7 @@ describe("the Library form", () => {
     expect(field("title").value).toBe("My thesis");
     expect(field("collectionId").value).toBe("c1");
     expect(field("file").files).toHaveLength(1);
+    expect(field("file").disabled).toBe(false);
     expect(button().disabled).toBe(false);
     expect(screen.queryByRole("progressbar")).toBeNull();
   }
@@ -361,8 +398,12 @@ describe("the Library form", () => {
     expect(status()).toBe("Reading your PDF…");
     expect(button().disabled).toBe(true);
     const form = mocks.finish.mock.calls[0][1] as FormData;
-    expect(form.has("file")).toBe(false);
-    expect(form.get("uploadId")).toBe("up-1");
+    expect([...form.entries()]).toEqual([
+      ["title", "My thesis"],
+      ["collectionId", "c1"],
+      ["uploadId", "up-1"],
+      ["fileName", "thesis.pdf"],
+    ]);
 
     await settle(() => finish({ message: "Something went wrong." }));
     expect(status()).toBe("Something went wrong.");
@@ -420,5 +461,129 @@ describe("the Library form", () => {
     expect(FakeXhr.all[0].aborted).toBe(true);
     expect(asksBeforeLeaving()).toBe(false);
     expect(mocks.finish).not.toHaveBeenCalled();
+  });
+
+  it("never enables the button between sending and the server's answer", async () => {
+    let finish!: (state: object) => void;
+    mocks.finish.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    fillIn();
+    await submit();
+    const changes: MutationRecord[] = [];
+    const watcher = new MutationObserver((records) => changes.push(...records));
+    watcher.observe(button(), { attributes: true, attributeFilter: ["disabled"] });
+
+    FakeXhr.all[0].respond(200);
+    await tick();
+    expect(mocks.finish).toHaveBeenCalledTimes(1);
+    expect(changes).toHaveLength(0);
+    expect(button().disabled).toBe(true);
+
+    await settle(() => finish({}));
+    watcher.disconnect();
+    expectFormKept();
+  });
+
+  it("lets the student go to another page while it sends, and stops the upload", async () => {
+    function Pages() {
+      const [left, setLeft] = useState(false);
+      // The way the Next.js router shows a new page.
+      const leave = () => startTransition(() => setLeft(true));
+      return left ? <p>Another page</p> : <><p onClick={leave}>Leave</p>{libraryForm}</>;
+    }
+    fillIn(<Pages />);
+    await submit();
+    await settle(() => FakeXhr.all[0].progress(45, 100));
+    await settle(() => fireEvent.click(screen.getByText("Leave")));
+
+    expect(screen.getByText("Another page")).toBeTruthy();
+    expect(FakeXhr.all[0].aborted).toBe(true);
+    await tick();
+    expect(mocks.finish).not.toHaveBeenCalled();
+  });
+
+  describe("redirects", () => {
+    /** Stands in for Next's redirect boundary: it sees what the form throws while rendering. */
+    class Boundary extends Component<{ children: ReactNode }, { error: unknown }> {
+      state = { error: null as unknown };
+      static getDerivedStateFromError(error: unknown) {
+        return { error };
+      }
+      render() {
+        const { error } = this.state;
+        return error ? <p>{(error as { digest?: string }).digest}</p> : this.props.children;
+      }
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    it("reaches the page when asking for the address sends the student to sign in", async () => {
+      mocks.start.mockRejectedValue(getRedirectError("/sign-in", "push"));
+      fillIn(<Boundary>{libraryForm}</Boundary>);
+      await submit();
+      expect(screen.getByText(/\/sign-in/)).toBeTruthy();
+      expect(mocks.finish).not.toHaveBeenCalled();
+    });
+
+    it("reaches the page when the upload is saved", async () => {
+      mocks.finish.mockRejectedValue(getRedirectError("/documents/d1", "push"));
+      fillIn(<Boundary>{libraryForm}</Boundary>);
+      await submit();
+      await settle(() => FakeXhr.all[0].respond(200));
+      await tick();
+      expect(screen.getByText(/\/documents\/d1/)).toBeTruthy();
+    });
+
+    it("keeps the form when the last step fails for any other reason", async () => {
+      mocks.finish.mockRejectedValue(new TypeError("Failed to fetch"));
+      fillIn(<Boundary>{libraryForm}</Boundary>);
+      await submit();
+      await settle(() => FakeXhr.all[0].respond(200));
+      await tick();
+      expect(status()).toBe(INTERRUPTED);
+      expectFormKept();
+    });
+  });
+
+  it("keeps the file it is sending: no other can be picked or dropped", async () => {
+    const dropped = { file: pdf() };
+    function Drop() {
+      const handler = useDocumentsUploadHandlerRef();
+      return <p onClick={() => handler!.current!(dropped.file)}>Drop</p>;
+    }
+    const drop = (name: string) => {
+      dropped.file = pdf(name);
+      fireEvent.click(screen.getByText("Drop"));
+    };
+    class FakeDataTransfer {
+      private input = Object.assign(document.createElement("input"), { type: "file" });
+      items = { add: (file: File) => choose(this.input, file) };
+      get files() {
+        return this.input.files;
+      }
+    }
+    vi.stubGlobal("DataTransfer", FakeDataTransfer);
+    Element.prototype.scrollIntoView = vi.fn();
+
+    fillIn(
+      <DocumentsUploadHandlerProvider>
+        <Drop />
+        {libraryForm}
+      </DocumentsUploadHandlerProvider>,
+    );
+    drop("first.pdf");
+    expect(field("file").files![0].name).toBe("first.pdf");
+
+    await submit();
+    expect(field("file").disabled).toBe(true);
+    drop("second.pdf");
+    expect(field("file").files![0].name).toBe("first.pdf");
+    expect((FakeXhr.all[0].body as File).name).toBe("first.pdf");
+
+    await settle(() => FakeXhr.all[0].onerror?.());
+    expectFormKept();
+    drop("second.pdf");
+    expect(field("file").files![0].name).toBe("second.pdf");
   });
 });

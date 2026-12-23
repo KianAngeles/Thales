@@ -24,7 +24,8 @@ export function UploadPdfForm({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const attachFile = useCallback((file: File) => {
-    if (!fileInputRef.current) {
+    // Off while a file is being sent, so the form keeps showing that file.
+    if (!fileInputRef.current || fileInputRef.current.disabled) {
       return;
     }
 
@@ -79,6 +80,7 @@ export function UploadPdfForm({
           type="file"
           accept="application/pdf,.pdf"
           required
+          disabled={pending}
           className="h-auto px-3 py-3 file:mr-4 file:rounded-full file:border file:border-border file:bg-surface-2 file:px-4 file:py-2 file:text-ui file:font-semibold file:text-foreground"
         />
         {!pending && state.fieldErrors?.file ? (
