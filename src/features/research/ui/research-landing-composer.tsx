@@ -3,6 +3,7 @@
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { sendPdf, type UploadStep } from "@/src/features/documents/ui/send-pdf";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 import { UploadBar, uploadStepText } from "@/src/features/documents/ui/upload-progress";
 import { addUploadedSourceAction, type SourceFormState } from "@/src/features/research/actions/sources";
 import { MAX_SOURCES_PER_PROJECT, maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
@@ -141,6 +142,8 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
 
   useEffect(() => () => sending.current?.abort(), []);
 
+  const openingNotice = wholePaper ? "Opening project chat…" : "Opening " + currentMode.destination + "…";
+
   function focusInput() {
     requestAnimationFrame(() => textarea.current?.focus());
   }
@@ -159,7 +162,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
 
     setError("");
     setMenu(null);
-    setNotice(attachment ? "Adding your PDF…" : wholePaper ? "Opening project chat…" : "Opening " + currentMode.destination + "…");
+    setNotice(attachment ? "Adding your PDF…" : openingNotice);
     if (attachment && project) void sendAttachment(attachment, project.id);
     else open(null);
   }
@@ -169,7 +172,14 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
     if (sending.current) return;
     const { signal } = (sending.current = new AbortController());
     try {
-      const sent = await sendPdf(pdf, { onStep: setUploadStep, signal });
+      const sent = await sendPdf(pdf, {
+        onStep: (step) => {
+          setUploadStep(step);
+          // The hint below is a live region, so it never gets the percentage.
+          if (step.phase === "reading") setNotice(uploadStepText(step));
+        },
+        signal,
+      });
       if (signal.aborted) return;
       if ("message" in sent) {
         setUploadStep(null);
@@ -192,9 +202,11 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
 
   function open(upload: FormData | null) {
     startTransition(async () => {
+      let saving = upload !== null;
       try {
         if (upload && project) {
           const result = await addUploadedSourceAction({}, upload);
+          saving = false;
           setUploadStep(null);
           if (result.mergeOffers?.[0]) {
             setMerge({ projectId: project.id, offer: result.mergeOffers[0] });
@@ -208,6 +220,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             return;
           }
           setFile(null);
+          setNotice(openingNotice);
         }
 
         const root = project ? "/research/" + project.id : "/research";
@@ -255,7 +268,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
       } catch (error) {
         unstable_rethrow(error);
         setUploadStep(null);
-        setError("Couldn’t open that research view. Try again.");
+        setError(saving ? UPLOAD_INTERRUPTED_MESSAGE : "Couldn’t open that research view. Try again.");
         setNotice("");
       }
     });

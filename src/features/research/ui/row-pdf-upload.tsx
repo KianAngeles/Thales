@@ -3,7 +3,7 @@
 import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type DragEvent } from "react";
 import { sendPdf, type UploadStep } from "@/src/features/documents/ui/send-pdf";
-import { UploadBar, uploadStepText } from "@/src/features/documents/ui/upload-progress";
+import { UploadBar, UploadStatus, uploadStepText } from "@/src/features/documents/ui/upload-progress";
 import { attachScholarPdfAction } from "@/src/features/research/actions/scholar";
 import { Button } from "@/src/ui/button";
 
@@ -12,7 +12,7 @@ import { Button } from "@/src/ui/button";
 // as uploading on the source: the file goes to storage, then the action checks
 // the project and the file and links it to this source.
 
-export type RowUpload = { busy: boolean; error: string | null; step?: UploadStep };
+export type RowUpload = { busy: boolean; error: string | null; step?: UploadStep; saved?: boolean };
 
 type UploadResult = { saved: true; textExtracted: boolean } | { saved: false; error: string };
 
@@ -68,7 +68,8 @@ export function useRowPdfUploads(
         onStep: (step) => set({ busy: true, error: null, step }), signal,
       });
       if (signal.aborted) return;
-      set({ busy: false, error: result.saved ? onSaved(key, result.textExtracted) : result.error });
+      const error = result.saved ? onSaved(key, result.textExtracted) : result.error;
+      set({ busy: false, error, saved: !error });
     } catch (error) {
       // A redirect to sign in. Only a throw in a transition reaches the page.
       startRedirect(() => { throw error; });
@@ -85,13 +86,15 @@ export function AddPdfButton({ title, upload, disabled, onFile }: {
   title: string; upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const text = upload?.step ? uploadStepText(upload.step) : upload?.busy ? "Adding PDF…" : "Add PDF";
   return (
     <>
-      <Button type="button" variant="secondary" size="sm" className="min-h-11 tabular-nums" aria-label={"Add PDF: " + title}
+      <Button type="button" variant="secondary" size="sm" className="min-h-11 tabular-nums" aria-label={text + ": " + title}
         disabled={disabled || upload?.busy} aria-busy={upload?.busy || undefined} onClick={() => input.current?.click()}>
-        {upload?.step ? uploadStepText(upload.step) : upload?.busy ? "Adding PDF…" : "Add PDF"}
+        {text}
       </Button>
       {upload?.step ? <UploadBar step={upload.step} label={"PDF upload: " + title} className="w-24" /> : null}
+      <UploadStatus step={upload?.step} end={upload?.saved ? "PDF attached." : ""} />
       <input ref={input} type="file" accept="application/pdf,.pdf" hidden aria-label={"Choose a PDF for " + title}
         onChange={(event) => {
           const file = event.target.files?.[0];

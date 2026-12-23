@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(), addSources: vi.fn(), attach: vi.fn(), compose: vi.fn(), push: vi.fn(), refresh: vi.fn(),
+  replace: vi.fn(), reply: vi.fn(),
 }));
 
 vi.mock("@/src/features/documents/actions/pdf-upload", () => ({ startPdfUploadAction: mocks.start }));
@@ -27,10 +28,20 @@ vi.mock("@/src/features/research/actions/ai-source-details", () => ({
 vi.mock("@/src/features/study-partner/actions/study-partner", () => ({ sendStudyPartnerMessageAction: vi.fn() }));
 vi.mock("next/navigation", async (importActual) => ({
   ...(await importActual<typeof import("next/navigation")>()),
-  useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }),
+  useRouter: () => ({ push: mocks.push, refresh: mocks.refresh, replace: mocks.replace }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
+vi.mock("@/src/features/study-partner/ui/stream", async (importActual) => ({
+  ...(await importActual<typeof import("@/src/features/study-partner/ui/stream")>()),
+  streamStudyPartnerMessage: mocks.reply,
+}));
+vi.mock("@/src/features/auth/ui/sign-in-prompt", () => ({
+  useSignInPrompt: () => ({ requireAuth: () => true, promptSignIn: vi.fn() }),
+}));
+vi.mock("@/src/features/usage/ui/usage-context", () => ({ useUsage: () => ({ applyUsage: vi.fn() }) }));
+vi.mock("@/src/features/study-partner/ui/study-partner-message-thread", () => ({ StudyPartnerMessageThread: () => null }));
 
-import { AddSourceDialog } from "@/src/features/research/ui/add-source-dialog";
+import { AddSourceDialog, ProjectSourceUpload } from "@/src/features/research/ui/add-source-dialog";
 import { AttachScholarPdf } from "@/src/features/research/ui/attach-scholar-pdf";
 import { ResearchLandingComposer } from "@/src/features/research/ui/research-landing-composer";
 import { AddPdfButton, useRowPdfUploads } from "@/src/features/research/ui/row-pdf-upload";
@@ -38,7 +49,8 @@ import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,
 } from "@/src/features/study-partner/ui/study-partner-composer";
-import { ADDRESS, choose, FakeXhr, pdf, settle, tick } from "@/test/support/fake-upload";
+import { StudyPartnerWorkspace } from "@/src/features/study-partner/ui/study-partner-workspace";
+import { ADDRESS, choose, FakeDataTransfer, FakeXhr, pdf, settle, tick } from "@/test/support/fake-upload";
 
 const INTERRUPTED = "The upload was interrupted. Check your connection and try again.";
 const TOO_MANY = "Too many uploads at once. Wait a few minutes and try again.";
@@ -51,6 +63,10 @@ const respond = async (index: number, status = 200) => {
   await settle(() => FakeXhr.all[index].respond(status));
   await tick();
 };
+
+/** What the live regions on the page say now. */
+const spoken = () =>
+  [...document.querySelectorAll('[role="status"]')].map((region) => region.textContent).filter(Boolean);
 
 /** Stands in for Next's redirect boundary. */
 class Boundary extends Component<{ children: ReactNode }, { error: unknown }> {
@@ -75,6 +91,8 @@ function Page({ children }: { children: ReactNode }) {
 beforeEach(() => {
   FakeXhr.all = [];
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  vi.stubGlobal("DataTransfer", FakeDataTransfer);
+  window.history.replaceState(null, "", "/");
   let passes = 0;
   mocks.start.mockReset().mockImplementation(async () => ({ uploadId: `up-${(passes += 1)}`, url: ADDRESS }));
   mocks.addSources.mockReset().mockResolvedValue({});
@@ -227,17 +245,44 @@ describe("the add-source dialog", () => {
     expect(screen.getByText("Choose at least one PDF to upload.")).toBeTruthy();
   });
 
-  it("keeps the address that opened it until the upload ends, because changing it would stop the upload", async () => {
+  it("keeps its result when it was opened by a link and closed during the upload", async () => {
     window.history.replaceState(null, "", "/research/p1?panel=sources&upload=1");
-    render(<AddSourceDialog projectId="p1" atCap={false} sourceCount={2} maxSources={50} initiallyOpen />);
-    choose(files(), pdf());
+    const linked = () => (
+      <ProjectSourceUpload archived={false} projectId="p1" atCap={false} sourceCount={2} maxSources={50} />
+    );
+    mocks.addSources.mockResolvedValue({
+      saved: true, tally: { added: 1, total: 1, duplicateNames: [], problems: [], capped: false },
+      uploads: [{ name: "a.pdf", sourceId: "s1", details: "doi" }],
+    });
+    const { rerender } = render(linked());
+    choose(files(), pdf("a.pdf"), pdf("b.pdf"));
     fireEvent.submit(files().form!);
     await tick();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(window.location.search).toContain("upload=1");
-    await respond(0);
+    // Next renders the new address.
     expect(window.location.search).toBe("?panel=sources");
+    rerender(linked());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(FakeXhr.all[0].aborted).toBe(false);
+
+    await respond(0);
+    await respond(1, 500);
+    // The same link opens it again.
+    window.history.replaceState(null, "", "/research/p1?panel=sources&upload=1");
+    rerender(linked());
+    expect(screen.getByRole("alert").textContent).toBe(`1 of 2 added. b.pdf: ${INTERRUPTED}`);
+    expect(screen.getByText("details found from its DOI")).toBeTruthy();
+  });
+
+  it("names every file when some fail and then the connection drops", async () => {
+    mocks.addSources.mockRejectedValue(new TypeError("Failed to fetch"));
+    await submitBatch(batch("a.pdf", "b.pdf", "c.pdf"));
+    await respond(0);
+    await respond(1, 500);
+    await respond(2);
+    expect(screen.getByRole("status").textContent).toBe(`3 files: a.pdf, c.pdf, b.pdf. ${INTERRUPTED}`);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(files().files).toHaveLength(3);
   });
 
   it("carries on when the dialog is closed, and shows how it went when it is opened again", async () => {
@@ -327,16 +372,54 @@ describe("the Study Partner composer", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("says why in the menu when it can't be sent, and takes the same file again", async () => {
+  it("says why when it can't be sent, once, and takes the same file again", async () => {
     render(composer());
     openMenu();
     await pick();
     await respond(0, 500);
     expect(screen.getByRole("alert").textContent).toBe(INTERRUPTED);
+    expect(spoken()).toEqual([]);
     expect(mocks.compose).not.toHaveBeenCalled();
     // A picker that still held the file would not report it being chosen again.
     expect(files().value).toBe("");
     expect(screen.queryByText("thesis.pdf")).toBeNull();
+
+    // Out of date once something else is chosen.
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Nothing/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says why after a drop, with the menu closed", async () => {
+    const ref = createRef<StudyPartnerComposerHandle>();
+    render(composer(ref));
+    await act(async () => { ref.current!.submitFile(pdf()); });
+    await tick();
+    await respond(0, 500);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe(INTERRUPTED);
+  });
+
+  it("announces the start, the reading step and the end", async () => {
+    let finish!: (state: object) => void;
+    mocks.compose.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    function Host() {
+      const [chosen, setChosen] = useState({ id: "", title: "" });
+      return (
+        <StudyPartnerComposer variant="immersive" returnTo="study-partner" groundedDocumentId={chosen.id}
+          groundedDocumentTitle={chosen.title} attachmentChipVisible={Boolean(chosen.id)}
+          onAttachmentChange={(id, title) => setChosen({ id, title })} />
+      );
+    }
+    render(<Host />);
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    await pick();
+    await progress(FakeXhr.all[0], 45);
+    expect(region.textContent).toBe("Uploading your PDF.");
+    await respond(0);
+    expect(region.textContent).toBe("Reading your PDF…");
+    await settle(() => finish({ document: { id: "d1", title: "Thesis" } }));
+    expect(region.textContent).toBe("PDF attached.");
   });
 
   it("keeps showing the file it is sending when another is dropped", async () => {
@@ -346,6 +429,108 @@ describe("the Study Partner composer", () => {
     await act(async () => { ref.current!.submitFile(pdf("second.pdf")); });
     expect(screen.getByText("first.pdf")).toBeTruthy();
     expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("Wait for this upload to finish, then add the next PDF.");
+
+    await respond(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the Study Partner workspace", () => {
+  const session = (id: string) => ({ id, title: id, mode: "GENERAL", messages: [], document: null });
+  const workspace = () => (
+    <StudyPartnerWorkspace sessions={[session("s1"), session("s2")] as never} askAboutSelection={false}
+      preferredProvider={"AUTO" as never}
+      attachmentOptions={[{ id: "d1", title: "Thesis", origin: "CHAT_ATTACHMENT", sourceType: "PDF", resources: {} }] as never} />
+  );
+  const drop = async () => {
+    const area = document.getElementById("study-partner-message-input")!;
+    fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [pdf()] } });
+    await tick();
+  };
+  const message = () => document.getElementById("study-partner-message-input") as HTMLTextAreaElement;
+
+  /** Send the first message of a new chat, with a PDF on its way. */
+  async function sendFirstMessage() {
+    let endReply!: () => void;
+    const ended = new Promise<void>((resolve) => { endReply = resolve; });
+    mocks.reply.mockImplementation(async function* () {
+      await ended;
+      yield { type: "done", sessionId: "s1" };
+    });
+    const { rerender, unmount } = render(workspace());
+    const go = async (address: string) => {
+      window.history.replaceState(null, "", address);
+      await act(async () => rerender(workspace()));
+    };
+    await drop();
+    fireEvent.input(message(), { target: { value: "What is sleep?" } });
+    expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.submit(message().form!);
+    await tick();
+    return { go, endReply: async () => { await settle(endReply); await tick(); }, unmount };
+  }
+
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/study-partner");
+    mocks.replace.mockReset();
+    mocks.compose.mockResolvedValue({ document: { id: "d1", title: "Thesis" } });
+  });
+
+  it("keeps the upload when the first message gives the chat its address, and attaches it there", async () => {
+    const { go, endReply } = await sendFirstMessage();
+    await endReply();
+    expect(mocks.replace).toHaveBeenCalledWith("/study-partner?session=s1", { scroll: false });
+    await go("/study-partner?session=s1");
+    expect(FakeXhr.all[0].aborted).toBe(false);
+    expect(screen.getByText("thesis.pdf")).toBeTruthy();
+
+    await respond(0);
+    expect(screen.getByText("Answers come from Thesis.")).toBeTruthy();
+    // The next message is grounded in it.
+    fireEvent.input(message(), { target: { value: "Summarise it" } });
+    fireEvent.submit(message().form!);
+    await tick();
+    expect(mocks.reply.mock.calls.at(-1)![0]).toMatchObject({ sessionId: "s1", documentId: "d1" });
+  });
+
+  it("doesn't attach it to another chat the student opened", async () => {
+    const { go } = await sendFirstMessage();
+    await go("/study-partner?session=s2");
+    await tick();
+    expect(screen.queryByText("thesis.pdf")).toBeNull();
+    if (!FakeXhr.all[0].aborted) await respond(0);
+    expect(screen.queryByText("Answers come from Thesis.")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't carry an upload from the chat they opened back into the first one", async () => {
+    const { go, endReply } = await sendFirstMessage();
+    await go("/study-partner?session=s2");
+    await drop();
+    // The first reply ends and brings the student back.
+    await endReply();
+    await go("/study-partner?session=s1");
+    if (!FakeXhr.all[1].aborted) await respond(1);
+    expect(screen.queryByText("Answers come from Thesis.")).toBeNull();
+  });
+
+  it("doesn't attach it when another chat is opened while it is being read", async () => {
+    let finish!: (state: object) => void;
+    mocks.compose.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const { go } = await sendFirstMessage();
+    await respond(0);
+    await go("/study-partner?session=s2");
+    await settle(() => finish({ document: { id: "d1", title: "Thesis" } }));
+    expect(screen.queryByText("Answers come from Thesis.")).toBeNull();
+  });
+
+  it("stops the upload when the student leaves the page", async () => {
+    const { unmount } = await sendFirstMessage();
+    unmount();
+    expect(FakeXhr.all[0].aborted).toBe(true);
+    await tick();
+    expect(mocks.compose).not.toHaveBeenCalled();
   });
 });
 
@@ -378,12 +563,22 @@ describe("the research landing composer", () => {
     expect(status()).toBe("Adding your PDF…");
 
     await respond(0);
-    expect(screen.getByText("Reading your PDF…")).toBeTruthy();
+    expect(status()).toBe("Reading your PDF…");
     expect(prompt().disabled).toBe(true);
     expect(sent(mocks.addSources)).toEqual([["projectId", "p1"], ["uploadId", "up-1"], ["fileName", "thesis.pdf"]]);
     await settle(() => finish({ saved: true, sourceId: "s1" }));
     await tick();
     expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the upload was interrupted when the connection drops while it is saved", async () => {
+    mocks.addSources.mockRejectedValue(new TypeError("Failed to fetch"));
+    render(composer);
+    await submitWithPdf();
+    await respond(0);
+    expect(screen.getByRole("alert").textContent).toBe(INTERRUPTED);
+    expect(prompt().value).toBe("Compare the methods");
+    expect(prompt().disabled).toBe(false);
   });
 
   it("keeps the prompt and the attachment when it can't be sent", async () => {
@@ -434,6 +629,23 @@ describe("Add PDF on a row", () => {
     expect(row("s2").getByText("Uploading… 10%")).toBeTruthy();
     await respond(1);
     expect(row("s2").getByRole("alert").textContent).toBe("Source not found.");
+  });
+
+  it("announces the start, the reading step and the end, and names the button as it reads", async () => {
+    let finish!: (state: object) => void;
+    mocks.attach.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    saved.mockReset().mockReturnValue(null);
+    render(<Rows />);
+    const region = row("s1").getByRole("status");
+    expect(region.textContent).toBe("");
+    await pick("s1");
+    await progress(FakeXhr.all[0], 45);
+    expect(region.textContent).toBe("Uploading your PDF.");
+    expect(row("s1").getByRole("button", { name: "Uploading… 45%: s1" })).toBeTruthy();
+    await respond(0);
+    expect(region.textContent).toBe("Reading your PDF…");
+    await settle(() => finish({ saved: true, textExtracted: true }));
+    expect(region.textContent).toBe("PDF attached.");
   });
 
   it("says why when it can't be sent, and sends a row only once at a time", async () => {

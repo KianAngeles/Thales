@@ -62,7 +62,7 @@ type AddSourceProps = {
 export function ProjectSourceUpload({ archived, ...props }: AddSourceProps & { archived: boolean }) {
   const params = useSearchParams();
   const requested = !archived && readPanelSearch(params) === "sources" && params.get("upload") === "1";
-  return <AddSourceDialog key={requested ? "open-upload" : "default"} {...props} initiallyOpen={requested} />;
+  return <AddSourceDialog {...props} openRequested={requested} />;
 }
 
 export function AddSourceDialog({
@@ -70,9 +70,10 @@ export function AddSourceDialog({
   atCap,
   sourceCount,
   maxSources,
-  initiallyOpen = false,
+  openRequested = false,
 }: AddSourceProps & {
-  initiallyOpen?: boolean;
+  /** The address asks for the upload form. Turning true opens it. */
+  openRequested?: boolean;
 }) {
   const {
     state: uploadState,
@@ -98,7 +99,7 @@ export function AddSourceDialog({
     () => (showsResult ? { ...uploadState, saved: false } : uploadState),
     [showsResult, uploadState],
   );
-  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(closingState, initiallyOpen && !atCap);
+  const [uploadOpen, setUploadOpen] = useOpenUntilSaved(closingState, openRequested && !atCap);
   const [libraryOpen, setLibraryOpen] = useOpenUntilSaved(libraryState);
   const [manualOpen, setManualOpen] = useOpenUntilSaved(manualState);
   const [route, setRoute] = useState<Route>("upload");
@@ -107,13 +108,20 @@ export function AddSourceDialog({
 
   useEffect(() => {
     // Consume the request when the existing dialog closes, so the same link
-    // can open it again without losing the workspace URL. That replaces this
-    // component, which would stop an upload, so it waits for one to end.
-    if (!initiallyOpen || open || uploading) return;
+    // can open it again without losing the workspace URL.
+    if (!openRequested || open) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("upload");
     window.history.replaceState(null, "", url);
-  }, [initiallyOpen, open, uploading]);
+  }, [openRequested, open]);
+
+  // Followed here instead of with a `key`: a new dialog would stop an upload
+  // that is still running and lose what the last one found.
+  const [seenRequest, setSeenRequest] = useState(openRequested);
+  if (openRequested !== seenRequest) {
+    setSeenRequest(openRequested);
+    if (openRequested && !atCap) show("upload");
+  }
 
   function show(next: Route) {
     setRoute(next);

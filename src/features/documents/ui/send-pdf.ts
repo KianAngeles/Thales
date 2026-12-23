@@ -31,7 +31,10 @@ const STOPS_A_BATCH = new Set([
 
 const interrupted = () => ({ message: UPLOAD_INTERRUPTED_MESSAGE });
 
-/** Ask for the address. Null when no answer comes. */
+/**
+ * Ask for the address. Null when no answer comes. Next runs a page's server
+ * actions one at a time, so the wait can also run out behind another slow one.
+ */
 async function askForPass(input: { name: string; size: number }) {
   let stalled: ReturnType<typeof setTimeout> | undefined;
 

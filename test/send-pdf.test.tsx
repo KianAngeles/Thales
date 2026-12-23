@@ -23,7 +23,7 @@ import {
 } from "@/src/features/documents/ui/documents-upload-context";
 import { sendFormPdfs, sendPdf } from "@/src/features/documents/ui/send-pdf";
 import { UploadPdfForm } from "@/src/features/documents/ui/upload-pdf-form";
-import { ADDRESS, choose, FakeXhr, pdf, settle, tick } from "@/test/support/fake-upload";
+import { ADDRESS, choose, FakeDataTransfer, FakeXhr, pdf, settle, tick } from "@/test/support/fake-upload";
 
 const INTERRUPTED = "The upload was interrupted. Check your connection and try again.";
 
@@ -576,13 +576,6 @@ describe("the Library form", () => {
       dropped.file = pdf(name);
       fireEvent.click(screen.getByText("Drop"));
     };
-    class FakeDataTransfer {
-      private input = Object.assign(document.createElement("input"), { type: "file" });
-      items = { add: (file: File) => choose(this.input, file) };
-      get files() {
-        return this.input.files;
-      }
-    }
     vi.stubGlobal("DataTransfer", FakeDataTransfer);
     Element.prototype.scrollIntoView = vi.fn();
 

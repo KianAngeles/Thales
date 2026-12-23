@@ -18,6 +18,27 @@ export function uploadStepText(step: FormUploadStep) {
   return count > 1 ? `Uploading ${index + 1} of ${count}… ${percent}%` : `Uploading… ${percent}%`;
 }
 
+/** What a live region says about a step. Never each file or percent. */
+function spokenStep(step: FormUploadStep) {
+  if (step.phase === "reading") {
+    return uploadStepText(step);
+  }
+  return (step.count ?? 1) > 1 ? "Uploading your PDFs." : "Uploading your PDF.";
+}
+
+/**
+ * Says an upload's start, reading step and end to screen readers, for a form
+ * that shows them in its own way and has its own alert for errors. Render it
+ * all the time: a live region has to be on the page before its text changes.
+ */
+export function UploadStatus({ step, end = "" }: { step?: FormUploadStep | null; end?: string }) {
+  return (
+    <span role="status" className="sr-only">
+      {step ? spokenStep(step) : end}
+    </span>
+  );
+}
+
 /** The bar for one upload. */
 export function UploadBar({ step, label = "PDF upload", className }: {
   step: FormUploadStep;
@@ -44,8 +65,8 @@ export function UploadBar({ step, label = "PDF upload", className }: {
  * one would keep the student on this page until it ended.
  *
  * `withFailures` is for a form that takes several files: it adds the ones that
- * couldn't be sent to the action's result. The result is null when none could,
- * because then the action isn't called.
+ * couldn't be sent to the action's result. The result is null when there is
+ * none: no file could be sent, or the connection dropped during the action.
  */
 export function usePdfUpload<S extends { message?: string }>(
   action: (state: S, form: FormData) => Promise<S>,
@@ -108,7 +129,9 @@ export function usePdfUpload<S extends { message?: string }>(
       } catch (error) {
         unstable_rethrow(error);
         // The connection dropped. Thrown on, it would replace the page and lose the form.
-        finish({ message: UPLOAD_INTERRUPTED_MESSAGE } as S);
+        const message = UPLOAD_INTERRUPTED_MESSAGE;
+        const unsaved = fields.getAll("fileName").map((name) => ({ name: String(name), message }));
+        done(failed.length > 0 ? withFailures(null, [...unsaved, ...failed]) : ({ message } as S));
       }
     });
   }
@@ -141,9 +164,7 @@ export function UploadProgress({ step, message }: { step: FormUploadStep | null;
     <div>
       <div role="status">
         {sending ? (
-          <span className="sr-only">
-            {(step?.count ?? 1) > 1 ? "Uploading your PDFs." : "Uploading your PDF."}
-          </span>
+          <span className="sr-only">{spokenStep(step!)}</span>
         ) : step ? (
           <p className="pb-2 text-ui text-muted">{uploadStepText(step)}</p>
         ) : message ? (

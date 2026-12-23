@@ -67,3 +67,12 @@ export function choose(input: HTMLInputElement, ...files: File[]) {
     ];
   (inside(input.files!) as unknown[]).push(...files.map(inside));
 }
+
+/** What a dropped file is put on a picker with. */
+export class FakeDataTransfer {
+  private input = Object.assign(document.createElement("input"), { type: "file" });
+  items = { add: (file: File) => choose(this.input, file) };
+  get files() {
+    return this.input.files;
+  }
+}

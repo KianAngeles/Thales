@@ -12,7 +12,7 @@ import {
   uploadPdfForComposerAction,
   type ComposerUploadState,
 } from "@/src/features/documents/actions/uploads";
-import { uploadStepText, usePdfUpload } from "@/src/features/documents/ui/upload-progress";
+import { UploadStatus, uploadStepText, usePdfUpload } from "@/src/features/documents/ui/upload-progress";
 import { AttachmentCard } from "@/src/features/study-partner/ui/attachment-card";
 import {
   CheckIcon,
@@ -67,15 +67,13 @@ type StudyPartnerComposerProps = {
   /**
    * Controlled grounding document for the "immersive" variant. Lives in the
    * parent (StudyPartnerWorkspace) rather than as local state here because
-   * this component remounts when a brand-new chat's first message assigns
-   * it a real session id — local state wouldn't survive that.
+   * its header and prompts follow it too.
    */
   groundedDocumentId?: string;
   groundedDocumentTitle?: string;
   /**
-   * Whether to visibly show the attachment chip. Also parent-owned, and for
-   * the same reason: it is cleared on send, and a remount would otherwise
-   * re-derive it as visible from the grounding that deliberately persists.
+   * Whether to visibly show the attachment chip. Also parent-owned: it is
+   * cleared on send, while the grounding deliberately persists.
    */
   attachmentChipVisible?: boolean;
   onAttachmentChange?: (id: string, title: string) => void;
@@ -131,6 +129,9 @@ export function StudyPartnerComposer({
   } = usePdfUpload<ComposerUploadState>(uploadPdfForComposerAction, {});
 
   const [open, setOpen] = useState(false);
+  // The last upload's result, once the student has moved on from it.
+  const [passedUpload, setPassedUpload] = useState<ComposerUploadState | null>(null);
+  const [droppedWhileUploading, setDroppedWhileUploading] = useState(false);
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
   // Mirrors only whether the box is empty, not its contents: the textarea
   // stays uncontrolled so typing never round-trips through React state.
@@ -149,6 +150,7 @@ export function StudyPartnerComposer({
   function sendChosenFile() {
     const input = fileInputRef.current;
 
+    setDroppedWhileUploading(false);
     setUploadingFileName(input?.files?.[0]?.name ?? null);
     uploadFormRef.current?.requestSubmit();
     // The form was read just now. Emptied, the picker reports the same file
@@ -161,7 +163,11 @@ export function StudyPartnerComposer({
   useImperativeHandle(ref, () => ({
     submitFile(file: File) {
       // One at a time, so the card keeps showing the file being sent.
-      if (uploading || !fileInputRef.current || !uploadFormRef.current) {
+      if (uploading) {
+        setDroppedWhileUploading(true);
+        return;
+      }
+      if (!fileInputRef.current || !uploadFormRef.current) {
         return;
       }
 
@@ -223,7 +229,13 @@ export function StudyPartnerComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when a new upload result arrives, not on every onAttachmentChange identity change
   }, [uploadState]);
 
+  const uploadMessage = uploading
+    ? droppedWhileUploading ? "Wait for this upload to finish, then add the next PDF." : null
+    : uploadState !== passedUpload ? uploadState.message : null;
+  const justAttached = attachmentChipVisible && uploadState.document?.id === groundedDocumentId;
+
   function selectDocument(id: string, title: string) {
+    setPassedUpload(uploadState);
     onAttachmentChange?.(id, title);
     setOpen(false);
   }
@@ -245,6 +257,7 @@ export function StudyPartnerComposer({
       return;
     }
 
+    setPassedUpload(uploadState);
     onSendMessage?.({
       message,
       documentId: groundedDocumentId,
@@ -286,11 +299,20 @@ export function StudyPartnerComposer({
           </div>
         ) : null}
 
+        {/* Out here and not in the menu, because a dropped PDF uploads with the
+            menu closed. */}
+        {uploadMessage ? (
+          <div
+            role="alert"
+            className="mb-3 rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning"
+          >
+            {uploadMessage}
+          </div>
+        ) : null}
+        <UploadStatus step={uploadStep} end={justAttached ? "PDF attached." : ""} />
+
         {allowDocumentSelection && open ? (
           <div className="study-context-swap absolute bottom-full left-0 z-20 mb-2 w-[min(20rem,calc(100vw-2.5rem))] rounded-panel border border-border-strong bg-surface p-1 shadow-[var(--shadow)]">
-            {/* The upload result below is a status message, not a command,
-                so the menu role is scoped to the commands themselves rather
-                than wrapped around the whole popover. */}
             <div role="menu" aria-label="Ground this conversation in a document">
               {/* The choices are one radio group: exactly one document (or
                   nothing) grounds the conversation. role="group" is one of
@@ -358,15 +380,6 @@ export function StudyPartnerComposer({
                 {uploadStep ? uploadStepText(uploadStep) : uploading ? "Uploading..." : "Upload a new PDF"}
               </button>
             </div>
-
-            {!uploading && uploadState.message ? (
-              <p
-                role="alert"
-                className="px-2.5 pb-1 pt-1.5 text-meta text-warning"
-              >
-                {uploadState.message}
-              </p>
-            ) : null}
           </div>
         ) : null}
 
