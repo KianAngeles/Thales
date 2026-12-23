@@ -1,6 +1,10 @@
+import { readdirSync } from "node:fs";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { unstable_doesMiddlewareMatch as proxyRuns } from "next/experimental/testing/server";
+import {
+  unstable_doesMiddlewareMatch as proxyRuns,
+  unstable_getResponseFromNextConfig as responseFor,
+} from "next/experimental/testing/server";
 import { redirect } from "next/navigation";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -47,7 +51,6 @@ vi.mock("@/src/features/auth/actions/auth", () => ({ signInAction: async () => (
 vi.mock("@/src/features/settings/server/read", () => ({ getStartPathForUser: async () => "/home" }));
 
 import RootPage, { metadata } from "@/app/page";
-import AboutPage from "@/app/(marketing)/about/page";
 import LoginPage from "@/app/(auth)/login/page";
 import nextConfig from "@/next.config";
 import { config, proxy } from "@/proxy";
@@ -179,8 +182,19 @@ describe("how the page is described", () => {
   });
 });
 
-it("/about redirects to / permanently", async () => {
-  expect(await redirectOf(AboutPage)).toBe("/ 308");
+describe("the old /about address", () => {
+  it("redirects permanently to /", async () => {
+    const redirects = await nextConfig.redirects!();
+
+    expect(redirects.find((rule) => rule.source === "/about")).toMatchObject({ destination: "/", permanent: true });
+  });
+
+  it("keeps the query string", async () => {
+    const response = await responseFor({ url: "https://thales.test/about?ref=mail", nextConfig });
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe("https://thales.test/?ref=mail");
+  });
 });
 
 it("the CSP allows our own media, and nothing else in it changed", () => {
@@ -208,18 +222,32 @@ it("the CSP allows our own media, and nothing else in it changed", () => {
 });
 
 describe("the film's files", () => {
+  // Every file there, so a new film fails here until the two rules name it.
+  const films = readdirSync("public/film").map((name) => `/film/${name}`);
+  const cacheOf = async (url: string) => (await responseFor({ url, nextConfig })).headers.get("cache-control");
+
   it("skip the sign-in check", () => {
-    expect(proxyRuns({ config, nextConfig, url: "/film/thales-film-v1.mp4" })).toBe(false);
-    expect(proxyRuns({ config, nextConfig, url: "/film/thales-film-v1.jpg" })).toBe(false);
+    for (const url of films) expect(proxyRuns({ config, nextConfig, url }), url).toBe(false);
     expect(proxyRuns({ config, nextConfig, url: "/" })).toBe(true);
   });
 
-  it("are cached for a year, because a new film gets a new name", async () => {
-    const rules = await nextConfig.headers!();
+  it.each(["/settings/a.mp4", "/documents/n.mp4", "/film/x/a.mp4", "/film/thales-film-v1.mp4/x"])(
+    "leave the sign-in check on %s",
+    (url) => {
+      expect(proxyRuns({ config, nextConfig, url })).toBe(true);
+    },
+  );
 
-    expect(rules.find((rule) => rule.source === "/film/:path*")?.headers).toEqual([
-      { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
-    ]);
-    expect(rules.filter((rule) => rule.headers.some((header) => header.key === "Cache-Control"))).toHaveLength(1);
+  it("are cached for a year, because a new film gets a new name", async () => {
+    expect(films.length).toBeGreaterThan(0);
+    for (const url of films) expect(await cacheOf(url), url).toBe("public, max-age=31536000, immutable");
   });
+
+  // These draw the not-found page, sidebar and all, which must never be shared.
+  it.each(["/film", "/film/x", "/film/thales-film-v2.mp4", "/film/thales-film-v1.mp4/x"])(
+    "give %s no such cache",
+    async (url) => {
+      expect(await cacheOf(url)).toBeNull();
+    },
+  );
 });

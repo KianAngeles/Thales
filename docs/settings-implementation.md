@@ -159,7 +159,7 @@ Nine phases, one per section, in rail order. Phase 1 carries the persistence fou
 **As built**
 
 - One `appearance` cookie carries all three, query-string encoded, not a cookie per setting. Density and reduce motion have to apply before first paint too, so the theme could not be the only one that skipped the database on the render path.
-- Reading it in the root layout opts every route into dynamic rendering, including `/` and `/about`, which were static. Accepted deliberately: they fetch no data, and a flash of the wrong theme is the more expensive of the two.
+- Reading it in the root layout opts every route into dynamic rendering, including `/` and `/about` (now only a redirect to `/`), which were static. Accepted deliberately: they fetch no data, and a flash of the wrong theme is the more expensive of the two.
 - The preference is a second, independent trigger beside `prefers-reduced-motion`, never a replacement. It cannot turn motion back on for someone whose OS asked for less.
 - Density is applied through a `.row-density` class on the settings rows and the document library rows. Extending it is a class, not a mechanism.
 

@@ -42,9 +42,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // A new film gets a new file name, so a saved copy never goes stale.
+      // A new film gets a new file name, so a saved copy never goes stale. Only
+      // the real files are named: any other address under /film draws the
+      // not-found page, which can show a student's own chats.
       {
-        source: "/film/:path*",
+        source: "/film/:file(thales-film-v1\\.(?:mp4|jpg))",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ];
@@ -58,10 +60,13 @@ const nextConfig: NextConfig = {
   // quiz or attempt opened by `?set=` — the `missing` guard keeps those on
   // their own page instead of sending them to a Study page that lists both
   // kinds and could not tell a deck id from a quiz id.
+  //
+  // `/about` is older: the home page at `/` now says what it used to.
   async redirects() {
     const unlessOpening = [{ type: "query" as const, key: "set" }];
 
     return [
+      { source: "/about", destination: "/", permanent: true },
       { source: "/dashboard", destination: "/home", permanent: true },
       { source: "/documents", destination: "/library", permanent: true },
       {

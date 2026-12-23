@@ -18,8 +18,6 @@ docs/           These files.
 
 ```
 app/
-├── (marketing)/
-│   └── about/              Old address; redirects to /
 ├── (auth)/                 login, signup, onboarding
 ├── (app)/                  The protected shell
 │   ├── layout.tsx          Sidebar, usage context, chat widget
@@ -37,7 +35,7 @@ app/
 ├── page.tsx                The public home page
 ```
 
-Route groups `(marketing)`, `(auth)`, `(app)` do not appear in URLs; they exist
+Route groups `(auth)`, `(app)` do not appear in URLs; they exist
 so each gets its own layout. `@modal` is a parallel slot: `(.)settings`
 intercepts a client-side navigation to `/settings` and renders it over whatever
 page you were on. A pasted link or a refresh misses the interception and gets

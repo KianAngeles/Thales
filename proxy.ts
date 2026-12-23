@@ -77,6 +77,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mp4)$).*)",
+    "/((?!api|_next/static|_next/image|favicon.ico|film/[^/]+\\.mp4$|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

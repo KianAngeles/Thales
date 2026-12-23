@@ -39,9 +39,9 @@ describe.each([
 });
 
 it("guard: the site mark keeps its link and its name", () => {
-  const html = renderToStaticMarkup(<SiteMark href="/" />);
+  const html = renderToStaticMarkup(<SiteMark />);
 
-  expect(html).toMatch(/^<a [^>]*href="\/"/);
+  expect(html).toMatch(/^<a [^>]*href="\/home"/);
   expect(html.replace(/<[^>]*>/g, "")).toBe("Thales");
 });
 
