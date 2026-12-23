@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getAllowedAppUser, isInviteOnly } from "@/src/server/auth/access";
 import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import {
   applyResponseCookies,
@@ -36,6 +37,17 @@ export async function GET(request: NextRequest) {
 
   if (!user) {
     return NextResponse.redirect(new URL("/login?next=/settings", request.url));
+  }
+
+  // This route reads the session itself, so the API guard's refusal isn't here.
+  if (isInviteOnly()) {
+    const { appUser, refused } = await getAllowedAppUser(user);
+
+    if (!appUser) {
+      const loginUrl = new URL("/login", request.url);
+      loginUrl.searchParams.set("notice", refused ? "invite-only" : "google-link-review");
+      return applyResponseCookies(response, NextResponse.redirect(loginUrl));
+    }
   }
 
   const callbackUrl = new URL("/api/auth/callback", request.url);

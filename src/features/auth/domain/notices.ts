@@ -15,6 +15,9 @@ export type AuthNotice = {
   message: string;
 };
 
+export const inviteOnlyMessage =
+  "Thales is invite-only for now. Ask the person who shared it with you for an invite.";
+
 /**
  * Turns a `?notice=` value into something a person can read.
  *
@@ -47,6 +50,8 @@ export function getAuthNotice(notice?: string): AuthNotice | undefined {
         message:
           "A user with this email already exists. Review provider linking before enabling automatic Google account linking for that account.",
       };
+    case "invite-only":
+      return { tone: "warning", message: inviteOnlyMessage };
     case "account-deleted":
       return {
         tone: "success",

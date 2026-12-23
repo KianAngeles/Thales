@@ -3,6 +3,7 @@ import "server-only";
 import { env, isProduction } from "@/src/lib/config/env";
 import { prisma } from "@/src/lib/db/client";
 import { createLogger } from "@/src/lib/logger";
+import { getAppUserByAuthId } from "@/src/server/auth/users";
 
 // Who may use Thales. Every way in asks here.
 
@@ -38,4 +39,15 @@ export async function mayUseThales(email: string): Promise<boolean> {
   });
 
   return invited !== null;
+}
+
+/** The account behind a signed-in person. A refused person has none here. */
+export async function getAllowedAppUser(authUser: { id: string; email?: string }) {
+  const appUser = await getAppUserByAuthId(authUser.id);
+  // The saved email decides, because only a sign-in through Thales writes it.
+  // The one in Supabase can be changed without us.
+  const email = appUser ? appUser.email : (authUser.email ?? "");
+  const refused = !(await mayUseThales(email));
+
+  return { appUser: refused ? null : appUser, refused };
 }
