@@ -5,6 +5,7 @@ import type { PreferredProvider } from "@/src/features/settings/domain/defaults"
 import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { resolveFallbackGrounding, type AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { orderAttemptsByPreference, orderedProviders } from "@/src/lib/ai/provider-order";
+import { PublicError } from "@/src/lib/errors";
 import { getGroqProvider, getOpenRouterProvider } from "@/src/lib/ai/providers/index";
 
 // Who may answer this turn. Every chain asks here, so a student who has used
@@ -37,6 +38,12 @@ export async function attemptsForTurn<T extends { provider: AiProvider }>(
 ): Promise<T[]> {
   const ordered = orderAttemptsByPreference(attempts, isScannedPdf(document) ? "GEMINI" : preferred);
   const refuse = geminiLimit();
+
+  // Neither the text nor the file: any answer would be made up from the title.
+  if (needsPdfFile(document) && !document?.file && ordered.some(({ provider }) => provider === AiProvider.GEMINI)) {
+    throw new PublicError("Thales couldn't open this PDF. Nothing was saved. Please try again in a moment.", "UNAVAILABLE");
+  }
+
   const others = ordered.filter((attempt) => attempt.provider !== AiProvider.GEMINI);
 
   // No Gemini attempt means no Gemini key, which the chains explain themselves.

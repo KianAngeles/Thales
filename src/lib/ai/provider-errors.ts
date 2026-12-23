@@ -238,7 +238,7 @@ export function logProviderFailures(tag: string, failures: ProviderFailure[]) {
   );
 }
 
-const UNREACHABLE = "Thales can't reach its AI right now. Nothing was saved. Please try again later.";
+export const AI_UNREACHABLE = "Thales can't reach its AI right now. Nothing was saved. Please try again later.";
 
 /**
  * Nobody is set up to do the work. The student reads the same words as for a
@@ -247,7 +247,7 @@ const UNREACHABLE = "Thales can't reach its AI right now. Nothing was saved. Ple
 export function aiNotSetUp(tag: string, keys = "GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY with a model") {
   console.error(`[${tag}] AI not set up: add ${keys}.`);
 
-  return new ProviderChainError(UNREACHABLE, {
+  return new ProviderChainError(AI_UNREACHABLE, {
     transient: false, retryAfterSeconds: null, tooLarge: false, misconfigured: true,
   });
 }
@@ -306,7 +306,7 @@ export function providerChainError(failures: ProviderFailure[]): ProviderChainEr
   return new ProviderChainError(
     tooLarge
       ? "This is too much for Thales to read in one go. Nothing was saved, and waiting won't help. Try a shorter document or fewer papers."
-      : UNREACHABLE,
+      : AI_UNREACHABLE,
     { transient: false, retryAfterSeconds: null, tooLarge, misconfigured: !tooLarge },
   );
 }

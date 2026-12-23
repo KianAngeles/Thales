@@ -518,7 +518,7 @@ export async function generateSourceCardFromText(
     // way an ordinary card must not spend one of eighteen daily requests —
     // that is property 2, and the direct read is where a student chooses
     // otherwise, knowing the cost.
-    throw aiNotSetUp("source-cards", "GROQ_API_KEY");
+    throw aiNotSetUp("source-cards", "GROQ_API_KEY, or OPENROUTER_API_KEY with a model");
   }
 
   let citationExamples: string[] = [];

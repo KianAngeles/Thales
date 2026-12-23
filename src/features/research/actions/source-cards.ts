@@ -74,7 +74,7 @@ export async function generateSourceCardAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return { message: aiNotSetUp("source-cards", "GROQ_API_KEY").message };
+    return { message: aiNotSetUp("source-cards").message };
   }
 
   const source = await readOwnedSource(appUser.id, sourceId);
@@ -289,7 +289,7 @@ export async function planMissingCardsAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return { message: aiNotSetUp("source-cards", "GROQ_API_KEY").message };
+    return { message: aiNotSetUp("source-cards").message };
   }
 
   // Together, not in turn: a student is looking at "Checking what reading
@@ -421,7 +421,7 @@ export async function generateNextMissingCardAction(
   if (!isAnyChatProviderConfigured()) {
     return {
       status: "stopped",
-      message: aiNotSetUp("source-cards", "GROQ_API_KEY").message,
+      message: aiNotSetUp("source-cards").message,
     };
   }
 

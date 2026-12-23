@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { ResearchArtifactKind, UsageFeature } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { AI_UNREACHABLE, aiNotSetUp } from "@/src/lib/ai/provider-errors";
 import { getErrorMessage } from "@/src/lib/errors";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { runMetered } from "@/src/features/usage/server/meter";
@@ -35,6 +36,8 @@ export async function generateProjectReviewAction(
     readPreferences(user.id),
   ]);
   const prepared = prepareProjectReview(project, outline, drafts, sources, artifacts);
+  // The page shows the same words on every visit, so only a run is logged.
+  if (prepared.blocked === AI_UNREACHABLE) return { message: aiNotSetUp("review").message };
   if (prepared.blocked || !prepared.estimate) {
     return { message: prepared.blocked ?? "The review is unavailable." };
   }

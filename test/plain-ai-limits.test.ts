@@ -254,6 +254,16 @@ describe("a scanned PDF when the student prefers Groq", () => {
     expect(askedHosts()).toEqual(["generativelanguage.googleapis.com"]);
   });
 
+  it.each(["GROQ", "GEMINI"] as const)("asks nobody when the PDF file itself could not be fetched (%s preferred)", async (preferred) => {
+    const missing = { ...scanned(), file: undefined };
+    const message = "Thales couldn't open this PDF. Nothing was saved. Please try again in a moment.";
+    expect(await shown(() => generateSummaryWithFallback({ ...missing, summary: "What the scan says." }, preferred))).toBe(message);
+    expect(await shown(async () => {
+      for await (const event of streamStudyPartnerReply({ message: "Why?", history: [], document: missing, preferredProvider: preferred } as never)) void event;
+    })).toBe(message);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("still goes to Groq first when the text can be read", async () => {
     answers(noAnswer, noAnswer);
     await shown(() => generateSummaryWithFallback(document(), "GROQ"));

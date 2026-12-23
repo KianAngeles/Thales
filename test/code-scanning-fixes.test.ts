@@ -19,19 +19,30 @@ it("makes section ids whose characters are all equally likely", () => {
   expect(Math.abs(share - 4 / 36)).toBeLessThan(0.004);
 });
 
-it("keeps a table cell whole when a backslash comes before a bar", async () => {
-  const rows = [["Symbol", "Meaning"], ["a\\|b", "either"], ["C:\\data", "folder"]];
+async function readTable(rows: string[][]) {
   const items = rows.flatMap((row, line) => row.map((str, column) => ({
-    str, transform: [10, 0, 0, 10, 50 + column * 250, 700 - line * 20], width: str.length * 5, height: 10, fontName: "f1", hasEOL: false,
+    str, transform: [10, 0, 0, 10, 50 + column * 250, 700 - line * 20], width: Math.min(str.length * 5, 200), height: 10, fontName: "f1", hasEOL: false,
   })));
   mocks.getDocumentProxy.mockResolvedValue({
     numPages: 1, getPage: async () => ({ getTextContent: async () => ({ items }) }), loadingTask: { destroy: vi.fn().mockResolvedValue(undefined) },
   });
 
-  const { markdown } = await extractPdfMarkdown(new Uint8Array());
+  return (await extractPdfMarkdown(new Uint8Array())).markdown;
+}
+
+it("keeps a table cell whole when a backslash comes before a bar", async () => {
+  const markdown = await readTable([["Symbol", "Meaning"], ["a\\|b", "either"], ["C:\\data", "folder"]]);
 
   // Two backslashes read as one, and the third keeps the bar inside the cell.
   expect(markdown).toContain("| a\\\\\\|b | either |");
   // A backslash anywhere else is left as the PDF has it.
   expect(markdown).toContain("| C:\\data | folder |");
 });
+
+it("reads a cell of nothing but backslashes without stalling the server", async () => {
+  const started = performance.now();
+  await readTable([["Symbol", "Meaning"], ["\\".repeat(100_000), "many"], ["a", "one"]]);
+
+  // Trying every backslash as a start took over 10 seconds.
+  expect(performance.now() - started).toBeLessThan(2_000);
+}, 60_000);
