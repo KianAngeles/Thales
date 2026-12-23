@@ -181,7 +181,7 @@ export async function storePdfBytes(
 
   return savePdf(admin, appUser.id, {
     ...input,
-    storagePath: buildDocumentStoragePath(authUser.id, input.fileName),
+    storagePath: buildDocumentStoragePath(authUser.id),
   });
 }
 

@@ -257,6 +257,25 @@ describe("closing an upload", () => {
   });
 });
 
+describe("a file's real name", () => {
+  it("is nowhere in its path, and is what the document and its download show", async () => {
+    const started = await (await import("@/src/features/documents/actions/pdf-upload")).startPdfUploadAction({ name: "Sleep in teens.pdf", size: MB });
+    if (!("uploadId" in started)) throw new Error("not started");
+    const { storagePath } = await pass(started.uploadId);
+    expect(storagePath).toMatch(/^kim-auth\/documents\/[0-9a-f-]{36}\.pdf$/);
+    mocks.files.set(storagePath, makePdf());
+    const result = await finish(started.uploadId);
+    if (result.status !== "success") throw new Error("not saved");
+    expect(result.documentTitle).toBe("Sleep In Teens");
+    expect(await prisma.document.findFirst()).toMatchObject({ storagePath, originalFileName: "Sleep in teens.pdf" });
+
+    const { GET } = await import("@/app/api/documents/[documentId]/export/route");
+    const download = await GET(new NextRequest("http://localhost/x"), { params: Promise.resolve({ documentId: result.documentId }) });
+    expect(download.headers.get("content-disposition")).toContain("sleep-in-teens");
+    expect(await download.text()).toContain("Source: Sleep in teens.pdf");
+  });
+});
+
 describe("closing against finishing", () => {
   it("loses to a finish that began first: the document is saved and its file is kept", async () => {
     await sent("p1");

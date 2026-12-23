@@ -176,7 +176,7 @@ export async function startPdfUpload(
   maybeSweepPendingUploads();
 
   const fileName = name as string;
-  const storagePath = buildDocumentStoragePath(authUser.id, fileName);
+  const storagePath = buildDocumentStoragePath(authUser.id);
   let uploadId: string | null = null;
 
   try {

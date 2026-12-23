@@ -612,7 +612,7 @@ describe("a PDF the server already holds", () => {
     const document = await prisma.document.findFirstOrThrow();
     expect(result).toMatchObject({ status: "success", documentId: document.id, reused: false });
     expect(document).toMatchObject({ title: "A paper", origin: "RESEARCH_SOURCE", originalFileName: "scholarly-paper.pdf", fileMimeType: "application/pdf", fileSizeBytes: bytes.length });
-    expect(document.storagePath).toMatch(/^kim-auth\/documents\/[0-9a-f-]{36}-scholarly-paper\.pdf$/);
+    expect(document.storagePath).toMatch(/^kim-auth\/documents\/[0-9a-f-]{36}\.pdf$/);
     expect(mocks.upload).toHaveBeenCalledExactlyOnceWith("documents", document.storagePath, expect.anything(), { cacheControl: "3600", contentType: "application/pdf", upsert: false });
     expect(mocks.files.get(document.storagePath!)).toHaveLength(bytes.length);
     expect(await prisma.pendingUpload.count()).toBe(0);

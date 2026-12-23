@@ -12,14 +12,6 @@ export const documentStorageBucket = env.supabaseStorageBucket;
 export { maxPdfUploadBytes } from "@/src/lib/storage/pdf-rules";
 const pdfHeaderSearchBytes = 1024;
 
-function sanitizeFileName(fileName: string) {
-  return fileName
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9.-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 export function getPdfTitleFromFileName(fileName: string) {
   const normalized = fileName.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
@@ -44,10 +36,9 @@ export function computeFileHash(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function buildDocumentStoragePath(userId: string, fileName: string) {
-  const safeFileName = sanitizeFileName(fileName) || "source.pdf";
-
-  return `${userId}/documents/${randomUUID()}-${safeFileName}`;
+/** Says nothing about the file: its name is kept in the database only. */
+export function buildDocumentStoragePath(authUserId: string) {
+  return `${authUserId}/documents/${randomUUID()}.pdf`;
 }
 
 export function formatFileSize(bytes?: number | null) {

@@ -123,11 +123,18 @@ describe("starting an upload", () => {
     const rows = await prisma.pendingUpload.findMany();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ userId: "kim", fileName: "My Thesis.PDF", declaredSize: 20 * MB, claimedAt: null, settledAt: null });
-    expect(rows[0].storagePath).toMatch(/^kim-auth\/documents\/[0-9a-f-]{36}-my-thesis\.pdf$/);
+    expect(rows[0].storagePath).toMatch(/^kim-auth\/documents\/[0-9a-f-]{36}\.pdf$/);
     expect(result).toEqual({ uploadId: rows[0].id, url: `http://files.test/${rows[0].storagePath}?token=SECRET` });
     expect(mocks.sign).toHaveBeenCalledExactlyOnceWith("documents", rows[0].storagePath);
     expect(mocks.checkRateLimit).toHaveBeenCalledWith({ scope: "upload" }, "kim");
     expect(logged).toEqual([]);
+  });
+
+  it.each(["Ana Reyes thesis.pdf", "../lee-auth/x.pdf", "論文.PDF", ".pdf"])("keeps the name %s out of the path, and in the database", async (name) => {
+    await start(name);
+    const [row] = await prisma.pendingUpload.findMany();
+    expect(row.storagePath).toMatch(/^kim-auth\/documents\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pdf$/);
+    expect(row.fileName).toBe(name);
   });
 
   it("ignores a path, bucket or owner sent along with the name", async () => {

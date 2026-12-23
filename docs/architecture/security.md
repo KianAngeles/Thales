@@ -128,6 +128,9 @@ add, change or delete a file directly: the server does that for them, with the
 service role key. The rules are in `supabase/storage.sql`, to run once in a new
 Supabase project's SQL editor; Prisma does not run it.
 
+A path is the student's folder and a random id ending in `.pdf`. The file's name
+is in the database only. Files from before this change keep their paths.
+
 ### How a PDF is uploaded
 
 1. The browser sends the file's name and size. The server checks them and the
