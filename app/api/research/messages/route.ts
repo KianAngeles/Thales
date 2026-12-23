@@ -43,7 +43,7 @@ import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { planResearchChat, RESEARCH_CHAT_GROUNDING, type ResearchChatPlan, type ResearchChatRequest } from "@/src/features/research/server/chat-request";
-import { ProviderChainError } from "@/src/lib/ai/provider-errors";
+import { aiNotSetUp, ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
@@ -81,7 +81,7 @@ function ndjsonResponse(events: Record<string, unknown>[]) {
 
 function noProviderResponse() {
   return NextResponse.json(
-    { message: "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat." },
+    { message: aiNotSetUp("research-chat").message },
     { status: 503 },
   );
 }

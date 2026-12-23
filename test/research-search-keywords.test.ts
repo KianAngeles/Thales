@@ -51,6 +51,10 @@ it("tells a title from a question", () => {
   expect(looksLikeTitle("How does screen time affect attention in teenagers")).toBe(false);
   expect(looksLikeTitle("Screen time and attention: is there a link?")).toBe(false);
   expect(looksLikeTitle("retrieval practice")).toBe(false);
+  // The health organisation, not the question word.
+  expect(looksLikeTitle("WHO guidelines on hand hygiene in health care")).toBe(true);
+  expect(looksLikeTitle("Who benefits from hand hygiene in health care")).toBe(false);
+  expect(looksLikeTitle("WHO BENEFITS FROM HAND HYGIENE IN HEALTH CARE")).toBe(false);
 });
 
 it("searches joined words as one phrase", () => {

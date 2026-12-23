@@ -31,6 +31,7 @@ import {
 import { estimateStudySet, studySourceSize } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 export type FlashcardFormState = {
   message?: string;
@@ -58,10 +59,7 @@ export async function generateFlashcardsAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating flashcards.",
-    };
+    return { message: aiNotSetUp("flashcards").message };
   }
 
   const document = await prisma.document.findFirst({

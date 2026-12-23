@@ -17,6 +17,7 @@ import {
   runSectionCritique,
 } from "@/src/features/research/server/critique";
 import { getErrorMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Critique at the public edge (R5-6). It reads and reports; it never writes
 // (grounding-and-citations.md §7).
@@ -54,10 +55,7 @@ export async function critiqueSectionAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using critique.",
-    };
+    return { message: aiNotSetUp("critique").message };
   }
 
   const section = await readDraftSection(appUser.id, projectId, sectionId);

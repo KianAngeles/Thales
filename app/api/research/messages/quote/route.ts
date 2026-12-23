@@ -5,6 +5,7 @@ import { nothingMoreMessage, prepareAskAgain, type AskAgainMode } from "@/src/fe
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { researchReplyTooLarge } from "@/src/features/research/domain/chat-reply";
 import { readOwnedProject } from "@/src/features/research/server/projects";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 const QUOTE_MODES: readonly AskAgainMode[] = ["flag", "all"];
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
 
   if (!isAnyChatProviderConfigured()) {
     return finalizeResponse(NextResponse.json(
-      { message: "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY to use the project chat." },
+      { message: aiNotSetUp("research-chat").message },
       { status: 503 },
     ));
   }

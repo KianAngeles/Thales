@@ -25,7 +25,10 @@ export function searchesByMeaning(query: string): boolean {
 }
 
 export function looksLikeTitle(query: string): boolean {
-  return searchesByMeaning(query) && !query.includes("?") && !QUESTION_START.test(query.trim());
+  const text = query.trim();
+  // "WHO guidelines on ..." names the organisation; in all capitals it could be either.
+  const asksSomething = QUESTION_START.test(text) && !(/^WHO\b/.test(text) && /\p{Ll}/u.test(text));
+  return searchesByMeaning(query) && !query.includes("?") && !asksSomething;
 }
 
 /** Where the text after a one-word name and its colon starts ("PORAC-SDSS: ..."); 0 without one. */

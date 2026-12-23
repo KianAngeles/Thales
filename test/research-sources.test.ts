@@ -449,6 +449,7 @@ describe("when a card cannot be generated", () => {
 
     expect(blocker).toContain("A scan");
     expect(blocker).toMatch(/scanned|image-only/i);
+    expect(blocker).not.toMatch(/Gemini|configured/);
   });
 
   it("says extraction is still running rather than blaming the PDF", async () => {

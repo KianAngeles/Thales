@@ -199,7 +199,7 @@ describe("refusals that must not reach a provider", () => {
 
     const state = await generateSynthesisAction({}, form());
 
-    expect(state.message).toMatch(/provider/i);
+    expect(state.message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     expect(mocks.assembleSourcePack).not.toHaveBeenCalled();
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });

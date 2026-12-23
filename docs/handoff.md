@@ -1640,7 +1640,8 @@ Smaller, whenever:
   text-only providers read, so a fallback answer is genuinely grounded.
 - If a PDF is scanned and yields no text, and Gemini is unavailable, the chain
   **refuses** rather than answering as if grounded. This rule is deliberate and
-  applies to chat and generation alike.
+  applies to chat and generation alike. Gemini goes first for such a PDF even
+  when the student prefers another AI (`src/lib/ai/turn-attempts.ts`).
 - Anything a non-Gemini provider produced is labelled in the UI. A reply that
   had a PDF in context but could only read extracted text gets a stronger
   warning than a plain fallback.

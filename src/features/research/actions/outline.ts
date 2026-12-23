@@ -74,6 +74,7 @@ import {
   updateBrief,
 } from "@/src/features/research/server/sections";
 import { getErrorMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Building the outline, and everything a student can do to it afterwards.
 //
@@ -302,10 +303,7 @@ export async function generateBriefsAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
-    };
+    return { message: aiNotSetUp("outline").message };
   }
 
   const project = await readOwnedProject(appUser.id, projectId);
@@ -413,10 +411,7 @@ export async function regenerateBriefAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
-    };
+    return { message: aiNotSetUp("outline").message };
   }
 
   const project = await readOwnedProject(appUser.id, projectId);

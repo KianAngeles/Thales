@@ -251,7 +251,7 @@ describe("refusals that must not reach a provider", () => {
 
     const state = await runQuestionCoachAction({}, coachForm());
 
-    expect(state.message).toMatch(/provider/i);
+    expect(state.message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     expect(mocks.runQuestionCoach).not.toHaveBeenCalled();
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });

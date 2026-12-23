@@ -47,6 +47,7 @@ import {
 } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Turning a document or a collection into a saved quiz.
 //
@@ -81,10 +82,7 @@ export async function generateQuizAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating quizzes.",
-    };
+    return { message: aiNotSetUp("quiz").message };
   }
 
   const document = await prisma.document.findFirst({
@@ -181,10 +179,7 @@ async function loadCollectionQuizSource(
   collectionId: string,
 ): Promise<{ source: CollectionQuizSource } | { message: string }> {
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating a quiz.",
-    };
+    return { message: aiNotSetUp("quiz").message };
   }
 
   const collection = await prisma.collection.findFirst({

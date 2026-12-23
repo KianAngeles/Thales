@@ -238,6 +238,20 @@ export function logProviderFailures(tag: string, failures: ProviderFailure[]) {
   );
 }
 
+export const AI_UNREACHABLE = "Thales can't reach its AI right now. Nothing was saved. Please try again later.";
+
+/**
+ * Nobody is set up to do the work. The student reads the same words as for a
+ * bad key; which keys are missing goes to the server log.
+ */
+export function aiNotSetUp(tag: string, keys = "GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY with a model") {
+  console.error(`[${tag}] AI not set up: add ${keys}.`);
+
+  return new ProviderChainError(AI_UNREACHABLE, {
+    transient: false, retryAfterSeconds: null, tooLarge: false, misconfigured: true,
+  });
+}
+
 const LONG_WAIT_SECONDS = 90 * 60;
 
 function busyMessage(waitSeconds: number | null) {
@@ -292,7 +306,7 @@ export function providerChainError(failures: ProviderFailure[]): ProviderChainEr
   return new ProviderChainError(
     tooLarge
       ? "This is too much for Thales to read in one go. Nothing was saved, and waiting won't help. Try a shorter document or fewer papers."
-      : "Thales can't reach its AI right now. Nothing was saved. Please try again later.",
+      : AI_UNREACHABLE,
     { transient: false, retryAfterSeconds: null, tooLarge, misconfigured: !tooLarge },
   );
 }

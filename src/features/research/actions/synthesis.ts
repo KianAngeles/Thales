@@ -26,6 +26,7 @@ import {
   synthesisRequestSize,
 } from "@/src/features/research/server/synthesis";
 import { getErrorMessage, toMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Synthesising, and correcting what came back.
 //
@@ -54,10 +55,7 @@ export async function generateSynthesisAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before synthesising.",
-    };
+    return { message: aiNotSetUp("synthesis").message };
   }
 
   const project = await readOwnedProject(appUser.id, projectId);

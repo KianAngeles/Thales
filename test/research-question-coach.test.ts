@@ -128,8 +128,13 @@ describe("when no provider is configured", () => {
     expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
   });
 
-  it("names the keys an operator would need to add", async () => {
-    await expect(runQuestionCoach(input)).rejects.toThrow(/GEMINI_API_KEY/);
+  it("names the keys an operator would need to add in the log, not to the student", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(runQuestionCoach(input)).rejects.toThrow(
+      "Thales can't reach its AI right now. Nothing was saved. Please try again later.",
+    );
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/GEMINI_API_KEY/));
+    log.mockRestore();
   });
 });
 
