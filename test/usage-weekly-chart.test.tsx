@@ -75,8 +75,12 @@ describe("WeeklyUsageChart", () => {
 
   it("has a visually hidden table holding every number", () => {
     const { container } = render(<WeeklyUsageChart weekly={busy} />);
-    const table = container.querySelector("table.sr-only") as HTMLTableElement;
+    // Hidden by a wrapper: a table ignores sr-only's width, and one hidden by
+    // itself made the page wider than a phone.
+    const table = container.querySelector("div.sr-only > table") as HTMLTableElement;
     expect(table).toBeTruthy();
+    expect(table.classList.contains("sr-only")).toBe(false);
+    expect(screen.getByRole("table", { name: "Credits used per day, by group" })).toBe(table);
     expect(table.querySelectorAll("tbody tr")).toHaveLength(7);
     const todayRow = within(table).getByRole("row", { name: /Tue, Dec 15 \(today\)/ });
     const cells = within(todayRow).getAllByRole("cell").map((cell) => cell.textContent);
