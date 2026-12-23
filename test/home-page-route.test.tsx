@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   authUser: null as { id: string; email: string } | null,
   // Thrown in place of reading the sign-in.
   failure: null as unknown,
+  // Waited for before the answer, or before the failure.
+  delay: null as Promise<void> | null,
   appUser: null as { id: string; email: string; onboardingCompleted: boolean } | null,
   invited: false,
   realSupabase: false,
@@ -44,6 +46,7 @@ vi.mock("@/src/lib/supabase/server", async (original) => {
   const real = await original<typeof import("@/src/lib/supabase/server")>();
   return {
     createServerSupabaseClient: async (fetcher?: typeof fetch) => {
+      if (mocks.delay) await mocks.delay;
       if (mocks.failure) throw mocks.failure;
       if (mocks.realSupabase) return real.createServerSupabaseClient(fetcher);
       return { auth: { getUser: async () => ({ data: { user: mocks.authUser }, error: null }) } };
@@ -82,11 +85,14 @@ const login = () => LoginPage({ searchParams: Promise.resolve({}) });
 let logged: unknown[][];
 
 beforeEach(() => {
-  Object.assign(mocks, { siteUrl: undefined, authUser: null, failure: null, appUser: null, invited: false, realSupabase: false });
+  Object.assign(mocks, { siteUrl: undefined, authUser: null, failure: null, delay: null, appUser: null, invited: false, realSupabase: false });
   logged = [];
   vi.spyOn(console, "error").mockImplementation((...args) => { logged.push(args); });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("/", () => {
   it("sends a signed-in student to Home", async () => {
@@ -130,6 +136,71 @@ describe("/", () => {
 
     await expect(RootPage()).rejects.toBe(mocks.failure);
     expect(logged).toEqual([]);
+  });
+});
+
+describe("a slow sign-in check", () => {
+  const line = ["[home] Could not check who is signed in, so the public page is showing."];
+  /** A check that answers when told to. */
+  function hold() {
+    let answer = () => {};
+    mocks.delay = new Promise((resolve) => { answer = resolve; });
+    return () => answer();
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.assign(mocks, { authUser: signedIn, appUser: student, invited: true });
+  });
+
+  it("shows the page after 3 seconds, and logs the same line", async () => {
+    hold();
+    const shown = vi.fn();
+    const page = pageHtml().then(shown);
+
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(shown).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(shown).toHaveBeenCalledWith(expect.stringContaining(headline));
+    expect(logged).toEqual([line]);
+    await page;
+  });
+
+  it("does no harm when it fails after that", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    const answer = hold();
+    const page = pageHtml();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await page).toContain(headline);
+
+    mocks.failure = new Error("late, for student@example.com");
+    answer();
+    vi.useRealTimers();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    process.off("unhandledRejection", unhandled);
+
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(logged).toEqual([line]);
+  });
+
+  it("still sends a student to Home when it answers in time, and leaves no timer behind", async () => {
+    const answer = hold();
+    const sent = redirectOf(RootPage);
+    await vi.advanceTimersByTimeAsync(2_900);
+    expect(vi.getTimerCount()).toBe(1);
+    answer();
+
+    expect(await sent).toBe("/home 307");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(logged).toEqual([]);
+  });
+
+  it("leaves no timer behind when it fails", async () => {
+    mocks.failure = new Error("no answer");
+    await pageHtml();
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

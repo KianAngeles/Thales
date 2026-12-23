@@ -77,12 +77,24 @@ export function FilmWithChapters() {
     video.play().catch(followFilm);
   }
 
+  /** For a press: the buttons and the list can be on screen without the film. */
+  function startInView() {
+    start();
+    if (inView.current >= 0.5) return;
+    if (inView.current === 0) {
+      // Rests until it arrives, in case the visitor scrolls away first.
+      onReturn.current = "resume";
+      film.current?.pause();
+    }
+    stage.current?.scrollIntoView({ behavior: wantsLessMotion() ? "auto" : "smooth", block: "start" });
+  }
+
   function togglePlaying() {
     if (playing) {
       onReturn.current = "stay";
       film.current?.pause();
     } else {
-      start();
+      startInView();
     }
   }
 
@@ -90,9 +102,7 @@ export function FilmWithChapters() {
     const video = film.current;
     if (!video) return;
     video.muted = !video.muted;
-    if (video.muted) return;
-    startedByPage.current = false;
-    if (!playing) start();
+    if (!video.muted) startInView();
   }
 
   function jumpTo(chapter: Chapter) {
@@ -108,16 +118,7 @@ export function FilmWithChapters() {
       video.currentTime = at;
     }
     setCurrent(chapter);
-    start();
-
-    // On a phone the list is below the film.
-    if (inView.current >= 0.5) return;
-    if (inView.current === 0) {
-      // Rests until it arrives, in case the visitor scrolls away first.
-      onReturn.current = "resume";
-      video.pause();
-    }
-    stage.current?.scrollIntoView({ behavior: wantsLessMotion() ? "auto" : "smooth", block: "start" });
+    startInView();
   }
 
   function finishJump() {

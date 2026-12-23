@@ -38,7 +38,7 @@ export default function GlobalError({
               <button type="button" onClick={retry} className="ge-btn ge-primary">
                 Try again
               </button>{" "}
-              <Link href="/" className="ge-btn ge-secondary">
+              <Link href="/home" className="ge-btn ge-secondary">
                 Go to Home
               </Link>
             </div>

@@ -471,7 +471,7 @@ describe("the film", () => {
   });
 
   it("turns the sound on and plays, and off without starting anything", async () => {
-    open();
+    await openOnPhone(1);
     await press("Sound on");
     expect(state).toMatchObject({ muted: false, paused: false });
 
@@ -558,9 +558,10 @@ describe("the film", () => {
   });
 
   it("never plays out of sight: a chapter chosen from there starts on arrival, or waits", async () => {
-    await openOnPhone(0);
+    await openOnPhone(1);
     await press("Sound on");
     await press("Pause");
+    await scrollTo(0);
     await press(/^Quizzes/);
     expect(scrollIntoView).toHaveBeenCalledOnce();
     // Scrolled away again before it arrived: the film never came on screen.
@@ -570,6 +571,28 @@ describe("the film", () => {
     expect(state.paused).toBe(false);
     await scrollTo(0);
     expect(state.paused).toBe(true);
+  });
+
+  it.each(["Play", "Sound on"])("never plays out of sight with %s: it comes into view first", async (name) => {
+    await openOnPhone(0);
+    await press(name);
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth", block: "start" });
+    expect(state.paused).toBe(true);
+
+    await scrollTo(1);
+    expect(state).toMatchObject({ paused: false, muted: name === "Play" });
+  });
+
+  it("stays put for Pause and Sound off", async () => {
+    await openOnPhone(1);
+    await press("Sound on");
+    await scrollTo(0.2);
+    await press("Sound off");
+    await press("Pause");
+    await scrollTo(0);
+    expect(state).toMatchObject({ paused: true, muted: true });
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("goes to the chapter chosen last, not to one that was waiting", async () => {

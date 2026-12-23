@@ -30,6 +30,10 @@ describe("the global error page", () => {
     expect(body).toContain("</svg> Thales");
   });
 
+  it("goes to the app's Home, not the public page", () => {
+    expect(body).toMatch(/<a [^>]*href="\/home"[^>]*>Go to Home<\/a>/);
+  });
+
   it("guard: the CSP still refuses inline style elements", () => {
     const policy = buildContentSecurityPolicy({ nonce: "n", supabaseOrigin: "https://db.test", development: false });
 
