@@ -201,7 +201,10 @@ describe("the film", () => {
   let film: HTMLVideoElement;
   let refusal: Refusal;
   let see: (ratio: number) => void;
+  let watcher: { thresholds: unknown; watching: Set<Element>; disconnected: boolean };
   let conditions: string[];
+  let settings: EventTarget;
+  let unmount: () => void;
   let unhandled: unknown[];
   const note = (error: unknown) => { unhandled.push(error); };
 
@@ -209,6 +212,7 @@ describe("the film", () => {
   const play = vi.fn();
   const pause = vi.fn();
   const load = vi.fn();
+  const scrollIntoView = vi.fn();
   /** What the element does itself: changes, then says so. */
   const says = (event: string) => act(async () => { film.dispatchEvent(new Event(event)); });
 
@@ -216,6 +220,8 @@ describe("the film", () => {
     Object.assign(state, { paused: true, readyState: 0, currentTime: 0, muted: false, error: null });
     refusal = null;
     conditions = [];
+    settings = new EventTarget();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
     unhandled = [];
     process.on("unhandledRejection", note);
     play.mockImplementation(async () => {
@@ -229,17 +235,27 @@ describe("the film", () => {
       film.dispatchEvent(new Event("pause"));
     });
     load.mockImplementation(() => Object.assign(state, { paused: true, readyState: 0, currentTime: 0, error: null }));
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: conditions.includes(query) }));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() { return conditions.includes(query); },
+      addEventListener: (type: string, listener: () => void) => settings.addEventListener(`${type} ${query}`, listener),
+      removeEventListener: (type: string, listener: () => void) => settings.removeEventListener(`${type} ${query}`, listener),
+    }));
     vi.stubGlobal("IntersectionObserver", class {
-      constructor(callback: IntersectionObserverCallback) {
-        see = (intersectionRatio) =>
+      own = { thresholds: undefined as unknown, watching: new Set<Element>(), disconnected: false };
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        this.own.thresholds = options?.threshold;
+        watcher = this.own;
+        // Like the real one, silent about anything it wasn't asked to watch.
+        see = (intersectionRatio) => {
+          if (!this.own.watching.has(film)) return;
           callback(
             [{ intersectionRatio, isIntersecting: intersectionRatio > 0 } as IntersectionObserverEntry],
             this as unknown as IntersectionObserver,
           );
+        };
       }
-      observe() {}
-      disconnect() {}
+      observe(element: Element) { this.own.watching.add(element); }
+      disconnect() { this.own.watching.clear(); this.own.disconnected = true; }
     });
     // jsdom has no `error`.
     Object.defineProperty(HTMLMediaElement.prototype, "error", { configurable: true, get: () => state.error });
@@ -265,6 +281,7 @@ describe("the film", () => {
     delete document.documentElement.dataset.reduceMotion;
     Reflect.deleteProperty(navigator, "connection");
     Reflect.deleteProperty(HTMLMediaElement.prototype, "error");
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
     document.body.replaceChildren();
     expect(unhandled).toEqual([]);
   });
@@ -275,8 +292,19 @@ describe("the film", () => {
     container.innerHTML = serverHtml();
     document.body.append(container);
     film = container.querySelector("video")!;
-    render(<LandingPage />, { container, hydrate: true });
+    unmount = render(<LandingPage />, { container, hydrate: true }).unmount;
   }
+  /** On a phone, so nothing starts by itself, with this much of the film on screen. */
+  async function openOnPhone(ratio: number) {
+    conditions.push("(max-width: 980px)");
+    open();
+    await scrollTo(ratio);
+  }
+  const connection = () => {
+    const value = Object.assign(new EventTarget(), { saveData: false });
+    Object.defineProperty(navigator, "connection", { configurable: true, value });
+    return value;
+  };
   const scrollTo = (ratio: number) => act(async () => see(ratio));
   const button = (name: string) => screen.getByRole("button", { name });
   const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
@@ -308,6 +336,15 @@ describe("the film", () => {
 
     expect(state.muted).toBe(true);
     expect(play).not.toHaveBeenCalled();
+  });
+
+  it("watches the film for coming on screen, by half and at all, until the page closes", () => {
+    open();
+    expect([...watcher.watching]).toEqual([film]);
+    expect(watcher.thresholds).toEqual([0, 0.5]);
+
+    unmount();
+    expect(watcher.disconnected).toBe(true);
   });
 
   it("starts once half of it is on screen, and rests while it's away", async () => {
@@ -348,7 +385,7 @@ describe("the film", () => {
     ["with the system's Reduce Motion", () => conditions.push("(prefers-reduced-motion: reduce)")],
     ["with the app's Reduce Motion", () => { document.documentElement.dataset.reduceMotion = "true"; }],
     ["when the system saves data", () => conditions.push("(prefers-reduced-data: reduce)")],
-    ["when the browser saves data", () => Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } })],
+    ["when the browser saves data", () => { connection().saveData = true; }],
   ])("waits for Play %s, then pauses and returns like anywhere else", async (_, set) => {
     set();
     open();
@@ -361,6 +398,66 @@ describe("the film", () => {
     expect(state.paused).toBe(true);
     await scrollTo(1);
     expect(state.paused).toBe(false);
+  });
+
+  const reduceMotion = "(prefers-reduced-motion: reduce)";
+  const saveData = "(prefers-reduced-data: reduce)";
+  const turnOn = (query: string) => { conditions.push(query); settings.dispatchEvent(new Event(`change ${query}`)); };
+  const quieter: [string, () => () => void][] = [
+    ["the system's Reduce Motion", () => () => turnOn(reduceMotion)],
+    ["the app's Reduce Motion", () => () => { document.documentElement.dataset.reduceMotion = "true"; }],
+    ["the system's data saving", () => () => turnOn(saveData)],
+    ["the browser's data saving", () => {
+      const own = connection();
+      return () => { own.saveData = true; own.dispatchEvent(new Event("change")); };
+    }],
+  ];
+
+  it.each(quieter)("a film the page started pauses when %s is turned on", async (_, prepare) => {
+    const turnItOn = prepare();
+    open();
+    await scrollTo(1);
+    expect(state.paused).toBe(false);
+
+    await act(async () => turnItOn());
+    expect(state.paused).toBe(true);
+    await scrollTo(0);
+    await scrollTo(1);
+    expect(state.paused).toBe(true);
+    expect(button("Play")).toBeTruthy();
+  });
+
+  it.each(quieter)("a film the page started doesn't go on by itself when %s came on while it was away", async (_, prepare) => {
+    const turnItOn = prepare();
+    open();
+    await scrollTo(1);
+    await scrollTo(0);
+    await act(async () => turnItOn());
+    await scrollTo(1);
+
+    expect(state.paused).toBe(true);
+  });
+
+  it.each(["Play", "Sound on", /^Quizzes/])("a film the visitor asked for with %s is left alone", async (name) => {
+    open();
+    await scrollTo(1);
+    if (name === "Play") await press("Pause");
+    await press(name);
+    await act(async () => turnOn(reduceMotion));
+    expect(state.paused).toBe(false);
+
+    await scrollTo(0);
+    await scrollTo(1);
+    expect(state.paused).toBe(false);
+  });
+
+  it("stops listening when the page closes", async () => {
+    open();
+    await scrollTo(1);
+    unmount();
+    turnOn(reduceMotion);
+
+    expect(pause).not.toHaveBeenCalled();
   });
 
   it("follows the film's real state, not the last press", async () => {
@@ -409,7 +506,7 @@ describe("the film", () => {
   });
 
   it("jumps to a chapter and plays from there", async () => {
-    open();
+    await openOnPhone(1);
     state.readyState = 4;
     await press(/^Quizzes/);
 
@@ -419,7 +516,7 @@ describe("the film", () => {
   });
 
   it("jumps to a chapter chosen before the film has loaded, once it can", async () => {
-    open();
+    await openOnPhone(1);
     await press(/^Research/);
     expect(state.paused).toBe(false);
     expect(words(current()[0])).toContain("Research");
@@ -434,6 +531,77 @@ describe("the film", () => {
     expect(chapterAt(state.currentTime)?.name).toBe("Research");
     await reach(29.3);
     expect(words(current()[0])).toContain("Draft");
+  });
+
+  it.each([
+    ["smoothly", () => {}, "smooth"],
+    ["at once with the system's Reduce Motion", () => conditions.push(reduceMotion), "auto"],
+    ["at once with the app's", () => { document.documentElement.dataset.reduceMotion = "true"; }, "auto"],
+  ])("comes into view %s when a chapter is chosen with less than half of it showing", async (_, set, behavior) => {
+    set();
+    await openOnPhone(0.49);
+    const quizzes = screen.getByRole("button", { name: /^Quizzes/ });
+    quizzes.focus();
+    await press(/^Quizzes/);
+
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior, block: "start" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById("film"));
+    expect(state.paused).toBe(false);
+    expect(document.activeElement).toBe(quizzes);
+  });
+
+  it("leaves the page where it is when half of it is showing", async () => {
+    await openOnPhone(0.5);
+    await press(/^Quizzes/);
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("never plays out of sight: a chapter chosen from there starts on arrival, or waits", async () => {
+    await openOnPhone(0);
+    await press("Sound on");
+    await press("Pause");
+    await press(/^Quizzes/);
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    // Scrolled away again before it arrived: the film never came on screen.
+    expect(state.paused).toBe(true);
+
+    await scrollTo(0.5);
+    expect(state.paused).toBe(false);
+    await scrollTo(0);
+    expect(state.paused).toBe(true);
+  });
+
+  it("goes to the chapter chosen last, not to one that was waiting", async () => {
+    await openOnPhone(1);
+    await press(/^Research/);
+    // Its length is known, but it hasn't said so yet.
+    state.readyState = 1;
+    await press(/^Quizzes/);
+    await says("loadedmetadata");
+
+    expect(chapterAt(state.currentTime)?.name).toBe("Quizzes");
+  });
+
+  it("goes on from where it failed, or from the chapter that was waiting", async () => {
+    await openOnPhone(1);
+    await press("Play");
+    const failAndRetry = async (retry: string | RegExp) => {
+      state.error = { code: 2 } as MediaError;
+      await says("error");
+      await press(retry);
+    };
+    Object.assign(state, { readyState: 4, currentTime: 12 });
+    await failAndRetry("Play");
+    state.readyState = 1;
+    await says("loadedmetadata");
+    expect(state.currentTime).toBe(12);
+
+    await failAndRetry(/^Research/);
+    await failAndRetry("Play");
+    state.readyState = 1;
+    await says("loadedmetadata");
+    expect(chapterAt(state.currentTime)?.name).toBe("Research");
   });
 
   it("opens the current chapter, with its text and its progress", async () => {

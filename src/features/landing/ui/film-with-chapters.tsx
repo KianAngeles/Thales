@@ -4,28 +4,49 @@ import { useEffect, useRef, useState } from "react";
 import { CHAPTERS, chapterAt, mayStartByItself, type Chapter } from "@/src/features/landing/domain/chapters";
 import styles from "./landing.module.css";
 
+const reducedMotion = "(prefers-reduced-motion: reduce)";
+const reducedData = "(prefers-reduced-data: reduce)";
+const asks = (query: string) => window.matchMedia(query).matches;
+const connection = () => (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
+const wantsLessMotion = () => asks(reducedMotion) || document.documentElement.dataset.reduceMotion === "true";
+const wantsLessData = () => Boolean(connection()?.saveData) || asks(reducedData);
+
 /** Asked when the film comes on screen, so a window made narrower counts. */
 function mayStartNow() {
-  const asks = (query: string) => window.matchMedia(query).matches;
-  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
-
   return mayStartByItself({
     // The width where landing.module.css puts everything in one column.
     wide: !asks("(max-width: 980px)"),
-    reduceMotion:
-      asks("(prefers-reduced-motion: reduce)") || document.documentElement.dataset.reduceMotion === "true",
-    saveData: Boolean(connection?.saveData) || asks("(prefers-reduced-data: reduce)"),
+    reduceMotion: wantsLessMotion(),
+    saveData: wantsLessData(),
   });
+}
+
+/** Calls back when Reduce Motion or data saving may have changed. Returns how to stop. */
+function watchPreferences(changed: () => void) {
+  const sources = [window.matchMedia(reducedMotion), window.matchMedia(reducedData), connection()];
+  const appSetting = new MutationObserver(changed);
+
+  for (const source of sources) source?.addEventListener("change", changed);
+  appSetting.observe(document.documentElement, { attributeFilter: ["data-reduce-motion"] });
+  return () => {
+    for (const source of sources) source?.removeEventListener("change", changed);
+    appSetting.disconnect();
+  };
 }
 
 const clock = (seconds: number) => `0:${String(Math.floor(seconds)).padStart(2, "0")}`;
 
 export function FilmWithChapters() {
+  const stage = useRef<HTMLDivElement>(null);
   const film = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLSpanElement>(null);
   // What to do when the film comes on screen: start if it may, go on after
   // resting off screen, or leave it as the visitor left it.
   const onReturn = useRef<"start" | "resume" | "stay">("start");
+  // Started by the page and not taken over by the visitor since.
+  const startedByPage = useRef(false);
+  // How much of the film is on screen, from 0 to 1.
+  const inView = useRef(0);
   // Where to go once the film's length is known.
   const waitingJump = useRef<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -45,7 +66,12 @@ export function FilmWithChapters() {
     const video = film.current;
     if (!video) return;
     onReturn.current = "stay";
-    if (video.error) video.load();
+    startedByPage.current = false;
+    if (video.error) {
+      // Loading again starts at 0, so keep the place, or the chapter waiting.
+      waitingJump.current ??= video.currentTime;
+      video.load();
+    }
     // Refused, or paused before it began: the still image or the last picture
     // stays.
     video.play().catch(followFilm);
@@ -64,7 +90,9 @@ export function FilmWithChapters() {
     const video = film.current;
     if (!video) return;
     video.muted = !video.muted;
-    if (!video.muted && !playing) start();
+    if (video.muted) return;
+    startedByPage.current = false;
+    if (!playing) start();
   }
 
   function jumpTo(chapter: Chapter) {
@@ -76,10 +104,20 @@ export function FilmWithChapters() {
     if (video.readyState === HTMLMediaElement.HAVE_NOTHING || video.error) {
       waitingJump.current = at;
     } else {
+      waitingJump.current = null;
       video.currentTime = at;
     }
     setCurrent(chapter);
     start();
+
+    // On a phone the list is below the film.
+    if (inView.current >= 0.5) return;
+    if (inView.current === 0) {
+      // Rests until it arrives, in case the visitor scrolls away first.
+      onReturn.current = "resume";
+      video.pause();
+    }
+    stage.current?.scrollIntoView({ behavior: wantsLessMotion() ? "auto" : "smooth", block: "start" });
   }
 
   function finishJump() {
@@ -109,28 +147,41 @@ export function FilmWithChapters() {
     const observer = new IntersectionObserver(
       (entries) => {
         const { isIntersecting, intersectionRatio } = entries[entries.length - 1];
+        inView.current = intersectionRatio;
 
         if (!isIntersecting) {
           if (video.paused) return;
           onReturn.current = "resume";
           video.pause();
-        } else if (
-          intersectionRatio >= 0.5 &&
-          (onReturn.current === "resume" || (onReturn.current === "start" && mayStartNow()))
-        ) {
+          return;
+        }
+        if (intersectionRatio < 0.5) return;
+
+        const starts = onReturn.current === "start" && mayStartNow();
+        const resumes =
+          onReturn.current === "resume" && !(startedByPage.current && (wantsLessMotion() || wantsLessData()));
+        if (starts || resumes) {
           onReturn.current = "stay";
+          if (starts) startedByPage.current = true;
           video.play().catch(() => setPlaying(!video.paused && !video.error));
         }
       },
       { threshold: [0, 0.5] },
     );
     observer.observe(video);
-    return () => observer.disconnect();
+
+    const stopWatching = watchPreferences(() => {
+      if (startedByPage.current && !video.paused && (wantsLessMotion() || wantsLessData())) video.pause();
+    });
+    return () => {
+      observer.disconnect();
+      stopWatching();
+    };
   }, []);
 
   return (
     <>
-      <div id="film" className={styles.stage}>
+      <div ref={stage} id="film" className={styles.stage}>
         <div className={styles.frame}>
           {/* Nothing is downloaded until play() asks for it. */}
           <video
