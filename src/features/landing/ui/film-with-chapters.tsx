@@ -1,0 +1,189 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { CHAPTERS, chapterAt, mayStartByItself, type Chapter } from "@/src/features/landing/domain/chapters";
+import styles from "./landing.module.css";
+
+/** Asked when the film comes on screen, so a window made narrower counts. */
+function mayStartNow() {
+  const asks = (query: string) => window.matchMedia(query).matches;
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+
+  return mayStartByItself({
+    // The width where landing.module.css puts everything in one column.
+    wide: !asks("(max-width: 980px)"),
+    reduceMotion:
+      asks("(prefers-reduced-motion: reduce)") || document.documentElement.dataset.reduceMotion === "true",
+    saveData: Boolean(connection?.saveData) || asks("(prefers-reduced-data: reduce)"),
+  });
+}
+
+const clock = (seconds: number) => `0:${String(Math.floor(seconds)).padStart(2, "0")}`;
+
+export function FilmWithChapters() {
+  const film = useRef<HTMLVideoElement>(null);
+  const bar = useRef<HTMLSpanElement>(null);
+  // What to do when the film comes on screen: start if it may, go on after
+  // resting off screen, or leave it as the visitor left it.
+  const onReturn = useRef<"start" | "resume" | "stay">("start");
+  // Where to go once the film's length is known.
+  const waitingJump = useRef<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [current, setCurrent] = useState<Chapter | null>(null);
+
+  // The buttons follow the film itself. A film that failed still says it isn't
+  // paused.
+  function followFilm() {
+    const video = film.current;
+    if (!video) return;
+    setPlaying(!video.paused && !video.error);
+    setMuted(video.muted);
+  }
+
+  function start() {
+    const video = film.current;
+    if (!video) return;
+    onReturn.current = "stay";
+    if (video.error) video.load();
+    // Refused, or paused before it began: the still image or the last picture
+    // stays.
+    video.play().catch(followFilm);
+  }
+
+  function togglePlaying() {
+    if (playing) {
+      onReturn.current = "stay";
+      film.current?.pause();
+    } else {
+      start();
+    }
+  }
+
+  function toggleSound() {
+    const video = film.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    if (!video.muted && !playing) start();
+  }
+
+  function jumpTo(chapter: Chapter) {
+    const video = film.current;
+    if (!video) return;
+    // Just inside, because a browser may land a hair before the time it's given.
+    const at = chapter.start + 0.05;
+
+    if (video.readyState === HTMLMediaElement.HAVE_NOTHING || video.error) {
+      waitingJump.current = at;
+    } else {
+      video.currentTime = at;
+    }
+    setCurrent(chapter);
+    start();
+  }
+
+  function finishJump() {
+    if (film.current && waitingJump.current !== null) film.current.currentTime = waitingJump.current;
+    waitingJump.current = null;
+  }
+
+  // The bar is written here, so a tick only renders when the chapter changes.
+  function followTime() {
+    if (!film.current || waitingJump.current !== null) return;
+    const seconds = film.current.currentTime;
+    const chapter = chapterAt(seconds);
+
+    setCurrent(chapter);
+    if (chapter && bar.current) {
+      bar.current.style.transform = `scaleX(${(seconds - chapter.start) / (chapter.end - chapter.start)})`;
+    }
+  }
+
+  useEffect(() => {
+    const video = film.current;
+    if (!video) return;
+    // Here and not as a prop: React leaves `muted` out of the server's HTML and
+    // doesn't add it later.
+    video.muted = true;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const { isIntersecting, intersectionRatio } = entries[entries.length - 1];
+
+        if (!isIntersecting) {
+          if (video.paused) return;
+          onReturn.current = "resume";
+          video.pause();
+        } else if (
+          intersectionRatio >= 0.5 &&
+          (onReturn.current === "resume" || (onReturn.current === "start" && mayStartNow()))
+        ) {
+          onReturn.current = "stay";
+          video.play().catch(() => setPlaying(!video.paused && !video.error));
+        }
+      },
+      { threshold: [0, 0.5] },
+    );
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <>
+      <div id="film" className={styles.stage}>
+        <div className={styles.frame}>
+          {/* Nothing is downloaded until play() asks for it. */}
+          <video
+            ref={film}
+            className={styles.film}
+            src="/film/thales-film-v1.mp4"
+            poster="/film/thales-film-v1.jpg"
+            preload="none"
+            playsInline
+            loop
+            aria-label="The Thales film, 42 seconds, music only. The chapters describe each part."
+            onPlay={followFilm}
+            onPause={followFilm}
+            onError={followFilm}
+            onVolumeChange={followFilm}
+            onLoadedMetadata={finishJump}
+            onTimeUpdate={followTime}
+          />
+        </div>
+        <div className={styles.controls}>
+          <button type="button" className={`${styles.control} ${styles.play}`} onClick={togglePlaying}>
+            {playing ? "Pause" : "Play"}
+          </button>
+          <button type="button" className={`${styles.control} ${styles.sound}`} onClick={toggleSound}>
+            {muted ? "Sound on" : "Sound off"}
+          </button>
+          <span className={styles.note}>Choose a part to jump to it.</span>
+        </div>
+      </div>
+
+      <ol className={styles.chapters} aria-label="Chapters of the film">
+        {CHAPTERS.map((chapter) => {
+          const open = chapter.id === current?.id;
+
+          return (
+            <li key={chapter.id}>
+              <button
+                type="button"
+                className={styles.chapter}
+                aria-current={open ? "true" : undefined}
+                onClick={() => jumpTo(chapter)}
+              >
+                {open ? <span ref={bar} className={styles.progress} data-progress aria-hidden="true" /> : null}
+                <span className={styles.chapterHead}>
+                  <span>{chapter.name}</span>
+                  <span className={styles.chapterTime}>{clock(chapter.start)}</span>
+                </span>
+                {open ? <span className={styles.chapterText}>{chapter.text}</span> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}

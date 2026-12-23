@@ -1,0 +1,458 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from "node:fs";
+import type { ComponentProps } from "react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/link", () => ({
+  default: ({ prefetch, ...props }: ComponentProps<"a"> & { prefetch?: boolean }) => (
+    <a data-prefetch={String(prefetch)} {...props} />
+  ),
+}));
+
+import { CHAPTERS, chapterAt, mayStartByItself } from "@/src/features/landing/domain/chapters";
+import { LandingPage } from "@/src/features/landing/ui/landing-page";
+
+const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+const words = (node: Element | null) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+// The design file, without the group the page leaves out until it has pages.
+const design = parse(readFileSync("docs/brand/home-page/prototype.html", "utf8"));
+const designScript = design.querySelector("script[data-dc-script]")!.textContent!;
+const finePrint = [...design.querySelectorAll("footer p")].find((p) => words(p) === "The fine print")!;
+finePrint.parentElement!.remove();
+
+const serverHtml = () => renderToString(<LandingPage />);
+const serverPage = () => parse(serverHtml());
+
+/** A drawing as a list of shapes, so only what it draws is compared. */
+function shapes(svg: Element) {
+  return [...svg.querySelectorAll("*")].map((shape) => {
+    const attributes = [...shape.attributes]
+      .filter(({ name, value }) => !["class", "style", "id"].includes(name) && `${name}=${value}` !== "stroke=none")
+      .map(({ name, value }) => `${name}=${value.replace(/#[-\w]*glow/, "#glow").replace(/\d+\.\d+/g, (n) => String(Number(n)))}`);
+    return [shape.tagName, ...attributes.sort()].join(" ");
+  });
+}
+
+describe("the chapters", () => {
+  it("are the design file's, to the letter", () => {
+    const rows = [...designScript.matchAll(/\['([^']+)', ([\d.]+), ([\d.]+), '([^']+)'\]/g)];
+
+    expect(rows).toHaveLength(6);
+    expect(CHAPTERS.map(({ name, start, end, text }) => [name, start, end, text])).toEqual(
+      rows.map(([, name, start, end, text]) => [name, Number(start), Number(end), text]),
+    );
+  });
+
+  it.each([
+    [0, null],
+    [4.59, null],
+    [4.6, "Library"],
+    [8.69, "Library"],
+    [8.7, "Flashcards"],
+    [34.1, "Draft"],
+    [34.2, null],
+    [42, null],
+  ])("at %s seconds the film is in %s", (seconds, name) => {
+    expect(chapterAt(seconds)?.name ?? null).toBe(name);
+  });
+
+  it("let the film start by itself only on a wide screen, with motion and without data saving", () => {
+    for (const wide of [true, false]) {
+      for (const reduceMotion of [true, false]) {
+        for (const saveData of [true, false]) {
+          expect(mayStartByItself({ wide, reduceMotion, saveData })).toBe(wide && !reduceMotion && !saveData);
+        }
+      }
+    }
+  });
+});
+
+describe("the page, before any JavaScript", () => {
+  it("has one h1, and no heading level is skipped", () => {
+    const levels = [...serverPage().querySelectorAll("h1,h2,h3,h4,h5,h6")].map((h) => Number(h.tagName[1]));
+
+    expect(levels.filter((level) => level === 1)).toHaveLength(1);
+    expect(levels[0]).toBe(1);
+    levels.forEach((level, index) => expect(level - (levels[index - 1] ?? 0)).toBeLessThanOrEqual(1));
+  });
+
+  it("starts with a skip link to the main part, and names its navs", () => {
+    const page = serverPage();
+    const skip = page.querySelector("a")!;
+
+    expect(words(skip)).toBe("Skip to content");
+    expect(page.querySelector(skip.getAttribute("href")!)?.tagName).toBe("MAIN");
+    expect(page.querySelectorAll("main")).toHaveLength(1);
+    expect([...page.querySelectorAll("nav")].map((nav) => nav.getAttribute("aria-label"))).toEqual(["Main", "Footer"]);
+  });
+
+  it("links where each name says, and downloads none of the app in advance", () => {
+    const page = serverPage();
+    const links = [...page.querySelectorAll("a")].slice(1).map((a) => [words(a), a.getAttribute("href")]);
+
+    expect(links).toEqual([
+      ["Thales", "/"],
+      ["Features", "#features"],
+      ["Questions", "#questions"],
+      ["Sign in", "/login"],
+      ["Open Thales", "/home"],
+      ["Open Thales", "/home"],
+      ["Open Thales", "/home"],
+      ["Features", "#features"],
+      ["The film", "#film"],
+      ["Questions", "#questions"],
+      ["Open Thales", "/home"],
+      ["Sign in", "/login"],
+    ]);
+    for (const id of ["features", "film", "questions"]) expect(page.querySelectorAll(`#${id}`)).toHaveLength(1);
+    expect(page.querySelector("#film video")).not.toBeNull();
+    for (const link of page.querySelectorAll('a[href^="/"]')) {
+      expect(link.getAttribute("data-prefetch"), words(link)).toBe("false");
+    }
+  });
+
+  it("says what the design says, in the same order", () => {
+    const texts = (root: ParentNode) => [...root.querySelectorAll("h1,h2,h3,p,summary")].map(words);
+    const page = serverPage();
+
+    expect(texts(page)).toEqual(texts(design.querySelector("#top")!));
+    expect(texts(page)).toHaveLength(28);
+    for (const note of ["Free, by invite. 18 and over.", "Choose a part to jump to it.", "Made by a student, for students."]) {
+      expect(words(page.body)).toContain(note);
+    }
+  });
+
+  it("names the promises without a visible heading", () => {
+    const promises = [...serverPage().querySelectorAll("section")].find((s) => words(s).includes("won’t invent"))!;
+
+    expect(promises.getAttribute("aria-label")).toBe("What Thales promises");
+  });
+
+  it("opens only the first question", () => {
+    const questions = [...serverPage().querySelectorAll("#questions details")];
+
+    expect(questions.map((question) => question.hasAttribute("open"))).toEqual([true, false, false, false]);
+  });
+
+  it("draws the six features and the scene as designed", () => {
+    const page = serverPage();
+    const drawings = [...page.querySelectorAll("#features svg")].map(shapes);
+
+    expect(drawings).toHaveLength(6);
+    expect(drawings).toEqual([...design.querySelectorAll("#features svg")].map(shapes));
+    expect(shapes(page.querySelector("footer svg")!)).toEqual(shapes(design.querySelector("svg.scene")!));
+  });
+
+  it("keeps the scene small, the same every time, and out of the way", () => {
+    const scene = serverPage().querySelector("footer svg")!;
+    const gradient = scene.querySelector("radialGradient")!.id;
+
+    expect(scene.outerHTML.length).toBeLessThan(40_000);
+    expect(serverHtml()).toBe(serverHtml());
+    expect(scene.getAttribute("aria-hidden")).toBe("true");
+    expect(scene.querySelectorAll("a, button, [tabindex], title")).toHaveLength(0);
+    expect(gradient).not.toBe("glow");
+    expect(serverPage().querySelectorAll(`[id="${gradient}"]`)).toHaveLength(1);
+    expect(scene.querySelector("ellipse")!.getAttribute("fill")).toBe(`url(#${gradient})`);
+  });
+
+  it("carries no style or script of its own, which the CSP would refuse", () => {
+    expect(serverPage().querySelectorAll("style, script")).toHaveLength(0);
+  });
+});
+
+describe("the page's styles", () => {
+  const css = readFileSync("src/features/landing/ui/landing.module.css", "utf8");
+  const app = readFileSync("app/globals.css", "utf8");
+
+  it("stay dark by not using the app's switching colours", () => {
+    const own = new Set([...css.matchAll(/^\s*(--[\w-]+):/gm)].map(([, name]) => name));
+    const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name));
+    const switching = new Set([...app.matchAll(/^\s*(--[\w-]+): *(?:#|rgba)/gm)].map(([, name]) => name));
+
+    expect(css).toMatch(/color-scheme: dark;/);
+    expect(css).toMatch(/--brand-ribbon: #d6a96a;/);
+    expect([...used].filter((name) => switching.has(name) && !own.has(name))).toEqual([]);
+    expect([...used].filter((name) => !own.has(name)).sort()).toEqual(["--font-mono"]);
+  });
+
+  it("stop every movement for Reduce Motion, the system's and the app's", () => {
+    const still = /\{\s*animation: none !important;\s*transition: none !important;\s*\}/.source;
+
+    expect(css).toMatch(new RegExp(`@media \\(prefers-reduced-motion: reduce\\) \\{\\s*\\.page \\*\\s*${still}`));
+    expect(css).toMatch(new RegExp(`:root\\[data-reduce-motion="true"\\] \\.page \\*\\s*${still}`));
+  });
+
+  it("animate only transform, opacity and the thread's dash", () => {
+    const frames = [...css.matchAll(/@keyframes \w+ \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map(([, body]) => body);
+    const animated = frames.flatMap((body) => [...body.matchAll(/([\w-]+):/g)].map(([, property]) => property));
+
+    expect(frames).toHaveLength(3);
+    expect(animated.filter((p) => !["transform", "opacity", "stroke-dashoffset"].includes(p))).toEqual([]);
+  });
+});
+
+describe("the film", () => {
+  type Refusal = Error | null;
+  let film: HTMLVideoElement;
+  let refusal: Refusal;
+  let see: (ratio: number) => void;
+  let conditions: string[];
+  let unhandled: unknown[];
+  const note = (error: unknown) => { unhandled.push(error); };
+
+  const state = { paused: true, readyState: 0, currentTime: 0, muted: false, error: null as MediaError | null };
+  const play = vi.fn();
+  const pause = vi.fn();
+  const load = vi.fn();
+  /** What the element does itself: changes, then says so. */
+  const says = (event: string) => act(async () => { film.dispatchEvent(new Event(event)); });
+
+  beforeEach(() => {
+    Object.assign(state, { paused: true, readyState: 0, currentTime: 0, muted: false, error: null });
+    refusal = null;
+    conditions = [];
+    unhandled = [];
+    process.on("unhandledRejection", note);
+    play.mockImplementation(async () => {
+      if (refusal) throw refusal;
+      state.paused = false;
+      film.dispatchEvent(new Event("play"));
+    });
+    pause.mockImplementation(() => {
+      if (state.paused) return;
+      state.paused = true;
+      film.dispatchEvent(new Event("pause"));
+    });
+    load.mockImplementation(() => Object.assign(state, { paused: true, readyState: 0, currentTime: 0, error: null }));
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: conditions.includes(query) }));
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: IntersectionObserverCallback) {
+        see = (intersectionRatio) =>
+          callback(
+            [{ intersectionRatio, isIntersecting: intersectionRatio > 0 } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+      }
+      observe() {}
+      disconnect() {}
+    });
+    // jsdom has no `error`.
+    Object.defineProperty(HTMLMediaElement.prototype, "error", { configurable: true, get: () => state.error });
+    for (const key of ["paused", "readyState", "currentTime"] as const) {
+      vi.spyOn(HTMLMediaElement.prototype, key, "get").mockImplementation(() => state[key]);
+    }
+    vi.spyOn(HTMLMediaElement.prototype, "currentTime", "set").mockImplementation((at) => { state.currentTime = at; });
+    vi.spyOn(HTMLMediaElement.prototype, "muted", "get").mockImplementation(() => state.muted);
+    vi.spyOn(HTMLMediaElement.prototype, "muted", "set").mockImplementation((muted) => {
+      const changed = state.muted !== muted;
+      state.muted = muted;
+      if (changed) film?.dispatchEvent(new Event("volumechange"));
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(play);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(pause);
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(load);
+  });
+  afterEach(async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    process.off("unhandledRejection", note);
+    cleanup();
+    vi.unstubAllGlobals();
+    delete document.documentElement.dataset.reduceMotion;
+    Reflect.deleteProperty(navigator, "connection");
+    Reflect.deleteProperty(HTMLMediaElement.prototype, "error");
+    document.body.replaceChildren();
+    expect(unhandled).toEqual([]);
+  });
+
+  /** The server's page, then React taking it over, as in a real visit. */
+  function open() {
+    const container = document.createElement("div");
+    container.innerHTML = serverHtml();
+    document.body.append(container);
+    film = container.querySelector("video")!;
+    render(<LandingPage />, { container, hydrate: true });
+  }
+  const scrollTo = (ratio: number) => act(async () => see(ratio));
+  const button = (name: string) => screen.getByRole("button", { name });
+  const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  const chapters = () => within(screen.getByRole("list", { name: "Chapters of the film" })).getAllByRole("button");
+  const current = () => chapters().filter((c) => c.hasAttribute("aria-current"));
+  const reach = async (seconds: number) => { state.currentTime = seconds; await says("timeupdate"); };
+
+  it("waits as a still image and downloads nothing", () => {
+    open();
+
+    expect(film.getAttribute("src")).toBe("/film/thales-film-v1.mp4");
+    expect(film.getAttribute("poster")).toBe("/film/thales-film-v1.jpg");
+    expect(film.getAttribute("preload")).toBe("none");
+    expect(film.hasAttribute("playsinline")).toBe(true);
+    expect(film.hasAttribute("loop")).toBe(true);
+    expect(film.hasAttribute("autoplay")).toBe(false);
+    expect(film.getAttribute("aria-label")).toBe(design.querySelector("video")!.getAttribute("aria-label"));
+    expect(film.getAttribute("aria-label")).toMatch(/42 seconds, music only/);
+    expect(button("Play")).toBeTruthy();
+    expect(button("Sound on")).toBeTruthy();
+    expect(current()).toEqual([]);
+  });
+
+  // The server's HTML can't carry `muted`: React leaves it out.
+  it("is silent before anything can start it, and React has no complaint", () => {
+    const complaints = vi.spyOn(console, "error").mockImplementation(() => {});
+    open();
+    expect(complaints).not.toHaveBeenCalled();
+
+    expect(state.muted).toBe(true);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it("starts once half of it is on screen, and rests while it's away", async () => {
+    open();
+    await scrollTo(0.49);
+    expect(play).not.toHaveBeenCalled();
+
+    await scrollTo(0.5);
+    expect(play).toHaveBeenCalledOnce();
+    expect(state.muted).toBe(true);
+    expect(button("Pause")).toBeTruthy();
+
+    await scrollTo(0.2);
+    expect(state.paused).toBe(false);
+    await scrollTo(0);
+    expect(state.paused).toBe(true);
+    expect(button("Play")).toBeTruthy();
+
+    await scrollTo(1);
+    expect(state.paused).toBe(false);
+  });
+
+  it("stays paused after the visitor paused it", async () => {
+    open();
+    await scrollTo(1);
+    await press("Pause");
+    expect(state.paused).toBe(true);
+
+    await scrollTo(0);
+    await scrollTo(1);
+
+    expect(play).toHaveBeenCalledOnce();
+    expect(button("Play")).toBeTruthy();
+  });
+
+  it.each([
+    ["on a phone", () => conditions.push("(max-width: 980px)")],
+    ["with the system's Reduce Motion", () => conditions.push("(prefers-reduced-motion: reduce)")],
+    ["with the app's Reduce Motion", () => { document.documentElement.dataset.reduceMotion = "true"; }],
+    ["when the system saves data", () => conditions.push("(prefers-reduced-data: reduce)")],
+    ["when the browser saves data", () => Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } })],
+  ])("waits for Play %s, then pauses and returns like anywhere else", async (_, set) => {
+    set();
+    open();
+    await scrollTo(1);
+    expect(play).not.toHaveBeenCalled();
+
+    await press("Play");
+    expect(state.paused).toBe(false);
+    await scrollTo(0);
+    expect(state.paused).toBe(true);
+    await scrollTo(1);
+    expect(state.paused).toBe(false);
+  });
+
+  it("follows the film's real state, not the last press", async () => {
+    open();
+    state.paused = false;
+    await says("play");
+    expect(button("Pause")).toBeTruthy();
+    state.paused = true;
+    await says("pause");
+    expect(button("Play")).toBeTruthy();
+  });
+
+  it("turns the sound on and plays, and off without starting anything", async () => {
+    open();
+    await press("Sound on");
+    expect(state).toMatchObject({ muted: false, paused: false });
+
+    await press("Pause");
+    await press("Sound off");
+    expect(state).toMatchObject({ muted: true, paused: true });
+    expect(button("Sound on")).toBeTruthy();
+  });
+
+  it("keeps saying Play when the browser refuses to start it", async () => {
+    refusal = new DOMException("no", "NotAllowedError");
+    open();
+    await scrollTo(1);
+    await press("Play");
+    await press(/^Library/);
+
+    expect(play).toHaveBeenCalledTimes(3);
+    expect(button("Play")).toBeTruthy();
+  });
+
+  it("keeps the still image and says Play when it can't load, and tries again when asked", async () => {
+    open();
+    await press("Play");
+    // A failed film still counts as not paused.
+    state.error = { code: 4 } as MediaError;
+    await says("error");
+    expect(button("Play")).toBeTruthy();
+
+    await press("Play");
+    expect(load).toHaveBeenCalledOnce();
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it("jumps to a chapter and plays from there", async () => {
+    open();
+    state.readyState = 4;
+    await press(/^Quizzes/);
+
+    expect(state.currentTime).toBeCloseTo(14.6, 0);
+    expect(chapterAt(state.currentTime)?.name).toBe("Quizzes");
+    expect(state.paused).toBe(false);
+  });
+
+  it("jumps to a chapter chosen before the film has loaded, once it can", async () => {
+    open();
+    await press(/^Research/);
+    expect(state.paused).toBe(false);
+    expect(words(current()[0])).toContain("Research");
+
+    // Nothing the film says meanwhile moves the list.
+    await says("timeupdate");
+    expect(words(current()[0])).toContain("Research");
+    expect(state.currentTime).toBe(0);
+
+    state.readyState = 1;
+    await says("loadedmetadata");
+    expect(chapterAt(state.currentTime)?.name).toBe("Research");
+    await reach(29.3);
+    expect(words(current()[0])).toContain("Draft");
+  });
+
+  it("opens the current chapter, with its text and its progress", async () => {
+    open();
+    expect(chapters().map(words)).toEqual([
+      "Library0:04", "Flashcards0:08", "Quizzes0:14", "Study Partner0:20", "Research0:25", "Draft0:29",
+    ]);
+
+    await reach(8.7);
+    await reach(11.65);
+    expect(current()).toHaveLength(1);
+    expect(current()[0].getAttribute("aria-current")).toBe("true");
+    expect(words(current()[0])).toBe(`Flashcards0:08${CHAPTERS[1].text}`);
+    const bars = document.querySelectorAll<HTMLElement>("[data-progress]");
+    expect(bars).toHaveLength(1);
+    expect(bars[0].getAttribute("aria-hidden")).toBe("true");
+    expect(Number(bars[0].style.transform.match(/^scaleX\((.*)\)$/)![1])).toBeCloseTo(0.5);
+
+    await reach(35);
+    expect(current()).toEqual([]);
+  });
+});

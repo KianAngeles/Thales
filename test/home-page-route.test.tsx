@@ -104,7 +104,7 @@ describe("/", () => {
 
     const html = await pageHtml();
 
-    expect(html).toMatch(/^<main/);
+    expect(html).toContain("<main ");
     expect(html).toContain(`>${headline}</h1>`);
     expect(html).toContain(sentence);
     expect(html).toMatch(/<a [^>]*href="\/home"[^>]*>Open Thales<\/a>/);
