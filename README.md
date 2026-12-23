@@ -65,13 +65,19 @@ OWNER_EMAIL=owner@example.com
 ```
 
 Both are server-only. Set the real values in `.env` locally and in the hosting
-platform's secret store, never in the repository.
+platform's secret store, never in the repository. A change needs a redeploy, or
+a restart locally. A preview deployment is invite-only too, and needs its own
+`OWNER_EMAIL`.
+
+`OWNER_EMAIL` and each invite must be exactly the address Google shows for that
+account, dots included.
 
 The account with the owner's email has an "Invited students" section in
 Settings, for adding and removing students. Thales doesn't email them.
 
 Before launch:
 
+- Apply the database migration before deploying the code.
 - Try one real Google sign-in with `INVITE_ONLY=true`.
 - Keep `INVITE_ONLY` on from the first live day.
 - Before inviting anyone, turn off email sign-up in the live Supabase project:
@@ -81,8 +87,9 @@ Before launch:
   to sign up": that would also stop invited students from signing in with
   Google for the first time.
 
-A removed student can still download their own PDFs directly from Supabase until
-that sign-in ends.
+A removed student may still be able to download their own PDFs directly from
+Supabase, for as long as their Supabase sign-in record exists. They can't use
+Thales or see anyone else's files.
 
 ## Content Security Policy
 

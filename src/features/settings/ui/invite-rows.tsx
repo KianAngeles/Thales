@@ -13,6 +13,9 @@ import { useToast } from "@/src/ui/toast-context";
 /** How many unreadable entries the message names. All of them stay in the box. */
 const MAX_NAMED = 5;
 
+/** The look of a disabled button, for ones that keep the focus while they work. */
+const busyLook = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+
 function describeResult({ added, alreadyInvited, invalid, message }: InviteResult) {
   if (message) return message;
 
@@ -116,10 +119,10 @@ export function InviteRows({ invites }: { invites: Array<{ email: string; joined
       >
         <div className="flex flex-wrap gap-3">
           {/* Not `disabled` while it works: that would drop the focus. */}
-          <Button variant="danger" aria-disabled={pending} onClick={() => removing && remove(removing)}>
+          <Button variant="danger" className={busyLook} aria-disabled={pending} onClick={() => removing && remove(removing)}>
             {pending ? "Removing…" : "Remove"}
           </Button>
-          <Button variant="secondary" aria-disabled={pending} onClick={close}>
+          <Button variant="secondary" className={busyLook} aria-disabled={pending} onClick={close}>
             Cancel
           </Button>
         </div>
@@ -182,7 +185,7 @@ function InviteForm() {
         }}
       />
       {/* Not `disabled` while it works: that would drop the focus. */}
-      <Button size="sm" aria-disabled={pending} onClick={send}>
+      <Button size="sm" className={busyLook} aria-disabled={pending} onClick={send}>
         {pending ? "Inviting…" : "Invite"}
       </Button>
       <p id={`${id}-result`} role="status" className={`max-w-full break-words text-ui ${unread || result?.message ? "text-warning" : "text-muted"}`}>

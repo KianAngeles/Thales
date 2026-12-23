@@ -561,7 +561,9 @@ describe("the section", () => {
     for (const button of [confirm, cancel]) {
       expect(button.disabled).toBe(false);
       expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.className).toContain("aria-disabled:opacity-50");
     }
+    expect(screen.getByRole("button", { name: "Invite", hidden: true }).className).toContain("aria-disabled:opacity-50");
     expect(document.activeElement).toBe(confirm);
     fireEvent.click(confirm);
     fireEvent.click(cancel);
