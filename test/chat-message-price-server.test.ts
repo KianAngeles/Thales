@@ -62,6 +62,14 @@ beforeAll(async () => {
   mocks.databaseUrl = `postgresql://postgres@${server.getServerConn()}/postgres?sslmode=disable`;
   ({ prisma } = await import("@/src/lib/db/client"));
   pool = (globalThis as { pgPool?: typeof pool }).pgPool;
+  // Loaded here, because on a busy computer a page takes longer to load than a
+  // test may run, and a test cut off half way changes the mocks of the next.
+  await import("@/app/api/study-partner/messages/route");
+  await import("@/app/api/study-partner/widget/route");
+  await import("@/app/api/research/messages/route");
+  await import("@/app/(app)/study-partner/page");
+  await import("@/app/(app)/documents/[documentId]/page");
+  await import("@/app/(app)/research/[projectId]/page");
 }, 60_000);
 afterAll(async () => { await pool?.end(); await server?.stop(); await db?.close(); });
 

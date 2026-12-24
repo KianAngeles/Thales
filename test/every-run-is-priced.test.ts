@@ -328,7 +328,7 @@ describe("what this test refuses", () => {
     ["after the call", run + check],
     ["that doesn't stop it", check.replace("return { quote: estimate.credits };", "log();") + run],
     ["in a comment", `// ${check}\n${run}`],
-    ["the wrong way round", check.replace(">", "<") + run],
+    ["the wrong way round", check.replaceAll(">", "<") + run],
     ["without the shared parser", check.replace("parseQuotedCredits", "Number") + run],
     ["that only sometimes applies", check.replace("if (", "if (asking && ") + run],
     ["in a branch the call isn't in", `if (asking) { ${check} } ${run}`],
