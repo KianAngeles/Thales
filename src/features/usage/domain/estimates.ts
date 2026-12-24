@@ -9,7 +9,6 @@ import {
   TOKENS_PER_PDF_PAGE,
 } from "@/src/features/usage/domain/limits";
 import {
-  DEFAULT_CHAT_QUIZ_QUESTIONS,
   MAX_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
@@ -54,9 +53,6 @@ function primaryProvider(): AiProvider {
 
 /** The fixed prompt scaffolding every chat turn carries: rules, house-style example. */
 const chatPromptOverheadChars = 2_400;
-
-/** The ceiling the call that names a new chat is given. */
-const chatTitleOutputTokens = 64;
 
 /** Rules and section headings wrapped around generated study material. */
 const generationPromptOverheadChars = 1_200;
@@ -118,41 +114,16 @@ function base64PdfPages(base64Length: number) {
   });
 }
 
-/**
- * What a chat quiz can write, plus the chat's name.
- *
- * A named topic can pick a document other than the attached one, whose length
- * isn't known yet, so that turn is held for every question asked for.
- */
-function chatQuizOutputTokens(
-  intent: QuizIntent,
-  document: AiDocumentContext | null | undefined,
-) {
-  const readableWords =
-    intent.topic || !document ? null : studySourceSize([document]).readableWords;
-  const count = limitStudySetCount(
-    intent.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
-    readableWords,
-  );
-
-  return studySetOutputTokens("quiz", count) + chatTitleOutputTokens;
-}
-
 export function estimateChatTurn(input: {
   message: string;
   history: Array<{ content: string }>;
   document?: AiDocumentContext | null | undefined;
   navigation?: string | undefined;
-  /** A "quiz me" turn generates a whole quiz instead of answering. */
-  quizIntent?: QuizIntent | null | undefined;
 }): UsageEstimate {
   const historyChars = input.history.reduce(
     (total, entry) => total + entry.content.length,
     0,
   );
-  const quizTokens = input.quizIntent
-    ? chatQuizOutputTokens(input.quizIntent, input.document)
-    : undefined;
 
   return estimateUsage({
     provider: primaryProvider(),
@@ -163,14 +134,12 @@ export function estimateChatTurn(input: {
       (input.navigation?.length ?? 0) +
       documentChars(input.document),
     // The ceiling the chain actually passes, plus headroom for the title
-    // call that closes a first turn. A quiz turn is sized by its questions.
-    maxOutputTokens: quizTokens ?? 2_048,
-    estimatedOutputTokens: quizTokens,
+    // call that closes a first turn.
+    maxOutputTokens: 2_048,
     // The PDF is already in `promptChars` via `groundingChars`, which picks it
     // or the extraction rather than charging for both.
     signals: {
       message: input.message,
-      // No `requestedItems`, as in `estimateStudySet`: they are in the tokens.
       hasPdf: Boolean(input.document?.hasPdfSource),
     },
   });

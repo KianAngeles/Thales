@@ -8,6 +8,10 @@ import { useRegisterAskWidgetHandler } from "@/src/features/study-partner/ui/wid
 import { MessageIcon } from "@/src/ui/icons";
 import { DocumentIcon, SendIcon } from "@/src/features/study-partner/ui/icons";
 import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
+import {
+  QuizOfferAction,
+  useMadeQuizzes,
+} from "@/src/features/study-partner/ui/quiz-offer-action";
 import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
 import {
   StudyPartnerMarkdown,
@@ -15,6 +19,10 @@ import {
 } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type {
+  ClosedQuizOffer,
+  QuizOffer,
+} from "@/src/features/study-partner/domain/quiz-offer";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
@@ -71,7 +79,7 @@ type WidgetMessage = {
   degradedGrounding?: boolean;
   /** The helper can start a study activity too, not only talk about one. */
   quiz?: QuizChatAction | null;
-  quizPending?: boolean;
+  quizOffer?: QuizOffer | ClosedQuizOffer | null;
 };
 
 type WidgetThreadResponse = {
@@ -135,8 +143,8 @@ const hiddenOnPaths = ["/study-partner", "/flashcards/review"];
 const documentQuickAsks = [
   "Explain this simply",
   "What are the key points?",
-  // Handled by the quiz generator rather than the reply chain: this one
-  // creates a real saved quiz and hands back a "Start quiz" action.
+  // Answered with an offer rather than by the reply chain: its button makes a
+  // real saved quiz, at the price it names.
   "Quiz me on this",
 ];
 
@@ -182,7 +190,9 @@ export function ChatWidget({
   const [openState, setOpen] = useState(false);
   const open = inline || openState;
   const [expanded, setExpanded] = useState(false);
-  const [messages, setMessages] = useState<WidgetMessage[]>([]);
+  const [savedMessages, setMessages] = useState<WidgetMessage[]>([]);
+  const messages = useMadeQuizzes(savedMessages);
+  const lastQuizId = messages.at(-1)?.quiz?.quizSetId;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [documentTitle, setDocumentTitle] = useState<string | null>(
     groundedDocument?.title ?? null,
@@ -302,7 +312,9 @@ export function ChatWidget({
     if (container) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, loadingThread]);
+    // lastQuizId: the quiz card is taller than the offer it replaces. One made
+    // from an offer further up is already where the student is looking.
+  }, [savedMessages, loadingThread, lastQuizId]);
 
   useEffect(() => {
     if (!open || inline) {
@@ -391,19 +403,11 @@ export function ChatWidget({
                 : existing,
             ),
           );
-        } else if (event.type === "quiz_pending") {
+        } else if (event.type === "quiz_offer") {
           setMessages((previous) =>
             previous.map((existing) =>
               existing.id === assistantId
-                ? { ...existing, quizPending: true }
-                : existing,
-            ),
-          );
-        } else if (event.type === "quiz_created") {
-          setMessages((previous) =>
-            previous.map((existing) =>
-              existing.id === assistantId
-                ? { ...existing, quiz: event.quiz, quizPending: false }
+                ? { ...existing, quizOffer: event.offer }
                 : existing,
             ),
           );
@@ -528,6 +532,9 @@ export function ChatWidget({
                 {message.quiz ? (
                   <QuizActionCard quiz={message.quiz} compact />
                 ) : null}
+                {message.quizOffer ? (
+                  <QuizOfferAction offer={message.quizOffer} compact />
+                ) : null}
                 <ReplyProviderBadge
                   provider={message.provider}
                   model={message.model}
@@ -536,11 +543,7 @@ export function ChatWidget({
                 />
               </>
             ) : (
-              <TypingIndicator
-                {...(message.quizPending
-                  ? { label: "Creating your quiz..." }
-                  : {})}
-              />
+              <TypingIndicator />
             )}
           </div>
         ),

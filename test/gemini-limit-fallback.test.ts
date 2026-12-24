@@ -282,6 +282,7 @@ describe("documents at 18 of 18 Gemini requests", () => {
     mocks.saveQuiz.mockImplementation(() => generateQuizWithFallback(scannedDocument()));
     await expect(metered(() => createChatQuiz({
       userId: "owner", document: { id: "doc" } as never, intent: {} as never, supabase: {} as never,
+      offer: { messageId: "offer", content: "" }, count: 10,
     }))).rejects.toThrow(LIMIT_MESSAGE);
     // Nothing spent, so the hold goes back and no chat title is paid for.
     expect(mocks.release).toHaveBeenCalledOnce();

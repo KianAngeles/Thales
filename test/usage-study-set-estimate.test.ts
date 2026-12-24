@@ -321,9 +321,9 @@ describe("the price of Regenerate everything", () => {
 });
 
 describe("a chat turn's hold", () => {
-  const turn = { message: "quiz me", history: [], document: note(2_000) };
+  const turn = { history: [], document: note(2_000) };
 
-  it("guard: is unchanged when the turn is not a quiz", () => {
+  it("guard: is unchanged", () => {
     const { document } = turn;
 
     expect(estimateChatTurn({ ...turn, message: "explain why" })).toEqual(
@@ -334,26 +334,5 @@ describe("a chat turn's hold", () => {
         signals: { message: "explain why", hasPdf: false },
       }),
     );
-  });
-
-  it("covers every question and the chat's name", () => {
-    expect(estimateChatTurn({ ...turn, quizIntent: { questionCount: 30 } }).outputTokens).toBe(3_664);
-    expect(estimateChatTurn({ ...turn, quizIntent: {} }).outputTokens).toBe(1_264);
-  });
-
-  it("does not count the questions as complexity too", () => {
-    const score = (questionCount: number) =>
-      estimateChatTurn({ ...turn, quizIntent: { questionCount } }).complexityScore;
-
-    expect(score(30)).toBe(score(4));
-  });
-
-  it("follows the document's word limit unless the message names a topic", () => {
-    const short = { ...turn, document: note(134) };
-
-    expect(estimateChatTurn({ ...short, quizIntent: { questionCount: 30 } }).outputTokens).toBe(1_624);
-    expect(
-      estimateChatTurn({ ...short, quizIntent: { questionCount: 30, topic: "cells" } }).outputTokens,
-    ).toBe(3_664);
   });
 });

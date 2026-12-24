@@ -155,11 +155,11 @@ describe("Study Partner message entry points", () => {
   });
 
   it.each([
-    ["Explain this document", true],
-    // A quiz can come from another document, so its own chain decides.
-    ["Quiz me on my biology notes", false],
-  ])("says before the reply starts whether only Gemini can read the PDF: %s", async (message, expected) => {
-    const scanned = { title: "Scan", notes: "", hasPdfSource: true, extractionStatus: "INSUFFICIENT", extractedText: "" };
+    ["INSUFFICIENT", "", true],
+    ["READY", "Sleep helps memory.", false],
+  ])("says before the reply starts whether only Gemini can read the PDF: %s", async (extractionStatus, extractedText, expected) => {
+    const message = "Explain this document";
+    const scanned = { title: "Scan", notes: "", hasPdfSource: true, extractionStatus, extractedText };
     mocks.checkRateLimit.mockResolvedValue({ ok: true });
     mocks.isAnyChatProviderConfigured.mockReturnValue(true);
     mocks.findDocument.mockResolvedValue({ id: "doc-1" });

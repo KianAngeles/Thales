@@ -13,7 +13,7 @@ import {
 //
 // The rules are intentionally narrow. A false negative is a normal chat
 // reply, which is what the student would have got before this existed. A
-// false positive silently rewrites their document's saved quiz.
+// false positive is an offer nobody asked for, instead of an answer.
 
 export type QuizDifficulty = "easy" | "hard";
 
@@ -32,7 +32,7 @@ export type QuizIntent = {
 /** The generator's own bounds — see quizSchema in ai/document-generation.ts. */
 export const MIN_QUIZ_QUESTIONS = MIN_STUDY_SET_ITEMS;
 export const MAX_QUIZ_QUESTIONS = MAX_STUDY_SET_ITEMS;
-/** When no number is asked for. Chat shows no price first, so this stays small. */
+/** When no number is asked for. The offer names it, and its button the price. */
 export const DEFAULT_CHAT_QUIZ_QUESTIONS = 10;
 
 // "quiz", "test me", "practice questions". Deliberately not "test" alone:

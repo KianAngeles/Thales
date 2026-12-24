@@ -1,0 +1,169 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useMemo, useSyncExternalStore } from "react";
+import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
+import { FormMessage, PricedSubmitButton } from "@/src/features/documents/ui/priced-form";
+import type {
+  ClosedQuizOffer,
+  QuizOffer,
+} from "@/src/features/study-partner/domain/quiz-offer";
+import {
+  acceptQuizOffer,
+  QuizOfferRefusedError,
+  StudyPartnerAuthError,
+  StudyPartnerLimitError,
+  type AcceptedQuizReply,
+} from "@/src/features/study-partner/ui/stream";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
+
+// The button under a quiz offer, for the full page and the small window.
+//
+// What became of an offer is kept outside React, by the offer's own id. A
+// quiz takes up to a minute, and in that time the student can close the
+// window, open another chat or leave the page: coming back must show the quiz
+// or that it is still being made, not a button that can be pressed again.
+
+type OfferState = {
+  pending?: boolean;
+  /** Why the last press made nothing. */
+  message?: string;
+  /** Why it can't be used any more. */
+  closed?: string;
+  /** The newer price, and the one on the page that it replaces. */
+  quote?: { credits: number; insteadOf: number };
+  made?: AcceptedQuizReply;
+};
+
+type OfferStates = Readonly<Record<string, OfferState>>;
+
+const noStates: OfferStates = {};
+let states = noStates;
+const listeners = new Set<() => void>();
+
+function setOffer(messageId: string, state: OfferState) {
+  states = { ...states, [messageId]: state };
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function useOfferStates() {
+  return useSyncExternalStore(subscribe, () => states, () => noStates);
+}
+
+/** The thread with every offer whose quiz was just made turned into its reply. */
+export function useMadeQuizzes<
+  Message extends { quizOffer?: QuizOffer | ClosedQuizOffer | null },
+>(messages: Message[]): Message[] {
+  const offers = useOfferStates();
+
+  return useMemo(() => {
+    const madeFrom = ({ quizOffer }: Message) => quizOffer && offers[quizOffer.messageId]?.made;
+
+    // The same list while nothing was made: threads scroll when it changes.
+    return messages.some(madeFrom)
+      ? messages.map((message) => {
+          const made = madeFrom(message);
+
+          return made ? { ...message, ...made, quizOffer: null } : message;
+        })
+      : messages;
+  }, [messages, offers]);
+}
+
+export function QuizOfferAction({
+  offer,
+  compact = false,
+}: {
+  offer: QuizOffer | ClosedQuizOffer;
+  /** The floating helper is ~380px wide, so it gets a tighter version. */
+  compact?: boolean;
+}) {
+  const router = useRouter();
+  const { requireAuth, promptSignIn } = useSignInPrompt();
+  const { usage, applyUsage } = useUsage();
+  const { messageId } = offer;
+  const state = useOfferStates()[messageId] ?? {};
+  const closed = state.closed ?? ("closed" in offer ? offer.closed : undefined);
+  const spacing = compact ? "mt-3" : "mt-4";
+
+  if (closed || "closed" in offer) {
+    return (
+      <p
+        // Announced only when it is the answer to a press.
+        role={state.closed ? "alert" : undefined}
+        className={`${spacing} text-ui text-muted`}
+      >
+        {closed}
+      </p>
+    );
+  }
+
+  const quote = state.quote?.insteadOf === offer.credits ? state.quote : undefined;
+  const price = quote?.credits ?? offer.credits;
+  const pageCredits = offer.credits;
+
+  async function accept() {
+    // Read from the store, not from this render: two quick presses share one.
+    if (states[messageId]?.pending || !requireAuth()) {
+      return;
+    }
+
+    setOffer(messageId, { pending: true, quote });
+
+    try {
+      const made = await acceptQuizOffer({ messageId, quotedCredits: price, onUsage: applyUsage });
+
+      setOffer(messageId, { made });
+      // What the rest of the page says this document already has.
+      router.refresh();
+    } catch (error) {
+      if (error instanceof StudyPartnerAuthError) {
+        setOffer(messageId, { quote });
+        promptSignIn("Your session ended. Sign in again to keep chatting.");
+        return;
+      }
+
+      if (error instanceof StudyPartnerLimitError && error.usage) {
+        applyUsage(error.usage);
+      }
+
+      if (error instanceof QuizOfferRefusedError && error.closed) {
+        setOffer(messageId, { closed: error.message });
+        return;
+      }
+
+      setOffer(messageId, {
+        quote:
+          error instanceof QuizOfferRefusedError && error.quote !== undefined
+            ? { credits: error.quote, insteadOf: pageCredits }
+            : quote,
+        message:
+          error instanceof Error
+            ? error.message
+            : "That quiz couldn't be made. Try again in a moment.",
+      });
+    }
+  }
+
+  return (
+    <div className={`${spacing} flex max-w-full flex-col items-start gap-2`}>
+      <PricedSubmitButton
+        form={{ pending: state.pending ?? false, price }}
+        label="Make quiz"
+        pendingLabel="Making your quiz…"
+        size={compact ? "sm" : "md"}
+        creditsLeft={usage?.remainingCredits}
+        onClick={() => void accept()}
+      />
+      <FormMessage>{state.message}</FormMessage>
+    </div>
+  );
+}

@@ -19,6 +19,10 @@ import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type {
+  ClosedQuizOffer,
+  QuizOffer,
+} from "@/src/features/study-partner/domain/quiz-offer";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
@@ -78,7 +82,7 @@ type LocalMessage = {
   provider?: string | null;
   degradedGrounding?: boolean;
   quiz?: QuizChatAction | null;
-  quizPending?: boolean;
+  quizOffer?: QuizOffer | ClosedQuizOffer | null;
 };
 
 type StudyPartnerWorkspaceProps = {
@@ -305,22 +309,11 @@ export function StudyPartnerWorkspace({
                   : existing,
               ),
             );
-          } else if (event.type === "quiz_pending") {
-            // Arrives before any text, so the placeholder reply says what
-            // is being waited for instead of showing bare typing dots
-            // through a generation that takes several seconds.
+          } else if (event.type === "quiz_offer") {
             setLocalMessages((previous) =>
               previous.map((existing) =>
                 existing.id === assistantMessageId
-                  ? { ...existing, quizPending: true }
-                  : existing,
-              ),
-            );
-          } else if (event.type === "quiz_created") {
-            setLocalMessages((previous) =>
-              previous.map((existing) =>
-                existing.id === assistantMessageId
-                  ? { ...existing, quiz: event.quiz, quizPending: false }
+                  ? { ...existing, quizOffer: event.offer }
                   : existing,
               ),
             );

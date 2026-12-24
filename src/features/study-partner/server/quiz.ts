@@ -1,17 +1,16 @@
 import "server-only";
 
 import { DocumentOrigin, type AiProvider } from "@prisma/client";
+import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
-import {
-  DEFAULT_CHAT_QUIZ_QUESTIONS,
-  type QuizIntent,
-} from "@/src/features/study-partner/domain/quiz-intent";
+import type { QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
+import { QUIZ_OFFER_OUT_OF_DATE } from "@/src/features/study-partner/domain/quiz-offer";
 import { shortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { prisma } from "@/src/lib/db/client";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
 import { ProviderChainError } from "@/src/lib/ai/provider-errors";
-import { getErrorMessage, reportInternalError } from "@/src/lib/errors";
+import { getErrorMessage, PublicError, reportInternalError } from "@/src/lib/errors";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import {
   generateAndSaveDocumentQuiz,
@@ -37,19 +36,21 @@ export type ChatQuizTarget =
   | { kind: "document"; document: QuizGenerationDocument }
   // Nothing was generated, and the reply says why. Never phrased as though
   // a quiz exists — that is the whole point of resolving before generating.
-  | { kind: "unavailable"; reply: string };
+  // `document` is the one meant, when there is one but it can't be read.
+  | { kind: "unavailable"; reply: string; document: QuizGenerationDocument | null };
+
+/** A reply that made a quiz, as the thread shows it. */
+export type ChatQuizReply = {
+  content: string;
+  quiz: QuizChatAction;
+  provider: AiProvider | null;
+  model: string | null;
+  degradedGrounding: boolean;
+};
 
 export type ChatQuizOutcome =
-  | {
-      status: "created";
-      quiz: QuizChatAction;
-      reply: string;
-      documentId: string;
-      provider: AiProvider;
-      model: string;
-      degradedGrounding: boolean;
-    }
-  | { status: "failed"; reply: string };
+  | { status: "created"; reply: ChatQuizReply }
+  | { status: "failed"; reason: string };
 
 function normalizeForMatch(value: string) {
   return value
@@ -123,6 +124,50 @@ async function buildNoSourceReply(userId: string) {
   ].join("\n");
 }
 
+type DocumentPick<Row> =
+  | { kind: "picked"; document: Row }
+  | { kind: "tied"; documents: Row[] }
+  | { kind: "none" };
+
+/**
+ * Which of the student's documents a quiz request means, from titles alone.
+ * Newest first. Shared with the page that shows an old offer again, which has
+ * many requests to answer and reads no text until it knows which documents.
+ */
+export function pickQuizDocument<Row extends { id: string; title: string }>(
+  documents: Row[],
+  { topic, attachedId }: { topic: string | undefined; attachedId: string | null },
+): DocumentPick<Row> {
+  const attached = documents.find((document) => document.id === attachedId);
+
+  if (topic) {
+    const scored = documents
+      .map((document) => ({
+        document,
+        score: scoreTitleMatch(document.title, topic),
+      }))
+      .filter((entry) => entry.score > 0);
+
+    const bestScore = Math.max(0, ...scored.map((entry) => entry.score));
+    const best = scored
+      .filter((entry) => entry.score === bestScore)
+      .map((entry) => entry.document);
+
+    // An inexact tie is a coin flip over which of the student's documents
+    // gets its saved quiz replaced. Asking costs one message; guessing wrong
+    // costs them a quiz and its attempt history.
+    if (best.length > 1 && bestScore < 3 && !attached) {
+      return { kind: "tied", documents: best };
+    }
+
+    if (best[0]) {
+      return { kind: "picked", document: best[0] };
+    }
+  }
+
+  return attached ? { kind: "picked", document: attached } : { kind: "none" };
+}
+
 /**
  * Which document the requested quiz should be written from.
  *
@@ -153,43 +198,31 @@ export async function resolveChatQuizTarget(input: {
       },
     });
 
-    const scored = candidates
-      .map((document) => ({
-        document,
-        score: scoreTitleMatch(document.title, topic),
-      }))
-      .filter((entry) => entry.score > 0);
+    const pick = pickQuizDocument(candidates, {
+      topic,
+      attachedId: groundedDocument?.id ?? null,
+    });
 
-    const bestScore = Math.max(0, ...scored.map((entry) => entry.score));
-    const best = scored.filter((entry) => entry.score === bestScore);
-
-    // An inexact tie is a coin flip over which of the student's documents
-    // gets its saved quiz replaced. Asking costs one message; guessing wrong
-    // costs them a quiz and its attempt history.
-    if (best.length > 1 && bestScore < 3 && !groundedDocument) {
+    if (pick.kind === "tied") {
       return {
         kind: "unavailable",
+        document: null,
         reply: [
           `More than one of your documents could be what you mean by "${topic}":`,
           "",
-          ...best
+          ...pick.documents
             .slice(0, MAX_LISTED_MATCHES)
-            .map(
-              (entry) =>
-                `- [${entry.document.title}](/documents/${entry.document.id})`,
-            ),
+            .map((document) => `- [${document.title}](/documents/${document.id})`),
           "",
           "Tell me which one and I'll build the quiz from it.",
         ].join("\n"),
       };
     }
 
-    const match = best[0];
-
-    if (match && match.document.id !== groundedDocument?.id) {
+    if (pick.kind === "picked" && pick.document.id !== groundedDocument?.id) {
       const document = await prisma.document.findFirst({
         where: {
-          id: match.document.id,
+          id: pick.document.id,
           userId,
         },
         select: quizGenerationDocumentSelect,
@@ -207,11 +240,13 @@ export async function resolveChatQuizTarget(input: {
 
   return {
     kind: "unavailable",
+    document: null,
     reply: await buildNoSourceReply(userId),
   };
 }
 
-function resolveDocumentTarget(
+/** The document as a target, or why it can't be quizzed. */
+export function resolveDocumentTarget(
   document: QuizGenerationDocument,
 ): ChatQuizTarget {
   const blocker = getQuizSourceBlocker(document);
@@ -219,6 +254,7 @@ function resolveDocumentTarget(
   if (blocker) {
     return {
       kind: "unavailable",
+      document,
       reply: `I can't build a quiz from "${document.title}" yet — ${blocker
         .charAt(0)
         .toLowerCase()}${blocker.slice(1)}`,
@@ -254,7 +290,7 @@ function buildCreatedReply(input: {
       ? ` focused on ${input.intent.topic}`
       : "";
 
-  // Only against a number the student gave: they never saw the default.
+  // Only against a number the student gave: they didn't ask for the usual 10.
   const short = shortSetLine(input.questionCount, input.intent.questionCount);
 
   return [
@@ -270,9 +306,16 @@ function buildCreatedReply(input: {
     .join("\n");
 }
 
+/** Another press of the same button saved its quiz first. */
+class OfferTakenError extends PublicError {
+  constructor() {
+    super(QUIZ_OFFER_OUT_OF_DATE, "CONFLICT");
+  }
+}
+
 /**
- * Generates the quiz, saves it, and returns both the action the thread
- * renders and the words that go with it.
+ * Generates the quiz an offer promised, saves it, and turns the offer into the
+ * reply that announces it.
  *
  * The action is built from the saved row, so "created" is only ever
  * reported for a quiz that is genuinely in the database and reachable at
@@ -282,10 +325,16 @@ export async function createChatQuiz(input: {
   userId: string;
   document: QuizGenerationDocument;
   intent: QuizIntent;
+  /** The open offer, with its text as it was read. */
+  offer: { messageId: string; content: string };
+  /** What its price was worked out for. */
+  count: number;
   supabase: SupabaseClient;
   /** Grounding the caller has already built for this document. */
   source?: AiDocumentContext | undefined;
 }): Promise<ChatQuizOutcome> {
+  const { offer } = input;
+  let content = "";
   let saved: Awaited<ReturnType<typeof generateAndSaveDocumentQuiz>>;
 
   try {
@@ -293,20 +342,51 @@ export async function createChatQuiz(input: {
       userId: input.userId,
       document: input.document,
       supabase: input.supabase,
-      count: input.intent.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
+      count: input.count,
       preferences: input.intent,
       source: input.source,
+      onSave: async (tx, quiz) => {
+        content = buildCreatedReply({
+          documentTitle: input.document.title,
+          questionCount: quiz.questionCount,
+          intent: input.intent,
+          regenerated: quiz.regenerated,
+        });
+
+        // Only while it is still the open offer. No lock is held while the AI
+        // writes, so two presses can both get here: the second waits for the
+        // first one's row, matches nothing, and its quiz is rolled back.
+        const { count } = await tx.chatMessage.updateMany({
+          where: {
+            id: offer.messageId,
+            content: offer.content,
+            provider: null,
+            model: null,
+            quizSetId: null,
+          },
+          data: {
+            content,
+            provider: quiz.provider,
+            model: quiz.model,
+            degradedGrounding: quiz.degradedGrounding,
+            quizSetId: quiz.quizSetId,
+          },
+        });
+
+        if (count !== 1) {
+          throw new OfferTakenError();
+        }
+      },
     });
   } catch (error) {
-    // A refusal, not a failed quiz: as a reply it would be saved, told to "try
-    // again in a moment", and charged for a chat title.
+    // A refusal, not a failed quiz, so "try again in a moment" would be wrong.
     if (isUsageLimitError(error)) {
       throw error;
     }
 
     // Already a whole message, with its own advice on when to come back.
-    if (error instanceof ProviderChainError) {
-      return { status: "failed", reply: error.message };
+    if (error instanceof ProviderChainError || error instanceof OfferTakenError) {
+      return { status: "failed", reason: error.message };
     }
 
     const reason = getErrorMessage(
@@ -317,9 +397,9 @@ export async function createChatQuiz(input: {
 
     return {
       status: "failed",
-      reply: `I couldn't create that quiz — ${reason
+      reason: `I couldn't create that quiz — ${reason
         .charAt(0)
-        .toLowerCase()}${reason.slice(1)}\n\nNothing was saved, so try asking again in a moment.`,
+        .toLowerCase()}${reason.slice(1)}\n\nNothing was saved, so try again in a moment.`,
     };
   }
 
@@ -329,29 +409,26 @@ export async function createChatQuiz(input: {
   // saved quiz uncharged.
   try {
     revalidateQuizRoutes(input.document.id);
+    revalidatePath("/study-partner");
   } catch (error) {
     reportInternalError(error, "study-partner quiz revalidation");
   }
 
   return {
     status: "created",
-    documentId: input.document.id,
-    quiz: {
-      quizSetId: saved.quizSetId,
-      title: saved.title,
-      questionCount: saved.questionCount,
-      sourceLabel: input.document.title,
-      sourceKind: "document",
-      href: buildQuizHref(saved.quizSetId),
+    reply: {
+      content,
+      quiz: {
+        quizSetId: saved.quizSetId,
+        title: saved.title,
+        questionCount: saved.questionCount,
+        sourceLabel: input.document.title,
+        sourceKind: "document",
+        href: buildQuizHref(saved.quizSetId),
+      },
+      provider: saved.provider,
+      model: saved.model,
+      degradedGrounding: saved.degradedGrounding,
     },
-    reply: buildCreatedReply({
-      documentTitle: input.document.title,
-      questionCount: saved.questionCount,
-      intent: input.intent,
-      regenerated: saved.regenerated,
-    }),
-    provider: saved.provider,
-    model: saved.model,
-    degradedGrounding: saved.degradedGrounding,
   };
 }
