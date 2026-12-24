@@ -239,6 +239,20 @@ describe("pressing it", () => {
     );
   });
 
+  it("costs 0 when the AI answers with nothing, and counts its Gemini request", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        candidates: [{ content: { parts: [{ text: "" }] } }],
+        usageMetadata: { promptTokenCount: inputTokens, candidatesTokenCount: 0 },
+      }));
+
+    expect((await press(note, "999")).state!.message).toBeTruthy();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ actualCredits: 0, chargedCredits: 0, inputTokens: 1_000, geminiCalls: 1 }),
+    );
+  });
+
   it("puts the new price on the button when it went up", async () => {
     await show(note);
     const longer = { ...note, content: words(9_000) };
