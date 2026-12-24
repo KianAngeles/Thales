@@ -3,6 +3,7 @@ import "server-only";
 import { ChatMessageRole, ChatSessionMode, ChatSessionSurface } from "@prisma/client";
 import { findRealQuestion, readAskAgainQuestion, readResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatThread } from "@/src/features/research/domain/chats";
+import { HISTORY_WINDOW, researchHistoryFrom, type HistoryPack, type ResearchHistory } from "@/src/features/research/server/chat-history";
 import { annotateResearchCards } from "@/src/features/research/server/chat-search";
 import { annotateSectionCards } from "@/src/features/research/server/chat-section-card";
 import { prisma } from "@/src/lib/db/client";
@@ -40,7 +41,12 @@ export async function listRecentResearchChats(userId: string) {
   });
 }
 
-export async function readProjectResearchChat(userId: string, projectId: string, sessionId: string): Promise<ResearchChatThread | null> {
+/** The thread, and what the next question would carry of it, read with it. */
+export type ProjectChatThread = ResearchChatThread & {
+  recent: { messageCount: number; historyFor: (pack: HistoryPack) => ResearchHistory };
+};
+
+export async function readProjectResearchChat(userId: string, projectId: string, sessionId: string): Promise<ProjectChatThread | null> {
   const chat = await prisma.chatSession.findFirst({
     where: { ...projectChatScope(userId, projectId), id: sessionId },
     select: {
@@ -67,9 +73,11 @@ export async function readProjectResearchChat(userId: string, projectId: string,
     }),
   ]);
   const flagByMessage = new Map(flags.map((flag) => [flag.messageId, { reason: flag.reason, note: flag.note }]));
+  const recent = chat.messages.slice(-HISTORY_WINDOW);
   return {
     id: chat.id,
     title: chat.title,
+    recent: { messageCount: recent.length, historyFor: researchHistoryFrom(recent, flags) },
     turns: chat.messages.map((message, index) => {
       const reply = replies[index];
       const card = sectionCards[index] ?? cards[index];

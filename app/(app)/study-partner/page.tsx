@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { StudyPartnerWorkspace } from "@/src/features/study-partner/ui/study-partner-workspace";
+import { chatMessageProvider } from "@/src/features/usage/domain/estimates";
 import {
   listDocumentAttachmentOptionsForCurrentUser,
   listStudyPartnerSessionSnapshotsForCurrentUser,
@@ -20,7 +21,8 @@ export default async function StudyPartnerPage(props: {
 }) {
   const searchParams = await props.searchParams;
   const requestedSessionId = searchParams.session?.trim();
-  const [sessions, attachmentOptions, preferences] = await Promise.all([
+  const [appUser, sessions, attachmentOptions, preferences] = await Promise.all([
+    getOptionalOnboardedAppUser(),
     listStudyPartnerSessionSnapshotsForCurrentUser(requestedSessionId),
     listDocumentAttachmentOptionsForCurrentUser(),
     readPreferencesForCurrentUser(),
@@ -29,7 +31,7 @@ export default async function StudyPartnerPage(props: {
   if (requestedSessionId && !sessions.some((session) => session.id === requestedSessionId)) {
     // Same reasoning as /quizzes: signed out there are never any sessions, so
     // a shared link must ask for a sign-in rather than 404.
-    if (!(await getOptionalOnboardedAppUser())) {
+    if (!appUser) {
       redirect(
         `/login?next=/study-partner?session=${encodeURIComponent(requestedSessionId)}`,
       );
@@ -56,6 +58,7 @@ export default async function StudyPartnerPage(props: {
             attachmentOptions={attachmentOptions}
             askAboutSelection={preferences.askAboutSelection}
             preferredProvider={preferences.preferredProvider}
+            messageProvider={appUser ? chatMessageProvider() : null}
           />
         </Suspense>
       </section>

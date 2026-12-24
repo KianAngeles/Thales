@@ -161,7 +161,8 @@ export function FillDetailsWithAi({
         ) : null}
       </div>
 
-      {state.message ? <p role="alert" className="text-meta text-warning">{state.message}</p> : null}
+      {/* A price change is only worth saying beside the new price. */}
+      {state.message && (quote || state.quote === undefined) ? <p role="alert" className="text-meta text-warning">{state.message}</p> : null}
       {error ? <p role="alert" className="text-meta text-warning">{error}</p> : null}
     </div>
   );

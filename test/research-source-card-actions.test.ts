@@ -109,6 +109,7 @@ const run = {
 function form(overrides: Record<string, string> = {}) {
   const data = new FormData();
   data.set("sourceId", "s1");
+  data.set("quotedCredits", "1");
   for (const [key, value] of Object.entries(overrides)) {
     data.set(key, value);
   }

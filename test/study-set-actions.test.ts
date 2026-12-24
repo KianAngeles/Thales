@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   findCollection: vi.fn(),
   findAttempt: vi.fn(),
   createSession: vi.fn(),
+  findMessage: vi.fn(),
   transaction: vi.fn(),
   revalidatePath: vi.fn(),
   download: vi.fn(),
@@ -55,7 +56,9 @@ vi.mock("@/src/lib/db/client", () => ({
     },
     collection: { findFirst: mocks.findCollection },
     quizAttempt: { findFirst: mocks.findAttempt },
+    quizSet: { findMany: async () => [] },
     chatSession: { create: mocks.createSession },
+    chatMessage: { findFirst: mocks.findMessage },
     $transaction: mocks.transaction,
   },
 }));
@@ -253,12 +256,14 @@ const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
 const tx = {
   flashcardSet: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   flashcard: { deleteMany: vi.fn() },
-  quizSet: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+  quizSet: { findUnique: vi.fn(), findMany: async () => [], create: vi.fn(), update: vi.fn() },
   quizQuestion: { deleteMany: vi.fn() },
   quizAttempt: { deleteMany: vi.fn() },
   summary: { upsert: vi.fn() },
   document: { update: vi.fn() },
   progressEvent: { create: vi.fn() },
+  chatMessage: { updateMany: vi.fn() },
+  $queryRaw: async () => [],
 };
 
 const taken = () =>
@@ -782,19 +787,41 @@ describe("Regenerate everything", () => {
 describe("a quiz made in chat", () => {
   const LINE = "Made 21 of the 30 you asked for. Thales only keeps good, different ones.";
 
-  async function say(message: string, documentId: string | undefined = "doc") {
+  async function send(body: object) {
     const response = await POST(new NextRequest("http://localhost/api/study-partner/messages", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message, documentId }),
+      body: JSON.stringify(body),
     }));
     const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+    const find = (type: string) => events.find((event) => event.type === type);
 
     return {
       types: events.map((event) => event.type as string),
-      reply: events.find((event) => event.type === "chunk")?.text as string,
+      reply: find("chunk")?.text as string,
+      error: find("error")?.message as string,
+      offer: find("quiz_offer")?.offer as { messageId: string; credits: number },
     };
   }
+
+  /** Asks for a quiz, and gives what pressing the offer's button sends. */
+  async function askFor(message: string) {
+    const { offer } = await send({ message, documentId: "doc" });
+    const [request, reply] = mocks.createSession.mock.lastCall![0].data.messages.create;
+
+    mocks.findMessage
+      .mockResolvedValueOnce({ ...reply, id: offer.messageId, sessionId: "chat", createdAt: new Date(), quizSet: null })
+      .mockResolvedValueOnce(request);
+
+    return { acceptQuizOffer: offer.messageId, quotedCredits: offer.credits };
+  }
+
+  const say = async (message: string) => send(await askFor(message));
+
+  beforeEach(() => {
+    mocks.createSession.mockResolvedValue({ id: "chat", messages: [{ id: "offer" }] });
+    tx.chatMessage.updateMany.mockResolvedValue({ count: 1 });
+  });
 
   it("has the number asked for, or 10", async () => {
     await say("quiz me with 25 questions");
@@ -833,18 +860,17 @@ describe("a quiz made in chat", () => {
     await say("quiz me with 13 questions");
     expect(held()[2]).toBe(held()[3]);
 
-    // A named topic can pick another document, so this one says nothing.
+    // A topic no other document is named after leaves it at this one.
     await say("quiz me on photosynthesis with 30 questions");
-    expect(held()[4]).toBeGreaterThan(held()[2]! + 60);
+    expect(held()[4]).toBe(held()[2]);
   });
 
-  it("costs 0 when it can't be made, with the reply still saved", async () => {
+  it("costs 0 when it can't be made, with the offer left as it was", async () => {
     answer = ({ provider }) => (provider === "GEMINI" ? geminiReply("{}") : busy());
-    const { reply, types } = await say("quiz me with 30 questions");
+    const { error } = await say("quiz me with 30 questions");
 
     // The shared message, whole: no second "try again in a moment" after it.
-    expect(reply).toMatch(/^Thales is busy right now\. Nothing was saved\. (?:Please come back in a little while|Come back in about \d+ minutes?)\.$/);
-    expect(types).toContain("done");
+    expect(error).toMatch(/^Thales is busy right now\. Nothing was saved\. (?:Please come back in a little while|Come back in about \d+ minutes?)\.$/);
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(mocks.transaction).not.toHaveBeenCalled();
     expect(settled()).toEqual([
@@ -854,23 +880,22 @@ describe("a quiz made in chat", () => {
   });
 
   it("is charged once saved, whatever fails after it", async () => {
-    mocks.createSession.mockRejectedValue(new Error("database down"));
-    expect((await say("quiz me")).types).toContain("error");
+    const press = await askFor("quiz me");
     mocks.revalidatePath.mockImplementation(() => {
       throw new Error("cache down");
     });
-    expect((await say("quiz me")).types).toContain("quiz_created");
+    const { types } = await send(press);
 
-    expect(settled()).toHaveLength(2);
-    for (const entry of settled()) expect(entry.chargedCredits).toBeGreaterThanOrEqual(18);
+    expect(types).toContain("quiz_created");
+    expect(settled()).toHaveLength(1);
+    expect(settled()[0].chargedCredits).toBeGreaterThanOrEqual(18);
   });
 
-  it("guard: charges for asking which document to use, as before", async () => {
-    const { reply } = await say("quiz me", "");
+  it("asks which document to use for free", async () => {
+    const { reply } = await send({ message: "quiz me", documentId: "" });
 
     expect(reply).toContain("which document to use");
-    // Only the chat's name was written: (1000 + 4×200) × 0.6 / 100.
-    expect(settled()).toEqual([expect.objectContaining({ chargedCredits: 11 })]);
+    expectNothingRan();
   });
 });
 
@@ -917,7 +942,7 @@ describe("cards from the questions a student missed", () => {
       quizSet: { documentId: "doc", document: { title: "Biology" }, questions },
     });
 
-    return submit(generateRemediationFlashcardsAction, { attemptId: "attempt" });
+    return submit(generateRemediationFlashcardsAction, { attemptId: "attempt", quotedCredits: "999" });
   }
 
   it.each([[3, 8], [22, 22], [30, 30]])("for %i missed asks for %i and saves them all", async (missed, count) => {

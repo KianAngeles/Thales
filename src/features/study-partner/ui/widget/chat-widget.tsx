@@ -1,13 +1,20 @@
 "use client";
 
+import type { AiProvider } from "@prisma/client";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { SVGProps } from "react";
 import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
 import { useRegisterAskWidgetHandler } from "@/src/features/study-partner/ui/widget/ask-widget-context";
 import { MessageIcon } from "@/src/ui/icons";
 import { DocumentIcon, SendIcon } from "@/src/features/study-partner/ui/icons";
 import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
+import {
+  MadeQuizAnnouncements,
+  QuizOfferAction,
+  QuizOfferText,
+  useMadeQuizzes,
+} from "@/src/features/study-partner/ui/quiz-offer-action";
 import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
 import {
   StudyPartnerMarkdown,
@@ -15,6 +22,10 @@ import {
 } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type {
+  ClosedQuizOffer,
+  QuizOffer,
+} from "@/src/features/study-partner/domain/quiz-offer";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
@@ -23,7 +34,13 @@ import {
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
 import {
+  chatMessagePrice,
+  type ChatDocumentSize,
+} from "@/src/features/usage/domain/chat-message-price";
+import { ChatMessagePriceLine } from "@/src/features/usage/ui/chat-message-price-line";
+import {
   maxStudyPartnerMessageCharacters,
+  recentMessagesChars,
   validateStudyPartnerMessage,
 } from "@/src/features/study-partner/domain/message";
 
@@ -71,13 +88,21 @@ type WidgetMessage = {
   degradedGrounding?: boolean;
   /** The helper can start a study activity too, not only talk about one. */
   quiz?: QuizChatAction | null;
-  quizPending?: boolean;
+  quizOffer?: QuizOffer | ClosedQuizOffer | null;
+};
+
+/** What a message costs besides the thread, sent with it. */
+type MessagePricing = {
+  provider: AiProvider;
+  navigationChars: number;
+  document: ChatDocumentSize | null;
 };
 
 type WidgetThreadResponse = {
   sessionId: string | null;
   documentId: string | null;
   documentTitle: string | null;
+  messagePricing: MessagePricing | null;
   messages: WidgetMessage[];
 };
 
@@ -135,8 +160,8 @@ const hiddenOnPaths = ["/study-partner", "/flashcards/review"];
 const documentQuickAsks = [
   "Explain this simply",
   "What are the key points?",
-  // Handled by the quiz generator rather than the reply chain: this one
-  // creates a real saved quiz and hands back a "Start quiz" action.
+  // Answered with an offer rather than by the reply chain: its button makes a
+  // real saved quiz, at the price it names.
   "Quiz me on this",
 ];
 
@@ -163,8 +188,12 @@ export function ChatWidget({
    * always open, no launcher, and it receives the page's "Ask about this".
    */
   variant?: "floating" | "inline";
-  /** The document an inline chat answers from. */
-  document?: { id: string; title: string };
+  /**
+   * The document an inline chat answers from. Its size comes from the page,
+   * which renders again when the notes or the summary change; the one sent with
+   * the thread would stay as it was when the chat opened.
+   */
+  document?: { id: string; title: string; chatSize?: ChatDocumentSize };
 }) {
   const inline = variant === "inline";
   const pathname = usePathname();
@@ -182,7 +211,9 @@ export function ChatWidget({
   const [openState, setOpen] = useState(false);
   const open = inline || openState;
   const [expanded, setExpanded] = useState(false);
-  const [messages, setMessages] = useState<WidgetMessage[]>([]);
+  const [savedMessages, setMessages] = useState<WidgetMessage[]>([]);
+  const messages = useMadeQuizzes(savedMessages);
+  const lastQuizId = messages.at(-1)?.quiz?.quizSetId;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [documentTitle, setDocumentTitle] = useState<string | null>(
     groundedDocument?.title ?? null,
@@ -191,6 +222,8 @@ export function ChatWidget({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
+  const [messagePricing, setMessagePricing] = useState<MessagePricing | null>(null);
+  const priceId = useId();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -216,6 +249,7 @@ export function ChatWidget({
     sentSinceOpenRef.current = false;
 
     setLoadingThread(true);
+    setMessagePricing(null);
     setError(null);
 
     void (async () => {
@@ -229,6 +263,10 @@ export function ChatWidget({
         const payload = (
           response.ok ? await response.json() : null
         ) as WidgetThreadResponse | null;
+
+        if (!cancelled) {
+          setMessagePricing(payload?.messagePricing ?? null);
+        }
 
         // A message sent while this load was still in flight (the prefilled
         // "ask about this selection" flow makes that easy: open, then send
@@ -302,7 +340,9 @@ export function ChatWidget({
     if (container) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, loadingThread]);
+    // lastQuizId: the quiz card is taller than the offer it replaces. One made
+    // from an offer further up is already where the student is looking.
+  }, [savedMessages, loadingThread, lastQuizId]);
 
   useEffect(() => {
     if (!open || inline) {
@@ -391,19 +431,11 @@ export function ChatWidget({
                 : existing,
             ),
           );
-        } else if (event.type === "quiz_pending") {
+        } else if (event.type === "quiz_offer") {
           setMessages((previous) =>
             previous.map((existing) =>
               existing.id === assistantId
-                ? { ...existing, quizPending: true }
-                : existing,
-            ),
-          );
-        } else if (event.type === "quiz_created") {
-          setMessages((previous) =>
-            previous.map((existing) =>
-              existing.id === assistantId
-                ? { ...existing, quiz: event.quiz, quizPending: false }
+                ? { ...existing, quizOffer: event.offer }
                 : existing,
             ),
           );
@@ -468,6 +500,17 @@ export function ChatWidget({
     );
   }
 
+  const documentSize = groundedDocument?.chatSize ?? messagePricing?.document;
+  // Null until the thread is here, since its messages count too, and when
+  // signed out or without an AI.
+  const messagePrice =
+    messagePricing && !loadingThread && (!documentId || documentSize)
+      ? chatMessagePrice({
+          ...messagePricing,
+          document: documentSize,
+          historyChars: recentMessagesChars(messages),
+        })
+      : null;
   const quickAsks = documentTitle ? documentQuickAsks : generalQuickAsks;
 
   const thread = (
@@ -523,10 +566,17 @@ export function ChatWidget({
             {message.content ? (
               <>
                 <AskAboutSelection onAsk={askAboutReply}>
-                  <StudyPartnerMarkdown content={message.content} />
+                  {message.quizOffer ? (
+                    <QuizOfferText content={message.content} />
+                  ) : (
+                    <StudyPartnerMarkdown content={message.content} />
+                  )}
                 </AskAboutSelection>
                 {message.quiz ? (
                   <QuizActionCard quiz={message.quiz} compact />
+                ) : null}
+                {message.quizOffer ? (
+                  <QuizOfferAction offer={message.quizOffer} compact />
                 ) : null}
                 <ReplyProviderBadge
                   provider={message.provider}
@@ -536,11 +586,7 @@ export function ChatWidget({
                 />
               </>
             ) : (
-              <TypingIndicator
-                {...(message.quizPending
-                  ? { label: "Creating your quiz..." }
-                  : {})}
-              />
+              <TypingIndicator />
             )}
           </div>
         ),
@@ -563,33 +609,37 @@ export function ChatWidget({
         event.preventDefault();
         void send();
       }}
-      className="flex items-end gap-2 border-t border-border px-3 py-3"
+      className="border-t border-border px-3 pb-2 pt-3"
     >
-      <textarea
-        ref={inputRef}
-        rows={1}
-        maxLength={maxStudyPartnerMessageCharacters}
-        value={input}
-        onChange={(event) => setInput(event.target.value)}
-        onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            void send();
-          }
-        }}
-        placeholder={inline ? "Ask about this document…" : documentTitle ? "Ask about this page" : "Ask anything"}
-        aria-label="Message Thales"
-        className="max-h-28 flex-1 resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring"
-      />
-      <button
-        type="submit"
-        disabled={sending || !input.trim()}
-        aria-label={sending ? "Sending" : "Send message"}
-        className="grid size-9 shrink-0 place-items-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <SendIcon className="size-4" />
-      </button>
+      <div className="flex items-end gap-2">
+        <textarea
+          ref={inputRef}
+          rows={1}
+          maxLength={maxStudyPartnerMessageCharacters}
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={inline ? "Ask about this document…" : documentTitle ? "Ask about this page" : "Ask anything"}
+          aria-label="Message Thales"
+          aria-describedby={messagePrice ? priceId : undefined}
+          className="max-h-28 flex-1 resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring"
+        />
+        <button
+          type="submit"
+          disabled={sending || !input.trim()}
+          aria-label={sending ? "Sending" : "Send message"}
+          className="grid size-9 shrink-0 place-items-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <SendIcon className="size-4" />
+        </button>
+      </div>
+      <ChatMessagePriceLine id={priceId} credits={messagePrice} className="mt-1.5" />
     </form>
   );
 
@@ -614,6 +664,7 @@ export function ChatWidget({
           </span>
         </div>
         {thread}
+        <MadeQuizAnnouncements messages={savedMessages} />
         {composer}
       </section>
     );
@@ -672,6 +723,7 @@ export function ChatWidget({
       </header>
 
       {thread}
+      <MadeQuizAnnouncements messages={savedMessages} />
       {composer}
     </div>
   );

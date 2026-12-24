@@ -53,7 +53,7 @@ const quizSet = {
 
 function renderWorkspace(search: string, defaults: QuizDefaults) {
   query = search;
-  render(<QuizzesWorkspace quizSets={[quizSet]} quizDefaults={defaults} />);
+  render(<QuizzesWorkspace quizSets={[quizSet]} missedCards={{}} quizDefaults={defaults} />);
 }
 
 afterEach(() => {

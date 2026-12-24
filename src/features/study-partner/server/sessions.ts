@@ -8,6 +8,10 @@ import {
 } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type { ClosedQuizOffer, QuizOffer } from "@/src/features/study-partner/domain/quiz-offer";
+import { readChatDocumentSizes } from "@/src/features/study-partner/server/message-price";
+import type { ChatDocumentSize } from "@/src/features/usage/domain/chat-message-price";
+import { readThreadQuizOffers } from "@/src/features/study-partner/server/quiz-offer";
 import {
   getOptionalOnboardedAppUser,
   requireOnboardedAppUser,
@@ -16,7 +20,7 @@ import {
 // Messages created in the same turn share one createdAt (Postgres now()
 // is stable per transaction), so id — a monotonically increasing cuid —
 // breaks ties and keeps chronological order correct.
-const mostRecentMessageFirst: Prisma.ChatMessageOrderByWithRelationInput[] = [
+export const mostRecentMessageFirst: Prisma.ChatMessageOrderByWithRelationInput[] = [
   { createdAt: "desc" },
   { id: "desc" },
 ];
@@ -27,7 +31,7 @@ const mostRecentMessageFirst: Prisma.ChatMessageOrderByWithRelationInput[] = [
  * question count, and a deleted one by a card that leads nowhere. Null
  * simply stops the action rendering, leaving the reply's text intact.
  */
-const chatMessageQuizSelect = {
+export const chatMessageQuizSelect = {
   id: true,
   title: true,
   document: {
@@ -182,6 +186,11 @@ function toDocumentContextResources(
   };
 }
 
+// Each thread loads one message more than it shows: an offer that is the first
+// one shown is only recognised by the student's message before it.
+const SESSION_MESSAGES_SHOWN = 24;
+const WIDGET_MESSAGES_SHOWN = 30;
+
 const chatSessionDetailSelect = {
   id: true,
   title: true,
@@ -195,10 +204,12 @@ const chatSessionDetailSelect = {
   },
   messages: {
     orderBy: mostRecentMessageFirst,
-    take: 24,
+    take: SESSION_MESSAGES_SHOWN + 1,
     select: chatMessageSelect,
   },
 } as const;
+
+const ATTACHMENT_OPTIONS_LISTED = 100;
 
 const attachmentOptionSelect = {
   id: true,
@@ -218,6 +229,23 @@ function toThreadMessages<T extends { quizSet: ChatMessageQuizRecord | null }>(
   messages: T[],
 ) {
   return [...messages].reverse().map(withQuizAction);
+}
+
+/** The same, with the quiz offers still open in it, at today's price. */
+async function toThreadWithOffers<
+  T extends Parameters<typeof readThreadQuizOffers>[1][number] & {
+    quizSet: ChatMessageQuizRecord | null;
+  },
+>(userId: string, messages: T[], shown: number) {
+  // Without the offers their buttons are missing; the messages still show.
+  const offers = await readThreadQuizOffers(userId, [...messages].reverse()).catch((error: unknown) => {
+    console.error("[study-partner.chat] could not look up the quiz offers:", error);
+    return new Map<string, QuizOffer | ClosedQuizOffer>();
+  });
+
+  return toThreadMessages(messages)
+    .slice(-shown)
+    .map((message) => ({ ...message, quizOffer: offers.get(message.id) ?? null }));
 }
 
 export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
@@ -337,14 +365,21 @@ export async function getWidgetSessionForContext(input: {
       documentId: true,
       messages: {
         orderBy: mostRecentMessageFirst,
-        take: 30,
+        take: WIDGET_MESSAGES_SHOWN + 1,
         select: chatMessageSelect,
       },
     },
   });
 
   return session
-    ? { ...session, messages: toThreadMessages(session.messages) }
+    ? {
+        ...session,
+        messages: await toThreadWithOffers(
+          input.userId,
+          session.messages,
+          WIDGET_MESSAGES_SHOWN,
+        ),
+      }
     : null;
 }
 
@@ -369,9 +404,15 @@ export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async (
 
   // The relation rows the study state was counted from are dropped here:
   // a client component should receive the counts, not the records.
-  return sessions.map((session) => ({
+  return Promise.all(sessions.map(async (session) => ({
     ...session,
-    messages: toThreadMessages(session.messages),
+    messages: await toThreadWithOffers(
+      appUser.id,
+      // A project chat is only looked up here to be sent to its own page, and
+      // never holds an offer.
+      session.mode === ChatSessionMode.RESEARCH ? [] : session.messages,
+      SESSION_MESSAGES_SHOWN,
+    ),
     document: session.document
       ? {
           id: session.document.id,
@@ -381,7 +422,7 @@ export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async (
           resources: toDocumentContextResources(session.document),
         }
       : null,
-  }));
+  })));
 });
 
 export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
@@ -392,14 +433,21 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
   if (!appUser) {
     return [];
   }
-  const documents = await prisma.document.findMany({
-    where: {
-      userId: appUser.id,
-    },
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: 100,
-    select: attachmentOptionSelect,
-  });
+  const [documents, chatSizes] = await Promise.all([
+    prisma.document.findMany({
+      where: {
+        userId: appUser.id,
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: ATTACHMENT_OPTIONS_LISTED,
+      select: attachmentOptionSelect,
+    }),
+    // Without the sizes the line under the box says nothing; the list still works.
+    readChatDocumentSizes(appUser.id, { take: ATTACHMENT_OPTIONS_LISTED }).catch((error: unknown) => {
+      console.error("[study-partner.chat] could not price a message:", error);
+      return new Map<string, ChatDocumentSize>();
+    }),
+  ]);
 
   return documents.map((document) => ({
     id: document.id,
@@ -408,9 +456,12 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
     origin: document.origin,
     updatedAt: document.updatedAt,
     resources: toDocumentContextResources(document),
+    /** What attaching it adds to a message, for the line under the box. */
+    chatSize: chatSizes.get(document.id),
   }));
 });
 
+/** The document page links to this chat but doesn't show it, so no offers here. */
 export async function getLatestDocumentChatSessionForCurrentUser(
   documentId: string,
 ) {

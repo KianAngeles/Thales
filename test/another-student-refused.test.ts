@@ -139,7 +139,11 @@ async function seed(who: string) {
   const reply = (thing: string, content: string, extra: object = {}) => ({ id: id(thing), role: "ASSISTANT" as const, content, ...extra });
   await prisma.chatSession.create({ data: {
     id: id("chat"), title: text, userId, documentId: id("document"),
-    messages: { create: [{ id: id("ask"), role: "USER", content: text }, reply("answer", text)] },
+    messages: { create: [
+      { id: id("ask"), role: "USER", content: text }, reply("answer", text),
+      { id: id("quizask"), role: "USER", content: "Quiz me", attachedDocumentId: id("document"), createdAt: new Date(Date.now() + 1_000) },
+      reply("quizoffer", `I can make 10 questions from "${text}".`, { createdAt: new Date(Date.now() + 2_000) }),
+    ] },
   } });
   await prisma.chatSession.create({ data: { id: id("widget"), title: text, userId, surface: "WIDGET", documentId: id("document"), messages: { create: [reply("widgetanswer", text)] } } });
   const section = { kind: "section" as const, sectionId: null, candidateIds: [], missingPart: null, pickedSourceIds: [], format: null, outcome: null };
@@ -266,7 +270,7 @@ const cases: Record<string, Call> = {
   updateFlashcardAction: async (id) => (await flashcards()).updateFlashcardAction({}, form({ flashcardId: id("card"), prompt: "New", answer: "New" })),
   createFlashcardAction: async (id) => (await flashcards()).createFlashcardAction({}, form({ flashcardSetId: id("set"), prompt: "New", answer: "New" })),
   deleteFlashcardAction: async (id) => (await flashcards()).deleteFlashcardAction({}, form({ flashcardId: id("card") })),
-  generateRemediationFlashcardsAction: async (id) => (await remediation()).generateRemediationFlashcardsAction({}, form({ attemptId: id("attempt") })),
+  generateRemediationFlashcardsAction: async (id) => (await remediation()).generateRemediationFlashcardsAction({}, form({ attemptId: id("attempt"), quotedCredits: CREDITS })),
   submitQuizAttemptAction: async (id) => (await attempts()).submitQuizAttemptAction({}, form({
     quizSetId: id("quiz"), ...Object.fromEntries(["", 1, 2, 3, 4].map((n) => [`answer-${id(`question${n}`)}`, "0"])),
   })),
@@ -325,7 +329,7 @@ const cases: Record<string, Call> = {
   generateSourceCardAction: async (id) => (await cards()).generateSourceCardAction({}, form({ sourceId: id("unread"), quotedCredits: CREDITS })),
   generateSourceCardFromPdfAction: async (id) => (await cards()).generateSourceCardFromPdfAction({}, form({ sourceId: id("scanned"), confirmed: "true", quotedCredits: CREDITS })),
   planMissingCardsAction: async (id) => (await cards()).planMissingCardsAction({}, form({ projectId: id("project"), onlySourceIds: [id("unread")] })),
-  generateNextMissingCardAction: async (id) => (await cards()).generateNextMissingCardAction(id("project"), [], [id("unread")]),
+  generateNextMissingCardAction: async (id) => (await cards()).generateNextMissingCardAction(id("project"), [], [id("unread")], Number(CREDITS)),
   updateSourceCardAction: async (id) => (await cards()).updateSourceCardAction({}, form({ sourceId: id("source"), card: JSON.stringify({
     objective: "New", method: { design: "", sample: "", instrument: "", setting: "", yearOfData: "" }, findings: [{ claim: "New", pageRef: "", quote: "" }], limitations: [], relevanceToQuestion: "",
   }) })),
@@ -352,6 +356,7 @@ const cases: Record<string, Call> = {
   "GET research/[projectId]/export": async (id) => (await import("@/app/api/research/[projectId]/export/route")).GET(get("/x?appendix=1"), { params: Promise.resolve({ projectId: id("project") }) }),
   "GET study-partner/widget": async (id) => (await import("@/app/api/study-partner/widget/route")).GET(get(`/x?documentId=${id("document")}`)),
   "POST study-partner/messages": async (id) => (await import("@/app/api/study-partner/messages/route")).POST(post("/x", { message: "Why?", sessionId: id("chat"), documentId: id("document") })),
+  "POST study-partner/messages (accept a quiz)": async (id) => (await import("@/app/api/study-partner/messages/route")).POST(post("/x", { acceptQuizOffer: id("quizoffer"), quotedCredits: 900, replacedQuiz: `${id("quiz")}.1.5.1` })),
   "POST research/messages": async (id) => (await import("@/app/api/research/messages/route")).POST(post("/x", { message: "What do the papers find?", projectId: id("project"), sessionId: id("projectchat") })),
   "POST research/messages (ask again)": async (id) => (await import("@/app/api/research/messages/route")).POST(post("/x", { projectId: id("project"), sessionId: id("projectchat"), messageId: id("projectanswer"), quotedCredits: 900, intent: "ask-again" })),
   "POST research/messages/quote": async (id) => (await import("@/app/api/research/messages/quote/route")).POST(post("/x", { projectId: id("project"), sessionId: id("projectchat"), messageId: id("projectanswer") })),

@@ -24,6 +24,7 @@ import {
   subscribeToQuizProgress,
   type SavedQuizProgress,
 } from "@/src/features/quizzes/domain/progress";
+import type { MissedCardsOffer } from "@/src/features/flashcards/domain/missed-cards";
 import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
 import type { QuizSetSource } from "@/src/features/quizzes/domain/source";
 import type { QuizSetSnapshot } from "@/src/features/quizzes/domain/types";
@@ -32,6 +33,8 @@ export type QuizSetView = "setup" | "history" | "edit";
 
 type QuizSetScreensProps = {
   quizSet: QuizSetSnapshot;
+  /** What each attempt can make flashcards from, by attempt id. */
+  missedCards: Record<string, MissedCardsOffer>;
   source: QuizSetSource | null;
   quizDefaults: QuizDefaults;
   view: QuizSetView;
@@ -57,6 +60,7 @@ const subscribeToNothing = () => () => {};
  */
 export function QuizSetScreens({
   quizSet,
+  missedCards,
   source,
   quizDefaults,
   view,
@@ -246,7 +250,7 @@ export function QuizSetScreens({
           saved
           submittedAt={activeAttempt.createdAt}
           attemptId={activeAttempt.id}
-          canMakeFlashcards={source?.kind === "document"}
+          missedCards={missedCards[activeAttempt.id] ?? null}
           provenance={provenance}
           onRetake={onRetake}
           onPractice={() => setDrilling(true)}

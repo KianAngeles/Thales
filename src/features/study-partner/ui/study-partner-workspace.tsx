@@ -1,5 +1,6 @@
 "use client";
 
+import type { AiProvider } from "@prisma/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -9,6 +10,9 @@ import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,
 } from "@/src/features/study-partner/ui/study-partner-composer";
+import { useMadeQuizzes } from "@/src/features/study-partner/ui/quiz-offer-action";
+import { recentMessagesChars } from "@/src/features/study-partner/domain/message";
+import { chatMessagePrice } from "@/src/features/usage/domain/chat-message-price";
 import { StudyPartnerMessageThread } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import {
   StudyContextHeader,
@@ -19,6 +23,10 @@ import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type {
+  ClosedQuizOffer,
+  QuizOffer,
+} from "@/src/features/study-partner/domain/quiz-offer";
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
@@ -78,7 +86,9 @@ type LocalMessage = {
   provider?: string | null;
   degradedGrounding?: boolean;
   quiz?: QuizChatAction | null;
-  quizPending?: boolean;
+  quizOffer?: QuizOffer | ClosedQuizOffer | null;
+  /** Part of a turn that broke off, so it may not be in the saved chat. */
+  brokenOff?: boolean;
 };
 
 type StudyPartnerWorkspaceProps = {
@@ -88,6 +98,8 @@ type StudyPartnerWorkspaceProps = {
   askAboutSelection: boolean;
   /** Which model they asked for, so a reply can say whether it obliged. */
   preferredProvider: PreferredProvider;
+  /** Whose prices a message is estimated at. Null hides the line: signed out, or no AI is set up. */
+  messageProvider?: AiProvider | null;
 };
 
 export function StudyPartnerWorkspace({
@@ -95,6 +107,7 @@ export function StudyPartnerWorkspace({
   attachmentOptions,
   askAboutSelection,
   preferredProvider,
+  messageProvider = null,
 }: StudyPartnerWorkspaceProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -305,22 +318,11 @@ export function StudyPartnerWorkspace({
                   : existing,
               ),
             );
-          } else if (event.type === "quiz_pending") {
-            // Arrives before any text, so the placeholder reply says what
-            // is being waited for instead of showing bare typing dots
-            // through a generation that takes several seconds.
+          } else if (event.type === "quiz_offer") {
             setLocalMessages((previous) =>
               previous.map((existing) =>
                 existing.id === assistantMessageId
-                  ? { ...existing, quizPending: true }
-                  : existing,
-              ),
-            );
-          } else if (event.type === "quiz_created") {
-            setLocalMessages((previous) =>
-              previous.map((existing) =>
-                existing.id === assistantMessageId
-                  ? { ...existing, quiz: event.quiz, quizPending: false }
+                  ? { ...existing, quizOffer: event.offer }
                   : existing,
               ),
             );
@@ -367,7 +369,11 @@ export function StudyPartnerWorkspace({
 
         setLocalMessages((previous) => {
           if (receivedAnyChunk) {
-            return previous;
+            return previous.map((existing) =>
+              existing.id === userMessageId || existing.id === assistantMessageId
+                ? { ...existing, brokenOff: true }
+                : existing,
+            );
           }
 
           return previous.filter(
@@ -414,6 +420,25 @@ export function StudyPartnerWorkspace({
 
   const hasMessages = localMessages.length > 0;
 
+  // What the next message can cost, with the messages of this visit. A turn
+  // that broke off may or may not be in the saved chat, so the dearer counts.
+  const thread = useMadeQuizzes(localMessages);
+  const attachedSize = groundedDocumentId ? optionMap.get(groundedDocumentId)?.chatSize : null;
+  const messagePrice = useMemo(() => {
+    if (!messageProvider) return undefined;
+    // A PDF that was just uploaded isn't in the list until the page refreshes.
+    if (attachedSize === undefined) return null;
+
+    return chatMessagePrice({
+      provider: messageProvider,
+      historyChars: Math.max(
+        recentMessagesChars(thread),
+        recentMessagesChars(thread.filter((message) => !message.brokenOff)),
+      ),
+      document: attachedSize,
+    });
+  }, [messageProvider, attachedSize, thread]);
+
   const composer = (
     <StudyPartnerComposer
       key={conversation}
@@ -433,6 +458,7 @@ export function StudyPartnerWorkspace({
       onSendMessage={handleSendMessage}
       sending={sending}
       sendError={sendError}
+      messagePrice={messagePrice}
       placeholder={
         contextDocument
           ? "Ask about this document…"

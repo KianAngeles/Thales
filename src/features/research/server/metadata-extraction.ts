@@ -9,7 +9,6 @@ import {
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
-import { toMessage } from "@/src/lib/errors";
 
 // Reading the citation off a paper's first pages. Optional, and never in the
 // way.
@@ -226,16 +225,16 @@ function readMetadata(value: unknown): ExtractedMetadata | null {
 /**
  * The citation this PDF appears to carry, or null.
  *
- * Null on every unhappy path, and there are many: no provider, nothing
- * readable, a title we already have, a provider that failed, an answer that
- * could not be read. All of them mean the same thing to the caller — leave the
- * fields blank and let the student fill them in — so none of them throws.
+ * Null when there is nothing to fill in: no provider, nothing readable, a title
+ * we already have, or an answer with no title in it. A provider that failed
+ * throws instead, because the caller charges for a paper that was read and
+ * nothing was found in, and not for one that wasn't read.
  */
 export async function extractSourceMetadata(
   input: {
     extractedText: string | null;
     extractionStatus: DocumentExtractionStatus;
-    /** The title taken from the file name, used only for logging context. */
+    /** The title taken from the file name. */
     fileNameTitle: string;
     /** The title in the PDF's own metadata block, when it has one. */
     embeddedTitle: string | null;
@@ -264,15 +263,5 @@ export async function extractSourceMetadata(
 
   const [attempt] = attempts;
 
-  try {
-    return readMetadata(await attempt.run(buildPrompt(text.slice(0, PROMPT_CHARS))));
-  } catch (error) {
-    // Logged, not surfaced. The upload succeeded; this did not, and the
-    // student is looking at a form they can fill in themselves.
-    console.warn(
-      `[research.metadata] ${attempt.label} could not read "${input.fileNameTitle}": ${toMessage(error)}`,
-    );
-
-    return null;
-  }
+  return readMetadata(await attempt.run(buildPrompt(text.slice(0, PROMPT_CHARS))));
 }

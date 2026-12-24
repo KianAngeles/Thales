@@ -19,17 +19,18 @@ import { SynthesisPanel } from "@/src/features/research/ui/synthesis-panel";
 afterEach(cleanup);
 
 it("the synthesis panel", () => {
-  render(<SynthesisPanel projectId="p" qualifyingCount={5} hasResult={false} remainingCredits={1250} allowanceCredits={2000}>{null}</SynthesisPanel>);
+  render(<SynthesisPanel projectId="p" qualifyingCount={5} hasResult={false} price={1040} remainingCredits={1250} allowanceCredits={2000}>{null}</SynthesisPanel>);
   expect(screen.getByText("One generation. 1,250 of 2,000 credits left today.")).toBeTruthy();
 });
 
 it("the outline controls", () => {
   render(<OutlineControls projectId="p" sectionCount={5} briefCount={0} editedBriefCount={0} qualifyingCount={1}
-    hasResearchQuestion hasSynthesis remainingCredits={1250} allowanceCredits={2000} />);
+    hasResearchQuestion hasSynthesis price={1040} remainingCredits={1250} allowanceCredits={2000} />);
   expect(screen.getByText("One generation for all 5 chapters. 1,250 of 2,000 credits left today.")).toBeTruthy();
 });
 
 it("the AI review's estimate", () => {
   render(<ReviewRun projectId="p" revision="r" estimate={1040} remaining={1250} hasSaved={false} blocked={null} />);
-  expect(screen.getByText("Estimated 1,040 credits · 1,250 remaining")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Run AI review · up to 1,040 credits" })).toBeTruthy();
+  expect(screen.getByText("1,250 credits remaining")).toBeTruthy();
 });

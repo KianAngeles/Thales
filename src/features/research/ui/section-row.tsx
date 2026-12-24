@@ -14,6 +14,11 @@ import {
   MAX_SYNTHESIS_SOURCES,
 } from "@/src/features/research/domain/limits";
 import {
+  FormMessage,
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import {
   NoteAssignment,
   type AssignableNoteRow,
 } from "@/src/features/research/ui/note-assignment";
@@ -21,12 +26,12 @@ import {
   SourceAssignment,
   type AssignableSourceRow,
 } from "@/src/features/research/ui/source-assignment";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
 import { Dialog } from "@/src/ui/dialog";
 import { Input } from "@/src/ui/input";
-import { Spinner } from "@/src/ui/spinner";
 
 // One row of the outline: a chapter, or one of its parts (piece 2a).
 //
@@ -265,6 +270,7 @@ export function SectionRow({
   hasBrief,
   briefEdited,
   hasSynthesis,
+  briefPrice,
   children,
 }: {
   projectId: string;
@@ -294,6 +300,8 @@ export function SectionRow({
   briefEdited: boolean;
   /** Whether the project has a synthesis, without which every brief is structural. */
   hasSynthesis: boolean;
+  /** The most this one brief can cost, or null when the Outline tab isn't open. */
+  briefPrice: number | null;
   /** The brief, rendered on the server. */
   children: ReactNode;
 }) {
@@ -304,10 +312,8 @@ export function SectionRow({
     OutlineFormState,
     FormData
   >(deleteSectionAction, {});
-  const [regenState, regenAction, regenerating] = useActionState<
-    OutlineFormState,
-    FormData
-  >(regenerateBriefAction, {});
+  const regeneration = usePricedAction(regenerateBriefAction, { brief: briefPrice }, "brief");
+  const { usage } = useUsage();
 
   const chapter = kind === "chapter";
   const unsupported = !chapter && section.sourceIds.length === 0;
@@ -425,26 +431,23 @@ export function SectionRow({
       {deleteState.message ? (
         <p className="text-meta leading-5 text-warning">{deleteState.message}</p>
       ) : null}
-      {regenState.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-2.5 text-ui leading-6 text-warning">
-          {regenState.message}
-        </p>
-      ) : null}
+      <FormMessage>{regeneration.message}</FormMessage>
 
       {children}
 
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
-        <form action={regenAction}>
+        <form action={regeneration.formAction}>
           <input type="hidden" name="projectId" value={projectId} />
           <input type="hidden" name="sectionId" value={section.id} />
-          <Button type="submit" variant="secondary" size="sm" disabled={regenerating}>
-            {regenerating ? <Spinner className="size-4 animate-spin" /> : null}
-            {regenerating
-              ? "Writing"
-              : hasBrief
-                ? "Regenerate this brief"
-                : "Write this brief"}
-          </Button>
+          <input type="hidden" name="quotedCredits" value={regeneration.price ?? ""} />
+          <PricedSubmitButton
+            form={regeneration}
+            label={hasBrief ? "Regenerate this brief" : "Write this brief"}
+            pendingLabel="Writing"
+            variant="secondary"
+            size="sm"
+            creditsLeft={usage?.remainingCredits}
+          />
         </form>
         {/* #108: this button grounds only on the sources assigned here, so
             what it will draw on is said before it spends anything, including

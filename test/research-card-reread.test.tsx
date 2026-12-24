@@ -19,14 +19,15 @@ afterEach(() => {
   generate.mockClear();
 });
 
-function renderPanel(props: { rereadCredits?: number | null; cardEdited?: boolean }) {
+function renderPanel(props: { offersReread: boolean; cardEdited?: boolean }) {
   render(
     <SourceCardPanel
       sourceId="s1"
       card={EMPTY_SOURCE_CARD}
       blocker={null}
       canReadPdfDirectly={false}
-      rereadCredits={props.rereadCredits ?? null}
+      cardCredits={4}
+      offersReread={props.offersReread}
       cardEdited={props.cardEdited ?? false}
     >
       <p>card</p>
@@ -55,41 +56,42 @@ describe("offersPageLinkReread", () => {
 
 describe("Re-read for page links", () => {
   it("shows the button with its quote and runs nothing until clicked", () => {
-    renderPanel({ rereadCredits: 4 });
+    renderPanel({ offersReread: true });
 
     expect(screen.getByRole("button", { name: "Re-read for page links · up to 4 credits" })).toBeTruthy();
     expect(generate).not.toHaveBeenCalled();
   });
 
   it("is hidden when not offered", () => {
-    renderPanel({ rereadCredits: null });
+    renderPanel({ offersReread: false });
 
     expect(screen.queryByText(/Re-read for page links/)).toBeNull();
   });
 
   it("regenerates through the existing action on click", () => {
-    renderPanel({ rereadCredits: 4 });
+    renderPanel({ offersReread: true });
     fireEvent.click(screen.getByRole("button", { name: /Re-read for page links/ }));
 
     expect(generate).toHaveBeenCalledTimes(1);
     const formData = (generate.mock.calls[0] as unknown as [unknown, FormData])[1];
     expect(formData.get("sourceId")).toBe("s1");
     expect(formData.get("regenerate")).toBe("true");
+    expect(formData.get("quotedCredits")).toBe("4");
   });
 
   it("warns about edits first and runs only on Re-read anyway", () => {
-    renderPanel({ rereadCredits: 4, cardEdited: true });
+    renderPanel({ offersReread: true, cardEdited: true });
     fireEvent.click(screen.getByRole("button", { name: /Re-read for page links/ }));
 
     expect(screen.getByText("Re-reading replaces your edits to this card.")).toBeTruthy();
     expect(generate).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Re-read anyway" }));
+    fireEvent.click(screen.getByRole("button", { name: "Re-read anyway · up to 4 credits" }));
     expect(generate).toHaveBeenCalledTimes(1);
   });
 
   it("lets the student back out of the warning", () => {
-    renderPanel({ rereadCredits: 4, cardEdited: true });
+    renderPanel({ offersReread: true, cardEdited: true });
     fireEvent.click(screen.getByRole("button", { name: /Re-read for page links/ }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 

@@ -188,6 +188,8 @@ describe("filling in details with AI", () => {
         feature: "RESEARCH_SOURCE_METADATA",
         estimate: { credits: PER_SOURCE },
         capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       });
     }
     expect(mocks.applyExtractedMetadata).toHaveBeenCalledTimes(2);
@@ -223,9 +225,19 @@ describe("filling in details with AI", () => {
 
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2", "s3"], 2 * PER_SOURCE));
 
-    expect(state).toEqual({ quote: 3 * PER_SOURCE });
+    expect(state).toEqual({ message: "The price changed. Check it and try again.", quote: 3 * PER_SOURCE });
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.extractSourceMetadata).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "", "-5", "1e9", "Infinity", "abc", "0"])("runs nothing for a shown price of %j", async (shown) => {
+    const form = fillForm(["s1", "s2"], 0);
+    if (shown === undefined) form.delete("quotedCredits");
+    else form.set("quotedCredits", shown);
+
+    expect(await fillAiDetailsAction({}, form)).toMatchObject({ quote: 2 * PER_SOURCE });
+    expect(mocks.executeRaw).not.toHaveBeenCalled();
+    expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 
   it("skips a source confirmed after the quote and never charges above the quote", async () => {
@@ -301,6 +313,58 @@ describe("filling in details with AI", () => {
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
 
     expect(state.filled).toBe(1);
+  });
+});
+
+describe("what a paper costs", () => {
+  /** Runs the work as the meter does, and says how each run ended: free only when it throws. */
+  function watchRuns() {
+    const ended: string[] = [];
+    mocks.runMetered.mockImplementation(async (_options: unknown, work: () => Promise<unknown>) => {
+      try {
+        const value = await work();
+        ended.push("charged");
+        return { value, usage: {} };
+      } catch (error) {
+        ended.push("free");
+        throw error;
+      }
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    return ended;
+  }
+
+  it("is nothing when the AI fails, and the next paper still runs", async () => {
+    const ended = watchRuns();
+    mocks.extractSourceMetadata.mockRejectedValueOnce(new Error("provider blip"));
+
+    expect((await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE))).filled).toBe(1);
+    expect(ended).toEqual(["free", "charged"]);
+  });
+
+  it("is nothing when the details can't be saved", async () => {
+    const ended = watchRuns();
+    mocks.applyExtractedMetadata.mockRejectedValueOnce(new Error("database down"));
+
+    expect((await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE))).filled).toBe(1);
+    expect(ended).toEqual(["free", "charged"]);
+  });
+
+  it("is still charged when the AI finds nothing, or the student confirmed it meanwhile", async () => {
+    const ended = watchRuns();
+    mocks.extractSourceMetadata.mockResolvedValueOnce(null);
+    mocks.applyExtractedMetadata.mockResolvedValueOnce(false);
+
+    expect((await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE))).filled).toBe(0);
+    expect(ended).toEqual(["charged", "charged"]);
+  });
+
+  it("is charged, and counted as filled, when only the access tier fails after the save", async () => {
+    const ended = watchRuns();
+    mocks.refreshAccessTier.mockRejectedValue(new Error("database down"));
+
+    expect((await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE))).filled).toBe(2);
+    expect(ended).toEqual(["charged", "charged"]);
   });
 });
 

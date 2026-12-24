@@ -6,6 +6,11 @@ import { AttachmentCard } from "@/src/features/study-partner/ui/attachment-card"
 import { CopyMessageButton } from "@/src/features/study-partner/ui/copy-message-button";
 import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
 import {
+  QuizOfferAction,
+  QuizOfferText,
+  useMadeQuizzes,
+} from "@/src/features/study-partner/ui/quiz-offer-action";
+import {
   DegradedGroundingNote,
   ReplyProviderBadge,
   ReplyProviderLabel,
@@ -13,26 +18,20 @@ import {
 import { Badge } from "@/src/ui/badge";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type {
+  ClosedQuizOffer,
+  QuizOffer,
+} from "@/src/features/study-partner/domain/quiz-offer";
 
 import { StudyPartnerMarkdown } from "@/src/features/study-partner/ui/study-partner-markdown";
 export { StudyPartnerMarkdown };
 
-export function TypingIndicator({
-  className = "",
-  label,
-}: {
-  className?: string;
-  /**
-   * What is being waited for, when it is not just a reply. Generating a
-   * quiz takes long enough that three anonymous dots read as a hang.
-   */
-  label?: string;
-}) {
+export function TypingIndicator({ className = "" }: { className?: string }) {
   return (
     <div
       className={`flex items-center gap-2.5 ${className}`}
       role="status"
-      aria-label={label ?? "Thales is replying"}
+      aria-label="Thales is replying"
     >
       <span
         className="study-typing-dot size-1.5 rounded-full bg-faint"
@@ -46,9 +45,6 @@ export function TypingIndicator({
         className="study-typing-dot size-1.5 rounded-full bg-faint"
         style={{ animationDelay: "360ms" }}
       />
-      {label ? (
-        <span className="text-meta text-muted">{label}</span>
-      ) : null}
     </div>
   );
 }
@@ -89,10 +85,18 @@ type StudyPartnerMessageThreadProps = {
     degradedGrounding?: boolean;
     /** A quiz this reply created, rebuilt from the saved row on reload. */
     quiz?: QuizChatAction | null;
-    /** That quiz is still being generated. */
-    quizPending?: boolean;
+    /** A quiz this reply offers to make, or why it no longer can. */
+    quizOffer?: QuizOffer | ClosedQuizOffer | null;
   }>;
 };
+
+function ReplyText({ message }: { message: StudyPartnerMessageThreadProps["messages"][number] }) {
+  return message.quizOffer ? (
+    <QuizOfferText content={message.content} />
+  ) : (
+    <StudyPartnerMarkdown content={message.content} />
+  );
+}
 
 function formatTimestamp(value: Date | string) {
   return dateFormatter.format(typeof value === "string" ? new Date(value) : value);
@@ -107,8 +111,9 @@ export function StudyPartnerMessageThread({
   variant = "default",
   onAskAboutSelection,
   preferredProvider,
-  messages,
+  messages: savedMessages,
 }: StudyPartnerMessageThreadProps) {
+  const messages = useMadeQuizzes(savedMessages);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isPinnedToBottomRef = useRef(true);
   const previousMessageCountRef = useRef(messages.length);
@@ -182,13 +187,16 @@ export function StudyPartnerMessageThread({
                       <>
                         {onAskAboutSelection ? (
                           <AskAboutSelection onAsk={onAskAboutSelection}>
-                            <StudyPartnerMarkdown content={message.content} />
+                            <ReplyText message={message} />
                           </AskAboutSelection>
                         ) : (
-                          <StudyPartnerMarkdown content={message.content} />
+                          <ReplyText message={message} />
                         )}
                         {message.quiz ? (
                           <QuizActionCard quiz={message.quiz} />
+                        ) : null}
+                        {message.quizOffer ? (
+                          <QuizOfferAction offer={message.quizOffer} />
                         ) : null}
                         <div className="mt-2 flex min-w-0 items-center gap-2">
                           {message.provider ? (
@@ -214,12 +222,7 @@ export function StudyPartnerMessageThread({
                         </div>
                       </>
                     ) : (
-                      <TypingIndicator
-                        className="py-1"
-                        {...(message.quizPending
-                          ? { label: "Creating your quiz..." }
-                          : {})}
-                      />
+                      <TypingIndicator className="py-1" />
                     )}
                   </article>
                 );
@@ -291,7 +294,7 @@ export function StudyPartnerMessageThread({
                 ) : null}
                 <div className="mt-3 text-ui leading-7 text-foreground">
                   {assistant ? (
-                    <StudyPartnerMarkdown content={message.content} />
+                    <ReplyText message={message} />
                   ) : (
                     <div className="whitespace-pre-wrap">{message.content}</div>
                   )}
@@ -299,6 +302,7 @@ export function StudyPartnerMessageThread({
                 {assistant ? (
                   <>
                     {message.quiz ? <QuizActionCard quiz={message.quiz} /> : null}
+                    {message.quizOffer ? <QuizOfferAction offer={message.quizOffer} /> : null}
                     <ReplyProviderBadge
                       provider={message.provider}
                       model={message.model}

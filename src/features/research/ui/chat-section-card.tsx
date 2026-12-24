@@ -159,6 +159,11 @@ function useReadIt(projectId: string, rows: readonly CardSourceRow[], shownCredi
   const stillUnread = new Set(rows.filter((row) => row.state === "unread").map((row) => row.id));
   if ([...settling].some((id) => !stillUnread.has(id))) setSettling(new Set([...settling].filter((id) => stillUnread.has(id))));
 
+  function askAgain(id: string, credits: number) {
+    setRaised({ id, credits });
+    setRefusal({ id, message: `Reading this paper now uses ${formatAssistCost(credits)}. Press Read it again to go ahead.` });
+  }
+
   async function readIt(row: CardSourceRow<"unread">) {
     setRefusal(null);
     startReading([row.id]);
@@ -171,21 +176,22 @@ function useReadIt(projectId: string, rows: readonly CardSourceRow[], shownCredi
         setRefusal({ id: row.id, message: planned.message ?? "This paper could not be read. Try again." });
         return;
       }
-      // Never run at more than the button said.
-      if (planned.plan.cardCredits > creditsFor(row.id)) {
-        setRaised({ id: row.id, credits: planned.plan.cardCredits });
-        setRefusal({
-          id: row.id,
-          message: `Reading this paper now uses ${formatAssistCost(planned.plan.cardCredits)}. Press Read it again to go ahead.`,
-        });
+      // Never run at more than the button said. The server checks it too.
+      const shown = creditsFor(row.id);
+      if (planned.plan.cardCredits > shown) {
+        askAgain(row.id, planned.plan.cardCredits);
         return;
       }
       const progress = await runCardBatch({
-        generateNext: (skip) => generateNextMissingCardAction(projectId, skip, [row.id]),
+        generateNext: (skip) => generateNextMissingCardAction(projectId, skip, [row.id], shown),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         onProgress: () => {},
         shouldStop: () => false,
       });
+      if (progress.newCardCredits) {
+        askAgain(row.id, progress.newCardCredits);
+        return;
+      }
       const why = progress.stoppedReason ?? progress.skipped[0]?.message;
       if (why) setRefusal({ id: row.id, message: why });
       if (progress.completed > 0) setSettling((current) => new Set(current).add(row.id));

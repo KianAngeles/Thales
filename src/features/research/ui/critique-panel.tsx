@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId } from "react";
+import { useId } from "react";
 import { useRouter } from "next/navigation";
 import {
   critiqueSectionAction,
@@ -9,8 +9,11 @@ import {
 import type { CritiqueKind } from "@/src/features/research/domain/critique";
 import { SourceChip, type ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
-import { Button } from "@/src/ui/button";
-import { Spinner } from "@/src/ui/spinner";
+import {
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 
 const KIND_LABELS: Record<CritiqueKind, string> = {
   "unsupported-claim": "Unsupported claim",
@@ -32,6 +35,7 @@ export function CritiquePanel({
   text,
   savedText,
   saving,
+  price,
   sources,
 }: {
   projectId: string;
@@ -39,16 +43,20 @@ export function CritiquePanel({
   text: string;
   savedText: string;
   saving: boolean;
+  /** The most a critique of the saved text can cost, or null with none to read. */
+  price: number | null;
   sources: Map<string, ClaimSourceLabel>;
 }) {
   const ids = useId();
   const router = useRouter();
   const dirty = text !== savedText;
   const empty = savedText.trim().length === 0;
-  const [result, run, pending] = useActionState<CritiqueFormState, FormData>(
-    async (_previous, formData) => {
+  const form = usePricedAction(
+    async (previous: CritiqueFormState, formData: FormData): Promise<CritiqueFormState> => {
       try {
-        return await critiqueSectionAction({}, formData);
+        const answer = await critiqueSectionAction({}, formData);
+        // Nothing ran, so the last comments still stand.
+        return answer.quote === undefined ? answer : { ...previous, ...answer };
       } catch {
         return { message: "Critique could not be completed. Your writing is unchanged. Try again in a moment." };
       } finally {
@@ -56,8 +64,11 @@ export function CritiquePanel({
         router.refresh();
       }
     },
-    {},
+    { run: price },
+    "run",
   );
+  const { state: result, formAction: run, pending, message } = form;
+  const { usage } = useUsage();
   const outdated = result.findings !== undefined && result.reviewedText !== text;
   const blocked = saving || dirty || empty;
 
@@ -77,10 +88,17 @@ export function CritiquePanel({
           <input type="hidden" name="projectId" value={projectId} />
           <input type="hidden" name="sectionId" value={sectionId} />
           <input type="hidden" name="expectedText" value={savedText} />
-          <Button type="submit" size="sm" variant="secondary" disabled={blocked || pending} aria-describedby={`${ids}-help ${ids}-status`}>
-            {pending ? <Spinner className="size-4 animate-spin" /> : null}
-            {pending ? "Reviewing…" : result.findings !== undefined ? "Run critique again" : "Run critique"}
-          </Button>
+          <input type="hidden" name="quotedCredits" value={form.price ?? ""} />
+          <PricedSubmitButton
+            form={form}
+            label={result.findings !== undefined ? "Run critique again" : "Run critique"}
+            pendingLabel="Reviewing…"
+            variant="secondary"
+            size="sm"
+            creditsLeft={usage?.remainingCredits}
+            disabled={blocked}
+            describedBy={`${ids}-help ${ids}-status`}
+          />
         </form>
       </div>
 
@@ -96,9 +114,9 @@ export function CritiquePanel({
                 : "Available in every assistance mode. Checks claims against this section’s assigned source cards."}
       </p>
 
-      {result.message ? (
+      {message ? (
         <p role="alert" className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          {result.message}
+          {message}
         </p>
       ) : null}
 

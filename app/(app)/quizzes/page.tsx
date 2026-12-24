@@ -1,5 +1,6 @@
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
+import { missedCardsOffers } from "@/src/features/flashcards/server/missed-questions";
 import { QuizzesWorkspace } from "@/src/features/quizzes/ui/quizzes-workspace";
 import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
@@ -63,6 +64,7 @@ export default async function QuizzesPage(props: {
 
       <QuizzesWorkspace
         quizSets={quizSets}
+        missedCards={missedCardsOffers(requestedSet)}
         quizDefaults={{
           mode: preferences.defaultQuizMode,
           length: preferences.defaultQuizLength,

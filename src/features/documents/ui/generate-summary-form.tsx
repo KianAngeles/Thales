@@ -1,52 +1,43 @@
 "use client";
 
-import { useActionState } from "react";
+import { generateSummaryAction } from "@/src/features/documents/actions/summaries";
 import {
-  generateSummaryAction,
-  type SummaryFormState,
-} from "@/src/features/documents/actions/summaries";
-import { Button } from "@/src/ui/button";
-import { Spinner } from "@/src/ui/spinner";
+  FormMessage,
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 
 type GenerateSummaryFormProps = {
   documentId: string;
   hasSummary: boolean;
+  /** The most it can cost, worked out on the server. */
+  price: number;
 };
 
 export function GenerateSummaryForm({
   documentId,
   hasSummary,
+  price,
 }: GenerateSummaryFormProps) {
-  const [state, formAction, pending] = useActionState<SummaryFormState, FormData>(
-    generateSummaryAction,
-    {},
-  );
+  const form = usePricedAction(generateSummaryAction, { summary: price }, "summary");
+  const { usage } = useUsage();
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={form.formAction} className="min-w-0 space-y-4">
       <input type="hidden" name="documentId" value={documentId} />
-
-      {state.message ? (
-        <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
-          {state.message}
-        </div>
-      ) : null}
-
+      <input type="hidden" name="quotedCredits" value={form.price} />
+      <FormMessage>{form.message}</FormMessage>
       {/* Regenerating is never the next step, so it does not wear the
           page's one primary button; generating for the first time is. */}
-      <Button
-        type="submit"
+      <PricedSubmitButton
+        form={form}
+        label={hasSummary ? "Regenerate summary" : "Generate summary"}
+        pendingLabel="Generating summary..."
         variant={hasSummary ? "secondary" : "primary"}
         size={hasSummary ? "sm" : "lg"}
-        disabled={pending}
-      >
-        {pending ? <Spinner className="size-4 animate-spin" /> : null}
-        {pending
-          ? "Generating summary..."
-          : hasSummary
-            ? "Regenerate summary"
-            : "Generate summary"}
-      </Button>
+        creditsLeft={usage?.remainingCredits}
+      />
     </form>
   );
 }

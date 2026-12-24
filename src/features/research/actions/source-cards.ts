@@ -6,8 +6,13 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { readPreferences } from "@/src/features/settings/server/read";
+import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { sourceCardEstimate } from "@/src/features/research/server/source-card-cost";
 import { runMetered } from "@/src/features/usage/server/meter";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -26,7 +31,8 @@ import {
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { mergeEditedCard, readSourceCard } from "@/src/features/research/domain/source-card";
 import { MAX_BATCH_WAIT_SECONDS } from "@/src/features/research/domain/limits";
-import { getErrorMessage } from "@/src/lib/errors";
+import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
+import { getErrorMessage, PublicError } from "@/src/lib/errors";
 import { aiNotSetUp, ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
 
@@ -51,6 +57,8 @@ export type SourceCardFormState = {
   confirmationRequired?: boolean;
   /** Set only on a completed write, so the panel knows to close. */
   saved?: boolean;
+  /** Today's price: with the confirmation, or when it is above the one shown. */
+  quote?: number;
 };
 
 /**
@@ -61,6 +69,30 @@ export type SourceCardFormState = {
  * already inside the prompt this builds.
  */
 const cardEstimate = sourceCardEstimate;
+
+/** Every card is held at its price, never charged more, and free when it fails. */
+function cardMeter(appUser: { id: string; timeZone: string | null }, estimate: UsageEstimate) {
+  return {
+    userId: appUser.id,
+    timeZone: appUser.timeZone,
+    feature: UsageFeature.RESEARCH_SOURCE_CARD,
+    estimate,
+    capChargeAtHold: true,
+    storeChargedCredits: true,
+    waiveOnFailure: true,
+  };
+}
+
+/** Called inside the metered work, so a card that can't be kept costs nothing. */
+async function keepCard(
+  userId: string,
+  sourceId: string,
+  card: Parameters<typeof saveSourceCard>[2],
+) {
+  if (!(await saveSourceCard(userId, sourceId, card))) {
+    throw new PublicError("That source could not be found.", "NOT_FOUND");
+  }
+}
 
 export async function generateSourceCardAction(
   _prevState: SourceCardFormState,
@@ -105,18 +137,20 @@ export async function generateSourceCardAction(
     };
   }
 
+  const estimate = cardEstimate();
+
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
+
   const project = await readOwnedProject(appUser.id, source.projectId);
 
   try {
-    const metered = await runMetered(
-      {
-        userId: appUser.id,
-        timeZone: appUser.timeZone,
-        feature: UsageFeature.RESEARCH_SOURCE_CARD,
-        estimate: cardEstimate(),
-      },
-      async () =>
-        generateSourceCardFromText(
+    await runMetered(cardMeter(appUser, estimate), async () =>
+      keepCard(
+        appUser.id,
+        source.id,
+        await generateSourceCardFromText(
           {
             title: source.title,
             extractedText: source.document?.extractedText ?? "",
@@ -126,9 +160,8 @@ export async function generateSourceCardAction(
           },
           (await readPreferences(appUser.id)).preferredProvider,
         ),
+      ),
     );
-
-    await saveSourceCard(appUser.id, source.id, metered.value);
   } catch (error) {
     return {
       message: getErrorMessage(
@@ -186,12 +219,19 @@ export async function generateSourceCardFromPdfAction(
     };
   }
 
+  const estimate = cardEstimate();
+
   if (formData.get("confirmed") !== "true") {
     return {
       confirmationRequired: true,
+      quote: estimate.credits,
       message:
-        "This will spend one of your Gemini requests for today — they are limited and shared with chat, summaries, flashcards and quizzes. It is the only way to read a scanned PDF.",
+        `This will spend one of your Gemini requests for today — they are limited and shared with chat, summaries, flashcards and quizzes. It is the only way to read a scanned PDF. It also uses ${formatAssistCost(estimate.credits)}.`,
     };
+  }
+
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
   }
 
   const project = await readOwnedProject(appUser.id, source.projectId);
@@ -215,15 +255,11 @@ export async function generateSourceCardFromPdfAction(
       };
     }
 
-    const metered = await runMetered(
-      {
-        userId: appUser.id,
-        timeZone: appUser.timeZone,
-        feature: UsageFeature.RESEARCH_SOURCE_CARD,
-        estimate: cardEstimate(),
-      },
-      async () =>
-        generateSourceCardFromPdf({
+    await runMetered(cardMeter(appUser, estimate), async () =>
+      keepCard(
+        appUser.id,
+        source.id,
+        await generateSourceCardFromPdf({
           title: source.title,
           extractedText: "",
           extractionStatus: source.document?.extractionStatus ?? DocumentExtractionStatus.INSUFFICIENT,
@@ -231,9 +267,8 @@ export async function generateSourceCardFromPdfAction(
           field: project?.field ?? null,
           file,
         }),
+      ),
     );
-
-    await saveSourceCard(appUser.id, source.id, metered.value);
   } catch (error) {
     return {
       message: getErrorMessage(
@@ -382,7 +417,9 @@ export type NextCardResult =
       remaining: number;
     }
   /** Every remaining source would fail the same way. Stop the batch. */
-  | { status: "stopped"; message: string; reason?: "out-of-credits" };
+  | { status: "stopped"; message: string; reason?: "out-of-credits" }
+  /** One card now costs more than the student was shown. They decide again. */
+  | { status: "stopped"; message: string; reason: "price-changed"; quote: number };
 
 /**
  * One card of a batch: the next source still missing one.
@@ -397,11 +434,15 @@ export type NextCardResult =
  *
  * Each call is metered on its own, exactly as the batch always was, so a limit
  * reached halfway keeps every card already written.
+ *
+ * `quotedCredits` is the price of one card the student was shown. It is checked
+ * before every card and can only stop the batch: the hold is today's price.
  */
 export async function generateNextMissingCardAction(
   projectId: string,
   skipSourceIds: string[] = [],
   onlySourceIds?: string[],
+  quotedCredits?: number,
 ): Promise<NextCardResult> {
   const appUser = await requireOnboardedAppUser();
 
@@ -443,37 +484,39 @@ export async function generateNextMissingCardAction(
     return { status: "done" };
   }
 
-  try {
-    const metered = await runMetered(
-      {
-        userId: appUser.id,
-        timeZone: appUser.timeZone,
-        feature: UsageFeature.RESEARCH_SOURCE_CARD,
-        estimate: cardEstimate(),
-      },
-      async () =>
-        generateSourceCardFromText(
-          {
-            title: source.title,
-            extractedText: source.document?.extractedText ?? "",
-            extractionStatus: DocumentExtractionStatus.READY,
-            researchQuestion: project.researchQuestion ?? null,
-            field: project.field ?? null,
-          },
-          (await readPreferences(appUser.id)).preferredProvider,
-        ),
-    );
+  const estimate = cardEstimate();
+  const shown = typeof quotedCredits === "number" ? parseQuotedCredits(String(quotedCredits)) : 0;
 
-    await saveSourceCard(appUser.id, source.id, metered.value);
-    revalidatePath(`/research/${project.id}`);
-
+  if (estimate.credits > shown) {
     return {
-      status: "saved",
-      sourceId: source.id,
-      title: source.title,
-      partialRead: metered.value.partialRead,
-      remaining: pending.length - 1,
+      status: "stopped",
+      reason: "price-changed",
+      message: PRICE_CHANGED_MESSAGE,
+      quote: estimate.credits,
     };
+  }
+
+  let partialRead: boolean;
+
+  try {
+    const metered = await runMetered(cardMeter(appUser, estimate), async () => {
+      const card = await generateSourceCardFromText(
+        {
+          title: source.title,
+          extractedText: source.document?.extractedText ?? "",
+          extractionStatus: DocumentExtractionStatus.READY,
+          researchQuestion: project.researchQuestion ?? null,
+          field: project.field ?? null,
+        },
+        (await readPreferences(appUser.id)).preferredProvider,
+      );
+
+      await keepCard(appUser.id, source.id, card);
+
+      return card.partialRead;
+    });
+
+    partialRead = metered.value;
   } catch (error) {
     // The allowance is the student's, not the source's: every remaining card
     // would be refused the same way.
@@ -518,6 +561,16 @@ export async function generateNextMissingCardAction(
       remaining: pending.length - 1,
     };
   }
+
+  revalidatePath(`/research/${project.id}`);
+
+  return {
+    status: "saved",
+    sourceId: source.id,
+    title: source.title,
+    partialRead,
+    remaining: pending.length - 1,
+  };
 }
 
 // --- Correcting a card by hand ------------------------------------------

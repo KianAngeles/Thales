@@ -195,6 +195,7 @@ export function SectionEditor({
   sources,
   assist,
   initialMode,
+  critiquePrice = null,
   remainingCredits,
   allowanceCredits,
   position,
@@ -208,6 +209,8 @@ export function SectionEditor({
   /** The picker's view of this section, read on the server. */
   assist: SectionAssist | null;
   initialMode?: DraftAssistMode;
+  /** The most a critique of the saved text can cost. Without it, critique can't run. */
+  critiquePrice?: number | null;
   remainingCredits: number;
   allowanceCredits: number;
 }) {
@@ -655,6 +658,7 @@ export function SectionEditor({
         text={text}
         savedText={basis}
         saving={pending}
+        price={critiquePrice}
         sources={sources}
       />
     </article>

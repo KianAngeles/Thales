@@ -20,6 +20,7 @@ import {
   SpinnerIcon,
   UploadIcon,
 } from "@/src/features/study-partner/ui/icons";
+import { ChatMessagePriceLine } from "@/src/features/usage/ui/chat-message-price-line";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
 import { maxStudyPartnerMessageCharacters } from "@/src/features/study-partner/domain/message";
@@ -96,6 +97,8 @@ type StudyPartnerComposerProps = {
   }) => void;
   sending?: boolean;
   sendError?: string | null;
+  /** The most the next message can cost. Null: not known yet. Left out: no line. */
+  messagePrice?: number | null;
   ref?: Ref<StudyPartnerComposerHandle>;
 };
 
@@ -115,6 +118,7 @@ export function StudyPartnerComposer({
   onSendMessage,
   sending = false,
   sendError = null,
+  messagePrice,
   ref,
 }: StudyPartnerComposerProps) {
   const [state, formAction, pending] = useActionState<
@@ -410,6 +414,7 @@ export function StudyPartnerComposer({
               maxLength={maxStudyPartnerMessageCharacters}
               rows={2}
               placeholder={placeholder}
+              aria-describedby={messagePrice ? "study-partner-message-price" : undefined}
               onKeyDown={handleTextareaKeyDown}
               onInput={handleTextareaInput}
               className="resize-none bg-transparent p-0 text-reading text-foreground placeholder:text-faint"
@@ -461,6 +466,10 @@ export function StudyPartnerComposer({
             </div>
           </form>
         </div>
+
+        {messagePrice === undefined ? null : (
+          <ChatMessagePriceLine id="study-partner-message-price" credits={messagePrice} className="mt-1.5" />
+        )}
 
         {allowDocumentSelection ? (
           <form ref={uploadFormRef} onSubmit={submitUpload} className="hidden">

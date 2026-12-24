@@ -1,12 +1,15 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
-  generateSynthesisAction,
-  type SynthesisFormState,
-} from "@/src/features/research/actions/synthesis";
+  FormMessage,
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import { generateSynthesisAction } from "@/src/features/research/actions/synthesis";
 import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
 import { Dialog } from "@/src/ui/dialog";
@@ -24,6 +27,7 @@ export function SynthesisPanel({
   projectId,
   qualifyingCount,
   hasResult,
+  price,
   remainingCredits,
   allowanceCredits,
   children,
@@ -32,16 +36,17 @@ export function SynthesisPanel({
   /** Sources that would actually enter the pack. */
   qualifyingCount: number;
   hasResult: boolean;
+  /** The most a run can cost, or null when this tab isn't open or can't run. */
+  price: number | null;
   /** Read live from the usage period, not estimated. */
   remainingCredits: number;
   allowanceCredits: number;
   /** The rendered artifacts, built on the server. */
   children: ReactNode;
 }) {
-  const [state, formAction, pending] = useActionState<
-    SynthesisFormState,
-    FormData
-  >(generateSynthesisAction, {});
+  const form = usePricedAction(generateSynthesisAction, { run: price }, "run");
+  const { state, formAction, pending, message } = form;
+  const { usage } = useUsage();
   const [confirming, setConfirming] = useState(false);
 
   const belowThreshold = qualifyingCount < MIN_SYNTHESIS_SOURCES;
@@ -66,11 +71,7 @@ export function SynthesisPanel({
           </p>
         ) : null}
 
-        {state.message ? (
-          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-            {state.message}
-          </p>
-        ) : null}
+        <FormMessage>{message}</FormMessage>
 
         {state.excluded && state.excluded.length > 0 ? (
           <div className="rounded-panel border border-border bg-surface px-4 py-3">
@@ -102,12 +103,15 @@ export function SynthesisPanel({
           ) : (
             <form action={formAction}>
               <input type="hidden" name="projectId" value={projectId} />
-              <Button type="submit" size="sm" disabled={pending || belowThreshold}>
-                {pending ? <Spinner className="size-4 animate-spin" /> : null}
-                {pending
-                  ? "Synthesising..."
-                  : `Synthesise ${qualifyingCount} source${qualifyingCount === 1 ? "" : "s"}`}
-              </Button>
+              <input type="hidden" name="quotedCredits" value={form.price ?? ""} />
+              <PricedSubmitButton
+                form={form}
+                label={`Synthesise ${qualifyingCount} source${qualifyingCount === 1 ? "" : "s"}`}
+                pendingLabel="Synthesising..."
+                size="sm"
+                creditsLeft={usage?.remainingCredits}
+                disabled={belowThreshold}
+              />
             </form>
           )}
 
@@ -138,10 +142,11 @@ export function SynthesisPanel({
 
         <form
           action={formAction}
-          className="mt-6 flex justify-end gap-3"
+          className="mt-6 flex flex-wrap items-center justify-end gap-3"
           onSubmit={() => setConfirming(false)}
         >
           <input type="hidden" name="projectId" value={projectId} />
+          <input type="hidden" name="quotedCredits" value={form.price ?? ""} />
           <Button
             type="button"
             variant="secondary"
@@ -149,7 +154,13 @@ export function SynthesisPanel({
           >
             Keep what I have
           </Button>
-          <Button type="submit">Regenerate</Button>
+          <PricedSubmitButton
+            form={form}
+            label="Regenerate"
+            pendingLabel="Synthesising..."
+            size="md"
+            creditsLeft={usage?.remainingCredits}
+          />
         </form>
       </Dialog>
     </div>

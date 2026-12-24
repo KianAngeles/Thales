@@ -94,6 +94,7 @@ function coachForm(overrides: Record<string, string> = {}) {
   const form = new FormData();
   form.set("projectId", "p1");
   form.set("topic", "Teacher workload and burnout");
+  form.set("quotedCredits", "1");
   for (const [key, value] of Object.entries(overrides)) {
     form.set(key, value);
   }
@@ -141,11 +142,12 @@ describe("running the coach", () => {
   it("holds for the prompt the coach sends, not a flat guess (#101)", async () => {
     // The hold used to be `estimateGeneration({ documents: [] })`, a flat
     // 1,200-character prompt, and RESEARCH_WRITING settled above its hold on
-    // every run measured. It is sized from the exact input the run is given.
+    // every run measured. It is sized from the input the run is given, with
+    // the longest topic allowed so the shown price holds for any topic.
     await runQuestionCoachAction({}, coachForm());
 
     const [coachInput] = mocks.runQuestionCoach.mock.calls[0];
-    expect(mocks.coachRequestSize).toHaveBeenCalledWith(coachInput);
+    expect(mocks.coachRequestSize).toHaveBeenCalledWith({ ...coachInput, topic: "x".repeat(500) });
     expect(mocks.estimatePromptGeneration).toHaveBeenCalledWith({
       promptChars: 3_000,
       maxOutputTokens: 4_096,
@@ -211,13 +213,32 @@ describe("keeping the run across a reload", () => {
   });
 
   it("shows the fresh run even if persisting it failed", async () => {
-    // The student paid for this generation. A failed write loses the reload,
-    // which is bad; refusing to render what was already generated is worse.
+    // A failed write loses the reload, which is bad; refusing to render what
+    // was already generated is worse.
     mocks.saveCoachRun.mockRejectedValue(new Error("write failed"));
 
     const state = await runQuestionCoachAction({}, coachForm());
 
     expect(state.result?.candidates).toHaveLength(3);
+  });
+
+  it("gives no answer, for free, when the project was deleted meanwhile", async () => {
+    // Shown anyway, the coach could be used again and again without paying.
+    mocks.saveCoachRun.mockResolvedValue(false);
+    let ended = "";
+    mocks.runMetered.mockImplementation(async (options: { waiveOnFailure?: boolean }, run: () => unknown) => {
+      try {
+        return { value: await run(), usage: {} };
+      } catch (error) {
+        ended = options.waiveOnFailure ? "free" : "charged";
+        throw error;
+      }
+    });
+
+    expect(await runQuestionCoachAction({}, coachForm())).toEqual({
+      topic: "Teacher workload and burnout", message: "That project could not be found.",
+    });
+    expect(ended).toBe("free");
   });
 });
 

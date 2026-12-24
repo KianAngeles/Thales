@@ -20,6 +20,7 @@ import { ChapterPartControls } from "@/src/features/research/ui/chapter-part-con
 import { BriefEditor } from "@/src/features/research/ui/brief-editor";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionBriefCard } from "@/src/features/research/ui/section-brief-card";
+import type { OutlinePrices } from "@/src/features/research/server/prices";
 import { SectionRow } from "@/src/features/research/ui/section-row";
 import type { AssignableNoteRow } from "@/src/features/research/ui/note-assignment";
 import { OutlineControls } from "@/src/features/research/ui/outline-panel";
@@ -55,6 +56,7 @@ export function OutlineBoard({
   hasResearchQuestion,
   hasSynthesis,
   wordTarget,
+  prices = null,
   remainingCredits,
   allowanceCredits,
 }: {
@@ -74,6 +76,8 @@ export function OutlineBoard({
   hasSynthesis: boolean;
   /** The project's suggested total, for the word-target strip. */
   wordTarget: number;
+  /** What the briefs can cost. Null when this tab isn't open: none can be written. */
+  prices?: OutlinePrices | null;
   remainingCredits: number;
   allowanceCredits: number;
 }) {
@@ -122,6 +126,7 @@ export function OutlineBoard({
         qualifyingCount={qualifyingSourceIds.length}
         hasResearchQuestion={hasResearchQuestion}
         hasSynthesis={hasSynthesis}
+        price={prices?.all ?? null}
         remainingCredits={remainingCredits}
         allowanceCredits={allowanceCredits}
       />
@@ -203,6 +208,7 @@ export function OutlineBoard({
                       hasBrief={brief !== null}
                       briefEdited={chapter.briefEditedAt !== null}
                       hasSynthesis={hasSynthesis}
+                      briefPrice={prices?.briefs[chapter.id] ?? null}
                     >
                       <p className="text-meta text-muted">
                         {`${words.toLocaleString()} words written across ${chapterParts.length} part${chapterParts.length === 1 ? "" : "s"}`}
@@ -260,6 +266,7 @@ export function OutlineBoard({
                                   hasBrief={partBrief !== null}
                                   briefEdited={part.briefEditedAt !== null}
                                   hasSynthesis={hasSynthesis}
+                                  briefPrice={prices?.briefs[part.id] ?? null}
                                 >
                                   {partBrief ? (
                                     <BriefEditor

@@ -19,6 +19,7 @@ import {
   streamStudyPartnerReply,
 } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
+import { parseQuotedCredits } from "@/src/features/documents/domain/study-set-size";
 import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { projectChatScope } from "@/src/features/research/server/chats";
@@ -184,22 +185,22 @@ type ReplyInput = {
   newSessionData: Prisma.ChatSessionUncheckedCreateInput;
   /** Either re-ask: after a flag, or with every paper. */
   askAgain: boolean;
-  /** An ask-again turn runs only if it costs no more than the student confirmed. */
-  maxCredits?: number;
+  /** What the student confirmed, for an ask-again turn: it runs only if it costs no more. */
+  quotedCredits?: number;
 };
 
 // Everything after the turn is composed: the quote check, metering, the saves
 // and the stream. A normal turn and an ask-again turn both come through here.
 async function runMeteredReply(input: ReplyInput) {
   const selectSession = { id: true, title: true, updatedAt: true } as const;
-  const { appUser, finalizeResponse, projectId, scope, plan, modelMessage, userContent, estimate, existingSessionId, newSessionData, askAgain, maxCredits } = input;
+  const { appUser, finalizeResponse, projectId, scope, plan, modelMessage, userContent, estimate, existingSessionId, newSessionData, askAgain, quotedCredits } = input;
   // Changes when other papers are sent than planned: the providers with room
   // for more all failed, or Gemini's day reset in between.
   let { context, history } = plan.sent;
   // The quote check comes before anything is metered or saved: an estimate
   // above what the student confirmed means nothing runs and the new price goes
-  // back to them.
-  if (maxCredits !== undefined && estimate.credits > maxCredits) {
+  // back to them. An ordinary message has no price to confirm.
+  if (askAgain && estimate.credits > parseQuotedCredits(String(quotedCredits))) {
     return finalizeResponse(NextResponse.json(
       { message: "The price changed. Review it and confirm again.", quote: estimate.credits },
       { status: 409 },
@@ -208,22 +209,24 @@ async function runMeteredReply(input: ReplyInput) {
 
   const preferences = await readPreferences(appUser.id);
 
+  const meterInput = {
+    userId: appUser.id,
+    timeZone: appUser.timeZone,
+    feature: UsageFeature.CHAT,
+    estimate,
+    // Project chats read source cards, never a PDF file.
+    needsGemini: needsGemini(),
+  };
   let turn;
 
   try {
     // Before the stream opens, and that ordering is the whole point: a 429
     // has to be a status code the client can read, not an error object
     // arriving inside a response it already committed to rendering.
-    turn = await beginMeteredTurn({
-      userId: appUser.id,
-      timeZone: appUser.timeZone,
-      feature: UsageFeature.CHAT,
-      estimate,
-      // Project chats read source cards, never a PDF file.
-      needsGemini: needsGemini(),
+    turn = await (askAgain
       // The student confirmed "up to N credits"; an ask-again turn never costs more.
-      ...(askAgain ? { capChargeAtHold: true } : {}),
-    });
+      ? beginMeteredTurn({ ...meterInput, capChargeAtHold: true, storeChargedCredits: true })
+      : beginMeteredTurn(meterInput));
   } catch (error) {
     if (isUsageLimitError(error)) {
       return finalizeResponse(
@@ -257,7 +260,7 @@ async function runMeteredReply(input: ReplyInput) {
           select: selectSession,
         });
   } catch (error) {
-    await turn.settle().catch((settleError: unknown) => {
+    await turn.settle({ waive: true }).catch((settleError: unknown) => {
       console.error("[research.chat] could not release usage after a write failure:", settleError);
     });
     if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2003")) {
@@ -535,7 +538,7 @@ export async function POST(request: NextRequest) {
       existingSessionId: sessionId,
       newSessionData,
       askAgain: true,
-      maxCredits: quotedCredits as number,
+      quotedCredits: quotedCredits as number,
     });
   }
 

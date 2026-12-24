@@ -8,9 +8,12 @@ import { historyTextForCard } from "@/src/features/research/server/chat-search";
 import { trimHistory } from "@/src/features/research/domain/trim-history";
 import { prisma } from "@/src/lib/db/client";
 
+/** How many earlier messages a research turn sends the model. */
+export const HISTORY_WINDOW = 12;
+
 /** `researchSourceIds`: the papers a reply was given, which its stored [S2] counts in. */
 export type HistoryMessage = { id: string; role: string; content: string; researchSourceIds?: readonly string[] | null };
-type HistoryPack = { sourceIds: string[]; findingIdsBySource?: Record<string, string[]>; notSent?: readonly { id: string; cite: string }[] };
+export type HistoryPack = { sourceIds: string[]; findingIdsBySource?: Record<string, string[]>; notSent?: readonly { id: string; cite: string }[] };
 
 // A saved reply stores [@source#finding], and [S2] counted in the papers it
 // was given; the model is shown this pack's [S2.3] instead, since the
@@ -51,6 +54,15 @@ export function historyForModel(
 
 export type ResearchHistory = { role: "USER" | "ASSISTANT"; content: string }[];
 
+/** The history for messages and flags already read, trimmed, per pack. */
+export function researchHistoryFrom(
+  messages: readonly HistoryMessage[],
+  flags: readonly { messageId: string; reason: ChatReplyFlagReason }[],
+): (pack: HistoryPack) => ResearchHistory {
+  const reasons = new Map(flags.map((flag) => [flag.messageId, flag.reason]));
+  return (pack) => trimHistory(historyForModel(messages, reasons, pack));
+}
+
 /**
  * The history the model sees for messages (oldest first), with this student's
  * flags applied, then trimmed. The messages route and both ask-again modes
@@ -64,6 +76,5 @@ export async function buildResearchHistory(
   const flags = ids.length
     ? await prisma.chatReplyFlag.findMany({ where: { userId, messageId: { in: ids } }, select: { messageId: true, reason: true } })
     : [];
-  const reasons = new Map(flags.map((flag) => [flag.messageId, flag.reason]));
-  return (pack) => trimHistory(historyForModel(messages, reasons, pack));
+  return researchHistoryFrom(messages, flags);
 }

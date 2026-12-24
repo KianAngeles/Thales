@@ -119,6 +119,10 @@ function refused(label: string, status: number, message: string, retryAfter?: st
   };
 }
 
+/** One step at the price the student was shown. */
+const nextCard = (projectId: string, skip?: string[], only?: string[]) =>
+  generateNextMissingCardAction(projectId, skip, only, 100);
+
 beforeEach(() => {
   for (const mock of Object.values(mocks)) {
     mock.mockReset();
@@ -242,7 +246,7 @@ describe("the plan", () => {
 
 describe("one step of the batch", () => {
   it("writes exactly one card, metered, and says how many remain", async () => {
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(mocks.generateSourceCardFromText).toHaveBeenCalledTimes(1);
     expect(mocks.runMetered).toHaveBeenCalledWith(
@@ -260,7 +264,7 @@ describe("one step of the batch", () => {
   });
 
   it("passes over the sources the page has already skipped", async () => {
-    await generateNextMissingCardAction("p1", ["s1"]);
+    await nextCard("p1", ["s1"]);
 
     expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run);
   });
@@ -268,45 +272,45 @@ describe("one step of the batch", () => {
   it("says done when nothing is left", async () => {
     mocks.listSourcesNeedingCards.mockResolvedValue([]);
 
-    expect(await generateNextMissingCardAction("p1")).toEqual({ status: "done" });
+    expect(await nextCard("p1")).toEqual({ status: "done" });
   });
 
   it("reads pending sources owner-scoped, whatever the skip list names", async () => {
-    await generateNextMissingCardAction("p1", ["someone-elses-source"]);
+    await nextCard("p1", ["someone-elses-source"]);
 
     expect(mocks.readOwnedProject).toHaveBeenCalledWith("user-1", "p1");
     expect(mocks.listSourcesNeedingCards).toHaveBeenCalledWith("user-1", "p1");
   });
 
   it("reads only the chosen sources when onlySourceIds is given", async () => {
-    const result = await generateNextMissingCardAction("p1", [], ["s3", "elsewhere"]);
+    const result = await nextCard("p1", [], ["s3", "elsewhere"]);
 
     expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s3", run);
     expect(result).toMatchObject({ status: "saved", sourceId: "s3", remaining: 0 });
   });
 
   it("is done when none of the chosen sources is pending", async () => {
-    expect(await generateNextMissingCardAction("p1", [], ["nope"])).toEqual({ status: "done" });
+    expect(await nextCard("p1", [], ["nope"])).toEqual({ status: "done" });
   });
 
   it("treats an empty or malformed onlySourceIds as absent", async () => {
-    await generateNextMissingCardAction("p1", [], []);
+    await nextCard("p1", [], []);
     expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
-    await generateNextMissingCardAction("p1", [], "s3" as unknown as string[]);
+    await nextCard("p1", [], "s3" as unknown as string[]);
     expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
   });
 
   it("refuses a project that is not the caller's, before any provider", async () => {
     mocks.readOwnedProject.mockResolvedValue(null);
 
-    const result = await generateNextMissingCardAction("p-stranger");
+    const result = await nextCard("p-stranger");
 
     expect(result.status).toBe("stopped");
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 
   it("ignores a skip list that is not a list of strings", async () => {
-    await generateNextMissingCardAction("p1", [42, null, "s1"] as never);
+    await nextCard("p1", [42, null, "s1"] as never);
 
     expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run);
   });
@@ -318,7 +322,7 @@ describe("what a step tells the page to do after a refusal", () => {
       providerChainError([refused("Groq", 429, "Rate limit reached.", "42")]),
     );
 
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(result).toMatchObject({ status: "wait", sourceId: "s1", retryAfterSeconds: 42 });
     expect(mocks.saveSourceCard).not.toHaveBeenCalled();
@@ -331,7 +335,7 @@ describe("what a step tells the page to do after a refusal", () => {
       ),
     );
 
-    expect((await generateNextMissingCardAction("p1")).status).toBe("stopped");
+    expect((await nextCard("p1")).status).toBe("stopped");
   });
 
   it("skips a paper too large for every provider, so the rest can still run", async () => {
@@ -341,7 +345,7 @@ describe("what a step tells the page to do after a refusal", () => {
       ),
     );
 
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(result).toMatchObject({ status: "skipped", sourceId: "s1", remaining: 2 });
     expect((result as { message: string }).message).toMatch(/waiting won't help/);
@@ -352,7 +356,7 @@ describe("what a step tells the page to do after a refusal", () => {
       new FabricatedCitationError(["Reyes (2019)"]),
     );
 
-    expect((await generateNextMissingCardAction("p1")).status).toBe("skipped");
+    expect((await nextCard("p1")).status).toBe("skipped");
   });
 
   it("stops when every provider is misconfigured, since every card would fail", async () => {
@@ -365,7 +369,7 @@ describe("what a step tells the page to do after a refusal", () => {
       ),
     );
 
-    expect((await generateNextMissingCardAction("p1")).status).toBe("stopped");
+    expect((await nextCard("p1")).status).toBe("stopped");
   });
 
   it("stops at the usage limit with the meter's own message", async () => {
@@ -375,7 +379,7 @@ describe("what a step tells the page to do after a refusal", () => {
       } as never),
     );
 
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(result.status).toBe("stopped");
     expect((result as { message: string }).message).toMatch(/daily AI allowance/);
@@ -385,7 +389,7 @@ describe("what a step tells the page to do after a refusal", () => {
   it("gives no reason for other stops", async () => {
     mocks.readOwnedProject.mockResolvedValue(null);
 
-    expect(await generateNextMissingCardAction("p1")).not.toHaveProperty("reason");
+    expect(await nextCard("p1")).not.toHaveProperty("reason");
   });
 });
 

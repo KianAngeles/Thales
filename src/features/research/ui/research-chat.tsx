@@ -18,6 +18,7 @@ import { ChatSectionCard } from "@/src/features/research/ui/chat-section-card";
 import { ChatNoSourcesCard } from "@/src/features/research/ui/chat-no-sources-card";
 import { PAPER_SEARCH_INTENT } from "@/src/features/research/domain/paper-search-intent";
 import { useKeepChatPlace } from "@/src/features/research/ui/use-keep-chat-place";
+import { ChatMessagePriceLine } from "@/src/features/usage/ui/chat-message-price-line";
 import { Button } from "@/src/ui/button";
 import { useResearchContextPanel } from "@/src/features/research/ui/project-context-panel";
 import { ASK_AGAIN_INTENT, ASK_ALL_INTENT } from "@/src/features/research/domain/reply-flags";
@@ -45,6 +46,8 @@ export type ResearchChatProps = {
   totalSourceCount?: number;
   /** Readable papers a chat question can use, for "answered from N of M"; a saved reply brings a fresher one. */
   availableCount?: number;
+  /** The most the next message can cost, when the page worked it out. */
+  messagePrice?: number | null;
   launchToken?: string;
   sessionId?: string;
   /** Shown by the workspace's top bar, not by the chat itself. */
@@ -74,7 +77,7 @@ function readFindingIdsBySource(value: unknown): Record<string, string[]> | unde
 }
 
 export function ResearchChat({
-  projectId, sourceCount, totalSourceCount = sourceCount, availableCount: initialAvailable, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], timeZone, onChatCreated,
+  projectId, sourceCount, totalSourceCount = sourceCount, availableCount: initialAvailable, messagePrice = null, launchToken, sessionId, initialTurns = NO_TURNS, sources, findingLocations, writeSections = [], timeZone, onChatCreated,
 }: ResearchChatProps) {
   const router = useRouter();
   const [turns, setTurns] = useState<ResearchChatTurn[]>(initialTurns);
@@ -444,12 +447,12 @@ export function ResearchChat({
       {turns.length === 0 && !launchToken ? (
         <p className="text-ui text-muted">Start by asking a question, or say “find papers on …”.</p>
       ) : null}
-      <div ref={composerRef} className="sticky bottom-0 bg-background pb-4 pt-3.5">
+      <div ref={composerRef} className="sticky bottom-0 bg-background pb-2 pt-3.5">
         <form className={composerSurfaceClass} onSubmit={(event) => { event.preventDefault(); void send(draft, findPapers ? PAPER_SEARCH_INTENT : undefined); }}>
           <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}
             disabled={sending}
             className={composerTextareaClass} aria-label="Ask about your sources"
-            aria-describedby={composerId + "-hint" + (showCounter ? " " + composerId + "-count" : "")}
+            aria-describedby={composerId + "-hint" + (messagePrice ? " " + composerId + "-price" : "") + (showCounter ? " " + composerId + "-count" : "")}
             aria-invalid={overLimit || undefined}
             placeholder="Ask about this project’s sources, or say “find papers on …”"
             onKeyDown={submitComposerOnEnter} />
@@ -482,6 +485,7 @@ export function ResearchChat({
             </span>
           </div>
         </form>
+        <ChatMessagePriceLine id={composerId + "-price"} credits={messagePrice} className="mt-1.5" />
       </div>
     </article>
   );

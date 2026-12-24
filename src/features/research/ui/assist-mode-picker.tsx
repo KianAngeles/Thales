@@ -23,6 +23,7 @@ import {
   formatAssistCost,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
+import { creditShortage } from "@/src/features/usage/domain/credit-shortage";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { RESEARCH_DRAFT_MODE_OPTIONS } from "@/src/features/settings/domain/defaults";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -188,9 +189,9 @@ export function AssistModePicker({
         ? unavailableReason(current, currentOffer.reason)
         : heldBack(current)
           ? blockedReason
-          : hold !== undefined && hold > remainingCredits
-          ? `This needs up to ${numberFormat.format(hold)} credits and you have ${numberFormat.format(remainingCredits)} left today.`
-          : null;
+          : hold !== undefined
+            ? creditShortage(hold, remainingCredits)
+            : null;
   const generationDisabled = busy || blocked !== null || hold === undefined || needsDraftConfirmation;
 
   function pick(mode: DraftAssistMode) {
@@ -389,9 +390,7 @@ export function AssistModePicker({
               <span className="tabular-nums">
                 {`We set aside up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
               </span>{" "}
-              {current === DraftAssistMode.DRAFT
-                ? "Your charge is limited to this amount."
-                : "You're charged for actual usage."}
+              Your charge is limited to this amount.
             </p>
           ) : null}
 

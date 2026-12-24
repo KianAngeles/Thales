@@ -11,21 +11,22 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { prisma } from "@/src/lib/db/client";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
 import {
   MAX_PARTS_PER_CHAPTER,
   MAX_SECTIONS_PER_PROJECT,
 } from "@/src/features/research/domain/limits";
 import { isChapter } from "@/src/features/research/domain/outline-tree";
-import { menuParts, OPENING_PART } from "@/src/features/research/domain/template-parts";
+import { menuParts } from "@/src/features/research/domain/template-parts";
 import {
-  buildSynthesisDigest,
   readSectionBrief,
   type SectionBrief,
 } from "@/src/features/research/domain/outline";
 import {
-  readGapAnalysis,
   readThemeMap,
 } from "@/src/features/research/domain/synthesis";
 import {
@@ -41,7 +42,6 @@ import {
   addedSectionWordTarget,
   defaultWordTarget,
   deriveSlot,
-  getTemplateSlots,
   sectionWordTarget,
 } from "@/src/features/research/domain/templates";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -52,10 +52,8 @@ import {
 } from "@/src/features/research/server/source-pack";
 import {
   createSkeleton,
-  outlineRequestSize,
   runOutlineBriefs,
   runSingleBrief,
-  type BriefTarget,
 } from "@/src/features/research/server/outline";
 import {
   addStandardParts,
@@ -73,7 +71,13 @@ import {
   setWordTarget,
   updateBrief,
 } from "@/src/features/research/server/sections";
-import { getErrorMessage } from "@/src/lib/errors";
+import { briefPrice, outlinePrice } from "@/src/features/research/server/prices";
+import {
+  briefInputFor,
+  briefTargets,
+  outlineInputFor,
+} from "@/src/features/research/server/run-inputs";
+import { getErrorMessage, PublicError } from "@/src/lib/errors";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Building the outline, and everything a student can do to it afterwards.
@@ -99,6 +103,8 @@ export type OutlineFormState = {
   preservedEdits?: number;
   /** A neutral outcome to show, e.g. "Added 2 parts." or "Already up to date." */
   notice?: string;
+  /** Today's price, sent back when it is above the one the student was shown. */
+  quote?: number;
 };
 
 /**
@@ -145,55 +151,14 @@ export async function createOutlineAction(
   };
 }
 
-/**
- * The pack, the digest, and the targets one brief generation needs.
- *
- * `sectionId` decides the grounding (#108, approved 21 September 2026):
- * with it, only the sources assigned to that section, and only the synthesis
- * claims those sources wholly support; without it, the whole project pack.
- */
-async function buildBriefInput(
-  userId: string,
-  projectId: string,
-  targets: BriefTarget[],
-  sectionId?: string,
-) {
-  const [project, pack, artifacts] = await Promise.all([
-    readOwnedProject(userId, projectId),
+/** What a brief run reads besides the outline: its pack and the synthesis. */
+async function readBriefGrounding(userId: string, projectId: string, sectionId?: string) {
+  const [pack, artifacts] = await Promise.all([
     sectionId
       ? assembleSectionPack(userId, projectId, sectionId)
       : assembleSourcePack(userId, projectId),
     listArtifacts(userId, projectId),
   ]);
-
-  if (!project) {
-    return null;
-  }
-
-  // Renumbered against *this* pack rather than reusing the ids the artifact
-  // stored: a source excluded from this pack shifts every index after it, and a
-  // digest citing the old numbering would hand the model markers that resolve
-  // to the wrong paper.
-  const packIndexById = new Map(
-    pack.packed.map((entry) => [entry.id, entry.index]),
-  );
-
-  const themeMap = artifacts.find(
-    (artifact) => artifact.kind === ResearchArtifactKind.THEME_MAP,
-  );
-  const gapAnalysis = artifacts.find(
-    (artifact) => artifact.kind === ResearchArtifactKind.GAP_ANALYSIS,
-  );
-
-  const digest =
-    themeMap || gapAnalysis
-      ? buildSynthesisDigest(
-          readThemeMap(themeMap?.content),
-          readGapAnalysis(gapAnalysis?.content),
-          packIndexById,
-          { requireEverySource: sectionId !== undefined },
-        )
-      : "";
 
   const degraded = await prisma.researchSource.count({
     where: {
@@ -203,81 +168,7 @@ async function buildBriefInput(
     },
   });
 
-  return {
-    project,
-    degraded: degraded > 0,
-    input: {
-      sections: targets,
-      packed: pack.packed,
-      pack: pack.pack,
-      researchQuestion: project.researchQuestion,
-      field: project.field,
-      level: project.level,
-      paperType: project.paperType,
-      synthesisDigest: digest,
-      ...(sectionId
-        ? { sectionScope: { hasSynthesis: Boolean(themeMap || gapAnalysis) } }
-        : {}),
-    },
-  };
-}
-
-type TargetRow = { id: string; slot: string; title: string; order: number; parentId: string | null };
-
-/**
- * What a brief generator is told each target must accomplish.
- *
- * A chapter takes its template slot's purpose. A part (piece 2a — only ever
- * one at a time, on request) takes its template part's, and the opening of a
- * chapter a fixed sentence; a part the student named gets the generic one.
- */
-function toTargets(
-  sections: TargetRow[],
-  template: Parameters<typeof getTemplateSlots>[0],
-  outline: readonly TargetRow[] = sections,
-): BriefTarget[] {
-  const bySlot = new Map(
-    getTemplateSlots(template).map((slot) => [slot.slot, slot]),
-  );
-
-  return sections.map((section) => {
-    if (section.parentId !== null) {
-      const chapter = outline.find((row) => row.id === section.parentId);
-      const part = chapter
-        ? menuParts(template, chapter.slot).find((entry) => entry.slot === section.slot)
-        : undefined;
-      const opening = section.slot === OPENING_PART.slot;
-
-      return {
-        id: section.id,
-        slot: section.slot,
-        title: opening && chapter ? `${chapter.title} (opening)` : section.title,
-        order: section.order,
-        purpose:
-          part?.purpose ??
-          (opening
-            ? "Open the chapter: say what it covers and how its parts lead into each other."
-            : "A part the student added themselves. Infer what it has to accomplish from its title and its chapter."),
-        avoid: part?.avoid ?? "Anything another part of this chapter already covers.",
-      };
-    }
-
-    const slot = bySlot.get(section.slot);
-
-    return {
-      id: section.id,
-      slot: section.slot,
-      title: section.title,
-      order: section.order,
-      // A section the student added has no template entry, so it gets a generic
-      // structural purpose rather than nothing. The model still writes its
-      // argument and its literature points; only this framing is absent.
-      purpose:
-        slot?.purpose ??
-        "A section the student added themselves. Infer what it has to accomplish from its title and its position in the paper.",
-      avoid: slot?.avoid ?? "Anything another section already covers.",
-    };
-  });
+  return { pack, artifacts, degraded: degraded > 0 };
 }
 
 /**
@@ -332,15 +223,28 @@ export async function generateBriefsAction(
     };
   }
 
-  const prepared = await buildBriefInput(
-    appUser.id,
-    projectId,
-    toTargets(chapters, project.template),
-  );
-
-  if (!prepared) {
-    return { message: "That project could not be found." };
+  // Known before anything is spent: every new brief would be thrown away.
+  if (!replaceEdits && chapters.every((chapter) => chapter.briefEditedAt !== null)) {
+    return {
+      message:
+        "You edited every brief, so your versions were kept and nothing was spent. To write new ones, tick “Replace the briefs I edited too”, or regenerate one section.",
+    };
   }
+
+  const grounding = await readBriefGrounding(appUser.id, projectId);
+  const input = outlineInputFor(
+    project,
+    grounding.pack,
+    grounding.artifacts,
+    briefTargets(chapters, project.template),
+  );
+  const estimate = outlinePrice(input);
+
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
+
+  let preservedEdits: number;
 
   try {
     const metered = await runMetered(
@@ -349,34 +253,41 @@ export async function generateBriefsAction(
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
-        estimate: estimatePromptGeneration(outlineRequestSize(prepared.input)),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       // Inside the callback rather than beside it: called next to runMetered the
       // allowance would be checked while the request was already away.
-      async () =>
-        runOutlineBriefs(
-          prepared.input,
+      async () => {
+        const run = await runOutlineBriefs(
+          input,
           (await readPreferences(appUser.id)).preferredProvider,
-          prepared.degraded,
-        ),
+          grounding.degraded,
+        );
+        // Saved in here, so briefs that can't be kept cost nothing.
+        const written = await saveBriefs(
+          appUser.id,
+          [...run.briefs.entries()].map(([sectionId, brief]) => ({
+            sectionId,
+            brief: brief as unknown as Prisma.InputJsonValue,
+          })),
+          { preserveEdited: !replaceEdits },
+        );
+
+        if (written === 0) {
+          throw new PublicError(
+            "None of the new briefs could be saved: every chapter was deleted, or has a brief you edited. Nothing was spent.",
+            "CONFLICT",
+          );
+        }
+
+        return run.briefs.size - written;
+      },
     );
 
-    const run = metered.value;
-    const written = await saveBriefs(
-      appUser.id,
-      [...run.briefs.entries()].map(([sectionId, brief]) => ({
-        sectionId,
-        brief: brief as unknown as Prisma.InputJsonValue,
-      })),
-      { preserveEdited: !replaceEdits },
-    );
-
-    revalidatePath(`/research/${projectId}`);
-
-    return {
-      saved: true,
-      preservedEdits: run.briefs.size - written,
-    };
+    preservedEdits = metered.value;
   } catch (error) {
     // A usage limit, a fabricated citation, or an unreadable response all arrive
     // here and leave as the form's normal message. The outline itself is
@@ -388,6 +299,10 @@ export async function generateBriefsAction(
       ),
     };
   }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true, preservedEdits };
 }
 
 /**
@@ -440,49 +355,54 @@ export async function regenerateBriefAction(
   // Only this section's assigned sources (#108). A section with none still
   // gets a brief, structural only and marked so; the row says that before
   // the button is pressed.
-  const prepared = await buildBriefInput(
-    appUser.id,
-    projectId,
-    toTargets([section], project.template, sections),
-    section.id,
+  const grounding = await readBriefGrounding(appUser.id, projectId, section.id);
+  const input = briefInputFor(
+    project,
+    grounding.pack,
+    grounding.artifacts,
+    briefTargets([section], project.template, sections)[0]!,
   );
+  const estimate = briefPrice(input);
 
-  if (!prepared) {
-    return { message: "That project could not be found." };
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
   }
 
   try {
-    const metered = await runMetered(
+    await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
-        estimate: estimatePromptGeneration(outlineRequestSize(prepared.input)),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
-      async () =>
-        runSingleBrief(
-          prepared.input,
+      async () => {
+        const run = await runSingleBrief(
+          input,
           (await readPreferences(appUser.id)).preferredProvider,
-          prepared.degraded,
-        ),
+          grounding.degraded,
+        );
+        // An explicit regeneration of one brief replaces it, edit or not: the
+        // student pressed the button on that section, which is the consent the
+        // whole-outline path cannot assume.
+        const written = await saveBriefs(
+          appUser.id,
+          [...run.briefs.entries()].map(([id, brief]) => ({
+            sectionId: id,
+            brief: brief as unknown as Prisma.InputJsonValue,
+          })),
+          { preserveEdited: false },
+        );
+
+        if (written === 0) {
+          throw new PublicError("That section could not be found.", "NOT_FOUND");
+        }
+      },
     );
-
-    // An explicit regeneration of one brief replaces it, edit or not: the
-    // student pressed the button on that section, which is the consent the
-    // whole-outline path cannot assume.
-    await saveBriefs(
-      appUser.id,
-      [...metered.value.briefs.entries()].map(([id, brief]) => ({
-        sectionId: id,
-        brief: brief as unknown as Prisma.InputJsonValue,
-      })),
-      { preserveEdited: false },
-    );
-
-    revalidatePath(`/research/${projectId}`);
-
-    return { saved: true };
   } catch (error) {
     return {
       message: getErrorMessage(
@@ -491,6 +411,10 @@ export async function regenerateBriefAction(
       ),
     };
   }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true };
 }
 
 // --- Free operations -------------------------------------------------------

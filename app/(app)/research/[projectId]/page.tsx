@@ -16,6 +16,7 @@ import { researchChatHref } from "@/src/features/research/domain/chats";
 import { findingLocation, type FindingLocation } from "@/src/features/research/domain/finding-location";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
 import { countChatSources } from "@/src/features/research/server/research-chat";
+import { readResearchMessagePrice } from "@/src/features/research/server/message-price";
 import { listProjectResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { ResearchLaunchNote } from "@/src/features/research/ui/research-launch-note";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -36,6 +37,9 @@ import { describeSectionAssist, readSectionAssist } from "@/src/features/researc
 import { readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
 import { packFromSources } from "@/src/features/research/server/source-pack";
+import { coachPrice, outlinePrices, synthesisPrice } from "@/src/features/research/server/prices";
+import { synthesisInputFor } from "@/src/features/research/server/run-inputs";
+import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import { defaultWordTarget } from "@/src/features/research/domain/templates";
 import { countSectionWords } from "@/src/features/research/domain/section-text";
 import { OutlineBoard } from "@/src/features/research/ui/outline-board";
@@ -110,7 +114,7 @@ export default async function ResearchProjectPage(props: {
     redirect(researchChatHref(project.id, initialChat.id));
   }
 
-  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats, chatAvailableCount] =
+  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats, chatAvailableCount, chatMessagePrice] =
     await Promise.all([
       listSources(appUser.id, project.id),
       listSourceIdsNeedingCards(appUser.id, project.id),
@@ -123,6 +127,12 @@ export default async function ResearchProjectPage(props: {
       getUsageSnapshotForUser(appUser.id, appUser.timeZone),
       listProjectResearchChats(appUser.id, project.id),
       countChatSources(appUser.id, project.id),
+      // The chat is on every project URL, whatever panel is beside it. A guide
+      // that can't be worked out is left out: it must not take the page with it.
+      readResearchMessagePrice({ user: appUser, project, chat: initialChat }).catch((error: unknown) => {
+        console.error("[research.chat] could not price a message:", error);
+        return null;
+      }),
     ]);
 
   // The matrix and the coverage warnings are derived here, on the server,
@@ -265,6 +275,9 @@ export default async function ResearchProjectPage(props: {
   );
 
   const review = prepareProjectReview(project, sections, draftSections, sources, artifacts);
+  // Each price is worked out with the tab that shows it, from the rows above.
+  const synthesisCredits = panel === "synthesis" && qualifyingSourceIds.length >= MIN_SYNTHESIS_SOURCES
+    ? synthesisPrice(synthesisInputFor(project, packFromSources(sources))).credits : null;
   const references = buildProjectReferences(project.citationStyle, sources, draftSections);
   const root = "/research/" + project.id;
 
@@ -287,6 +300,7 @@ export default async function ResearchProjectPage(props: {
           chatHref={chatHref}
           view={typeof searchParams.view === "string" ? searchParams.view : undefined}
           hasResearchQuestion={Boolean(project.researchQuestion)}
+          price={synthesisCredits}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
@@ -337,6 +351,7 @@ export default async function ResearchProjectPage(props: {
               artifact.kind === ResearchArtifactKind.GAP_ANALYSIS,
           )}
           wordTarget={defaultWordTarget(project.level, project.paperType)}
+          prices={panel === "outline" ? outlinePrices(project, sections, sources, artifacts) : null}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
@@ -351,6 +366,7 @@ export default async function ResearchProjectPage(props: {
           timeZone={appUser.timeZone}
           assist={assist}
           initialMode={initialMode}
+          critiquePrice={assist?.critiquePrice ?? null}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
@@ -361,6 +377,7 @@ export default async function ResearchProjectPage(props: {
           topic={project.topic ?? ""}
           saved={saved}
           savedRun={savedRun}
+          price={panel === "question" ? coachPrice(project).credits : null}
           // Rendered here so the saved question stays server markup: it is
           // read far more often than it is edited, and the client bundle has
           // no reason to carry the markup for it.
@@ -480,6 +497,7 @@ export default async function ResearchProjectPage(props: {
         sourceCount: qualifyingSourceIds.length,
         totalSourceCount: sources.length,
         availableCount: chatAvailableCount,
+        messagePrice: chatMessagePrice,
         launchToken,
         sessionId: initialChat?.id,
         initialTurns: initialChat?.turns,
