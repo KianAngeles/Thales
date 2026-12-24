@@ -21,10 +21,14 @@ vi.mock("@/src/features/auth/ui/sign-in-prompt", () => ({
 vi.mock("@/src/features/usage/ui/usage-context", () => ({
   useUsage: () => ({ applyUsage: vi.fn(), usage: { remainingCredits: 900 } }),
 }));
-vi.mock("@/src/features/study-partner/actions/study-partner", () => ({ sendStudyPartnerMessageAction: vi.fn() }));
+vi.mock("@/src/features/study-partner/actions/study-partner", () => ({
+  sendStudyPartnerMessageAction: vi.fn(), renameStudyPartnerSessionAction: vi.fn(), deleteStudyPartnerSessionAction: vi.fn(),
+}));
 vi.mock("@/src/features/documents/actions/uploads", () => ({ uploadPdfForComposerAction: vi.fn() }));
 vi.mock("@/src/features/documents/actions/pdf-upload", () => ({ startPdfUploadAction: vi.fn() }));
 
+import { ResearchPhase } from "@prisma/client";
+import { ProjectWorkspace } from "@/src/features/research/ui/project-workspace";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { StudyPartnerWorkspace } from "@/src/features/study-partner/ui/study-partner-workspace";
 import { ChatWidget } from "@/src/features/study-partner/ui/widget/chat-widget";
@@ -225,6 +229,28 @@ describe("project chat", () => {
     expect(described).toEqual(["Grounded on 4 sources", "Each message: up to about 1,205 credits"]);
     fireEvent.change(box, { target: { value: "x".repeat(3_900) } });
     expect(box.getAttribute("aria-describedby")!.split(" ")).toHaveLength(3);
+  });
+
+  // Beside the chat on a wide screen, and over it as a sheet on a narrow one.
+  it.each([1_100, 360])("stays under its box with a panel open and after it is closed (%i px)", async (width) => {
+    mocks.search = "panel=outline";
+    const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 700));
+    const content = Object.fromEntries(["question", "synthesis", "outline", "draft", "review", "outputs", "citations", "project"].map((tab) => [tab, <p key={tab}>{tab}</p>]));
+    await act(async () => {
+      render(<ProjectWorkspace project={{ id: "p1", title: "Sleep", phase: ResearchPhase.SOURCES, meta: "", details: [], archived: false }} chats={[]}
+        context={{ userId: "sam", projectId: "p1", archived: false, sources: [], sourceDetail: null, content: content as never }}
+        chat={{ sourceCount: 4, messagePrice: 135 }} />);
+    });
+    bounds.mockRestore();
+    const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Ask about your sources", hidden: true });
+    expect(screen.getByRole("tabpanel", { name: "Outline" })).toBeTruthy();
+    expect(shown(box())).toBe(text(135));
+    // Whatever hides the box hides the line.
+    expect(box().closest(".sticky")!.contains(screen.getByText(LINE))).toBe(true);
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: width > 400 ? "Close panel" : "Back to chat" })); });
+    expect(screen.queryByRole("tabpanel", { name: "Outline" })).toBeNull();
+    expect(shown(box())).toBe(text(135));
   });
 
   it.each([null, undefined])("says nothing without a price", (price) => {

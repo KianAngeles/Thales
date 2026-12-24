@@ -8,9 +8,12 @@ import { historyTextForCard } from "@/src/features/research/server/chat-search";
 import { trimHistory } from "@/src/features/research/domain/trim-history";
 import { prisma } from "@/src/lib/db/client";
 
+/** How many earlier messages a research turn sends the model. */
+export const HISTORY_WINDOW = 12;
+
 /** `researchSourceIds`: the papers a reply was given, which its stored [S2] counts in. */
 export type HistoryMessage = { id: string; role: string; content: string; researchSourceIds?: readonly string[] | null };
-type HistoryPack = { sourceIds: string[]; findingIdsBySource?: Record<string, string[]>; notSent?: readonly { id: string; cite: string }[] };
+export type HistoryPack = { sourceIds: string[]; findingIdsBySource?: Record<string, string[]>; notSent?: readonly { id: string; cite: string }[] };
 
 // A saved reply stores [@source#finding], and [S2] counted in the papers it
 // was given; the model is shown this pack's [S2.3] instead, since the

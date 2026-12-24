@@ -8,7 +8,7 @@ import {
   type AskAgainReason,
 } from "@/src/features/research/domain/chat-reply";
 import { REPLY_FLAG_LABELS } from "@/src/features/research/domain/reply-flags";
-import { buildResearchHistory, type HistoryMessage, type ResearchHistory } from "@/src/features/research/server/chat-history";
+import { buildResearchHistory, HISTORY_WINDOW, type HistoryMessage, type ResearchHistory } from "@/src/features/research/server/chat-history";
 import { planResearchChat, type ResearchChatPlan, type ResearchChatRequest } from "@/src/features/research/server/chat-request";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import {
@@ -19,8 +19,7 @@ import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { prisma } from "@/src/lib/db/client";
 
-/** How many earlier messages a research turn sends the model. */
-export const HISTORY_WINDOW = 12;
+export { HISTORY_WINDOW };
 
 /**
  * `flag`: re-ask a reply this student flagged, with the papers chosen afresh

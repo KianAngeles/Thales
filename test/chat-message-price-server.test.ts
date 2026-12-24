@@ -12,7 +12,7 @@ import { makePdf } from "./support/pdf";
 // storage and the meter are faked, and no AI is asked.
 
 const mocks = vi.hoisted(() => ({
-  databaseUrl: "", signedIn: true, gemini: true, groq: false, geminiUsedUp: false,
+  databaseUrl: "", signedIn: true, gemini: true, groq: false, geminiUsedUp: false as boolean | null,
   pdf: null as Uint8Array<ArrayBuffer> | null, held: vi.fn(),
 }));
 
@@ -44,7 +44,7 @@ vi.mock("@/src/lib/ai/providers/index", async (original) => ({
   getOpenRouterProvider: () => null,
 }));
 vi.mock("@/src/features/usage/server/period", async (original) => ({
-  ...await original<typeof import("@/src/features/usage/server/period")>(), isGeminiUsedUp: async () => mocks.geminiUsedUp,
+  ...await original<typeof import("@/src/features/usage/server/period")>(), isGeminiUsedUp: async () => { if (mocks.geminiUsedUp === null) throw new Error("no answer"); return mocks.geminiUsedUp; },
 }));
 vi.mock("@/src/features/usage/server/meter", async (original) => ({
   ...await original<typeof import("@/src/features/usage/server/meter")>(), beginMeteredTurn: mocks.held,
@@ -243,7 +243,9 @@ describe("project chat", () => {
   }
   const price = async (sessionId: string | null = null) => {
     const { readResearchMessagePrice } = await import("@/src/features/research/server/message-price");
-    return readResearchMessagePrice({ user, project: { id: "p1", title: "Sleep project" }, sessionId });
+    const { readProjectResearchChat } = await import("@/src/features/research/server/chats");
+    const chat = sessionId ? await readProjectResearchChat("sam", "p1", sessionId) : null;
+    return readResearchMessagePrice({ user, project: { id: "p1", title: "Sleep project" }, chat });
   };
   const questions = [
     "Hi", "What do my sources say?", worst, `${reasoning}my sources`,
@@ -299,26 +301,63 @@ describe("project chat", () => {
     }
   });
 
-  it("comes with the chat, for the chat that is open, and not with a tab beside it", async () => {
+  const onPage = async (searchParams: object) => {
+    const { default: ProjectPage } = await import("@/app/(app)/research/[projectId]/page");
+    const content = await ProjectPage({ params: Promise.resolve({ projectId: "p1" }), searchParams: Promise.resolve(searchParams) });
+    return (propsWith("chat", content)!.chat as { messagePrice: number | null }).messagePrice;
+  };
+
+  it("is on the page for the chat that is open, the same with any panel beside it", async () => {
     await addProject((index) => 500 + index * 300);
     await addChat(["Hi", "z".repeat(5_000)]);
-    const { default: ProjectPage } = await import("@/app/(app)/research/[projectId]/page");
-    const onPage = async (searchParams: object) => {
-      const content = await ProjectPage({ params: Promise.resolve({ projectId: "p1" }), searchParams: Promise.resolve(searchParams) });
-      return (propsWith("chat", content)!.chat as { messagePrice: number | null }).messagePrice;
-    };
 
     expect(await onPage({})).toBe(await price());
     expect(await onPage({ chat: "chat" })).toBe(await price("chat"));
     expect(await price("chat")).toBeGreaterThan((await price())!);
-    expect(await onPage({ panel: "sources" })).toBeNull();
+    for (const panel of ["question", "sources", "synthesis", "outline", "draft", "review", "outputs", "citations", "project"]) {
+      expect(await onPage({ panel, chat: "chat" }), panel).toBe(await price("chat"));
+    }
+    expect(await onPage({ tab: "sources" })).toBe(await price());
+  }, 20_000);
+
+  it("reads the chat and its flags once for the whole page", async () => {
+    await addProject(() => 500);
+    await addChat(["Hi", "Hello."]);
+    const chats = vi.spyOn(prisma.chatSession, "findFirst");
+    const flags = vi.spyOn(prisma.chatReplyFlag, "findMany");
+    expect(await onPage({ chat: "chat" })).toBeGreaterThan(0);
+    expect(chats).toHaveBeenCalledOnce();
+    expect(flags).toHaveBeenCalledOnce();
+    chats.mockRestore();
+    flags.mockRestore();
+  }, 20_000);
+
+  it("counts a flagged reply as the notice that is sent instead", async () => {
+    await addProject(() => 500);
+    await addChat(["Hi", "z".repeat(5_000)]);
+    const before = await price("chat");
+    const reply = await prisma.chatMessage.findFirstOrThrow({ where: { role: "ASSISTANT" } });
+    await prisma.chatReplyFlag.create({ data: { userId: "sam", messageId: reply.id, reason: "OTHER", question: "Hi", replyText: "z" } });
+    const line = (await price("chat"))!;
+
+    expect(line).toBeLessThan(before!);
+    expect(Math.max(...await holds("chat"))).toBeLessThanOrEqual(line);
+  });
+
+  it("is left out, and the page still loads, when it can't be worked out", async () => {
+    await addProject(() => 4_000);
+    Object.assign(mocks, { groq: true, geminiUsedUp: null });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await onPage({ panel: "draft" })).toBeNull();
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   }, 20_000);
 
   it("has no price without an AI or a paper it can read, or for another student's project", async () => {
     await addProject(() => 500, 1);
     expect(await price()).toBeGreaterThan(0);
     const { readResearchMessagePrice } = await import("@/src/features/research/server/message-price");
-    expect(await readResearchMessagePrice({ user: { ...user, id: "lee" }, project: { id: "p1", title: "Sleep project" }, sessionId: null })).toBeNull();
+    expect(await readResearchMessagePrice({ user: { ...user, id: "lee" }, project: { id: "p1", title: "Sleep project" }, chat: null })).toBeNull();
     mocks.gemini = false;
     expect(await price()).toBeNull();
     mocks.gemini = true;

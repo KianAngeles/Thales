@@ -127,10 +127,12 @@ export default async function ResearchProjectPage(props: {
       getUsageSnapshotForUser(appUser.id, appUser.timeZone),
       listProjectResearchChats(appUser.id, project.id),
       countChatSources(appUser.id, project.id),
-      // With the chat alone on screen, as each tab's prices load with that tab.
-      panel === null
-        ? readResearchMessagePrice({ user: appUser, project, sessionId: initialChat?.id ?? null })
-        : null,
+      // The chat is on every project URL, whatever panel is beside it. A guide
+      // that can't be worked out is left out: it must not take the page with it.
+      readResearchMessagePrice({ user: appUser, project, chat: initialChat }).catch((error: unknown) => {
+        console.error("[research.chat] could not price a message:", error);
+        return null;
+      }),
     ]);
 
   // The matrix and the coverage warnings are derived here, on the server,

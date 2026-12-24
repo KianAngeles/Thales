@@ -3,17 +3,14 @@ import "server-only";
 import { chatSourceCite } from "@/src/features/research/domain/chat-source-labels";
 import { readAuthors } from "@/src/features/research/domain/source-fields";
 import { HISTORY_MAX_CHARS, historyChars } from "@/src/features/research/domain/trim-history";
-import { HISTORY_WINDOW } from "@/src/features/research/server/ask-again";
-import { buildResearchHistory } from "@/src/features/research/server/chat-history";
 import { planResearchChat } from "@/src/features/research/server/chat-request";
-import { projectChatScope } from "@/src/features/research/server/chats";
+import type { ProjectChatThread } from "@/src/features/research/server/chats";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { loadProjectSourceRows } from "@/src/features/research/server/source-pack";
 import { chatMessagePrice, PRICED_MESSAGE_CHARS } from "@/src/features/usage/domain/chat-message-price";
 import { chatDocumentSize, chatMessageProvider } from "@/src/features/usage/domain/estimates";
 import { getGroqProvider, getOpenRouterProvider } from "@/src/lib/ai/providers/index";
 import { promptCharBudget } from "@/src/lib/ai/token-budget";
-import { prisma } from "@/src/lib/db/client";
 
 /**
  * The line under a project chat's box: the request that carries every paper
@@ -23,32 +20,20 @@ import { prisma } from "@/src/lib/db/client";
 export async function readResearchMessagePrice(input: {
   user: { id: string; displayName: string | null };
   project: { id: string; title: string };
-  sessionId: string | null;
+  /** The open chat, already read for the page. Null for a new one. */
+  chat: Pick<ProjectChatThread, "recent"> | null;
 }): Promise<number | null> {
-  const { user, project, sessionId } = input;
+  const { user, project, chat } = input;
   const provider = chatMessageProvider();
   if (!provider) return null;
 
-  const [context, rows, session] = await Promise.all([
+  const [context, rows] = await Promise.all([
     buildResearchChatContext(user.id, project.id, project.title, { all: true }),
     loadProjectSourceRows(user.id, project.id),
-    sessionId
-      ? prisma.chatSession.findFirst({
-          where: { ...projectChatScope(user.id, project.id), id: sessionId },
-          select: {
-            messages: {
-              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-              take: HISTORY_WINDOW,
-              select: { id: true, role: true, content: true, researchSourceIds: true },
-            },
-          },
-        })
-      : null,
   ]);
   if (!context) return null;
 
-  const messages = session ? [...session.messages].reverse() : [];
-  const historyFor = await buildResearchHistory(user.id, messages);
+  const { messageCount, historyFor } = chat?.recent ?? { messageCount: 0, historyFor: () => [] };
 
   // A reply's citations are written for the papers sent beside it: a label for
   // one that is, a name for one that isn't. So the history is measured with
@@ -66,7 +51,7 @@ export async function readResearchMessagePrice(input: {
   ];
   const history = Math.max(
     ...histories.map(historyChars),
-    histories.some((entries) => entries.length < messages.length) ? HISTORY_MAX_CHARS : 0,
+    histories.some((entries) => entries.length < messageCount) ? HISTORY_MAX_CHARS : 0,
   );
   const document = chatDocumentSize(context.document);
 
