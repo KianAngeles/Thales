@@ -706,6 +706,7 @@ describe("what a single-section brief will draw on, said before spending — #10
     render(
       <SectionRow
         projectId={projectId}
+        briefPrice={4}
         section={{
           id: "sec-1",
           title: "Introduction",

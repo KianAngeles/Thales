@@ -27,7 +27,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const reply = (body: object, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 const resetsAt = "2026-12-07T12:00:00.000Z";
 const resetDate = new Date(resetsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const plan = (count: number, extra = {}) => ({ plan: { count, cardCredits: 40, remainingCredits: 640, allowanceCredits: 1000, resetsAt, ...extra } });
+const plan = (count: number, extra = {}) => ({ plan: { count, sourceIds: Array.from({ length: count }, (_, i) => `src-k${i + 1}`), cardCredits: 40, remainingCredits: 640, allowanceCredits: 1000, resetsAt, ...extra } });
 const added = (keys: string[]) => ({ results: keys.map((key) => ({ key, status: "added", sourceId: "src-" + key, title: "T" })) });
 /** The card sends one key per request. Answer each from this table; a key not in it is added. */
 function answer(outcomes: Record<string, object> = {}) {
@@ -513,7 +513,7 @@ it("reads with onlySourceIds, shows progress, and finishes", async () => {
   addAll(2);
   fireEvent.click(await screen.findByRole("button", { name: "Read papers" }));
   expect(await screen.findByText("All 2 read. Ask me about them, or add them to a part.")).toBeTruthy();
-  expect(mocks.next).toHaveBeenNthCalledWith(1, "p1", [], ["src-k1", "src-k2"]);
+  expect(mocks.next).toHaveBeenNthCalledWith(1, "p1", [], ["src-k1", "src-k2"], 40);
   expect(screen.queryByRole("button", { name: /part/i })).toBeNull();
 });
 

@@ -4,7 +4,10 @@ import { UsageFeature, type AiProvider } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
 import { runMetered } from "@/src/features/usage/server/meter";
 import type { CritiqueFinding } from "@/src/features/research/domain/critique";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -12,10 +15,9 @@ import { assembleSectionPack } from "@/src/features/research/server/source-pack"
 import { listSources } from "@/src/features/research/server/sources";
 import { readDraftSection } from "@/src/features/research/server/section-draft";
 import { BareCitationError } from "@/src/features/research/server/citation-validation";
-import {
-  critiqueRequestSize,
-  runSectionCritique,
-} from "@/src/features/research/server/critique";
+import { runSectionCritique } from "@/src/features/research/server/critique";
+import { critiquePrice } from "@/src/features/research/server/prices";
+import { critiqueInputFor } from "@/src/features/research/server/run-inputs";
 import { getErrorMessage } from "@/src/lib/errors";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
@@ -40,6 +42,8 @@ export type CritiqueFormState = {
   model?: string;
   sourceCount?: number;
   excludedSources?: readonly { id: string; title: string; reason: string }[];
+  /** Today's price, sent back when it is above the one the student was shown. */
+  quote?: number;
 };
 
 export async function critiqueSectionAction(
@@ -73,9 +77,7 @@ export async function critiqueSectionAction(
     };
   }
 
-  const studentText = section.studentContent.trim();
-
-  if (studentText.length === 0) {
+  if (section.studentContent.trim().length === 0) {
     return {
       message:
         "Write something in this section first. Critique reads your own text, so there is nothing to critique yet, and nothing was spent.",
@@ -94,23 +96,14 @@ export async function critiqueSectionAction(
   }
 
   const input = {
-    section: {
-      title: section.title,
-      slot: section.slot,
-      wordTarget: section.wordTarget,
-      brief: section.brief,
-      chapter: section.chapter,
-      briefFromChapter: section.briefFromChapter,
-      guide: section.guide,
-    },
-    sectionPack,
-    studentText,
+    ...critiqueInputFor(project, section, sectionPack),
     projectSourceIds: new Set(sources.map((source) => source.id)),
-    researchQuestion: project.researchQuestion,
-    field: project.field,
-    level: project.level,
-    paperType: project.paperType,
   };
+  const estimate = critiquePrice(input);
+
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
 
   try {
     const metered = await runMetered(
@@ -118,7 +111,10 @@ export async function critiqueSectionAction(
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
-        estimate: estimatePromptGeneration(critiqueRequestSize(input)),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       () => runSectionCritique(input, preferences.preferredProvider),
     );

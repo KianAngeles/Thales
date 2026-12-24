@@ -7,8 +7,13 @@ import {
   generateBriefsAction,
   type OutlineFormState,
 } from "@/src/features/research/actions/outline";
+import {
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
 import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import { MAX_SECTIONS_PER_PROJECT } from "@/src/features/research/domain/limits";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
 import { Dialog } from "@/src/ui/dialog";
@@ -33,6 +38,7 @@ export function OutlineControls({
   qualifyingCount,
   hasResearchQuestion,
   hasSynthesis,
+  price,
   remainingCredits,
   allowanceCredits,
 }: {
@@ -43,6 +49,8 @@ export function OutlineControls({
   qualifyingCount: number;
   hasResearchQuestion: boolean;
   hasSynthesis: boolean;
+  /** The most writing every brief can cost, or null when this tab isn't open. */
+  price: number | null;
   remainingCredits: number;
   allowanceCredits: number;
 }) {
@@ -50,10 +58,9 @@ export function OutlineControls({
     OutlineFormState,
     FormData
   >(createOutlineAction, {});
-  const [briefState, briefAction, writing] = useActionState<
-    OutlineFormState,
-    FormData
-  >(generateBriefsAction, {});
+  const briefs = usePricedAction(generateBriefsAction, { all: price }, "all");
+  const { state: briefState, formAction: briefAction, pending: writing } = briefs;
+  const { usage } = useUsage();
 
   const [confirming, setConfirming] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -106,9 +113,9 @@ export function OutlineControls({
           </p>
         ) : null}
 
-        {briefState.message ? (
+        {briefs.message ? (
           <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-            {briefState.message}
+            {briefs.message}
           </p>
         ) : null}
 
@@ -140,16 +147,15 @@ export function OutlineControls({
           ) : (
             <form action={briefAction}>
               <input type="hidden" name="projectId" value={projectId} />
-              <Button
-                type="submit"
+              <input type="hidden" name="quotedCredits" value={briefs.price ?? ""} />
+              <PricedSubmitButton
+                form={briefs}
+                label={`Write ${sectionCount} brief${sectionCount === 1 ? "" : "s"}`}
+                pendingLabel="Writing briefs"
                 size="sm"
-                disabled={writing || !hasResearchQuestion}
-              >
-                {writing ? <Spinner className="size-4 animate-spin" /> : null}
-                {writing
-                  ? "Writing briefs"
-                  : `Write ${sectionCount} brief${sectionCount === 1 ? "" : "s"}`}
-              </Button>
+                creditsLeft={usage?.remainingCredits}
+                disabled={!hasResearchQuestion}
+              />
             </form>
           )}
 
@@ -203,6 +209,7 @@ export function OutlineControls({
           onSubmit={() => setConfirming(false)}
         >
           <input type="hidden" name="projectId" value={projectId} />
+          <input type="hidden" name="quotedCredits" value={briefs.price ?? ""} />
 
           {editedBriefCount > 0 ? (
             // Opt-in, never the default. Roadmap §7: regeneration preserves
@@ -221,7 +228,7 @@ export function OutlineControls({
             </label>
           ) : null}
 
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <Button
               type="button"
               variant="secondary"
@@ -229,7 +236,13 @@ export function OutlineControls({
             >
               Keep what I have
             </Button>
-            <Button type="submit">Regenerate</Button>
+            <PricedSubmitButton
+              form={briefs}
+              label="Regenerate"
+              pendingLabel="Writing briefs"
+              size="md"
+              creditsLeft={usage?.remainingCredits}
+            />
           </div>
         </form>
       </Dialog>

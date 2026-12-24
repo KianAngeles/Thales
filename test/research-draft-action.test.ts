@@ -349,6 +349,8 @@ describe("a generation that passes the gate", () => {
         feature: UsageFeature.RESEARCH_WRITING,
         estimate: { credits: 42 },
         capChargeAtHold: true,
+        waiveOnFailure: true,
+        storeChargedCredits: false,
       },
       expect.any(Function),
     );
@@ -371,13 +373,15 @@ describe("a generation that passes the gate", () => {
     );
   });
 
-  it.each([DraftAssistMode.COACH, DraftAssistMode.STRUCTURE])("keeps %s settlement uncapped", async (mode) => {
+  it.each([DraftAssistMode.COACH, DraftAssistMode.STRUCTURE])("caps %s at the price too, and stores what it charged", async (mode) => {
     mocks.readDraftSection.mockResolvedValue(section(mode));
 
     await generateSectionDraftAction({}, form(mode));
 
     expect(mocks.runMetered).toHaveBeenCalledOnce();
-    expect(mocks.runMetered.mock.calls[0][0].capChargeAtHold).not.toBe(true);
+    expect(mocks.runMetered.mock.calls[0][0]).toMatchObject({
+      capChargeAtHold: true, waiveOnFailure: true, storeChargedCredits: true,
+    });
   });
 
   it("writes the prose through the one writer", async () => {

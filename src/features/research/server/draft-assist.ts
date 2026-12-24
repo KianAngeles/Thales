@@ -15,6 +15,8 @@ import {
   type DraftSection,
   type ProseDraftInput,
 } from "@/src/features/research/server/drafting";
+import { critiquePrice } from "@/src/features/research/server/prices";
+import { critiqueInputFor } from "@/src/features/research/server/run-inputs";
 import { readDraftSection } from "@/src/features/research/server/section-draft";
 import {
   assembleSectionPack,
@@ -95,12 +97,15 @@ export function describeSectionAssist(
   };
 }
 
-/** The picker's view of one section, owner- and project-scoped, or null. */
+/**
+ * The picker's view of one section, owner- and project-scoped, or null. With
+ * the price of critiquing its saved text, which needs the same three reads.
+ */
 export async function readSectionAssist(
   userId: string,
   project: DraftProject & { id: string },
   sectionId: string,
-): Promise<SectionAssist | null> {
+): Promise<(SectionAssist & { critiquePrice: number | null }) | null> {
   const section = await readDraftSection(userId, project.id, sectionId);
 
   if (!section) {
@@ -114,5 +119,10 @@ export async function readSectionAssist(
     assembleSectionPack(userId, project.id, sectionId),
   ]);
 
-  return describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode);
+  return {
+    ...describeSectionAssist(project, section, sectionPack, preferences.researchDraftMode),
+    critiquePrice: section.studentContent.trim().length === 0
+      ? null
+      : critiquePrice(critiqueInputFor(project, section, sectionPack)).credits,
+  };
 }

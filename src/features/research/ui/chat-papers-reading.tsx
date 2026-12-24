@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   generateNextMissingCardAction,
   planMissingCardsAction,
   type BatchCardFormState,
 } from "@/src/features/research/actions/source-cards";
+import { creditShortage } from "@/src/features/documents/domain/study-set-size";
 import { formatAssistCost, formatCredits } from "@/src/features/research/domain/assist-mode";
 import { runCardBatch, type BatchProgress } from "@/src/features/research/ui/card-batch-runner";
 import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
@@ -40,6 +41,7 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
   const [progress, setProgress] = useState<BatchProgress | null>(null);
   const [total, setTotal] = useState(0);
   const stopRequested = useRef(false);
+  const shortageId = useId();
   const plan: Plan | undefined = state?.plan;
 
   useEffect(() => {
@@ -77,8 +79,8 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
     setToken((value) => value + 1);
   }
 
-  async function start(count: number) {
-    setTotal(count);
+  async function start(agreed: Plan) {
+    setTotal(agreed.count);
     stopRequested.current = false;
     setView("running");
     onRunningChange?.(true);
@@ -86,7 +88,8 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
     startReading(sourceIds);
     try {
       await runCardBatch({
-        generateNext: (skip) => generateNextMissingCardAction(projectId, skip, sourceIds),
+        // Only the papers that were counted, each at the price that was shown.
+        generateNext: (skip) => generateNextMissingCardAction(projectId, skip, agreed.sourceIds, agreed.cardCredits),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         onProgress: setProgress,
         shouldStop: () => stopRequested.current,
@@ -97,6 +100,9 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
     }
   }
 
+  // Enough for one paper is enough to start: what is read is kept.
+  const shortage = plan && plan.cardCredits > plan.remainingCredits
+    ? creditShortage(plan.count * plan.cardCredits, plan.remainingCredits) : null;
   const finished = progress?.phase === "finished";
   const count = sourceIds.length;
   // Once the plan is known, only papers with readable full text count, so say how many.
@@ -122,9 +128,11 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
           <>
             <p>{`Read the ${plan.count} new ${plan.count === 1 ? "paper" : "papers"} so I can answer from ${plan.count === 1 ? "it" : "them"}? Uses ${formatAssistCost(plan.count * plan.cardCredits)}. You have ${formatCredits(plan.remainingCredits)} left.`}</p>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="primary" size="sm" className="min-h-11" onClick={() => void start(plan.count)}>Read papers</Button>
+              <Button type="button" variant="primary" size="sm" className="min-h-11" disabled={shortage !== null}
+                aria-describedby={shortage ? shortageId : undefined} onClick={() => void start(plan)}>Read papers</Button>
               <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={() => setView("collapsed")}>Not now</Button>
             </div>
+            {shortage ? <p id={shortageId} className="text-label text-warning">{shortage}</p> : null}
           </>
         ) : (
           <p>{state.message}</p>
@@ -141,6 +149,8 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
     if (progress.cancelled) line = `Stopped. ${read} of ${total} read.`;
     else if (progress.stoppedKind === "out-of-credits") {
       line = `Stopped: out of credits. ${read} of ${total} read; ${total - read} left.${plan ? ` Credits return ${formatDate(plan.resetsAt)}.` : ""}`;
+    } else if (progress.newCardCredits) {
+      line = `${progress.stoppedReason} Each paper now uses ${formatAssistCost(progress.newCardCredits)}. ${read} of ${total} read.`;
     } else if (progress.stoppedReason) line = `${progress.stoppedReason} ${read} of ${total} read.`;
     else if (read >= total) line = `All ${total} read. Ask me about them, or add them to a part.`;
     else line = `${read} of ${total} read.`;
@@ -153,6 +163,8 @@ export function ChatPapersReading({ projectId, sourceIds, startOpen, onRunningCh
         <span className={finished && progress?.stoppedReason ? "text-warning" : undefined}>{line}</span>
         {!finished ? (
           <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={() => { stopRequested.current = true; }}>Stop</Button>
+        ) : progress?.newCardCredits ? (
+          <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={openQuote}>Read the rest</Button>
         ) : null}
       </p>
       {progress?.skipped.map((entry, index) => (

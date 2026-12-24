@@ -39,15 +39,25 @@ export function restoreFocus(button: HTMLButtonElement | null) {
  * runs, because the controls are disabled, so a returned quote belongs to it.
  * Call this outside any dialog that holds the form: closing the dialog then
  * doesn't lose the result of a request that is still running.
+ *
+ * A null price is one the page hasn't loaded: its button can't be pressed.
  */
-export function usePricedAction<Key extends string | number>(
-  action: (state: PricedFormState, formData: FormData) => Promise<PricedFormState>,
-  pagePrices: Record<Key, number>,
+export function usePricedAction<
+  Key extends string | number,
+  State extends PricedFormState = PricedFormState,
+  Price extends number | null = number,
+>(
+  action: (state: State, formData: FormData) => Promise<State>,
+  pagePrices: Record<Key, Price>,
   selected: Key,
+  initialState: State = {} as State,
 ) {
-  const [state, formAction, pending] = useActionState(action, {});
+  const [state, formAction, pending] = useActionState<State, FormData>(
+    action as (state: Awaited<State>, formData: FormData) => Promise<State>,
+    initialState as Awaited<State>,
+  );
   const [seenState, setSeenState] = useState(state);
-  const [dismissedState, setDismissedState] = useState<PricedFormState | null>(null);
+  const [dismissedState, setDismissedState] = useState<State | null>(null);
   const [quotes, setQuotes] = useState<Partial<Record<Key, number>>>({});
   // By value: the page sends the same prices again whenever it re-renders, and
   // that must not undo a newer quote.
@@ -67,9 +77,11 @@ export function usePricedAction<Key extends string | number>(
     }
   }
 
-  const prices: Record<Key, number> = { ...pagePrices, ...quotes };
+  const prices: Record<Key, number | Price> = { ...pagePrices, ...quotes };
 
   return {
+    /** Everything the action answered, for what a form shows besides its message. */
+    state,
     formAction,
     pending,
     prices,
@@ -96,14 +108,23 @@ export function PricedSubmitButton({
   variant,
   size = "lg",
   creditsLeft,
+  disabled = false,
+  describedBy,
+  onClick,
 }: {
-  form: { pending: boolean; price: number };
+  form: { pending: boolean; price: number | null };
   label: string;
   pendingLabel: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
   /** Today's, when known: a price above it disables the button and says why. */
   creditsLeft?: number | undefined;
+  /** For a reason other than the price. */
+  disabled?: boolean;
+  /** The ids of text that explains the button. */
+  describedBy?: string;
+  /** Runs this instead of submitting a form. */
+  onClick?: () => void;
 }) {
   const shortageId = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -119,22 +140,28 @@ export function PricedSubmitButton({
   }, [form.pending]);
 
   const shortage =
-    form.pending || creditsLeft === undefined ? null : creditShortage(form.price, creditsLeft);
-  const credits = `${numberFormat.format(form.price)} ${form.price === 1 ? "credit" : "credits"}`;
+    form.pending || form.price === null || creditsLeft === undefined
+      ? null
+      : creditShortage(form.price, creditsLeft);
+  const price =
+    form.price === null
+      ? ""
+      : ` · up to ${numberFormat.format(form.price)} ${form.price === 1 ? "credit" : "credits"}`;
 
   return (
     <>
       <Button
         ref={button}
-        type="submit"
+        type={onClick ? "button" : "submit"}
+        onClick={onClick}
         variant={variant}
         size={size}
         className={`h-auto min-w-0 whitespace-normal ${MIN_HEIGHTS[size]}`}
-        disabled={form.pending || shortage !== null}
-        aria-describedby={shortage ? shortageId : undefined}
+        disabled={disabled || form.pending || form.price === null || shortage !== null}
+        aria-describedby={[describedBy, shortage && shortageId].filter(Boolean).join(" ") || undefined}
       >
         {form.pending ? <Spinner className="size-4 shrink-0 animate-spin" /> : null}
-        {form.pending ? pendingLabel : `${label} · up to ${credits}`}
+        {form.pending ? pendingLabel : `${label}${price}`}
       </Button>
       {shortage ? (
         <p id={shortageId} className="text-label text-warning">

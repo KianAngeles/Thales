@@ -36,7 +36,7 @@ it("shows the papers it is reading as reading while it runs, and no longer once 
   mocks.next.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
   render(<><BatchCardButton projectId="p1" missingCardCount={2} /><Reading /></>);
   fireEvent.click(screen.getByRole("button", { name: "Generate all missing cards" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Generate 2 cards" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Generate 2 cards · up to 80 credits" }));
   expect(screen.getByTestId("reading").textContent).toBe("a,b");
   await act(async () => { finish({ status: "done" }); });
   expect(screen.getByTestId("reading").textContent).toBe("");

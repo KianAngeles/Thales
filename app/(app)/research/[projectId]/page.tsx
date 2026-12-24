@@ -36,6 +36,9 @@ import { describeSectionAssist, readSectionAssist } from "@/src/features/researc
 import { readInitialAssistMode } from "@/src/features/research/domain/assist-mode";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
 import { packFromSources } from "@/src/features/research/server/source-pack";
+import { coachPrice, outlinePrices, synthesisPrice } from "@/src/features/research/server/prices";
+import { synthesisInputFor } from "@/src/features/research/server/run-inputs";
+import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import { defaultWordTarget } from "@/src/features/research/domain/templates";
 import { countSectionWords } from "@/src/features/research/domain/section-text";
 import { OutlineBoard } from "@/src/features/research/ui/outline-board";
@@ -265,6 +268,9 @@ export default async function ResearchProjectPage(props: {
   );
 
   const review = prepareProjectReview(project, sections, draftSections, sources, artifacts);
+  // Each price is worked out with the tab that shows it, from the rows above.
+  const synthesisCredits = panel === "synthesis" && qualifyingSourceIds.length >= MIN_SYNTHESIS_SOURCES
+    ? synthesisPrice(synthesisInputFor(project, packFromSources(sources))).credits : null;
   const references = buildProjectReferences(project.citationStyle, sources, draftSections);
   const root = "/research/" + project.id;
 
@@ -287,6 +293,7 @@ export default async function ResearchProjectPage(props: {
           chatHref={chatHref}
           view={typeof searchParams.view === "string" ? searchParams.view : undefined}
           hasResearchQuestion={Boolean(project.researchQuestion)}
+          price={synthesisCredits}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
@@ -337,6 +344,7 @@ export default async function ResearchProjectPage(props: {
               artifact.kind === ResearchArtifactKind.GAP_ANALYSIS,
           )}
           wordTarget={defaultWordTarget(project.level, project.paperType)}
+          prices={panel === "outline" ? outlinePrices(project, sections, sources, artifacts) : null}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
@@ -351,6 +359,7 @@ export default async function ResearchProjectPage(props: {
           timeZone={appUser.timeZone}
           assist={assist}
           initialMode={initialMode}
+          critiquePrice={assist?.critiquePrice ?? null}
           remainingCredits={usage.remainingCredits}
           allowanceCredits={usage.allowanceCredits}
         />
@@ -361,6 +370,7 @@ export default async function ResearchProjectPage(props: {
           topic={project.topic ?? ""}
           saved={saved}
           savedRun={savedRun}
+          price={panel === "question" ? coachPrice(project).credits : null}
           // Rendered here so the saved question stays server markup: it is
           // read far more often than it is edited, and the client bundle has
           // no reason to carry the markup for it.

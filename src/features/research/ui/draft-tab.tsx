@@ -44,6 +44,7 @@ export function DraftTab({
   timeZone,
   assist,
   initialMode,
+  critiquePrice = null,
   remainingCredits,
   allowanceCredits,
   chapterMenus = new Map(),
@@ -58,6 +59,8 @@ export function DraftTab({
   /** The assist-mode picker's view of the open section, read on the server. */
   assist: SectionAssist | null;
   initialMode?: DraftAssistMode;
+  /** The most a critique of the open section's saved text can cost. Without it, critique can't run. */
+  critiquePrice?: number | null;
   remainingCredits: number;
   allowanceCredits: number;
   /** Add-part menus per chapter id, for an empty chapter. */
@@ -192,6 +195,7 @@ export function DraftTab({
           sources={sourceLabels}
           assist={assist}
           initialMode={initialMode}
+          critiquePrice={critiquePrice}
           remainingCredits={remainingCredits}
           allowanceCredits={allowanceCredits}
         />

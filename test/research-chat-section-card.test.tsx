@@ -409,7 +409,7 @@ describe("a paper Thales has not read yet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
     await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(1));
     expect(Object.fromEntries(form(mocks.plan.mock.calls[0]))).toEqual({ projectId: "proj", onlySourceIds: "g" });
-    expect(mocks.next.mock.calls[0]).toEqual(["proj", [], ["g"]]);
+    expect(mocks.next.mock.calls[0]).toEqual(["proj", [], ["g"], 40]);
     expect(screen.getByText("Reading…")).toBeTruthy();
     expect(screen.getAllByText("Waiting for 1 paper to finish reading.")).toHaveLength(2);
     await act(async () => { finish({ status: "saved", sourceId: "g", title: "Unread pick", partialRead: false, remaining: 0 }); });
@@ -450,6 +450,19 @@ describe("Read it, past the first click", () => {
     expect(mocks.next).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Read it · up to 60 credits: Unread pick" }));
     await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(1));
+  });
+
+  it("a cost that rose between the check and the run is shown the same way, and sent on the next press", async () => {
+    mocks.plan.mockResolvedValue(planAt(40));
+    mocks.next.mockResolvedValueOnce({ status: "stopped", reason: "price-changed", message: "The price changed. Check it and try again.", quote: 60 })
+      .mockResolvedValue({ status: "done" });
+    show(ready({ picked: [unread("g", "Unread pick")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Read it · up to 40 credits: Unread pick" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Reading this paper now uses up to 60 credits. Press Read it again to go ahead.");
+    mocks.plan.mockResolvedValue(planAt(60));
+    fireEvent.click(await screen.findByRole("button", { name: "Read it · up to 60 credits: Unread pick" }));
+    await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(2));
+    expect(mocks.next.mock.calls.map((call) => call[3])).toEqual([40, 60]);
   });
 
   it("refreshes when the batch ends with nothing read, so the row shows what changed", async () => {

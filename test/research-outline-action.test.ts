@@ -139,6 +139,7 @@ const section = {
 
 function form(entries: Record<string, string>) {
   const data = new FormData();
+  data.set("quotedCredits", "200");
 
   for (const [key, value] of Object.entries(entries)) {
     data.set(key, value);
@@ -455,8 +456,11 @@ describe("regeneration and student edits", () => {
   });
 
   it("reports how many edits were preserved", async () => {
-    // One brief returned, none written, so one was kept.
-    mocks.saveBriefs.mockResolvedValue(0);
+    // Two briefs returned, one written, so one was kept.
+    const run = briefRun();
+    run.briefs.set("sec2", run.briefs.get("sec1")!);
+    mocks.runOutlineBriefs.mockResolvedValue(run);
+    mocks.saveBriefs.mockResolvedValue(1);
 
     const state = await generateBriefsAction({}, form({ projectId: "p1" }));
 

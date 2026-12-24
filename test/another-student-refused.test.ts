@@ -325,7 +325,7 @@ const cases: Record<string, Call> = {
   generateSourceCardAction: async (id) => (await cards()).generateSourceCardAction({}, form({ sourceId: id("unread"), quotedCredits: CREDITS })),
   generateSourceCardFromPdfAction: async (id) => (await cards()).generateSourceCardFromPdfAction({}, form({ sourceId: id("scanned"), confirmed: "true", quotedCredits: CREDITS })),
   planMissingCardsAction: async (id) => (await cards()).planMissingCardsAction({}, form({ projectId: id("project"), onlySourceIds: [id("unread")] })),
-  generateNextMissingCardAction: async (id) => (await cards()).generateNextMissingCardAction(id("project"), [], [id("unread")]),
+  generateNextMissingCardAction: async (id) => (await cards()).generateNextMissingCardAction(id("project"), [], [id("unread")], Number(CREDITS)),
   updateSourceCardAction: async (id) => (await cards()).updateSourceCardAction({}, form({ sourceId: id("source"), card: JSON.stringify({
     objective: "New", method: { design: "", sample: "", instrument: "", setting: "", yearOfData: "" }, findings: [{ claim: "New", pageRef: "", quote: "" }], limitations: [], relevanceToQuestion: "",
   }) })),

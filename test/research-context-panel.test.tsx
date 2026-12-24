@@ -326,7 +326,7 @@ it("shows saved output statuses and hands regeneration to the existing confirmat
     .toBe(root + "?panel=synthesis#synthesis-generate");
 
   cleanup();
-  render(<SynthesisPanel projectId={project.id} qualifyingCount={3} hasResult remainingCredits={7} allowanceCredits={10}>
+  render(<SynthesisPanel projectId={project.id} qualifyingCount={3} hasResult price={4} remainingCredits={7} allowanceCredits={10}>
     {null}
   </SynthesisPanel>);
   fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));

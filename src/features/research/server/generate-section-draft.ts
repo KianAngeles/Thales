@@ -7,6 +7,7 @@ import { recordProgressEvent } from "@/src/server/progress";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { runMetered } from "@/src/features/usage/server/meter";
+import { parseQuotedCredits } from "@/src/features/documents/domain/study-set-size";
 import {
   modeAvailability,
   unavailableReason,
@@ -28,7 +29,7 @@ import {
   readDraftSection,
   writeGeneratedProse,
 } from "@/src/features/research/server/section-draft";
-import { getErrorMessage } from "@/src/lib/errors";
+import { getErrorMessage, PublicError } from "@/src/lib/errors";
 import type { DraftFormState } from "@/src/features/research/actions/draft";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
@@ -151,14 +152,10 @@ export async function generateSectionDraft(
 
   try {
     const estimate = generationEstimate(draftInput, mode, section.studentContent);
-    const submittedQuote = input.quotedCredits;
-    const shownCredits = typeof submittedQuote === "string" && /^\d+$/.test(submittedQuote)
-      ? Number(submittedQuote)
-      : NaN;
 
     // The posted number can only require another confirmation. The current
-    // server estimate always supplies both the reservation and the Draft cap.
-    if (!Number.isSafeInteger(shownCredits) || estimate.credits > shownCredits) {
+    // server estimate always supplies both the reservation and the cap.
+    if (estimate.credits > parseQuotedCredits(input.quotedCredits)) {
       revalidatePath(`/research/${projectId}`);
       return { updatedQuote: { sectionId, mode, credits: estimate.credits } };
     }
@@ -168,6 +165,11 @@ export async function generateSectionDraft(
       timeZone: appUser.timeZone,
       feature: UsageFeature.RESEARCH_WRITING,
       estimate,
+      capChargeAtHold: true,
+      waiveOnFailure: true,
+      // Draft stores what it used instead: the usage panel takes what a capped
+      // Draft went over off this feature (`adjustForAbsorbedCredits`).
+      storeChargedCredits: mode !== DraftAssistMode.DRAFT,
     };
 
     if (mode === DraftAssistMode.COACH) {
@@ -181,17 +183,14 @@ export async function generateSectionDraft(
       return { coach: { points: metered.value.points } };
     }
 
-    const metered = await runMetered(
-      {
-        ...meterInput,
-        capChargeAtHold: mode === DraftAssistMode.DRAFT,
-      },
-      () => runSectionProse(draftInput, mode, preferences.preferredProvider),
-    );
+    await runMetered(meterInput, async () => {
+      const prose = await runSectionProse(draftInput, mode, preferences.preferredProvider);
 
-    if (!(await writeGeneratedProse(appUser.id, projectId, sectionId, metered.value))) {
-      return { message: "That section could not be found." };
-    }
+      // Written in here, so text that can't be kept costs nothing.
+      if (!(await writeGeneratedProse(appUser.id, projectId, sectionId, prose))) {
+        throw new PublicError("That section could not be found.", "NOT_FOUND");
+      }
+    });
 
     // Only persisted prose is a drafted section. Coach and critique write no
     // section text. As with synthesis, bookkeeping cannot fail saved work.

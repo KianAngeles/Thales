@@ -411,7 +411,8 @@ type UsageBreakdownRow = {
  * Shared by today's card and the weekly read so the two can never disagree.
  *
  * All of it is taken off RESEARCH_WRITING, which is right for a capped section
- * Draft. Capped study sets store their charge, so they add nothing here. Paper
+ * Draft. Study sets and the other research runs, a section's Structure and
+ * Coach included, store their charge, so they add nothing here. Paper
  * details and "ask again" are capped too but store their full usage, so an
  * overrun of theirs is also taken off RESEARCH_WRITING.
  */

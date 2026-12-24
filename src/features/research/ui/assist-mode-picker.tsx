@@ -390,9 +390,7 @@ export function AssistModePicker({
               <span className="tabular-nums">
                 {`We set aside up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
               </span>{" "}
-              {current === DraftAssistMode.DRAFT
-                ? "Your charge is limited to this amount."
-                : "You're charged for actual usage."}
+              Your charge is limited to this amount.
             </p>
           ) : null}
 

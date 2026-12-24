@@ -1,12 +1,11 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { startTransition, useActionState, useState, type ReactNode } from "react";
 import {
   discardCoachRunAction,
   runQuestionCoachAction,
   saveQuestionAction,
   type DiscardCoachRunFormState,
-  type QuestionCoachFormState,
   type SaveQuestionFormState,
 } from "@/src/features/research/actions/question";
 import { RESEARCH_TOPIC_MAX_LENGTH } from "@/src/features/research/domain/limits";
@@ -16,6 +15,11 @@ import type {
 } from "@/src/features/research/domain/question";
 import { QuestionCandidates } from "@/src/features/research/ui/question-candidates";
 import { QuestionEditor } from "@/src/features/research/ui/question-editor";
+import {
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
@@ -40,6 +44,8 @@ const PROVIDER_LABELS: Record<string, string> = {
   OPENROUTER: "OpenRouter",
 };
 
+const COACH_PENDING_LABEL = "Interrogating your topic...";
+
 function CoachHeading({
   title,
   children,
@@ -62,6 +68,7 @@ export function QuestionCoach({
   topic,
   saved,
   savedRun,
+  price,
   summary,
 }: {
   projectId: string;
@@ -75,13 +82,14 @@ export function QuestionCoach({
    * request that produced it rather than dying with the action state.
    */
   savedRun: SavedCoachRun | null;
+  /** The most a run can cost, whatever the topic, or null when this tab isn't open. */
+  price: number | null;
   /** The saved question rendered on the server, shown when nothing is open. */
   summary: ReactNode;
 }) {
-  const [coachState, runCoach, coaching] = useActionState<
-    QuestionCoachFormState,
-    FormData
-  >(runQuestionCoachAction, { topic });
+  const coach = usePricedAction(runQuestionCoachAction, { run: price }, "run", { topic });
+  const { state: coachState, formAction: runCoach, pending: coaching } = coach;
+  const { usage } = useUsage();
 
   const [saveState, saveQuestion, saving] = useActionState<
     SaveQuestionFormState,
@@ -132,6 +140,7 @@ export function QuestionCoach({
     : null;
   const shown = dismissed ? null : (fresh ?? savedRun);
   const result = shown?.result;
+  const askLabel = result ? "Ask again" : "Interrogate my topic";
 
   function openEditor(next?: string) {
     setCandidate(next);
@@ -150,9 +159,10 @@ export function QuestionCoach({
     const payload = new FormData();
     payload.set("projectId", projectId);
     payload.set("topic", topicValue);
+    payload.set("quotedCredits", String(coach.price ?? ""));
 
     setConfirmOpen(false);
-    runCoach(payload);
+    startTransition(() => runCoach(payload));
   }
 
   return (
@@ -215,6 +225,7 @@ export function QuestionCoach({
         <form action={runCoach} className="space-y-3">
           <input type="hidden" name="projectId" value={projectId} />
           <input type="hidden" name="topic" value={topicValue} />
+          <input type="hidden" name="quotedCredits" value={coach.price ?? ""} />
 
           <label className="block space-y-2">
             <span className="text-label font-medium text-faint">
@@ -234,9 +245,9 @@ export function QuestionCoach({
             <p className="text-ui text-warning">{coachState.fieldErrors.topic}</p>
           ) : null}
 
-          {coachState.message ? (
+          {coach.message ? (
             <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-              {coachState.message}
+              {coach.message}
             </div>
           ) : null}
 
@@ -244,18 +255,25 @@ export function QuestionCoach({
               of replacing a question already saved, and it spends a request.
               With nothing saved there is nothing to warn about, so the button
               submits straight through. */}
-          <Button
-            type={saved ? "button" : "submit"}
-            onClick={saved ? () => setConfirmOpen(true) : undefined}
-            disabled={coaching || !hasTopic}
-          >
-            {coaching ? <Spinner className="size-4 animate-spin" /> : null}
-            {coaching
-              ? "Interrogating your topic..."
-              : result
-                ? "Ask again"
-                : "Interrogate my topic"}
-          </Button>
+          {saved ? (
+            <Button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              disabled={coaching || !hasTopic}
+            >
+              {coaching ? <Spinner className="size-4 animate-spin" /> : null}
+              {coaching ? COACH_PENDING_LABEL : askLabel}
+            </Button>
+          ) : (
+            <PricedSubmitButton
+              form={coach}
+              label={askLabel}
+              pendingLabel={COACH_PENDING_LABEL}
+              size="md"
+              creditsLeft={usage?.remainingCredits}
+              disabled={!hasTopic}
+            />
+          )}
         </form>
       </Card>
 
@@ -348,7 +366,7 @@ export function QuestionCoach({
           </p>
         ) : null}
 
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
           <Button
             type="button"
             variant="secondary"
@@ -356,9 +374,14 @@ export function QuestionCoach({
           >
             Cancel
           </Button>
-          <Button type="button" onClick={askAgain}>
-            Ask again
-          </Button>
+          <PricedSubmitButton
+            form={coach}
+            label="Ask again"
+            pendingLabel={COACH_PENDING_LABEL}
+            size="md"
+            creditsLeft={usage?.remainingCredits}
+            onClick={askAgain}
+          />
         </div>
       </Dialog>
     </div>

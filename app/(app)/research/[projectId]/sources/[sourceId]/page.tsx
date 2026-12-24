@@ -91,12 +91,10 @@ export default async function ResearchSourcePage(props: {
       extraction === DocumentExtractionStatus.FAILED);
 
   // Cards from before page links: offered a deliberate, quoted re-read.
-  const rereadCredits = offersPageLinkReread(card && source.sourceCard, {
+  const offersReread = offersPageLinkReread(card && source.sourceCard, {
     extractionReady: extraction === DocumentExtractionStatus.READY,
     hasText: Boolean(source.document?.extractedText),
-  })
-    ? sourceCardEstimate().credits
-    : null;
+  });
 
   // Europe PMC full text is stored as text with no file: show it as text.
   const hasFile = Boolean(source.document?.storagePath);
@@ -233,7 +231,8 @@ export default async function ResearchSourcePage(props: {
               card={card}
               blocker={blocker}
               canReadPdfDirectly={canReadPdfDirectly}
-              rereadCredits={rereadCredits}
+              cardCredits={sourceCardEstimate().credits}
+              offersReread={offersReread}
               cardEdited={source.cardEditedAt !== null}
             >
               {card ? (

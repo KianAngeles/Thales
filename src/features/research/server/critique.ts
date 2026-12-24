@@ -63,6 +63,10 @@ export type CritiqueInput = {
   paperType: string;
 };
 
+/** What the prompt is built from. The project's other sources never reach it. */
+export type CritiquePromptInput = Omit<CritiqueInput, "projectSourceIds">
+  & Partial<Pick<CritiqueInput, "projectSourceIds">>;
+
 /** A few findings with a short note each: well inside 2,048 tokens. */
 const CRITIQUE_MAX_OUTPUT_TOKENS = 2_048;
 
@@ -162,7 +166,7 @@ const CITATION_STRICT_PREFIX = [
  * placeholder. The model never sees a stable `[@id]`, so it has nothing to
  * copy into a note but a number it was given (grounding-and-citations.md §1).
  */
-function studentTextForPrompt(input: CritiqueInput): string {
+function studentTextForPrompt(input: CritiquePromptInput): string {
   const indexById = new Map(input.sectionPack.packed.map((entry) => [entry.id, entry.index]));
 
   return paragraphsOf(input.studentText)
@@ -184,7 +188,7 @@ function studentTextForPrompt(input: CritiqueInput): string {
 }
 
 export function buildCritiquePrompt(
-  input: CritiqueInput,
+  input: CritiquePromptInput,
   options: { strict: boolean },
 ): string {
   const { section, sectionPack } = input;
@@ -216,10 +220,20 @@ export function buildCritiquePrompt(
   ].join("\n");
 }
 
-/** One critique request's size, for the meter's hold. */
-export function critiqueRequestSize(input: CritiqueInput) {
+/** The student's text is priced in steps this long, rounded up. */
+const PRICED_TEXT_STEP = 2_000;
+
+/**
+ * One critique request's size, for its price and the meter's hold.
+ *
+ * Everything but the student's text at its exact length, and the text in steps:
+ * priced to the character, every saved edit would move the price on the button.
+ */
+export function critiqueRequestSize(input: CritiquePromptInput) {
+  const text = Math.ceil(input.studentText.length / PRICED_TEXT_STEP) * PRICED_TEXT_STEP;
+
   return {
-    promptChars: buildCritiquePrompt(input, { strict: true }).length,
+    promptChars: buildCritiquePrompt({ ...input, studentText: "" }, { strict: true }).length + text,
     maxOutputTokens: CRITIQUE_MAX_OUTPUT_TOKENS,
   };
 }

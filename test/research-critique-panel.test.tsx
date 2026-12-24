@@ -26,7 +26,7 @@ const report = {
 };
 type Props = ComponentProps<typeof CritiquePanel>;
 function panel(overrides: Partial<Props> = {}) {
-  return <CritiquePanel projectId="p1" sectionId="sec1" text={TEXT} savedText={TEXT} saving={false} sources={sources} {...overrides} />;
+  return <CritiquePanel projectId="p1" sectionId="sec1" text={TEXT} savedText={TEXT} saving={false} price={33} sources={sources} {...overrides} />;
 }
 const run = () => fireEvent.click(screen.getByRole("button", { name: /Run critique/ }));
 
@@ -38,11 +38,11 @@ describe("critique in the Draft tab", () => {
     render(<SectionEditor projectId="p1" section={{
       id: "sec1", title: "Introduction", studentContent: TEXT, aiContent: "AI's separate words.",
       wordTarget: 100, aiContentMode: "DRAFT", aiFirstUsed: "Oct 15, 2026",
-    }} sources={sources} assist={null} remainingCredits={1000} allowanceCredits={1000} />);
+    }} sources={sources} assist={null} critiquePrice={33} remainingCredits={1000} allowanceCredits={1000} />);
     run();
     await screen.findByText("Hedging");
     const data = mocks.critique.mock.calls[0][1] as FormData;
-    expect(Object.fromEntries(data)).toEqual({ projectId: "p1", sectionId: "sec1", expectedText: TEXT });
+    expect(Object.fromEntries(data)).toEqual({ projectId: "p1", sectionId: "sec1", expectedText: TEXT, quotedCredits: "33" });
     expect(within(screen.getByRole("region", { name: "Your writing" })).queryByText(/Two qualifiers/)).toBeNull();
     expect(screen.getByRole("region", { name: "Written by AI" }).textContent).toContain("AI's separate words.");
     expect(mocks.save).not.toHaveBeenCalled();
@@ -54,7 +54,7 @@ describe("critique in the Draft tab", () => {
     { saving: true },
   ])("does not spend on an empty, unsaved, or saving section: %j", (props) => {
     render(panel(props));
-    const button = screen.getByRole("button", { name: "Run critique" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Run critique · up to 33 credits" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
     expect(mocks.critique).not.toHaveBeenCalled();

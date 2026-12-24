@@ -12,7 +12,10 @@ import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -21,10 +24,9 @@ import {
   updateArtifactContent,
 } from "@/src/features/research/server/artifacts";
 import { assembleSourcePack } from "@/src/features/research/server/source-pack";
-import {
-  runSynthesis,
-  synthesisRequestSize,
-} from "@/src/features/research/server/synthesis";
+import { synthesisPrice } from "@/src/features/research/server/prices";
+import { synthesisInputFor } from "@/src/features/research/server/run-inputs";
+import { runSynthesis } from "@/src/features/research/server/synthesis";
 import { getErrorMessage, toMessage } from "@/src/lib/errors";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
@@ -41,6 +43,8 @@ export type SynthesisFormState = {
   /** Sources that could not take part, named rather than silently skipped. */
   excluded?: Array<{ title: string; reason: string }>;
   saved?: boolean;
+  /** Today's price, sent back when it is above the one the student was shown. */
+  quote?: number;
 };
 
 export async function generateSynthesisAction(
@@ -76,6 +80,13 @@ export async function generateSynthesisAction(
     };
   }
 
+  const input = synthesisInputFor(project, pack);
+  const estimate = synthesisPrice(input);
+
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
+
   // Cards built from extracted text carry that forward: a synthesis is only as
   // grounded as what it read, and the badge on the result says so.
   const degraded = await prisma.researchSource.count({
@@ -86,59 +97,55 @@ export async function generateSynthesisAction(
     },
   });
 
-  const input = {
-    packed: pack.packed,
-    pack: pack.pack,
-    researchQuestion: project.researchQuestion,
-    field: project.field,
-  };
-
   try {
-    const metered = await runMetered(
+    await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_SYNTHESIS,
         // Sized from the prompt this run will send, pack included (#101).
-        estimate: estimatePromptGeneration(synthesisRequestSize(input)),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       // Inside the callback rather than beside it: called next to runMetered
       // the allowance would be checked while the request was already away.
-      async () =>
-        runSynthesis(
+      async () => {
+        const run = await runSynthesis(
           input,
           (await readPreferences(appUser.id)).preferredProvider,
           degraded > 0,
-        ),
+        );
+        const shared = {
+          model: run.model,
+          provider: run.provider,
+          degradedGrounding: run.degradedGrounding,
+          sourceIds: pack.sourceIds,
+        };
+
+        // One call, three artifacts. Written together so a student never sees
+        // themes from one run beside contradictions from another, and in here
+        // so a synthesis that can't be kept costs nothing.
+        await saveSynthesisArtifacts(appUser.id, projectId, [
+          {
+            ...shared,
+            kind: ResearchArtifactKind.THEME_MAP,
+            content: run.themeMap as unknown as Prisma.InputJsonValue,
+          },
+          {
+            ...shared,
+            kind: ResearchArtifactKind.CONTRADICTIONS,
+            content: run.contradictions as unknown as Prisma.InputJsonValue,
+          },
+          {
+            ...shared,
+            kind: ResearchArtifactKind.GAP_ANALYSIS,
+            content: run.gapAnalysis as unknown as Prisma.InputJsonValue,
+          },
+        ]);
+      },
     );
-
-    const run = metered.value;
-    const shared = {
-      model: run.model,
-      provider: run.provider,
-      degradedGrounding: run.degradedGrounding,
-      sourceIds: pack.sourceIds,
-    };
-
-    // One call, three artifacts. Written together so a student never sees
-    // themes from one run beside contradictions from another.
-    await saveSynthesisArtifacts(appUser.id, projectId, [
-      {
-        ...shared,
-        kind: ResearchArtifactKind.THEME_MAP,
-        content: run.themeMap as unknown as Prisma.InputJsonValue,
-      },
-      {
-        ...shared,
-        kind: ResearchArtifactKind.CONTRADICTIONS,
-        content: run.contradictions as unknown as Prisma.InputJsonValue,
-      },
-      {
-        ...shared,
-        kind: ResearchArtifactKind.GAP_ANALYSIS,
-        content: run.gapAnalysis as unknown as Prisma.InputJsonValue,
-      },
-    ]);
 
     // Bookkeeping, in its own try: the student asked for a synthesis and got
     // one, and a progress row must not be able to fail the thing it records.
