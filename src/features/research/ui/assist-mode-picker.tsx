@@ -23,7 +23,7 @@ import {
   formatAssistCost,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
-import { creditShortage } from "@/src/features/documents/domain/study-set-size";
+import { creditShortage } from "@/src/features/usage/domain/credit-shortage";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { RESEARCH_DRAFT_MODE_OPTIONS } from "@/src/features/settings/domain/defaults";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";

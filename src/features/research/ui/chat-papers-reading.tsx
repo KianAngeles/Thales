@@ -6,7 +6,7 @@ import {
   planMissingCardsAction,
   type BatchCardFormState,
 } from "@/src/features/research/actions/source-cards";
-import { creditShortage } from "@/src/features/documents/domain/study-set-size";
+import { creditShortage } from "@/src/features/usage/domain/credit-shortage";
 import { formatAssistCost, formatCredits } from "@/src/features/research/domain/assist-mode";
 import { runCardBatch, type BatchProgress } from "@/src/features/research/ui/card-batch-runner";
 import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";

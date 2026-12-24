@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
-import { creditShortage } from "@/src/features/documents/domain/study-set-size";
+import { creditShortage } from "@/src/features/usage/domain/credit-shortage";
 import { Button, type ButtonSize, type ButtonVariant } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
 

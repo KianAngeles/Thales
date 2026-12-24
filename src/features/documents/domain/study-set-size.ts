@@ -19,15 +19,6 @@ export function parseStudySetCount(value: unknown): StudySetCount | null {
 export const CHOOSE_COUNT_MESSAGE = "Choose 10, 20 or 30.";
 export const PRICE_CHANGED_MESSAGE = "The price changed. Check it and try again.";
 
-const creditFormat = new Intl.NumberFormat("en-US");
-
-/** Why a button that spends credits can't be pressed, or null when it can. */
-export function creditShortage(price: number, creditsLeft: number): string | null {
-  return price > creditsLeft
-    ? `This needs up to ${creditFormat.format(price)} credits and you have ${creditFormat.format(creditsLeft)} left today.`
-    : null;
-}
-
 /**
  * The price a form says the student was shown. Anything but a plain whole
  * number reads as 0: every real price is above that, so they are asked again.
