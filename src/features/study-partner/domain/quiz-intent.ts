@@ -51,7 +51,7 @@ const subjectPattern =
 const directRequests = [
   /\bquiz\s+(?:me|us)\b/gi,
   /\btest\s+(?:me|my\s+(?:knowledge|understanding|recall))\b/gi,
-  /\b(?:i\s+want|i'd\s+like|can\s+you|could\s+you|please)\b[\w\s'-]{0,20}?\bquiz\s+myself\b/gi,
+  /\b(?:i\s+want|i'?d\s+like|can\s+you|could\s+you|please)\b[\w\s'-]{0,20}?\bquiz\s+myself\b/gi,
   /\b(?:(?:can|could)\s+you(?:\s+please)?|please,?)\s+quiz\b(?!\s+(?:is|was|on\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b)/gi,
 ];
 
@@ -60,7 +60,7 @@ const directRequests = [
 const makingRequests = [
   /\b(?:make|create|generate|give|build|write|set|prepare|do|start|run)\b/gi,
   /\bmake\s[\w\s'-]{0,30}?\binto\b/gi,
-  /\b(?:i\s+want|i'd\s+like)\b/gi,
+  /\b(?:i\s+want|i'?d\s+like)\b/gi,
   /\bplease,?\s+i\s+need\b/gi,
 ];
 
@@ -69,7 +69,7 @@ const makingRequests = [
 const politeRequests = [
   /\bplease,?(?=\s+(?:an?|another|some|\d+)\s)/gi,
   /\bplease\b[\w\s,'-]{0,20}?\b(?:can|could|may)\s+(?:i|we)\s+(?:have|get|take|try)\b/gi,
-  /\b(?:i\s+want|i'd\s+like)\s+to\s+(?:take|have|try|get)\b/gi,
+  /\b(?:i\s+want|i'?d\s+like)\s+to\s+(?:take|have|try|get)\b/gi,
   ...[
     "let\\s+me\\s+(?:take|have|try)",
     "(?:put|throw)\\s+together",
@@ -79,7 +79,7 @@ const politeRequests = [
     "(?:study|review|revise|learn|practi[cs]e)\\s[\\w\\s'-]{0,30}?\\b(?:with|using)",
     "practi[cs]e\\s+with",
   ].map((words) => new RegExp(
-    `\\b(?:i\\s+want|i'd\\s+like|can\\s+you|could\\s+you|please),?\\s+(?:(?:please|also|just|then|maybe|kindly|help|me|you|to)\\s+){0,4}${words}\\b`,
+    `\\b(?:i\\s+want|i'?d\\s+like|can\\s+you|could\\s+you|please),?\\s+(?:(?:please|also|just|then|maybe|kindly|help|me|you|to)\\s+){0,4}${words}\\b`,
     "gi",
   )),
 ];

@@ -56,6 +56,8 @@ const REQUESTS = [
   "I'd like to do a quiz on biology",
   "please, can I have a quiz",
   "please a quiz on cells",
+  "id like a quiz",
+  "Id like a quiz on cells",
 ];
 
 const MENTIONS = [
@@ -81,11 +83,16 @@ const MENTIONS = [
   "the exam will test my knowledge of cells",
   "How does the quiz page work?",
   "where are my quizzes",
+  "student id for the quiz",
+  "what is the id of my quiz",
+  "please send my student id for the quiz",
 ];
 
 const REFUSALS = [
   "Don't quiz me, just explain osmosis",
   "don’t quiz me",
+  "dont quiz me",
+  "please dont make a quiz",
   "please do not quiz me yet",
   "Please don't make a quiz",
   "you don't have to quiz me",
