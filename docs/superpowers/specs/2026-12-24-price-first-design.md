@@ -39,7 +39,7 @@ Thales answers at no cost with an offer, `I can make 10 questions from "Sleep an
 
 An offer is recognised by its exact sentence, as well as by having no AI name and no quiz and following a quiz request. Old replies about a missing document or a failed quiz fit everything but the sentence. The sentence is built and read back in one place, which keeps every wording ever used, so old offers survive a rewording.
 
-The quiz comes from the document the offer names. If the document picked when it's accepted has a different title, nothing is made, nothing is spent, and Thales says `This offer is out of date. Ask for the quiz again.` If two documents share the title, it's the one attached to the student's message; if none was attached, the offer is out of date.
+The quiz comes from the document the offer names. If the document picked when it's accepted has a different title, nothing is made, nothing is spent, and Thales says `This offer is out of date. Ask for the quiz again.` If two documents share the title, it's the one attached to the student's message; if none was attached, the offer is out of date. When the attached document had that title and was later deleted or renamed, another document with the same title is never used instead.
 
 **Ordinary chat messages**
 
