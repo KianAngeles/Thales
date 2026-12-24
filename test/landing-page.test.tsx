@@ -149,16 +149,18 @@ describe("the page, before any JavaScript", () => {
       "In Research, Thales won’t invent a page number.",
       "And your writing stays yours.",
     ]);
+    expect(text).toContain("Ask about a document, or select a short passage and ask about just that. You can ask general questions too.");
     expect(text).toContain("Search published papers, save the ones you need, and ask one question across several of them.");
     expect(text).toContain(
       "You write the draft, with AI suggestions beside it if you want them, and each citation points back to its paper.",
     );
   });
 
-  it("claims the same for the Research chapter", () => {
-    expect(CHAPTERS.find(({ id }) => id === "research")?.text).toBe(
-      "Search published papers, save them, and ask one question across several of them.",
-    );
+  it.each([
+    ["study-partner", "Ask about a document, or about a short passage you select."],
+    ["research", "Search published papers, save them, and ask one question across several of them."],
+  ])("claims the same in the %s chapter", (chapter, text) => {
+    expect(CHAPTERS.find(({ id }) => id === chapter)?.text).toBe(text);
   });
 
   it("opens only the first question", () => {

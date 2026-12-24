@@ -28,7 +28,7 @@ export const CHAPTERS: readonly Chapter[] = [
     name: "Study Partner",
     start: 20.5,
     end: 25.6,
-    text: "Ask about a document, or about one passage you select.",
+    text: "Ask about a document, or about a short passage you select.",
   },
   {
     id: "research",

@@ -30,7 +30,7 @@ const features = [
   },
   {
     name: "Study Partner",
-    text: "Ask about a document, or select one passage and ask about just that. You can ask general questions too.",
+    text: "Ask about a document, or select a short passage and ask about just that. You can ask general questions too.",
     Drawing: StudyPartnerDrawing,
   },
   {
