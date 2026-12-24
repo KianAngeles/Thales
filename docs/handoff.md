@@ -1000,7 +1000,7 @@ Smaller, whenever:
   that search/filter state survives the delete (no navigation happens) and
   that a deleted PDF's storage object is actually gone, not just its DB row.
 - **Browsable logged-out shell — done 21 August 2026.** `/` now lands on the
-  dashboard instead of the marketing page, which moved to `/about`. Anonymous
+  dashboard instead of the marketing page, which moved to `/about` (since replaced by the home page at `/`; `/about` redirects there). Anonymous
   visitors get the real app shell with empty data across dashboard, documents,
   flashcards, quizzes, weak-spots and study-partner, and a "Sign in to
   continue" modal when they try to do anything.

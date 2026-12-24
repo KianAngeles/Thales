@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useErrorReport } from "@/src/ui/errors/use-error-report";
 import { BrandSymbol } from "@/src/ui/layout/brand-symbol";
 import "./global-error.css";
@@ -38,9 +37,12 @@ export default function GlobalError({
               <button type="button" onClick={retry} className="ge-btn ge-primary">
                 Try again
               </button>{" "}
-              <Link href="/" className="ge-btn ge-secondary">
+              {/* A plain anchor on purpose: Next clears this page only when the
+                  path changes, so on /home a client navigation does nothing. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+              <a href="/home" className="ge-btn ge-secondary">
                 Go to Home
-              </Link>
+              </a>
             </div>
             {reportId ? <p className="ge-ref">Reference: {reportId}</p> : null}
           </div>
