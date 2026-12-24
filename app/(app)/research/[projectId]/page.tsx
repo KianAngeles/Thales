@@ -16,6 +16,7 @@ import { researchChatHref } from "@/src/features/research/domain/chats";
 import { findingLocation, type FindingLocation } from "@/src/features/research/domain/finding-location";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
 import { countChatSources } from "@/src/features/research/server/research-chat";
+import { readResearchMessagePrice } from "@/src/features/research/server/message-price";
 import { listProjectResearchChats, readProjectResearchChat } from "@/src/features/research/server/chats";
 import { ResearchLaunchNote } from "@/src/features/research/ui/research-launch-note";
 import { readOwnedProject } from "@/src/features/research/server/projects";
@@ -113,7 +114,7 @@ export default async function ResearchProjectPage(props: {
     redirect(researchChatHref(project.id, initialChat.id));
   }
 
-  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats, chatAvailableCount] =
+  const [sources, needingCards, notes, artifacts, sections, draftSections, usage, chats, chatAvailableCount, chatMessagePrice] =
     await Promise.all([
       listSources(appUser.id, project.id),
       listSourceIdsNeedingCards(appUser.id, project.id),
@@ -126,6 +127,10 @@ export default async function ResearchProjectPage(props: {
       getUsageSnapshotForUser(appUser.id, appUser.timeZone),
       listProjectResearchChats(appUser.id, project.id),
       countChatSources(appUser.id, project.id),
+      // With the chat alone on screen, as each tab's prices load with that tab.
+      panel === null
+        ? readResearchMessagePrice({ user: appUser, project, sessionId: initialChat?.id ?? null })
+        : null,
     ]);
 
   // The matrix and the coverage warnings are derived here, on the server,
@@ -490,6 +495,7 @@ export default async function ResearchProjectPage(props: {
         sourceCount: qualifyingSourceIds.length,
         totalSourceCount: sources.length,
         availableCount: chatAvailableCount,
+        messagePrice: chatMessagePrice,
         launchToken,
         sessionId: initialChat?.id,
         initialTurns: initialChat?.turns,

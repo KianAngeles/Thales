@@ -1,6 +1,16 @@
 export const maxStudyPartnerMessageCharacters = 8_000;
 export const maxStudyPartnerMessageBytes = 24_000;
 
+/** How many earlier messages a turn sends the model, newest kept. */
+export const studyPartnerHistoryMessages = 12;
+
+/** What those messages add to the next turn, from a whole thread, oldest first. */
+export function recentMessagesChars(thread: readonly { content: string }[]) {
+  return thread
+    .slice(-studyPartnerHistoryMessages)
+    .reduce((total, message) => total + message.content.length, 0);
+}
+
 const emptyMessage = "Enter a message before sending it to Study Partner.";
 const oversizedMessage =
   "Keep messages to 8,000 characters and 24 KB or less.";

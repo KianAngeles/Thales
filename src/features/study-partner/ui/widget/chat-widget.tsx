@@ -1,7 +1,8 @@
 "use client";
 
+import type { AiProvider } from "@prisma/client";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { SVGProps } from "react";
 import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
 import { useRegisterAskWidgetHandler } from "@/src/features/study-partner/ui/widget/ask-widget-context";
@@ -33,7 +34,13 @@ import {
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
 import {
+  chatMessagePrice,
+  type ChatDocumentSize,
+} from "@/src/features/usage/domain/chat-message-price";
+import { ChatMessagePriceLine } from "@/src/features/usage/ui/chat-message-price-line";
+import {
   maxStudyPartnerMessageCharacters,
+  recentMessagesChars,
   validateStudyPartnerMessage,
 } from "@/src/features/study-partner/domain/message";
 
@@ -84,10 +91,18 @@ type WidgetMessage = {
   quizOffer?: QuizOffer | ClosedQuizOffer | null;
 };
 
+/** What a message costs besides the thread, sent with it. */
+type MessagePricing = {
+  provider: AiProvider;
+  navigationChars: number;
+  document: ChatDocumentSize | null;
+};
+
 type WidgetThreadResponse = {
   sessionId: string | null;
   documentId: string | null;
   documentTitle: string | null;
+  messagePricing: MessagePricing | null;
   messages: WidgetMessage[];
 };
 
@@ -203,6 +218,8 @@ export function ChatWidget({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
+  const [messagePricing, setMessagePricing] = useState<MessagePricing | null>(null);
+  const priceId = useId();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -228,6 +245,7 @@ export function ChatWidget({
     sentSinceOpenRef.current = false;
 
     setLoadingThread(true);
+    setMessagePricing(null);
     setError(null);
 
     void (async () => {
@@ -241,6 +259,10 @@ export function ChatWidget({
         const payload = (
           response.ok ? await response.json() : null
         ) as WidgetThreadResponse | null;
+
+        if (!cancelled) {
+          setMessagePricing(payload?.messagePricing ?? null);
+        }
 
         // A message sent while this load was still in flight (the prefilled
         // "ask about this selection" flow makes that easy: open, then send
@@ -474,6 +496,15 @@ export function ChatWidget({
     );
   }
 
+  // Null until the thread is here, since its messages count too, and when
+  // signed out or without an AI.
+  const messagePrice =
+    messagePricing && !loadingThread && (!documentId || messagePricing.document)
+      ? chatMessagePrice({
+          ...messagePricing,
+          historyChars: recentMessagesChars(messages),
+        })
+      : null;
   const quickAsks = documentTitle ? documentQuickAsks : generalQuickAsks;
 
   const thread = (
@@ -572,33 +603,37 @@ export function ChatWidget({
         event.preventDefault();
         void send();
       }}
-      className="flex items-end gap-2 border-t border-border px-3 py-3"
+      className="border-t border-border px-3 pb-2 pt-3"
     >
-      <textarea
-        ref={inputRef}
-        rows={1}
-        maxLength={maxStudyPartnerMessageCharacters}
-        value={input}
-        onChange={(event) => setInput(event.target.value)}
-        onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            void send();
-          }
-        }}
-        placeholder={inline ? "Ask about this document…" : documentTitle ? "Ask about this page" : "Ask anything"}
-        aria-label="Message Thales"
-        className="max-h-28 flex-1 resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring"
-      />
-      <button
-        type="submit"
-        disabled={sending || !input.trim()}
-        aria-label={sending ? "Sending" : "Send message"}
-        className="grid size-9 shrink-0 place-items-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <SendIcon className="size-4" />
-      </button>
+      <div className="flex items-end gap-2">
+        <textarea
+          ref={inputRef}
+          rows={1}
+          maxLength={maxStudyPartnerMessageCharacters}
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onInput={(event) => resizeWidgetTextarea(event.currentTarget)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={inline ? "Ask about this document…" : documentTitle ? "Ask about this page" : "Ask anything"}
+          aria-label="Message Thales"
+          aria-describedby={messagePrice ? priceId : undefined}
+          className="max-h-28 flex-1 resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-ui text-foreground outline-none placeholder:text-faint focus:border-border-stronger focus:ring-2 focus:ring-ring"
+        />
+        <button
+          type="submit"
+          disabled={sending || !input.trim()}
+          aria-label={sending ? "Sending" : "Send message"}
+          className="grid size-9 shrink-0 place-items-center rounded-control bg-primary text-on-primary transition-[background-color,opacity] hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <SendIcon className="size-4" />
+        </button>
+      </div>
+      <ChatMessagePriceLine id={priceId} credits={messagePrice} className="mt-1.5" />
     </form>
   );
 

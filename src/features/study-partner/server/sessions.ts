@@ -8,6 +8,7 @@ import {
 } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import { readChatDocumentSizes } from "@/src/features/study-partner/server/message-price";
 import { readThreadQuizOffers } from "@/src/features/study-partner/server/quiz-offer";
 import {
   getOptionalOnboardedAppUser,
@@ -205,6 +206,8 @@ const chatSessionDetailSelect = {
     select: chatMessageSelect,
   },
 } as const;
+
+const ATTACHMENT_OPTIONS_LISTED = 100;
 
 const attachmentOptionSelect = {
   id: true,
@@ -424,14 +427,17 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
   if (!appUser) {
     return [];
   }
-  const documents = await prisma.document.findMany({
-    where: {
-      userId: appUser.id,
-    },
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: 100,
-    select: attachmentOptionSelect,
-  });
+  const [documents, chatSizes] = await Promise.all([
+    prisma.document.findMany({
+      where: {
+        userId: appUser.id,
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: ATTACHMENT_OPTIONS_LISTED,
+      select: attachmentOptionSelect,
+    }),
+    readChatDocumentSizes(appUser.id, { take: ATTACHMENT_OPTIONS_LISTED }),
+  ]);
 
   return documents.map((document) => ({
     id: document.id,
@@ -440,6 +446,8 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
     origin: document.origin,
     updatedAt: document.updatedAt,
     resources: toDocumentContextResources(document),
+    /** What attaching it adds to a message, for the line under the box. */
+    chatSize: chatSizes.get(document.id),
   }));
 });
 

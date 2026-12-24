@@ -1,0 +1,235 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The line under each chat box. What the server sends for it, and that no real
+// hold passes it, is in test/chat-message-price-server.test.ts.
+
+const mocks = vi.hoisted(() => ({ search: "", refresh: vi.fn() }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/library",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: mocks.refresh }),
+  useSearchParams: () => new URLSearchParams(mocks.search),
+  unstable_rethrow: vi.fn(),
+}));
+vi.mock("@/src/features/auth/ui/sign-in-prompt", () => ({
+  useSignInPrompt: () => ({ requireAuth: () => true, promptSignIn: vi.fn() }),
+}));
+vi.mock("@/src/features/usage/ui/usage-context", () => ({
+  useUsage: () => ({ applyUsage: vi.fn(), usage: { remainingCredits: 900 } }),
+}));
+vi.mock("@/src/features/study-partner/actions/study-partner", () => ({ sendStudyPartnerMessageAction: vi.fn() }));
+vi.mock("@/src/features/documents/actions/uploads", () => ({ uploadPdfForComposerAction: vi.fn() }));
+vi.mock("@/src/features/documents/actions/pdf-upload", () => ({ startPdfUploadAction: vi.fn() }));
+
+import { ResearchChat } from "@/src/features/research/ui/research-chat";
+import { StudyPartnerWorkspace } from "@/src/features/study-partner/ui/study-partner-workspace";
+import { ChatWidget } from "@/src/features/study-partner/ui/widget/chat-widget";
+import { chatMessagePrice, estimateSizedChatTurn } from "@/src/features/usage/domain/chat-message-price";
+import { ChatMessagePriceLine } from "@/src/features/usage/ui/chat-message-price-line";
+
+const LINE = /^Each message: up to about ([\d,]+) credits$/;
+const text = (credits: number) => `Each message: up to about ${new Intl.NumberFormat("en-US").format(credits)} credits`;
+const priceOf = (history = 0, document: { chars: number; hasPdf: boolean } | null = null, navigationChars = 0) =>
+  chatMessagePrice({ provider: "GEMINI", historyChars: history, navigationChars, document });
+
+const resources = { hasSummary: false, flashcardCount: 0, quizQuestionCount: 0, lastScorePercent: null, needsGeminiToRead: false };
+const option = (id: string, title: string, chatSize?: { chars: number; hasPdf: boolean }) =>
+  ({ id, title, sourceType: "MANUAL", origin: "LIBRARY", updatedAt: new Date("2026-12-24"), resources, chatSize });
+const small = { chars: 8_000, hasPdf: false };
+const large = { chars: 80_000, hasPdf: true };
+
+let events: object[];
+let widget: Record<string, unknown>;
+const requests = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+
+beforeEach(() => {
+  mocks.search = "";
+  Element.prototype.scrollIntoView = vi.fn();
+  events = [
+    { type: "chunk", text: "y".repeat(9_000) },
+    { type: "done", sessionId: "chat", sessionTitle: "Chat", documentId: null, documentTitle: null },
+  ];
+  widget = { sessionId: null, documentId: null, documentTitle: null, messages: [], messagePricing: { provider: "GEMINI", navigationChars: 6_000, document: null } };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("/messages")
+    ? new Response(events.map((event) => `${JSON.stringify(event)}\n`).join(""))
+    : Response.json(widget))));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+/** The one line on screen, which must describe the message box and stay quiet. */
+function shown(box: HTMLElement) {
+  const line = screen.getByText(LINE);
+  expect(box.getAttribute("aria-describedby")?.split(" ")).toContain(line.id);
+  expect(line.closest("[aria-live], [role=status], [role=alert], [role=log]")).toBeNull();
+  return line.textContent;
+}
+
+describe("the number", () => {
+  const holds = (message: string, sizes = { historyChars: 5_000, navigationChars: 1_000, document: large }) =>
+    estimateSizedChatTurn({ provider: "GEMINI", message, ...sizes }).credits;
+
+  it("is the next 5 above the most a message of 2,000 characters holds, whatever it says", () => {
+    const line = priceOf(5_000, large, 1_000);
+    const messages = [
+      "Why?", "x".repeat(2_000), "compare ".repeat(250), "Explain why, step by step: ```const x = 1```",
+      `compare \`\`\`const\`\`\` ${"x".repeat(1_981)}`.slice(0, 2_000),
+    ];
+    const most = Math.max(...messages.map((message) => holds(message)));
+
+    expect(line % 5).toBe(0);
+    expect(line).toBe(Math.ceil(most / 5) * 5);
+    // A plain message holds less than one that asks for reasoning about code.
+    expect(holds("x".repeat(2_000))).toBeLessThan(most);
+  });
+
+  it("grows with the history, the document and the app's own text", () => {
+    expect(priceOf(20_000)).toBeGreaterThan(priceOf());
+    expect(priceOf(0, large)).toBeGreaterThan(priceOf(0, small));
+    expect(priceOf(0, null, 20_000)).toBeGreaterThan(priceOf());
+  });
+
+  it("groups thousands, and keeps its row while there is no number", () => {
+    const { rerender, container } = render(<ChatMessagePriceLine id="price" credits={1_205} />);
+    expect(container.textContent).toBe("Each message: up to about 1,205 credits");
+    const row = container.querySelector("#price")!;
+    // One row that can't wrap, there before the number is: nothing shifts at 360 px.
+    expect(row.className).toContain("whitespace-nowrap");
+    expect(row.className).toContain("min-h-");
+    const { className } = row;
+    rerender(<ChatMessagePriceLine id="price" credits={null} />);
+    expect(container.querySelector("#price")!.className).toBe(className);
+    expect(container.textContent).toBe("");
+  });
+});
+
+describe("the Study Partner page", () => {
+  const options = [option("a", "Notes", small), option("b", "Thesis", large)];
+  type Props = ComponentProps<typeof StudyPartnerWorkspace>;
+  const open = async (props: object = {}) => {
+    const given = { sessions: [], attachmentOptions: options, askAboutSelection: false, preferredProvider: "GEMINI", messageProvider: "GEMINI", ...props };
+    await act(async () => { render(<StudyPartnerWorkspace {...given as unknown as Props} />); });
+    return document.getElementById("study-partner-message-input") as HTMLTextAreaElement;
+  };
+  const attach = (name: string) => {
+    fireEvent.click(document.getElementById("study-partner-attach-trigger")!);
+    fireEvent.click(screen.getByRole("menuitemradio", { name }));
+  };
+
+  it("follows the attached document, without asking the server", async () => {
+    const box = await open();
+    expect(shown(box)).toBe(text(priceOf()));
+    attach("Notes");
+    expect(shown(box)).toBe(text(priceOf(0, small)));
+    attach("Thesis");
+    expect(shown(box)).toBe(text(priceOf(0, large)));
+    attach("Nothing — general study");
+    expect(shown(box)).toBe(text(priceOf()));
+    fireEvent.input(box, { target: { value: "A question I am still typing" } });
+    expect(requests()).toEqual([]);
+  });
+
+  it("counts the last 12 saved messages, and the ones sent since", async () => {
+    mocks.search = "session=chat";
+    const messages = Array.from({ length: 14 }, (_, index) => ({
+      id: `m${index}`, role: index % 2 ? "ASSISTANT" : "USER", content: "z".repeat(1_000), createdAt: new Date("2026-12-24"),
+    }));
+    const box = await open({ sessions: [{ id: "chat", title: "Chat", document: null, messages }] });
+    expect(shown(box)).toBe(text(priceOf(12_000)));
+
+    fireEvent.input(box, { target: { value: "Why?" } });
+    await act(async () => { fireEvent.submit(box.form!); });
+    expect(shown(box)).toBe(text(priceOf(10_000 + 4 + 9_000)));
+  });
+
+  it("isn't lowered by a turn that broke off and may not have been saved", async () => {
+    mocks.search = "session=chat";
+    const messages = Array.from({ length: 12 }, (_, index) => ({
+      id: `m${index}`, role: index % 2 ? "ASSISTANT" : "USER", content: "z".repeat(4_000), createdAt: new Date("2026-12-24"),
+    }));
+    events = [{ type: "chunk", text: "Half" }, { type: "error", message: "Busy." }];
+    const box = await open({ sessions: [{ id: "chat", title: "Chat", document: null, messages }] });
+    fireEvent.input(box, { target: { value: "Why?" } });
+    await act(async () => { fireEvent.submit(box.form!); });
+
+    expect(screen.getByRole("alert").textContent).toBe("Busy.");
+    expect(shown(box)).toBe(text(priceOf(48_000)));
+  });
+
+  it("says nothing about a document it has no size for, and keeps the row", async () => {
+    mocks.search = "documentId=new";
+    const box = await open({ attachmentOptions: [option("new", "New")] });
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(box.getAttribute("aria-describedby")).toBeNull();
+    attach("Nothing — general study");
+    expect(shown(box)).toBe(text(priceOf()));
+  });
+
+  it("is hidden when signed out or when no AI is set up", async () => {
+    const box = await open({ messageProvider: null });
+    expect(screen.queryByText(/Each message/)).toBeNull();
+    expect(box.getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("the small window", () => {
+  const open = async (props: ComponentProps<typeof ChatWidget> = {}) => {
+    await act(async () => { render(<ChatWidget preferredProvider="GEMINI" {...props} />); });
+    if (!props.variant) await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open the study helper" })); });
+    return screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Thales" });
+  };
+
+  it("counts the navigation text and this session's messages", async () => {
+    widget.messages = [{ id: "one", role: "USER", content: "z".repeat(3_000) }];
+    const box = await open();
+    expect(shown(box)).toBe(text(priceOf(3_000, null, 6_000)));
+
+    fireEvent.change(box, { target: { value: "Why?" } });
+    const before = requests().length;
+    await act(async () => { fireEvent.submit(box.form!); });
+    expect(shown(box)).toBe(text(priceOf(3_000 + 4 + 9_000, null, 6_000)));
+    expect(requests().slice(before)).toEqual(["/api/study-partner/messages"]);
+  });
+
+  it("counts the document it was opened on", async () => {
+    Object.assign(widget, { documentId: "a", documentTitle: "Notes", messagePricing: { provider: "GEMINI", navigationChars: 6_000, document: large } });
+    const box = await open({ variant: "inline", document: { id: "a", title: "Notes" } });
+    expect(shown(box)).toBe(text(priceOf(0, large, 6_000)));
+  });
+
+  it.each([
+    ["no AI is set up", () => { widget.messagePricing = null; }],
+    ["the visitor is signed out", () => { vi.mocked(fetch).mockImplementation(async () => Response.json({}, { status: 401 })); }],
+    ["the thread couldn't be loaded", () => { vi.mocked(fetch).mockRejectedValue(new Error("offline")); }],
+  ])("says nothing when %s", async (_, given) => {
+    given();
+    const box = await open();
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(box.getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("project chat", () => {
+  const open = (messagePrice?: number | null) => {
+    render(<ResearchChat projectId="p1" projectTitle="Sleep" sourceCount={4} messagePrice={messagePrice} />);
+    return screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Ask about your sources" });
+  };
+
+  it("adds the line to the description the box already has", () => {
+    const box = open(1_205);
+    expect(shown(box)).toBe("Each message: up to about 1,205 credits");
+    const described = box.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+    expect(described).toEqual(["Grounded on 4 sources", "Each message: up to about 1,205 credits"]);
+    fireEvent.change(box, { target: { value: "x".repeat(3_900) } });
+    expect(box.getAttribute("aria-describedby")!.split(" ")).toHaveLength(3);
+  });
+
+  it.each([null, undefined])("says nothing without a price", (price) => {
+    const box = open(price);
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(box.getAttribute("aria-describedby")!.split(" ")).toHaveLength(1);
+  });
+});

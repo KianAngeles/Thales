@@ -1,5 +1,6 @@
 "use client";
 
+import type { AiProvider } from "@prisma/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -9,6 +10,9 @@ import {
   StudyPartnerComposer,
   type StudyPartnerComposerHandle,
 } from "@/src/features/study-partner/ui/study-partner-composer";
+import { useMadeQuizzes } from "@/src/features/study-partner/ui/quiz-offer-action";
+import { recentMessagesChars } from "@/src/features/study-partner/domain/message";
+import { chatMessagePrice } from "@/src/features/usage/domain/chat-message-price";
 import { StudyPartnerMessageThread } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import {
   StudyContextHeader,
@@ -83,6 +87,8 @@ type LocalMessage = {
   degradedGrounding?: boolean;
   quiz?: QuizChatAction | null;
   quizOffer?: QuizOffer | ClosedQuizOffer | null;
+  /** Part of a turn that broke off, so it may not be in the saved chat. */
+  brokenOff?: boolean;
 };
 
 type StudyPartnerWorkspaceProps = {
@@ -92,6 +98,8 @@ type StudyPartnerWorkspaceProps = {
   askAboutSelection: boolean;
   /** Which model they asked for, so a reply can say whether it obliged. */
   preferredProvider: PreferredProvider;
+  /** Whose prices a message is estimated at. Null hides the line: signed out, or no AI is set up. */
+  messageProvider?: AiProvider | null;
 };
 
 export function StudyPartnerWorkspace({
@@ -99,6 +107,7 @@ export function StudyPartnerWorkspace({
   attachmentOptions,
   askAboutSelection,
   preferredProvider,
+  messageProvider = null,
 }: StudyPartnerWorkspaceProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -360,7 +369,11 @@ export function StudyPartnerWorkspace({
 
         setLocalMessages((previous) => {
           if (receivedAnyChunk) {
-            return previous;
+            return previous.map((existing) =>
+              existing.id === userMessageId || existing.id === assistantMessageId
+                ? { ...existing, brokenOff: true }
+                : existing,
+            );
           }
 
           return previous.filter(
@@ -407,6 +420,25 @@ export function StudyPartnerWorkspace({
 
   const hasMessages = localMessages.length > 0;
 
+  // What the next message can cost, with the messages of this visit. A turn
+  // that broke off may or may not be in the saved chat, so the dearer counts.
+  const thread = useMadeQuizzes(localMessages);
+  const attachedSize = groundedDocumentId ? optionMap.get(groundedDocumentId)?.chatSize : null;
+  const messagePrice = useMemo(() => {
+    if (!messageProvider) return undefined;
+    // A PDF that was just uploaded isn't in the list until the page refreshes.
+    if (attachedSize === undefined) return null;
+
+    return chatMessagePrice({
+      provider: messageProvider,
+      historyChars: Math.max(
+        recentMessagesChars(thread),
+        recentMessagesChars(thread.filter((message) => !message.brokenOff)),
+      ),
+      document: attachedSize,
+    });
+  }, [messageProvider, attachedSize, thread]);
+
   const composer = (
     <StudyPartnerComposer
       key={conversation}
@@ -426,6 +458,7 @@ export function StudyPartnerWorkspace({
       onSendMessage={handleSendMessage}
       sending={sending}
       sendError={sendError}
+      messagePrice={messagePrice}
       placeholder={
         contextDocument
           ? "Ask about this document…"

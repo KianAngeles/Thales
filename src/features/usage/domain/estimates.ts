@@ -13,6 +13,7 @@ import {
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
+import { estimateSizedChatTurn, type ChatDocumentSize } from "@/src/features/usage/domain/chat-message-price";
 import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
 import {
   countReadableWords,
@@ -30,10 +31,11 @@ import {
 // of the hold is that it cannot be talked down from the browser.
 
 /**
- * Whoever the chain will try first. Estimating against a provider that is
- * not configured would size holds for a model that never runs.
+ * Whoever the chain will try first, or null when no AI is set up. Estimating
+ * against a provider that is not configured would size holds for a model that
+ * never runs.
  */
-function primaryProvider(): AiProvider {
+export function chatMessageProvider(): AiProvider | null {
   if (isGeminiConfigured()) {
     return AiProvider.GEMINI;
   }
@@ -46,13 +48,14 @@ function primaryProvider(): AiProvider {
     return AiProvider.OPENROUTER;
   }
 
-  // Nothing is configured, so the turn is about to fail anyway. Estimating
-  // against the priciest provider keeps the refusal on the safe side.
-  return AiProvider.GEMINI;
+  return null;
 }
 
-/** The fixed prompt scaffolding every chat turn carries: rules, house-style example. */
-const chatPromptOverheadChars = 2_400;
+function primaryProvider(): AiProvider {
+  // Nothing is configured, so the turn is about to fail anyway. Estimating
+  // against the priciest provider keeps the refusal on the safe side.
+  return chatMessageProvider() ?? AiProvider.GEMINI;
+}
 
 /** Rules and section headings wrapped around generated study material. */
 const generationPromptOverheadChars = 1_200;
@@ -74,18 +77,21 @@ const generationPromptOverheadChars = 1_200;
  * provider sends the capped extraction in place of the PDF, and the hold has
  * to survive that too.
  */
-function groundingChars(extractedText: string, pdfPages: number) {
+function groundingChars(extractedText: Sized, pdfPages: number) {
   const extraction = Math.min(extractedText.length, maxGroundingChars);
 
   return Math.max(extraction, pdfPages * TOKENS_PER_PDF_PAGE * CHARS_PER_TOKEN);
 }
 
+/** A text, or only its length. */
+type Sized = { length: number };
+
 /** One document's share of a prompt, from a fetched context or a stored row. */
 function textChars(input: {
-  title: string;
-  notes: string;
-  summary?: string | null | undefined;
-  extractedText: string;
+  title: Sized;
+  notes: Sized;
+  summary?: Sized | null | undefined;
+  extractedText: Sized;
   pdfPages: number;
 }) {
   return (
@@ -114,6 +120,49 @@ function base64PdfPages(base64Length: number) {
   });
 }
 
+/** The PDF's pages from its stored size, as `documentChars` counts them from the file. */
+function storedPdfPages(hasPdf: boolean, fileSizeBytes: number | null) {
+  // The server counts pages from the padded base64 it holds, so the length of
+  // that is worked out here rather than using the file size as it is.
+  return hasPdf && fileSizeBytes
+    ? base64PdfPages(Math.ceil(fileSizeBytes / 3) * 4)
+    : 0;
+}
+
+/** What a document adds to a chat message. */
+export function chatDocumentSize(document: AiDocumentContext): ChatDocumentSize {
+  return { chars: documentChars(document), hasPdf: document.hasPdfSource };
+}
+
+/**
+ * The same size from the lengths of a stored row, so a list of documents can
+ * be priced without loading their text.
+ */
+export function storedChatDocumentSize(row: {
+  title: number;
+  notes: number;
+  summary: number;
+  extractedText: number;
+  extractionStatus: DocumentExtractionStatus;
+  fileSizeBytes: number | null;
+  hasPdf: boolean;
+}): ChatDocumentSize {
+  // The first message reads a PDF nobody has read yet, before the hold. How
+  // much it finds isn't known here, so this counts the most it can send.
+  const unread = row.hasPdf && row.extractionStatus === DocumentExtractionStatus.PENDING;
+
+  return {
+    chars: textChars({
+      title: { length: row.title },
+      notes: { length: row.notes },
+      summary: { length: row.summary },
+      extractedText: { length: unread ? maxGroundingChars : row.extractedText },
+      pdfPages: storedPdfPages(row.hasPdf, row.fileSizeBytes),
+    }),
+    hasPdf: row.hasPdf,
+  };
+}
+
 export function estimateChatTurn(input: {
   message: string;
   history: Array<{ content: string }>;
@@ -125,23 +174,12 @@ export function estimateChatTurn(input: {
     0,
   );
 
-  return estimateUsage({
+  return estimateSizedChatTurn({
     provider: primaryProvider(),
-    promptChars:
-      chatPromptOverheadChars +
-      input.message.length +
-      historyChars +
-      (input.navigation?.length ?? 0) +
-      documentChars(input.document),
-    // The ceiling the chain actually passes, plus headroom for the title
-    // call that closes a first turn.
-    maxOutputTokens: 2_048,
-    // The PDF is already in `promptChars` via `groundingChars`, which picks it
-    // or the extraction rather than charging for both.
-    signals: {
-      message: input.message,
-      hasPdf: Boolean(input.document?.hasPdfSource),
-    },
+    message: input.message,
+    historyChars,
+    navigationChars: input.navigation?.length,
+    document: input.document ? chatDocumentSize(input.document) : null,
   });
 }
 
@@ -278,12 +316,7 @@ export function storedSourceSize(record: {
   hasPdf: boolean;
 }): StudySourceSize {
   const extractedText = record.extractedText ?? "";
-  // The server counts pages from the padded base64 it holds, so the length of
-  // that is worked out here rather than using the file size as it is.
-  const pdfPages =
-    record.hasPdf && record.fileSizeBytes
-      ? base64PdfPages(Math.ceil(record.fileSizeBytes / 3) * 4)
-      : 0;
+  const pdfPages = storedPdfPages(record.hasPdf, record.fileSizeBytes);
 
   return {
     promptChars:

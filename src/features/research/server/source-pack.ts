@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
 import { allocateBudget } from "@/src/lib/ai/grounding/budget";
 import {
@@ -199,14 +200,17 @@ export async function assembleSourcePack(
   return options.onlyIds ? restrictPack(result, options.onlyIds) : result;
 }
 
-/** The project's rows, owner-scoped, for callers that need them beside the pack. */
-export async function loadProjectSourceRows(userId: string, projectId: string) {
-  return prisma.researchSource.findMany({
+/**
+ * The project's rows, owner-scoped, for callers that need them beside the pack.
+ * Read once per page: its paper count and its message price both need them.
+ */
+export const loadProjectSourceRows = cache(async (userId: string, projectId: string) =>
+  prisma.researchSource.findMany({
     where: { projectId, userId },
     orderBy: { position: "asc" },
     select: packSourceSelect,
-  });
-}
+  }),
+);
 
 /**
  * The same pack, kept to the given papers, in the given order.

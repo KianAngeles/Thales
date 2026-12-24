@@ -32,7 +32,7 @@ import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { getErrorMessage } from "@/src/lib/errors";
-import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
+import { studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
@@ -200,7 +200,7 @@ export async function POST(request: NextRequest) {
           documentId: true,
           messages: {
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 12,
+            take: studyPartnerHistoryMessages,
             select: {
               role: true,
               content: true,
