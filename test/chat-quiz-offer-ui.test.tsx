@@ -161,6 +161,52 @@ describe.each(Object.entries(surfaces))("an offer in %s", (_name, open) => {
     expect(screen.getByRole("link", { name: /Start quiz/ })).toBeTruthy();
   });
 
+  const old = (attempts: number, version: string) => ({ questions: 20, attempts, version });
+  const describedBy = () => (button().getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean)
+    .map((id) => document.getElementById(id)!.textContent);
+
+  it("warns beside the button about the quiz it would replace, and says which one was meant", async () => {
+    await openSaved({ ...offer(), replaces: old(3, "v1") });
+
+    expect(describedBy()).toEqual(["This replaces your 20 questions and deletes 3 past scores."]);
+    expect(button().textContent).toBe("Make quiz · up to 76 credits");
+    expect(accepts()).toEqual([]);
+    await press();
+    expect(accepts()).toEqual([{ acceptQuizOffer: messageId, quotedCredits: 76, replacedQuiz: "v1" }]);
+  });
+
+  it("has no warning when there is nothing to lose", async () => {
+    await openSaved();
+    expect(describedBy()).toEqual([]);
+    expect(screen.queryByText(/^This (replaces|deletes)/)).toBeNull();
+  });
+
+  it.each([
+    ["at once", (body: object) => Response.json(body, { status: 409 })],
+    ["after writing", (body: object) => stream(madeEvents[0]!, { type: "usage", usage }, { type: "error", ...body })],
+  ])("shows the offer again with the warning when it is refused %s, and sends that one next", async (_, refuse) => {
+    accepted = () => refuse({ message: "Check the warning and try again.", replaces: old(1, "v2") });
+    await openSaved();
+    await press();
+
+    expect(screen.getByRole("alert").textContent).toBe("Check the warning and try again.");
+    expect(screen.getByText(SENTENCE)).toBeTruthy();
+    expect(describedBy()).toEqual(["This replaces your 20 questions and deletes 1 past score."]);
+    accepted = () => stream(...madeEvents);
+    await press();
+    expect(accepts().at(-1)).toEqual({ acceptQuizOffer: messageId, quotedCredits: 76, replacedQuiz: "v2" });
+    expect(screen.getByRole("link", { name: /Start quiz/ })).toBeTruthy();
+  });
+
+  it("trusts a newer page over an older refusal", async () => {
+    accepted = () => Response.json({ message: "Check it.", replaces: old(1, "v2") }, { status: 409 });
+    await openSaved();
+    await press();
+    cleanup();
+    await openSaved({ ...offer(), replaces: old(5, "v3") });
+    expect(describedBy()).toEqual(["This replaces your 20 questions and deletes 5 past scores."]);
+  });
+
   it("can't be pressed for more credits than are left, and says why", async () => {
     mocks.creditsLeft = 75;
     await openSaved();

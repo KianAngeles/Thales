@@ -1,6 +1,6 @@
 import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
-import type { QuizOffer } from "@/src/features/study-partner/domain/quiz-offer";
+import type { QuizOffer, ReplacedQuiz } from "@/src/features/study-partner/domain/quiz-offer";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The reply endpoint streams newline-delimited JSON. Both the full Study
@@ -31,7 +31,8 @@ export type StudyPartnerStreamEvent =
       documentId: string | null;
       documentTitle: string | null;
     }
-  | { type: "error"; message: string };
+  // With `replaces`, an offer refused for a quiz its button didn't warn about.
+  | { type: "error"; message: string; replaces?: ReplacedQuiz };
 
 export type SendStudyPartnerMessageInput = {
   message: string;
@@ -64,13 +65,19 @@ export class StudyPartnerLimitError extends Error {
 export class QuizOfferRefusedError extends Error {
   /** The new price, when that is the reason. */
   readonly quote: number | undefined;
+  /** The saved quiz to warn about, when that is the reason. */
+  readonly replaces: ReplacedQuiz | undefined;
   /** It can never be accepted, so the message replaces the button. */
   readonly closed: boolean;
 
-  constructor(message: string, { quote, closed = false }: { quote?: number; closed?: boolean }) {
+  constructor(
+    message: string,
+    { quote, replaces, closed = false }: { quote?: number; replaces?: ReplacedQuiz; closed?: boolean },
+  ) {
     super(message);
     this.name = "QuizOfferRefusedError";
     this.quote = quote;
+    this.replaces = replaces;
     this.closed = closed;
   }
 }
@@ -101,11 +108,14 @@ export type AcceptedQuizReply = {
 export async function acceptQuizOffer({
   messageId,
   quotedCredits,
+  replacedQuiz,
   onUsage,
 }: {
   messageId: string;
   /** The price on the button. The server refuses to spend more. */
   quotedCredits: number;
+  /** The version of the saved quiz the student was warned about, if any. */
+  replacedQuiz: string | undefined;
   onUsage: (usage: UsageSnapshot) => void;
 }): Promise<AcceptedQuizReply> {
   const reply: Omit<AcceptedQuizReply, "quiz"> = {
@@ -114,7 +124,7 @@ export async function acceptQuizOffer({
   let quiz: QuizChatAction | null = null;
 
   try {
-    for await (const event of postForEvents({ acceptQuizOffer: messageId, quotedCredits })) {
+    for await (const event of postForEvents({ acceptQuizOffer: messageId, quotedCredits, replacedQuiz })) {
       if (event.type === "meta") {
         reply.provider = event.provider;
         reply.model = event.model;
@@ -159,10 +169,11 @@ async function* postForEvents(
       message?: string;
       usage?: UsageSnapshot;
       quote?: number;
+      replaces?: ReplacedQuiz;
       closed?: boolean;
     } | null;
 
-    if (payload?.message && (payload.closed || payload.quote !== undefined)) {
+    if (payload?.message && (payload.closed || payload.quote !== undefined || payload.replaces)) {
       throw new QuizOfferRefusedError(payload.message, payload);
     }
 
@@ -222,7 +233,9 @@ async function* postForEvents(
       const event = JSON.parse(line) as StudyPartnerStreamEvent;
 
       if (event.type === "error") {
-        throw new Error(event.message);
+        throw event.replaces
+          ? new QuizOfferRefusedError(event.message, event)
+          : new Error(event.message);
       }
 
       yield event;

@@ -130,6 +130,7 @@ export async function POST(request: NextRequest) {
     /** Sent instead of a message, by the button under a quiz offer. */
     acceptQuizOffer?: unknown;
     quotedCredits?: unknown;
+    replacedQuiz?: unknown;
   } | null;
 
   const messageResult =
@@ -171,6 +172,7 @@ export async function POST(request: NextRequest) {
         supabase,
         messageId: body?.acceptQuizOffer,
         quotedCredits: body?.quotedCredits,
+        replacedQuiz: body?.replacedQuiz,
       }),
     );
   }

@@ -100,7 +100,8 @@ export type QuizOffer = { messageId: string; documentTitle: string; questions: n
   - Old replies are never offers: no document to use, one that can't be read, a failed quiz, every "Thales is busy" message, and an AI reply with the very same sentence.
   - Every wording in the list is still recognised, for any title (quotes, brackets, line breaks), and the current one is in the list. Rewording without keeping the old one fails a test.
   - Two accepts at once make one quiz. A failed one leaves the offer usable and costs 0.
-  - After a reload, the offer is still there with today's price. An offer whose document was deleted says `That document is gone, so this quiz can't be made.`
+  - After a reload, the offer is still there with today's price. An offer whose attached document was deleted says `That document is gone, so this quiz can't be made.` With none attached, it is out of date.
+  - When the document already has a quiz, the document page's warning shows with the button, with today's numbers. A quiz or score that came after it is kept, at 0 credits, and the offer shows again with the new warning.
   - The same in the full page and in the small chat window.
 - [ ] **Step 2: Run** `npx vitest run test/chat-quiz-offer.test.tsx`. Expected: FAIL.
 - [ ] **Step 3: Implement** without a migration: an offer is an assistant reply with no AI name and no quiz, right after a student message that `detectQuizIntent` recognises, whose whole text is the offer sentence. One file, `src/features/study-partner/domain/quiz-offer.ts`, builds the sentence and reads it back, from a list of every wording ever used. If that can't tell an offer from an old reply for certain, stop and say so. Hold the student's row, or another lock that already exists, while accepting.

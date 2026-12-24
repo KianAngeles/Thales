@@ -39,7 +39,9 @@ Thales answers at no cost with an offer, `I can make 10 questions from "Sleep an
 
 An offer is recognised by its exact sentence, as well as by having no AI name and no quiz and following a quiz request. Old replies about a missing document or a failed quiz fit everything but the sentence. The sentence is built and read back in one place, which keeps every wording ever used, so old offers survive a rewording.
 
-The quiz comes from the document the offer names. If the document picked when it's accepted has a different title, nothing is made, nothing is spent, and Thales says `This offer is out of date. Ask for the quiz again.` If two documents share the title, it's the one attached to the student's message; if none was attached, the offer is out of date. When the attached document had that title and was later deleted or renamed, another document with the same title is never used instead.
+The quiz comes from the document the offer names. If the document picked when it's accepted has a different title, nothing is made, nothing is spent, and Thales says `This offer is out of date. Ask for the quiz again.` If two documents share the title, it's the one attached to the student's message; if none was attached, the offer is out of date. When the attached document had that title and was later deleted or renamed, another document with the same title is never used instead. `That document is gone, so this quiz can't be made.` is only for an attached document that was deleted; with none attached, the offer is out of date.
+
+When the document already has a quiz, the document page's warning shows beside the button before it's pressed: `This replaces your 20 questions and deletes 3 past scores.` The numbers are read each time and are never part of the offer's sentence. A quiz or score that came after the warning is not deleted: nothing is charged, and the offer shows again with the new warning. That is checked when the button is pressed and again as the new quiz is saved.
 
 **Ordinary chat messages**
 

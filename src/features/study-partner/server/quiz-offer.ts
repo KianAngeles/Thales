@@ -27,6 +27,7 @@ import {
   resolveChatQuizTarget,
   resolveDocumentTarget,
 } from "@/src/features/study-partner/server/quiz";
+import { readReplacedQuizzes } from "@/src/features/study-partner/server/replaced-quiz";
 import {
   estimateStudySet,
   storedSourceSize,
@@ -60,10 +61,6 @@ function findOfferedDocument(input: {
     return {
       closed: attached.titleNow === null ? QUIZ_OFFER_DOCUMENT_GONE : QUIZ_OFFER_OUT_OF_DATE,
     };
-  }
-
-  if (!picked && sameTitle.length === 0) {
-    return { closed: QUIZ_OFFER_DOCUMENT_GONE };
   }
 
   if (picked?.title !== title) {
@@ -165,10 +162,16 @@ export async function proposeChatQuiz(input: {
     size,
     intent.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
   );
+  const replaces = (await readReplacedQuizzes([document.id])).get(document.id);
 
   return {
     content: buildQuizOffer({ questions: count, title: document.title }),
-    offer: { documentTitle: document.title, questions: count, credits: estimate.credits },
+    offer: {
+      documentTitle: document.title,
+      questions: count,
+      credits: estimate.credits,
+      ...(replaces && { replaces }),
+    },
   };
 }
 
@@ -276,12 +279,16 @@ export async function readThreadQuizOffers(
     };
   });
   const ids = found.flatMap(({ document }) => ("id" in document ? [document.id] : []));
-  const rows = ids.length > 0
-    ? await prisma.document.findMany({
-        where: { userId, id: { in: ids } },
-        select: quizGenerationDocumentSelect,
-      })
-    : [];
+  const [rows, replaced] = await Promise.all([
+    ids.length > 0
+      ? prisma.document.findMany({
+          where: { userId, id: { in: ids } },
+          select: quizGenerationDocumentSelect,
+        })
+      : [],
+    // The ids come from the student's own documents above.
+    readReplacedQuizzes(ids),
+  ]);
   const rowById = new Map(rows.map((row) => [row.id, row]));
 
   return new Map<string, QuizOffer | ClosedQuizOffer>(
@@ -297,10 +304,17 @@ export async function readThreadQuizOffers(
       }
 
       const { count, estimate } = priceQuizOffer(rowSize(row), questions);
+      const replaces = replaced.get(document.id);
 
       return [
         messageId,
-        { messageId, documentTitle: title, questions: count, credits: estimate.credits },
+        {
+          messageId,
+          documentTitle: title,
+          questions: count,
+          credits: estimate.credits,
+          ...(replaces && { replaces }),
+        },
       ];
     }),
   );

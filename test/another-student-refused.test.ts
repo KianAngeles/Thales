@@ -356,7 +356,7 @@ const cases: Record<string, Call> = {
   "GET research/[projectId]/export": async (id) => (await import("@/app/api/research/[projectId]/export/route")).GET(get("/x?appendix=1"), { params: Promise.resolve({ projectId: id("project") }) }),
   "GET study-partner/widget": async (id) => (await import("@/app/api/study-partner/widget/route")).GET(get(`/x?documentId=${id("document")}`)),
   "POST study-partner/messages": async (id) => (await import("@/app/api/study-partner/messages/route")).POST(post("/x", { message: "Why?", sessionId: id("chat"), documentId: id("document") })),
-  "POST study-partner/messages (accept a quiz)": async (id) => (await import("@/app/api/study-partner/messages/route")).POST(post("/x", { acceptQuizOffer: id("quizoffer"), quotedCredits: 900 })),
+  "POST study-partner/messages (accept a quiz)": async (id) => (await import("@/app/api/study-partner/messages/route")).POST(post("/x", { acceptQuizOffer: id("quizoffer"), quotedCredits: 900, replacedQuiz: `${id("quiz")}.1.5.1` })),
   "POST research/messages": async (id) => (await import("@/app/api/research/messages/route")).POST(post("/x", { message: "What do the papers find?", projectId: id("project"), sessionId: id("projectchat") })),
   "POST research/messages (ask again)": async (id) => (await import("@/app/api/research/messages/route")).POST(post("/x", { projectId: id("project"), sessionId: id("projectchat"), messageId: id("projectanswer"), quotedCredits: 900, intent: "ask-again" })),
   "POST research/messages/quote": async (id) => (await import("@/app/api/research/messages/quote/route")).POST(post("/x", { projectId: id("project"), sessionId: id("projectchat"), messageId: id("projectanswer") })),

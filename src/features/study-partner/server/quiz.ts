@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import type { QuizIntent } from "@/src/features/study-partner/domain/quiz-intent";
 import { QUIZ_OFFER_OUT_OF_DATE } from "@/src/features/study-partner/domain/quiz-offer";
+import { assertWarnedAbout, QuizChangedError } from "@/src/features/study-partner/server/replaced-quiz";
 import { shortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { prisma } from "@/src/lib/db/client";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
@@ -50,6 +51,8 @@ export type ChatQuizReply = {
 
 export type ChatQuizOutcome =
   | { status: "created"; reply: ChatQuizReply }
+  /** The document got a quiz or scores the student wasn't warned about. */
+  | { status: "changed" }
   | { status: "failed"; reason: string };
 
 function normalizeForMatch(value: string) {
@@ -327,6 +330,8 @@ export async function createChatQuiz(input: {
   intent: QuizIntent;
   /** The open offer, with its text as it was read. */
   offer: { messageId: string; content: string };
+  /** The version of the saved quiz the student was warned about, if any. */
+  warnedVersion: unknown;
   /** What its price was worked out for. */
   count: number;
   supabase: SupabaseClient;
@@ -345,6 +350,7 @@ export async function createChatQuiz(input: {
       count: input.count,
       preferences: input.intent,
       source: input.source,
+      beforeSave: (tx) => assertWarnedAbout(tx, input.document.id, input.warnedVersion),
       onSave: async (tx, quiz) => {
         content = buildCreatedReply({
           documentTitle: input.document.title,
@@ -382,6 +388,10 @@ export async function createChatQuiz(input: {
     // A refusal, not a failed quiz, so "try again in a moment" would be wrong.
     if (isUsageLimitError(error)) {
       throw error;
+    }
+
+    if (error instanceof QuizChangedError) {
+      return { status: "changed" };
     }
 
     // Already a whole message, with its own advice on when to come back.

@@ -56,6 +56,7 @@ vi.mock("@/src/lib/db/client", () => ({
     },
     collection: { findFirst: mocks.findCollection },
     quizAttempt: { findFirst: mocks.findAttempt },
+    quizSet: { findMany: async () => [] },
     chatSession: { create: mocks.createSession },
     chatMessage: { findFirst: mocks.findMessage },
     $transaction: mocks.transaction,
@@ -255,13 +256,14 @@ const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
 const tx = {
   flashcardSet: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   flashcard: { deleteMany: vi.fn() },
-  quizSet: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+  quizSet: { findUnique: vi.fn(), findMany: async () => [], create: vi.fn(), update: vi.fn() },
   quizQuestion: { deleteMany: vi.fn() },
   quizAttempt: { deleteMany: vi.fn() },
   summary: { upsert: vi.fn() },
   document: { update: vi.fn() },
   progressEvent: { create: vi.fn() },
   chatMessage: { updateMany: vi.fn() },
+  $queryRaw: async () => [],
 };
 
 const taken = () =>

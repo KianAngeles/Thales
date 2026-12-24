@@ -108,6 +108,11 @@ export async function generateAndSaveDocumentQuiz(input: {
    */
   source?: AiDocumentContext | undefined;
   /**
+   * Runs first in the transaction that saves the quiz. If this throws, the old
+   * quiz and its scores stay.
+   */
+  beforeSave?: ((tx: Prisma.TransactionClient) => Promise<void>) | undefined;
+  /**
    * More to save with the quiz, in the same transaction and after it. If this
    * throws, the quiz isn't saved and the one it would have replaced stays.
    */
@@ -149,6 +154,8 @@ export async function generateAndSaveDocumentQuiz(input: {
 
   try {
     return await prisma.$transaction(async (tx) => {
+      await input.beforeSave?.(tx);
+
       const existingSet = await tx.quizSet.findUnique({
         where: {
           documentId: document.id,

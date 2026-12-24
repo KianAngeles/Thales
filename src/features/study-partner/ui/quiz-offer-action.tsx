@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useId, useMemo, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import {
@@ -9,9 +9,11 @@ import {
   PricedSubmitButton,
   restoreFocus,
 } from "@/src/features/documents/ui/priced-form";
+import { replacedQuizWarning } from "@/src/features/documents/ui/replace-study-set-dialog";
 import type {
   ClosedQuizOffer,
   QuizOffer,
+  ReplacedQuiz,
 } from "@/src/features/study-partner/domain/quiz-offer";
 import {
   acceptQuizOffer,
@@ -37,6 +39,8 @@ type OfferState = {
   closed?: { message: string; insteadOf: QuizOffer };
   /** The newer price, and the one on the page that it replaces. */
   quote?: { credits: number; insteadOf: number };
+  /** The quiz to warn about now, and the version the page warned about. */
+  replaces?: { quiz: ReplacedQuiz; insteadOf: string | undefined };
   made?: AcceptedQuizReply;
 };
 
@@ -125,6 +129,7 @@ export function QuizOfferAction({
   const { usage, applyUsage } = useUsage();
   const { messageId } = offer;
   const state = useOfferStates()[messageId] ?? {};
+  const warningId = useId();
   const root = useRef<HTMLDivElement>(null);
   // By the offer itself, not its price: one the server sends later is newer
   // than the refusal, even when nothing in it changed.
@@ -146,6 +151,9 @@ export function QuizOfferAction({
   const quote = state.quote?.insteadOf === offer.credits ? state.quote : undefined;
   const price = quote?.credits ?? offer.credits;
   const pageOffer = offer;
+  const newer = state.replaces?.insteadOf === offer.replaces?.version ? state.replaces : undefined;
+  const replaced = newer?.quiz ?? offer.replaces;
+  const warning = replaced ? replacedQuizWarning(replaced) : null;
 
   async function accept() {
     // Read from the store, not from this render: two quick presses share one.
@@ -156,10 +164,15 @@ export function QuizOfferAction({
     // Asked now: the button is disabled while it runs, which drops its focus.
     const hadFocus = root.current?.contains(document.activeElement) ?? false;
 
-    setOffer(messageId, { pending: true, quote });
+    setOffer(messageId, { pending: true, quote, replaces: newer });
 
     try {
-      const made = await acceptQuizOffer({ messageId, quotedCredits: price, onUsage: applyUsage });
+      const made = await acceptQuizOffer({
+        messageId,
+        quotedCredits: price,
+        replacedQuiz: replaced?.version,
+        onUsage: applyUsage,
+      });
 
       // The reply stays when the button in it goes. Null if the student left.
       const reply = root.current?.parentElement;
@@ -174,7 +187,7 @@ export function QuizOfferAction({
       router.refresh();
     } catch (error) {
       if (error instanceof StudyPartnerAuthError) {
-        setOffer(messageId, { quote });
+        setOffer(messageId, { quote, replaces: newer });
         promptSignIn("Your session ended. Sign in again to keep chatting.");
         return;
       }
@@ -193,6 +206,10 @@ export function QuizOfferAction({
           error instanceof QuizOfferRefusedError && error.quote !== undefined
             ? { credits: error.quote, insteadOf: pageOffer.credits }
             : quote,
+        replaces:
+          error instanceof QuizOfferRefusedError && error.replaces
+            ? { quiz: error.replaces, insteadOf: pageOffer.replaces?.version }
+            : newer,
         message:
           error instanceof Error
             ? error.message
@@ -203,12 +220,18 @@ export function QuizOfferAction({
 
   return (
     <div ref={root} className={`${spacing} flex max-w-full flex-col items-start gap-2`}>
+      {warning ? (
+        <p id={warningId} className="rounded-panel border border-warning/45 px-3 py-2 text-ui text-warning">
+          {warning}
+        </p>
+      ) : null}
       <PricedSubmitButton
         form={{ pending: state.pending ?? false, price }}
         label="Make quiz"
         pendingLabel="Making your quiz…"
         size={compact ? "sm" : "md"}
         creditsLeft={usage?.remainingCredits}
+        describedBy={warning ? warningId : undefined}
         onClick={() => void accept()}
       />
       <FormMessage>{state.message}</FormMessage>

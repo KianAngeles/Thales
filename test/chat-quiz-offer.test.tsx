@@ -87,18 +87,36 @@ async function read(response: Response) {
   return { status: response.status, events: lines, first: lines[0]!, of: (type: string) => lines.find((event) => event.type === type) };
 }
 
-type Offer = { messageId: string; documentTitle: string; questions: number; credits: number };
+type Replaces = { questions: number; attempts: number; version: string };
+type Offer = { messageId: string; documentTitle: string; questions: number; credits: number; replaces?: Replaces };
 
 const ask = async (message: string, extra: object = {}) => read(await post({ message, ...extra }));
 async function offerFor(message: string, extra: object = {}) {
   const asked = await ask(message, extra);
   return { ...(asked.of("quiz_offer")!.offer as Offer), sessionId: asked.of("done")!.sessionId as string };
 }
-const accept = async (messageId: unknown, quotedCredits: unknown) => read(await post({ acceptQuizOffer: messageId, quotedCredits }));
+/** `warnedAbout` is the saved quiz the button's warning was about, if it had one. */
+const accept = async (messageId: unknown, quotedCredits: unknown, warnedAbout?: Replaces) =>
+  read(await post({ acceptQuizOffer: messageId, quotedCredits, replacedQuiz: warnedAbout?.version }));
 
 type DocumentInput = Partial<Prisma.DocumentUncheckedCreateInput> & { id: string };
 const addDocument = ({ id, ...rest }: DocumentInput, userId = "sam") =>
   prisma.document.create({ data: { id, title: "Sleep and Memory", content: words(2_000), userId, ...rest } });
+
+const addScore = (quizSetId: string) =>
+  prisma.quizAttempt.create({ data: { quizSetId, correctAnswers: 1, totalQuestions: 3, answers: {} } });
+
+/** A quiz the student already has on a document, with its scores. */
+async function addQuiz(documentId: string, { questions = 3, attempts = 2 } = {}) {
+  const { id } = await prisma.quizSet.create({ data: {
+    title: "Old", model: "m", documentId, userId: "sam",
+    questions: { create: Array.from({ length: questions }, (_, position) => ({
+      prompt: `Old ${position}?`, choices: ["a", "b"], correctChoice: 0, explanation: "Yes.", position,
+    })) },
+  } });
+  for (let index = 0; index < attempts; index += 1) await addScore(id);
+  return id;
+}
 
 /** The document page's price for this many questions, from the row as it is now. */
 async function pagePrice(id: string, count = 10) {
@@ -373,7 +391,7 @@ describe("pressing the button", () => {
 
     const second = await offerFor("Quiz me with 20 questions", { documentId: "doc" });
     await prisma.document.update({ where: { id: "doc" }, data: { content: words(50) } });
-    await accept(second.messageId, second.credits);
+    await accept(second.messageId, second.credits, second.replaces);
     expect(await prisma.quizQuestion.count()).toBe(5);
   });
 
@@ -480,9 +498,25 @@ describe("the document the offer names", () => {
 
   it("was deleted", async () => {
     await addDocument({ id: "doc" });
-    const offer = await offerFor("Quiz me on sleep and memory");
+    // Deleting a chat's own document deletes the chat, so this one moved on.
+    const offer = await offerInMovedChat("doc");
     await prisma.document.delete({ where: { id: "doc" } });
-    await expectClosed(offer, GONE);
+
+    expect((await fullPage(offer.sessionId))[1]!.quizOffer).toEqual({ messageId: offer.messageId, closed: GONE });
+    expect(await accept(offer.messageId, 999)).toMatchObject({ status: 409, first: { message: GONE, closed: true } });
+    await expectNothingRan();
+  });
+
+  // Without an attached document only its title is known, and nothing says
+  // whether it was deleted or renamed.
+  it.each([
+    ["deleted", () => prisma.document.delete({ where: { id: "doc" } })],
+    ["renamed", () => prisma.document.update({ where: { id: "doc" }, data: { title: "Naps" } })],
+  ])("was %s, and none was attached", async (_, change) => {
+    await addDocument({ id: "doc" });
+    const offer = await offerFor("Quiz me on sleep and memory");
+    await change();
+    await expectClosed(offer, OUT_OF_DATE);
   });
 
   it("was deleted, and another now fits the request", async () => {
@@ -598,12 +632,123 @@ describe("the document the offer names", () => {
   });
 });
 
+describe("a document that already has a quiz", () => {
+  const QUIZ_CHANGED = "This document now has a quiz or scores this would delete. Check the warning and try again.";
+  const kept = () => prisma.quizSet.findMany({ include: {
+    questions: { orderBy: { position: "asc" } }, attempts: { orderBy: { id: "asc" } },
+  } });
+  const loaded = async (sessionId: string) => (await fullPage(sessionId)).at(-1)!.quizOffer as Offer;
+
+  beforeEach(async () => { await addDocument({ id: "doc" }); });
+
+  it("says what a new one would replace, in the same sentence, and counts again on each load", async () => {
+    const quizSetId = await addQuiz("doc");
+    const offer = await offerFor("Quiz me", { documentId: "doc", surface: "WIDGET" });
+
+    expect(offer.replaces).toMatchObject({ questions: 3, attempts: 2 });
+    expect((await reply(offer.messageId)).content).toBe(sentence(10, "Sleep and Memory"));
+    await addScore(quizSetId);
+    expect((await loaded(offer.sessionId)).replaces).toMatchObject({ questions: 3, attempts: 3 });
+    expect((await smallWindow("doc")).at(-1)!.quizOffer).toMatchObject({ replaces: { questions: 3, attempts: 3 } });
+  });
+
+  it("replaces it when that is what the warning said", async () => {
+    await addQuiz("doc");
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    const made = await accept(offer.messageId, offer.credits, offer.replaces);
+
+    expect(made.of("quiz_created")!.quiz).toMatchObject({ questionCount: 10 });
+    expect(made.of("chunk")!.text).toMatch(/It replaced the quiz/);
+    expect(await kept()).toMatchObject([{ questions: { length: 10 }, attempts: [] }]);
+  });
+
+  it.each([
+    ["got its first quiz", false, () => addQuiz("doc", { attempts: 0 })],
+    ["got a new score", true, async () => { await addScore((await prisma.quizSet.findFirstOrThrow()).id); }],
+    ["got another quiz of the same size", true, async () => { await prisma.quizSet.updateMany({ data: { generationCount: { increment: 1 } } }); }],
+  ])("runs nothing when it %s after the offer was shown, and warns", async (_, hadQuiz, change) => {
+    if (hadQuiz) await addQuiz("doc");
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    await change();
+    const before = await kept();
+    const refused = await accept(offer.messageId, offer.credits, offer.replaces);
+    const today = await loaded(offer.sessionId);
+
+    expect(refused).toMatchObject({ status: 409, first: { message: QUIZ_CHANGED } });
+    expect(refused.first.closed).toBeUndefined();
+    expect(refused.first.replaces).toEqual(today.replaces);
+    expect(today.replaces).toMatchObject({ questions: 3, attempts: before[0]!.attempts.length });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await entries()).toEqual([]);
+    expect(await kept()).toEqual(before);
+    expect((await accept(offer.messageId, offer.credits, today.replaces)).of("quiz_created")).toBeTruthy();
+  });
+
+  it.each([
+    ["a new score", true, async () => { await addScore((await prisma.quizSet.findFirstOrThrow()).id); }],
+    ["a first quiz", false, () => addQuiz("doc")],
+  ])("keeps %s that came while the AI was writing, for 0, and warns", async (_, hadQuiz, change) => {
+    if (hadQuiz) await addQuiz("doc");
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    let before: Awaited<ReturnType<typeof kept>> = [];
+    answer = async () => { await change(); before = await kept(); return quizAnswer("Late"); };
+    const refused = await accept(offer.messageId, offer.credits, offer.replaces);
+    const today = await loaded(offer.sessionId);
+
+    expect(refused.events.map(({ type }) => type)).toEqual(["quiz_pending", "usage", "error"]);
+    expect(refused.of("error")).toEqual({ type: "error", message: QUIZ_CHANGED, replaces: today.replaces });
+    expect(await kept()).toEqual(before);
+    expect(before[0]!.attempts).toHaveLength(hadQuiz ? 3 : 2);
+    expect(await spent()).toBe(0);
+    // The request was made, so it still counts.
+    expect((await entries())[0]).toMatchObject({ actualCredits: 0, geminiCalls: 1 });
+    answer = () => quizAnswer("Gemini");
+    expect((await accept(offer.messageId, offer.credits, today.replaces)).of("quiz_created")).toBeTruthy();
+  });
+
+  it("keeps the AI's own reason when that is what failed", async () => {
+    const quizSetId = await addQuiz("doc");
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    answer = async () => { await addScore(quizSetId); return Response.json({ error: { message: "down" } }, { status: 503 }); };
+
+    expect((await accept(offer.messageId, offer.credits, offer.replaces)).of("error")!.message).toMatch(/^Thales is busy right now./);
+  });
+
+  it("shows the new price and the new warning together", async () => {
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    await addQuiz("doc");
+    await prisma.document.update({ where: { id: "doc" }, data: { content: words(9_000) } });
+
+    expect(await accept(offer.messageId, offer.credits)).toMatchObject({
+      status: 409, first: { message: CHANGED, quote: await pagePrice("doc"), replaces: { questions: 3, attempts: 2 } },
+    });
+  });
+
+  it("goes ahead when the quiz it warned about is gone, or is empty", async () => {
+    await addQuiz("doc");
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    await prisma.quizSet.deleteMany();
+    await addQuiz("doc", { questions: 0, attempts: 0 });
+
+    expect((await loaded(offer.sessionId)).replaces).toBeUndefined();
+    expect((await accept(offer.messageId, offer.credits, offer.replaces)).of("quiz_created")).toBeTruthy();
+  });
+
+  it.each([5, {}, [], null, "made up"])("doesn't take %j for a warning", async (replacedQuiz) => {
+    await addQuiz("doc");
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    expect(await read(await post({ acceptQuizOffer: offer.messageId, quotedCredits: offer.credits, replacedQuiz })))
+      .toMatchObject({ status: 409, first: { message: QUIZ_CHANGED } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("when it goes wrong", () => {
   const usable = async (offer: Offer & { sessionId: string }) => {
     expect(await reply(offer.messageId)).toMatchObject({ content: sentence(10, "Sleep and Memory"), provider: null, model: null, quizSetId: null });
     expect((await fullPage(offer.sessionId)).at(-1)!.quizOffer).toMatchObject({ credits: offer.credits });
     answer = () => quizAnswer("Second try");
-    expect((await accept(offer.messageId, offer.credits)).of("quiz_created")).toBeTruthy();
+    expect((await accept(offer.messageId, offer.credits, offer.replaces)).of("quiz_created")).toBeTruthy();
   };
 
   beforeEach(async () => { await addDocument({ id: "doc" }); });
@@ -632,7 +777,7 @@ describe("when it goes wrong", () => {
     const questions = await prisma.quizQuestion.findMany({ orderBy: { id: "asc" } });
     await db.exec('ALTER TABLE "ProgressEvent" RENAME TO "Gone"');
     answer = () => quizAnswer("Lost");
-    const failed = await accept(offer.messageId, offer.credits);
+    const failed = await accept(offer.messageId, offer.credits, offer.replaces);
     await db.exec('ALTER TABLE "Gone" RENAME TO "ProgressEvent"');
 
     expect(failed.of("error")!.message).toMatch(/Nothing was saved/);
@@ -642,7 +787,7 @@ describe("when it goes wrong", () => {
   });
 
   it.each([["has no quiz yet", false], ["already has a quiz", true]])("makes one quiz and one charge for two presses at once, when the document %s", async (_, hadQuiz) => {
-    if (hadQuiz) await prisma.quizSet.create({ data: { title: "Old", model: "m", documentId: "doc", userId: "sam" } });
+    if (hadQuiz) await addQuiz("doc");
     const offer = await offerFor("Quiz me", { documentId: "doc" });
     // Neither AI answers before both were asked.
     let bothAsked = () => {};
@@ -652,7 +797,8 @@ describe("when it goes wrong", () => {
       await together;
       return quizAnswer(`Writer ${call}`);
     };
-    const results = await Promise.all([accept(offer.messageId, offer.credits), accept(offer.messageId, offer.credits)]);
+    const press = () => accept(offer.messageId, offer.credits, offer.replaces);
+    const results = await Promise.all([press(), press()]);
     const saved = await reply(offer.messageId);
     const questions = await prisma.quizQuestion.findMany();
     const charged = (await entries()).map(({ actualCredits }) => actualCredits).sort((a, b) => a - b);

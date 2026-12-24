@@ -11,6 +11,14 @@ import {
 // with no AI named as its writer, no quiz, and a quiz request right before it.
 // So the sentence is built and read back here and nowhere else.
 
+/** The quiz a new one would replace, with the scores that go with it. */
+export type ReplacedQuiz = {
+  questions: number;
+  attempts: number;
+  /** Changes with the quiz and its scores. Sent back to say what was warned about. */
+  version: string;
+};
+
 /** An offer that can be accepted, with what a click can cost today. */
 export type QuizOffer = {
   messageId: string;
@@ -18,13 +26,19 @@ export type QuizOffer = {
   /** How many would be made today: the offer's number, or fewer. */
   questions: number;
   credits: number;
+  /** Left out when there is nothing to lose. Never part of the sentence. */
+  replaces?: ReplacedQuiz;
 };
 
 /** An offer that can't be accepted any more, and the words to show instead. */
 export type ClosedQuizOffer = { messageId: string; closed: string };
 
 export const QUIZ_OFFER_OUT_OF_DATE = "This offer is out of date. Ask for the quiz again.";
+/** Only for the document attached to the student's message. */
 export const QUIZ_OFFER_DOCUMENT_GONE = "That document is gone, so this quiz can't be made.";
+/** The offer still stands: it is shown again with the warning. */
+export const QUIZ_OFFER_QUIZ_CHANGED =
+  "This document now has a quiz or scores this would delete. Check the warning and try again.";
 
 /**
  * Every wording ever used, newest first; offers are written with the first.
