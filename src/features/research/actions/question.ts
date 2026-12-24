@@ -27,7 +27,7 @@ import {
   runQuestionCoach,
   type CoachRun,
 } from "@/src/features/research/server/question-coach";
-import { getErrorMessage } from "@/src/lib/errors";
+import { getErrorMessage, PublicError } from "@/src/lib/errors";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // The two entry points of the Question phase: ask the coach, and save what the
@@ -150,14 +150,15 @@ export async function runQuestionCoachAction(
         //
         // In here, so a run that couldn't be kept costs nothing.
         if (!(await saveCoachRun(appUser.id, project.id, { topic, ...run.value }))) {
-          throw new Error("The project is gone.");
+          throw new PublicError("That project could not be found.", "NOT_FOUND");
         }
       },
     );
   } catch (error) {
     // Refusing to show what was generated because it could not be filed would
-    // cost the student the run, so it is shown, free.
-    if (run) {
+    // cost the student the run, so it is shown, free. Not when the project was
+    // deleted: shown then, the coach would be free as often as they like.
+    if (run && !(error instanceof PublicError)) {
       console.error("[research.coach] could not persist a completed run:", error);
       return coachAnswer(topic, run);
     }

@@ -213,13 +213,32 @@ describe("keeping the run across a reload", () => {
   });
 
   it("shows the fresh run even if persisting it failed", async () => {
-    // The student paid for this generation. A failed write loses the reload,
-    // which is bad; refusing to render what was already generated is worse.
+    // A failed write loses the reload, which is bad; refusing to render what
+    // was already generated is worse.
     mocks.saveCoachRun.mockRejectedValue(new Error("write failed"));
 
     const state = await runQuestionCoachAction({}, coachForm());
 
     expect(state.result?.candidates).toHaveLength(3);
+  });
+
+  it("gives no answer, for free, when the project was deleted meanwhile", async () => {
+    // Shown anyway, the coach could be used again and again without paying.
+    mocks.saveCoachRun.mockResolvedValue(false);
+    let ended = "";
+    mocks.runMetered.mockImplementation(async (options: { waiveOnFailure?: boolean }, run: () => unknown) => {
+      try {
+        return { value: await run(), usage: {} };
+      } catch (error) {
+        ended = options.waiveOnFailure ? "free" : "charged";
+        throw error;
+      }
+    });
+
+    expect(await runQuestionCoachAction({}, coachForm())).toEqual({
+      topic: "Teacher workload and burnout", message: "That project could not be found.",
+    });
+    expect(ended).toBe("free");
   });
 });
 
