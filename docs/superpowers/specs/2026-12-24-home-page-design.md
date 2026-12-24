@@ -16,7 +16,7 @@ Today `/` sends everyone straight into the empty app, and `/about` is a plain li
 
 The approved look and every word are in `docs/brand/home-page/prototype.html`, desktop and phone. Live version: https://claude.ai/artifact/9ts4JHQVAbhKkHfm8po8gc
 
-1. **Top:** headline, one sentence, "Open Thales", then the film with six chapters. The current chapter shows its progress on its row, and its text in one space kept free under the list, so no row ever moves. Choosing one jumps the film there.
+1. **Top:** headline, one sentence, "Open Thales", then the film with six chapters. The current chapter shows its progress on its row, and its text in one space kept free under the list, so no row ever moves. Choosing one jumps the film there. On phones the header keeps "Sign in" beside "Open Thales".
 2. **Features:** all six, each with one or two sentences and a small drawing. (**My call:** so nobody has to watch the film to find them.)
 3. **Promises:** one large paragraph on page numbers, backup AI, prices and the student's own writing.
 4. **Questions:** four, with honest answers, including that Google may use what is sent to its free AI.

@@ -105,6 +105,8 @@ html:has(.page) {
 
 .nav {
   display: flex;
+  /* Only wraps with enlarged text. */
+  flex-wrap: wrap;
   align-items: center;
   gap: 28px;
 }
@@ -112,6 +114,8 @@ html:has(.page) {
 .navLink {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
   font-size: 0.9375rem;
 }
@@ -647,9 +651,16 @@ html:has(.page) {
   }
 }
 
-/* Sign in is in the footer too. */
 @media (max-width: 820px) {
-  .navLink {
+  .header {
+    gap: 0 12px;
+  }
+
+  .nav {
+    gap: 8px 16px;
+  }
+
+  .navQuiet {
     display: none;
   }
 }

@@ -228,6 +228,20 @@ describe("the page's styles", () => {
     expect(rule("progress")).toMatch(/pointer-events: none;/);
   });
 
+  it("hide only Features and Questions on a small screen, never Sign in", () => {
+    const small = css.match(/@media \(max-width: 820px\) \{([\s\S]*?)\n\}/)![1];
+    const hidden = [...small.matchAll(/\.(\w+) \{\s*display: none;/g)].map(([, name]) => name);
+    const nav = serverPage().querySelector('nav[aria-label="Main"]')!;
+
+    expect(hidden).toHaveLength(1);
+    expect([...nav.querySelectorAll("a")].filter((a) => !a.className.includes(hidden[0])).map(words)).toEqual(["Sign in", "Open Thales"]);
+    expect([...design.querySelectorAll("header nav a:not(.wide)")].map(words)).toEqual(["Sign in", "Open Thales"]);
+    // At least 44 px both ways, whatever the text's width.
+    const link = css.match(/^\.navLink \{([^}]*)\}/m)![1];
+    expect(link).toMatch(/min-width: 44px;/);
+    expect(link).toMatch(/min-height: 44px;/);
+  });
+
   it("animate only transform, opacity and the thread's dash", () => {
     const frames = [...css.matchAll(/@keyframes \w+ \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map(([, body]) => body);
     const animated = frames.flatMap((body) => [...body.matchAll(/([\w-]+):/g)].map(([, property]) => property));
