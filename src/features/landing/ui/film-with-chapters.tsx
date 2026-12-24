@@ -34,6 +34,7 @@ function watchPreferences(changed: () => void) {
   };
 }
 
+const textId = (chapter: Chapter) => `chapter-${chapter.id}`;
 const clock = (seconds: number) => `0:${String(Math.floor(seconds)).padStart(2, "0")}`;
 
 export function FilmWithChapters() {
@@ -213,29 +214,45 @@ export function FilmWithChapters() {
         </div>
       </div>
 
-      <ol className={styles.chapters} aria-label="Chapters of the film">
-        {CHAPTERS.map((chapter) => {
-          const open = chapter.id === current?.id;
+      <div className={styles.chapters}>
+        <ol aria-label="Chapters of the film">
+          {CHAPTERS.map((chapter) => {
+            const isCurrent = chapter.id === current?.id;
 
-          return (
-            <li key={chapter.id}>
-              <button
-                type="button"
-                className={styles.chapter}
-                aria-current={open ? "true" : undefined}
-                onClick={() => jumpTo(chapter)}
-              >
-                {open ? <span ref={bar} className={styles.progress} data-progress aria-hidden="true" /> : null}
-                <span className={styles.chapterHead}>
-                  <span>{chapter.name}</span>
-                  <span className={styles.chapterTime}>{clock(chapter.start)}</span>
-                </span>
-                {open ? <span className={styles.chapterText}>{chapter.text}</span> : null}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+            return (
+              <li key={chapter.id}>
+                <button
+                  type="button"
+                  className={styles.chapter}
+                  aria-current={isCurrent ? "true" : undefined}
+                  aria-describedby={isCurrent ? textId(chapter) : undefined}
+                  onClick={() => jumpTo(chapter)}
+                >
+                  {isCurrent ? <span ref={bar} className={styles.progress} data-progress aria-hidden="true" /> : null}
+                  <span className={styles.chapterHead}>
+                    <span>{chapter.name}</span>
+                    <span className={styles.chapterTime}>{clock(chapter.start)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        {/* All six lie on top of each other, so the longest keeps the space and
+            nothing moves. Hidden ones aren't read out or found. */}
+        <div className={styles.chapterTexts}>
+          {CHAPTERS.map((chapter) => (
+            <span
+              key={chapter.id}
+              id={textId(chapter)}
+              className={styles.chapterText}
+              style={{ visibility: chapter.id === current?.id ? "visible" : "hidden" }}
+            >
+              {chapter.text}
+            </span>
+          ))}
+        </div>
+      </div>
     </>
   );
 }

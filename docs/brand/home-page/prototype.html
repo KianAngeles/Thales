@@ -50,8 +50,9 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}details[ope
 </div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="ln" onClick="{{ toggle }}" style="height: 44px; min-width: 92px; padding: 0 18px; border: 1px solid #3a3a3a; border-radius: 8px; background: #111; color: #ededed; font-size: 15px">{{ playLabel }}</button><button type="button" class="ln" onClick="{{ mute }}" style="height: 44px; min-width: 118px; padding: 0 18px; border: 1px solid #3a3a3a; border-radius: 8px; background: #111; color: #ededed; font-size: 15px">{{ soundLabel }}</button><span style="font-size: 15px; color: #a8a8a8">Choose a part to jump to it.</span></div>
 </div>
-<div class="chap" style="min-width: 0; min-height: 392px; display: flex; flex-direction: column">
-<sc-for list="{{ chapters }}" as="c" hint-placeholder-count="6"><button type="button" aria-current="{{ c.current }}" onClick="{{ c.go }}" style="position: relative; display: block; width: 100%; min-height: 48px; padding: 12px 0; border: 0; border-top: 1px solid #2a2a2a; background: transparent; color: {{ c.color }}; text-align: left"><span style="position: absolute; left: 0; top: -1px; height: 2px; width: {{ c.bar }}; background: #e8b975"></span><span style="display: flex; justify-content: space-between; gap: 16px; font-size: 19px; font-weight: 550; letter-spacing: -0.015em"><span>{{ c.name }}</span><span style="font-size: 14px; font-weight: 400; color: #a8a8a8; font-family: 'Geist Mono', ui-monospace, monospace">{{ c.time }}</span></span><sc-if value="{{ c.on }}" hint-placeholder-val="{{ false }}"><span style="display: block; margin-top: 6px; font-size: 16px; line-height: 1.45; color: #c9c9c9">{{ c.text }}</span></sc-if></button></sc-for>
+<div class="chap" style="min-width: 0; display: flex; flex-direction: column">
+<sc-for list="{{ chapters }}" as="c" hint-placeholder-count="6"><button type="button" aria-current="{{ c.current }}" aria-describedby="{{ c.about }}" onClick="{{ c.go }}" style="position: relative; display: block; width: 100%; min-height: 48px; padding: 12px 0; border: 0; border-top: 1px solid #2a2a2a; background: transparent; color: {{ c.color }}; text-align: left"><span style="position: absolute; left: 0; top: -1px; height: 2px; width: {{ c.bar }}; background: #e8b975; pointer-events: none"></span><span style="display: flex; justify-content: space-between; gap: 16px; font-size: 19px; font-weight: 550; letter-spacing: -0.015em"><span>{{ c.name }}</span><span style="font-size: 14px; font-weight: 400; color: #a8a8a8; font-family: 'Geist Mono', ui-monospace, monospace">{{ c.time }}</span></span></button></sc-for>
+<div style="display: grid; padding-top: 12px; border-top: 1px solid #2a2a2a"><sc-for list="{{ chapters }}" as="c" hint-placeholder-count="6"><span id="{{ c.id }}" style="grid-area: 1 / 1; visibility: {{ c.seen }}; font-size: 16px; line-height: 1.45; color: #c9c9c9">{{ c.text }}</span></sc-for></div>
 </div>
 </section>
 
@@ -106,8 +107,8 @@ class Component extends DCLogic {
     ];
     const v = { film: this.film };
     v.chapters = C.map(([name, a, b, text]) => {
-      const on = S.t >= a && S.t < b, done = S.t >= b, m = Math.floor(a);
-      return { name, text, on, current: on ? 'true' : 'false', time: '0:' + String(m).padStart(2, '0'), color: on ? '#ffffff' : '#a8a8a8',
+      const on = S.t >= a && S.t < b, m = Math.floor(a), id = 'chapter-' + name.toLowerCase().replace(' ', '-');
+      return { name, text, id, about: on ? id : undefined, seen: on ? 'visible' : 'hidden', current: on ? 'true' : 'false', time: '0:' + String(m).padStart(2, '0'), color: on ? '#ffffff' : '#a8a8a8',
         bar: on ? Math.round((S.t - a) / (b - a) * 100) + '%' : '0%',
         go: () => { const f = this.film.current; if (f) { f.currentTime = a + 0.05; f.play().catch(() => {}); } this.setState({ t: a + 0.05 }); } };
     });

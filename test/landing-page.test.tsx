@@ -218,6 +218,16 @@ describe("the page's styles", () => {
     expect(css).toMatch(new RegExp(`:root\\[data-reduce-motion="true"\\] \\.page \\*\\s*${still}`));
   });
 
+  it("give the chapters' texts one shared space, with no guessed height", () => {
+    const rule = (name: string) => css.match(new RegExp(`^\\.${name} \\{([^}]*)\\}`, "m"))?.[1] ?? "";
+
+    expect(rule("chapterTexts")).toMatch(/display: grid;/);
+    expect(rule("chapterText")).toMatch(/grid-area: 1 \/ 1;/);
+    for (const name of ["chapters", "chapterTexts", "chapterText"]) expect(rule(name)).not.toMatch(/(?<!line-)height: /);
+    // The bar comes and goes under the mouse; a press on it belongs to the row.
+    expect(rule("progress")).toMatch(/pointer-events: none;/);
+  });
+
   it("animate only transform, opacity and the thread's dash", () => {
     const frames = [...css.matchAll(/@keyframes \w+ \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map(([, body]) => body);
     const animated = frames.flatMap((body) => [...body.matchAll(/([\w-]+):/g)].map(([, property]) => property));
@@ -658,23 +668,49 @@ describe("the film", () => {
     expect(chapterAt(state.currentTime)?.name).toBe("Research");
   });
 
-  it("opens the current chapter, with its text and its progress", async () => {
-    open();
-    expect(chapters().map(words)).toEqual([
-      "Library0:04", "Flashcards0:08", "Quizzes0:14", "Study Partner0:20", "Research0:25", "Draft0:29",
-    ]);
+  it("shows the current chapter's text in its own space, and never touches the rows", async () => {
+    const names = ["Library0:04", "Flashcards0:08", "Quizzes0:14", "Study Partner0:20", "Research0:25", "Draft0:29"];
+    await openOnPhone(1);
+    const rows = chapters();
+    const texts = CHAPTERS.map(({ text }) => screen.getByText(text, { ignore: "p" }));
+    const shown = () => texts.filter((text) => getComputedStyle(text).visibility !== "hidden").map(words);
+    const list = screen.getByRole("list", { name: "Chapters of the film" });
 
+    // All six are always there, in one place, so the longest sets its height.
+    expect(new Set(texts.map((text) => text.parentElement)).size).toBe(1);
+    expect(texts[0].parentElement!.children).toHaveLength(6);
+    expect(list.contains(texts[0])).toBe(false);
+    expect(document.querySelectorAll("main [aria-live], main [role=status]")).toHaveLength(0);
+
+    for (const seconds of [0, 4.7, 8.8, 14.7, 20.6, 25.7, 29.3, 35]) {
+      await reach(seconds);
+      const chapter = chapterAt(seconds);
+
+      expect(chapters()).toEqual(rows);
+      expect(rows.map(words)).toEqual(names);
+      expect(shown()).toEqual(chapter ? [chapter.text] : []);
+      // What each row is described by: only the current one, by the text on show.
+      expect(rows.map((row) => row.getAttribute("aria-describedby")).map((id) => id && words(document.getElementById(id)))).toEqual(
+        CHAPTERS.map(({ id, text }) => (id === chapter?.id ? text : null)),
+      );
+      expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual(
+        CHAPTERS.map(({ id }) => (id === chapter?.id ? "true" : null)),
+      );
+    }
+  });
+
+  it("shows the current chapter's progress on its row", async () => {
+    await openOnPhone(1);
     await reach(8.7);
     await reach(11.65);
-    expect(current()).toHaveLength(1);
-    expect(current()[0].getAttribute("aria-current")).toBe("true");
-    expect(words(current()[0])).toBe(`Flashcards0:08${CHAPTERS[1].text}`);
     const bars = document.querySelectorAll<HTMLElement>("[data-progress]");
+
     expect(bars).toHaveLength(1);
+    expect(current()[0].contains(bars[0])).toBe(true);
     expect(bars[0].getAttribute("aria-hidden")).toBe("true");
     expect(Number(bars[0].style.transform.match(/^scaleX\((.*)\)$/)![1])).toBeCloseTo(0.5);
 
     await reach(35);
-    expect(current()).toEqual([]);
+    expect(document.querySelectorAll("[data-progress]")).toHaveLength(0);
   });
 });
