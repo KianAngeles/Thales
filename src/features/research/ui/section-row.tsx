@@ -14,6 +14,7 @@ import {
   MAX_SYNTHESIS_SOURCES,
 } from "@/src/features/research/domain/limits";
 import {
+  FormMessage,
   PricedSubmitButton,
   usePricedAction,
 } from "@/src/features/documents/ui/priced-form";
@@ -430,11 +431,7 @@ export function SectionRow({
       {deleteState.message ? (
         <p className="text-meta leading-5 text-warning">{deleteState.message}</p>
       ) : null}
-      {regeneration.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-2.5 text-ui leading-6 text-warning">
-          {regeneration.message}
-        </p>
-      ) : null}
+      <FormMessage>{regeneration.message}</FormMessage>
 
       {children}
 

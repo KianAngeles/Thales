@@ -165,7 +165,7 @@ describe("one paper", () => {
     mocks.credits = 25;
     await click(/^Generate card/);
 
-    expect(await screen.findByText(CHANGED)).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toBe(CHANGED);
     expect(screen.getByRole("button", { name: `Generate card · up to ${before + 25} credits` })).toBeTruthy();
     expectNothingRan();
   });

@@ -286,6 +286,16 @@ describe("the buttons", () => {
     }
   });
 
+  it.each(["question coach", "synthesis", "all briefs", "a chapter's brief"])("%s: a new price is announced", async (name) => {
+    const entry = await button(name);
+    // What makes each of them cost more: a longer field, or longer cards.
+    rows.project.field = "A much longer field of study. ".repeat(200);
+    rows.sources = rows.sources.map((row) => ({ ...row, sourceCard: { ...(row.sourceCard as object), objective: "Longer. ".repeat(900) } }));
+    await act(async () => { fireEvent.click(entry); });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(CHANGED);
+  });
+
   it("shows the new price when it went up, and runs nothing", async () => {
     rows.artifacts = [];
     render(await page("synthesis"));

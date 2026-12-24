@@ -19,6 +19,7 @@ import { normalizeTopic } from "@/src/features/research/domain/topic";
 import { QuestionCandidates } from "@/src/features/research/ui/question-candidates";
 import { QuestionEditor } from "@/src/features/research/ui/question-editor";
 import {
+  FormMessage,
   PricedSubmitButton,
   usePricedAction,
 } from "@/src/features/documents/ui/priced-form";
@@ -276,11 +277,7 @@ export function QuestionCoach({
             <p className="text-ui text-warning">{coachState.fieldErrors.topic}</p>
           ) : null}
 
-          {coach.message ? (
-            <div className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-              {coach.message}
-            </div>
-          ) : null}
+          <FormMessage>{coach.message}</FormMessage>
 
           {/* A re-run overwrites nothing by itself, but it is the first step
               of replacing a question already saved, and it spends a request.

@@ -13,6 +13,7 @@ import {
 } from "@/src/features/research/domain/source-card";
 import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import {
+  FormMessage,
   PricedSubmitButton,
   usePricedAction,
 } from "@/src/features/documents/ui/priced-form";
@@ -87,17 +88,9 @@ export function SourceCardPanel({
     <div className="space-y-5">
       {children}
 
-      {reading.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          {reading.message}
-        </p>
-      ) : null}
+      <FormMessage>{reading.message}</FormMessage>
 
-      {direct.message && !confirming ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          {direct.message}
-        </p>
-      ) : null}
+      <FormMessage>{confirming ? undefined : direct.message}</FormMessage>
 
       <div className="flex flex-wrap items-center gap-3">
         {card ? (

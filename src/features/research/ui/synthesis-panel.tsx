@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import {
+  FormMessage,
   PricedSubmitButton,
   usePricedAction,
 } from "@/src/features/documents/ui/priced-form";
@@ -70,11 +71,7 @@ export function SynthesisPanel({
           </p>
         ) : null}
 
-        {message ? (
-          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-            {message}
-          </p>
-        ) : null}
+        <FormMessage>{message}</FormMessage>
 
         {state.excluded && state.excluded.length > 0 ? (
           <div className="rounded-panel border border-border bg-surface px-4 py-3">

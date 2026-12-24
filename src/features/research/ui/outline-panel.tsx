@@ -8,6 +8,7 @@ import {
   type OutlineFormState,
 } from "@/src/features/research/actions/outline";
 import {
+  FormMessage,
   PricedSubmitButton,
   usePricedAction,
 } from "@/src/features/documents/ui/priced-form";
@@ -113,11 +114,7 @@ export function OutlineControls({
           </p>
         ) : null}
 
-        {briefs.message ? (
-          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-            {briefs.message}
-          </p>
-        ) : null}
+        <FormMessage>{briefs.message}</FormMessage>
 
         {briefState.preservedEdits && briefState.preservedEdits > 0 ? (
           <p className="rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
