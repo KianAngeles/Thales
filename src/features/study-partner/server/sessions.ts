@@ -8,6 +8,7 @@ import {
 } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type { ClosedQuizOffer, QuizOffer } from "@/src/features/study-partner/domain/quiz-offer";
 import { readChatDocumentSizes } from "@/src/features/study-partner/server/message-price";
 import type { ChatDocumentSize } from "@/src/features/usage/domain/chat-message-price";
 import { readThreadQuizOffers } from "@/src/features/study-partner/server/quiz-offer";
@@ -236,7 +237,11 @@ async function toThreadWithOffers<
     quizSet: ChatMessageQuizRecord | null;
   },
 >(userId: string, messages: T[], shown: number) {
-  const offers = await readThreadQuizOffers(userId, [...messages].reverse());
+  // Without the offers their buttons are missing; the messages still show.
+  const offers = await readThreadQuizOffers(userId, [...messages].reverse()).catch((error: unknown) => {
+    console.error("[study-partner.chat] could not look up the quiz offers:", error);
+    return new Map<string, QuizOffer | ClosedQuizOffer>();
+  });
 
   return toThreadMessages(messages)
     .slice(-shown)

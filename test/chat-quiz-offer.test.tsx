@@ -248,13 +248,21 @@ describe("asking for a quiz", () => {
     await expectNothingRan();
   });
 
-  it("answers a message that only mentions a quiz the ordinary way", async () => {
+  it.each([
+    "How does the quiz page work?",
+    "Please help, I failed my quiz",
+    "please summarise chapter 2, I have a quiz on Friday",
+    "Don't quiz me, just explain osmosis",
+  ])("answers a message that only mentions a quiz the ordinary way: %s", async (message) => {
+    answer = () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "Sure." }] }, finishReason: "STOP" }] })}\n\n`);
     await addDocument({ id: "doc" });
-    const asked = await ask("How does the quiz page work?", { documentId: "doc" });
+    const asked = await ask(message, { documentId: "doc" });
 
     expect(asked.of("quiz_offer")).toBeUndefined();
+    expect(asked.of("chunk")!.text).toBe("Sure.");
     expect(fetchMock).toHaveBeenCalled();
-    expect(await entries()).toEqual([expect.objectContaining({ feature: "CHAT" })]);
+    expect(await entries()).toEqual([expect.objectContaining({ feature: "CHAT", status: "SETTLED" })]);
+    for (const saved of await fullPage(asked.of("done")!.sessionId as string)) expect(saved.quizOffer ?? null).toBeNull();
   });
 
   it("looks its reply up again only for an offer, not for an ordinary answer", async () => {
@@ -722,6 +730,36 @@ describe("after a reload", () => {
 
     expect(messages).toHaveLength(size);
     expect(messages[0]).toMatchObject({ id: offer.messageId, quizOffer: { credits: offer.credits } });
+  });
+
+  it("still opens the thread when the offers can't be looked up, without them", async () => {
+    await addDocument({ id: "doc" });
+    const offer = await offerFor("Quiz me", { documentId: "doc", surface: "WIDGET" });
+    const failure = new Error("too slow");
+    const logged = vi.mocked(console.error);
+    const broken = vi.spyOn(prisma.document, "findMany").mockRejectedValue(failure);
+
+    try {
+      for (const load of [() => smallWindow("doc"), () => fullPage(offer.sessionId)]) {
+        const thread = await load();
+        expect(thread.map(({ content }) => content)).toEqual(["Quiz me", sentence(10, "Sleep and Memory")]);
+        expect(thread.at(-1)).toMatchObject({ id: offer.messageId, quizOffer: null });
+        // The small window also logs the price line it couldn't work out.
+        expect(logged.mock.calls.filter(([text]) => String(text).includes("quiz offers")))
+          .toEqual([["[study-partner.chat] could not look up the quiz offers:", failure]]);
+        logged.mockClear();
+      }
+    } finally {
+      broken.mockRestore();
+    }
+  });
+
+  it("does not hide that the thread itself can't be read", async () => {
+    const broken = vi.spyOn(prisma.chatSession, "findFirst").mockRejectedValue(new Error("database down"));
+    const { getWidgetSessionForContext } = await import("@/src/features/study-partner/server/sessions");
+
+    await expect(getWidgetSessionForContext({ userId: "sam", documentId: null }).finally(() => broken.mockRestore()))
+      .rejects.toThrow("database down");
   });
 
   it("reads documents only for open offers, all at once", async () => {

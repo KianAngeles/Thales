@@ -43,18 +43,118 @@ const subjectPattern =
 
 // The request half. Without one of these, "quiz" is being talked about
 // rather than asked for.
-const requestPatterns = [
-  /\bquiz\s+(?:me|us)\b/i,
-  /\btest\s+(?:me|my\s+(?:knowledge|understanding|recall))\b/i,
-  /\b(?:make|create|generate|give|build|write|set|prepare|do|start|run)\s+(?:me\s+)?(?:a|an|some|another|\d+)?\s*[\w\s,-]{0,40}?\b(?:quiz|practice\s+(?:questions|test)|multiple[-\s]choice\s+questions)\b/i,
-  /\b(?:i\s+want|i(?:'|’)?d\s+like|can\s+you|could\s+you|please)\b[\w\s,'-]{0,40}?\bquiz\b/i,
+//
+// Offers in saved chats are recognised by reading the student's message again
+// with these rules, so tightening them closes offers that are still open.
+// REQUESTS in test/chat-quiz-intent.test.ts lists the messages that must stay
+// requests.
+const directRequests = [
+  /\bquiz\s+(?:me|us)\b/gi,
+  /\btest\s+(?:me|my\s+(?:knowledge|understanding|recall))\b/gi,
+  /\b(?:i\s+want|i'd\s+like|can\s+you|could\s+you|please)\b[\w\s'-]{0,20}?\bquiz\s+myself\b/gi,
+  /\b(?:(?:can|could)\s+you(?:\s+please)?|please,?)\s+quiz\b(?!\s+(?:is|was|on\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b)/gi,
 ];
+
+// What can come before "a quiz" and make it a request. The words between the
+// two are checked by `namesAQuiz`.
+const makingRequests = [
+  /\b(?:make|create|generate|give|build|write|set|prepare|do|start|run)\b/gi,
+  /\bmake\s[\w\s'-]{0,30}?\binto\b/gi,
+  /\b(?:i\s+want|i'd\s+like)\b/gi,
+  /\bplease,?\s+i\s+need\b/gi,
+];
+
+// The same, for words that say less by themselves: only with "a quiz" or
+// "5 quiz questions", never "the quiz".
+const politeRequests = [
+  /\bplease,?(?=\s+(?:an?|another|some|\d+)\s)/gi,
+  /\bplease\b[\w\s,'-]{0,20}?\b(?:can|could|may)\s+(?:i|we)\s+(?:have|get|take|try)\b/gi,
+  /\b(?:i\s+want|i'd\s+like)\s+to\s+(?:take|have|try|get)\b/gi,
+  ...[
+    "let\\s+me\\s+(?:take|have|try)",
+    "(?:put|throw)\\s+together",
+    "come\\s+up\\s+with",
+    "(?:turn|convert|transform|change)\\s[\\w\\s'-]{0,30}?\\b(?:into|to)(?=\\s+an?\\s)",
+    "(?:add|include|ask|find|get|show|send|suggest|offer|provide|design|produce|develop|draft|craft|compose)",
+    "(?:study|review|revise|learn|practi[cs]e)\\s[\\w\\s'-]{0,30}?\\b(?:with|using)",
+    "practi[cs]e\\s+with",
+  ].map((words) => new RegExp(
+    `\\b(?:i\\s+want|i'd\\s+like|can\\s+you|could\\s+you|please),?\\s+(?:(?:please|also|just|then|maybe|kindly|help|me|you|to)\\s+){0,4}${words}\\b`,
+    "gi",
+  )),
+];
+
+const quizNoun = /\b(?:quiz|practice\s+(?:questions|test)|multiple[-\s]choice\s+questions)\b/i;
+
+// "Give me feedback on my quiz", "a plan before the quiz": what is asked for
+// is something else, and the quiz only belongs to it.
+const otherThingPattern =
+  /\b(?:on|for|about|before|after|during|until|from|at|to|than|per|against|because|since|so|which|who|why|how|when|if|while|i|you|he|she|they|we|not|no|without|instead|help|pass|is|are|was|were|in(?!\s+an?\b)|with(?!\s+(?:an?|another|some|\d+)\b)|(?<!\b(?:set|series|couple|bunch|list|number|lot|mix|round)\s)of)\b/i;
+
+// "Make from my notes a quiz", "make 10 questions for a quiz": these do ask.
+const quizSourcePattern =
+  /\b(?:(?:from|for|using|about|on)\s+(?:me|us|this|that|these|those|chapter\s+\w+|(?:my|our|the|this|that|these|those)\s+\w+)(?=\s+an?\b)|questions\s+for(?=\s+an?\b))/gi;
+
+// "Quiz tips", "the quiz is tomorrow".
+const notTheQuizPattern =
+  /^\s+(?:tips?|scores?|grades?|results?|answers?|mistakes?|page|feature|tab|review|summary|plan|schedule|advice|feedback|history|strategy|prep|preparation|anxiety|is|was|has|had|will|helps?|works?|counts?)\b/i;
+
+// "Don't quiz me", but not "why don't you quiz me".
+const refusalPattern =
+  /(?<!\bwhy\s)\b(?:don't|dont|do\s+not|didn't|did\s+not|never|not|no|without|instead\s+of|rather\s+than)\s+(?:(?:just|even|ever|please|want|need|have|like|try|start|going|you|to|me|make|give|an?|any|another|the)\s+)*$/i;
+
+// "My teacher will quiz me", "I have to do a quiz tomorrow", "when I do a quiz".
+const someoneElsePattern =
+  /\b(?:(?:he|she|they|teacher|prof(?:essor)?|instructor|lecturer|tutor|exam|it|this|that)(?:\s+\w+)?(?:\s+(?:will|might|may|would|could|always|usually|often|sometimes)|\s+(?:is|are)\s+(?:going\s+to|gonna)|\s+(?:wants|likes|has)\s+to|'ll|'d)(?:\s+\w+)?|(?:they|teacher|prof(?:essor)?|instructor|lecturer|tutor)|(?:i|we)(?:'ve)?\s+(?:have|had|got)\s+to|(?:i|we)\s+(?:must|will|might|may|always|usually|often|sometimes|never)|(?:i|we)'ll|(?:i'm|we're)\s+(?:going\s+to|gonna)|(?:when|whenever|if|while|after|before|once)\s+(?:i|we))\s+$/i;
+
+const MAX_WORDS_BETWEEN_CHARS = 60;
+
+/** Whether what follows a request word is a quiz to be made, not one they had. */
+function namesAQuiz(rest: string, needsArticle: boolean) {
+  const quiz = quizNoun.exec(rest);
+
+  if (!quiz || quiz.index > MAX_WORDS_BETWEEN_CHARS) {
+    return false;
+  }
+
+  const between = rest.slice(0, quiz.index).replace(quizSourcePattern, " ").replace(/\bone\s+last\b/gi, "one");
+  // "Make my notes a quiz" asks for one; "make a plan, my quiz ..." doesn't.
+  const own = between.split(/\b(?:an?|another|some|one|\d+)\b/i).at(-1)!;
+
+  return (
+    /^[\w\s,'-]*$/.test(between) &&
+    !otherThingPattern.test(between) &&
+    !/\b(?:my|your|his|her|their|our|last|previous|failed)\b|,\s*the\b/i.test(own) &&
+    !(needsArticle && own === between) &&
+    !notTheQuizPattern.test(rest.slice(quiz.index + quiz[0].length))
+  );
+}
+
+function asksForAQuiz(message: string) {
+  const asked = (patterns: RegExp[], follows: (rest: string) => boolean = () => true) =>
+    patterns.some((pattern) => [...message.matchAll(pattern)].some((match) => {
+      const before = message.slice(0, match.index);
+
+      return (
+        !refusalPattern.test(before) &&
+        !someoneElsePattern.test(before) &&
+        follows(message.slice(match.index + match[0].length))
+      );
+    }));
+
+  return (
+    asked(directRequests) ||
+    asked(makingRequests, (rest) => namesAQuiz(rest, false)) ||
+    asked(politeRequests, (rest) => namesAQuiz(rest, true))
+  );
+}
 
 // Talking *about* quizzes rather than asking for one. "Where are my
 // quizzes", "how does the quiz page work", "what did I score on the quiz".
 const discussionPatterns = [
   /^\s*(?:where|how|why|what|when|which|who)\b(?![\w\s,'-]{0,30}\bquiz\s+me\b)/i,
-  /\b(?:explain|tell\s+me\s+about|what\s+is)\b[\w\s,'-]{0,30}\bquiz\b/i,
+  // "Explain osmosis, then quiz me" does ask.
+  /\b(?:explain|tell\s+me\s+about|what\s+is)\b(?![\w\s,'-]{0,30}?(?:,|\bthen|\band)\s+(?:(?:then|just|please)\s+)*quiz\s+(?:me|us)\b)[\w\s,'-]{0,30}\bquiz\b/i,
 ];
 
 // "Quiz me on X", "a quiz about X", "test my understanding of X" —
@@ -169,7 +269,8 @@ function readQuestionCount(message: string) {
  * when the message is anything else.
  */
 export function detectQuizIntent(message: string): QuizIntent | null {
-  const normalized = message.replace(/\s+/g, " ").trim();
+  // Phones type a curly apostrophe.
+  const normalized = message.replace(/’/g, "'").replace(/\s+/g, " ").trim();
 
   if (!normalized || !subjectPattern.test(normalized)) {
     return null;
@@ -179,7 +280,7 @@ export function detectQuizIntent(message: string): QuizIntent | null {
     return null;
   }
 
-  if (!requestPatterns.some((pattern) => pattern.test(normalized))) {
+  if (!asksForAQuiz(normalized)) {
     return null;
   }
 
