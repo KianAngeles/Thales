@@ -1,6 +1,10 @@
 import "server-only";
 
 import { DocumentExtractionStatus, Prisma, UsageFeature } from "@prisma/client";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
 import { isEligibleForAiDetails } from "@/src/features/research/domain/ai-details-eligibility";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
@@ -156,15 +160,17 @@ export async function quoteAiDetails(userId: string, projectId: string, sourceId
  *
  * Re-quotes first: a total above what the student agreed to returns the new
  * price and runs nothing. Each source is metered on its own with its share as
- * both estimate and cap, so the total can never exceed the quote. Nothing
- * written is trusted; `applyExtractedMetadata` leaves the source unconfirmed.
+ * both estimate and cap, so the total can never exceed the quote, and one that
+ * fails or can't be saved is free. Nothing written is trusted;
+ * `applyExtractedMetadata` leaves the source unconfirmed.
  */
 export async function fillAiDetails(input: {
   userId: string;
   timeZone: string | null | undefined;
   projectId: string;
   sourceIds: string[];
-  quotedCredits: number;
+  /** As the form posted it. */
+  quotedCredits: unknown;
 }): Promise<{ filled: number; skipped?: number; message?: string; quote?: number }> {
   const { userId, timeZone, projectId } = input;
   // Nothing has been charged before the loop, so a read that fails here is a
@@ -180,7 +186,9 @@ export async function fillAiDetails(input: {
     }
 
     const total = eligible.length * estimate.credits;
-    if (total > input.quotedCredits) return { filled: 0, quote: total };
+    if (total > parseQuotedCredits(input.quotedCredits)) {
+      return { filled: 0, message: PRICE_CHANGED_MESSAGE, quote: total };
+    }
 
     preferredProvider = (await readPreferences(userId)).preferredProvider;
   } catch (error) {
@@ -221,9 +229,11 @@ export async function fillAiDetails(input: {
             feature: UsageFeature.RESEARCH_SOURCE_METADATA,
             estimate,
             capChargeAtHold: true,
+            storeChargedCredits: true,
+            waiveOnFailure: true,
           },
-          () =>
-            extractSourceMetadata(
+          async () => {
+            const details = await extractSourceMetadata(
               {
                 extractedText: source.document?.extractedText ?? null,
                 extractionStatus: source.document?.extractionStatus ?? DocumentExtractionStatus.FAILED,
@@ -231,18 +241,23 @@ export async function fillAiDetails(input: {
                 embeddedTitle: null,
               },
               preferredProvider,
-            ),
+            );
+
+            // Finding nothing is charged too: the paper was read. Saved in
+            // here, so details that can't be kept cost nothing. The write is
+            // conditional: false means it was confirmed after the re-check
+            // above, and nothing was overwritten.
+            return details !== null && (await applyExtractedMetadata(userId, source.id, details));
+          },
         );
 
         if (!metered.value) continue;
 
-        // Conditional in the write itself: false means it was confirmed after
-        // the re-check above, and nothing was overwritten.
-        if (!(await applyExtractedMetadata(userId, source.id, metered.value))) continue;
+        // Counted before the line below, which can't undo what was saved.
+        filled += 1;
         // The AI step can write an abstract, which changes the access tier; the
         // tier is derived from stored state, so every writer re-derives it.
         await refreshAccessTier(userId, source.id);
-        filled += 1;
       } finally {
         if (claimed !== false) await releaseAiDetailsClaim(userId, source.id, claimedAt);
       }

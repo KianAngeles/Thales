@@ -66,9 +66,8 @@ export async function fillAiDetailsAction(
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
   const sourceIds = cleanIds(formData.getAll("sourceId"));
-  const quotedCredits = Number(formData.get("quotedCredits"));
 
-  if (!projectId || !sourceIds || sourceIds.length === 0 || !Number.isFinite(quotedCredits)) {
+  if (!projectId || !sourceIds || sourceIds.length === 0) {
     return { message: "Source reference is missing." };
   }
 
@@ -80,10 +79,10 @@ export async function fillAiDetailsAction(
     timeZone: appUser.timeZone,
     projectId,
     sourceIds,
-    quotedCredits,
+    quotedCredits: formData.get("quotedCredits"),
   });
 
-  if (result.quote !== undefined) return { quote: result.quote };
+  if (result.quote !== undefined) return { message: result.message, quote: result.quote };
 
   // Revalidated even when a limit stopped it part-way: what was filled is kept.
   if (result.filled > 0) revalidatePath(`/research/${projectId}`);

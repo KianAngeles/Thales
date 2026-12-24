@@ -172,11 +172,12 @@ describe("never spending a Gemini request", () => {
   });
 });
 
-describe("never blocking the upload", () => {
-  it("returns null when the provider throws", async () => {
+describe("when the provider lets it down", () => {
+  it("throws when the provider fails, so the student isn't charged for it", async () => {
+    // Null means the AI read the paper and found nothing, which is charged.
     mocks.completeStructured.mockRejectedValue(new Error("rate limited"));
 
-    await expect(extractSourceMetadata(input())).resolves.toBeNull();
+    await expect(extractSourceMetadata(input())).rejects.toThrow("rate limited");
   });
 
   it("returns null when the provider answers with nonsense", async () => {
@@ -191,7 +192,7 @@ describe("never blocking the upload", () => {
     // second charge against an allowance for something nobody requested.
     mocks.completeStructured.mockRejectedValue(new Error("rate limited"));
 
-    await extractSourceMetadata(input());
+    await expect(extractSourceMetadata(input())).rejects.toThrow();
 
     expect(mocks.completeStructured).toHaveBeenCalledTimes(1);
   });

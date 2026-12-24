@@ -33,6 +33,18 @@ it("says one paper was skipped because another tab is filling it in", async () =
   expect(line.textContent).toBe("1 paper was skipped because another tab is filling it in. You weren't charged for it.");
 });
 
+it("says why a higher price is shown, until it is cancelled", async () => {
+  mocks.fill.mockResolvedValue({ message: "The price changed. Check it and try again.", quote: 15 });
+  render(<FillDetailsWithAi projectId="p1" sourceIds={["s1", "s2", "s3"]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Fill in details with AI for 3 papers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("The price changed. Check it and try again.");
+  expect(screen.getByRole("status").textContent).toContain("up to 15 credits");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("says several papers were skipped, beside what was filled", async () => {
   const line = await confirmWith({ filled: 1, skipped: 2 });
   expect(line.textContent).toBe(
