@@ -1,11 +1,13 @@
 "use client";
 
 import { startTransition, useActionState, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   discardCoachRunAction,
   runQuestionCoachAction,
   saveQuestionAction,
   type DiscardCoachRunFormState,
+  type QuestionCoachFormState,
   type SaveQuestionFormState,
 } from "@/src/features/research/actions/question";
 import { RESEARCH_TOPIC_MAX_LENGTH } from "@/src/features/research/domain/limits";
@@ -13,6 +15,7 @@ import type {
   SavedCoachRun,
   SavedQuestion,
 } from "@/src/features/research/domain/question";
+import { normalizeTopic } from "@/src/features/research/domain/topic";
 import { QuestionCandidates } from "@/src/features/research/ui/question-candidates";
 import { QuestionEditor } from "@/src/features/research/ui/question-editor";
 import {
@@ -43,6 +46,9 @@ const PROVIDER_LABELS: Record<string, string> = {
   GROQ: "Groq",
   OPENROUTER: "OpenRouter",
 };
+
+/** `topic` is the one the result is for. `stale`: another has been asked about since. */
+type CoachState = QuestionCoachFormState & { stale?: boolean };
 
 const COACH_PENDING_LABEL = "Interrogating your topic...";
 
@@ -87,7 +93,32 @@ export function QuestionCoach({
   /** The saved question rendered on the server, shown when nothing is open. */
   summary: ReactNode;
 }) {
-  const coach = usePricedAction(runQuestionCoachAction, { run: price }, "run", { topic });
+  const router = useRouter();
+  const coach = usePricedAction(
+    async (previous: CoachState, formData: FormData): Promise<CoachState> => {
+      try {
+        const answer = await runQuestionCoachAction({}, formData);
+        // Nothing ran, so the last answer still stands. One that couldn't be
+        // saved is nowhere else.
+        return answer.quote === undefined || !previous.result
+          ? answer
+          : {
+              ...previous,
+              ...answer,
+              topic: previous.topic,
+              stale: normalizeTopic(answer.topic) !== normalizeTopic(previous.topic),
+            };
+      } catch {
+        return { message: "The coach could not answer just now. Your topic is still here — try again in a moment." };
+      } finally {
+        // The run can spend allowance, which the page shows.
+        router.refresh();
+      }
+    },
+    { run: price },
+    "run",
+    { topic },
+  );
   const { state: coachState, formAction: runCoach, pending: coaching } = coach;
   const { usage } = useUsage();
 
@@ -123,7 +154,8 @@ export function QuestionCoach({
 
   if (coachState !== seenCoachState) {
     setSeenCoachState(coachState);
-    setDismissed(false);
+    // A price change brings no new run, so a discarded one stays gone.
+    if (coachState.quote === undefined) setDismissed(false);
   }
 
   // A run just completed wins over the one read off the row: the write that
@@ -134,8 +166,7 @@ export function QuestionCoach({
         topic: coachState.topic ?? "",
         result: coachState.result,
         generatedAt: coachState.generatedAt ?? new Date(),
-        // Generated for the topic in the box a moment ago.
-        stale: false,
+        stale: coachState.stale ?? false,
       }
     : null;
   const shown = dismissed ? null : (fresh ?? savedRun);

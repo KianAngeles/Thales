@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Every research run shows its price first, on the tab the student presses it
 // from. Papers and section drafting have their own files.
 
+const refresh = vi.hoisted(() => vi.fn());
+
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
   notFound: () => { throw new Error("not found"); },
   redirect: vi.fn(),
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh, push: vi.fn() }),
   usePathname: () => "/research/p1",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -327,6 +329,60 @@ describe("the coach's price", () => {
 
     expect(await screen.findByText("Too broad.")).toBeTruthy();
     expect(ledger.reserve).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the coach's answer on screen", () => {
+  const type = (topic: string) => fireEvent.change(screen.getByRole("textbox"), { target: { value: topic } });
+  /** Opens the dialog and asks. The button outside it says "Ask again" once there is an answer. */
+  async function askCoach() {
+    provider.answer = answers.coach;
+    fireEvent.click(screen.getByRole("button", { name: /^(Interrogate my topic|Ask again)$/ }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Ask again/ })); });
+  }
+  /** Asks after the price rose above the one on the page. */
+  async function askAtHigherPrice() {
+    rows.project.field = "A much longer field of study. ".repeat(200);
+    await askCoach();
+    expect(await screen.findByText(CHANGED)).toBeTruthy();
+    expect(provider.fetch).toHaveBeenCalledOnce();
+  }
+
+  beforeEach(async () => {
+    // Nothing keeps this answer but the screen.
+    save.mockImplementation(async () => { throw new Error("database down"); });
+    render(await page("question"));
+    await askCoach();
+    await screen.findByText("Too broad.");
+  });
+
+  it("stays when the price changed, though it could not be saved", async () => {
+    // The same topic, retyped.
+    type(" sleep  AND grades");
+    await askAtHigherPrice();
+
+    expect(screen.getByText("Too broad.")).toBeTruthy();
+    expect(screen.queryByText(/These answer an earlier topic/)).toBeNull();
+  });
+
+  it("is said to be for the earlier topic when a new one was typed", async () => {
+    type("Homework and stress");
+    await askAtHigherPrice();
+
+    expect(screen.getByText(/These answer an earlier topic — “Sleep and grades”/)).toBeTruthy();
+  });
+
+  it("does not come back after a discard when the price changed", async () => {
+    save.mockImplementation(async () => ({ count: 1 }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Discard this run" })); });
+    expect(screen.queryByText("Too broad.")).toBeNull();
+    await askAtHigherPrice();
+
+    expect(screen.queryByText("Too broad.")).toBeNull();
+  });
+
+  it("refreshes the credits left after a run", () => {
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });
 

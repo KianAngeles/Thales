@@ -17,6 +17,7 @@ import {
   type ProjectVariables,
   type SubQuestion,
 } from "@/src/features/research/domain/project-fields";
+import { normalizeTopic } from "@/src/features/research/domain/topic";
 
 // Two boundaries live here, and neither trusts its input.
 //
@@ -313,11 +314,6 @@ export type SavedCoachRun = {
    */
   stale: boolean;
 };
-
-/** Same text, allowing for a retype: spacing and capitals are not a new topic. */
-function normalizeTopic(value: string | null): string {
-  return collapseWhitespace(value ?? "").toLowerCase();
-}
 
 /**
  * The persisted run, or null when there is nothing usable to show.
