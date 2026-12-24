@@ -42,7 +42,8 @@ import { prisma } from "@/src/lib/db/client";
  * The document an offer names, or why it can't be used any more.
  *
  * The title is all an offer keeps, so when several documents share it only the
- * one attached to the student's message is certain.
+ * one attached to the student's message is certain. For the same reason, an
+ * offer for the attached document is never handed to another with its title.
  */
 function findOfferedDocument(input: {
   title: string;
@@ -50,9 +51,16 @@ function findOfferedDocument(input: {
   picked: { id: string; title: string } | null;
   /** Every document of theirs with the offer's title. */
   sameTitle: string[];
-  attachedId: string | null;
+  /** The one attached to the student's message, also when it is gone. */
+  attached: { id: string; titleThen: string | null; titleNow: string | null } | null;
 }): { id: string } | { closed: string } {
-  const { attachedId, picked, sameTitle, title } = input;
+  const { attached, picked, sameTitle, title } = input;
+
+  if (attached && attached.titleThen === title && attached.titleNow !== title) {
+    return {
+      closed: attached.titleNow === null ? QUIZ_OFFER_DOCUMENT_GONE : QUIZ_OFFER_OUT_OF_DATE,
+    };
+  }
 
   if (!picked && sameTitle.length === 0) {
     return { closed: QUIZ_OFFER_DOCUMENT_GONE };
@@ -63,8 +71,8 @@ function findOfferedDocument(input: {
   }
 
   if (sameTitle.length > 1) {
-    return attachedId !== null && sameTitle.includes(attachedId)
-      ? { id: attachedId }
+    return attached && sameTitle.includes(attached.id)
+      ? { id: attached.id }
       : { closed: QUIZ_OFFER_OUT_OF_DATE };
   }
 
@@ -122,7 +130,11 @@ export async function proposeChatQuiz(input: {
       title,
       picked: target.document,
       sameTitle: await findSameTitle(userId, title),
-      attachedId: attachedDocument?.id ?? null,
+      attached: attachedDocument && {
+        id: attachedDocument.id,
+        titleThen: attachedDocument.title,
+        titleNow: attachedDocument.title,
+      },
     });
 
     // An offer that would be refused the moment it is pressed is no offer.
@@ -165,7 +177,7 @@ export async function resolveOfferDocument(
   userId: string,
   offer: OpenQuizOffer,
 ): Promise<{ document: QuizGenerationDocument } | { closed: string }> {
-  const { attachedDocumentId, intent, title } = offer;
+  const { attachedDocumentId, attachedDocumentTitle, intent, title } = offer;
   const attached = attachedDocumentId
     ? await prisma.document.findFirst({
         where: { id: attachedDocumentId, userId },
@@ -181,7 +193,13 @@ export async function resolveOfferDocument(
     title,
     picked,
     sameTitle,
-    attachedId: attached?.id ?? null,
+    attached: attachedDocumentId
+      ? {
+          id: attachedDocumentId,
+          titleThen: attachedDocumentTitle,
+          titleNow: attached?.title ?? null,
+        }
+      : null,
   });
 
   if ("closed" in found) {
@@ -202,6 +220,7 @@ type ThreadMessage = {
   provider: string | null;
   model: string | null;
   attachedDocumentId: string | null;
+  attachedDocumentTitle: string | null;
   quizSet: { id: string } | null;
 };
 
@@ -246,7 +265,13 @@ export async function readThreadQuizOffers(
         title: offer.title,
         picked: pick.kind === "picked" ? pick.document : null,
         sameTitle: documents.filter(({ title }) => title === offer.title).map(({ id }) => id),
-        attachedId: offer.attachedDocumentId,
+        attached: offer.attachedDocumentId
+          ? {
+              id: offer.attachedDocumentId,
+              titleThen: offer.attachedDocumentTitle,
+              titleNow: documents.find(({ id }) => id === offer.attachedDocumentId)?.title ?? null,
+            }
+          : null,
       }),
     };
   });

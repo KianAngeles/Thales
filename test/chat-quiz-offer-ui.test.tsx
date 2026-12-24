@@ -202,6 +202,75 @@ describe.each(Object.entries(surfaces))("an offer in %s", (_name, open) => {
     expect(screen.queryByRole("button", { name: /^Make quiz/ })).toBeNull();
   });
 
+  it("can be pressed again when the server sends a new offer after it was closed", async () => {
+    accepted = () => Response.json({ message: OUT_OF_DATE, closed: true }, { status: 409 });
+    await openSaved();
+    await press();
+    expect(screen.getByRole("alert").textContent).toBe(OUT_OF_DATE);
+
+    // The same price and number: only the server's word is new.
+    cleanup();
+    await openSaved();
+    expect(screen.queryByText(OUT_OF_DATE)).toBeNull();
+    accepted = () => stream(...madeEvents);
+    await press();
+    expect(screen.getByRole("link", { name: /Start quiz/ })).toBeTruthy();
+  });
+
+  it.each([
+    ["open", () => ({ ...offer(), documentTitle: "Notes *draft*" })],
+    ["closed", () => ({ messageId, closed: OUT_OF_DATE })],
+  ])("shows a title as it was typed while the offer is %s", async (_, quizOffer) => {
+    const text = 'I can make 10 questions from "Notes *draft* [1](https://x.test)  _a_".';
+    thread = savedThread(quizOffer()).map((message) => ("quizOffer" in message ? { ...message, content: text } : message));
+    await open();
+
+    expect(screen.getByText((_content, element) => element?.tagName === "P" && element.textContent === text)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "1" })).toBeNull();
+  });
+
+  it("hands the button's focus to the finished quiz", async () => {
+    await openSaved();
+    button().focus();
+    await press();
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: /Start quiz/ }));
+  });
+
+  it("leaves focus where it is when the button didn't have it, or the student moved on", async () => {
+    await openSaved();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await press();
+    expect(document.activeElement).toBe(document.body);
+
+    cleanup();
+    messageId += "-again";
+    let finish: (response: Response) => void = () => {};
+    accepted = () => new Promise<Response>((resolve) => { finish = resolve; });
+    await openSaved();
+    button().focus();
+    await press();
+    const box = screen.getByRole("textbox");
+    box.focus();
+    await act(async () => { finish(stream(...madeEvents)); });
+    expect(screen.getByRole("link", { name: /Start quiz/ })).toBeTruthy();
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("announces the finished quiz politely, once", async () => {
+    await openSaved();
+    const live = () => [...document.querySelectorAll('[role="log"], [role="status"], [role="alert"], [aria-live]')];
+    const before = live();
+    expect(before.filter((region) => /ready/i.test(region.textContent!))).toEqual([]);
+    await press();
+    const speaking = live().filter((region) => /ready/i.test(region.textContent!));
+
+    expect(speaking).toHaveLength(1);
+    // A region added with its words already in it is often not read out.
+    expect(before).toContain(speaking[0]);
+    expect(speaking[0]!.getAttribute("role")).not.toBe("alert");
+    expect(speaking[0]!.getAttribute("aria-live") ?? "polite").toBe("polite");
+  });
+
   it("shows the limit's reason and moves the credits bar", async () => {
     accepted = () => Response.json({ message: "You have used your daily AI allowance.", usage }, { status: 429 });
     await openSaved();

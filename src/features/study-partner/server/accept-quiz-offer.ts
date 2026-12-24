@@ -128,7 +128,12 @@ export async function acceptQuizOffer(input: {
           ],
         },
         orderBy: mostRecentMessageFirst,
-        select: { role: true, content: true, attachedDocumentId: true },
+        select: {
+          role: true,
+          content: true,
+          attachedDocumentId: true,
+          attachedDocumentTitle: true,
+        },
       })
     : null;
   const offer = reply && readOpenQuizOffer({ ...reply, hasQuiz: false }, before);

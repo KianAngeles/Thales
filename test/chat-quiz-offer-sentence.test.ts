@@ -92,11 +92,12 @@ describe("what is not an offer", () => {
 
 describe("an open offer", () => {
   const reply = { role: "ASSISTANT", content: SAVED_OFFERS[0]!.text, provider: null, model: null, hasQuiz: false };
-  const request = { role: "USER", content: "Quiz me on sleep", attachedDocumentId: "doc" };
+  const request = { role: "USER", content: "Quiz me on sleep", attachedDocumentId: "doc", attachedDocumentTitle: "Sleep and Memory" };
 
   it("follows a quiz request, with nobody named as its writer and no quiz", () => {
     expect(readOpenQuizOffer(reply, request)).toEqual({
-      questions: 10, title: "Sleep and Memory", intent: { topic: "sleep" }, attachedDocumentId: "doc",
+      questions: 10, title: "Sleep and Memory", intent: { topic: "sleep" },
+      attachedDocumentId: "doc", attachedDocumentTitle: "Sleep and Memory",
     });
   });
 

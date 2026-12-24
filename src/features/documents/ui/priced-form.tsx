@@ -14,12 +14,13 @@ export type PricedFormState = { message?: string; quote?: number };
 const numberFormat = new Intl.NumberFormat("en-US");
 
 /**
- * Puts focus back on a button that lost it by being disabled.
+ * Puts focus back on a button that lost it by being disabled, or on what took
+ * the button's place.
  *
  * Left alone when the student has moved on: a generation can take half a
  * minute, and pulling focus away from what they are typing would be worse.
  */
-export function restoreFocus(button: HTMLButtonElement | null) {
+export function restoreFocus(button: HTMLElement | null) {
   const active = document.activeElement;
   const lost =
     !active ||

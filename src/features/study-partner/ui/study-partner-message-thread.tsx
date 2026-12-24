@@ -7,6 +7,7 @@ import { CopyMessageButton } from "@/src/features/study-partner/ui/copy-message-
 import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
 import {
   QuizOfferAction,
+  QuizOfferText,
   useMadeQuizzes,
 } from "@/src/features/study-partner/ui/quiz-offer-action";
 import {
@@ -88,6 +89,14 @@ type StudyPartnerMessageThreadProps = {
     quizOffer?: QuizOffer | ClosedQuizOffer | null;
   }>;
 };
+
+function ReplyText({ message }: { message: StudyPartnerMessageThreadProps["messages"][number] }) {
+  return message.quizOffer ? (
+    <QuizOfferText content={message.content} />
+  ) : (
+    <StudyPartnerMarkdown content={message.content} />
+  );
+}
 
 function formatTimestamp(value: Date | string) {
   return dateFormatter.format(typeof value === "string" ? new Date(value) : value);
@@ -178,10 +187,10 @@ export function StudyPartnerMessageThread({
                       <>
                         {onAskAboutSelection ? (
                           <AskAboutSelection onAsk={onAskAboutSelection}>
-                            <StudyPartnerMarkdown content={message.content} />
+                            <ReplyText message={message} />
                           </AskAboutSelection>
                         ) : (
-                          <StudyPartnerMarkdown content={message.content} />
+                          <ReplyText message={message} />
                         )}
                         {message.quiz ? (
                           <QuizActionCard quiz={message.quiz} />
@@ -285,7 +294,7 @@ export function StudyPartnerMessageThread({
                 ) : null}
                 <div className="mt-3 text-ui leading-7 text-foreground">
                   {assistant ? (
-                    <StudyPartnerMarkdown content={message.content} />
+                    <ReplyText message={message} />
                   ) : (
                     <div className="whitespace-pre-wrap">{message.content}</div>
                   )}

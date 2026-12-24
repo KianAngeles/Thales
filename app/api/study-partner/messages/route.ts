@@ -61,6 +61,8 @@ async function saveTurn(input: {
   message: string;
   document: { id: string; title: string } | null;
   reply: SavedReplyFields;
+  /** Reads the saved reply's id back, which costs another query. */
+  withReplyId?: boolean;
 }) {
   const { document, reply } = input;
   const data = {
@@ -81,12 +83,14 @@ async function saveTurn(input: {
   };
   const select = {
     id: true,
-    messages: {
-      where: { role: ChatMessageRole.ASSISTANT, content: reply.content },
-      orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
-      take: 1,
-      select: { id: true },
-    },
+    messages: input.withReplyId
+      ? {
+          where: { role: ChatMessageRole.ASSISTANT, content: reply.content },
+          orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+          take: 1,
+          select: { id: true },
+        }
+      : false,
   };
   const saved = input.sessionId
     ? await prisma.chatSession.update({ where: { id: input.sessionId }, data, select })
@@ -95,7 +99,7 @@ async function saveTurn(input: {
         select,
       });
 
-  return { sessionId: saved.id, replyId: saved.messages[0]?.id ?? null };
+  return { sessionId: saved.id, replyId: saved.messages?.[0]?.id ?? null };
 }
 
 export async function POST(request: NextRequest) {
@@ -289,6 +293,7 @@ export async function POST(request: NextRequest) {
         ...turnFields,
         title,
         reply: { content, provider: null, model: null, degradedGrounding: false },
+        withReplyId: offer !== null,
       });
 
       revalidateChat();

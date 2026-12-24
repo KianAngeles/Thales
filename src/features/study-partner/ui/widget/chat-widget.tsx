@@ -9,7 +9,9 @@ import { MessageIcon } from "@/src/ui/icons";
 import { DocumentIcon, SendIcon } from "@/src/features/study-partner/ui/icons";
 import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
 import {
+  MadeQuizAnnouncements,
   QuizOfferAction,
+  QuizOfferText,
   useMadeQuizzes,
 } from "@/src/features/study-partner/ui/quiz-offer-action";
 import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
@@ -527,7 +529,11 @@ export function ChatWidget({
             {message.content ? (
               <>
                 <AskAboutSelection onAsk={askAboutReply}>
-                  <StudyPartnerMarkdown content={message.content} />
+                  {message.quizOffer ? (
+                    <QuizOfferText content={message.content} />
+                  ) : (
+                    <StudyPartnerMarkdown content={message.content} />
+                  )}
                 </AskAboutSelection>
                 {message.quiz ? (
                   <QuizActionCard quiz={message.quiz} compact />
@@ -617,6 +623,7 @@ export function ChatWidget({
           </span>
         </div>
         {thread}
+        <MadeQuizAnnouncements messages={savedMessages} />
         {composer}
       </section>
     );
@@ -675,6 +682,7 @@ export function ChatWidget({
       </header>
 
       {thread}
+      <MadeQuizAnnouncements messages={savedMessages} />
       {composer}
     </div>
   );

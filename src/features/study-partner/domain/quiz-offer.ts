@@ -89,6 +89,8 @@ export type OpenQuizOffer = OfferWords & {
   /** Read from the student's own message, never from the browser. */
   intent: QuizIntent;
   attachedDocumentId: string | null;
+  /** What it was called when the student asked. */
+  attachedDocumentTitle: string | null;
 };
 
 /**
@@ -105,7 +107,12 @@ export function readOpenQuizOffer(
     model: string | null;
     hasQuiz: boolean;
   },
-  before: { role: string; content: string; attachedDocumentId: string | null } | null | undefined,
+  before: {
+    role: string;
+    content: string;
+    attachedDocumentId: string | null;
+    attachedDocumentTitle: string | null;
+  } | null | undefined,
 ): OpenQuizOffer | null {
   if (
     reply.role !== "ASSISTANT" ||
@@ -123,6 +130,11 @@ export function readOpenQuizOffer(
   const intent = words && detectQuizIntent(before.content);
 
   return intent
-    ? { ...words, intent, attachedDocumentId: before.attachedDocumentId }
+    ? {
+        ...words,
+        intent,
+        attachedDocumentId: before.attachedDocumentId,
+        attachedDocumentTitle: before.attachedDocumentTitle,
+      }
     : null;
 }

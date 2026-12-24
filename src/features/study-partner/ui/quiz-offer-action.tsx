@@ -1,9 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
-import { FormMessage, PricedSubmitButton } from "@/src/features/documents/ui/priced-form";
+import {
+  FormMessage,
+  PricedSubmitButton,
+  restoreFocus,
+} from "@/src/features/documents/ui/priced-form";
 import type {
   ClosedQuizOffer,
   QuizOffer,
@@ -28,8 +33,8 @@ type OfferState = {
   pending?: boolean;
   /** Why the last press made nothing. */
   message?: string;
-  /** Why it can't be used any more. */
-  closed?: string;
+  /** Why it can't be used any more, and the offer that was refused. */
+  closed?: { message: string; insteadOf: QuizOffer };
   /** The newer price, and the one on the page that it replaces. */
   quote?: { credits: number; insteadOf: number };
   made?: AcceptedQuizReply;
@@ -78,6 +83,35 @@ export function useMadeQuizzes<
   }, [messages, offers]);
 }
 
+/** An offer's sentence. A title is shown as typed, so nothing in it is Markdown. */
+export function QuizOfferText({ content }: { content: string }) {
+  return <p className="whitespace-pre-wrap break-words">{content}</p>;
+}
+
+/**
+ * Tells screen readers about a quiz that was just made, for a thread that isn't
+ * a live region itself. Render it before there is anything to say.
+ */
+export function MadeQuizAnnouncements({
+  messages,
+}: {
+  messages: Array<{ quizOffer?: QuizOffer | ClosedQuizOffer | null }>;
+}) {
+  const offers = useOfferStates();
+
+  return (
+    <div aria-live="polite" className="sr-only">
+      {messages.map(({ quizOffer }) => {
+        const quiz = quizOffer && offers[quizOffer.messageId]?.made?.quiz;
+
+        return quiz ? (
+          <p key={quizOffer.messageId}>{`Quiz ready: ${quiz.sourceLabel ?? quiz.title}.`}</p>
+        ) : null;
+      })}
+    </div>
+  );
+}
+
 export function QuizOfferAction({
   offer,
   compact = false,
@@ -91,24 +125,27 @@ export function QuizOfferAction({
   const { usage, applyUsage } = useUsage();
   const { messageId } = offer;
   const state = useOfferStates()[messageId] ?? {};
-  const closed = state.closed ?? ("closed" in offer ? offer.closed : undefined);
+  const root = useRef<HTMLDivElement>(null);
+  // By the offer itself, not its price: one the server sends later is newer
+  // than the refusal, even when nothing in it changed.
+  const refused = state.closed?.insteadOf === offer ? state.closed.message : undefined;
   const spacing = compact ? "mt-3" : "mt-4";
 
-  if (closed || "closed" in offer) {
+  if (refused || "closed" in offer) {
     return (
       <p
         // Announced only when it is the answer to a press.
-        role={state.closed ? "alert" : undefined}
+        role={refused ? "alert" : undefined}
         className={`${spacing} text-ui text-muted`}
       >
-        {closed}
+        {refused ?? ("closed" in offer ? offer.closed : null)}
       </p>
     );
   }
 
   const quote = state.quote?.insteadOf === offer.credits ? state.quote : undefined;
   const price = quote?.credits ?? offer.credits;
-  const pageCredits = offer.credits;
+  const pageOffer = offer;
 
   async function accept() {
     // Read from the store, not from this render: two quick presses share one.
@@ -116,12 +153,23 @@ export function QuizOfferAction({
       return;
     }
 
+    // Asked now: the button is disabled while it runs, which drops its focus.
+    const hadFocus = root.current?.contains(document.activeElement) ?? false;
+
     setOffer(messageId, { pending: true, quote });
 
     try {
       const made = await acceptQuizOffer({ messageId, quotedCredits: price, onUsage: applyUsage });
 
-      setOffer(messageId, { made });
+      // The reply stays when the button in it goes. Null if the student left.
+      const reply = root.current?.parentElement;
+
+      flushSync(() => setOffer(messageId, { made }));
+
+      if (hadFocus && reply) {
+        restoreFocus(reply.querySelector<HTMLElement>("[data-start-quiz]"));
+      }
+
       // What the rest of the page says this document already has.
       router.refresh();
     } catch (error) {
@@ -136,14 +184,14 @@ export function QuizOfferAction({
       }
 
       if (error instanceof QuizOfferRefusedError && error.closed) {
-        setOffer(messageId, { closed: error.message });
+        setOffer(messageId, { closed: { message: error.message, insteadOf: pageOffer } });
         return;
       }
 
       setOffer(messageId, {
         quote:
           error instanceof QuizOfferRefusedError && error.quote !== undefined
-            ? { credits: error.quote, insteadOf: pageCredits }
+            ? { credits: error.quote, insteadOf: pageOffer.credits }
             : quote,
         message:
           error instanceof Error
@@ -154,7 +202,7 @@ export function QuizOfferAction({
   }
 
   return (
-    <div className={`${spacing} flex max-w-full flex-col items-start gap-2`}>
+    <div ref={root} className={`${spacing} flex max-w-full flex-col items-start gap-2`}>
       <PricedSubmitButton
         form={{ pending: state.pending ?? false, price }}
         label="Make quiz"

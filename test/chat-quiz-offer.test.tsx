@@ -257,6 +257,20 @@ describe("asking for a quiz", () => {
     expect(await entries()).toEqual([expect.objectContaining({ feature: "CHAT" })]);
   });
 
+  it("looks its reply up again only for an offer, not for an ordinary answer", async () => {
+    answer = () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "Hi." }] } }] })}\n\n`);
+    await addDocument({ id: "doc" });
+    const create = vi.spyOn(prisma.chatSession, "create");
+    const update = vi.spyOn(prisma.chatSession, "update");
+    const sessionId = (await ask("Hello", { documentId: "doc" })).of("done")!.sessionId as string;
+    await ask("Hello again", { documentId: "doc", sessionId });
+
+    expect(await create.mock.results[0]!.value).toEqual({ id: sessionId });
+    expect(await update.mock.results[0]!.value).toEqual({ id: sessionId });
+    create.mockRestore();
+    update.mockRestore();
+  });
+
   it.each([
     ["there are no documents", null, {}, /^I can only build a quiz/],
     ["none is named", { title: "Biology" }, {}, /^I build quizzes from your saved material/],
@@ -516,6 +530,50 @@ describe("the document the offer names", () => {
     await addDocument({ id: "doc", content: words(75) });
     await addDocument({ id: "twin" });
     expect(await offerFor("Quiz me on sleep and memory", { documentId: "doc" })).toMatchObject({ questions: 7 });
+  });
+
+  /** An offer for "doc" in a chat that has since moved to another document, so it outlives "doc". */
+  async function offerInMovedChat(attached: string) {
+    const offer = await offerFor("Quiz me on sleep and memory", { documentId: attached });
+    await addDocument({ id: "other", title: "Biology" });
+    await ask("Quiz me", { documentId: "other", sessionId: offer.sessionId });
+    return offer;
+  }
+
+  it.each([
+    ["deleted", GONE, () => prisma.document.delete({ where: { id: "doc" } })],
+    ["renamed", OUT_OF_DATE, () => prisma.document.update({ where: { id: "doc" }, data: { title: "Naps" } })],
+  ])("was attached and then %s: another with its title is not used instead", async (_, words, change) => {
+    await addDocument({ id: "doc" });
+    await addDocument({ id: "twin" });
+    await prisma.quizSet.create({ data: {
+      title: "Twin's", model: "m", documentId: "twin", userId: "sam",
+      questions: { create: [{ prompt: "Kept?", choices: ["a", "b"], correctChoice: 0, explanation: "Yes.", position: 0 }] },
+      attempts: { create: [{ correctAnswers: 1, totalQuestions: 1, answers: [0] }] },
+    } });
+    const quizzes = () => prisma.quizSet.findMany({ include: { questions: true, attempts: true } });
+    const offer = await offerInMovedChat("doc");
+    const before = await quizzes();
+    await change();
+
+    expect((await fullPage(offer.sessionId))[1]!.quizOffer).toEqual({ messageId: offer.messageId, closed: words });
+    expect(await accept(offer.messageId, 999)).toMatchObject({ status: 409, first: { message: words, closed: true } });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await spent()).toBe(0);
+    expect(await entries()).toEqual([]);
+    expect(await quizzes()).toEqual(before);
+    expect((await reply(offer.messageId)).content).toBe(sentence(10, "Sleep and Memory"));
+  });
+
+  it("is still used when a document with another title was attached and is gone", async () => {
+    await addDocument({ id: "doc" });
+    await addDocument({ id: "gone", title: "Chemistry" });
+    const offer = await offerInMovedChat("gone");
+    await prisma.document.delete({ where: { id: "gone" } });
+
+    expect((await fullPage(offer.sessionId))[1]!.quizOffer).toMatchObject({ credits: offer.credits });
+    expect((await accept(offer.messageId, offer.credits)).of("quiz_created")).toBeTruthy();
+    expect(await prisma.quizSet.findMany({ select: { documentId: true } })).toEqual([{ documentId: "doc" }]);
   });
 
   it("is the one attached to that message, not what the chat has attached now", async () => {
