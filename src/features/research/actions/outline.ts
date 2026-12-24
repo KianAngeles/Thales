@@ -223,6 +223,14 @@ export async function generateBriefsAction(
     };
   }
 
+  // Known before anything is spent: every new brief would be thrown away.
+  if (!replaceEdits && chapters.every((chapter) => chapter.briefEditedAt !== null)) {
+    return {
+      message:
+        "You edited every brief, so your versions were kept and nothing was spent. To write new ones, tick “Replace the briefs I edited too”, or regenerate one section.",
+    };
+  }
+
   const grounding = await readBriefGrounding(appUser.id, projectId);
   const input = outlineInputFor(
     project,

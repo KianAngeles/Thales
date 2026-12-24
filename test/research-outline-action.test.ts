@@ -467,6 +467,35 @@ describe("regeneration and student edits", () => {
     expect(state.preservedEdits).toBe(1);
   });
 
+  describe("when the student edited every brief", () => {
+    const edited = { ...section, briefEditedAt: new Date() };
+
+    it("calls no AI and takes no hold, and says why", async () => {
+      mocks.listSections.mockResolvedValue([edited, { ...edited, id: "sec2" }, { ...section, id: "part", parentId: "sec1" }]);
+
+      const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+      expect(state).toEqual({
+        message: "You edited every brief, so your versions were kept and nothing was spent. To write new ones, tick “Replace the briefs I edited too”, or regenerate one section.",
+      });
+      expect(mocks.runMetered).not.toHaveBeenCalled();
+      expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+      expect(mocks.saveBriefs).not.toHaveBeenCalled();
+    });
+
+    it("runs when they ticked the box", async () => {
+      mocks.listSections.mockResolvedValue([edited]);
+
+      expect(await generateBriefsAction({}, form({ projectId: "p1", replaceEdits: "on" }))).toMatchObject({ saved: true });
+    });
+
+    it("runs when one brief is still the AI's", async () => {
+      mocks.listSections.mockResolvedValue([edited, { ...section, id: "sec2" }]);
+
+      expect(await generateBriefsAction({}, form({ projectId: "p1" }))).toMatchObject({ saved: true });
+    });
+  });
+
   it("replaces the brief when regenerating that one section explicitly", async () => {
     // The student pressed the button on that section, which is consent the
     // whole-outline path cannot assume.
