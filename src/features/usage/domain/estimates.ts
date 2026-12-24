@@ -371,6 +371,16 @@ export function studySetPrices(size: StudySourceSize, kind: StudySetKind): Study
   return { 10: price(10), 20: price(20), 30: price(30) };
 }
 
+/** The most a summary can cost: the hold, and the price on the button. */
+export function estimateSummary(size: StudySourceSize): UsageEstimate {
+  return estimateUsage({
+    provider: primaryProvider(),
+    promptChars: size.promptChars,
+    maxOutputTokens: 2_048,
+    signals: { hasPdf: size.hasPdf, documentCount: size.documentCount },
+  });
+}
+
 /** What a document already has. 0 means there is no such set to rewrite. */
 export type RegenerateAllParts = { summary: boolean; flashcards: number; quiz: number };
 
@@ -383,15 +393,7 @@ export function regenerateAllEstimates(size: StudySourceSize, parts: RegenerateA
     items > 0 ? estimateStudySet({ size, kind, count: keptStudySetCount(items) }) : null;
 
   return {
-    summary: parts.summary
-      ? // The same hold `estimateGeneration` takes for this document's summary.
-        estimateUsage({
-          provider: primaryProvider(),
-          promptChars: size.promptChars,
-          maxOutputTokens: 2_048,
-          signals: { hasPdf: size.hasPdf, documentCount: size.documentCount },
-        })
-      : null,
+    summary: parts.summary ? estimateSummary(size) : null,
     flashcards: set("flashcards", parts.flashcards),
     quiz: set("quiz", parts.quiz),
   };

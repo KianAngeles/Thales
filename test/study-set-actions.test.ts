@@ -917,7 +917,7 @@ describe("cards from the questions a student missed", () => {
       quizSet: { documentId: "doc", document: { title: "Biology" }, questions },
     });
 
-    return submit(generateRemediationFlashcardsAction, { attemptId: "attempt" });
+    return submit(generateRemediationFlashcardsAction, { attemptId: "attempt", quotedCredits: "999" });
   }
 
   it.each([[3, 8], [22, 22], [30, 30]])("for %i missed asks for %i and saves them all", async (missed, count) => {

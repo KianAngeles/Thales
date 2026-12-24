@@ -21,6 +21,7 @@ import { PanelEmptyState, PanelHeader } from "@/src/features/documents/ui/detail
 import { ViewButton } from "@/src/features/documents/ui/detail/view-link";
 import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
 import {
+  estimateSummary,
   regenerateAllPrice,
   storedSourceSize,
   studySetPrices,
@@ -118,6 +119,7 @@ export default async function DocumentDetailPage(props: {
     fileSizeBytes: document.fileSizeBytes,
     hasPdf: Boolean(document.storageBucket && document.storagePath),
   });
+  const summaryPrice = estimateSummary(sourceSize).credits;
   const flashcardPrices = studySetPrices(sourceSize, "flashcards");
   const quizPrices = studySetPrices(sourceSize, "quiz");
   const fileUrl = hasSource ? `/api/uploads/documents/${document.id}/file` : null;
@@ -271,7 +273,7 @@ export default async function DocumentDetailPage(props: {
             <section className="flex flex-col gap-4">
               <PanelHeader
                 meta={`Summary · ${summary.model} · run ${summary.generationCount} · updated ${formatDateTime(summary.updatedAt)}`}
-                actions={<GenerateSummaryForm documentId={document.id} hasSummary />}
+                actions={<GenerateSummaryForm documentId={document.id} hasSummary price={summaryPrice} />}
               />
               <GenerationProvenance kind="summary" provider={summary.provider} degradedGrounding={summary.degradedGrounding} />
               <SummaryEditor documentId={document.id} content={summary.content} editedAt={summary.editedAt}>
@@ -284,7 +286,7 @@ export default async function DocumentDetailPage(props: {
             </section>
           ) : (
             <PanelEmptyState description="No summary yet. Thales reads the attached file and your notes, then writes a study summary you can edit, quote and ask questions about.">
-              <GenerateSummaryForm documentId={document.id} hasSummary={false} />
+              <GenerateSummaryForm documentId={document.id} hasSummary={false} price={summaryPrice} />
               <ViewButton view="original" size="lg">
                 Add notes first
               </ViewButton>

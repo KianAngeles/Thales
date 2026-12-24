@@ -23,6 +23,7 @@ import {
   formatAssistCost,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
+import { creditShortage } from "@/src/features/documents/domain/study-set-size";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { RESEARCH_DRAFT_MODE_OPTIONS } from "@/src/features/settings/domain/defaults";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -188,9 +189,9 @@ export function AssistModePicker({
         ? unavailableReason(current, currentOffer.reason)
         : heldBack(current)
           ? blockedReason
-          : hold !== undefined && hold > remainingCredits
-          ? `This needs up to ${numberFormat.format(hold)} credits and you have ${numberFormat.format(remainingCredits)} left today.`
-          : null;
+          : hold !== undefined
+            ? creditShortage(hold, remainingCredits)
+            : null;
   const generationDisabled = busy || blocked !== null || hold === undefined || needsDraftConfirmation;
 
   function pick(mode: DraftAssistMode) {

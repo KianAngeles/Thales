@@ -6,11 +6,14 @@ import {
   type QuizSetView,
 } from "@/src/features/quizzes/ui/quiz-set-screens";
 import { getQuizSetSource } from "@/src/features/quizzes/domain/source";
+import type { MissedCardsOffer } from "@/src/features/flashcards/domain/missed-cards";
 import type { QuizDefaults } from "@/src/features/settings/domain/defaults";
 import type { QuizSetSnapshot } from "@/src/features/quizzes/domain/types";
 
 type QuizzesWorkspaceProps = {
   quizSets: QuizSetSnapshot[];
+  /** The open quiz's flashcard offers, by attempt id. */
+  missedCards: Record<string, MissedCardsOffer>;
   /** Passed straight through to setup and to a direct start. */
   quizDefaults: QuizDefaults;
 };
@@ -29,7 +32,7 @@ function isQuizSetView(value: string | null): value is QuizSetView {
  * rendered from data the page already fetched, so a server round-trip would
  * buy nothing and cost a flash of loading.
  */
-export function QuizzesWorkspace({ quizSets, quizDefaults }: QuizzesWorkspaceProps) {
+export function QuizzesWorkspace({ quizSets, missedCards, quizDefaults }: QuizzesWorkspaceProps) {
   const searchParams = useSearchParams();
   const requestedSetId = searchParams.get("set")?.trim() || null;
   const requestedAttemptId = searchParams.get("attempt")?.trim() || null;
@@ -68,6 +71,7 @@ export function QuizzesWorkspace({ quizSets, quizDefaults }: QuizzesWorkspacePro
       // run state on a retake, with no manual teardown.
       key={`${activeSet.id}:${requestedAttemptId ?? "fresh"}:${autoStart ? "start" : "setup"}`}
       quizSet={activeSet}
+      missedCards={missedCards}
       source={getQuizSetSource(activeSet)}
       quizDefaults={quizDefaults}
       view={view}

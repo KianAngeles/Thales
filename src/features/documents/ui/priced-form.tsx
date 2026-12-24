@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
-import { Button } from "@/src/ui/button";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { creditShortage } from "@/src/features/documents/domain/study-set-size";
+import { Button, type ButtonSize, type ButtonVariant } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
 
 // Forms whose button names the most a click can cost. The server refuses to
@@ -80,15 +81,31 @@ export function usePricedAction<Key extends string | number>(
   };
 }
 
+// The label is long enough to need a second line on a narrow phone, so the
+// size sets the least height rather than the height.
+const MIN_HEIGHTS: Record<ButtonSize, string> = {
+  sm: "min-h-8 py-1",
+  md: "min-h-9 py-1",
+  lg: "min-h-11 py-1.5",
+};
+
 export function PricedSubmitButton({
   form,
   label,
   pendingLabel,
+  variant,
+  size = "lg",
+  creditsLeft,
 }: {
   form: { pending: boolean; price: number };
   label: string;
   pendingLabel: string;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Today's, when known: a price above it disables the button and says why. */
+  creditsLeft?: number | undefined;
 }) {
+  const shortageId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const wasPending = useRef(false);
 
@@ -101,20 +118,30 @@ export function PricedSubmitButton({
     wasPending.current = form.pending;
   }, [form.pending]);
 
+  const shortage =
+    form.pending || creditsLeft === undefined ? null : creditShortage(form.price, creditsLeft);
   const credits = `${numberFormat.format(form.price)} ${form.price === 1 ? "credit" : "credits"}`;
 
   return (
-    <Button
-      ref={button}
-      type="submit"
-      size="lg"
-      // The label is long enough to need a second line on a narrow phone.
-      className="h-auto min-h-11 min-w-0 whitespace-normal py-1.5"
-      disabled={form.pending}
-    >
-      {form.pending ? <Spinner className="size-4 shrink-0 animate-spin" /> : null}
-      {form.pending ? pendingLabel : `${label} · up to ${credits}`}
-    </Button>
+    <>
+      <Button
+        ref={button}
+        type="submit"
+        variant={variant}
+        size={size}
+        className={`h-auto min-w-0 whitespace-normal ${MIN_HEIGHTS[size]}`}
+        disabled={form.pending || shortage !== null}
+        aria-describedby={shortage ? shortageId : undefined}
+      >
+        {form.pending ? <Spinner className="size-4 shrink-0 animate-spin" /> : null}
+        {form.pending ? pendingLabel : `${label} · up to ${credits}`}
+      </Button>
+      {shortage ? (
+        <p id={shortageId} className="text-label text-warning">
+          {shortage}
+        </p>
+      ) : null}
+    </>
   );
 }
 

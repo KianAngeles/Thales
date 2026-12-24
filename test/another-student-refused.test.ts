@@ -266,7 +266,7 @@ const cases: Record<string, Call> = {
   updateFlashcardAction: async (id) => (await flashcards()).updateFlashcardAction({}, form({ flashcardId: id("card"), prompt: "New", answer: "New" })),
   createFlashcardAction: async (id) => (await flashcards()).createFlashcardAction({}, form({ flashcardSetId: id("set"), prompt: "New", answer: "New" })),
   deleteFlashcardAction: async (id) => (await flashcards()).deleteFlashcardAction({}, form({ flashcardId: id("card") })),
-  generateRemediationFlashcardsAction: async (id) => (await remediation()).generateRemediationFlashcardsAction({}, form({ attemptId: id("attempt") })),
+  generateRemediationFlashcardsAction: async (id) => (await remediation()).generateRemediationFlashcardsAction({}, form({ attemptId: id("attempt"), quotedCredits: CREDITS })),
   submitQuizAttemptAction: async (id) => (await attempts()).submitQuizAttemptAction({}, form({
     quizSetId: id("quiz"), ...Object.fromEntries(["", 1, 2, 3, 4].map((n) => [`answer-${id(`question${n}`)}`, "0"])),
   })),
