@@ -333,19 +333,17 @@ describe("project chat", () => {
     expect(Math.max(...await holds())).toBeLessThanOrEqual((await price())!);
   });
 
-  it("is never passed in a long chat, whichever papers a question picks", async () => {
+  // One test each: together they could take longer than one test may run.
+  it.each([400, 900, 1_100, 1_300, 1_500, 1_700, 2_000, 3_000])("is never passed in a long chat, whichever papers a question picks (replies of %i characters)", async (length) => {
     // A paper that isn't sent is cited by name, and the history is cut at 6,000
     // characters, so other papers mean a longer history and another cut. Short
     // papers, or leaving them out would save more than that adds.
     await addProject(() => 0);
-    const cited = (length: number) => "Yes [S1][S2][S3][S9]. ".repeat(200).slice(0, length);
-    for (const length of [400, 900, 1_100, 1_300, 1_500, 1_700, 2_000, 3_000]) {
-      await prisma.chatSession.deleteMany();
-      await addChat(Array.from({ length: 12 }, (_, index) => (index % 2 ? cited(length) : "What about it? ".repeat(20))));
-      const line = (await price("chat"))!;
-      expect(line).toBeGreaterThan((await price())!);
-      expect(Math.max(...await holds("chat"))).toBeLessThanOrEqual(line);
-    }
+    const cited = "Yes [S1][S2][S3][S9]. ".repeat(200).slice(0, length);
+    await addChat(Array.from({ length: 12 }, (_, index) => (index % 2 ? cited : "What about it? ".repeat(20))));
+    const line = (await price("chat"))!;
+    expect(line).toBeGreaterThan((await price())!);
+    expect(Math.max(...await holds("chat"))).toBeLessThanOrEqual(line);
   });
 
   it("stops at what a provider with a small request takes, though a short message leaves room for one more paper", async () => {
