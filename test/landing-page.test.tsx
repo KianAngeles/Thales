@@ -132,6 +132,35 @@ describe("the page, before any JavaScript", () => {
     expect(promises.getAttribute("aria-label")).toBe("What Thales promises");
   });
 
+  // Written out, because each is a claim checked against what Thales does. A
+  // change to the design file alone, or to both, has to pass here too.
+  it.each([
+    ["the page", () => serverPage()],
+    ["the design file", () => design],
+  ])("claims only what Thales does, in %s", (_, read) => {
+    const page = read();
+    const promise = [...page.querySelectorAll("p")].find((p) => words(p).includes("invent a page number"))!;
+    const text = words(page.querySelector("main"));
+
+    expect(words(promise)).toBe(
+      "In Research, Thales won’t invent a page number. If it can’t find the page, it leaves it out. It tells you when a backup AI answered. On a document, it shows the price in credits before it makes flashcards or a quiz. And your writing stays yours.",
+    );
+    expect([...promise.querySelectorAll("span")].map(words)).toEqual([
+      "In Research, Thales won’t invent a page number.",
+      "And your writing stays yours.",
+    ]);
+    expect(text).toContain("Search published papers, save the ones you need, and ask one question across several of them.");
+    expect(text).toContain(
+      "You write the draft, with AI suggestions beside it if you want them, and each citation points back to its paper.",
+    );
+  });
+
+  it("claims the same for the Research chapter", () => {
+    expect(CHAPTERS.find(({ id }) => id === "research")?.text).toBe(
+      "Search published papers, save them, and ask one question across several of them.",
+    );
+  });
+
   it("opens only the first question", () => {
     const questions = [...serverPage().querySelectorAll("#questions details")];
 

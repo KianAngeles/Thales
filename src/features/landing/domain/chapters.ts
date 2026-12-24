@@ -35,7 +35,7 @@ export const CHAPTERS: readonly Chapter[] = [
     name: "Research",
     start: 25.6,
     end: 29.2,
-    text: "Search published papers, save them, and ask one question across all of them.",
+    text: "Search published papers, save them, and ask one question across several of them.",
   },
   {
     id: "draft",

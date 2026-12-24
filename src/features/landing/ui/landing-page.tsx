@@ -35,7 +35,7 @@ const features = [
   },
   {
     name: "Research",
-    text: "Search published papers, save the ones you need, and ask one question across all of them.",
+    text: "Search published papers, save the ones you need, and ask one question across several of them.",
     Drawing: ResearchDrawing,
   },
   {
@@ -63,7 +63,7 @@ const questions = [
   {
     question: "Can I use it for my thesis?",
     answer:
-      "Yes. Search papers, save your sources and build an outline. You write the draft yourself, and each citation points back to its paper.",
+      "Yes. Search papers, save your sources and build an outline. You write the draft, with AI suggestions beside it if you want them, and each citation points back to its paper.",
   },
 ];
 
@@ -131,8 +131,9 @@ export function LandingPage() {
 
         <section aria-label="What Thales promises" className={`${styles.section} ${styles.promises}`}>
           <p className={styles.promise}>
-            <span className={styles.promiseFirst}>Thales won’t invent a page number.</span> If it can’t find the page,
-            it says so. It tells you when a backup AI answered. It shows the price in credits before it makes anything.{" "}
+            <span className={styles.promiseFirst}>In Research, Thales won’t invent a page number.</span> If it can’t find
+            the page, it leaves it out. It tells you when a backup AI answered. On a document, it shows the price in
+            credits before it makes flashcards or a quiz.{" "}
             <span className={styles.promiseLast}>And your writing stays yours.</span>
           </p>
         </section>
