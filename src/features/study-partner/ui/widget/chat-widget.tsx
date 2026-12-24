@@ -188,8 +188,12 @@ export function ChatWidget({
    * always open, no launcher, and it receives the page's "Ask about this".
    */
   variant?: "floating" | "inline";
-  /** The document an inline chat answers from. */
-  document?: { id: string; title: string };
+  /**
+   * The document an inline chat answers from. Its size comes from the page,
+   * which renders again when the notes or the summary change; the one sent with
+   * the thread would stay as it was when the chat opened.
+   */
+  document?: { id: string; title: string; chatSize?: ChatDocumentSize };
 }) {
   const inline = variant === "inline";
   const pathname = usePathname();
@@ -496,12 +500,14 @@ export function ChatWidget({
     );
   }
 
+  const documentSize = groundedDocument?.chatSize ?? messagePricing?.document;
   // Null until the thread is here, since its messages count too, and when
   // signed out or without an AI.
   const messagePrice =
-    messagePricing && !loadingThread && (!documentId || messagePricing.document)
+    messagePricing && !loadingThread && (!documentId || documentSize)
       ? chatMessagePrice({
           ...messagePricing,
+          document: documentSize,
           historyChars: recentMessagesChars(messages),
         })
       : null;

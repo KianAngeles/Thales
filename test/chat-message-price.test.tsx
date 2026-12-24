@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The line under each chat box. What the server sends for it, and that no real
@@ -202,6 +202,21 @@ describe("the small window", () => {
     Object.assign(widget, { documentId: "a", documentTitle: "Notes", messagePricing: { provider: "GEMINI", navigationChars: 6_000, document: large } });
     const box = await open({ variant: "inline", document: { id: "a", title: "Notes" } });
     expect(shown(box)).toBe(text(priceOf(0, large, 6_000)));
+  });
+
+  it("follows its document when the page around it changes, without asking again", async () => {
+    Object.assign(widget, { documentId: "a", documentTitle: "Notes", messagePricing: { provider: "GEMINI", navigationChars: 6_000, document: small } });
+    const chat = (chatSize: typeof small) => <ChatWidget variant="inline" document={{ id: "a", title: "Notes", chatSize }} preferredProvider="GEMINI" />;
+    let rerender!: (node: ReactNode) => void;
+    await act(async () => { ({ rerender } = render(chat(small))); });
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Thales" });
+    expect(shown(box)).toBe(text(priceOf(0, small, 6_000)));
+
+    // A summary was made beside it: the page renders again with the new size.
+    const before = requests().length;
+    await act(async () => { rerender(chat({ chars: 20_000, hasPdf: false })); });
+    expect(shown(box)).toBe(text(priceOf(0, { chars: 20_000, hasPdf: false }, 6_000)));
+    expect(requests()).toHaveLength(before);
   });
 
   it.each([

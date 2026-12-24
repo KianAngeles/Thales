@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { createDatabase } from "./support/database";
 import { makePdf } from "./support/pdf";
@@ -213,6 +213,61 @@ describe("Study Partner", () => {
     expect((await smallWindow("lees")).messagePricing.document).toBeNull();
     mocks.gemini = false;
     expect((await smallWindow()).messagePricing).toBeNull();
+  });
+
+  describe("when the price can't be looked up", () => {
+    const failure = new Error("too slow");
+    let logged: MockInstance<typeof console.error>;
+    beforeEach(() => { logged = vi.spyOn(console, "error").mockImplementation(() => {}); });
+    afterEach(() => logged.mockRestore());
+
+    it("still lists the documents, without their sizes", async () => {
+      await addDocument({ content: "n".repeat(500) });
+      const { listDocumentAttachmentOptionsForCurrentUser } = await import("@/src/features/study-partner/server/sessions");
+      const raw = vi.spyOn(prisma, "$queryRaw").mockRejectedValue(failure);
+      const listed = await listDocumentAttachmentOptionsForCurrentUser().finally(() => raw.mockRestore());
+
+      expect(listed).toMatchObject([{ id: "doc", title: "Sleep", chatSize: undefined }]);
+      expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("[study-partner.chat]"), failure);
+    });
+
+    it.each(["the document's size", "the app's own text"])("still opens the small window's thread (%s)", async (part) => {
+      await addDocument({ content: "n".repeat(500) });
+      history.forEach((entry, index) => { entry.createdAt = new Date(Date.now() - 60_000 + index); });
+      await addChat("WIDGET", "doc");
+      const navigation = await import("@/src/features/study-partner/server/navigation-context");
+      const broken = part === "the app's own text"
+        ? vi.spyOn(navigation, "buildNavigationContext").mockRejectedValue(failure)
+        : vi.spyOn(prisma, "$queryRaw").mockRejectedValue(failure);
+      const thread = await smallWindow("doc").finally(() => broken.mockRestore());
+
+      expect(thread).toMatchObject({ sessionId: "chat", documentId: "doc", messagePricing: null });
+      expect(thread.messages).toHaveLength(history.length);
+      expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("[study-partner.widget]"), failure);
+    });
+  });
+
+  it("gives the document page's chat the size as it is now, a new summary included", async () => {
+    await addDocument({ ...cases["text outside the basic plane"]!(), summaryText: undefined });
+    const { default: DocumentPage } = await import("@/app/(app)/documents/[documentId]/page");
+    const { estimateSizedChatTurn } = await import("@/src/features/usage/domain/chat-message-price");
+    /** The document the page hands its chat, wherever the page puts it. */
+    const chatDocument = (node: unknown): { chatSize?: never } | null => {
+      if (!node || typeof node !== "object") return null;
+      const { props } = node as { props?: Record<string, unknown> };
+      if (props?.variant === "inline") return props.document as { chatSize?: never };
+      return Object.values(props ?? (Array.isArray(node) ? node : {})).map(chatDocument).find(Boolean) ?? null;
+    };
+    const page = async () => chatDocument(await DocumentPage({ params: Promise.resolve({ documentId: "doc" }), searchParams: Promise.resolve({}) }))!.chatSize!;
+    const held = () => hold("study-partner", { message: worst, documentId: "doc" });
+    const priced = (document: never) => estimateSizedChatTurn({ provider: "GEMINI", message: worst, historyChars: 0, document });
+
+    const before = await page();
+    expect(priced(before)).toEqual(await held());
+    await prisma.summary.create({ data: { userId: "sam", documentId: "doc", content: "ü😴".repeat(3_000), model: "m" } });
+    const after = await page();
+    expect(priced(after)).toEqual(await held());
+    expect(priced(after).credits).toBeGreaterThan(priced(before).credits);
   });
 });
 

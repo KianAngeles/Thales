@@ -23,6 +23,7 @@ import { withShortSetLine } from "@/src/features/documents/domain/study-set-size
 import {
   estimateSummary,
   regenerateAllPrice,
+  storedChatDocumentSize,
   storedSourceSize,
   studySetPrices,
 } from "@/src/features/usage/domain/estimates";
@@ -115,6 +116,16 @@ export default async function DocumentDetailPage(props: {
     content: document.content,
     summary: summary?.content ?? null,
     extractedText: document.extractedText,
+    extractionStatus: document.extractionStatus,
+    fileSizeBytes: document.fileSizeBytes,
+    hasPdf: Boolean(document.storageBucket && document.storagePath),
+  });
+  // What the document adds to a message in the chat beside it.
+  const chatSize = storedChatDocumentSize({
+    title: document.title.length,
+    notes: document.content.length,
+    summary: summary?.content.length ?? 0,
+    extractedText: document.extractedText?.length ?? 0,
     extractionStatus: document.extractionStatus,
     fileSizeBytes: document.fileSizeBytes,
     hasPdf: Boolean(document.storageBucket && document.storagePath),
@@ -263,7 +274,7 @@ export default async function DocumentDetailPage(props: {
             />
             <ChatWidget
               variant="inline"
-              document={{ id: document.id, title: document.title }}
+              document={{ id: document.id, title: document.title, chatSize }}
               preferredProvider={preferences.preferredProvider}
             />
           </>

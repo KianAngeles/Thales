@@ -9,6 +9,7 @@ import {
 import { prisma } from "@/src/lib/db/client";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import { readChatDocumentSizes } from "@/src/features/study-partner/server/message-price";
+import type { ChatDocumentSize } from "@/src/features/usage/domain/chat-message-price";
 import { readThreadQuizOffers } from "@/src/features/study-partner/server/quiz-offer";
 import {
   getOptionalOnboardedAppUser,
@@ -436,7 +437,11 @@ export const listDocumentAttachmentOptionsForCurrentUser = cache(async () => {
       take: ATTACHMENT_OPTIONS_LISTED,
       select: attachmentOptionSelect,
     }),
-    readChatDocumentSizes(appUser.id, { take: ATTACHMENT_OPTIONS_LISTED }),
+    // Without the sizes the line under the box says nothing; the list still works.
+    readChatDocumentSizes(appUser.id, { take: ATTACHMENT_OPTIONS_LISTED }).catch((error: unknown) => {
+      console.error("[study-partner.chat] could not price a message:", error);
+      return new Map<string, ChatDocumentSize>();
+    }),
   ]);
 
   return documents.map((document) => ({

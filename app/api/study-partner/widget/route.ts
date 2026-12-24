@@ -69,7 +69,11 @@ export async function GET(request: NextRequest) {
       userId: appUser.id,
       documentId: document?.id ?? null,
     }),
-    readMessagePricing(appUser.id, document?.id ?? null),
+    // Without a price the line under the box says nothing; the thread still opens.
+    readMessagePricing(appUser.id, document?.id ?? null).catch((error: unknown) => {
+      console.error("[study-partner.widget] could not price a message:", error);
+      return null;
+    }),
   ]);
 
   const payload = {
