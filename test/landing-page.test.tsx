@@ -127,7 +127,7 @@ describe("the page, before any JavaScript", () => {
   });
 
   it("names the promises without a visible heading", () => {
-    const promises = [...serverPage().querySelectorAll("section")].find((s) => words(s).includes("won’t invent"))!;
+    const promises = [...serverPage().querySelectorAll("section")].find((s) => words(s).includes("Ask your papers"))!;
 
     expect(promises.getAttribute("aria-label")).toBe("What Thales promises");
   });
@@ -139,14 +139,14 @@ describe("the page, before any JavaScript", () => {
     ["the design file", () => design],
   ])("claims only what Thales does, in %s", (_, read) => {
     const page = read();
-    const promise = [...page.querySelectorAll("p")].find((p) => words(p).includes("invent a page number"))!;
+    const promise = [...page.querySelectorAll("p")].find((p) => words(p).includes("And your writing stays yours"))!;
     const text = words(page.querySelector("main"));
 
     expect(words(promise)).toBe(
-      "In Research, Thales won’t invent a page number. If it can’t find the page, it leaves it out. It tells you when a backup AI answered. On a document, it shows the price in credits before it makes flashcards or a quiz. And your writing stays yours.",
+      "Ask your papers a question, and Thales finds the page for each citation itself. If it can’t find the page, it leaves it out. When a backup AI answers in Study Partner, it tells you. And your writing stays yours.",
     );
     expect([...promise.querySelectorAll("span")].map(words)).toEqual([
-      "In Research, Thales won’t invent a page number.",
+      "Ask your papers a question, and Thales finds the page for each citation itself.",
       "And your writing stays yours.",
     ]);
     expect(text).toContain("Ask about a document, or select a short passage and ask about just that. You can ask general questions too.");

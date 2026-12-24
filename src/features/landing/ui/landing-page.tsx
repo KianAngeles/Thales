@@ -131,9 +131,10 @@ export function LandingPage() {
 
         <section aria-label="What Thales promises" className={`${styles.section} ${styles.promises}`}>
           <p className={styles.promise}>
-            <span className={styles.promiseFirst}>In Research, Thales won’t invent a page number.</span> If it can’t find
-            the page, it leaves it out. It tells you when a backup AI answered. On a document, it shows the price in
-            credits before it makes flashcards or a quiz.{" "}
+            <span className={styles.promiseFirst}>
+              Ask your papers a question, and Thales finds the page for each citation itself.
+            </span>{" "}
+            If it can’t find the page, it leaves it out. When a backup AI answers in Study Partner, it tells you.{" "}
             <span className={styles.promiseLast}>And your writing stays yours.</span>
           </p>
         </section>
