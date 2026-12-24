@@ -26,12 +26,20 @@ The rule is that credits are only spent after a stated price and a click. Severa
 | Critique of the student's writing | nothing |
 | Reading one paper into a card, from text or from the PDF | nothing, or "one Gemini request" |
 | AI review | an estimate that isn't checked |
+| Reading all missing papers at once | a price per paper that isn't checked, and can be passed |
+| A section's Structure and Coach modes | a price that is checked, but can be passed |
 
 They work like the flashcards button: `Generate summary · up to 40 credits`. The server checks the price it was shown. If it went up, nothing runs and the button shows the new one. The charge never passes the price shown.
+
+A failed run is free: when the AI answered but the result couldn't be used or saved, the student pays 0. The requests still count toward the daily Gemini limit.
 
 **A quiz asked for in chat**
 
 Thales answers at no cost with an offer, `I can make 10 questions from "Sleep and Memory".`, and a button, `Make quiz · up to 76 credits`. Only the button makes the quiz. The offer still works after a reload. It never charges twice for one offer.
+
+An offer is recognised by its exact sentence, as well as by having no AI name and no quiz and following a quiz request. Old replies about a missing document or a failed quiz fit everything but the sentence. The sentence is built and read back in one place, which keeps every wording ever used, so old offers survive a rewording.
+
+The quiz comes from the document the offer names. If the document picked when it's accepted has a different title, nothing is made, nothing is spent, and Thales says `This offer is out of date. Ask for the quiz again.` If two documents share the title, it's the one attached to the student's message; if none was attached, the offer is out of date.
 
 **Ordinary chat messages**
 
