@@ -190,6 +190,11 @@ can't reach its database. Never turn the check off to get it back.
 Prisma Studio reads its certificates from Node, so start it with
 `NODE_EXTRA_CA_CERTS=certs/supabase-ca.crt` set. Without it, Studio is refused.
 
+The app and the scripts trust only Supabase's certificate. Prisma's commands
+also accept a publicly trusted one for the exact name. A Prisma command given
+`--url` skips the check in `prisma.config.ts`, so don't use it with a remote
+database. Prisma's own output can show the server's name.
+
 ## Rate limiting
 
 `server/guards/rate-limit.ts`. Fixed windows counted in Postgres, one upsert per

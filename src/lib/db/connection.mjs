@@ -33,15 +33,15 @@ function isThisComputer(host) {
 /** Settings in an address that change how it is encrypted. They win over the `ssl` option. */
 const isEncryptionSetting = (name) => /^(ssl|uselibpqcompat$)/i.test(name);
 
+/** Leaves every other character alone, so the driver reads the rest as it would have. */
 function withoutEncryptionSettings(address) {
-  const start = address.indexOf("?");
-  // Addresses ignore tabs and line breaks, even inside a name.
-  const settings = new URLSearchParams(address.slice(start + 1).replace(/[\t\r\n]/g, ""));
-  const names = [...settings.keys()];
-  if (start === -1 || !names.some(isEncryptionSetting)) return address;
-
-  for (const name of names) if (isEncryptionSetting(name)) settings.delete(name);
-  return `${address.slice(0, start)}?${settings}`;
+  const [, before, query, fragment] = /^([^?#]*)\??([^#]*)(.*)$/s.exec(address);
+  const kept = query.split("&").filter((setting) => {
+    // The driver ignores tabs and line breaks, even inside a name.
+    const [name = ""] = new URLSearchParams(setting.replace(/[\t\r\n]/g, "")).keys();
+    return !isEncryptionSetting(name);
+  }).join("&");
+  return before + (kept && `?${kept}`) + fragment;
 }
 
 /** Why the server was refused, or the error as it came. The driver's own words can hold the server's name. */
@@ -85,10 +85,10 @@ export class CheckedClient extends Client {
  */
 export function databaseConnection(address = "") {
   const connectionString = withoutEncryptionSettings(address);
-  // The host the driver itself makes of the address and the environment.
+  // The host the driver itself makes of the very address it will be given.
   const { host } = new Client({ connectionString });
 
-  if (isThisComputer(host)) return { connectionString: address, Client: CheckedClient };
+  if (isThisComputer(host)) return { connectionString, Client: CheckedClient };
 
   return {
     connectionString,
@@ -100,23 +100,21 @@ export function databaseConnection(address = "") {
 
 /**
  * The same for Prisma's command line, which reads its own settings from the
- * address. `require` alone would encrypt without checking.
+ * address. `require` alone would encrypt without checking. What comes back is
+ * always the parsed address, so Prisma can't read it another way.
  *
  * @param {string | undefined} address
  */
 export function prismaAddress(address) {
   if (!address) return address;
 
-  let url;
-  try {
-    url = new URL(address);
-  } catch {
-    // The original error would print the address.
-    throw new Error("The database address can't be read.");
-  }
+  // The original error would print the address.
+  const url = URL.canParse(address) && new URL(address);
+  if (!/^postgres(ql)?:$/.test(url.protocol)) throw new Error("The database address can't be read.");
+  url.hash = "";
 
   const hosts = [url.hostname, ...url.searchParams.getAll("host")];
-  if (hosts.every(isThisComputer)) return address;
+  if (hosts.every(isThisComputer)) return url.toString();
 
   readCertificate();
   for (const name of [...url.searchParams.keys()]) if (isEncryptionSetting(name)) url.searchParams.delete(name);

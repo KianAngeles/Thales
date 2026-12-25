@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { inspect } from "node:util";
+import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { databaseConnection, prismaAddress } from "@/src/lib/db/connection.mjs";
 import { createPool } from "@/src/lib/db/pool";
@@ -154,6 +155,8 @@ describe("a server that isn't this computer", () => {
     ["NODE_TLS_REJECT_UNAUTHORIZED", "0"],
   ])("can't be weakened by the environment: %s=%s", async (name, value) => {
     vi.stubEnv(name, value);
+    // Node warns about its own setting, which this test means to use.
+    vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     expect((await refusal(address(servers.wrongRoot))).message).toBe(NOT_TRUSTED);
     expect((await refusal(address(servers.wrongName))).message).toBe(WRONG_NAME);
     expect((await refusal(address(servers.plain))).message).toBe(NOT_ENCRYPTED);
@@ -163,6 +166,19 @@ describe("a server that isn't this computer", () => {
     const pool = createPool(address(servers.wrongRoot), { ssl: false });
     await expect(pool.query("SELECT 1")).rejects.toThrow(NOT_TRUSTED);
     await pool.end();
+  });
+
+  // Text that looks like a second host to one reader of the address and not to another.
+  it.each([
+    "?sslmode=disable#&host=localhost",
+    "?ssl=0#&host=127.0.0.1",
+    "?sslmode=disable&application_name=a b&ho\tst=localhost",
+  ])("isn't taken for this computer because of %j", async (query) => {
+    const options = databaseConnection(address(servers.plain, query));
+    expect(new Client(options)).toMatchObject({ host: HOST, ssl: { rejectUnauthorized: true } });
+    expect((await refusal(address(servers.plain, query))).message).toBe(NOT_ENCRYPTED);
+    expect(servers.plain.seen).toEqual({ clear: "", encrypted: "" });
+    await expect(ask(address(servers.right, query))).resolves.toBe("an answer");
   });
 
   it("keeps the rest of the address", async () => {
@@ -177,7 +193,6 @@ describe("a server that isn't this computer", () => {
 describe("which server is this computer", () => {
   it.each([
     "postgresql://u:p@localhost:5432/db",
-    "postgresql://u:p@localhost/db?sslmode=disable",
     "postgresql://u:p@127.0.0.1/db",
     "postgresql://u:p@127.8.9.10/db",
     "postgresql://u:p@[::1]/db",
@@ -208,6 +223,12 @@ describe("which server is this computer", () => {
     "postgresql://u:p@x/db?host=/%5Cserver/pipe/postgres",
   ])("encrypts and checks %s", (remote) => {
     expect(databaseConnection(remote).ssl).toMatchObject({ rejectUnauthorized: true });
+  });
+
+  it("drops encryption settings from a local address too, so what is judged is what is used", () => {
+    const options = databaseConnection("postgresql://u:p@localhost/db?sslmode=disable&application_name=x");
+    expect(options.connectionString).toBe("postgresql://u:p@localhost/db?application_name=x");
+    expect(new Client(options)).toMatchObject({ host: "localhost", ssl: false });
   });
 
   it("goes by PGHOST when the address names no server", () => {
@@ -306,9 +327,18 @@ describe("the Prisma command line", () => {
     expect(prismaAddress("postgresql://u:p@localhost/db?host=db.example.test")).toContain("sslaccept=strict");
   });
 
-  it("doesn't repeat an address it can't read", () => {
-    expect(() => prismaAddress("postgresql://someone:hunter2@:x/")).toThrow(/^The database address can't be read\.$/);
+  it("gives Prisma only what was judged", () => {
+    // Studio's driver looks for a list of hosts past the "#".
+    expect(prismaAddress("postgresql://localhost#@one.example.test,db.example.test/db")).toBe("postgresql://localhost");
+    expect(prismaAddress("postgresql://u:p@localhost/db?ho\tst=localhost#&host=db.example.test")).toBe("postgresql://u:p@localhost/db?host=localhost");
+    expect(prismaAddress(`postgresql://u:p@${HOST}/db?sslmode=disable#&host=localhost`)).toMatch(/sslaccept=strict.*sslrootcert=system$/);
   });
+
+  // The second kind can carry another address inside its key.
+  it.each(["postgresql://someone:hunter2@:x/", "prisma+postgres://localhost:51213/?api_key=hunter2"])(
+    "refuses an address it can't judge, without repeating it", (unreadable) => {
+      expect(() => prismaAddress(unreadable)).toThrow(/^The database address can't be read\.$/);
+    });
 
   it("refuses the wrong certificate, the wrong name and no encryption", async () => {
     // Its engine is a separate program, so the address is made for the test
@@ -327,7 +357,7 @@ describe("the Prisma command line", () => {
     for (const { code, output } of refused) {
       expect(code).toBe(1);
       expect(output).toContain("Error opening a TLS connection");
-      expect(output).not.toContain("hunter2");
+      for (const secret of [...SECRETS, "localhost"]) expect(output).not.toContain(secret);
     }
     for (const server of [servers.wrongRoot, servers.wrongName, servers.plain]) {
       expect(server.seen).toEqual({ clear: "", encrypted: "" });
