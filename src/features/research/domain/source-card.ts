@@ -32,6 +32,11 @@ export type SourceCardFinding = {
    * plausible page number that sends a student to the wrong paragraph.
    */
   pageRef: string;
+  /**
+   * The student's own page. Absent: saved before this was recorded. Null:
+   * nothing typed. "": cleared, so none is shown.
+   */
+  typedPage?: string | null;
   /** Stable key for this finding on its card. "" on cards made before ids. */
   id: string;
   /**
@@ -155,41 +160,59 @@ export function cardPredatesEmptyFields(
  * `pageCount` and `printedPages` only from the stored card. A finding with no
  * known id (new, or an id used twice) gets a fresh id and no location. The
  * stored rules version is kept: an edit does not add quotes.
+ *
+ * `pageRef` is the stored one too. The client sends `typedPage` only for a
+ * page field the student changed. `editedAt` is when the stored card was last
+ * edited by hand: a page from then may be theirs, so it becomes theirs.
  */
 export function mergeEditedCard(
   stored: unknown,
   edited: SourceCard,
+  editedAt: Date | null,
   newId: () => string = () => crypto.randomUUID(),
 ): SourceCard & { rulesVersion: number } {
   const previous = readSourceCard(stored);
   const known = new Map(
     (previous?.findings ?? []).filter((f) => f.id).map((f) => [f.id, f]),
   );
-  const used = new Set<string>();
-
-  const findings = edited.findings.map((finding): SourceCardFinding => {
-    const match = known.get(finding.id);
-
-    if (match && !used.has(match.id)) {
-      used.add(match.id);
-
-      return {
-        claim: finding.claim,
-        pageRef: finding.pageRef,
-        id: match.id,
-        quote: match.quote,
-        pdfPage: match.pdfPage,
-        section: match.section,
-      };
+  const used = new Set<SourceCardFinding>();
+  const take = (found: SourceCardFinding | undefined) => {
+    if (!found || used.has(found)) {
+      return undefined;
     }
+
+    used.add(found);
+    return found;
+  };
+  const matches = edited.findings.map((finding) => take(known.get(finding.id)));
+
+  // Findings from before ids are known by their page, so it is not lost: first
+  // the ones whose claim is unchanged, then the reworded ones.
+  const idless = (previous?.findings ?? []).filter((f) => !f.id && f.pageRef);
+
+  for (const sameClaim of [true, false]) {
+    edited.findings.forEach((finding, index) => {
+      matches[index] ??= take(
+        idless.find(
+          (f) => !used.has(f) && f.pageRef === finding.pageRef && (!sameClaim || f.claim === finding.claim),
+        ),
+      );
+    });
+  }
+
+  const findings = edited.findings.map((finding, index): SourceCardFinding => {
+    const match = matches[index];
+    const earlier =
+      match?.typedPage === undefined ? (editedAt && match?.pageRef) || null : match.typedPage;
 
     return {
       claim: finding.claim,
-      pageRef: finding.pageRef,
-      id: newId(),
-      quote: "",
-      pdfPage: null,
-      section: null,
+      pageRef: match?.pageRef ?? "",
+      typedPage: typeof finding.typedPage === "string" ? finding.typedPage : earlier,
+      id: match?.id || newId(),
+      quote: match?.quote ?? "",
+      pdfPage: match?.pdfPage ?? null,
+      section: match?.section ?? null,
     };
   });
 
@@ -296,9 +319,14 @@ function readFindings(value: unknown): SourceCardFinding[] {
       continue;
     }
 
+    const typed = record?.typedPage;
+
     findings.push({
       claim,
       pageRef: readText(record?.pageRef),
+      ...(typed === null || typeof typed === "string"
+        ? { typedPage: typed === null ? null : readText(typed) }
+        : {}),
       id: readText(record?.id),
       quote: readText(record?.quote),
       pdfPage: readPositiveInteger(record?.pdfPage),

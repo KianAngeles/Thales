@@ -318,11 +318,13 @@ describe("merging a student's edit with the stored card", () => {
     const merged = mergeEditedCard(
       stored,
       edited([{ claim: "A2", pageRef: "p. 1", id: "a", quote: "x", pdfPage: 99, section: "Evil" }]),
+      null,
       ids(),
     );
 
     expect(merged.findings).toEqual([
-      { claim: "A2", pageRef: "p. 1", id: "a", quote: "quote a words here", pdfPage: 3, section: null },
+      // The page is the stored one: a client's pageRef is not taken.
+      { claim: "A2", pageRef: "", typedPage: null, id: "a", quote: "quote a words here", pdfPage: 3, section: null },
     ]);
   });
 
@@ -330,6 +332,7 @@ describe("merging a student's edit with the stored card", () => {
     const merged = mergeEditedCard(
       stored,
       edited([{ claim: "N", id: "zzz", quote: "x", pdfPage: 7, section: "S" }]),
+      null,
       ids(),
     );
 
@@ -340,6 +343,7 @@ describe("merging a student's edit with the stored card", () => {
     const merged = mergeEditedCard(
       stored,
       edited([{ claim: "A" }, { claim: "A copy", id: "a" }, { claim: "A again", id: "a" }]),
+      null,
       ids(),
     );
 
@@ -351,6 +355,7 @@ describe("merging a student's edit with the stored card", () => {
     const merged = mergeEditedCard(
       stored,
       edited([{ claim: "B", id: "b" }, { claim: "A", id: "a" }]),
+      null,
       ids(),
     );
 
@@ -358,7 +363,7 @@ describe("merging a student's edit with the stored card", () => {
   });
 
   it("drops printed pages of removed ids and keeps the rest, plus pageCount", () => {
-    const merged = mergeEditedCard(stored, edited([{ claim: "A", id: "a" }]), ids());
+    const merged = mergeEditedCard(stored, edited([{ claim: "A", id: "a" }]), null, ids());
 
     expect(merged.printedPages).toEqual({ a: "345" });
     expect(merged.pageCount).toBe(12);
@@ -371,19 +376,19 @@ describe("merging a student's edit with the stored card", () => {
       printedPages: { a: "1", zzz: "2" },
     };
 
-    const merged = mergeEditedCard(stored, client, ids());
+    const merged = mergeEditedCard(stored, client, null, ids());
 
     expect(merged.pageCount).toBe(12);
     expect(merged.printedPages).toEqual({ a: "345" });
   });
 
   it("keeps the stored card's rules version rather than stamping the current one", () => {
-    expect(mergeEditedCard(stored, edited([{ claim: "A" }]), ids()).rulesVersion).toBe(2);
-    expect(mergeEditedCard({ objective: "O" }, edited([{ claim: "A" }]), ids()).rulesVersion).toBe(1);
+    expect(mergeEditedCard(stored, edited([{ claim: "A" }]), null, ids()).rulesVersion).toBe(2);
+    expect(mergeEditedCard({ objective: "O" }, edited([{ claim: "A" }]), null, ids()).rulesVersion).toBe(1);
   });
 
   it("treats a missing stored card as having no locations", () => {
-    const merged = mergeEditedCard(null, edited([{ claim: "A", id: "a", pdfPage: 3 }]), ids());
+    const merged = mergeEditedCard(null, edited([{ claim: "A", id: "a", pdfPage: 3 }]), null, ids());
 
     expect(merged.findings[0]).toMatchObject({ id: "new-1", pdfPage: null });
     expect(merged.pageCount).toBeNull();
@@ -456,7 +461,7 @@ describe("an edit keeps what the card read", () => {
     readSourceCard({ objective: "O2", findings: [{ claim: "A", id: "a" }] })!;
 
   it("keeps the stored card's parts", () => {
-    const merged = mergeEditedCard(stored, edit(), ids);
+    const merged = mergeEditedCard(stored, edit(), null, ids);
 
     expect(merged.readParts).toEqual(["abstract", "results"]);
     expect(merged.skippedParts).toEqual(["literature"]);
@@ -465,7 +470,7 @@ describe("an edit keeps what the card read", () => {
   it("ignores parts sent by the client", () => {
     const client = { ...edit(), readParts: ["discussion"], skippedParts: [] };
 
-    const merged = mergeEditedCard(stored, client as never, ids);
+    const merged = mergeEditedCard(stored, client as never, null, ids);
 
     expect(merged.readParts).toEqual(["abstract", "results"]);
     expect(merged.skippedParts).toEqual(["literature"]);
@@ -475,6 +480,7 @@ describe("an edit keeps what the card read", () => {
     const merged = mergeEditedCard(
       { objective: "O" },
       { ...edit(), readParts: ["results"] } as never,
+      null,
       ids,
     );
 

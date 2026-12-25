@@ -7,9 +7,11 @@ import {
   updateSourceCardAction,
   type EditCardFormState,
 } from "@/src/features/research/actions/source-cards";
+import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
 import {
   EMPTY_SOURCE_CARD,
   type SourceCard,
+  type SourceCardFinding,
 } from "@/src/features/research/domain/source-card";
 import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import {
@@ -33,6 +35,7 @@ import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 export function SourceCardPanel({
   sourceId,
   card,
+  pageSource,
   blocker,
   canReadPdfDirectly,
   cardCredits,
@@ -42,6 +45,8 @@ export function SourceCardPanel({
 }: {
   sourceId: string;
   card: SourceCard | null;
+  /** Decides which page each finding shows. */
+  pageSource: FindingPageSource;
   /** Why the ordinary card action cannot run, from `getSourceCardBlocker`. */
   blocker: string | null;
   /** The extraction failed, so Gemini reading the PDF is the only route left. */
@@ -76,6 +81,7 @@ export function SourceCardPanel({
       <CardEditor
         sourceId={sourceId}
         card={card ?? EMPTY_SOURCE_CARD}
+        pageSource={pageSource}
         state={editState}
         formAction={saveEdit}
         pending={saving}
@@ -231,6 +237,8 @@ export function SourceCardPanel({
   );
 }
 
+type DraftFinding = SourceCardFinding & { page: string; openedPage: string };
+
 /**
  * Correcting the card by hand.
  *
@@ -241,6 +249,7 @@ export function SourceCardPanel({
 function CardEditor({
   sourceId,
   card,
+  pageSource,
   state,
   formAction,
   pending,
@@ -248,17 +257,37 @@ function CardEditor({
 }: {
   sourceId: string;
   card: SourceCard;
+  pageSource: FindingPageSource;
   state: EditCardFormState;
   formAction: (payload: FormData) => void;
   pending: boolean;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<SourceCard>(card);
+  // Each finding carries what its page field shows and what it opened with, so
+  // only a changed field is sent as the student's page.
+  const [draft, setDraft] = useState<Omit<SourceCard, "findings"> & { findings: DraftFinding[] }>(
+    () => ({
+      ...card,
+      findings: card.findings.map((finding) => {
+        const page = findingPage(pageSource, card, finding) ?? "";
+
+        return { ...finding, page, openedPage: page };
+      }),
+    }),
+  );
+  const submitted: SourceCard = {
+    ...draft,
+    findings: draft.findings.map(({ page, openedPage, ...finding }) => ({
+      ...finding,
+      // Undefined is left out of the JSON.
+      typedPage: page !== openedPage ? page : undefined,
+    })),
+  };
 
   return (
     <form action={formAction} className="space-y-5">
       <input type="hidden" name="sourceId" value={sourceId} />
-      <input type="hidden" name="card" value={JSON.stringify(draft)} />
+      <input type="hidden" name="card" value={JSON.stringify(submitted)} />
 
       {state.message ? (
         <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
@@ -303,7 +332,7 @@ function CardEditor({
               }
             />
             <Input
-              value={finding.pageRef}
+              value={finding.page}
               aria-label={`Page reference for finding ${index + 1}`}
               placeholder="p. 12 — leave blank if you are not sure"
               onChange={(event) =>
@@ -311,7 +340,7 @@ function CardEditor({
                   ...draft,
                   findings: draft.findings.map((entry, position) =>
                     position === index
-                      ? { ...entry, pageRef: event.target.value }
+                      ? { ...entry, page: event.target.value }
                       : entry,
                   ),
                 })
@@ -346,6 +375,8 @@ function CardEditor({
                 {
                   claim: "",
                   pageRef: "",
+                  page: "",
+                  openedPage: "",
                   id: "",
                   quote: "",
                   pdfPage: null,

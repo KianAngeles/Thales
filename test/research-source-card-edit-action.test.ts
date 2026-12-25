@@ -102,6 +102,19 @@ describe("saving a hand-edited card", () => {
     expect(mocks.updateSourceCard.mock.calls[0][2].rulesVersion).toBe(2);
   });
 
+  it("keeps the page on a card edited by hand before pages were told apart", async () => {
+    mocks.readOwnedSource.mockResolvedValue({
+      id: "s1",
+      projectId: "p1",
+      cardEditedAt: new Date("2026-12-01"),
+      sourceCard: { objective: "O", findings: [{ claim: "A", pageRef: "p. 7", id: "a" }] },
+    });
+
+    await submit({ objective: "O", findings: [{ claim: "A", id: "a" }] });
+
+    expect(mocks.updateSourceCard.mock.calls[0][2].findings[0]).toMatchObject({ pageRef: "p. 7", typedPage: "p. 7" });
+  });
+
   it("makes no model call", async () => {
     await submit({ objective: "O", findings: [{ claim: "A", id: "a" }] });
 

@@ -39,7 +39,7 @@ const timestamp = new Date("2025-03-04T12:00:00Z");
 const card = {
   rulesVersion: 2, objective: "Measure retrieval practice",
   method: { design: "Trial", sample: "120 learners" },
-  findings: [{ claim: "Practice improved recall.", pageRef: "p. 12" }],
+  findings: [{ claim: "Practice improved recall.", pageRef: "p. 12", typedPage: "p. 12" }],
 };
 const paper = {
   id: "source-1", projectId: "project-1", title: "Retrieval Practice Trial",
@@ -47,7 +47,7 @@ const paper = {
   publisher: null, doi: null, url: null, origin: "UPLOAD" as const, abstract: null,
   access: "FULL_TEXT" as const, state: "READ" as const, metadataVerified: true, documentId: "pdf-1",
   sourceCard: card, cardProvider: "GEMINI" as const, cardModel: "example",
-  cardGeneratedAt: timestamp, cardEditedAt: null, cardPartialRead: true, cardDegradedGrounding: false,
+  cardGeneratedAt: timestamp, cardEditedAt: null, pages: null, cardPartialRead: true, cardDegradedGrounding: false,
   exclusionReason: null, document: null,
 };
 const queued = {

@@ -125,7 +125,7 @@ describe("buildResearchChatContext", () => {
       );
     }
     expect(all!.document.extractedText).toContain("=== [S2] ===\nTitle: Study of teacher workload");
-    expect(all!.document.extractedText).toContain("\n[S2.1] teacher workload finding (p. 1)");
+    expect(all!.document.extractedText).toContain("\n[S2.1] teacher workload finding\n");
   });
 
   it("replaces the old not-in-this-list rule with the new one", async () => {
@@ -174,7 +174,7 @@ describe("buildResearchChatContext", () => {
     })));
     const text = (await buildResearchChatContext("u", "p", "T"))!.document.extractedText;
 
-    expect(text).toContain(`\n[S${MAX_SYNTHESIS_SOURCES}.${MAX_CARD_FINDINGS}] Finding ${MAX_CARD_FINDINGS} (p. 1)`);
+    expect(text).toContain(`\n[S${MAX_SYNTHESIS_SOURCES}.${MAX_CARD_FINDINGS}] Finding ${MAX_CARD_FINDINGS}\n`);
     expect(text.match(/\[This card was truncated to fit the pack\.\]/g)).toHaveLength(MAX_SYNTHESIS_SOURCES);
     expect(truncateGrounding(text)).toBe(text);
   });

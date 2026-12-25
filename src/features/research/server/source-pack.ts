@@ -113,9 +113,8 @@ function renderCard(source: {
     return { text: "", findingStarts: [], findingIds: [] };
   }
 
-  const findingLines = card.findings.map(
-    (finding) => `- ${finding.claim}${finding.pageRef ? ` (${finding.pageRef})` : ""}`,
-  );
+  // No page of any kind, so a model has none to repeat.
+  const findingLines = card.findings.map((finding) => `- ${finding.claim}`);
   const findingsBlock =
     findingLines.length > 0 ? `Findings:\n${findingLines.join("\n")}` : null;
 

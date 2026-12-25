@@ -628,7 +628,7 @@ export async function updateSourceCardAction(
   if (!(await updateSourceCard(
       appUser.id,
       sourceId,
-      mergeEditedCard(source.sourceCard, card),
+      mergeEditedCard(source.sourceCard, card, source.cardEditedAt),
     ))) {
     return { message: "That source could not be found." };
   }

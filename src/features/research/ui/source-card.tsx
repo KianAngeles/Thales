@@ -1,3 +1,4 @@
+import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
 import type { SourceCard } from "@/src/features/research/domain/source-card";
 import { partialReadNote } from "@/src/features/research/domain/read-parts";
 import { Badge } from "@/src/ui/badge";
@@ -35,6 +36,7 @@ function Section({
 
 export function SourceCardView({
   card,
+  pageSource,
   provider,
   model,
   degradedGrounding,
@@ -45,6 +47,8 @@ export function SourceCardView({
   highlight,
 }: {
   card: SourceCard;
+  /** Decides which page each finding shows. */
+  pageSource: FindingPageSource;
   provider: string | null;
   model: string | null;
   degradedGrounding: boolean;
@@ -171,6 +175,7 @@ export function SourceCardView({
           <ul className="space-y-2.5">
             {card.findings.map((finding, index) => {
               const highlighted = Boolean(highlight && finding.id && finding.id === highlight.findingId);
+              const page = findingPage(pageSource, card, finding);
 
               return (
                 <li
@@ -192,9 +197,9 @@ export function SourceCardView({
                   />
                   <p className="text-ui leading-7 text-foreground">
                     {finding.claim}
-                    {finding.pageRef ? (
+                    {page ? (
                       <span className="ml-2 text-meta font-medium text-muted">
-                        {finding.pageRef}
+                        {page}
                       </span>
                     ) : null}
                   </p>

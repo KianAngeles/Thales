@@ -82,6 +82,12 @@ export default async function ResearchSourcePage(props: {
 
   const [notes, search] = await Promise.all([listNotesForSource(appUser.id, sourceId), props.searchParams]);
   const card = readSourceCard(source.sourceCard);
+  // Named fields only: the editor is a client component.
+  const pageSource = {
+    metadataVerified: source.metadataVerified,
+    pages: source.pages,
+    cardEditedAt: source.cardEditedAt,
+  };
   const authors = formatAuthorList(readAuthors(source.authors));
   const blocker = getSourceCardBlocker(source);
   const extraction = source.document?.extractionStatus ?? null;
@@ -229,6 +235,7 @@ export default async function ResearchSourcePage(props: {
             <SourceCardPanel
               sourceId={source.id}
               card={card}
+              pageSource={pageSource}
               blocker={blocker}
               canReadPdfDirectly={canReadPdfDirectly}
               cardCredits={sourceCardEstimate().credits}
@@ -238,6 +245,7 @@ export default async function ResearchSourcePage(props: {
               {card ? (
                 <SourceCardView
                   card={card}
+                  pageSource={pageSource}
                   provider={source.cardProvider}
                   model={source.cardModel}
                   degradedGrounding={source.cardDegradedGrounding}

@@ -348,8 +348,10 @@ function acceptCard(
  * set and locations stay empty.
  */
 function locateCard(card: SourceCard, text: string | null): SourceCard {
+  // Only the student's editor writes `typedPage`.
   const findings = card.findings.map((finding) => ({
     ...finding,
+    typedPage: undefined,
     id: crypto.randomUUID(),
   }));
 

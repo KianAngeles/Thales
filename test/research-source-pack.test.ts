@@ -299,7 +299,7 @@ describe("numbered findings for the chat", () => {
     mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: twoFindings })]);
     const result = await assembleSourcePack("user-1", "p1");
     const rendered = renderPack(result.packed);
-    expect(rendered).toContain("Findings:\n- First. (p. 1)\n- Second.\n- Third. (p. 3)");
+    expect(rendered).toContain("Findings:\n- First.\n- Second.\n- Third.");
     expect(rendered).not.toContain("[S1.1]");
   });
 
@@ -308,7 +308,7 @@ describe("numbered findings for the chat", () => {
     const result = await assembleSourcePack("user-1", "p1");
     expect(result.packed[0].findingIds).toEqual(["f1", "", "f3"]);
     const rendered = renderPack(result.packed, { numberFindings: true });
-    expect(rendered).toContain("Findings:\n[S1.1] First. (p. 1)\n[S1.2] Second.\n[S1.3] Third. (p. 3)");
+    expect(rendered).toContain("Findings:\n[S1.1] First.\n[S1.2] Second.\n[S1.3] Third.");
   });
 
   it("drops the ids of findings the budget trimmed away", async () => {
@@ -334,7 +334,7 @@ describe("numbered findings for the chat", () => {
     const result = restrictPack(await assembleSourcePack("user-1", "p1"), ["b"]);
     const rendered = renderPack(result.packed, { numberFindings: true });
     expect(rendered).toContain("=== [S1] ===");
-    expect(rendered).toContain("\n[S1.3] Third. (p. 3)");
+    expect(rendered).toContain("\n[S1.3] Third.");
     expect(rendered).not.toContain("[S2");
   });
 });
@@ -354,14 +354,14 @@ describe("multi-line claims cannot shift finding numbers", () => {
     const result = await assembleSourcePack("user-1", "p1");
     expect(result.packed[0].findingIds).toEqual(["f1", "f2", "f3"]);
     const rendered = renderPack(result.packed, { numberFindings: true });
-    expect(rendered).toContain("Findings:\n[S1.1] A\n- B\n[S1.2] C\nD (p. 2)\n[S1.3] E");
+    expect(rendered).toContain("Findings:\n[S1.1] A\n- B\n[S1.2] C\nD\n[S1.3] E");
     expect(rendered).not.toContain("[S1.4]");
   });
 
   it("leaves the default output byte-identical for them", async () => {
     mocks.findMany.mockResolvedValue([source({ id: "a", sourceCard: tricky })]);
     const result = await assembleSourcePack("user-1", "p1");
-    expect(renderPack(result.packed)).toContain("Findings:\n- A\n- B\n- C\nD (p. 2)\n- E");
+    expect(renderPack(result.packed)).toContain("Findings:\n- A\n- B\n- C\nD\n- E");
   });
 });
 

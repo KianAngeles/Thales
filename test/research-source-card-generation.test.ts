@@ -344,6 +344,19 @@ describe("the bare author-year backstop", () => {
   });
 });
 
+describe("the student's page", () => {
+  it("cannot be set by the model", async () => {
+    mocks.completeStructured.mockResolvedValue({
+      ...answer,
+      findings: [{ claim: "Workload correlated with exhaustion.", pageRef: "p. 12", typedPage: "p. 99" }],
+    });
+
+    const run = await generateSourceCardFromText(input);
+
+    expect(run.value.findings[0].typedPage).toBeUndefined();
+  });
+});
+
 describe("unusable output", () => {
   it("retries once, then succeeds if the second attempt is readable", async () => {
     mocks.completeStructured

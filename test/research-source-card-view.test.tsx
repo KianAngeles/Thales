@@ -1,9 +1,20 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EMPTY_SOURCE_CARD } from "@/src/features/research/domain/source-card";
 import { SourceCardView } from "@/src/features/research/ui/source-card";
+import { SourceCardPanel } from "@/src/features/research/ui/source-card-editor";
+
+const save = vi.hoisted(() => vi.fn<(state: unknown, data: FormData) => Promise<object>>(async () => ({})));
+
+vi.mock("@/src/features/research/actions/source-cards", () => ({
+  generateSourceCardAction: vi.fn(async () => ({})),
+  generateSourceCardFromPdfAction: vi.fn(async () => ({})),
+  updateSourceCardAction: save,
+}));
+
+const pageSource = { metadataVerified: false, pages: null, cardEditedAt: null };
 
 // #99. A card built under the first card prompt may carry filler where the
 // paper is silent. It is not regenerated behind the student's back — that
@@ -15,6 +26,7 @@ function renderCard(predatesEmptyFields: boolean) {
   render(
     <SourceCardView
       card={{ ...EMPTY_SOURCE_CARD, objective: "Whether workload predicts burnout." }}
+      pageSource={pageSource}
       provider="GROQ"
       model="groq-test"
       degradedGrounding={false}
@@ -48,7 +60,7 @@ describe("findings", () => {
       render(
         <SourceCardView
           card={{ ...EMPTY_SOURCE_CARD, findings: [{ ...finding, id: "f1" }, { ...finding, id: "f2" }] }}
-          provider="GROQ" model="groq-test" degradedGrounding={false} generatedAt={null} editedAt={null}
+          pageSource={pageSource} provider="GROQ" model="groq-test" degradedGrounding={false} generatedAt={null} editedAt={null}
         />,
       );
       expect(document.body.textContent?.split("Workload predicted burnout.").length).toBe(3);
@@ -64,6 +76,7 @@ describe("the note on a partial read", () => {
     render(
       <SourceCardView
         card={{ ...EMPTY_SOURCE_CARD, objective: "Whether workload predicts burnout.", ...parts }}
+        pageSource={pageSource}
         provider="GROQ"
         model="groq-test"
         degradedGrounding={false}
@@ -110,5 +123,76 @@ describe("the note on a partial read", () => {
 
     expect(text).not.toContain("This card was written from");
     expect(text).not.toContain("beginning and end");
+  });
+});
+
+describe("the page beside a finding", () => {
+  const blank = { quote: "", pdfPage: null, section: null };
+  const card = {
+    ...EMPTY_SOURCE_CARD,
+    findings: [
+      { ...blank, claim: "Located.", pageRef: "p. 77", id: "a", pdfPage: 4 },
+      { ...blank, claim: "Unlocated.", pageRef: "p. 66", id: "b" },
+      { ...blank, claim: "Typed.", pageRef: "p. 55", id: "c", typedPage: "p. 9" },
+    ],
+  };
+
+  it("is the checked or typed one on the card, never the AI's", () => {
+    render(
+      <SourceCardView card={card} pageSource={pageSource} provider={null} model={null}
+        degradedGrounding={false} generatedAt={null} editedAt={null} />,
+    );
+    const items = screen.getAllByRole("listitem").map((item) => item.textContent);
+
+    expect(items).toEqual(["Located.PDF p. 4", "Unlocated.", "Typed.p. 9"]);
+  });
+
+  function openEditor() {
+    save.mockClear();
+    render(
+      <SourceCardPanel sourceId="s1" card={card} pageSource={pageSource} blocker={null}
+        canReadPdfDirectly={false} cardCredits={4}>
+        <p>card</p>
+      </SourceCardPanel>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+  }
+
+  const field = (number: number) =>
+    screen.getByLabelText(`Page reference for finding ${number}`) as HTMLInputElement;
+
+  async function saved() {
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+
+    return JSON.parse(String(save.mock.calls[0][1].get("card"))).findings;
+  }
+
+  it("opens the editor with the checked or typed page, and sends none of them back as typed", async () => {
+    openEditor();
+
+    expect([field(1).value, field(2).value, field(3).value]).toEqual(["PDF p. 4", "", "p. 9"]);
+
+    const findings = await saved();
+
+    expect(findings.map((finding: object) => "typedPage" in finding)).toEqual([false, false, false]);
+    expect(findings.map((finding: { pageRef: string }) => finding.pageRef)).toEqual(["p. 77", "p. 66", "p. 55"]);
+  });
+
+  it("sends only the pages the student changed, including a cleared one and a new finding's", async () => {
+    openEditor();
+    fireEvent.change(field(1), { target: { value: "" } });
+    fireEvent.change(field(2), { target: { value: "p. 3" } });
+    fireEvent.change(field(3), { target: { value: "p. 10" } });
+    fireEvent.change(field(3), { target: { value: "p. 9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add a finding" }));
+    fireEvent.change(screen.getByLabelText("Finding 4"), { target: { value: "New." } });
+    fireEvent.change(field(4), { target: { value: "p. 12" } });
+
+    const findings = await saved();
+
+    expect(findings.map((finding: { typedPage?: string }) => finding.typedPage)).toEqual([
+      "", "p. 3", undefined, "p. 12",
+    ]);
   });
 });
