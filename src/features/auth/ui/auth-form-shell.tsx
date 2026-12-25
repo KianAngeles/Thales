@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import type { AuthFormState } from "@/src/features/auth/actions/auth";
 import type { AuthNotice } from "@/src/features/auth/domain/notices";
+import { LegalLinks } from "@/src/features/legal/ui/legal-links";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { Button, buttonVariants } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
@@ -129,6 +130,10 @@ export function AuthFormShell({
           </p>
         </>
       )}
+
+      <p className="mt-6 text-meta text-faint">
+        <LegalLinks />
+      </p>
     </div>
   );
 }

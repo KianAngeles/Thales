@@ -246,7 +246,7 @@ describe("the Data & privacy section text", () => {
     render(<DataPrivacySection accountDeletionEnabled storageUsedBytes={0} />);
     expect(
       screen.getByText(
-        "Your documents and everything made from them are private to this account. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",
+        "Other students can't see your documents. The AI services receive what they need to answer, and Google may read it. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",
       ),
     ).toBeTruthy();
   });

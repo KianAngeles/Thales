@@ -1,0 +1,169 @@
+/* The Privacy page and the Terms, on top of the home page's own styles
+   (landing.module.css). :root makes these win, whichever file loads first. */
+:root .page {
+  /* Gold is for the home page only. */
+  --gold: var(--ink);
+  --gold-bright: #fff;
+
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+:root .header {
+  width: 100%;
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 768px;
+  margin: 0 auto;
+  padding: 40px 24px 96px;
+}
+
+.text {
+  color: var(--soft);
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+.text h1 {
+  color: var(--ink);
+  font-size: min(clamp(2.75rem, 6vw, 3.875rem), 16vw);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.text h2 {
+  margin-top: 56px;
+  color: var(--ink);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.text :is(p, ul) {
+  margin-top: 16px;
+}
+
+.text ul {
+  padding-left: 22px;
+  list-style: disc;
+}
+
+.text li {
+  margin-top: 8px;
+}
+
+.text li::marker {
+  color: var(--quiet);
+}
+
+.text strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.text a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.tableBox {
+  margin-top: 24px;
+  overflow-x: auto;
+}
+
+/* Wide enough to read. On a phone its box scrolls. */
+.text table {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: left;
+  /* Whole words set the columns' width. */
+  overflow-wrap: break-word;
+}
+
+.text :is(th, td) {
+  padding: 12px 24px 12px 0;
+  border-bottom: 1px solid var(--rule-strong);
+  vertical-align: top;
+}
+
+.text th {
+  color: var(--quiet);
+  font-weight: 500;
+}
+
+.text td:first-child {
+  width: 40%;
+  color: var(--ink);
+}
+
+:root .page .tableBox:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* Dark words on white paper, whichever theme is saved. */
+@media print {
+  :root:has(.page),
+  :root:has(.page) body {
+    color-scheme: light;
+    background: #fff;
+  }
+
+  :root .page {
+    color-scheme: light;
+    --ground: #fff;
+    --ink: #000;
+    --soft: #1a1a1a;
+    --quiet: #444;
+    --rule: #bbb;
+    --rule-strong: #bbb;
+    --brand-ribbon: #000;
+
+    display: block;
+    background: none;
+  }
+
+  :root .page .screenOnly {
+    display: none;
+  }
+
+  :root .page .header,
+  .main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .text {
+    font-size: 11pt;
+  }
+
+  .text table {
+    min-width: 0;
+    font-size: 10pt;
+  }
+
+  .tableBox {
+    overflow: visible;
+  }
+
+  .text h2 {
+    margin-top: 24pt;
+    font-size: 15pt;
+    break-after: avoid;
+  }
+
+  .text :is(tr, li) {
+    break-inside: avoid;
+  }
+}

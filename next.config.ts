@@ -39,6 +39,11 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "4mb",
     },
   },
+  // The pages read these when someone opens them, so they must be deployed too.
+  outputFileTracingIncludes: {
+    "/privacy": ["./docs/legal/privacy.md"],
+    "/terms": ["./docs/legal/terms.md"],
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

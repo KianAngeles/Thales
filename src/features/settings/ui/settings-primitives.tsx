@@ -29,7 +29,7 @@ export function SettingsSection({
 }: {
   id: SettingsSectionId;
   title: string;
-  description?: string;
+  description?: ReactNode;
   /** Drawn between the heading and the card, such as the theme tiles. */
   before?: ReactNode;
   /** A standing note under the card. */
