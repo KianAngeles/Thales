@@ -76,6 +76,7 @@ export function BriefEditor({
   brief,
   sources,
   briefEdited,
+  named = false,
   children,
 }: {
   projectId: string;
@@ -84,6 +85,8 @@ export function BriefEditor({
   brief: SectionBrief | null;
   sources: Map<string, ClaimSourceLabel>;
   briefEdited: boolean;
+  /** The brief already says which AI wrote it and that the student edited it. */
+  named?: boolean;
   /** The rendered brief, shown when the editor is closed. */
   children: ReactNode;
 }) {
@@ -231,7 +234,9 @@ export function BriefEditor({
         </Button>
         {briefEdited ? (
           <span className="text-meta font-medium text-muted">
-            Corrected by you — kept when the whole outline is regenerated.
+            {named
+              ? "Kept when the whole outline is regenerated."
+              : "Corrected by you — kept when the whole outline is regenerated."}
           </span>
         ) : null}
       </div>

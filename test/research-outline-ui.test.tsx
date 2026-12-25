@@ -412,6 +412,21 @@ describe("the brief editor", () => {
     expect(screen.getByText("rendered brief")).toBeTruthy();
   });
 
+  it("says an edited brief is the student's once, whether or not its AI is named above", () => {
+    const edited = (named: boolean) => render(
+      <BriefEditor projectId={projectId} sectionId="sec1" brief={editable} sources={sources} briefEdited named={named}>
+        <div>rendered brief</div>
+      </BriefEditor>,
+    );
+
+    edited(true);
+    expect(screen.getByText("Kept when the whole outline is regenerated.")).toBeTruthy();
+    expect(screen.queryByText(/Corrected by you/)).toBeNull();
+    cleanup();
+    edited(false);
+    expect(screen.getByText("Corrected by you — kept when the whole outline is regenerated.")).toBeTruthy();
+  });
+
   it("never submits purpose or avoid", () => {
     // The structural half is ADVICE-level template text. A student editing it into
     // a claim about their field would produce a sentence that never passed a

@@ -9,6 +9,7 @@ import {
   inlineIds,
   type ClaimSourceLabel,
 } from "@/src/features/research/ui/claim-chip";
+import { WrittenBy } from "@/src/features/research/ui/written-by";
 import { Badge } from "@/src/ui/badge";
 
 // One section's brief.
@@ -60,10 +61,17 @@ export function SectionBriefCard({
   projectId,
   brief,
   sources,
+  provider,
+  wasBackup,
+  edited,
 }: {
   projectId: string;
   brief: SectionBrief;
   sources: Map<string, ClaimSourceLabel>;
+  /** Who wrote it, when recorded; `edited` when the student has since changed it. */
+  provider?: string | null;
+  wasBackup?: boolean | null;
+  edited?: boolean;
 }) {
   const findings = briefFindings(brief);
   const interpretations = briefInterpretations(brief);
@@ -269,6 +277,8 @@ export function SectionBriefCard({
           </dl>
         </div>
       ) : null}
+
+      <WrittenBy provider={provider} wasBackup={wasBackup} edited={edited} />
     </div>
   );
 }

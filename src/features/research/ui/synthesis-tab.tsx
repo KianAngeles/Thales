@@ -115,6 +115,8 @@ export function SynthesisTab({
                 artifactId={themeArtifact.id}
                 content={themeArtifact.content}
                 editedAt={themeArtifact.editedAt}
+                provider={themeArtifact.provider}
+                wasBackup={themeArtifact.wasBackup}
               >
                 <ThemeMapView
                   projectId={projectId}
@@ -132,6 +134,8 @@ export function SynthesisTab({
                   artifactId={contradictionArtifact.id}
                   content={contradictionArtifact.content}
                   editedAt={contradictionArtifact.editedAt}
+                  provider={contradictionArtifact.provider}
+                  wasBackup={contradictionArtifact.wasBackup}
                 >
                   <ContradictionsView
                     projectId={projectId}
@@ -152,6 +156,8 @@ export function SynthesisTab({
                   artifactId={gapArtifact.id}
                   content={gapArtifact.content}
                   editedAt={gapArtifact.editedAt}
+                  provider={gapArtifact.provider}
+                  wasBackup={gapArtifact.wasBackup}
                 >
                   <GapAnalysisView
                     projectId={projectId}

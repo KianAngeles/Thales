@@ -4,6 +4,7 @@ import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DraftAssistMode } from "@prisma/client";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
+import { isBackupAi } from "@/src/features/research/domain/written-by";
 import {
   ADVICE_MOOD_RULES,
   ADVICE_MOOD_STRICT_PREFIX,
@@ -138,6 +139,8 @@ export type GeneratedProse = {
   /** The Conceptual Framework diagram that came with it, already read; else null. */
   readonly diagram: FrameworkDiagram | null;
   readonly provider: AiProvider;
+  /** Not the AI the student had chosen for this run. */
+  readonly wasBackup: boolean;
   readonly model: string;
 };
 
@@ -169,6 +172,7 @@ function issueProse(prose: Omit<GeneratedProse, "kind">): GeneratedProse {
     formatKey: prose.formatKey,
     diagram: prose.diagram,
     provider: prose.provider,
+    wasBackup: prose.wasBackup,
     model: prose.model,
   });
 
@@ -676,6 +680,7 @@ export async function runSectionProse(
     formatKey: input.section.format?.key ?? null,
     diagram: result.value.diagram,
     provider: result.provider,
+    wasBackup: isBackupAi(result.provider, preferredProvider),
     model: result.model,
   });
 }

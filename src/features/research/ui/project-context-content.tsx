@@ -13,7 +13,7 @@ import {
   CITATION_STYLE_LABELS, RESEARCH_LEVEL_LABELS, RESEARCH_PAPER_TYPE_LABELS, RESEARCH_TEMPLATE_LABELS,
 } from "@/src/features/research/domain/labels";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
-import { readSourceCard, cardPredatesEmptyFields } from "@/src/features/research/domain/source-card";
+import { readSourceCard, cardPredatesEmptyFields, shownCard } from "@/src/features/research/domain/source-card";
 import { readCredibility } from "@/src/features/research/domain/credibility";
 import { getPhases, toPhaseParam } from "@/src/features/research/domain/phases";
 import { readSubQuestions } from "@/src/features/research/domain/project-fields";
@@ -55,7 +55,7 @@ export function ContextSourceDetail({ source, notes, finding, askAboutSelection 
   source: Pick<NonNullable<Awaited<ReturnType<typeof readOwnedSource>>>,
     "id" | "projectId" | "title" | "authors" | "year" | "publication" | "publisher" | "doi" | "url" |
     "origin" | "abstract" | "access" | "state" | "metadataVerified" | "documentId" | "sourceCard" |
-    "cardProvider" | "cardModel" | "cardDegradedGrounding" | "cardPartialRead" | "cardGeneratedAt" | "cardEditedAt">;
+    "cardProvider" | "cardDegradedGrounding" | "cardPartialRead" | "cardGeneratedAt" | "cardEditedAt" | "pages">;
   notes: ResearchNoteRow[];
   /** A chat citation's finding, opened at its location (`readProjectContextSource`). */
   finding?: OpenFinding;
@@ -66,7 +66,7 @@ export function ContextSourceDetail({ source, notes, finding, askAboutSelection 
   const card = readSourceCard(source.sourceCard);
   const observations = readCredibility({
     year: source.year, publication: source.publication, publisher: source.publisher,
-    doi: source.doi, url: source.url, origin: source.origin, sample: card?.method.sample ?? null,
+    doi: source.doi, url: source.url, origin: source.origin, sample: card ? shownCard(card, source.cardEditedAt).method.sample : null,
   });
 
   return (
@@ -104,7 +104,8 @@ export function ContextSourceDetail({ source, notes, finding, askAboutSelection 
       <Group title="Source card">
         <ContextLink href={href + "#source-card"} className={linkStyle}>{card ? "Edit card" : "Open card tools"}</ContextLink>
         {card ? (
-          <SourceCardView card={card} provider={source.cardProvider} model={source.cardModel}
+          <SourceCardView card={card} provider={source.cardProvider}
+            pageSource={{ metadataVerified: source.metadataVerified, pages: source.pages, cardEditedAt: source.cardEditedAt }}
             degradedGrounding={source.cardDegradedGrounding} partialRead={source.cardPartialRead}
             generatedAt={source.cardGeneratedAt} editedAt={source.cardEditedAt}
             predatesEmptyFields={cardPredatesEmptyFields(source.sourceCard, source.cardEditedAt)}

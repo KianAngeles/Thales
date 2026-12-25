@@ -1,3 +1,5 @@
+import type { AiProvider } from "@prisma/client";
+import { readAiProvider } from "@/src/features/research/domain/written-by";
 import { z } from "zod";
 
 import {
@@ -297,13 +299,20 @@ export class FabricatedCitationError extends Error {
  * only meaningful together. A separate column could disagree with the output
  * it was supposed to describe; a field inside it cannot.
  */
-export type CoachRunOutput = QuestionCoachResult & { topic: string };
+export type CoachRunOutput = QuestionCoachResult & {
+  topic: string;
+  provider?: AiProvider;
+  wasBackup?: boolean;
+};
 
 export type SavedCoachRun = {
   /** The topic this answered, which may no longer be the project's. */
   topic: string;
   result: QuestionCoachResult;
   generatedAt: Date;
+  /** Who answered; absent on a run saved before this was recorded. */
+  provider?: AiProvider;
+  wasBackup?: boolean;
   /**
    * The project's topic has changed since the run.
    *
@@ -344,10 +353,14 @@ export function readCoachRun(project: {
   }
 
   // Safe: parseCoachResponse returns null for anything that is not a record.
-  const topic = readText((project.coachOutput as Record<string, unknown>).topic);
+  const stored = project.coachOutput as Record<string, unknown>;
+  const topic = readText(stored.topic);
+  const provider = readAiProvider(stored.provider);
 
   return {
     topic,
+    ...(provider ? { provider } : {}),
+    ...(typeof stored.wasBackup === "boolean" ? { wasBackup: stored.wasBackup } : {}),
     result,
     generatedAt: project.coachGeneratedAt,
     stale: normalizeTopic(project.topic) !== normalizeTopic(topic),

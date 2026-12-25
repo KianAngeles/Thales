@@ -437,3 +437,19 @@ describe("saving the question", () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
   });
 });
+
+describe("which AI answered question help", () => {
+  it("is saved inside the answer and returned with it", async () => {
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(mocks.saveCoachRun.mock.calls[0][2]).toMatchObject({ provider: "GROQ", wasBackup: true });
+    expect(state).toMatchObject({ provider: "GROQ", wasBackup: true });
+  });
+
+  it("is not a backup when the student chose it", async () => {
+    mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
+    const state = await runQuestionCoachAction({}, coachForm());
+
+    expect(state.wasBackup).toBe(false);
+  });
+});

@@ -17,6 +17,7 @@ const artifactSelect = {
   content: true,
   model: true,
   provider: true,
+  wasBackup: true,
   degradedGrounding: true,
   generationCount: true,
   editedAt: true,
@@ -53,6 +54,8 @@ export type ArtifactWrite = {
   content: Prisma.InputJsonValue;
   model: string;
   provider: AiProvider;
+  /** Not the AI the student had chosen. Left out, nothing is recorded. */
+  wasBackup?: boolean;
   degradedGrounding: boolean;
   sourceIds: string[];
 };
@@ -92,6 +95,7 @@ export async function saveResearchArtifacts(
           content: write.content,
           model: write.model,
           provider: write.provider,
+          wasBackup: write.wasBackup ?? null,
           degradedGrounding: write.degradedGrounding,
           sourceIds: write.sourceIds,
         },
@@ -99,6 +103,7 @@ export async function saveResearchArtifacts(
           content: write.content,
           model: write.model,
           provider: write.provider,
+          wasBackup: write.wasBackup ?? null,
           degradedGrounding: write.degradedGrounding,
           sourceIds: write.sourceIds,
           generationCount: { increment: 1 },

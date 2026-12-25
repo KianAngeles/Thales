@@ -110,6 +110,8 @@ describe("writing generated prose", () => {
       data: {
         aiContent: "A relates to B [@s1].",
         aiContentMode: DraftAssistMode.DRAFT,
+        aiProvider: "GEMINI",
+        aiWasBackup: false,
         aiPackSourceIds: ["s1"],
         aiContentFormat: null,
         // No diagram came with it, so any old one is cleared.

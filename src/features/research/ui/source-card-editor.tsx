@@ -7,9 +7,14 @@ import {
   updateSourceCardAction,
   type EditCardFormState,
 } from "@/src/features/research/actions/source-cards";
+import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
 import {
   EMPTY_SOURCE_CARD,
+  findingsWithIds,
+  studentPage,
+  type EditedCard,
   type SourceCard,
+  type SourceCardFinding,
 } from "@/src/features/research/domain/source-card";
 import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import {
@@ -33,6 +38,7 @@ import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 export function SourceCardPanel({
   sourceId,
   card,
+  pageSource,
   blocker,
   canReadPdfDirectly,
   cardCredits,
@@ -42,6 +48,8 @@ export function SourceCardPanel({
 }: {
   sourceId: string;
   card: SourceCard | null;
+  /** Decides which page each finding shows. */
+  pageSource: FindingPageSource;
   /** Why the ordinary card action cannot run, from `getSourceCardBlocker`. */
   blocker: string | null;
   /** The extraction failed, so Gemini reading the PDF is the only route left. */
@@ -76,6 +84,7 @@ export function SourceCardPanel({
       <CardEditor
         sourceId={sourceId}
         card={card ?? EMPTY_SOURCE_CARD}
+        pageSource={pageSource}
         state={editState}
         formAction={saveEdit}
         pending={saving}
@@ -231,6 +240,9 @@ export function SourceCardPanel({
   );
 }
 
+/** `page` is the page field, `shownPage` what it opened with, `openedPage` that when it was the student's own. */
+type DraftFinding = SourceCardFinding & { page: string; shownPage: string; openedPage?: string };
+
 /**
  * Correcting the card by hand.
  *
@@ -241,6 +253,7 @@ export function SourceCardPanel({
 function CardEditor({
   sourceId,
   card,
+  pageSource,
   state,
   formAction,
   pending,
@@ -248,17 +261,42 @@ function CardEditor({
 }: {
   sourceId: string;
   card: SourceCard;
+  pageSource: FindingPageSource;
   state: EditCardFormState;
   formAction: (payload: FormData) => void;
   pending: boolean;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<SourceCard>(card);
+  // Each finding carries what its page field shows and what it opened with, so
+  // only a changed field is sent as the student's page.
+  const [draft, setDraft] = useState<Omit<SourceCard, "findings"> & { findings: DraftFinding[] }>(
+    () => ({
+      ...card,
+      findings: findingsWithIds(card).map((finding) => {
+        const page = findingPage(pageSource, card, finding) ?? "";
+
+        return {
+          ...finding,
+          page,
+          shownPage: page,
+          openedPage: studentPage(pageSource.cardEditedAt, finding) || undefined,
+        };
+      }),
+    }),
+  );
+  const submitted: EditedCard = {
+    ...draft,
+    findings: draft.findings.map(({ page, shownPage, ...finding }) => ({
+      ...finding,
+      // Always sent: with no key, the save takes this for an older editor.
+      typedPage: page === shownPage ? null : page,
+    })),
+  };
 
   return (
     <form action={formAction} className="space-y-5">
       <input type="hidden" name="sourceId" value={sourceId} />
-      <input type="hidden" name="card" value={JSON.stringify(draft)} />
+      <input type="hidden" name="card" value={JSON.stringify(submitted)} />
 
       {state.message ? (
         <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
@@ -303,7 +341,7 @@ function CardEditor({
               }
             />
             <Input
-              value={finding.pageRef}
+              value={finding.page}
               aria-label={`Page reference for finding ${index + 1}`}
               placeholder="p. 12 — leave blank if you are not sure"
               onChange={(event) =>
@@ -311,7 +349,7 @@ function CardEditor({
                   ...draft,
                   findings: draft.findings.map((entry, position) =>
                     position === index
-                      ? { ...entry, pageRef: event.target.value }
+                      ? { ...entry, page: event.target.value }
                       : entry,
                   ),
                 })
@@ -346,6 +384,8 @@ function CardEditor({
                 {
                   claim: "",
                   pageRef: "",
+                  page: "",
+                  shownPage: "",
                   id: "",
                   quote: "",
                   pdfPage: null,

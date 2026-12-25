@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties } from "react";
 import { takeComposerHandoffEntry } from "@/src/features/research/ui/composer-handoff";
+import { pagesInText, removeUncheckedPages } from "@/src/lib/ai/unchecked-pages";
 import { continueResearchReply, researchReplyFailure, trimInterruptedResearchReply } from "@/src/features/research/domain/chat-reply";
 import type { ProjectResearchChat, ResearchChatTurn, ResearchChatTurnCard } from "@/src/features/research/domain/chats";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -351,6 +352,10 @@ export function ResearchChat({
               // Use the saved student turn so the assistant cannot create or
               // suppress a handoff and reloading the thread derives it again.
               const previous = turns[index - 1];
+              // The question this reply answers, past any "Continue".
+              const asked = turn.role === "assistant"
+                ? turns.slice(0, index).findLast((earlier) => earlier.role === "user" && earlier.text !== continueResearchReply)?.text ?? ""
+                : "";
               const draftingTurn = turn.role === "assistant" && previous?.role === "user"
                 ? previous
                 : turn.role === "user" && turns[index + 1]?.role !== "assistant" ? turn : undefined;
@@ -386,7 +391,8 @@ export function ResearchChat({
                           <ChatNoSourcesCard card={turn.card} disabled={sending} sourcesHref={sourcesHref} timeZone={timeZone}
                             projectId={projectId} sessionId={sessionId ?? createdSessionId ?? sessionRef.current ?? ""} messageId={turn.messageId ?? ""}
                             onSearch={(query) => { void send(query, PAPER_SEARCH_INTENT); }} />
-                        ) : turn.text ? <ResearchChatMarkdown text={turn.text} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
+                        ) : turn.text ? <ResearchChatMarkdown
+                          text={removeUncheckedPages(turn.text, pagesInText(asked), { streaming: sending && index === turns.length - 1 })} answerId={(sessionId ?? createdSessionId ?? composerId) + ":" + index}
                           sourceIds={turn.sourceIds} sources={sources}
                           projectId={projectId} chatSessionId={sessionId ?? createdSessionId ?? sessionRef.current}
                           findingLocations={findingLocations} findingIdsBySource={turn.findingIdsBySource} />

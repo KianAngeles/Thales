@@ -5,6 +5,7 @@ import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
 import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
+import { NO_PAGE_NUMBERS_RULE } from "@/src/lib/ai/unchecked-pages";
 import type { GroundingLevel } from "@/src/features/settings/domain/defaults";
 import {
   geminiApiKey,
@@ -90,6 +91,7 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
     "- Prefer organized, readable responses over long unstructured paragraphs.",
     "- Use bullets or short sections when it improves clarity.",
     "- Do not invent citations or pretend you read a document when one is not attached.",
+    ...(input.attachedDocument?.hasOwnRules ? [] : [NO_PAGE_NUMBERS_RULE]),
     "Formatting (your reply is rendered as Markdown, so use it deliberately, not decoratively):",
     "- Use **bold** only for key terms or the specific answer to the question, not whole sentences.",
     "- Use bullet or numbered lists for enumerations of 3 or more items; keep short answers as plain prose.",

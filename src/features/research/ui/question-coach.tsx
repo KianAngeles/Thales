@@ -24,6 +24,8 @@ import {
   usePricedAction,
 } from "@/src/features/documents/ui/priced-form";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
+import { writtenByLine } from "@/src/features/research/domain/written-by";
+import { WrittenBy } from "@/src/features/research/ui/written-by";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
@@ -41,12 +43,6 @@ import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 // why the advice never mentions a study — a model that sounds like it has read
 // the literature is exactly what the level exists to prevent, so the interface
 // should not imply it either.
-
-const PROVIDER_LABELS: Record<string, string> = {
-  GEMINI: "Gemini",
-  GROQ: "Groq",
-  OPENROUTER: "OpenRouter",
-};
 
 /** `topic` is the one the result is for. `stale`: another has been asked about since. */
 type CoachState = QuestionCoachFormState & { stale?: boolean };
@@ -167,6 +163,8 @@ export function QuestionCoach({
         topic: coachState.topic ?? "",
         result: coachState.result,
         generatedAt: coachState.generatedAt ?? new Date(),
+        provider: coachState.provider,
+        wasBackup: coachState.wasBackup,
         stale: coachState.stale ?? false,
       }
     : null;
@@ -362,17 +360,15 @@ export function QuestionCoach({
             </CoachHeading>
           ) : null}
 
-          {/* Which model answered is known for the run in hand, not for one
-              read back off the row — the column keeps the output, not the
-              provider that produced it. The second half of the sentence is
-              true of every run, so it is said either way. */}
-          <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-meta font-medium text-muted">
-            {coachState.provider
-              ? `Written by ${
-                  PROVIDER_LABELS[coachState.provider] ?? coachState.provider
-                }${coachState.model ? ` (${coachState.model})` : ""}. It has read nothing — check anything that sounds like a finding.`
-              : "Written by a model that has read nothing — check anything that sounds like a finding."}
-          </p>
+          <div className="space-y-1 text-meta font-medium text-muted">
+            <WrittenBy provider={shown.provider} wasBackup={shown.wasBackup} />
+            {/* True of every run, so it is said with or without a name. */}
+            <p>
+              {writtenByLine({ provider: shown.provider })
+                ? "It has read nothing — check anything that sounds like a finding."
+                : "Written by a model that has read nothing — check anything that sounds like a finding."}
+            </p>
+          </div>
         </div>
       ) : null}
 

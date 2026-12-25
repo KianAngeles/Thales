@@ -24,6 +24,7 @@ function renderPanel(props: { offersReread: boolean; cardEdited?: boolean }) {
     <SourceCardPanel
       sourceId="s1"
       card={EMPTY_SOURCE_CARD}
+      pageSource={{ metadataVerified: false, pages: null, cardEditedAt: null }}
       blocker={null}
       canReadPdfDirectly={false}
       cardCredits={4}

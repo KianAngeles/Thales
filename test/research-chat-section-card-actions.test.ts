@@ -193,7 +193,7 @@ beforeEach(() => {
   mocks.runMetered.mockImplementation(async (_input, work: () => Promise<unknown>) => ({ value: await work(), usage: {} }));
   mocks.runSectionProse.mockResolvedValue({ kind: "prose", mode: "STRUCTURE", text: PROSE, packSourceIds: ["s1"] });
   mocks.runSectionCoach.mockResolvedValue({
-    kind: "coach", points: [{ decision: "Who benefits first?", considerations: ["Teachers"], justifyAgainst: "" }],
+    kind: "coach", points: [{ decision: "Who benefits first?", considerations: ["Teachers"], justifyAgainst: "" }], provider: "GEMINI",
   });
   mocks.recordProgressEvent.mockResolvedValue({ id: "e1" });
   mocks.setSourceAssignment.mockResolvedValue({ ok: true });
@@ -273,9 +273,18 @@ describe("runSectionCardAction", () => {
     expect(storedWrite()?.outcome).toEqual({
       status: "coached", sectionId: "part1", at: expect.any(String),
       points: [{ decision: "Who benefits first?", considerations: ["Teachers"], justifyAgainst: "" }],
+      provider: "GEMINI", wasBackup: false,
     });
     expect(mocks.setPartAssistMode).toHaveBeenCalledWith("u1", "p1", "part1", "COACH");
     expect(result.done?.href).toContain("mode=COACH&chat=chat1");
+  });
+
+  it("stores which AI coached, and that it was a backup", async () => {
+    mocks.runSectionCoach.mockResolvedValue({ kind: "coach", points: [], provider: "GROQ" });
+    const result = await runSectionCardAction({}, runForm({ mode: "COACH" }));
+
+    expect(result.coach).toMatchObject({ provider: "GROQ", wasBackup: true });
+    expect(storedWrite()?.outcome).toMatchObject({ status: "coached", provider: "GROQ", wasBackup: true });
   });
 
   it("caps Coach's stored points so the card stays readable", async () => {

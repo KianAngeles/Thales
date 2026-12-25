@@ -16,6 +16,7 @@ import {
   ReplyProviderLabel,
 } from "@/src/features/study-partner/ui/reply-provider-badge";
 import { Badge } from "@/src/ui/badge";
+import { pagesInText, removeUncheckedPages } from "@/src/lib/ai/unchecked-pages";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import type {
@@ -74,6 +75,8 @@ type StudyPartnerMessageThreadProps = {
   onAskAboutSelection?: (selectedText: string) => void;
   /** Which model was asked for, so a reply can say whether it obliged. */
   preferredProvider?: PreferredProvider;
+  /** The last reply is still arriving. */
+  streaming?: boolean;
   messages: Array<{
     id: string;
     role: "USER" | "ASSISTANT";
@@ -98,6 +101,18 @@ function ReplyText({ message }: { message: StudyPartnerMessageThreadProps["messa
   );
 }
 
+/** A reply as it is shown and copied: without the pages nobody checked. */
+export function shownReply<Message extends { content: string; quiz?: unknown; quizOffer?: unknown }>(
+  message: Message,
+  previous: { role: string; content: string } | undefined,
+  streaming: boolean,
+): Message {
+  // A quiz's sentence is the app's own words.
+  if (message.quiz || message.quizOffer) return message;
+  const asked = previous?.role === "USER" ? pagesInText(previous.content) : [];
+  return { ...message, content: removeUncheckedPages(message.content, asked, { streaming }) };
+}
+
 function formatTimestamp(value: Date | string) {
   return dateFormatter.format(typeof value === "string" ? new Date(value) : value);
 }
@@ -111,9 +126,13 @@ export function StudyPartnerMessageThread({
   variant = "default",
   onAskAboutSelection,
   preferredProvider,
+  streaming = false,
   messages: savedMessages,
 }: StudyPartnerMessageThreadProps) {
-  const messages = useMadeQuizzes(savedMessages);
+  const made = useMadeQuizzes(savedMessages);
+  const messages = made.map((message, index) => message.role === "USER"
+    ? message
+    : shownReply(message, made[index - 1], streaming && index === made.length - 1));
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isPinnedToBottomRef = useRef(true);
   const previousMessageCountRef = useRef(messages.length);
@@ -142,8 +161,8 @@ export function StudyPartnerMessageThread({
       return;
     }
 
-    const isNewMessage = messages.length > previousMessageCountRef.current;
-    previousMessageCountRef.current = messages.length;
+    const isNewMessage = made.length > previousMessageCountRef.current;
+    previousMessageCountRef.current = made.length;
 
     if (isNewMessage) {
       isPinnedToBottomRef.current = true;
@@ -152,7 +171,7 @@ export function StudyPartnerMessageThread({
     if (isPinnedToBottomRef.current) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, variant]);
+  }, [made, variant]);
 
   if (variant === "immersive") {
     return (
@@ -173,7 +192,7 @@ export function StudyPartnerMessageThread({
           </div>
         ) : (
           <div className="mx-auto flex w-full max-w-[700px] flex-col gap-[22px] pb-4 pt-7">
-            {messages.map((message) => {
+            {messages.map((message, index) => {
               const assistant = message.role === "ASSISTANT";
 
               if (assistant) {
@@ -183,7 +202,8 @@ export function StudyPartnerMessageThread({
                     aria-label="Reply from Thales"
                     className="min-w-0 text-reading text-body"
                   >
-                    {message.content ? (
+                    {/* By the text that arrived: a reply left with nothing to show is not still coming. */}
+                    {made[index].content && (message.content || !(streaming && index === made.length - 1)) ? (
                       <>
                         {onAskAboutSelection ? (
                           <AskAboutSelection onAsk={onAskAboutSelection}>

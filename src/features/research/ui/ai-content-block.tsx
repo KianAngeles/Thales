@@ -1,12 +1,14 @@
 import { useId } from "react";
-import type { DraftAssistMode } from "@prisma/client";
+import type { AiProvider, DraftAssistMode } from "@prisma/client";
+import { writtenByLine } from "@/src/features/research/domain/written-by";
 import { countSectionWords } from "@/src/features/research/domain/section-text";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
 
 // A section's AI text, unmistakably the AI's (R5-8, R5-9).
 //
-// Read-only, in its own tinted, dashed panel under a "Written by AI" heading,
+// Read-only, in its own tinted, dashed panel under a heading naming the AI
+// ("Written by AI" when none was recorded),
 // with the mode that wrote it — Draft or Scaffold, the words §7 uses — and the
 // date AI first wrote in the section, which the database keeps for good. Its
 // words are counted here and never toward the student's target. Nothing in
@@ -25,6 +27,8 @@ export function AiContentBlock({
   projectId,
   aiContent,
   aiContentMode,
+  aiProvider,
+  aiWasBackup,
   aiFirstUsed,
   sources,
 }: {
@@ -32,6 +36,8 @@ export function AiContentBlock({
   aiContent: string;
   /** Which mode wrote the current text: a scaffold or a draft. */
   aiContentMode: DraftAssistMode | null;
+  aiProvider?: AiProvider | null;
+  aiWasBackup?: boolean | null;
   /** When AI first wrote here, formatted on the server in the student's zone. */
   aiFirstUsed: string | null;
   /** Every source in this project: what a citation may resolve to. */
@@ -45,7 +51,7 @@ export function AiContentBlock({
     <section aria-labelledby={headingId} className="min-w-0 space-y-2.5 px-5 py-[18px]">
       <div className="flex min-h-5 flex-wrap items-center gap-2">
         <h3 id={headingId} className="text-meta font-medium text-faint">
-          Written by AI
+          {writtenByLine({ provider: aiContent.length > 0 ? aiProvider : null, wasBackup: aiWasBackup }) ?? "Written by AI"}
         </h3>
         {modeLabel ? (
           <span className="flex h-[18px] items-center rounded-control border border-border-stronger px-1.5 font-mono text-[10px] text-muted">

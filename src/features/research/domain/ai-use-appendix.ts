@@ -1,4 +1,5 @@
-import type { DraftAssistMode } from "@prisma/client";
+import type { AiProvider, DraftAssistMode } from "@prisma/client";
+import { writtenByLine } from "@/src/features/research/domain/written-by";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { outlineTitleLabels } from "@/src/features/research/domain/section-text";
 
@@ -12,6 +13,9 @@ type SectionProvenance = {
   title: string;
   aiStrongestMode: DraftAssistMode | null;
   aiFirstUsedAt: Date | null;
+  /** Who wrote the text there now; not who wrote every version. */
+  aiProvider?: AiProvider | null;
+  aiWasBackup?: boolean | null;
 };
 
 export function buildAiUseAppendix(sections: readonly SectionProvenance[], timeZone?: string | null) {
@@ -25,11 +29,13 @@ export function buildAiUseAppendix(sections: readonly SectionProvenance[], timeZ
         ? "AI produced a structural scaffold"
         : usedAt ? "AI wrote text; the assistance mode is unavailable" : null;
     if (!description) return [];
+    const writtenBy = writtenByLine({ provider: section.aiProvider, wasBackup: section.aiWasBackup });
     return [{
       sectionId: section.id,
       title: labels.get(section.id) ?? section.title,
       description,
       firstUsedOn: usedAt ? getZonedDayKey(usedAt, zone) : null,
+      ...(writtenBy ? { current: `The AI text there now: ${writtenBy}.` } : {}),
     }];
   });
   const empty = "No AI-written text was recorded for these sections.";
@@ -39,7 +45,8 @@ export function buildAiUseAppendix(sections: readonly SectionProvenance[], timeZ
     scope: AI_USE_SCOPE,
     text: [
       ...(entries.length ? entries.map((entry) => entry.title + " — " + entry.description +
-        (entry.firstUsedOn ? " (first recorded " + entry.firstUsedOn + ")." : ".")) : [empty]),
+        (entry.firstUsedOn ? " (first recorded " + entry.firstUsedOn + ")." : ".") +
+        (entry.current ? " " + entry.current : "")) : [empty]),
       "",
       AI_USE_SCOPE,
     ].join("\n"),

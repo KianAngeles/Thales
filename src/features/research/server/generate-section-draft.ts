@@ -12,6 +12,7 @@ import {
   modeAvailability,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
+import { isBackupAi } from "@/src/features/research/domain/written-by";
 import { formatBlockedReason } from "@/src/features/research/domain/part-formats";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { assembleSectionPack } from "@/src/features/research/server/source-pack";
@@ -180,7 +181,9 @@ export async function generateSectionDraft(
       );
 
       // Returned, never written: Coach output is chat (grounding §7).
-      return { coach: { points: metered.value.points } };
+      const { points, provider } = metered.value;
+
+      return { coach: { points, provider, wasBackup: isBackupAi(provider, preferences.preferredProvider) } };
     }
 
     await runMetered(meterInput, async () => {

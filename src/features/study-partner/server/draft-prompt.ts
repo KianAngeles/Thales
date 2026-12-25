@@ -7,6 +7,7 @@ import {
 } from "@/src/lib/ai/grounding/fallback";
 import { requestFits } from "@/src/lib/ai/grounding/provider-fit";
 import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
+import { NO_PAGE_NUMBERS_RULE } from "@/src/lib/ai/unchecked-pages";
 import type { ChatCompletionMessage, OpenAiCompatibleProvider } from "@/src/lib/ai/providers/index";
 import type { GroundingLevel } from "@/src/features/settings/domain/defaults";
 
@@ -62,6 +63,7 @@ export function buildFallbackDraftMessages(
     "- If document material is provided below, stay grounded in it and say plainly when the answer is not supported by that material.",
     "- If no document material is provided, answer in general study mode and do not claim to have read a document.",
     "- Never invent citations or facts.",
+    ...(input.document?.hasOwnRules ? [] : [NO_PAGE_NUMBERS_RULE]),
     // The student's own choice about how far a reply may stray. Only stated
     // when there is a document to stray from; with nothing attached it would
     // be an instruction about a source that does not exist.

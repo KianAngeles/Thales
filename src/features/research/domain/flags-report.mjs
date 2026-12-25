@@ -4,6 +4,7 @@
  * database access here.
  */
 import { createHash } from "node:crypto";
+import { pagesInText, removeUncheckedPages } from "../../../lib/ai/unchecked-pages-core.mjs";
 
 /** Kept in step with REPLY_FLAG_LABELS (reply-flags.ts) by a test. */
 export const FLAG_REASON_LABELS = {
@@ -71,7 +72,9 @@ export function formatFlagsReport({ flags, sources, days }) {
   const lines = [`${flags.length} flag${flags.length === 1 ? "" : "s"} in the last ${days} day${days === 1 ? "" : "s"}, newest first.`, ""];
   for (const flag of newestFirst) {
     const cited = flag.sourceIds.map((id) => oneLine(titles.get(`${flag.userId}:${id}`) ?? "(removed source)"));
-    const reply = oneLine(flag.replyText.length > REPLY_PREVIEW ? flag.replyText.slice(0, REPLY_PREVIEW) + "..." : flag.replyText);
+    // As the student saw it: the stored text keeps its unchecked pages.
+    const shown = removeUncheckedPages(flag.replyText, pagesInText(flag.question));
+    const reply = oneLine(shown.length > REPLY_PREVIEW ? shown.slice(0, REPLY_PREVIEW) + "..." : shown);
     lines.push(
       `${flag.createdAt.toISOString().slice(0, 10)}  ${label(flag.reason)}`,
       `  Note: ${oneLine(flag.note) || "(none)"}`,

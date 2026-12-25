@@ -194,6 +194,7 @@ export function ReviewTab({
                 {appendix.entries.map((entry) => (
                   <li key={entry.sectionId}>{sectionLink(entry.sectionId)}{" — " + entry.description}
                     {entry.firstUsedOn ? " (first recorded " + entry.firstUsedOn + ")." : "."}
+                    {entry.current ? " " + entry.current : null}
                   </li>
                 ))}
               </ul>

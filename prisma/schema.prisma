@@ -1192,8 +1192,12 @@ model ResearchSection {
   /// Mirrors Summary, as ResearchArtifact does: a regeneration bumps the count
   /// and a hand edit stamps editedAt, so "regenerate" can preserve an edited
   /// brief rather than overwriting the student's correction.
-  generationCount Int       @default(0)
+  generationCount Int         @default(0)
   briefEditedAt   DateTime?
+  /// Which AI wrote the brief, and whether it was not the one the student had
+  /// chosen then. Null when there is no AI brief, or it wasn't recorded.
+  briefProvider   AiProvider?
+  briefWasBackup  Boolean?
 
   /// The two halves are stored separately and never merged in the database.
   /// This is what makes the provenance claim in the export true rather than
@@ -1225,6 +1229,10 @@ model ResearchSection {
   /// were numbered: the record of what the model saw. The text itself cites by
   /// stable `[@sourceId]` (R5-5), so it does not need this to be read.
   aiPackSourceIds String[]         @default([])
+  /// Which AI wrote the current aiContent, and whether it was not the one the
+  /// student had chosen then. Null when there is none, or it wasn't recorded.
+  aiProvider      AiProvider?
+  aiWasBackup     Boolean?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1246,9 +1254,9 @@ model ResearchSection {
   /// Restrict: a chapter delete never cascades into student writing in the
   /// database; the delete action removes the parts explicitly after the
   /// student confirms.
-  parentId String?
-  parent   ResearchSection?  @relation("SectionParts", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  parts    ResearchSection[] @relation("SectionParts")
+  parentId        String?
+  parent          ResearchSection?  @relation("SectionParts", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  parts           ResearchSection[] @relation("SectionParts")
   /// The chosen format key for a part (domain/part-formats.ts). Read only
   /// through `resolveFormat`, so a key that is not valid for the slot reads as
   /// the slot's default.
@@ -1288,6 +1296,9 @@ model ResearchArtifact {
 
   model             String
   provider          AiProvider?
+  /// The provider was not the AI the student had chosen when this was written.
+  /// Null: it wasn't recorded.
+  wasBackup         Boolean?
   degradedGrounding Boolean     @default(false)
   generationCount   Int         @default(1)
   /// Set when the student corrected the text. Cleared by a regeneration,

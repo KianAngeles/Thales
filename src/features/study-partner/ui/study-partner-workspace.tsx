@@ -517,6 +517,7 @@ export function StudyPartnerWorkspace({
                 askAboutSelection ? handleAskAboutReplySelection : undefined
               }
               preferredProvider={preferredProvider}
+              streaming={sending}
               messages={localMessages}
             />
           ) : (

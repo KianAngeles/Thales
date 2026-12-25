@@ -1,5 +1,6 @@
 "use server";
 
+import type { AiProvider } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { DraftAssistMode } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
@@ -40,7 +41,7 @@ export type DraftFormState = {
   draftConfirmation?: string;
   updatedQuote?: { sectionId: string; mode: DraftAssistMode; credits: number };
   /** Coach's answer: shown to the student, never written to the section. */
-  coach?: { points: GuidancePoint[] };
+  coach?: { points: GuidancePoint[]; provider?: AiProvider; wasBackup?: boolean };
 };
 
 function readRequest(formData: FormData) {

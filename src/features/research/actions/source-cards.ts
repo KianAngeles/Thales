@@ -29,7 +29,7 @@ import {
   generateSourceCardFromText,
 } from "@/src/features/research/server/source-cards";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
-import { mergeEditedCard, readSourceCard } from "@/src/features/research/domain/source-card";
+import { mergeEditedCard, readEditedCard } from "@/src/features/research/domain/source-card";
 import { MAX_BATCH_WAIT_SECONDS } from "@/src/features/research/domain/limits";
 import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import { getErrorMessage, PublicError } from "@/src/lib/errors";
@@ -587,7 +587,7 @@ export type EditCardFormState = {
  * a generation; this fixes the sentence that is wrong, which is the same trade
  * `updateSummaryAction` makes next door.
  *
- * The payload is parsed through `readSourceCard` rather than trusted, so a
+ * The payload is parsed through `readEditedCard` rather than trusted, so a
  * hand-edited card is the same shape as a generated one — the reduce step in
  * R3 cannot tell them apart, and must not have to.
  */
@@ -610,7 +610,7 @@ export async function updateSourceCardAction(
     return { message: "That card could not be read. Nothing was changed." };
   }
 
-  const card = readSourceCard(payload);
+  const card = readEditedCard(payload);
 
   if (!card) {
     return {
@@ -628,7 +628,7 @@ export async function updateSourceCardAction(
   if (!(await updateSourceCard(
       appUser.id,
       sourceId,
-      mergeEditedCard(source.sourceCard, card),
+      mergeEditedCard(source.sourceCard, card, source.cardEditedAt),
     ))) {
     return { message: "That source could not be found." };
   }

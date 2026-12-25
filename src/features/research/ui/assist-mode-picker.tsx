@@ -28,6 +28,7 @@ import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { RESEARCH_DRAFT_MODE_OPTIONS } from "@/src/features/settings/domain/defaults";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
+import { WrittenBy } from "@/src/features/research/ui/written-by";
 import { Button } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
 
@@ -431,6 +432,8 @@ export function AssistModePicker({
               Questions for you to answer. They aren&apos;t saved, and never go
               into your section.
             </p>
+            <WrittenBy provider={generated.coach.provider} wasBackup={generated.coach.wasBackup}
+              className="text-label text-faint" />
           </div>
 
           {generated.coach.points.length === 0 ? (

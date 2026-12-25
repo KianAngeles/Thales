@@ -5,6 +5,7 @@ import {
 } from "@/src/features/research/domain/limits";
 import type { PaperSectionKind } from "@/src/features/research/domain/paper-sections";
 import { readPartKinds } from "@/src/features/research/domain/read-parts";
+import { removeUncheckedPages } from "@/src/lib/ai/unchecked-pages";
 
 // The cached structured read of one source — the map step in
 // `docs/research/architecture.md` §3, stored in `ResearchSource.sourceCard`.
@@ -32,6 +33,11 @@ export type SourceCardFinding = {
    * plausible page number that sends a student to the wrong paragraph.
    */
   pageRef: string;
+  /**
+   * The student's own page. Absent: saved before this was recorded. Null:
+   * nothing typed. "": cleared, so none is shown.
+   */
+  typedPage?: string | null;
   /** Stable key for this finding on its card. "" on cards made before ids. */
   id: string;
   /**
@@ -148,6 +154,78 @@ export function cardPredatesEmptyFields(
 }
 
 /**
+ * The student's own page for a finding: "" when they cleared it, null when they
+ * have none. On a card edited by hand before `typedPage` existed, `pageRef`
+ * may be theirs, so it is kept as theirs.
+ */
+export function studentPage(cardEditedAt: Date | null, finding: SourceCardFinding): string | null {
+  return finding.typedPage === undefined
+    ? (cardEditedAt && finding.pageRef) || null
+    : finding.typedPage;
+}
+
+/** The card without the bracketed pages inside its text. Findings keep their places. */
+export function cardWithoutPages(card: SourceCard): SourceCard {
+  const strip = (text: string) => removeUncheckedPages(text, []).trim();
+  const { design, sample, instrument, setting, yearOfData } = card.method;
+
+  return {
+    ...card,
+    objective: strip(card.objective),
+    method: {
+      design: strip(design),
+      sample: strip(sample),
+      instrument: strip(instrument),
+      setting: strip(setting),
+      yearOfData: strip(yearOfData),
+    },
+    findings: card.findings.map((finding) => ({ ...finding, claim: strip(finding.claim) })),
+    limitations: card.limitations.map(strip).filter(Boolean),
+    relevanceToQuestion: strip(card.relevanceToQuestion),
+  };
+}
+
+/** The card as it is shown: as saved once edited by hand, when a page may be the student's. */
+export function shownCard(card: SourceCard, cardEditedAt: Date | null): SourceCard {
+  return cardEditedAt ? card : cardWithoutPages(card);
+}
+
+/**
+ * A stored card's findings, each with an id. One from before ids is named by
+ * its place, so every editor opened on the card names it alike. A saved card
+ * always has ids, so a place is only ever given out once per card.
+ */
+export function findingsWithIds(card: Pick<SourceCard, "findings">): SourceCardFinding[] {
+  return card.findings.map((finding, index) => (finding.id ? finding : { ...finding, id: `old-${index}` }));
+}
+
+export type EditedCard = Omit<SourceCard, "findings"> & {
+  /** `openedPage`: the student's page when the editor opened. Never stored. */
+  findings: (SourceCardFinding & { openedPage?: string })[];
+};
+
+/** The card an editor sent, read as safely as a stored one. */
+export function readEditedCard(value: unknown): EditedCard | null {
+  const card = readSourceCard(value);
+  const sent = asRecord(value)?.findings;
+
+  if (!card || !Array.isArray(sent)) {
+    return card;
+  }
+
+  // The reader drops findings with no claim, so drop the same ones here.
+  const opened = sent
+    .map(asRecord)
+    .filter((entry) => readText(entry?.claim))
+    .map((entry) => readText(entry?.openedPage));
+
+  return {
+    ...card,
+    findings: card.findings.map((finding, index) => ({ ...finding, openedPage: opened[index] })),
+  };
+}
+
+/**
  * A student's edited card laid over the stored one.
  *
  * Locations are the locator's, never the client's: `id`, `quote`, `pdfPage`
@@ -155,41 +233,94 @@ export function cardPredatesEmptyFields(
  * `pageCount` and `printedPages` only from the stored card. A finding with no
  * known id (new, or an id used twice) gets a fresh id and no location. The
  * stored rules version is kept: an edit does not add quotes.
+ *
+ * `pageRef` is the stored one too. The editor always sends `typedPage`: null for
+ * a page field left alone, which keeps the stored page. No key at all means an
+ * editor opened before `typedPage` existed, whose page field is `pageRef`.
+ * `editedAt` is when the stored card was last edited by hand.
  */
 export function mergeEditedCard(
   stored: unknown,
-  edited: SourceCard,
+  edited: EditedCard,
+  editedAt: Date | null,
   newId: () => string = () => crypto.randomUUID(),
 ): SourceCard & { rulesVersion: number } {
   const previous = readSourceCard(stored);
-  const known = new Map(
-    (previous?.findings ?? []).filter((f) => f.id).map((f) => [f.id, f]),
-  );
-  const used = new Set<string>();
-
-  const findings = edited.findings.map((finding): SourceCardFinding => {
-    const match = known.get(finding.id);
-
-    if (match && !used.has(match.id)) {
-      used.add(match.id);
-
-      return {
-        claim: finding.claim,
-        pageRef: finding.pageRef,
-        id: match.id,
-        quote: match.quote,
-        pdfPage: match.pdfPage,
-        section: match.section,
-      };
+  const storedFindings = previous ? findingsWithIds(previous) : [];
+  const known = new Map(storedFindings.map((f) => [f.id, f]));
+  const used = new Set<SourceCardFinding>();
+  const take = (found: SourceCardFinding | undefined) => {
+    if (!found || used.has(found)) {
+      return undefined;
     }
+
+    used.add(found);
+    return found;
+  };
+  const matches = edited.findings.map((finding) => take(known.get(finding.id)));
+
+  // Only an editor from before `typedPage`, opened on a card from before ids,
+  // names no finding at all. Its findings have to be guessed.
+  const unnamed = edited.findings.every((finding) => !finding.id);
+  const oldEditor = edited.findings.every((finding) => finding.typedPage === undefined);
+  const samePageOnly = (sent: SourceCardFinding, f: SourceCardFinding) =>
+    f.claim !== sent.claim && f.pageRef === sent.pageRef;
+  const sameFinding: ((sent: SourceCardFinding, f: SourceCardFinding) => boolean)[] = [
+    (sent, f) => f.claim === sent.claim && f.pageRef === sent.pageRef,
+    // It may have changed `pageRef` itself.
+    (sent, f) => f.claim === sent.claim,
+    // Reworded, or new. A checked place belongs to its own claim, so it is never passed on.
+    (sent, f) =>
+      sent.pageRef !== "" && samePageOnly(sent, f) && !f.quote && f.pdfPage === null && !f.section,
+  ];
+
+  for (const same of unnamed && oldEditor ? sameFinding : []) {
+    edited.findings.forEach((finding, index) => {
+      matches[index] ??= take(storedFindings.find((f) => !used.has(f) && same(finding, f)));
+    });
+  }
+
+  const pageFor = (
+    sent: EditedCard["findings"][number],
+    match: SourceCardFinding | undefined,
+  ): Pick<SourceCardFinding, "pageRef" | "typedPage"> => {
+    const pageRef = match?.pageRef ?? "";
+
+    if (typeof sent.typedPage === "string") {
+      return { pageRef, typedPage: sent.typedPage };
+    }
+
+    if (sent.typedPage === undefined && !match) {
+      // Beside findings with ids, one without was added by the student. Any
+      // other may be from a card since regenerated: nobody can tell whose page
+      // it is, so it stays shown without being called theirs.
+      return sent.pageRef && (sent.id || unnamed)
+        ? { pageRef: sent.pageRef }
+        : { pageRef, typedPage: sent.pageRef || null };
+    }
+
+    // Matched by a guess at its page alone, so the same goes for it.
+    if (unnamed && oldEditor && match && samePageOnly(sent, match) && typeof match.typedPage !== "string") {
+      return { pageRef };
+    }
+
+    if (sent.typedPage === undefined && sent.pageRef !== pageRef) {
+      return { pageRef, typedPage: sent.pageRef };
+    }
+
+    return { pageRef, typedPage: (match ? studentPage(editedAt, match) : null) ?? (sent.openedPage || null) };
+  };
+
+  const findings = edited.findings.map((finding, index): SourceCardFinding => {
+    const match = matches[index];
 
     return {
       claim: finding.claim,
-      pageRef: finding.pageRef,
-      id: newId(),
-      quote: "",
-      pdfPage: null,
-      section: null,
+      ...pageFor(finding, match),
+      id: match?.id || newId(),
+      quote: match?.quote ?? "",
+      pdfPage: match?.pdfPage ?? null,
+      section: match?.section ?? null,
     };
   });
 
@@ -296,9 +427,14 @@ function readFindings(value: unknown): SourceCardFinding[] {
       continue;
     }
 
+    const typed = record?.typedPage;
+
     findings.push({
       claim,
       pageRef: readText(record?.pageRef),
+      ...(typed === null || typeof typed === "string"
+        ? { typedPage: typed === null ? null : readText(typed) }
+        : {}),
       id: readText(record?.id),
       quote: readText(record?.quote),
       pdfPage: readPositiveInteger(record?.pdfPage),

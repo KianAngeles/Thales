@@ -74,7 +74,8 @@ export function buildProjectMarkdown(input: {
       for (const entry of input.appendix.entries) {
         const when = entry.firstUsedOn ? " (first recorded " + entry.firstUsedOn + ")" : "";
         const title = entry.title;
-        lines.push("- " + markdownText(title) + " — " + entry.description + when + ".");
+        const current = entry.current ? " " + entry.current : "";
+        lines.push("- " + markdownText(title) + " — " + entry.description + when + "." + current);
       }
     } else {
       lines.push(input.appendix.empty);
