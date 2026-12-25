@@ -17,6 +17,7 @@ import {
 } from "@/src/features/study-partner/ui/quiz-offer-action";
 import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
 import {
+  shownReply,
   StudyPartnerMarkdown,
   TypingIndicator,
 } from "@/src/features/study-partner/ui/study-partner-message-thread";
@@ -554,7 +555,7 @@ export function ChatWidget({
         </div>
       ) : null}
 
-      {messages.map((message) =>
+      {messages.map((message, index) =>
         message.role === "USER" ? (
           <div key={message.id} className="flex justify-end">
             <p className="max-w-[85%] whitespace-pre-wrap rounded-card bg-surface-2 px-3.5 py-2 text-ui leading-6 text-foreground">
@@ -569,7 +570,9 @@ export function ChatWidget({
                   {message.quizOffer ? (
                     <QuizOfferText content={message.content} />
                   ) : (
-                    <StudyPartnerMarkdown content={message.content} />
+                    <StudyPartnerMarkdown
+                      content={shownReply(message, messages[index - 1], sending && index === messages.length - 1).content}
+                    />
                   )}
                 </AskAboutSelection>
                 {message.quiz ? (
