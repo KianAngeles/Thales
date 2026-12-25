@@ -184,8 +184,8 @@ export function LiteratureMatrix({
                 <td className="px-3 py-3 text-ui leading-6 text-muted">
                   {row.findings.length > 0 ? (
                     <ul className="space-y-1">
-                      {row.findings.map((finding) => (
-                        <li key={finding}>{finding}</li>
+                      {row.findings.map((finding, index) => (
+                        <li key={`${index}:${finding}`}>{finding}</li>
                       ))}
                     </ul>
                   ) : (

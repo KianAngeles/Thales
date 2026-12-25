@@ -128,26 +128,25 @@ describe("saving a hand-edited card", () => {
     expect(JSON.stringify(saved)).not.toContain("openedPage");
   });
 
-  it("keeps a page typed in another tab for a finding reworded in this one, on a card from before ids", async () => {
+  it("keeps a page typed in another tab for a finding reworded in this one", async () => {
     mocks.readOwnedSource.mockResolvedValue({
       id: "s1", projectId: "p1", cardEditedAt: new Date("2026-12-25"),
       sourceCard: { objective: "O", findings: [
-        { claim: "A", id: "n1", pageRef: "", typedPage: "p. 9" }, { claim: "B", id: "n2", pageRef: "p. 1", typedPage: "p. 10" },
-        { claim: "C", id: "n3", pageRef: "p. 1", typedPage: null },
+        { claim: "A", id: "old-0", pageRef: "", typedPage: "p. 9" }, { claim: "B", id: "old-1", pageRef: "p. 1", typedPage: "p. 10" },
+        { claim: "C", id: "old-2", pageRef: "p. 1", typedPage: null },
       ] },
     });
 
     // B was removed here, so its page must not land on C.
     await submit({ objective: "O", findings: [
-      { claim: "A reworded", openedClaim: "A", id: "", pageRef: "", typedPage: null },
-      { claim: "C reworded", openedClaim: "C", id: "", pageRef: "p. 1", typedPage: null },
+      { claim: "A reworded", id: "old-0", pageRef: "", typedPage: null },
+      { claim: "C reworded", id: "old-2", pageRef: "p. 1", typedPage: null },
     ] });
 
     const [, , saved] = mocks.updateSourceCard.mock.calls[0];
 
     expect(saved.findings.map((finding: { id: string; typedPage: unknown }) => [finding.id, finding.typedPage]))
-      .toEqual([["n1", "p. 9"], ["n3", null]]);
-    expect(JSON.stringify(saved)).not.toContain("openedClaim");
+      .toEqual([["old-0", "p. 9"], ["old-2", null]]);
   });
 
   it("makes no model call", async () => {

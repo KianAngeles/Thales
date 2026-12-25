@@ -190,9 +190,18 @@ export function shownCard(card: SourceCard, cardEditedAt: Date | null): SourceCa
   return cardEditedAt ? card : cardWithoutPages(card);
 }
 
+/**
+ * A stored card's findings, each with an id. One from before ids is named by
+ * its place, so every editor opened on the card names it alike. A saved card
+ * always has ids, so a place is only ever given out once per card.
+ */
+export function findingsWithIds(card: Pick<SourceCard, "findings">): SourceCardFinding[] {
+  return card.findings.map((finding, index) => (finding.id ? finding : { ...finding, id: `old-${index}` }));
+}
+
 export type EditedCard = Omit<SourceCard, "findings"> & {
-  /** What the editor opened with: the student's own page, and the claim. Never stored. */
-  findings: (SourceCardFinding & { openedPage?: string; openedClaim?: string })[];
+  /** `openedPage`: the student's page when the editor opened. Never stored. */
+  findings: (SourceCardFinding & { openedPage?: string })[];
 };
 
 /** The card an editor sent, read as safely as a stored one. */
@@ -208,11 +217,11 @@ export function readEditedCard(value: unknown): EditedCard | null {
   const opened = sent
     .map(asRecord)
     .filter((entry) => readText(entry?.claim))
-    .map((entry) => ({ openedPage: readText(entry?.openedPage), openedClaim: readText(entry?.openedClaim) }));
+    .map((entry) => readText(entry?.openedPage));
 
   return {
     ...card,
-    findings: card.findings.map((finding, index) => ({ ...finding, ...opened[index] })),
+    findings: card.findings.map((finding, index) => ({ ...finding, openedPage: opened[index] })),
   };
 }
 
@@ -237,9 +246,8 @@ export function mergeEditedCard(
   newId: () => string = () => crypto.randomUUID(),
 ): SourceCard & { rulesVersion: number } {
   const previous = readSourceCard(stored);
-  const known = new Map(
-    (previous?.findings ?? []).filter((f) => f.id).map((f) => [f.id, f]),
-  );
+  const storedFindings = previous ? findingsWithIds(previous) : [];
+  const known = new Map(storedFindings.map((f) => [f.id, f]));
   const used = new Set<SourceCardFinding>();
   const take = (found: SourceCardFinding | undefined) => {
     if (!found || used.has(found)) {
@@ -251,21 +259,24 @@ export function mergeEditedCard(
   };
   const matches = edited.findings.map((finding) => take(known.get(finding.id)));
 
-  // An editor opened on a card from before ids sends none, though another tab
-  // may have saved ids since. Beside findings with ids, one without is new.
+  // Only an editor from before `typedPage`, opened on a card from before ids,
+  // names no finding at all. Its findings have to be guessed.
   const unnamed = edited.findings.every((finding) => !finding.id);
-  const sameFinding: ((sent: EditedCard["findings"][number], f: SourceCardFinding) => boolean)[] = [
-    (sent, f) => f.claim === (sent.openedClaim || sent.claim) && f.pageRef === sent.pageRef,
-    // An old editor may have changed `pageRef` itself.
-    (sent, f) => sent.typedPage === undefined && f.claim === sent.claim,
-    // Reworded. A checked place belongs to its own claim, so it is never passed on.
+  const oldEditor = edited.findings.every((finding) => finding.typedPage === undefined);
+  const samePageOnly = (sent: SourceCardFinding, f: SourceCardFinding) =>
+    f.claim !== sent.claim && f.pageRef === sent.pageRef;
+  const sameFinding: ((sent: SourceCardFinding, f: SourceCardFinding) => boolean)[] = [
+    (sent, f) => f.claim === sent.claim && f.pageRef === sent.pageRef,
+    // It may have changed `pageRef` itself.
+    (sent, f) => f.claim === sent.claim,
+    // Reworded, or new. A checked place belongs to its own claim, so it is never passed on.
     (sent, f) =>
-      sent.pageRef !== "" && f.pageRef === sent.pageRef && !f.quote && f.pdfPage === null && !f.section,
+      sent.pageRef !== "" && samePageOnly(sent, f) && !f.quote && f.pdfPage === null && !f.section,
   ];
 
-  for (const same of unnamed ? sameFinding : []) {
+  for (const same of unnamed && oldEditor ? sameFinding : []) {
     edited.findings.forEach((finding, index) => {
-      matches[index] ??= take(previous?.findings.find((f) => !used.has(f) && same(finding, f)));
+      matches[index] ??= take(storedFindings.find((f) => !used.has(f) && same(finding, f)));
     });
   }
 
@@ -280,11 +291,17 @@ export function mergeEditedCard(
     }
 
     if (sent.typedPage === undefined && !match) {
-      // With an id, it was on a card since regenerated: nobody can tell whose
-      // page it is, so it is kept as such. Without one, the student added it.
-      return sent.id && sent.pageRef
+      // Beside findings with ids, one without was added by the student. Any
+      // other may be from a card since regenerated: nobody can tell whose page
+      // it is, so it stays shown without being called theirs.
+      return sent.pageRef && (sent.id || unnamed)
         ? { pageRef: sent.pageRef }
         : { pageRef, typedPage: sent.pageRef || null };
+    }
+
+    // Matched by a guess at its page alone, so the same goes for it.
+    if (unnamed && oldEditor && match && samePageOnly(sent, match) && typeof match.typedPage !== "string") {
+      return { pageRef };
     }
 
     if (sent.typedPage === undefined && sent.pageRef !== pageRef) {

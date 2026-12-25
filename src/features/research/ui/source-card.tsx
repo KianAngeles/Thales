@@ -211,8 +211,8 @@ export function SourceCardView({
       {card.limitations.length > 0 ? (
         <Section title="Limitations the paper states">
           <ul className="space-y-1.5">
-            {card.limitations.map((limitation) => (
-              <li key={limitation} className="text-ui leading-7 text-muted">
+            {card.limitations.map((limitation, index) => (
+              <li key={`${index}:${limitation}`} className="text-ui leading-7 text-muted">
                 {limitation}
               </li>
             ))}

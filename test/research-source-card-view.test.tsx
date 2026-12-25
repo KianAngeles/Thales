@@ -2,8 +2,10 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { buildMatrix } from "@/src/features/research/domain/matrix";
 import { EMPTY_SOURCE_CARD } from "@/src/features/research/domain/source-card";
 import { SourceCardView } from "@/src/features/research/ui/source-card";
+import { LiteratureMatrix } from "@/src/features/research/ui/literature-matrix";
 import { SourceCardPanel } from "@/src/features/research/ui/source-card-editor";
 
 const save = vi.hoisted(() => vi.fn<(state: unknown, data: FormData) => Promise<object>>(async () => ({})));
@@ -195,9 +197,23 @@ describe("the page beside a finding", () => {
     expect(findings.map((finding: { typedPage?: string }) => finding.typedPage)).toEqual([
       "", "p. 3", null, "p. 12",
     ]);
-    expect(findings.map((finding: { openedClaim?: string }) => finding.openedClaim)).toEqual([
-      "Located.", "Unlocated.", "Typed.", undefined,
-    ]);
+    expect(findings.map((finding: { id: string }) => finding.id)).toEqual(["a", "b", "c", ""]);
+  });
+
+  it("names findings from before ids by their place, and a new one not at all", async () => {
+    save.mockClear();
+    render(
+      <SourceCardPanel sourceId="s1" card={{ ...card, findings: card.findings.map((finding) => ({ ...finding, id: "" })) }}
+        pageSource={pageSource} blocker={null} canReadPdfDirectly={false} cardCredits={4}>
+        <p>card</p>
+      </SourceCardPanel>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Add a finding" }));
+    fireEvent.change(screen.getByLabelText("Finding 3"), { target: { value: "New." } });
+
+    expect((await saved()).map((finding: { id: string }) => finding.id)).toEqual(["old-1", "old-2", ""]);
   });
 
   it("sends along the pages kept on a card edited by hand before pages were told apart", async () => {
@@ -240,6 +256,30 @@ describe("a page the AI wrote inside the card's own text", () => {
     expect(text).toContain("412 teachers");
     expect(text).toContain("Direct.");
     expect(text).not.toMatch(/\((?:p\.|page)/);
+  });
+
+  it("may leave two entries reading the same, which both still show", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const blank = { pageRef: "", id: "", quote: "", pdfPage: null, section: null };
+      const same = {
+        ...EMPTY_SOURCE_CARD,
+        findings: [{ ...blank, claim: "Same (p. 1)." }, { ...blank, claim: "Same (p. 2)." }],
+        limitations: ["Small (p. 1).", "Small (p. 2)."],
+      };
+      render(
+        <>
+          <SourceCardView card={same} pageSource={pageSource} provider={null} degradedGrounding={false} generatedAt={null} editedAt={null} />
+          <LiteratureMatrix projectTitle="P" rows={buildMatrix([{
+            id: "s1", title: "T", authors: [], year: 2020, access: "FULL_TEXT", state: "READ", sourceCard: same, cardEditedAt: null,
+          }])} />
+        </>,
+      );
+      expect(screen.getAllByText("Same.")).toHaveLength(4);
+      expect(error.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("stays on a card edited by hand, since the student may have written it", () => {

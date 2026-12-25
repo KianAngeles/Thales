@@ -10,6 +10,7 @@ vi.mock("@/src/lib/db/client", () => ({
   prisma: { researchSource: { findMany: mocks.findMany } },
 }));
 
+import { segmentResearchChatCitations, storeFindingCitations } from "@/src/features/research/domain/chat-citations";
 import { findingPage } from "@/src/features/research/domain/finding-page";
 import { findingLocation } from "@/src/features/research/domain/finding-location";
 import {
@@ -147,7 +148,7 @@ describe("saving an edited card", () => {
     const old = stored([{ claim: "A", pageRef: "p. 1" }, { claim: "B", pageRef: "p. 2" }]);
     const merged = mergeEditedCard(
       old,
-      sent([{ claim: "B reworded", pageRef: "p. 2" }, { claim: "A", pageRef: "p. 1" }]),
+      sent([{ claim: "B reworded", pageRef: "p. 2", id: "old-1" }, { claim: "A", pageRef: "p. 1", id: "old-0" }]),
       EDITED,
       ids(),
     );
@@ -174,30 +175,82 @@ describe("saving an edited card", () => {
       { claim: "A", pageRef: "p. 1" }, { claim: "B", pageRef: "p. 1" },
       { claim: "C", pageRef: "" }, { claim: "D", pageRef: "p. 4" },
     ];
+    // Today's editor names each by its place in the stored list.
+    const opened = legacy.map((entry, index) => ({ ...entry, id: `old-${index}` }));
     const firstTab = () => mergeEditedCard(
       stored(legacy),
-      sent(legacy.map((entry, index) => ({ ...entry, typedPage: ["p. 9", null, "p. 11", ""][index] }))),
+      sent(opened.map((entry, index) => ({ ...entry, typedPage: ["p. 9", null, "p. 11", ""][index] }))),
       null,
       ids(),
     );
 
     it("keeps the pages the first tab saved, repeated and missing pageRefs included", () => {
       const first = firstTab();
-      const second = mergeEditedCard(first, sent(legacy), EDITED, ids());
+      const second = mergeEditedCard(first, sent(opened), EDITED, ids());
 
       expect(second.findings.map((f) => f.typedPage)).toEqual(["p. 9", null, "p. 11", ""]);
+      expect(first.findings.map((f) => f.id)).toEqual(["old-0", "old-1", "old-2", "old-3"]);
       expect(second.findings.map((f) => f.id)).toEqual(first.findings.map((f) => f.id));
     });
 
-    it("still finds a reworded finding by its page, and gives a removed one's to nobody", () => {
+    it("still finds a reworded finding, and gives a removed one's to nobody", () => {
       const second = mergeEditedCard(
         firstTab(),
-        sent([{ claim: "A reworded", pageRef: "p. 1" }, legacy[1], { claim: "New", typedPage: "p. 20" }]),
+        sent([{ ...opened[0], claim: "A reworded" }, opened[1], { claim: "New", typedPage: "p. 20" }]),
         EDITED,
         ids(),
       );
 
       expect(second.findings.map((f) => f.typedPage)).toEqual(["p. 9", null, "p. 20"]);
+    });
+
+    it("keeps a page typed on a finding both tabs reworded, with no AI page to know it by", () => {
+      const first = mergeEditedCard(
+        stored(legacy),
+        sent(opened.map((entry, index) => index === 2 ? { ...entry, claim: "C, first tab", typedPage: "p. 11" } : entry)),
+        null,
+        ids(),
+      );
+      const second = mergeEditedCard(first, sent([{ ...opened[2], claim: "C, second tab" }]), EDITED, ids());
+
+      expect(second.findings.map((f) => [f.claim, f.typedPage])).toEqual([["C, second tab", "p. 11"]]);
+    });
+
+    it.each([
+      ["one reworded", "B, first tab", null],
+      ["both reworded and typed", "B, first tab", "p. 10"],
+    ])("gives no finding the page of another removed since, %s", (_name, claim, typedPage) => {
+      const first = mergeEditedCard(
+        stored(legacy),
+        sent([{ ...opened[0], claim: "A, first tab", typedPage: "p. 9" }, { ...opened[1], claim, typedPage }]),
+        null,
+        ids(),
+      );
+      const second = mergeEditedCard(first, sent([opened[1]]), EDITED, ids());
+
+      expect(second.findings.map((f) => [f.claim, f.typedPage])).toEqual([["B", typedPage]]);
+    });
+
+    it("gives a position to one finding only, and none on a card that has ids", () => {
+      const twice = mergeEditedCard(stored(legacy), sent([opened[0], { ...opened[0], claim: "Copy" }]), EDITED, ids());
+
+      expect(twice.findings.map((f) => [f.id, f.typedPage])).toEqual([["old-0", "p. 1"], ["new-1", null]]);
+
+      const located = stored([{ claim: "Real", pageRef: "p. 5", id: "r1", quote: "q", pdfPage: 4, typedPage: "p. 8" }]);
+      const claimed = mergeEditedCard(located, sent([opened[0]]), EDITED, ids());
+
+      expect(claimed.findings[0]).toMatchObject({ id: "new-1", pageRef: "", typedPage: null, quote: "", pdfPage: null });
+    });
+
+    it("works as a chat citation's finding id and keeps its printed page", () => {
+      const stable = storeFindingCitations("Rose [S1.2].", ["s1"], { s1: ["old-0", "old-1"] });
+
+      expect(stable).toBe("Rose [@s1#old-1].");
+      expect(segmentResearchChatCitations(stable, ["s1"]).filter((part) => part.kind === "citation")).toHaveLength(1);
+
+      const card = { ...stored([{ claim: "A", id: "old-0", pdfPage: 4 }]), printedPages: { "old-0": "345" } };
+
+      expect(mergeEditedCard(card, sent([{ claim: "A", id: "old-0" }]), EDITED).printedPages).toEqual({ "old-0": "345" });
     });
 
     it("does the same for an old editor", () => {
@@ -209,7 +262,7 @@ describe("saving an edited card", () => {
     it("never gives another finding's checked place to a claim that only shares its page", () => {
       const merged = mergeEditedCard(
         stored([{ claim: "Regenerated", pageRef: "p. 1", id: "r", quote: "q", pdfPage: 4 }]),
-        sent([{ claim: "A", pageRef: "p. 1", openedPage: "p. 1" }]),
+        sent([{ claim: "A", pageRef: "p. 1", id: "old-0", openedPage: "p. 1" }]),
         null,
         ids(),
       );
@@ -269,6 +322,32 @@ describe("saving an edited card", () => {
       );
 
       expect(merged.findings.map((f) => [f.pageRef, f.typedPage])).toEqual([["p. 1", "p. 2"], ["p. 2", "p. 1"]]);
+    });
+
+    it("keeps a page visible, unattributed, when only the page matches a card from before ids", () => {
+      const card = stored([{ claim: "A", pageRef: "p. 1" }, { claim: "B", pageRef: "p. 2" }, { claim: "C", pageRef: "p. 3" }]);
+      const save = (findings: Sent[]) => mergeEditedCard(card, sentByOldEditor(findings), null, ids());
+
+      for (const [merged, expected] of [
+        [save([{ claim: "A", pageRef: "p. 1" }, { claim: "New", pageRef: "p. 2" }]), [null, "p. 2"]],
+        [save([{ claim: "B", pageRef: "p. 2" }, { claim: "C reworded", pageRef: "p. 1" }]), [null, "p. 1"]],
+        [save([{ claim: "A reworded", pageRef: "p. 2" }, { claim: "B reworded", pageRef: "p. 2" }]), ["p. 2", "p. 2"]],
+      ] as const) {
+        expect(pages(merged)).toEqual(expected);
+        expect(merged.findings.filter((f) => typeof f.typedPage === "string")).toEqual([]);
+      }
+    });
+
+    it("does not call an unmatched page the student's when the card had no ids", () => {
+      const merged = mergeEditedCard(
+        stored([{ claim: "Regenerated", pageRef: "p. 5", id: "r1" }]),
+        sentByOldEditor([{ claim: "A", pageRef: "p. 77" }, { claim: "No page" }]),
+        null,
+        ids(),
+      );
+
+      expect(merged.findings.map((f) => [f.pageRef, f.typedPage])).toEqual([["p. 77", undefined], ["", null]]);
+      expect(pages(merged)).toEqual(["p. 77", null]);
     });
 
     it("keeps showing a page nobody can place once the card was regenerated, without calling it the student's", () => {

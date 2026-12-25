@@ -10,6 +10,7 @@ import {
 import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
 import {
   EMPTY_SOURCE_CARD,
+  findingsWithIds,
   studentPage,
   type EditedCard,
   type SourceCard,
@@ -240,7 +241,7 @@ export function SourceCardPanel({
 }
 
 /** `page` is the page field, `shownPage` what it opened with, `openedPage` that when it was the student's own. */
-type DraftFinding = SourceCardFinding & { page: string; shownPage: string; openedPage?: string; openedClaim?: string };
+type DraftFinding = SourceCardFinding & { page: string; shownPage: string; openedPage?: string };
 
 /**
  * Correcting the card by hand.
@@ -271,14 +272,13 @@ function CardEditor({
   const [draft, setDraft] = useState<Omit<SourceCard, "findings"> & { findings: DraftFinding[] }>(
     () => ({
       ...card,
-      findings: card.findings.map((finding) => {
+      findings: findingsWithIds(card).map((finding) => {
         const page = findingPage(pageSource, card, finding) ?? "";
 
         return {
           ...finding,
           page,
           shownPage: page,
-          openedClaim: finding.claim,
           openedPage: studentPage(pageSource.cardEditedAt, finding) || undefined,
         };
       }),
