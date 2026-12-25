@@ -199,6 +199,14 @@ export function findingsWithIds(card: Pick<SourceCard, "findings">): SourceCardF
   return card.findings.map((finding, index) => (finding.id ? finding : { ...finding, id: `old-${index}` }));
 }
 
+/** When a card was last read by an AI and last edited by hand. Every write to a card changes one of them. */
+export type CardTimes = { cardGeneratedAt: Date | null; cardEditedAt: Date | null };
+
+/** Names the card a page was showing, so a save can tell that it has changed since. */
+export function cardVersion({ cardGeneratedAt, cardEditedAt }: CardTimes): string {
+  return `${cardGeneratedAt?.getTime() ?? "none"}-${cardEditedAt?.getTime() ?? "none"}`;
+}
+
 export type EditedCard = Omit<SourceCard, "findings"> & {
   /** `openedPage`: the student's page when the editor opened. Never stored. */
   findings: (SourceCardFinding & { openedPage?: string })[];

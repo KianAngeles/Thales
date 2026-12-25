@@ -150,7 +150,7 @@ describe("the page beside a finding", () => {
   function openEditor() {
     save.mockClear();
     render(
-      <SourceCardPanel sourceId="s1" card={card} pageSource={pageSource} blocker={null}
+      <SourceCardPanel sourceId="s1" card={card} cardVersion="v1" pageSource={pageSource} blocker={null}
         canReadPdfDirectly={false} cardCredits={4}>
         <p>card</p>
       </SourceCardPanel>,
@@ -204,7 +204,7 @@ describe("the page beside a finding", () => {
     save.mockClear();
     render(
       <SourceCardPanel sourceId="s1" card={{ ...card, findings: card.findings.map((finding) => ({ ...finding, id: "" })) }}
-        pageSource={pageSource} blocker={null} canReadPdfDirectly={false} cardCredits={4}>
+        cardVersion="v1" pageSource={pageSource} blocker={null} canReadPdfDirectly={false} cardCredits={4}>
         <p>card</p>
       </SourceCardPanel>,
     );
@@ -219,7 +219,7 @@ describe("the page beside a finding", () => {
   it("sends along the pages kept on a card edited by hand before pages were told apart", async () => {
     save.mockClear();
     render(
-      <SourceCardPanel sourceId="s1" card={card} pageSource={{ ...pageSource, cardEditedAt: new Date() }} blocker={null}
+      <SourceCardPanel sourceId="s1" card={card} cardVersion="v1" pageSource={{ ...pageSource, cardEditedAt: new Date() }} blocker={null}
         canReadPdfDirectly={false} cardCredits={4}>
         <p>card</p>
       </SourceCardPanel>,
@@ -293,7 +293,7 @@ describe("a page the AI wrote inside the card's own text", () => {
   it("is still in the editor, and is saved unless the student removes it", async () => {
     save.mockClear();
     render(
-      <SourceCardPanel sourceId="s1" card={card} pageSource={pageSource} blocker={null}
+      <SourceCardPanel sourceId="s1" card={card} cardVersion="v1" pageSource={pageSource} blocker={null}
         canReadPdfDirectly={false} cardCredits={4}>
         <p>card</p>
       </SourceCardPanel>,
@@ -307,5 +307,45 @@ describe("a page the AI wrote inside the card's own text", () => {
       objective: card.objective, method: card.method, limitations: card.limitations,
       findings: [{ claim: "Scores rose (p. 12)." }, { claim: "(p. 13)" }],
     });
+  });
+});
+
+describe("an editor whose card changed in another tab", () => {
+  const CHANGED = "This card changed since you opened it. Copy what you need, then reload the page.";
+  const card = { ...EMPTY_SOURCE_CARD, objective: "First" };
+  const panel = (objective: string, version: string) => (
+    <SourceCardPanel sourceId="s1" card={{ ...card, objective }} cardVersion={version} pageSource={pageSource} blocker={null}
+      canReadPdfDirectly={false} cardCredits={4}>
+      <p>card</p>
+    </SourceCardPanel>
+  );
+  const objective = () => screen.getByLabelText("What the paper set out to do") as HTMLTextAreaElement;
+
+  it("sends the version it opened with, and keeps what was typed when it is refused", async () => {
+    save.mockReset().mockResolvedValue({ message: CHANGED });
+    const { rerender } = render(panel("First", "v1"));
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+    fireEvent.change(objective(), { target: { value: "Mine" } });
+    // The page refreshed behind the open editor.
+    rerender(panel("Newer", "v2"));
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+
+    expect(await screen.findByText(CHANGED)).toBeTruthy();
+    expect(save.mock.calls[0][1].get("cardVersion")).toBe("v1");
+    expect(objective().value).toBe("Mine");
+  });
+
+  it("sends the page's new version the next time it opens", async () => {
+    save.mockReset().mockResolvedValue({ saved: true });
+    const { rerender } = render(panel("First", "v1"));
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await screen.findByRole("button", { name: "Correct this card" });
+    rerender(panel("First", "v2"));
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][1].get("cardVersion")).toBe("v2");
   });
 });

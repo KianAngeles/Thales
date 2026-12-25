@@ -80,6 +80,8 @@ const source = {
   title: "Teacher workload and burnout",
   documentId: "d1",
   sourceCard: null,
+  cardGeneratedAt: null,
+  cardEditedAt: null,
   document: {
     id: "d1",
     extractionStatus: DocumentExtractionStatus.READY,
@@ -127,7 +129,7 @@ beforeEach(() => {
   mocks.isGeminiConfigured.mockReturnValue(true);
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
   mocks.estimateGeneration.mockReturnValue({ credits: 1 });
-  mocks.saveSourceCard.mockResolvedValue(true);
+  mocks.saveSourceCard.mockResolvedValue("saved");
   mocks.generateSourceCardFromText.mockResolvedValue(run);
   mocks.generateSourceCardFromPdf.mockResolvedValue({
     ...run,
@@ -265,6 +267,7 @@ describe("the card is cached, and never regenerated implicitly", () => {
         model: "groq-test",
         degradedGrounding: true,
       }),
+      source,
     );
   });
 
@@ -289,7 +292,7 @@ describe("the card is cached, and never regenerated implicitly", () => {
       sourceCard: { objective: "Already here." },
     });
 
-    await generateSourceCardAction({}, form({ regenerate: "true" }));
+    await generateSourceCardAction({}, form({ regenerate: "true", cardVersion: "none-none" }));
 
     expect(mocks.runMetered).toHaveBeenCalledTimes(1);
   });
@@ -360,6 +363,7 @@ describe("the Gemini opt-in states its cost first", () => {
       "user-1",
       "s1",
       expect.objectContaining({ provider: "GEMINI", degradedGrounding: false }),
+      expect.objectContaining({ id: "s1", cardGeneratedAt: null, cardEditedAt: null }),
     );
   });
 });

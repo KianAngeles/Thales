@@ -147,7 +147,7 @@ beforeEach(() => {
     usage: {},
   }));
   mocks.generateSourceCardFromText.mockResolvedValue(run);
-  mocks.saveSourceCard.mockResolvedValue(true);
+  mocks.saveSourceCard.mockResolvedValue("saved");
   mocks.getUsageSnapshotForUser.mockResolvedValue({
     remainingCredits: 640,
     allowanceCredits: 1000,
@@ -253,7 +253,7 @@ describe("one step of the batch", () => {
       expect.objectContaining({ feature: UsageFeature.RESEARCH_SOURCE_CARD }),
       expect.any(Function),
     );
-    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s1", run);
+    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s1", run, expect.anything());
     expect(result).toEqual({
       status: "saved",
       sourceId: "s1",
@@ -266,7 +266,7 @@ describe("one step of the batch", () => {
   it("passes over the sources the page has already skipped", async () => {
     await nextCard("p1", ["s1"]);
 
-    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run);
+    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run, expect.anything());
   });
 
   it("says done when nothing is left", async () => {
@@ -285,7 +285,7 @@ describe("one step of the batch", () => {
   it("reads only the chosen sources when onlySourceIds is given", async () => {
     const result = await nextCard("p1", [], ["s3", "elsewhere"]);
 
-    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s3", run);
+    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s3", run, expect.anything());
     expect(result).toMatchObject({ status: "saved", sourceId: "s3", remaining: 0 });
   });
 
@@ -295,9 +295,9 @@ describe("one step of the batch", () => {
 
   it("treats an empty or malformed onlySourceIds as absent", async () => {
     await nextCard("p1", [], []);
-    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
+    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run, expect.anything());
     await nextCard("p1", [], "s3" as unknown as string[]);
-    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
+    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run, expect.anything());
   });
 
   it("refuses a project that is not the caller's, before any provider", async () => {
@@ -312,7 +312,7 @@ describe("one step of the batch", () => {
   it("ignores a skip list that is not a list of strings", async () => {
     await nextCard("p1", [42, null, "s1"] as never);
 
-    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run);
+    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run, expect.anything());
   });
 });
 

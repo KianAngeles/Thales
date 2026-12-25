@@ -38,6 +38,7 @@ import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 export function SourceCardPanel({
   sourceId,
   card,
+  cardVersion,
   pageSource,
   blocker,
   canReadPdfDirectly,
@@ -48,6 +49,8 @@ export function SourceCardPanel({
 }: {
   sourceId: string;
   card: SourceCard | null;
+  /** Which version of the card this page shows. Sent back, so an old tab never overwrites a newer one. */
+  cardVersion: string;
   /** Decides which page each finding shows. */
   pageSource: FindingPageSource;
   /** Why the ordinary card action cannot run, from `getSourceCardBlocker`. */
@@ -84,6 +87,7 @@ export function SourceCardPanel({
       <CardEditor
         sourceId={sourceId}
         card={card ?? EMPTY_SOURCE_CARD}
+        cardVersion={cardVersion}
         pageSource={pageSource}
         state={editState}
         formAction={saveEdit}
@@ -116,6 +120,7 @@ export function SourceCardPanel({
         {!blocker ? (
           <form action={generate}>
             <input type="hidden" name="sourceId" value={sourceId} />
+            <input type="hidden" name="cardVersion" value={cardVersion} />
             {card ? <input type="hidden" name="regenerate" value="true" /> : null}
             <input type="hidden" name="quotedCredits" value={reading.price} />
             <PricedSubmitButton
@@ -144,6 +149,7 @@ export function SourceCardPanel({
               </p>
               <form action={generate} className="flex flex-wrap gap-3">
                 <input type="hidden" name="sourceId" value={sourceId} />
+                <input type="hidden" name="cardVersion" value={cardVersion} />
                 <input type="hidden" name="regenerate" value="true" />
                 <input type="hidden" name="quotedCredits" value={reading.price} />
                 <PricedSubmitButton
@@ -176,6 +182,7 @@ export function SourceCardPanel({
           ) : (
             <form action={generate}>
               <input type="hidden" name="sourceId" value={sourceId} />
+              <input type="hidden" name="cardVersion" value={cardVersion} />
               <input type="hidden" name="regenerate" value="true" />
               <input type="hidden" name="quotedCredits" value={reading.price} />
               <PricedSubmitButton
@@ -193,6 +200,7 @@ export function SourceCardPanel({
         {canReadPdfDirectly ? (
           <form action={generateDirect} onSubmit={() => setConfirmDismissed(false)}>
             <input type="hidden" name="sourceId" value={sourceId} />
+            <input type="hidden" name="cardVersion" value={cardVersion} />
             <Button
               type="submit"
               variant="secondary"
@@ -218,6 +226,7 @@ export function SourceCardPanel({
           onSubmit={() => setConfirmDismissed(true)}
         >
           <input type="hidden" name="sourceId" value={sourceId} />
+          <input type="hidden" name="cardVersion" value={cardVersion} />
           <input type="hidden" name="confirmed" value="true" />
           <input type="hidden" name="quotedCredits" value={direct.price} />
           <Button
@@ -253,6 +262,7 @@ type DraftFinding = SourceCardFinding & { page: string; shownPage: string; opene
 function CardEditor({
   sourceId,
   card,
+  cardVersion,
   pageSource,
   state,
   formAction,
@@ -261,6 +271,7 @@ function CardEditor({
 }: {
   sourceId: string;
   card: SourceCard;
+  cardVersion: string;
   pageSource: FindingPageSource;
   state: EditCardFormState;
   formAction: (payload: FormData) => void;
@@ -284,6 +295,8 @@ function CardEditor({
       }),
     }),
   );
+  // Kept with the draft: the page may refresh behind an open editor.
+  const [openedVersion] = useState(cardVersion);
   const submitted: EditedCard = {
     ...draft,
     findings: draft.findings.map(({ page, shownPage, ...finding }) => ({
@@ -296,6 +309,7 @@ function CardEditor({
   return (
     <form action={formAction} className="space-y-5">
       <input type="hidden" name="sourceId" value={sourceId} />
+      <input type="hidden" name="cardVersion" value={openedVersion} />
       <input type="hidden" name="card" value={JSON.stringify(submitted)} />
 
       {state.message ? (

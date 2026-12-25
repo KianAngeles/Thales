@@ -29,7 +29,12 @@ import {
   generateSourceCardFromText,
 } from "@/src/features/research/server/source-cards";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
-import { mergeEditedCard, readEditedCard } from "@/src/features/research/domain/source-card";
+import {
+  cardVersion,
+  mergeEditedCard,
+  readEditedCard,
+  type CardTimes,
+} from "@/src/features/research/domain/source-card";
 import { MAX_BATCH_WAIT_SECONDS } from "@/src/features/research/domain/limits";
 import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
 import { getErrorMessage, PublicError } from "@/src/lib/errors";
@@ -86,13 +91,31 @@ function cardMeter(appUser: { id: string; timeZone: string | null }, estimate: U
 /** Called inside the metered work, so a card that can't be kept costs nothing. */
 async function keepCard(
   userId: string,
-  sourceId: string,
+  /** As it was before the reading started. */
+  source: CardTimes & { id: string },
   card: Parameters<typeof saveSourceCard>[2],
 ) {
-  if (!(await saveSourceCard(userId, sourceId, card))) {
+  const written = await saveSourceCard(userId, source.id, card, source);
+
+  if (written === "changed") {
+    throw new PublicError(
+      "This card changed while the AI was reading the paper, so the new reading wasn't saved. You weren't charged. Reload the page to see the latest card.",
+      "CONFLICT",
+    );
+  }
+
+  if (written === "missing") {
     throw new PublicError("That source could not be found.", "NOT_FOUND");
   }
 }
+
+/** Whether the page a form came from was showing the card as it is now. */
+function showsCurrentCard(formData: FormData, source: CardTimes) {
+  return formData.get("cardVersion") === cardVersion(source);
+}
+
+const OLD_PAGE_MESSAGE =
+  "This card changed since you opened this page. Nothing was read and you weren't charged. Reload the page, then try again.";
 
 export async function generateSourceCardAction(
   _prevState: SourceCardFormState,
@@ -125,6 +148,10 @@ export async function generateSourceCardAction(
     };
   }
 
+  if (source.sourceCard && !showsCurrentCard(formData, source)) {
+    return { message: OLD_PAGE_MESSAGE };
+  }
+
   if (
     !source.document ||
     source.document.extractionStatus !== DocumentExtractionStatus.READY
@@ -149,7 +176,7 @@ export async function generateSourceCardAction(
     await runMetered(cardMeter(appUser, estimate), async () =>
       keepCard(
         appUser.id,
-        source.id,
+        source,
         await generateSourceCardFromText(
           {
             title: source.title,
@@ -219,6 +246,10 @@ export async function generateSourceCardFromPdfAction(
     };
   }
 
+  if (source.sourceCard && !showsCurrentCard(formData, source)) {
+    return { message: OLD_PAGE_MESSAGE };
+  }
+
   const estimate = cardEstimate();
 
   if (formData.get("confirmed") !== "true") {
@@ -258,7 +289,7 @@ export async function generateSourceCardFromPdfAction(
     await runMetered(cardMeter(appUser, estimate), async () =>
       keepCard(
         appUser.id,
-        source.id,
+        source,
         await generateSourceCardFromPdf({
           title: source.title,
           extractedText: "",
@@ -511,7 +542,7 @@ export async function generateNextMissingCardAction(
         (await readPreferences(appUser.id)).preferredProvider,
       );
 
-      await keepCard(appUser.id, source.id, card);
+      await keepCard(appUser.id, source, card);
 
       return card.partialRead;
     });
@@ -625,12 +656,24 @@ export async function updateSourceCardAction(
     return { message: "That source could not be found." };
   }
 
-  if (!(await updateSourceCard(
-      appUser.id,
-      sourceId,
-      mergeEditedCard(source.sourceCard, card, source.cardEditedAt),
-    ))) {
+  // An editor opened before versions were sent has none, so it is refused too.
+  const written = showsCurrentCard(formData, source)
+    ? await updateSourceCard(
+        appUser.id,
+        sourceId,
+        mergeEditedCard(source.sourceCard, card, source.cardEditedAt),
+        source,
+      )
+    : "changed";
+
+  if (written === "missing") {
     return { message: "That source could not be found." };
+  }
+
+  if (written === "changed") {
+    return {
+      message: "This card changed since you opened it. Copy what you need, then reload the page.",
+    };
   }
 
   revalidatePath(`/research/${source.projectId}`);

@@ -491,6 +491,9 @@ describe("ownership on the entry points added since", () => {
   // id needs one of these. These five arrived with the card and metadata work
   // and had none.
 
+  /** The card as the caller read it. */
+  const READ = { cardGeneratedAt: new Date("2026-12-20T00:00:00.000Z"), cardEditedAt: null };
+
   it("scopes saving a card to both source and user", async () => {
     await saveSourceCard("user-1", "s1", {
       value: { objective: "O" },
@@ -498,10 +501,10 @@ describe("ownership on the entry points added since", () => {
       model: "groq-test",
       degradedGrounding: true,
       partialRead: false,
-    });
+    }, READ);
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+      expect.objectContaining({ where: { id: "s1", userId: "user-1", ...READ } }),
     );
   });
 
@@ -512,7 +515,7 @@ describe("ownership on the entry points added since", () => {
       model: "groq-test",
       degradedGrounding: true,
       partialRead: false,
-    });
+    }, READ);
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -530,7 +533,7 @@ describe("ownership on the entry points added since", () => {
       model: "groq-test",
       degradedGrounding: true,
       partialRead: true,
-    });
+    }, READ);
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -540,17 +543,17 @@ describe("ownership on the entry points added since", () => {
   });
 
   it("scopes a hand-corrected card to both source and user", async () => {
-    await updateSourceCard("user-1", "s1", { objective: "O" });
+    await updateSourceCard("user-1", "s1", { objective: "O" }, READ);
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+      expect.objectContaining({ where: { id: "s1", userId: "user-1", ...READ } }),
     );
   });
 
   it("keeps the partial-read flag through a hand correction", async () => {
     // Correcting what a card says does not read the middle of the paper the
     // model never saw, so the edit must not clear the warning about it.
-    await updateSourceCard("user-1", "s1", { objective: "O" });
+    await updateSourceCard("user-1", "s1", { objective: "O" }, READ);
 
     const [{ data }] = mocks.updateMany.mock.calls.at(-1)!;
     expect(data).not.toHaveProperty("cardPartialRead");
