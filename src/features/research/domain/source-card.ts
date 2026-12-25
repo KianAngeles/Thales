@@ -191,8 +191,8 @@ export function shownCard(card: SourceCard, cardEditedAt: Date | null): SourceCa
 }
 
 export type EditedCard = Omit<SourceCard, "findings"> & {
-  /** `openedPage`: the student's page when the editor opened. Never stored. */
-  findings: (SourceCardFinding & { openedPage?: string })[];
+  /** What the editor opened with: the student's own page, and the claim. Never stored. */
+  findings: (SourceCardFinding & { openedPage?: string; openedClaim?: string })[];
 };
 
 /** The card an editor sent, read as safely as a stored one. */
@@ -208,11 +208,11 @@ export function readEditedCard(value: unknown): EditedCard | null {
   const opened = sent
     .map(asRecord)
     .filter((entry) => readText(entry?.claim))
-    .map((entry) => readText(entry?.openedPage));
+    .map((entry) => ({ openedPage: readText(entry?.openedPage), openedClaim: readText(entry?.openedClaim) }));
 
   return {
     ...card,
-    findings: card.findings.map((finding, index) => ({ ...finding, openedPage: opened[index] })),
+    findings: card.findings.map((finding, index) => ({ ...finding, ...opened[index] })),
   };
 }
 
@@ -254,8 +254,8 @@ export function mergeEditedCard(
   // An editor opened on a card from before ids sends none, though another tab
   // may have saved ids since. Beside findings with ids, one without is new.
   const unnamed = edited.findings.every((finding) => !finding.id);
-  const sameFinding: ((sent: SourceCardFinding, f: SourceCardFinding) => boolean)[] = [
-    (sent, f) => f.claim === sent.claim && f.pageRef === sent.pageRef,
+  const sameFinding: ((sent: EditedCard["findings"][number], f: SourceCardFinding) => boolean)[] = [
+    (sent, f) => f.claim === (sent.openedClaim || sent.claim) && f.pageRef === sent.pageRef,
     // An old editor may have changed `pageRef` itself.
     (sent, f) => sent.typedPage === undefined && f.claim === sent.claim,
     // Reworded. A checked place belongs to its own claim, so it is never passed on.

@@ -182,6 +182,7 @@ describe("the page beside a finding", () => {
   it("sends only the pages the student changed, including a cleared one and a new finding's", async () => {
     openEditor();
     fireEvent.change(field(1), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Finding 1"), { target: { value: "Reworded." } });
     fireEvent.change(field(2), { target: { value: "p. 3" } });
     fireEvent.change(field(3), { target: { value: "p. 10" } });
     fireEvent.change(field(3), { target: { value: "p. 9" } });
@@ -193,6 +194,9 @@ describe("the page beside a finding", () => {
 
     expect(findings.map((finding: { typedPage?: string }) => finding.typedPage)).toEqual([
       "", "p. 3", null, "p. 12",
+    ]);
+    expect(findings.map((finding: { openedClaim?: string }) => finding.openedClaim)).toEqual([
+      "Located.", "Unlocated.", "Typed.", undefined,
     ]);
   });
 

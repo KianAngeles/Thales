@@ -240,7 +240,7 @@ export function SourceCardPanel({
 }
 
 /** `page` is the page field, `shownPage` what it opened with, `openedPage` that when it was the student's own. */
-type DraftFinding = SourceCardFinding & { page: string; shownPage: string; openedPage?: string };
+type DraftFinding = SourceCardFinding & { page: string; shownPage: string; openedPage?: string; openedClaim?: string };
 
 /**
  * Correcting the card by hand.
@@ -278,6 +278,7 @@ function CardEditor({
           ...finding,
           page,
           shownPage: page,
+          openedClaim: finding.claim,
           openedPage: studentPage(pageSource.cardEditedAt, finding) || undefined,
         };
       }),
