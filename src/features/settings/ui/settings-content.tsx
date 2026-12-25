@@ -13,7 +13,7 @@ import { StudyReviewSection } from "@/src/features/settings/ui/sections/study-re
 import { UsageSection } from "@/src/features/settings/ui/sections/usage";
 import { OWNER_SETTINGS_GROUP } from "@/src/features/settings/ui/settings-sections";
 import { SettingsShell } from "@/src/features/settings/ui/settings-shell";
-import { isInviteOnly, isOwnerEmail } from "@/src/server/auth/access";
+import { isInviteOnly, isOwnerEmail, needsInvite } from "@/src/server/auth/access";
 import { getGoogleAuthState } from "@/src/server/auth/google-config";
 import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
 import {
@@ -175,6 +175,7 @@ export async function SettingsContent({
       <PlanSection usage={usage} timeZone={timeZone} />
       <DataPrivacySection
         accountDeletionEnabled={isSupabaseAdminConfigured()}
+        needsNewInvite={needsInvite(appUser.email)}
         storageUsedBytes={storageUsedBytes}
       />
       {invites ? <InvitesSection invites={invites} inviteOnly={isInviteOnly()} /> : null}

@@ -8,9 +8,13 @@ import { OwnPdfs } from "@/src/features/legal/ui/own-pdfs";
 import { getStartPathForUser } from "@/src/features/settings/server/read";
 import { DeleteMyAccount } from "@/src/features/settings/ui/data-privacy-rows";
 import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
+import { needsInvite } from "@/src/server/auth/access";
 import { getSignedInRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
 import { getCurrentUserState } from "@/src/server/auth/session";
 import { Button, buttonVariants } from "@/src/ui/button";
+
+/** The notices that send someone to this step. The rest are for signing in. */
+const STEP_NOTICES = ["terms-changed", "file-unavailable"];
 
 export default async function OnboardingPage(props: {
   searchParams: Promise<{ next?: string; notice?: string }>;
@@ -35,7 +39,7 @@ export default async function OnboardingPage(props: {
     redirect(getSignedInRedirect(next, await getStartPathForUser(currentUser.appUser.id)));
   }
 
-  const notice = getAuthNotice(searchParams.notice);
+  const notice = STEP_NOTICES.includes(searchParams.notice ?? "") ? getAuthNotice(searchParams.notice) : undefined;
   const pdfs = await listOwnPdfs(currentUser.appUser.id);
   // Not on a phone, where each choice has its own line.
   const separator = <span aria-hidden="true" className="hidden text-faint sm:inline">·</span>;
@@ -69,7 +73,10 @@ export default async function OnboardingPage(props: {
           Download my data
         </a>
         {separator}
-        <DeleteMyAccount accountDeletionEnabled={isSupabaseAdminConfigured()} />
+        <DeleteMyAccount
+          accountDeletionEnabled={isSupabaseAdminConfigured()}
+          needsNewInvite={needsInvite(currentUser.appUser.email)}
+        />
       </div>
 
       <OwnPdfs pdfs={pdfs} />

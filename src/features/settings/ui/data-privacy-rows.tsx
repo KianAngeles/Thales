@@ -177,6 +177,7 @@ function DestructiveRow({
 
 export function DataPrivacyRows({
   accountDeletionEnabled,
+  needsNewInvite,
 }: {
   /**
    * False when no service role key is configured. The row is disabled rather
@@ -184,6 +185,8 @@ export function DataPrivacyRows({
    * would look like a policy, and this is a deployment gap.
    */
   accountDeletionEnabled: boolean;
+  /** Adds to the account dialog that coming back takes a new invite. */
+  needsNewInvite?: boolean;
 }) {
   const { show } = useToast();
 
@@ -226,16 +229,18 @@ export function DataPrivacyRows({
         }
       />
 
-      <DeleteAccountRow accountDeletionEnabled={accountDeletionEnabled} />
+      <DeleteAccountRow accountDeletionEnabled={accountDeletionEnabled} needsNewInvite={needsNewInvite} />
     </>
   );
 }
 
 function DeleteAccountRow({
   accountDeletionEnabled,
+  needsNewInvite,
   opener,
 }: {
   accountDeletionEnabled: boolean;
+  needsNewInvite?: boolean;
   opener?: (open: () => void) => ReactNode;
 }) {
   return (
@@ -248,7 +253,10 @@ function DeleteAccountRow({
       }
       buttonLabel="Delete account"
       dialogTitle="Delete your account?"
-      dialogDescription="Your documents, decks, quizzes, chats, progress, settings, and the sign-in itself are all deleted. Nothing is recoverable and support cannot restore it. Export first if you want a copy. This cannot be undone."
+      dialogDescription={
+        "Your documents, decks, quizzes, chats, progress, settings, and the sign-in itself are all deleted. Nothing is recoverable and support cannot restore it. Export first if you want a copy. This cannot be undone." +
+        (needsNewInvite ? " You'll need a new invite to come back." : "")
+      }
       confirmPhrase={DELETE_ACCOUNT_PHRASE}
       disabled={!accountDeletionEnabled}
       action={deleteAccountAction}
@@ -267,14 +275,17 @@ function DeleteAccountRow({
 /** The same deletion as a plain button, for the step before using Thales. */
 export function DeleteMyAccount({
   accountDeletionEnabled,
+  needsNewInvite,
 }: {
   accountDeletionEnabled: boolean;
+  needsNewInvite?: boolean;
 }) {
   const reasonId = useId();
 
   return (
     <DeleteAccountRow
       accountDeletionEnabled={accountDeletionEnabled}
+      needsNewInvite={needsNewInvite}
       opener={(open) => (
         <>
           <Button

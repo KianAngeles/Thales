@@ -40,6 +40,8 @@ vi.mock("@/src/lib/db/client", () => {
     document: { deleteMany: vi.fn(), findMany: mocks.documentFindMany },
     collection: { deleteMany: vi.fn() },
     user: { deleteMany: mocks.userDeleteMany },
+    // Account deletion's invite: test/invite-only-sign-in.test.ts.
+    $executeRaw: async () => 0,
     $transaction: (work: (tx: unknown) => unknown) => mocks.transaction(() => work(prisma)),
   };
   return { prisma };
@@ -184,7 +186,7 @@ describe("deleting the account with a research project present", () => {
     mocks.storageRemove.mockReset();
     mocks.logError.mockReset();
     mocks.logWarn.mockReset();
-    mocks.requireUser.mockResolvedValue({ id: "user-1" });
+    mocks.requireUser.mockResolvedValue({ id: "user-1", email: "sam@example.com" });
     mocks.getOptionalUser.mockResolvedValue({ id: "auth-1" });
     mocks.documentFindMany.mockResolvedValue([]);
     mocks.userDeleteMany.mockResolvedValue({ count: 1 });

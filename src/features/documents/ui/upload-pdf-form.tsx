@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useId, useRef } from "react";
 import {
   uploadPdfDocumentAction,
   type UploadDocumentFormState,
 } from "@/src/features/documents/actions/uploads";
 import { useRegisterDocumentsUploadHandler } from "@/src/features/documents/ui/documents-upload-context";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import { UploadProgress, usePdfUpload } from "@/src/features/documents/ui/upload-progress";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
@@ -22,6 +23,7 @@ export function UploadPdfForm({
   );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const privateNoteId = useId();
 
   const attachFile = useCallback((file: File) => {
     // Off while a file is being sent, so the form keeps showing that file.
@@ -81,12 +83,15 @@ export function UploadPdfForm({
           accept="application/pdf,.pdf"
           required
           disabled={pending}
+          aria-describedby={privateNoteId}
           className="h-auto px-3 py-3 file:mr-4 file:rounded-full file:border file:border-border file:bg-surface-2 file:px-4 file:py-2 file:text-ui file:font-semibold file:text-foreground"
         />
         {!pending && state.fieldErrors?.file ? (
           <span role="alert" className="text-ui text-warning">{state.fieldErrors.file}</span>
         ) : null}
       </label>
+
+      <PrivateDetailsNote id={privateNoteId} />
 
       <p className="text-ui leading-6 text-muted">
         Up to 20 MB. Text is read from the PDF as it uploads so you can search

@@ -2,6 +2,7 @@
 
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import { sendPdf, type UploadStep } from "@/src/features/documents/ui/send-pdf";
 import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 import { UploadBar, uploadStepText } from "@/src/features/documents/ui/upload-progress";
@@ -344,8 +345,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
         <div className="flex flex-wrap items-center gap-1.5">
           {textMode ? <Menu trigger={<ComposerIcon type="add" />} triggerLabel="Add to research prompt"
             triggerClassName={control + " w-[30px] justify-center px-0 text-muted"} panelClassName={menuPanel}
+            header={<PrivateDetailsNote id="research-composer-private" className="px-2.5 pb-1 pt-1.5" />}
             align="start" portal open={menu === "add"} onOpenChange={(open) => setMenu(open ? "add" : null)}>
-            <MenuItem onSelect={() => { setMenu(null); fileInput.current?.click(); }} disabled={pending || Boolean(merge)}>
+            <MenuItem onSelect={() => { setMenu(null); fileInput.current?.click(); }} disabled={pending || Boolean(merge)}
+              describedBy="research-composer-private">
               <ComposerIcon type="file" /> Upload a PDF
             </MenuItem>
             <MenuItem onSelect={() => { setMenu(null); setMode("search"); prefill("doi:", true); }} disabled={pending}>

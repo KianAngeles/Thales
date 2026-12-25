@@ -12,6 +12,7 @@ import {
   uploadPdfForComposerAction,
   type ComposerUploadState,
 } from "@/src/features/documents/actions/uploads";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import { UploadStatus, uploadStepText, usePdfUpload } from "@/src/features/documents/ui/upload-progress";
 import { AttachmentCard } from "@/src/features/study-partner/ui/attachment-card";
 import {
@@ -382,6 +383,7 @@ export function StudyPartnerComposer({
                 type="button"
                 role="menuitem"
                 disabled={uploading}
+                aria-describedby="study-partner-private-details"
                 onClick={() => fileInputRef.current?.click()}
                 className={menuItemClassName}
               >
@@ -393,6 +395,7 @@ export function StudyPartnerComposer({
                 {uploadStep ? uploadStepText(uploadStep) : uploading ? "Uploading..." : "Upload a new PDF"}
               </button>
             </div>
+            <PrivateDetailsNote id="study-partner-private-details" className="px-2.5 pb-1.5 pt-1" />
           </div>
         ) : null}
 

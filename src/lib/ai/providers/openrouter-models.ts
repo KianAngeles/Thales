@@ -8,6 +8,7 @@ import { env } from "@/src/lib/config/env";
  * There is no default on purpose: free OpenRouter models get retired without
  * notice, and the ones left mostly train on prompts, so it is used only when someone
  * has picked a model in the environment. One setting is enough for both jobs.
+ * Update the privacy page before turning this on.
  */
 export function openRouterModels() {
   const chat = env.openrouterChatModel?.trim();

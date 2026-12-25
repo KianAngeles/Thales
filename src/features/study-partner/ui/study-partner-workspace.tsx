@@ -19,6 +19,7 @@ import {
   type StudyContextDocument,
 } from "@/src/features/study-partner/ui/study-context-header";
 import { StudyIntentPrompts } from "@/src/features/study-partner/ui/study-intent-prompts";
+import { PRIVATE_DETAILS_TEXT } from "@/src/features/documents/ui/private-details-note";
 import { FileDropOverlay } from "@/src/ui/file-drop-overlay";
 import { useFileDragAndDrop } from "@/src/ui/hooks/use-file-drag-and-drop";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
@@ -474,7 +475,7 @@ export function StudyPartnerWorkspace({
       <FileDropOverlay
         active={isDraggingOver}
         title="Drop your PDF to attach it"
-        description="Release to attach it to this conversation."
+        description={`Release to attach it to this conversation. ${PRIVATE_DETAILS_TEXT}`}
       />
 
       <StudyContextHeader

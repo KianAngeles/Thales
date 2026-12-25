@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import { ResearchNoteKind } from "@prisma/client";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import {
   deleteNoteAction,
   updateNoteAction,
@@ -134,6 +135,7 @@ function NoteRow({
   const [editing, setEditing] = useOpenUntilSaved(editState);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [kind, setKind] = useState(note.kind);
+  const privateNoteId = useId();
 
   const hidden = (
     <>
@@ -182,7 +184,9 @@ function NoteRow({
             maxLength={NOTE_CONTENT_MAX_LENGTH}
             rows={5}
             required
+            aria-describedby={privateNoteId}
           />
+          <PrivateDetailsNote id={privateNoteId} />
           {editState.fieldErrors?.content ? (
             <p className="text-ui text-warning">{editState.fieldErrors.content}</p>
           ) : null}

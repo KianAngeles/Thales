@@ -234,6 +234,72 @@ const credentials = () => {
   return form;
 };
 
+describe("deleting the account", () => {
+  const saved = async () => (await prisma.invitedEmail.findMany({ orderBy: { email: "asc" } })).map(({ email }) => email);
+  const deleteAccount = async () =>
+    (await import("@/src/features/settings/actions/data-privacy")).deleteAccountAction("delete my account");
+  const sam = viaGoogle(SAM, "sam_lee@example.com");
+
+  it("removes its invite in any letter case, and no one else's", async () => {
+    for (const email of ["sam_lee@example.com", "Sam_Lee@Example.com", "samxlee@example.com", "sam%lee@example.com", "sam@example.com"]) await invite(email);
+    await account(SAM, "SAM_Lee@example.com");
+    signedInAs(sam);
+
+    await expect(deleteAccount()).resolves.toMatchObject({ ok: true });
+    await expect(emails()).resolves.toEqual([]);
+    expect((await saved()).sort()).toEqual(["sam%lee@example.com", "sam@example.com", "samxlee@example.com"]);
+    // So coming back takes a new invite.
+    await expect(comeBackFromGoogle(sam)).resolves.toBe("/login?notice=invite-only");
+  });
+
+  it("removes it while Thales is open to anyone, too", async () => {
+    mocks.inviteOnly = "false";
+    await invite("sam_lee@example.com");
+    await account(SAM, "sam_lee@example.com");
+    signedInAs(sam);
+
+    await expect(deleteAccount()).resolves.toMatchObject({ ok: true });
+    await expect(saved()).resolves.toEqual([]);
+  });
+
+  it("keeps the invite when the account can't be deleted", async () => {
+    await invite("sam_lee@example.com");
+    await account(SAM, "sam_lee@example.com");
+    signedInAs(sam);
+    await db.exec(`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+      CREATE TRIGGER refuse BEFORE DELETE ON "User" FOR EACH ROW EXECUTE FUNCTION refuse()`);
+    try {
+      const before = await everyRow();
+      await expect(deleteAccount()).resolves.toEqual({ message: "Could not delete your account. Nothing was removed — try again in a moment." });
+      await expect(everyRow()).resolves.toEqual(before);
+      expect(deletions()).toEqual([]);
+    } finally {
+      await db.exec('DROP FUNCTION refuse CASCADE');
+    }
+  });
+
+  it("keeps the account when its invite can't be removed", async () => {
+    mocks.inviteOnly = "false";
+    await account(SAM, "sam_lee@example.com");
+    signedInAs(sam);
+
+    await without("InvitedEmail", async () => {
+      await expect(deleteAccount()).resolves.toEqual({ message: "Could not delete your account. Nothing was removed — try again in a moment." });
+    });
+    await expect(emails()).resolves.toEqual(["sam_lee@example.com"]);
+    expect(deletions()).toEqual([]);
+  });
+
+  it("lets the owner back in without an invite", async () => {
+    const owner = viaGoogle(SAM, OWNER);
+    await account(SAM, OWNER);
+    signedInAs(owner);
+
+    await expect(deleteAccount()).resolves.toMatchObject({ ok: true });
+    await expect(comeBackFromGoogle(owner)).resolves.toBe("/onboarding");
+  });
+});
+
 describe("coming back from Google", () => {
   it("makes the account of an invited student, as before", async () => {
     await invite("sam@example.com");

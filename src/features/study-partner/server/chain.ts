@@ -75,12 +75,6 @@ export type StudyPartnerChainInput<T extends SmallerTurn = SmallerTurn> = {
    */
   preferredProvider?: PreferredProvider | undefined;
   grounding?: GroundingLevel | undefined;
-  /**
-   * What the student asked to be called, from `User.displayName`. Undefined
-   * when they have not set one, which is the state the prompts were written
-   * for and the one they fall back to.
-   */
-  displayName?: string | null | undefined;
   /** Research chat preserves a usable partial answer when a provider cuts off. */
   checkCompletion?: boolean;
   /**
@@ -178,7 +172,6 @@ async function* runGeminiAttempt(input: StudyPartnerChainInput) {
     history: input.history,
     navigation: input.navigation,
     grounding: input.grounding,
-    displayName: input.displayName,
     attachedDocument: input.document
       ? buildGeminiDocumentInput(input.document)
       : undefined,

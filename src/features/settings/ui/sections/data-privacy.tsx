@@ -14,9 +14,12 @@ import { buttonVariants } from "@/src/ui/button";
 // because each one is a dialog with typed confirmation.
 export function DataPrivacySection({
   accountDeletionEnabled,
+  needsNewInvite,
   storageUsedBytes,
 }: {
   accountDeletionEnabled: boolean;
+  /** Someone who deletes their account can't come back without a new invite. */
+  needsNewInvite?: boolean;
   /** Null when it could not be read, which leaves the row out. */
   storageUsedBytes: number | null;
 }) {
@@ -60,7 +63,7 @@ export function DataPrivacySection({
         }
       />
 
-      <DataPrivacyRows accountDeletionEnabled={accountDeletionEnabled} />
+      <DataPrivacyRows accountDeletionEnabled={accountDeletionEnabled} needsNewInvite={needsNewInvite} />
     </SettingsSection>
   );
 }

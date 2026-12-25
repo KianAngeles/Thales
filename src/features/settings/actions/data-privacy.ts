@@ -216,7 +216,8 @@ export async function deleteStudyDataAction(
  *
  *   1. The database: `user.deleteMany`, which cascades every table — documents
  *      included — without treating a duplicate request as an error. Only upload
- *      passes stay, without their owner or file name, for the sweep.
+ *      passes stay, without their owner or file name, for the sweep. The
+ *      student's invite goes with it, in any letter case.
  *   2. The Supabase auth user, which needs the service role key.
  *   3. Storage through the admin client, after no live document row can point
  *      at an object being removed.
@@ -255,6 +256,8 @@ export async function deleteAccountAction(
       // The passes outlive the account, so the file's name goes from every one.
       await tx.pendingUpload.updateMany({ where: { userId: appUser.id }, data: { fileName: "" } });
       prepared = true;
+      // Compared exactly: in Prisma's case-insensitive search, _ and % match other emails too.
+      await tx.$executeRaw`DELETE FROM "InvitedEmail" WHERE lower("email") = ${appUser.email.trim().toLowerCase()}`;
       await tx.user.deleteMany({
         where: { id: appUser.id, authUserId: authUser.id },
       });

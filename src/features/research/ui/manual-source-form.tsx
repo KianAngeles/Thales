@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import type { SourceFormState } from "@/src/features/research/actions/sources";
 import {
   MAX_SOURCE_AUTHORS,
@@ -51,6 +52,8 @@ export function ManualSourceForm({
     { family: "", given: "" },
   ]);
 
+  const privateNoteId = useId();
+
   return (
     <form action={formAction} className="space-y-5">
       <input type="hidden" name="projectId" value={projectId} />
@@ -62,11 +65,14 @@ export function ManualSourceForm({
         </p>
       ) : null}
 
+      <PrivateDetailsNote id={privateNoteId} />
+
       <label className="block space-y-2">
         <FieldLabel>Title</FieldLabel>
         <Input
           name="title"
           required
+          aria-describedby={privateNoteId}
           maxLength={SOURCE_TITLE_MAX_LENGTH}
           placeholder="Teacher workload and burnout in public secondary schools"
         />

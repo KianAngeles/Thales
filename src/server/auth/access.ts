@@ -12,7 +12,11 @@ const log = createLogger("access");
 // Kept on the process, not the module: Next can load a module more than once.
 const once = globalThis as typeof globalThis & { ownerEmailMissingLogged?: boolean };
 
-/** Unset or blank means on in production only. `false` is the one way to say off. */
+/**
+ * Unset or blank means on in production only. `false` is the one way to say
+ * off, and it turns on email sign-up.
+ * Update the privacy page before turning this on.
+ */
 export function isInviteOnly(): boolean {
   return env.inviteOnly ? env.inviteOnly !== "false" : isProduction;
 }
@@ -20,6 +24,11 @@ export function isInviteOnly(): boolean {
 export function isOwnerEmail(email: string | null | undefined): boolean {
   // The setting arrives trimmed and in lower case.
   return Boolean(env.ownerEmail) && email?.trim().toLowerCase() === env.ownerEmail;
+}
+
+/** Whether someone with this email can only get in with an invite. */
+export function needsInvite(email: string): boolean {
+  return isInviteOnly() && !isOwnerEmail(email);
 }
 
 /** Throws when the list can't be read, so a failure never lets anyone in. */

@@ -12,9 +12,15 @@ const mocks = vi.hoisted(() => ({
   pdfs: [] as { id: string; title: string }[],
   redirect: vi.fn(),
   deletionReady: true,
+  inviteOnly: "false",
+  ownerEmail: "owner@example.com",
   appUser: { id: "sam", email: "sam@example.com", onboardingCompleted: true, onboardingCompletedAt: null, agreedVersion: null as string | null },
 }));
 
+vi.mock("@/src/lib/config/env", () => ({
+  isProduction: false,
+  env: { get inviteOnly() { return mocks.inviteOnly; }, get ownerEmail() { return mocks.ownerEmail; } },
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // Leaves the page, as the real one does.
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { mocks.redirect(url); throw new Error("left the page"); } }));
@@ -31,6 +37,7 @@ vi.mock("@/src/server/auth/session", () => ({
 }));
 
 import OnboardingPage from "@/app/(auth)/onboarding/page";
+import { getAuthNotice } from "@/src/features/auth/domain/notices";
 import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
 import { ToastProvider } from "@/src/ui/toast-context";
 
@@ -45,8 +52,8 @@ const ADULT = "I'm 18 or older.";
 const TERMS = "I agree to the Terms and have read the Privacy page.";
 const AI = "I understand that Google and Groq process what I send to the AI, and that people at Google may read it. I won't add private details about myself or others.";
 
-const step = async (next?: string) => (
-  <Leaving><ToastProvider>{await OnboardingPage({ searchParams: Promise.resolve({ next }) })}</ToastProvider></Leaving>
+const step = async (next?: string, notice?: string) => (
+  <Leaving><ToastProvider>{await OnboardingPage({ searchParams: Promise.resolve({ next, notice }) })}</ToastProvider></Leaving>
 );
 const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
 const press = () => fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -55,9 +62,37 @@ const words = (node: Element) => (node.textContent ?? "").replace(/\s+/g, " ").t
 beforeEach(() => {
   mocks.deletionReady = true;
   mocks.pdfs = [];
+  mocks.inviteOnly = "false";
+  mocks.ownerEmail = "owner@example.com";
   mocks.updateMany.mockResolvedValue({ count: 1 });
 });
 afterEach(cleanup);
+
+describe("the notice named in the address", () => {
+  it.each(["terms-changed", "file-unavailable"])("shows %s", async (notice) => {
+    render(await step(undefined, notice));
+    expect(screen.getByRole("alert").textContent).toBe(getAuthNotice(notice)!.message);
+  });
+
+  it.each(["account-deleted", "check-email", "invite-only", "google-link-review", "nonsense"])("doesn't show %s, which is for signing in", async (notice) => {
+    render(await step(undefined, notice));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("deleting the account on the step", () => {
+  it.each([
+    ["true", "owner@example.com", true],
+    ["false", "owner@example.com", false],
+    ["true", "sam@example.com", false],
+  ])("says who needs a new invite to come back: invite-only %s, owner %s", async (inviteOnly, ownerEmail, says) => {
+    Object.assign(mocks, { inviteOnly, ownerEmail });
+    render(await step());
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete my account" }));
+    expect(screen.getByRole("dialog").textContent!.includes("This cannot be undone. You'll need a new invite to come back.")).toBe(says);
+  });
+});
 
 describe("the step", () => {
   it("shows the approved words, with no box ticked", async () => {

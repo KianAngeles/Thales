@@ -83,14 +83,17 @@ export function useRowPdfUploads(
 }
 
 /** The button, its hidden picker, the drop hint, and the row's upload error. */
-export function AddPdfButton({ title, upload, disabled, onFile }: {
-  title: string; upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
+export function AddPdfButton({ title, describedBy, upload, disabled, onFile }: {
+  title: string;
+  /** The card's private details note, shown once for all its rows. */
+  describedBy: string;
+  upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const text = upload?.step ? uploadStepText(upload.step) : upload?.busy ? "Adding PDF…" : "Add PDF";
   return (
     <>
-      <Button type="button" variant="secondary" size="sm" className="min-h-11 tabular-nums" aria-label={text + ": " + title}
+      <Button type="button" variant="secondary" size="sm" className="min-h-11 tabular-nums" aria-label={text + ": " + title} aria-describedby={describedBy}
         disabled={disabled || upload?.busy} aria-busy={upload?.busy || undefined} onClick={() => input.current?.click()}>
         {text}
       </Button>

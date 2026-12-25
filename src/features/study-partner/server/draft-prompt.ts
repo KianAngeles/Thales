@@ -6,7 +6,6 @@ import {
   type FallbackGrounding,
 } from "@/src/lib/ai/grounding/fallback";
 import { requestFits } from "@/src/lib/ai/grounding/provider-fit";
-import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
 import { NO_PAGE_NUMBERS_RULE } from "@/src/lib/ai/unchecked-pages";
 import type { ChatCompletionMessage, OpenAiCompatibleProvider } from "@/src/lib/ai/providers/index";
 import type { GroundingLevel } from "@/src/features/settings/domain/defaults";
@@ -20,7 +19,6 @@ export type DraftPromptInput = {
   document?: AiDocumentContext | undefined;
   navigation?: string | undefined;
   grounding?: GroundingLevel | undefined;
-  displayName?: string | null | undefined;
 };
 
 export const houseStyleRules = [
@@ -53,7 +51,6 @@ export function buildFallbackDraftMessages(
   input: DraftPromptInput,
   grounding: FallbackGrounding,
 ): ChatCompletionMessage[] {
-  const nameRule = studentNameRule(input.displayName);
   const systemLines = [
     "You are Thales Study Partner, an AI study assistant inside a document-centered workspace.",
     "Be clear, practical, and academically grounded.",
@@ -68,8 +65,6 @@ export function buildFallbackDraftMessages(
     // when there is a document to stray from; with nothing attached it would
     // be an instruction about a source that does not exist.
     ...(grounding.kind === "text" ? [groundingRule(input.grounding)] : []),
-    // Unlike grounding, this holds whether or not a document is attached.
-    ...(nameRule ? [nameRule] : []),
     "",
     "Your reply is rendered as Markdown. Match the formatting of the example exchange:",
     ...houseStyleRules,

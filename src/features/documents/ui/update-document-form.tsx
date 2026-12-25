@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useId } from "react";
 import {
   updateDocumentAction,
   type DocumentFormState,
 } from "@/src/features/documents/actions/documents";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import { Textarea } from "@/src/ui/textarea";
@@ -29,6 +30,7 @@ export function UpdateDocumentForm({ document, collections }: UpdateDocumentForm
     updateDocumentAction,
     {},
   );
+  const privateNoteId = useId();
 
   return (
     <form action={formAction} className="space-y-4">
@@ -79,6 +81,7 @@ export function UpdateDocumentForm({ document, collections }: UpdateDocumentForm
           name="content"
           defaultValue={document.content}
           required={contentRequired}
+          aria-describedby={privateNoteId}
           placeholder={
             contentRequired
               ? "Paste lecture notes, textbook excerpts, or study material here."
@@ -89,6 +92,8 @@ export function UpdateDocumentForm({ document, collections }: UpdateDocumentForm
           <span className="text-ui text-warning">{state.fieldErrors.content}</span>
         ) : null}
       </label>
+
+      <PrivateDetailsNote id={privateNoteId} />
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <Button type="submit" size="lg" disabled={pending}>

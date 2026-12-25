@@ -61,7 +61,7 @@ import { replyFlagNotice } from "@/src/features/research/domain/reply-flags";
 type Row = { id: string; role: "USER" | "ASSISTANT"; content: string; researchSourceIds?: string[] };
 const project = "project-one";
 const turnFor = async (userId: string, sessionId: string, messageId: string) =>
-  (await buildAskAgainTurn({ userId, displayName: null, projectId: project, projectTitle: "Sleep", sessionId, messageId, mode: "flag" })).turn;
+  (await buildAskAgainTurn({ userId, projectId: project, projectTitle: "Sleep", sessionId, messageId, mode: "flag" })).turn;
 const context = {
   document: { kind: "doc", notes: "", extractedText: "" }, sourceCount: 1, sourceIds: ["s1"], findingIdsBySource: {}, excluded: [],
   availableCount: 1, selection: { ids: ["s1"], mode: "all", reason: "small-project" }, notSent: [],
@@ -188,7 +188,7 @@ describe("buildAskAgainTurn", () => {
 
   it("asks with every paper and no instruction for mode all, flag or not", async () => {
     delete flags.m2;
-    const { turn } = await buildAskAgainTurn({ userId: "owner", displayName: null, projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2", mode: "all" });
+    const { turn } = await buildAskAgainTurn({ userId: "owner", projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2", mode: "all" });
     expect(turn).toEqual({ question: "Does sleep help memory?", reason: "ALL", historyFor: expect.any(Function), instruction: null, givenIds: [] });
     expect(turn!.historyFor(context as never)).toEqual([]);
     expect(mocks.buildContext).toHaveBeenCalledWith("owner", project, "Sleep", { all: true, question: "Does sleep help memory?" });
@@ -378,7 +378,7 @@ describe("asking again using all when no more papers fit", () => {
     notSent: available.filter((id) => !sent.includes(id)).map((id) => ({ id, label: id, cite: id })),
   });
   const papers = (sent: number) => sending(ids(sent));
-  const askAll = { userId: "owner", displayName: null, projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2" } as const;
+  const askAll = { userId: "owner", projectId: project, projectTitle: "Sleep", sessionId: "chat-1", messageId: "m2" } as const;
   const sendAll = (extra: Record<string, unknown> = {}) => ask({ intent: "ask-all", ...extra });
   const quoteAll = () => quote({ mode: "all" });
   const refusal = { message: nothingMoreMessage(7, 12) };

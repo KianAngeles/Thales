@@ -413,6 +413,22 @@ describe("the Settings page", () => {
   });
 });
 
+describe("deleting the account in Settings", () => {
+  it.each([
+    ["sam", "true", true],
+    ["sam", "false", false],
+    ["owner", "true", false],
+  ])("says who needs a new invite to come back: %s, invite-only %s", async (user, inviteOnly, says) => {
+    await invite("sam@example.com");
+    Object.assign(mocks, { user, inviteOnly });
+    render(await SettingsContent({}) as ReactElement);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+    expect(screen.getByRole("dialog").textContent!.includes("This cannot be undone. You'll need a new invite to come back.")).toBe(says);
+    expect(document.body.textContent!.includes("new invite")).toBe(says);
+  });
+});
+
 describe("the section", () => {
   const LONG = `${"a".repeat(64)}@${"long-school-name.".repeat(8)}example.com`;
   const draw = (emails: string[]) => <InvitesSection inviteOnly invites={emails.map((email) => ({ email, joined: email.startsWith("sam") }))} />;

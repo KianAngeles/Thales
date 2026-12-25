@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import type { PaperCardRow, PapersCard } from "@/src/features/research/domain/chat-reply";
 import { paperPageUrl } from "@/src/features/research/domain/reference-fields";
 import { addedAccessLabel, chatCardAccessLabel, LICENCE_NO_COPY_TEXT, scholarAccessLabel, storedAccessLabel } from "@/src/features/research/domain/scholar-access";
@@ -66,14 +67,14 @@ function rowAccessLabel(row: PaperCardRow, outcome: Outcome | undefined) {
 }
 
 /** "Open paper" and "Add PDF" for one row. The whole row is also a drop target. */
-function RowPdfActions({ row, upload, disabled, onFile }: {
-  row: PaperCardRow; upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
+function RowPdfActions({ row, noteId, upload, disabled, onFile }: {
+  row: PaperCardRow; noteId: string; upload: RowUpload | undefined; disabled: boolean; onFile: (file: File) => void;
 }) {
   const url = paperPageUrl(row.landingUrl, row.doi);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-2.5 pl-7">
       {url ? <OpenPaperLink url={url} title={row.title} /> : null}
-      <AddPdfButton title={row.title} upload={upload} disabled={disabled} onFile={onFile} />
+      <AddPdfButton title={row.title} describedBy={noteId} upload={upload} disabled={disabled} onFile={onFile} />
     </div>
   );
 }
@@ -105,6 +106,7 @@ const MAX_REFRESH_WAIT_MS = 5000;
 export function ChatPapersCard({ card: initialCard, projectId, sessionId, messageId, timeZone }: ChatPapersCardProps) {
   const router = useRouter();
   const groupId = useId();
+  const privateNoteId = groupId + "-private";
   const [card, setCard] = useState(initialCard);
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, Outcome>>(new Map());
   const [adding, setAdding] = useState(false);
@@ -262,6 +264,9 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
           ) : null)} />
       ) : null}
       {card.results.length === 0 && card.note ? <p className="px-3.5 py-2.5 text-meta text-muted">{card.note}</p> : null}
+      {card.results.some((row) => needsCopy(outcomes.get(row.key))) ? (
+        <PrivateDetailsNote id={privateNoteId} className="border-b border-border px-3.5 py-2.5" />
+      ) : null}
       {card.results.length > 0 ? <ul className="divide-y divide-border">
         {card.results.map((row, index) => {
           const kind = row.projectMatch?.kind;
@@ -306,7 +311,7 @@ export function ChatPapersCard({ card: initialCard, projectId, sessionId, messag
                 </p>
               ) : null}
               {canUpload ? (
-                <RowPdfActions row={row} upload={uploads.get(row.key)} disabled={adding || reading}
+                <RowPdfActions row={row} noteId={privateNoteId} upload={uploads.get(row.key)} disabled={adding || reading}
                   onFile={(file) => void uploadPdf(row.key, outcome.sourceId, file)} />
               ) : null}
             </li>

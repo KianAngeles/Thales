@@ -34,7 +34,7 @@ vi.mock("@/src/lib/config/env", () => ({
 }));
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: async () => ({ id: mocks.user }),
-  requireAppUser: async () => ({ id: mocks.user }),
+  requireAppUser: async () => ({ id: mocks.user, email: `${mocks.user}@example.test` }),
   requireUser: async () => ({ id: `${mocks.user}-auth` }),
   getOptionalUser: async () => ({ id: `${mocks.user}-auth` }),
 }));
