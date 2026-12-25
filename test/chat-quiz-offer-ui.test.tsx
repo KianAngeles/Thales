@@ -325,6 +325,19 @@ describe.each(Object.entries(surfaces))("an offer in %s", (_name, open) => {
     expect(mocks.applyUsage).toHaveBeenCalledExactlyOnceWith(usage);
   });
 
+  it("says the terms are waiting, and keeps the button and the typed text", async () => {
+    const message = "Agree to the terms to keep using Thales. Reload this page.";
+    accepted = () => Response.json({ message }, { status: 403 });
+    thread = savedThread(offer());
+    const box = await open();
+    fireEvent.input(box, { target: { value: "Why do we sleep?" } });
+    await press();
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect(mocks.promptSignIn).not.toHaveBeenCalled();
+    expect(button().disabled).toBe(false);
+    expect(box.value).toBe("Why do we sleep?");
+  });
+
   it("asks to sign in again when the session ended", async () => {
     accepted = () => Response.json({ message: "Not authenticated." }, { status: 401 });
     await openSaved();

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLEAR_CHATS_PHRASE,
@@ -301,6 +302,9 @@ describe("deleting the account with a research project present", () => {
     expect(result.ok).not.toBe(true);
     expect(result.message).toMatch(/data was deleted/i);
     expect(result.message).toMatch(/sign-in.*could not be removed/i);
+    // The address the terms give.
+    const [address] = /\S+@\S+\w/.exec(readFileSync("docs/legal/terms.md", "utf8"))!;
+    expect(result.message).toMatch(new RegExp(` Contact support at ${address} to finish closing the account\\.$`));
     expect(mocks.signOut).not.toHaveBeenCalled();
   });
 

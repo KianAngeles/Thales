@@ -614,6 +614,17 @@ it("restores the Find papers chip with the draft when a send fails", async () =>
   expect(sentBody(1).intent).toBe("paper-search");
 });
 
+it("says the terms are waiting, and keeps the question", async () => {
+  const message = "Agree to the terms to keep using Thales. Reload this page.";
+  request.mockResolvedValueOnce(Response.json({ message }, { status: 403 }));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "sleep and memory" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(input.value).toBe("sleep and memory");
+});
+
 it("exposes the composer height so a card footer can stick above it", () => {
   let notify: () => void = () => {};
   class FakeObserver {

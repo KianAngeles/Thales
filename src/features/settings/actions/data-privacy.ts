@@ -40,6 +40,8 @@ import { createLogger } from "@/src/lib/logger";
 // the result type, and the comparison live in `src/features/settings/domain/data-privacy.ts` and
 // are imported back here.
 const mistypedPhrase = "That confirmation did not match. Nothing was deleted.";
+/** The address the terms give for problems. */
+const contactAddress = "thales@kianangeles.dev";
 const logger = createLogger("settings.data-privacy");
 
 function accountDeletionPartialMessage(storageWarningCount: number) {
@@ -49,7 +51,7 @@ function accountDeletionPartialMessage(storageWarningCount: number) {
       } also could not be removed from storage.`
     : "";
 
-  return `Your account data was deleted, but the sign-in itself could not be removed.${storageDetail} Contact support to finish closing the account.`;
+  return `Your account data was deleted, but the sign-in itself could not be removed.${storageDetail} Contact support at ${contactAddress} to finish closing the account.`;
 }
 
 /** Double the default, as for deleting a project: a large library takes longer to cascade. */

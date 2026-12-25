@@ -7,7 +7,7 @@ import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 // A chat that is open when the server stops accepting the student: the reason
 // shown must be the real one, and the question must stay in the box.
 
-const mocks = vi.hoisted(() => ({ promptSignIn: vi.fn(), answer: { status: 200, message: "" } }));
+const mocks = vi.hoisted(() => ({ promptSignIn: vi.fn(), answer: { status: 200, message: "" }, load: null as { status: number; message: string } | null }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/library",
@@ -27,13 +27,17 @@ import { StudyPartnerWorkspace } from "@/src/features/study-partner/ui/study-par
 import { ChatWidget } from "@/src/features/study-partner/ui/widget/chat-widget";
 
 const QUESTION = "What is osmosis?";
+const AGREE_FIRST = "Agree to the terms to keep using Thales. Reload this page.";
 
 beforeEach(() => {
   mocks.promptSignIn.mockReset();
+  mocks.load = null;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("/messages")
     ? Response.json({ message: mocks.answer.message }, { status: mocks.answer.status })
-    : Response.json({ sessionId: null, documentId: null, documentTitle: null, messages: [] }))));
+    : mocks.load
+      ? Response.json({ message: mocks.load.message }, { status: mocks.load.status })
+      : Response.json({ sessionId: null, documentId: null, documentTitle: null, messages: [] }))));
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -70,16 +74,49 @@ describe.each(Object.entries(surfaces))("%s", (_name, open) => {
     expect(box.value).toBe(QUESTION);
   });
 
+  it("tells a student the terms are waiting and keeps the question", async () => {
+    const box = await ask(403, AGREE_FIRST);
+
+    expect(screen.getByText(AGREE_FIRST)).toBeTruthy();
+    expect(mocks.promptSignIn).not.toHaveBeenCalled();
+    expect(box.value).toBe(QUESTION);
+  });
+
   it.each([
     [401, "Not authenticated."],
     [401, inviteOnlyMessage],
     [403, "Account is not available."],
-    [403, "Onboarding is not complete."],
+    [401, AGREE_FIRST],
   ])("still asks to sign in again on %i %s", async (status, message) => {
     const box = await ask(status, message);
 
     expect(mocks.promptSignIn).toHaveBeenCalledExactlyOnceWith("Your session ended. Sign in again to keep chatting.");
     expect(screen.queryByText(message)).toBeNull();
     expect(box.value).toBe(QUESTION);
+  });
+});
+
+describe("opening the study helper", () => {
+  it("says the terms are waiting, and keeps what is typed", async () => {
+    mocks.load = { status: 403, message: AGREE_FIRST };
+    const box = await surfaces["the study helper"]();
+    fireEvent.input(box, { target: { value: QUESTION } });
+
+    expect(screen.getByRole("alert").textContent).toBe(AGREE_FIRST);
+    expect(mocks.promptSignIn).not.toHaveBeenCalled();
+    expect(box.value).toBe(QUESTION);
+  });
+
+  it.each([
+    [401, "Not authenticated."],
+    [401, AGREE_FIRST],
+    [403, inviteOnlyMessage],
+    [500, "Something broke."],
+  ])("stays quiet on %i %s", async (status, message) => {
+    mocks.load = { status, message };
+    await surfaces["the study helper"]();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.promptSignIn).not.toHaveBeenCalled();
   });
 });

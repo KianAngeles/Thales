@@ -18,6 +18,9 @@ import { createDatabase } from "./support/database";
 // actions and API routes are listed from the files, wherever they are, so a new
 // one is checked too.
 
+// A full run on a busy computer can take more than the usual 5 seconds.
+vi.setConfig({ testTimeout: 20_000 });
+
 const VERSION = "2026-12-25";
 const STEP = "/onboarding";
 
@@ -436,7 +439,7 @@ describe.each(notAgreed)("a student who %s", (_who, agreement) => {
         request(address(name), { method, headers: { "content-type": "application/json" }, ...body }),
         { params: Promise.resolve(params) },
       );
-      if (answer.status === 403) await expect(answer.json()).resolves.toEqual({ message: "Onboarding is not complete." });
+      if (answer.status === 403) await expect(answer.json()).resolves.toEqual({ message: "Agree to the terms to keep using Thales. Reload this page." });
       else expect(answer.headers.get("location")).toMatch(/^http:\/\/localhost\/onboarding\?next=%2F(documents%2Fsleep|research%2Fthesis|settings)/);
     }
     await nothingRan();

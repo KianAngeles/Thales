@@ -18,6 +18,10 @@ export type AuthNotice = {
 export const inviteOnlyMessage =
   "Thales is invite-only for now. Ask the person who shared it with you for an invite.";
 
+/** For a signed-in student whose open page is older than the terms they must agree to. */
+export const agreeFirstMessage =
+  "Agree to the terms to keep using Thales. Reload this page.";
+
 /**
  * Turns a `?notice=` value into something a person can read.
  *

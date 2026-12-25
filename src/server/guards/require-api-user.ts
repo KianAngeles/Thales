@@ -5,7 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import { mayUseApp } from "@/src/features/legal/domain/agreement";
 import { buildOnboardingRedirect } from "@/src/server/auth/redirects";
 import { getAllowedAppUser } from "@/src/server/auth/access";
-import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
+import { agreeFirstMessage, inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 import {
   applyResponseCookies,
   createRouteHandlerSupabaseClient,
@@ -139,7 +139,7 @@ export async function requireApiUser(
   }
 
   if (!options.beforeAgreeing && !mayUseApp(appUser)) {
-    return reject(403, "Onboarding is not complete.", () =>
+    return reject(403, agreeFirstMessage, () =>
       new URL(buildOnboardingRedirect(next), request.url),
     );
   }

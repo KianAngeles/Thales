@@ -69,6 +69,14 @@ request.
 They are not interchangeable: `session.ts` redirects, and the guard returns a
 response you hand back.
 
+**Nobody uses the app before agreeing to the current terms.** `mayUseApp` in
+`features/legal/domain/agreement.ts` decides, and both guards ask it. Besides
+agreeing itself, only three things work without it: downloading your data,
+opening your own PDFs, and deleting the account. Only for these are there a
+lighter guard, `requireAppUser`, and the route guard's `beforeAgreeing` option.
+Everything else uses the full guards. `test/agreement-gate.test.ts` lists the
+exceptions and fails when a new one appears.
+
 **Every `/api` route must call the guard.** `proxy.ts`'s matcher deliberately
 excludes `/api`, and the onboarding check needs Prisma, which the proxy has no
 business reaching. The exceptions are the sign-in routes, the health check, and the two
@@ -176,7 +184,9 @@ certificate that Supabase signed, for the name in the address, or nothing is
 sent to it. `lib/db/connection.mjs` decides this for the app, the scripts and
 Prisma's command line, so open every new connection through it. Nothing in the
 address or the environment can loosen it. The only exception is a database on
-this computer: `localhost`, `127.x.x.x`, `::1` or a local socket.
+this computer: `localhost`, `127.x.x.x`, `::1` or a local socket. The app and
+the scripts ignore encryption settings in a local address, so a local database
+that demands encryption needs `PGSSLMODE` set.
 
 A refused connection logs `[database] The database connection was refused` with
 the reason: the certificate, the name, or no encryption.

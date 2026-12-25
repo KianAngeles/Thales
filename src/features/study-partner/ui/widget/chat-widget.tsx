@@ -32,6 +32,7 @@ import {
   StudyPartnerAuthError,
   StudyPartnerLimitError,
 } from "@/src/features/study-partner/ui/stream";
+import { agreeFirstMessage } from "@/src/features/auth/domain/notices";
 import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
 import {
@@ -261,9 +262,8 @@ export function ChatWidget({
             : "/api/study-partner/widget",
           { signal: controller.signal },
         );
-        const payload = (
-          response.ok ? await response.json() : null
-        ) as WidgetThreadResponse | null;
+        const answer = response.ok ? await response.json() : await response.json().catch(() => null);
+        const payload = (response.ok ? answer : null) as WidgetThreadResponse | null;
 
         if (!cancelled) {
           setMessagePricing(payload?.messagePricing ?? null);
@@ -281,6 +281,10 @@ export function ChatWidget({
         setMessages(payload?.messages ?? []);
         setSessionId(payload?.sessionId ?? null);
         setDocumentTitle(payload?.documentTitle ?? groundedDocument?.title ?? null);
+
+        if (response.status === 403 && answer?.message === agreeFirstMessage) {
+          setError(agreeFirstMessage);
+        }
       } catch {
         // An aborted or failed load just leaves an empty thread.
       } finally {
