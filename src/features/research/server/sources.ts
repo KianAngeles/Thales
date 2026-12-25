@@ -14,7 +14,7 @@ import { finishPdfUpload } from "@/src/features/documents/server/uploads";
 import { documentGroundingSelect } from "@/src/features/documents/server/grounding";
 import { buildScannedPdfMessage } from "@/src/lib/ai/grounding/fallback";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
-import { CARD_RULES_VERSION } from "@/src/features/research/domain/source-card";
+import { CARD_RULES_VERSION, type CardTimes } from "@/src/features/research/domain/source-card";
 import type {
   ManualSourceInput,
   TriageInput,
@@ -547,6 +547,39 @@ export function getSourceCardBlocker(source: {
   return null;
 }
 
+/** `changed`: another tab or a reading wrote the card first, so nothing was saved. */
+export type CardWrite = "saved" | "changed" | "missing";
+
+/**
+ * Writes a card only while it is still the one the caller read.
+ *
+ * The comparison is part of the write, so of two at the same moment the
+ * database lets one through and the other finds nothing to update.
+ */
+async function writeCard(
+  userId: string,
+  sourceId: string,
+  read: CardTimes,
+  data: Prisma.ResearchSourceUpdateManyMutationInput,
+): Promise<CardWrite> {
+  const { count } = await prisma.researchSource.updateMany({
+    where: {
+      id: sourceId,
+      userId,
+      cardGeneratedAt: read.cardGeneratedAt,
+      cardEditedAt: read.cardEditedAt,
+    },
+    data,
+  });
+
+  if (count > 0) {
+    return "saved";
+  }
+
+  // Not `readOwnedSource`, which may answer from before the write.
+  return (await prisma.researchSource.count({ where: { id: sourceId, userId } })) > 0 ? "changed" : "missing";
+}
+
 /**
  * Cache the card, with the provenance the UI needs to describe it.
  *
@@ -565,28 +598,24 @@ export async function saveSourceCard(
     /** Part of the paper was left out to fit the provider. */
     partialRead: boolean;
   },
-): Promise<boolean> {
-  const result = await prisma.researchSource.updateMany({
-    where: { id: sourceId, userId },
-    data: {
-      // Stamped with the rules it was built under (#99), so a card from an
-      // older prompt can say it may carry filler.
-      sourceCard: {
-        ...(card.value as Record<string, unknown>),
-        rulesVersion: CARD_RULES_VERSION,
-      } as Prisma.InputJsonValue,
-      cardProvider: card.provider,
-      cardModel: card.model,
-      cardDegradedGrounding: card.degradedGrounding,
-      // Recomputed on every generation, so regenerating a partial card on a
-      // provider that takes the whole paper clears it.
-      cardPartialRead: card.partialRead,
-      cardGeneratedAt: new Date(),
-      cardEditedAt: null,
-    },
+  read: CardTimes,
+): Promise<CardWrite> {
+  return writeCard(userId, sourceId, read, {
+    // Stamped with the rules it was built under (#99), so a card from an
+    // older prompt can say it may carry filler.
+    sourceCard: {
+      ...(card.value as Record<string, unknown>),
+      rulesVersion: CARD_RULES_VERSION,
+    } as Prisma.InputJsonValue,
+    cardProvider: card.provider,
+    cardModel: card.model,
+    cardDegradedGrounding: card.degradedGrounding,
+    // Recomputed on every generation, so regenerating a partial card on a
+    // provider that takes the whole paper clears it.
+    cardPartialRead: card.partialRead,
+    cardGeneratedAt: new Date(),
+    cardEditedAt: null,
   });
-
-  return result.count > 0;
 }
 
 function needsCardWhere(userId: string, projectId: string) {
@@ -616,6 +645,8 @@ export async function listSourcesNeedingCards(
     select: {
       id: true,
       title: true,
+      cardGeneratedAt: true,
+      cardEditedAt: true,
       document: { select: { extractedText: true, extractionStatus: true } },
     },
   });
@@ -660,18 +691,14 @@ export async function updateSourceCard(
   userId: string,
   sourceId: string,
   card: unknown,
-): Promise<boolean> {
-  const result = await prisma.researchSource.updateMany({
-    where: { id: sourceId, userId },
-    data: {
-      sourceCard: card as Prisma.InputJsonValue,
-      cardEditedAt: new Date(),
-      cardDegradedGrounding: false,
-      // `cardPartialRead` is deliberately left as it was. A student checking
-      // the card against the PDF has vouched for what it says, not read the
-      // parts the model never saw on its behalf.
-    },
+  read: CardTimes,
+): Promise<CardWrite> {
+  return writeCard(userId, sourceId, read, {
+    sourceCard: card as Prisma.InputJsonValue,
+    cardEditedAt: new Date(),
+    cardDegradedGrounding: false,
+    // `cardPartialRead` is deliberately left as it was. A student checking
+    // the card against the PDF has vouched for what it says, not read the
+    // parts the model never saw on its behalf.
   });
-
-  return result.count > 0;
 }

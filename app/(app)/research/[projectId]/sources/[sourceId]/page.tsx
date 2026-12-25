@@ -8,6 +8,7 @@ import { isEligibleForAiDetails } from "@/src/features/research/domain/ai-detail
 import { readCredibility } from "@/src/features/research/domain/credibility";
 import {
   cardPredatesEmptyFields,
+  cardVersion,
   offersPageLinkReread,
   readSourceCard,
   shownCard,
@@ -236,6 +237,7 @@ export default async function ResearchSourcePage(props: {
             <SourceCardPanel
               sourceId={source.id}
               card={card}
+              cardVersion={cardVersion(source)}
               pageSource={pageSource}
               blocker={blocker}
               canReadPdfDirectly={canReadPdfDirectly}

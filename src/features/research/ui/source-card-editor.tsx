@@ -38,6 +38,7 @@ import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 export function SourceCardPanel({
   sourceId,
   card,
+  cardVersion,
   pageSource,
   blocker,
   canReadPdfDirectly,
@@ -48,6 +49,8 @@ export function SourceCardPanel({
 }: {
   sourceId: string;
   card: SourceCard | null;
+  /** Which version of the card this page shows. Sent back, so an old tab never overwrites a newer one. */
+  cardVersion: string;
   /** Decides which page each finding shows. */
   pageSource: FindingPageSource;
   /** Why the ordinary card action cannot run, from `getSourceCardBlocker`. */
@@ -74,6 +77,7 @@ export function SourceCardPanel({
   >(updateSourceCardAction, {});
 
   const [editing, setEditing] = useOpenUntilSaved(editState);
+  const [dismissedEdit, setDismissedEdit] = useState<EditCardFormState | null>(null);
   const [confirmDismissed, setConfirmDismissed] = useState(false);
   const [warningOpen, setWarningOpen] = useState(false);
 
@@ -84,11 +88,15 @@ export function SourceCardPanel({
       <CardEditor
         sourceId={sourceId}
         card={card ?? EMPTY_SOURCE_CARD}
+        cardVersion={cardVersion}
         pageSource={pageSource}
-        state={editState}
+        message={saving || editState === dismissedEdit ? undefined : editState.message}
         formAction={saveEdit}
         pending={saving}
-        onCancel={() => setEditing(false)}
+        onCancel={() => {
+          setDismissedEdit(editState);
+          setEditing(false);
+        }}
       />
     );
   }
@@ -107,6 +115,9 @@ export function SourceCardPanel({
             type="button"
             variant="secondary"
             size="sm"
+            // A tab sends one action at a time, so an edit saved now would
+            // only arrive after the reading, and be refused.
+            disabled={generating || generatingDirect}
             onClick={() => setEditing(true)}
           >
             Correct this card
@@ -116,6 +127,7 @@ export function SourceCardPanel({
         {!blocker ? (
           <form action={generate}>
             <input type="hidden" name="sourceId" value={sourceId} />
+            <input type="hidden" name="cardVersion" value={cardVersion} />
             {card ? <input type="hidden" name="regenerate" value="true" /> : null}
             <input type="hidden" name="quotedCredits" value={reading.price} />
             <PricedSubmitButton
@@ -144,6 +156,7 @@ export function SourceCardPanel({
               </p>
               <form action={generate} className="flex flex-wrap gap-3">
                 <input type="hidden" name="sourceId" value={sourceId} />
+                <input type="hidden" name="cardVersion" value={cardVersion} />
                 <input type="hidden" name="regenerate" value="true" />
                 <input type="hidden" name="quotedCredits" value={reading.price} />
                 <PricedSubmitButton
@@ -176,6 +189,7 @@ export function SourceCardPanel({
           ) : (
             <form action={generate}>
               <input type="hidden" name="sourceId" value={sourceId} />
+              <input type="hidden" name="cardVersion" value={cardVersion} />
               <input type="hidden" name="regenerate" value="true" />
               <input type="hidden" name="quotedCredits" value={reading.price} />
               <PricedSubmitButton
@@ -193,6 +207,7 @@ export function SourceCardPanel({
         {canReadPdfDirectly ? (
           <form action={generateDirect} onSubmit={() => setConfirmDismissed(false)}>
             <input type="hidden" name="sourceId" value={sourceId} />
+            <input type="hidden" name="cardVersion" value={cardVersion} />
             <Button
               type="submit"
               variant="secondary"
@@ -218,6 +233,7 @@ export function SourceCardPanel({
           onSubmit={() => setConfirmDismissed(true)}
         >
           <input type="hidden" name="sourceId" value={sourceId} />
+          <input type="hidden" name="cardVersion" value={cardVersion} />
           <input type="hidden" name="confirmed" value="true" />
           <input type="hidden" name="quotedCredits" value={direct.price} />
           <Button
@@ -253,16 +269,18 @@ type DraftFinding = SourceCardFinding & { page: string; shownPage: string; opene
 function CardEditor({
   sourceId,
   card,
+  cardVersion,
   pageSource,
-  state,
+  message,
   formAction,
   pending,
   onCancel,
 }: {
   sourceId: string;
   card: SourceCard;
+  cardVersion: string;
   pageSource: FindingPageSource;
-  state: EditCardFormState;
+  message: string | undefined;
   formAction: (payload: FormData) => void;
   pending: boolean;
   onCancel: () => void;
@@ -284,6 +302,8 @@ function CardEditor({
       }),
     }),
   );
+  // Kept with the draft: the page may refresh behind an open editor.
+  const [openedVersion] = useState(cardVersion);
   const submitted: EditedCard = {
     ...draft,
     findings: draft.findings.map(({ page, shownPage, ...finding }) => ({
@@ -296,13 +316,8 @@ function CardEditor({
   return (
     <form action={formAction} className="space-y-5">
       <input type="hidden" name="sourceId" value={sourceId} />
+      <input type="hidden" name="cardVersion" value={openedVersion} />
       <input type="hidden" name="card" value={JSON.stringify(submitted)} />
-
-      {state.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
-          {state.message}
-        </p>
-      ) : null}
 
       <label className="block space-y-2">
         <span className="text-label font-medium text-faint">
@@ -417,6 +432,8 @@ function CardEditor({
         Correcting a card retires the “from extracted text” warning on it —
         somebody has now checked what the extraction produced.
       </p>
+
+      <FormMessage>{message}</FormMessage>
 
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>

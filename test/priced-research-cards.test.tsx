@@ -40,6 +40,7 @@ import ResearchSourcePage from "@/app/(app)/research/[projectId]/sources/[source
 import {
   generateNextMissingCardAction, generateSourceCardAction, generateSourceCardFromPdfAction,
 } from "@/src/features/research/actions/source-cards";
+import { cardVersion } from "@/src/features/research/domain/source-card";
 import { sourceCardEstimate } from "@/src/features/research/server/source-card-cost";
 import { BatchCardButton } from "@/src/features/research/ui/batch-card-button";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
@@ -129,12 +130,12 @@ describe("one paper", () => {
   it("shows the price on a first card, and on a new one", async () => {
     const { unmount } = await showSource("s5");
     const first = screen.getByRole<HTMLButtonElement>("button", { name: `Generate card · up to ${price()} credits` });
-    expect(Object.fromEntries(new FormData(first.form!))).toEqual({ sourceId: "s5", quotedCredits: String(price()) });
+    expect(Object.fromEntries(new FormData(first.form!))).toEqual({ sourceId: "s5", cardVersion: "none-none", quotedCredits: String(price()) });
     unmount();
 
     await showSource("s1");
     const again = screen.getByRole<HTMLButtonElement>("button", { name: `Regenerate card · up to ${price()} credits` });
-    expect(Object.fromEntries(new FormData(again.form!))).toEqual({ sourceId: "s1", regenerate: "true", quotedCredits: String(price()) });
+    expect(Object.fromEntries(new FormData(again.form!))).toEqual({ sourceId: "s1", cardVersion: cardVersion(rows.sources.find(({ id }) => id === "s1") as never), regenerate: "true", quotedCredits: String(price()) });
   });
 
   it("shows it on both steps of re-reading a corrected card", async () => {

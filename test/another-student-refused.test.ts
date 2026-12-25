@@ -241,6 +241,10 @@ async function revisionOf(projectId: string) {
     await rows.listSources(userId, projectId), await artifacts.listArtifacts(userId, projectId),
   ).revision;
 }
+async function cardVersionOf(sourceId: string) {
+  const [{ cardVersion }, rows] = await Promise.all([import("@/src/features/research/domain/source-card"), import("@/src/features/research/server/sources")]);
+  return cardVersion((await rows.getOwnedSource(sourceId.replace("_source", "_user"), sourceId))!);
+}
 async function ticketFor(projectId: string) {
   const { issueScholarTicket } = await import("@/src/features/research/server/scholar/import-token");
   return issueScholarTicket(userOf(projectId), projectId, {
@@ -330,7 +334,7 @@ const cases: Record<string, Call> = {
   generateSourceCardFromPdfAction: async (id) => (await cards()).generateSourceCardFromPdfAction({}, form({ sourceId: id("scanned"), confirmed: "true", quotedCredits: CREDITS })),
   planMissingCardsAction: async (id) => (await cards()).planMissingCardsAction({}, form({ projectId: id("project"), onlySourceIds: [id("unread")] })),
   generateNextMissingCardAction: async (id) => (await cards()).generateNextMissingCardAction(id("project"), [], [id("unread")], Number(CREDITS)),
-  updateSourceCardAction: async (id) => (await cards()).updateSourceCardAction({}, form({ sourceId: id("source"), card: JSON.stringify({
+  updateSourceCardAction: async (id) => (await cards()).updateSourceCardAction({}, form({ sourceId: id("source"), cardVersion: await cardVersionOf(id("source")), card: JSON.stringify({
     objective: "New", method: { design: "", sample: "", instrument: "", setting: "", yearOfData: "" }, findings: [{ claim: "New", pageRef: "", quote: "" }], limitations: [], relevanceToQuestion: "",
   }) })),
   addManualSourceAction: async (id) => (await sources()).addManualSourceAction({}, form({ projectId: id("project"), title: "New", authors: "[]" })),

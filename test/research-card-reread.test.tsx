@@ -24,6 +24,7 @@ function renderPanel(props: { offersReread: boolean; cardEdited?: boolean }) {
     <SourceCardPanel
       sourceId="s1"
       card={EMPTY_SOURCE_CARD}
+      cardVersion="v1"
       pageSource={{ metadataVerified: false, pages: null, cardEditedAt: null }}
       blocker={null}
       canReadPdfDirectly={false}
@@ -78,6 +79,7 @@ describe("Re-read for page links", () => {
     expect(formData.get("sourceId")).toBe("s1");
     expect(formData.get("regenerate")).toBe("true");
     expect(formData.get("quotedCredits")).toBe("4");
+    expect(formData.get("cardVersion")).toBe("v1");
   });
 
   it("warns about edits first and runs only on Re-read anyway", () => {

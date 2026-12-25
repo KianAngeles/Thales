@@ -40,6 +40,7 @@ vi.mock("@/src/lib/ai/providers/index", () => ({
 }));
 
 import { updateSourceCardAction } from "@/src/features/research/actions/source-cards";
+import { cardVersion } from "@/src/features/research/domain/source-card";
 
 const stored = {
   objective: "O",
@@ -52,10 +53,11 @@ const stored = {
   ],
 };
 
-function submit(card: unknown) {
+async function submit(card: unknown) {
   const data = new FormData();
   data.set("sourceId", "s1");
   data.set("card", JSON.stringify(card));
+  data.set("cardVersion", cardVersion(await mocks.readOwnedSource()));
   return updateSourceCardAction({}, data);
 }
 
@@ -65,7 +67,7 @@ beforeEach(() => {
   }
   mocks.requireUser.mockResolvedValue({ id: "user-1" });
   mocks.readOwnedSource.mockResolvedValue({ id: "s1", projectId: "p1", sourceCard: stored });
-  mocks.updateSourceCard.mockResolvedValue(true);
+  mocks.updateSourceCard.mockResolvedValue("saved");
 });
 
 describe("saving a hand-edited card", () => {
