@@ -322,7 +322,11 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           placeholder={mode === "ask" && !project ? "Ask Study Partner a question…" : currentMode.placeholder}
           value={draft}
           disabled={pending}
-          onChange={(event) => { setDraft(event.target.value); setNotice(""); setError(""); }}
+          // Editing hands the topic-or-identifier decision back to what the
+          // box holds: searchInput still spots doi:, DOIs and arXiv forms, so
+          // only a topic typed over "Look up a DOI" changes, and it now
+          // searches instead of failing as a lookup.
+          onChange={(event) => { setDraft(event.target.value); setIdentifierMode(false); setNotice(""); setError(""); }}
           onKeyDown={submitComposerOnEnter}
           className={composerTextareaClass}
         /> : !(mode === "write" && (wholePaper || matchedSection)) && (

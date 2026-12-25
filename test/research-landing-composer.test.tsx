@@ -122,6 +122,30 @@ it("uses the scholar query and identifier limits and passes valid text as a pref
   expect(destination.searchParams.get("lookup")).toBe("1");
 });
 
+// "Look up a DOI" pre-fills `doi:`; what the box holds when it is sent decides
+// whether the scholar form opens on a lookup or a topic search.
+it.each([
+  ["a topic typed over it searches the topic", "food allergen detection system", "food allergen detection system", false],
+  ["a DOI typed after it is still a lookup", "doi:10.1038/nature12373", "10.1038/nature12373", true],
+  ["a bare DOI typed over it is still a lookup", "10.1038/nature12373", "10.1038/nature12373", true],
+] as const)("Look up a DOI, then %s", async (_, typed, handedOff, lookup) => {
+  render(<ResearchLandingComposer projects={[project]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Research mode: Ask" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Search/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Look up a DOI" }));
+  const prompt = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Research prompt" });
+  expect(prompt.value).toBe("doi:");
+
+  fireEvent.change(prompt, { target: { value: typed } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Search)" }));
+
+  await waitFor(() => expect(push).toHaveBeenCalledOnce());
+  const destination = new URL(push.mock.calls[0][0], "http://localhost");
+  expect(destination.hash).toBe("#scholar-search");
+  expect(destination.searchParams.get("lookup")).toBe(lookup ? "1" : null);
+  expect(takeComposerHandoff(destination.searchParams.get("scholarIntent")!, destination.pathname + "#scholar-search")).toBe(handedOff);
+});
+
 it.each([
   ["Analyze", "Synthesis action", "Find gaps", "synthesis", "synthesis-gaps", "view", "synthesis-gaps"],
   ["Analyze", "Synthesis action", "Contradictions", "synthesis", "synthesis-contradictions", "view", "synthesis-contradictions"],
