@@ -55,7 +55,7 @@ export function ContextSourceDetail({ source, notes, finding, askAboutSelection 
   source: Pick<NonNullable<Awaited<ReturnType<typeof readOwnedSource>>>,
     "id" | "projectId" | "title" | "authors" | "year" | "publication" | "publisher" | "doi" | "url" |
     "origin" | "abstract" | "access" | "state" | "metadataVerified" | "documentId" | "sourceCard" |
-    "cardProvider" | "cardModel" | "cardDegradedGrounding" | "cardPartialRead" | "cardGeneratedAt" | "cardEditedAt" | "pages">;
+    "cardProvider" | "cardDegradedGrounding" | "cardPartialRead" | "cardGeneratedAt" | "cardEditedAt" | "pages">;
   notes: ResearchNoteRow[];
   /** A chat citation's finding, opened at its location (`readProjectContextSource`). */
   finding?: OpenFinding;
@@ -104,7 +104,7 @@ export function ContextSourceDetail({ source, notes, finding, askAboutSelection 
       <Group title="Source card">
         <ContextLink href={href + "#source-card"} className={linkStyle}>{card ? "Edit card" : "Open card tools"}</ContextLink>
         {card ? (
-          <SourceCardView card={card} provider={source.cardProvider} model={source.cardModel}
+          <SourceCardView card={card} provider={source.cardProvider}
             pageSource={{ metadataVerified: source.metadataVerified, pages: source.pages, cardEditedAt: source.cardEditedAt }}
             degradedGrounding={source.cardDegradedGrounding} partialRead={source.cardPartialRead}
             generatedAt={source.cardGeneratedAt} editedAt={source.cardEditedAt}

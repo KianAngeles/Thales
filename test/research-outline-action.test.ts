@@ -993,3 +993,16 @@ describe("briefs for chapters and parts", () => {
     expect(mocks.assembleSectionPack).toHaveBeenCalledWith("u1", "p1", "part-d");
   });
 });
+
+describe("which AI wrote a brief", () => {
+  it.each([
+    ["the whole outline", () => generateBriefsAction({}, form({ projectId: "p1" }))],
+    ["one brief", () => regenerateBriefAction({}, form({ projectId: "p1", sectionId: "sec1" }))],
+  ])("is saved with %s, against the choice the run was given", async (_name, run) => {
+    mocks.readPreferences.mockResolvedValue({ preferredProvider: "GEMINI" });
+    await run();
+    expect(mocks.saveBriefs.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ sectionId: "sec1", provider: "GROQ", wasBackup: true }),
+    ]);
+  });
+});

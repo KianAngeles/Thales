@@ -27,6 +27,7 @@ import {
   runQuestionCoach,
   type CoachRun,
 } from "@/src/features/research/server/question-coach";
+import { isBackupAi } from "@/src/features/research/domain/written-by";
 import { getErrorMessage, PublicError } from "@/src/lib/errors";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
@@ -58,6 +59,7 @@ export type QuestionCoachFormState = {
   generatedAt?: Date;
   /** Shown with the result, matching how the rest of the app attributes output. */
   provider?: AiProvider;
+  wasBackup?: boolean;
   model?: string;
   /** Today's price, sent back when it is above the one the student was shown. */
   quote?: number;
@@ -118,7 +120,7 @@ export async function runQuestionCoachAction(
     return { topic, message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
   }
 
-  let run: CoachRun | undefined;
+  let run: (CoachRun & { wasBackup: boolean }) | undefined;
 
   try {
     await runMetered(
@@ -138,10 +140,9 @@ export async function runQuestionCoachAction(
       // allowance would be checked while the request was already away, which
       // is the one thing obligation 6 in §2 exists to prevent.
       async () => {
-        run = await runQuestionCoach(
-          coachInput,
-          (await readPreferences(appUser.id)).preferredProvider,
-        );
+        const preferred = (await readPreferences(appUser.id)).preferredProvider;
+        const answer = await runQuestionCoach(coachInput, preferred);
+        run = { ...answer, wasBackup: isBackupAi(answer.provider, preferred) };
 
         // Kept so a reload does not spend another generation getting it back:
         // one run is one of the eighteen daily Gemini requests risk 1 in §12
@@ -149,7 +150,9 @@ export async function runQuestionCoachAction(
         // later say these were proposals for a topic that has since changed.
         //
         // In here, so a run that couldn't be kept costs nothing.
-        if (!(await saveCoachRun(appUser.id, project.id, { topic, ...run.value }))) {
+        const saved = { topic, ...run.value, provider: run.provider, wasBackup: run.wasBackup };
+
+        if (!(await saveCoachRun(appUser.id, project.id, saved))) {
           throw new PublicError("That project could not be found.", "NOT_FOUND");
         }
       },
@@ -178,12 +181,13 @@ export async function runQuestionCoachAction(
   return coachAnswer(topic, run!);
 }
 
-function coachAnswer(topic: string, run: CoachRun): QuestionCoachFormState {
+function coachAnswer(topic: string, run: CoachRun & { wasBackup: boolean }): QuestionCoachFormState {
   return {
     topic,
     result: run.value,
     generatedAt: new Date(),
     provider: run.provider,
+    wasBackup: run.wasBackup,
     model: run.model,
   };
 }

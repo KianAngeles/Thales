@@ -225,6 +225,9 @@ export function OutlineBoard({
                             projectId={projectId}
                             brief={brief}
                             sources={sourceLabels}
+                            provider={chapter.briefProvider}
+                            wasBackup={chapter.briefWasBackup}
+                            edited={chapter.briefEditedAt !== null}
                           />
                         </BriefEditor>
                       ) : (
@@ -280,6 +283,9 @@ export function OutlineBoard({
                                         projectId={projectId}
                                         brief={partBrief}
                                         sources={sourceLabels}
+                                        provider={part.briefProvider}
+                                        wasBackup={part.briefWasBackup}
+                                        edited={part.briefEditedAt !== null}
                                       />
                                     </BriefEditor>
                                   ) : (

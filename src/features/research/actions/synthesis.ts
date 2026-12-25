@@ -17,6 +17,7 @@ import {
   PRICE_CHANGED_MESSAGE,
 } from "@/src/features/documents/domain/study-set-size";
 import { runMetered } from "@/src/features/usage/server/meter";
+import { isBackupAi } from "@/src/features/research/domain/written-by";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
@@ -112,14 +113,16 @@ export async function generateSynthesisAction(
       // Inside the callback rather than beside it: called next to runMetered
       // the allowance would be checked while the request was already away.
       async () => {
+        const preferred = (await readPreferences(appUser.id)).preferredProvider;
         const run = await runSynthesis(
           input,
-          (await readPreferences(appUser.id)).preferredProvider,
+          preferred,
           degraded > 0,
         );
         const shared = {
           model: run.model,
           provider: run.provider,
+          wasBackup: isBackupAi(run.provider, preferred),
           degradedGrounding: run.degradedGrounding,
           sourceIds: pack.sourceIds,
         };

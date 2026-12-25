@@ -46,7 +46,7 @@ const projectId = "p1";
 function outlineRow(id: string, order: number, parentId: string | null, title: string, slot: string): OutlineSection {
   return {
     id, order, parentId, title, slot, format: null, brief: null, wordTarget: parentId ? 200 : 1000,
-    generationCount: 0, briefEditedAt: null, createdAt: new Date(0), updatedAt: new Date(0),
+    generationCount: 0, briefEditedAt: null, briefProvider: null, briefWasBackup: null, createdAt: new Date(0), updatedAt: new Date(0),
     projectId, sourceIds: [],
   };
 }
@@ -296,3 +296,15 @@ describe("re-split and refresh controls (piece 2b)", () => {
   });
 });
 
+
+describe("which AI wrote a brief", () => {
+  const brief = { purpose: "Organise by theme.", avoid: "", argument: "", literaturePoints: [], methodology: null, packSourceIds: [] };
+
+  it("is said under the brief's own row, and not under a part that only drafts with it", () => {
+    renderBoard(outline.map((row) => row.id === "A"
+      ? { ...row, brief, briefProvider: "GROQ" as const, briefWasBackup: true, briefEditedAt: new Date(0) }
+      : row));
+
+    expect(screen.getAllByText("Written by Groq, a backup AI. Edited by you.")).toHaveLength(1);
+  });
+});

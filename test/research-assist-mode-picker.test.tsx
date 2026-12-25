@@ -459,3 +459,15 @@ describe("a reason from the part's format (piece 2b)", () => {
   });
 });
 
+
+describe("which AI coached", () => {
+  it("names it when the answer comes back with one", async () => {
+    mocks.generate.mockResolvedValueOnce({ coach: { points: [], provider: "GROQ", wasBackup: true } });
+    renderPicker();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask the coach" }));
+
+    const answer = await screen.findByRole("region", { name: "From the coach" });
+    expect(within(answer).getByText("Written by Groq, a backup AI")).toBeTruthy();
+  });
+});

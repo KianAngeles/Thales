@@ -20,6 +20,7 @@ import {
   MAX_PARTS_PER_CHAPTER,
   MAX_SECTIONS_PER_PROJECT,
 } from "@/src/features/research/domain/limits";
+import { isBackupAi } from "@/src/features/research/domain/written-by";
 import { isChapter } from "@/src/features/research/domain/outline-tree";
 import { menuParts } from "@/src/features/research/domain/template-parts";
 import {
@@ -261,9 +262,10 @@ export async function generateBriefsAction(
       // Inside the callback rather than beside it: called next to runMetered the
       // allowance would be checked while the request was already away.
       async () => {
+        const preferred = (await readPreferences(appUser.id)).preferredProvider;
         const run = await runOutlineBriefs(
           input,
-          (await readPreferences(appUser.id)).preferredProvider,
+          preferred,
           grounding.degraded,
         );
         // Saved in here, so briefs that can't be kept cost nothing.
@@ -272,6 +274,8 @@ export async function generateBriefsAction(
           [...run.briefs.entries()].map(([sectionId, brief]) => ({
             sectionId,
             brief: brief as unknown as Prisma.InputJsonValue,
+            provider: run.provider,
+            wasBackup: isBackupAi(run.provider, preferred),
           })),
           { preserveEdited: !replaceEdits },
         );
@@ -381,9 +385,10 @@ export async function regenerateBriefAction(
         waiveOnFailure: true,
       },
       async () => {
+        const preferred = (await readPreferences(appUser.id)).preferredProvider;
         const run = await runSingleBrief(
           input,
-          (await readPreferences(appUser.id)).preferredProvider,
+          preferred,
           grounding.degraded,
         );
         // An explicit regeneration of one brief replaces it, edit or not: the
@@ -394,6 +399,8 @@ export async function regenerateBriefAction(
           [...run.briefs.entries()].map(([id, brief]) => ({
             sectionId: id,
             brief: brief as unknown as Prisma.InputJsonValue,
+            provider: run.provider,
+            wasBackup: isBackupAi(run.provider, preferred),
           })),
           { preserveEdited: false },
         );

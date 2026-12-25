@@ -5,6 +5,8 @@ import {
   updateArtifactAction,
   type EditArtifactFormState,
 } from "@/src/features/research/actions/synthesis";
+import { writtenByLine } from "@/src/features/research/domain/written-by";
+import { WrittenBy } from "@/src/features/research/ui/written-by";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
@@ -29,12 +31,16 @@ export function ArtifactEditor({
   artifactId,
   content,
   editedAt,
+  provider,
+  wasBackup,
   children,
 }: {
   projectId: string;
   artifactId: string;
   content: unknown;
   editedAt: Date | null;
+  provider: string | null;
+  wasBackup: boolean | null;
   /** The rendered artifact, shown when the editor is closed. */
   children: ReactNode;
 }) {
@@ -99,6 +105,8 @@ export function ArtifactEditor({
     <div className="space-y-3">
       {children}
 
+      <WrittenBy provider={provider} wasBackup={wasBackup} edited={editedAt !== null} />
+
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
@@ -110,7 +118,10 @@ export function ArtifactEditor({
         </Button>
         {editedAt ? (
           <span className="text-meta font-medium text-muted">
-            Corrected by you — regenerating replaces your version.
+            {/* The line above already says who edited it, when it names the AI. */}
+            {writtenByLine({ provider })
+              ? "Regenerating replaces your version."
+              : "Corrected by you — regenerating replaces your version."}
           </span>
         ) : null}
       </div>

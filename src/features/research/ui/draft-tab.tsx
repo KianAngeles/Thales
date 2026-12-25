@@ -183,6 +183,8 @@ export function DraftTab({
             studentContent: selected.studentContent,
             aiContent: selected.aiContent,
             aiContentMode: selected.aiContentMode,
+            aiProvider: selected.aiProvider,
+            aiWasBackup: selected.aiWasBackup,
             aiFirstUsed: selected.aiFirstUsedAt
               ? formatDay(selected.aiFirstUsedAt, timeZone)
               : null,

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Prisma, type DraftAssistMode } from "@prisma/client";
+import { Prisma, type AiProvider, type DraftAssistMode } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { readSectionBrief } from "@/src/features/research/domain/outline";
 import { menuParts } from "@/src/features/research/domain/template-parts";
@@ -128,6 +128,9 @@ export type DraftTabSection = {
   aiContent: string;
   /** Which mode wrote the current aiContent: a scaffold or a draft. */
   aiContentMode: DraftAssistMode | null;
+  /** Who wrote the current aiContent; absent or null when not recorded. */
+  aiProvider?: AiProvider | null;
+  aiWasBackup?: boolean | null;
   aiFirstUsedAt: Date | null;
   aiStrongestMode: DraftAssistMode | null;
 };
@@ -154,6 +157,8 @@ export async function listDraftSections(
       studentContent: true,
       aiContent: true,
       aiContentMode: true,
+      aiProvider: true,
+      aiWasBackup: true,
       aiFirstUsedAt: true,
       aiStrongestMode: true,
     },
@@ -221,6 +226,8 @@ export async function writeGeneratedProse(
     data: {
       aiContent: prose.text,
       aiContentMode: prose.mode,
+      aiProvider: prose.text ? prose.provider : null,
+      aiWasBackup: prose.text ? prose.wasBackup : null,
       aiPackSourceIds: [...prose.packSourceIds],
       aiContentFormat: prose.formatKey,
       // Written with aiContent and cleared with it: a run without a diagram

@@ -28,7 +28,6 @@ function renderCard(predatesEmptyFields: boolean) {
       card={{ ...EMPTY_SOURCE_CARD, objective: "Whether workload predicts burnout." }}
       pageSource={pageSource}
       provider="GROQ"
-      model="groq-test"
       degradedGrounding={false}
       generatedAt={null}
       editedAt={null}
@@ -60,7 +59,7 @@ describe("findings", () => {
       render(
         <SourceCardView
           card={{ ...EMPTY_SOURCE_CARD, findings: [{ ...finding, id: "f1" }, { ...finding, id: "f2" }] }}
-          pageSource={pageSource} provider="GROQ" model="groq-test" degradedGrounding={false} generatedAt={null} editedAt={null}
+          pageSource={pageSource} provider="GROQ" degradedGrounding={false} generatedAt={null} editedAt={null}
         />,
       );
       expect(document.body.textContent?.split("Workload predicted burnout.").length).toBe(3);
@@ -78,7 +77,6 @@ describe("the note on a partial read", () => {
         card={{ ...EMPTY_SOURCE_CARD, objective: "Whether workload predicts burnout.", ...parts }}
         pageSource={pageSource}
         provider="GROQ"
-        model="groq-test"
         degradedGrounding={false}
         partialRead={partialRead}
         generatedAt={null}
@@ -139,7 +137,7 @@ describe("the page beside a finding", () => {
 
   it("is the checked or typed one on the card, never the AI's", () => {
     render(
-      <SourceCardView card={card} pageSource={pageSource} provider={null} model={null}
+      <SourceCardView card={card} pageSource={pageSource} provider={null}
         degradedGrounding={false} generatedAt={null} editedAt={null} />,
     );
     const items = screen.getAllByRole("listitem").map((item) => item.textContent);

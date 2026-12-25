@@ -91,7 +91,7 @@ function fixtures(empty = false, withDetail = false): ProjectContextData {
   const artifacts = empty ? [] : [{
     id: "theme-1", kind: ResearchArtifactKind.THEME_MAP, projectId: project.id,
     content: {}, sourceIds: ["source-1"], provider: "GEMINI" as const, model: "example",
-    createdAt: timestamp, updatedAt: timestamp, generationCount: 1, editedAt: null, degradedGrounding: false,
+    createdAt: timestamp, updatedAt: timestamp, generationCount: 1, editedAt: null, wasBackup: null, degradedGrounding: false,
   }];
 
   return {

@@ -383,3 +383,18 @@ describe("editing an artifact", () => {
     expect(mocks.updateArtifactContent).not.toHaveBeenCalled();
   });
 });
+
+describe("which AI wrote the synthesis", () => {
+  const saved = () => mocks.saveSynthesisArtifacts.mock.calls[0][2];
+
+  it("saves all three as a backup's when the student had chosen another AI", async () => {
+    mocks.readPreferences.mockResolvedValue({ preferredProvider: "GEMINI" });
+    await generateSynthesisAction({}, form());
+    expect(saved().map((write: { wasBackup: boolean }) => write.wasBackup)).toEqual([true, true, true]);
+  });
+
+  it("saves them as not a backup's when the chosen AI answered", async () => {
+    await generateSynthesisAction({}, form());
+    expect(saved().map((write: { wasBackup: boolean }) => write.wasBackup)).toEqual([false, false, false]);
+  });
+});

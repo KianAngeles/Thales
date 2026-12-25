@@ -473,3 +473,16 @@ describe("confirming Draft for this visit", () => {
     expectNothingSpentOrWritten();
   });
 });
+
+describe("which AI coached", () => {
+  it("comes back with the questions, and nothing is saved", async () => {
+    preference("coach_only");
+    mocks.readDraftSection.mockResolvedValue(section(DraftAssistMode.COACH));
+    mocks.runSectionCoach.mockResolvedValue({ ...coachTurn, provider: "GROQ" });
+
+    const result = await generateSectionDraftAction({}, form("COACH"));
+
+    expect(result.coach).toMatchObject({ provider: "GROQ", wasBackup: true });
+    expect(mocks.writeGeneratedProse).not.toHaveBeenCalled();
+  });
+});

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomInt } from "node:crypto";
-import { Prisma, ResearchArtifactKind, type DraftAssistMode, type ResearchTemplate } from "@prisma/client";
+import { type AiProvider, Prisma, ResearchArtifactKind, type DraftAssistMode, type ResearchTemplate } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
 import { assignmentRefusal } from "@/src/features/research/domain/outline";
 import {
@@ -56,6 +56,8 @@ const sectionSelect = {
   wordTarget: true,
   generationCount: true,
   briefEditedAt: true,
+  briefProvider: true,
+  briefWasBackup: true,
   createdAt: true,
   updatedAt: true,
   projectId: true,
@@ -80,6 +82,8 @@ const createdSelect = {
   wordTarget: true,
   generationCount: true,
   briefEditedAt: true,
+  briefProvider: true,
+  briefWasBackup: true,
   createdAt: true,
   updatedAt: true,
   projectId: true,
@@ -829,6 +833,9 @@ export async function listAssignedSourceIds(
 export type BriefWrite = {
   sectionId: string;
   brief: Prisma.InputJsonValue;
+  /** Who wrote it. Left out, nothing is recorded. */
+  provider?: AiProvider;
+  wasBackup?: boolean;
 };
 
 /**
@@ -867,6 +874,8 @@ export async function saveBriefs(
         },
         data: {
           brief: write.brief,
+          briefProvider: write.provider ?? null,
+          briefWasBackup: write.wasBackup ?? null,
           generationCount: { increment: 1 },
           // Cleared on a regeneration that was allowed to replace an edit:
           // the marker saying a human corrected the text must not survive the

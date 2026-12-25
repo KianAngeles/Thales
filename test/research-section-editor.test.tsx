@@ -476,3 +476,39 @@ describe("Cite from the side panel's citations list", () => {
     confirm.mockRestore();
   });
 });
+
+describe("which AI wrote the AI text", () => {
+  it("replaces the 'Written by AI' heading with the name, when it was saved", () => {
+    renderEditor({ aiProvider: "GROQ", aiWasBackup: true });
+
+    const region = screen.getByRole("region", { name: "Written by Groq, a backup AI" });
+    expect(region.textContent).toContain("Screen time predicts lower attention");
+    expect(screen.queryByText("Written by AI")).toBeNull();
+  });
+
+  it("carries it from the Draft tab's section to the editor", () => {
+    render(
+      <DraftTab
+        projectId={projectId}
+        sections={[{
+          id: "sec1", parentId: "ch1", slot: "opening", format: null, formatOptions: null,
+          aiContentFormat: null, aiDiagram: null, title: "Background", order: 1, wordTarget: null,
+          studentContent: "", aiContent: AI_TEXT, aiContentMode: "DRAFT", aiFirstUsedAt: null,
+          aiStrongestMode: null, aiProvider: "GEMINI", aiWasBackup: false,
+        }, {
+          id: "ch1", parentId: null, slot: "introduction", format: null, formatOptions: null,
+          aiContentFormat: null, aiDiagram: null, title: "Introduction", order: 0, wordTarget: null,
+          studentContent: "", aiContent: "", aiContentMode: null, aiFirstUsedAt: null, aiStrongestMode: null,
+        }]}
+        selectedSectionId="sec1"
+        sourceLabels={sources}
+        timeZone="UTC"
+        assist={null}
+        remainingCredits={1000}
+        allowanceCredits={1000}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "Written by Gemini" })).toBeTruthy();
+  });
+});

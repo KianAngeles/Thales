@@ -9,7 +9,7 @@ import {
   useState,
   useTransition,
 } from "react";
-import type { DraftAssistMode } from "@prisma/client";
+import type { AiProvider,  DraftAssistMode } from "@prisma/client";
 import {
   saveSectionTextAction,
   type SaveSectionTextResult,
@@ -52,7 +52,7 @@ import { ProgressBar } from "@/src/ui/usage-meter";
 //
 // - **Two columns, two treatments.** Their writing is an editable text on the
 //   plain surface. The AI's is read-only, in `ai-content-block.tsx`'s tinted,
-//   dashed panel under a "Written by AI" heading, with the mode that wrote it.
+//   dashed panel under a heading naming the AI, with the mode that wrote it.
 //   Above it, `assist-mode-picker.tsx` chooses how much help this one section
 //   gets (R5-9). Nothing here moves text from one column to the other.
 // - **Citations render by what they resolve to.** A `[@id]` naming one of this
@@ -74,6 +74,9 @@ type SectionEditorSection = {
   studentContent: string;
   aiContent: string;
   aiContentMode: DraftAssistMode | null;
+  /** Who wrote the current AI text, when recorded. */
+  aiProvider?: AiProvider | null;
+  aiWasBackup?: boolean | null;
   /** When AI first wrote here, formatted on the server in the student's zone. */
   aiFirstUsed: string | null;
   /** What the part is; decides whether it has formats (piece 2b). */
@@ -647,6 +650,8 @@ export function SectionEditor({
             projectId={projectId}
             aiContent={section.aiContent}
             aiContentMode={section.aiContentMode}
+            aiProvider={section.aiProvider}
+            aiWasBackup={section.aiWasBackup}
             aiFirstUsed={section.aiFirstUsed}
             sources={sources}
           />

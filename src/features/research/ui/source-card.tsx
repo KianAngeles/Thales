@@ -1,5 +1,6 @@
 import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
 import type { SourceCard } from "@/src/features/research/domain/source-card";
+import { readByLine } from "@/src/features/research/domain/written-by";
 import { partialReadNote } from "@/src/features/research/domain/read-parts";
 import { Badge } from "@/src/ui/badge";
 import { formatDateTime } from "@/src/ui/format/dates";
@@ -10,12 +11,6 @@ import { formatDateTime } from "@/src/ui/format/dates";
 // be wrong in ways the student cannot see — a table the extraction flattened,
 // a column it read across — and the badge is what tells them which sentences
 // to check against the PDF sitting beside it.
-
-const PROVIDER_LABELS: Record<string, string> = {
-  GEMINI: "Gemini",
-  GROQ: "Groq",
-  OPENROUTER: "OpenRouter",
-};
 
 function Section({
   title,
@@ -38,7 +33,6 @@ export function SourceCardView({
   card,
   pageSource,
   provider,
-  model,
   degradedGrounding,
   partialRead = false,
   generatedAt,
@@ -50,7 +44,6 @@ export function SourceCardView({
   /** Decides which page each finding shows. */
   pageSource: FindingPageSource;
   provider: string | null;
-  model: string | null;
   degradedGrounding: boolean;
   /**
    * Part of the paper was left out. Which parts is on the card when it was cut
@@ -67,6 +60,7 @@ export function SourceCardView({
    */
   highlight?: { findingId: string; anchorId?: string };
 }) {
+  const readBy = readByLine(provider);
   const method = Object.entries({
     Design: card.method.design,
     Sample: card.method.sample,
@@ -230,9 +224,9 @@ export function SourceCardView({
         </Section>
       ) : null}
 
-      {provider ? (
+      {readBy ? (
         <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-meta font-medium text-muted">
-          {`Written by ${PROVIDER_LABELS[provider] ?? provider}${model ? ` (${model})` : ""}.`}
+          {readBy}
         </p>
       ) : null}
     </div>
