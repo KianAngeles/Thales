@@ -29,10 +29,14 @@ are for adults only.
 
 [ Continue ]
 Sign out · Download my data · Delete my account
+
+Your PDFs            (only when there are some)
+<title of each PDF, opens it>
 ```
 - Shown to every account that hasn't agreed to the current version, including existing ones. Afterwards the student lands where they were going.
 - Saved: the date and the version. Nothing else.
-- Until then, nothing in the app works except these pages, the download and the deletion. Those two always work.
+- Until then, nothing in the app works except these pages and three things that always work: downloading their data, opening their own PDFs, and deleting their account.
+- The PDFs are listed by title under "Download my data", because the download leaves them out. Only the student's own, and only when there are some. Opening one still checks that it's theirs and that they're allowed in. A long list scrolls inside itself.
 
 **The pages:** `/privacy` and `/terms`, open to everyone, in the home page's look, easy to read and to print.
 

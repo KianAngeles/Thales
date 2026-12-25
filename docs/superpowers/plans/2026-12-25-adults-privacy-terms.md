@@ -4,7 +4,7 @@
 
 **Goal:** Nobody uses Thales before confirming they're 18 or older and agreeing to the current terms and privacy page, and every sentence on those pages is true.
 
-**Architecture:** One function says whether an account may use the app: set up, and agreed to the current version. Every guard uses it in place of `onboardingCompleted`. The two pages are public and show the approved text word for word. Export and account deletion use a lighter guard, so they work without agreeing.
+**Architecture:** One function says whether an account may use the app: set up, and agreed to the current version. Every guard uses it in place of `onboardingCompleted`. The two pages are public and show the approved text word for word. The export, a student's own PDF files and account deletion use a lighter guard, so they work without agreeing.
 
 **Tech Stack:** Next.js 16, Prisma, Supabase, Vitest.
 
@@ -22,8 +22,8 @@
 
 ## Review Focus
 
-1. An existing student with an open tab, or a deep link, before agreeing: no page, server action, API route, file link or running chat gets through, and after agreeing they land where they were going. (Task 2)
-2. Someone who won't agree: they can download everything and delete the account, and the deletion leaves nothing the pages say is gone. (Tasks 2, 3)
+1. An existing student with an open tab, or a deep link, before agreeing: no page, server action, API route or running chat gets through, no file but their own PDFs opens, and after agreeing they land where they were going. (Task 2)
+2. Someone who won't agree: they can download their data, open their own PDFs and delete the account, and the deletion leaves nothing the pages say is gone. (Tasks 2, 3)
 3. A visitor who isn't signed in can still browse and read both pages, and a refused or removed student can read them too. (Tasks 1, 2)
 4. The version changes later: everyone is asked again once, with no loop between `/onboarding`, `/login` and the page they wanted. (Task 2)
 
@@ -69,7 +69,9 @@ export function mayUseApp(user: { onboardingCompleted: boolean; agreedVersion: s
 - [ ] **Step 1: Failing tests**
   - `mayUseApp` is the only place that reads the version. A test lists every reader of `onboardingCompleted` and fails for one that decides access by itself.
   - Signed in without agreeing: the app's pages go to `/onboarding?next=…`; server actions and API routes run nothing and answer as they do today for an account that isn't set up; no chat, upload, file or AI request starts.
-  - Export and account deletion work without agreeing, still only for their owner and only for people allowed in.
+  - Export, opening their own PDFs and account deletion work without agreeing, still only for their owner and only for people allowed in.
+  - The step lists the student's own PDFs by title under `Download my data`, only when there are some, and stays usable on a phone with many. Nothing else opens before agreeing.
+  - The form sends the version it showed. If another version is current by then, nothing is saved and the step shows again.
   - The action needs all three boxes. Missing, wrong or repeated values save nothing and show the message by the boxes, for screen readers too. What was ticked stays ticked.
   - Agreeing saves version and date once, and goes to `next` or the start page. A second press changes nothing.
   - Google, email and existing accounts all meet the step. No loops with an old version, a missing one, or `/onboarding` opened directly after agreeing.
