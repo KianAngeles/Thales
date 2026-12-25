@@ -1,5 +1,13 @@
+import { mayUseApp, type AgreementFields } from "@/src/features/legal/domain/agreement";
+
 export const defaultAppRedirectPath = "/home";
 export const onboardingPath = "/onboarding";
+
+/**
+ * The address the browser asked for, which Next doesn't tell server code. The
+ * proxy sets it on every page request, over anything the browser sent.
+ */
+export const requestedPathHeader = "x-requested-path";
 
 // Two different questions, deliberately two lists.
 //
@@ -128,17 +136,23 @@ export function buildOnboardingRedirect(next?: string | null) {
  */
 export function getPostAuthRedirect({
   next,
-  onboardingCompleted,
-  fallback = defaultAppRedirectPath,
+  user,
+  fallback,
 }: {
   next?: string | null;
-  onboardingCompleted: boolean;
+  user: AgreementFields;
   fallback?: string;
 }) {
-  if (!onboardingCompleted) {
-    return buildOnboardingRedirect(next);
-  }
+  return mayUseApp(user)
+    ? getSignedInRedirect(next, fallback)
+    : buildOnboardingRedirect(next);
+}
 
+/** The same, for a student who is known to have agreed. */
+export function getSignedInRedirect(
+  next: string | null | undefined,
+  fallback = defaultAppRedirectPath,
+) {
   // Guarded rather than trusted: a start page that is no longer a valid app
   // path would otherwise become an open redirect target.
   const safeFallback = matchesPrefix(fallback, appPathPrefixes)

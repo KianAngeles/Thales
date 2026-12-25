@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { AgreementFields } from "@/src/features/legal/domain/agreement";
 import { prisma } from "@/src/lib/db/client";
 
 export type AuthProvider = "credentials" | "google";
@@ -13,10 +14,9 @@ type SyncAppUserInput = {
 export type SyncAppUserResult =
   | {
       status: "ok";
-      user: {
+      user: AgreementFields & {
         id: string;
         email: string;
-        onboardingCompleted: boolean;
       };
     }
   | {
@@ -37,6 +37,7 @@ export async function syncAppUserFromAuth({
       id: true,
       email: true,
       onboardingCompleted: true,
+      agreedVersion: true,
     },
   });
 
@@ -49,6 +50,7 @@ export async function syncAppUserFromAuth({
           id: true,
           email: true,
           onboardingCompleted: true,
+          agreedVersion: true,
         },
       });
 
@@ -65,6 +67,7 @@ export async function syncAppUserFromAuth({
       email: true,
       authUserId: true,
       onboardingCompleted: true,
+      agreedVersion: true,
     },
   });
 
@@ -85,6 +88,7 @@ export async function syncAppUserFromAuth({
         id: true,
         email: true,
         onboardingCompleted: true,
+        agreedVersion: true,
       },
     });
 
@@ -102,6 +106,7 @@ export async function syncAppUserFromAuth({
       id: true,
       email: true,
       onboardingCompleted: true,
+      agreedVersion: true,
     },
   });
 
@@ -116,6 +121,7 @@ export async function getAppUserByAuthId(authUserId: string) {
       email: true,
       onboardingCompleted: true,
       onboardingCompletedAt: true,
+      agreedVersion: true,
       timeZone: true,
       displayName: true,
     },

@@ -1,15 +1,13 @@
 import { redirect } from "next/navigation";
 import { signOutAction } from "@/src/features/auth/actions/auth";
-import { completeOnboardingAction } from "@/src/features/auth/actions/onboarding";
-import { Button } from "@/src/ui/button";
-import { resolveAppNextPath } from "@/src/server/auth/redirects";
+import { mayUseApp } from "@/src/features/legal/domain/agreement";
+import { AgreementForm } from "@/src/features/legal/ui/agreement-form";
+import { getStartPathForUser } from "@/src/features/settings/server/read";
+import { DeleteMyAccount } from "@/src/features/settings/ui/data-privacy-rows";
+import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
+import { getSignedInRedirect, resolveAppNextPath } from "@/src/server/auth/redirects";
 import { getCurrentUserState } from "@/src/server/auth/session";
-
-const onboardingUnlocks = [
-  "Add your own documents, or upload PDFs.",
-  "Make summaries, flashcards and quizzes from them.",
-  "Ask the Study Partner, in general or about a document.",
-];
+import { Button, buttonVariants } from "@/src/ui/button";
 
 export default async function OnboardingPage(props: {
   searchParams: Promise<{ next?: string }>;
@@ -30,38 +28,37 @@ export default async function OnboardingPage(props: {
     redirect("/login?notice=google-link-review");
   }
 
-  if (currentUser.appUser.onboardingCompleted) {
-    redirect(next || "/home");
+  if (mayUseApp(currentUser.appUser)) {
+    redirect(getSignedInRedirect(next, await getStartPathForUser(currentUser.appUser.id)));
   }
+
+  const separator = <span aria-hidden="true" className="text-faint">·</span>;
 
   return (
     <div className="w-full max-w-[420px]">
       <h1 className="text-title font-semibold text-foreground">Welcome to Thales</h1>
-      <p className="mt-1.5 text-ui text-muted">
+      <p className="mt-1.5 break-words text-ui text-muted">
         Signed in as <span className="text-foreground">{currentUser.appUser.email}</span>.
       </p>
 
-      <h2 className="mt-6 text-meta font-medium text-faint">What you can do</h2>
-      <ul className="mt-2 divide-y divide-border rounded-panel border border-border">
-        {onboardingUnlocks.map((item) => (
-          <li key={item} className="px-3.5 py-2.5 text-ui text-foreground">
-            {item}
-          </li>
-        ))}
-      </ul>
+      <AgreementForm next={next} />
 
-      <form action={completeOnboardingAction} className="mt-6">
-        {next ? <input type="hidden" name="next" value={next} /> : null}
-        <Button type="submit" size="lg" className="w-full">
-          Continue to Thales
-        </Button>
-      </form>
-
-      <form action={signOutAction} className="mt-2">
-        <Button type="submit" variant="ghost" className="w-full">
-          Sign out instead
-        </Button>
-      </form>
+      {/* For someone who won't agree. All three work without agreeing. */}
+      <div role="group" aria-label="Other choices" className="mt-4 flex flex-wrap items-center justify-center">
+        <form action={signOutAction}>
+          <Button type="submit" variant="ghost" size="sm">
+            Sign out
+          </Button>
+        </form>
+        {separator}
+        {/* A plain link, as in Settings: the answer is a file to save. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/api/export" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          Download my data
+        </a>
+        {separator}
+        <DeleteMyAccount accountDeletionEnabled={isSupabaseAdminConfigured()} />
+      </div>
     </div>
   );
 }

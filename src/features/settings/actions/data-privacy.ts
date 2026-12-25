@@ -14,6 +14,7 @@ import {
 import { prisma } from "@/src/lib/db/client";
 import {
   getOptionalUser,
+  requireAppUser,
   requireOnboardedAppUser,
 } from "@/src/server/auth/session";
 import {
@@ -209,6 +210,7 @@ export async function deleteStudyDataAction(
 
 /**
  * Deletes the account: the study data, the Prisma user, and the Supabase login.
+ * Works for a student who hasn't agreed to the terms, too.
  *
  * The order is deliberate, because the failure directions are not symmetric.
  *
@@ -228,7 +230,7 @@ export async function deleteStudyDataAction(
 export async function deleteAccountAction(
   confirmation: string,
 ): Promise<DestructiveResult> {
-  const appUser = await requireOnboardedAppUser();
+  const appUser = await requireAppUser();
   const authUser = await getOptionalUser();
 
   if (!phraseMatches(confirmation, DELETE_ACCOUNT_PHRASE)) {

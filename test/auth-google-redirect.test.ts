@@ -18,11 +18,12 @@ vi.mock("@/src/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => nu
 vi.mock("@/src/lib/config/public-env", () => ({ supabaseAnonKey: "test", supabaseUrl: "https://example.supabase.co" }));
 import { GET as start } from "@/app/api/auth/google/route";
 import { GET as callback } from "@/app/api/auth/callback/route";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 beforeEach(() => {
   mocks.start.mockResolvedValue({ data: { url: "https://example.supabase.co/auth/v1/authorize" }, error: null });
   mocks.exchange.mockResolvedValue({ data: { user: { id: "auth1", email: "student@example.test" } }, error: null });
-  mocks.sync.mockResolvedValue({ status: "synced", user: { id: "u1", onboardingCompleted: true } });
+  mocks.sync.mockResolvedValue({ status: "synced", user: { id: "u1", onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION } });
 });
 
 describe("same-tab Google OAuth", () => {

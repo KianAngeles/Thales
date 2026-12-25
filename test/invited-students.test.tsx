@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import nextConfig from "@/next.config";
 import { MAX_INVITES, MAX_INVITE_TEXT_LENGTH, parseInviteEmails } from "@/src/features/settings/domain/invites";
 import { createDatabase } from "./support/database";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 // The owner's list of invited students: reading a pasted list, the two
 // actions, and the section in Settings. The schema is the real one, in memory.
@@ -103,7 +104,7 @@ beforeEach(async () => {
   Element.prototype.scrollIntoView = scrollIntoView;
   window.history.replaceState(null, "", "/settings");
   await db.exec('TRUNCATE "InvitedEmail", "User" CASCADE');
-  await prisma.user.createMany({ data: ["owner", "sam"].map((id) => ({ id, authUserId: `${id}-auth`, email: `${id}@example.com`, timeZone: "UTC" })) });
+  await prisma.user.createMany({ data: ["owner", "sam"].map((id) => ({ id, authUserId: `${id}-auth`, email: `${id}@example.com`, agreedVersion: AGREEMENT_VERSION, timeZone: "UTC" })) });
 });
 
 afterEach(cleanup);

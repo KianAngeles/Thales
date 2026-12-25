@@ -46,6 +46,7 @@ vi.mock("@/src/lib/db/client", () => {
 });
 vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: mocks.requireUser,
+  requireAppUser: mocks.requireUser,
   getOptionalUser: mocks.getOptionalUser,
 }));
 vi.mock("@/src/lib/supabase/admin", () => ({

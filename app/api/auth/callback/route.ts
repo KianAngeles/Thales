@@ -175,7 +175,7 @@ export async function GET(request: NextRequest) {
 
   const destinationPath = getPostAuthRedirect({
     next: safeNext,
-    onboardingCompleted: syncResult.user.onboardingCompleted,
+    user: syncResult.user,
     fallback: await getStartPathForUser(syncResult.user.id),
   });
   const destination = new URL(destinationPath, request.url);

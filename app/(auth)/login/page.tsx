@@ -21,7 +21,7 @@ export default async function LoginPage(props: {
     redirect(
       getPostAuthRedirect({
         next,
-        onboardingCompleted: currentUser.appUser.onboardingCompleted,
+        user: currentUser.appUser,
         fallback: await getStartPathForUser(currentUser.appUser.id),
       }),
     );

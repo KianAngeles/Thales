@@ -2,6 +2,7 @@ import "server-only";
 
 import { NextResponse, type NextRequest } from "next/server";
 import type { User } from "@supabase/supabase-js";
+import { mayUseApp } from "@/src/features/legal/domain/agreement";
 import { buildOnboardingRedirect } from "@/src/server/auth/redirects";
 import { getAllowedAppUser } from "@/src/server/auth/access";
 import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
@@ -13,7 +14,7 @@ import {
 // One implementation of the check every API route has to make.
 //
 // Six route handlers each carried their own copy of this: read the Supabase
-// user, look up the Prisma record, refuse if onboarding is incomplete. The
+// user, look up the Prisma record, refuse if they haven't agreed to the terms. The
 // copies had drifted into two dialects — redirect for routes a browser
 // navigates to, 401/403 JSON for routes the app fetches — but the sequence
 // underneath was the same twenty-five lines each time.
@@ -73,6 +74,8 @@ export async function requireApiUser(
     mode: UnauthenticatedMode;
     /** Where to send an unauthenticated browser, and what to resume after onboarding. */
     next?: string;
+    /** Only for the download, which works for a student who hasn't agreed. */
+    beforeAgreeing?: boolean;
   },
 ): Promise<ApiUserResult> {
   const response = NextResponse.next({ request });
@@ -135,7 +138,7 @@ export async function requireApiUser(
     });
   }
 
-  if (!appUser.onboardingCompleted) {
+  if (!options.beforeAgreeing && !mayUseApp(appUser)) {
     return reject(403, "Onboarding is not complete.", () =>
       new URL(buildOnboardingRedirect(next), request.url),
     );

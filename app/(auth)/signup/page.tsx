@@ -25,7 +25,7 @@ export default async function SignupPage(props: {
     redirect(
       getPostAuthRedirect({
         next,
-        onboardingCompleted: currentUser.appUser.onboardingCompleted,
+        user: currentUser.appUser,
       }),
     );
   }

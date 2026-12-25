@@ -16,6 +16,7 @@ import {
   toggleKnobClasses,
   toggleTrackClasses,
 } from "@/src/features/settings/ui/settings-control-styles";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 describe("old section addresses", () => {
   it("redirect permanently to the new ones", async () => {
@@ -45,10 +46,12 @@ describe("old section addresses", () => {
   });
 });
 
+const user = { onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION };
+
 describe("where sign-in and sign-out land", () => {
   it("defaults to Home", () => {
     expect(defaultAppRedirectPath).toBe("/home");
-    expect(getPostAuthRedirect({ onboardingCompleted: true })).toBe("/home");
+    expect(getPostAuthRedirect({ user })).toBe("/home");
   });
 
   it("accepts the new section paths as next= destinations", () => {
@@ -95,7 +98,7 @@ describe("the Start page preference", () => {
   it("only ever lands on a valid app path", () => {
     for (const option of START_PAGE_OPTIONS) {
       const path = getStartPagePath(option.value);
-      expect(getPostAuthRedirect({ onboardingCompleted: true, fallback: path })).toBe(path);
+      expect(getPostAuthRedirect({ user, fallback: path })).toBe(path);
     }
   });
 });

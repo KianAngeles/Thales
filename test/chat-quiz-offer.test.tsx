@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "./support/database";
 import { makePdf } from "./support/pdf";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 // A quiz asked for in chat is offered with its price, and only the button
 // makes it. The real route, loaders, quiz generation, meter and schema run
@@ -193,7 +194,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", fetchMock);
   await db.exec('TRUNCATE "User", "RateLimitBucket" CASCADE');
   for (const id of ["sam", "lee"]) {
-    await prisma.user.create({ data: { id, authUserId: `${id}-auth`, email: `${id}@example.test`, onboardingCompleted: true, timeZone: "UTC" } });
+    await prisma.user.create({ data: { id, authUserId: `${id}-auth`, email: `${id}@example.test`, onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION, timeZone: "UTC" } });
   }
 });
 

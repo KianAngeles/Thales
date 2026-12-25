@@ -110,7 +110,7 @@ export async function signInAction(
   redirect(
     getPostAuthRedirect({
       next,
-      onboardingCompleted: syncResult.user.onboardingCompleted,
+      user: syncResult.user,
       fallback: await getStartPathForUser(syncResult.user.id),
     }),
   );
@@ -169,7 +169,7 @@ export async function signUpAction(
     redirect(
       getPostAuthRedirect({
         next,
-        onboardingCompleted: syncResult.user.onboardingCompleted,
+        user: syncResult.user,
         fallback: await getStartPathForUser(syncResult.user.id),
       }),
     );

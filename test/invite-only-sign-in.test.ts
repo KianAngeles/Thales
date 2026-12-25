@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 import { createDatabase } from "./support/database";
 
 // Every way in, while Thales is invite-only. The database is the real schema in
@@ -122,7 +123,7 @@ beforeEach(async () => {
 
 const invite = (email: string) => prisma.invitedEmail.create({ data: { email } });
 const account = (authUserId: string | null, email: string, onboardingCompleted = true) =>
-  prisma.user.create({ data: { authUserId, email, onboardingCompleted, timeZone: "UTC" } });
+  prisma.user.create({ data: { authUserId, email, onboardingCompleted, agreedVersion: onboardingCompleted ? AGREEMENT_VERSION : null, timeZone: "UTC" } });
 const emails = async () => (await prisma.user.findMany({ orderBy: { email: "asc" } })).map((user) => user.email);
 const deletions = () => calls.filter((call) => call.startsWith("DELETE"));
 
@@ -590,11 +591,13 @@ describe("with the switch off", () => {
     await expect((await sessions()).getOptionalOnboardedAppUser()).resolves.toBeNull();
   });
 
-  it("the link to Google doesn't ask for an account first", async () => {
+  it("the link to Google is only for an account", async () => {
     signedInAs({ id: LEE, email: "lee@example.com" });
     const { GET } = await import("@/app/api/auth/google/link/route");
 
-    expect((await GET(request("/api/auth/google/link"))).headers.get("location")).toBe("https://google.test/authorize");
+    // Someone without an account hasn't agreed to the terms.
+    expect((await GET(request("/api/auth/google/link"))).headers.get("location")).toBe("http://localhost/login?notice=google-link-review");
+    expect(calls).not.toContain("GET /user/identities/authorize");
   });
 
   it("the pages offer email and password as before", async () => {

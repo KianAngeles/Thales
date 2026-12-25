@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import {
   clearChatHistoryAction,
   deleteAccountAction,
@@ -28,6 +28,10 @@ import { useToast } from "@/src/ui/toast-context";
 // material itself, and a misplaced click on the wrong side of a modal should
 // not be enough.
 
+/** Without a service role key the account can't be closed, and both places say so. */
+const DELETION_UNAVAILABLE =
+  "Unavailable in this environment: closing an account needs a Supabase service role key, which is not configured here.";
+
 function DestructiveRow({
   label,
   description,
@@ -38,6 +42,7 @@ function DestructiveRow({
   disabled = false,
   action,
   onDone,
+  opener,
 }: {
   label: string;
   description: string;
@@ -49,6 +54,8 @@ function DestructiveRow({
   action: (confirmation: string) => Promise<DestructiveResult>;
   /** What to say, or where to go, once it has actually happened. */
   onDone: (result: DestructiveResult) => void;
+  /** Drawn in place of the Settings row, for a page that isn't Settings. */
+  opener?: (open: () => void) => ReactNode;
 }) {
   const { show } = useToast();
   const inputId = useId();
@@ -97,23 +104,27 @@ function DestructiveRow({
 
   return (
     <>
-      <SettingsRow
-        label={label}
-        description={description}
-        // Amber only while the action can actually run; an unavailable one
-        // reads as unavailable, not as a warning.
-        tone={disabled ? "default" : "danger"}
-        control={
-          <Button
-            variant="danger"
-            size="sm"
-            disabled={disabled}
-            onClick={() => setOpen(true)}
-          >
-            {buttonLabel}
-          </Button>
-        }
-      />
+      {opener ? (
+        opener(() => setOpen(true))
+      ) : (
+        <SettingsRow
+          label={label}
+          description={description}
+          // Amber only while the action can actually run; an unavailable one
+          // reads as unavailable, not as a warning.
+          tone={disabled ? "default" : "danger"}
+          control={
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={disabled}
+              onClick={() => setOpen(true)}
+            >
+              {buttonLabel}
+            </Button>
+          }
+        />
+      )}
 
       <Dialog
         open={open}
@@ -215,27 +226,73 @@ export function DataPrivacyRows({
         }
       />
 
-      <DestructiveRow
-        label="Delete account"
-        description={
-          accountDeletionEnabled
-            ? "Removes the account and everything attached to it. Cannot be undone."
-            : "Unavailable in this environment: closing an account needs a Supabase service role key, which is not configured here."
-        }
-        buttonLabel="Delete account"
-        dialogTitle="Delete your account?"
-        dialogDescription="Your documents, decks, quizzes, chats, progress, settings, and the sign-in itself are all deleted. Nothing is recoverable and support cannot restore it. Export first if you want a copy. This cannot be undone."
-        confirmPhrase={DELETE_ACCOUNT_PHRASE}
-        disabled={!accountDeletionEnabled}
-        action={deleteAccountAction}
-        onDone={() => {
-          // A full document load, not a router push. The account behind every
-          // cached server component and every client cache is gone, and only a
-          // fresh page has none of it left.
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- deleting the account intentionally discards the entire client/router cache
-          window.location.href = "/login?notice=account-deleted";
-        }}
-      />
+      <DeleteAccountRow accountDeletionEnabled={accountDeletionEnabled} />
     </>
+  );
+}
+
+function DeleteAccountRow({
+  accountDeletionEnabled,
+  opener,
+}: {
+  accountDeletionEnabled: boolean;
+  opener?: (open: () => void) => ReactNode;
+}) {
+  return (
+    <DestructiveRow
+      label="Delete account"
+      description={
+        accountDeletionEnabled
+          ? "Removes the account and everything attached to it. Cannot be undone."
+          : DELETION_UNAVAILABLE
+      }
+      buttonLabel="Delete account"
+      dialogTitle="Delete your account?"
+      dialogDescription="Your documents, decks, quizzes, chats, progress, settings, and the sign-in itself are all deleted. Nothing is recoverable and support cannot restore it. Export first if you want a copy. This cannot be undone."
+      confirmPhrase={DELETE_ACCOUNT_PHRASE}
+      disabled={!accountDeletionEnabled}
+      action={deleteAccountAction}
+      opener={opener}
+      onDone={() => {
+        // A full document load, not a router push. The account behind every
+        // cached server component and every client cache is gone, and only a
+        // fresh page has none of it left.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- deleting the account intentionally discards the entire client/router cache
+        window.location.href = "/login?notice=account-deleted";
+      }}
+    />
+  );
+}
+
+/** The same deletion as a plain button, for the step before using Thales. */
+export function DeleteMyAccount({
+  accountDeletionEnabled,
+}: {
+  accountDeletionEnabled: boolean;
+}) {
+  const reasonId = useId();
+
+  return (
+    <DeleteAccountRow
+      accountDeletionEnabled={accountDeletionEnabled}
+      opener={(open) => (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!accountDeletionEnabled}
+            aria-describedby={accountDeletionEnabled ? undefined : reasonId}
+            onClick={open}
+          >
+            Delete my account
+          </Button>
+          {accountDeletionEnabled ? null : (
+            <p id={reasonId} className="w-full px-3 text-meta text-faint">
+              {DELETION_UNAVAILABLE}
+            </p>
+          )}
+        </>
+      )}
+    />
   );
 }

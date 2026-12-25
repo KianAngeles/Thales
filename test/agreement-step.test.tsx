@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Component, type ReactNode } from "react";
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  updateMany: vi.fn(),
+  deleteAccount: vi.fn(),
+  signOut: vi.fn(),
+  redirect: vi.fn(),
+  deletionReady: true,
+  appUser: { id: "sam", email: "sam@example.com", onboardingCompleted: true, onboardingCompletedAt: null, agreedVersion: null as string | null },
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// Leaves the page, as the real one does.
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { mocks.redirect(url); throw new Error("left the page"); } }));
+vi.mock("@/src/lib/db/client", () => ({ prisma: { user: { updateMany: mocks.updateMany } } }));
+vi.mock("@/src/lib/supabase/admin", () => ({ isSupabaseAdminConfigured: () => mocks.deletionReady }));
+vi.mock("@/src/features/settings/server/read", () => ({ getStartPathForUser: async () => "/home" }));
+vi.mock("@/src/features/auth/actions/auth", () => ({ signOutAction: mocks.signOut }));
+vi.mock("@/src/features/settings/actions/data-privacy", () => ({
+  clearChatHistoryAction: vi.fn(), deleteStudyDataAction: vi.fn(), deleteAccountAction: mocks.deleteAccount,
+}));
+vi.mock("@/src/server/auth/session", () => ({
+  getCurrentUserState: async () => ({ authUser: {}, appUser: mocks.appUser, refused: false }),
+  requireAppUser: async () => mocks.appUser,
+}));
+
+import OnboardingPage from "@/app/(auth)/onboarding/page";
+import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
+import { ToastProvider } from "@/src/ui/toast-context";
+
+class Leaving extends Component<{ children: ReactNode }> {
+  state = { left: false };
+  static getDerivedStateFromError() { return { left: true }; }
+  render() { return this.state.left ? null : this.props.children; }
+}
+
+const MESSAGE = "Tick all three boxes to continue.";
+const ADULT = "I'm 18 or older.";
+const TERMS = "I agree to the Terms and have read the Privacy page.";
+const AI = "I understand that Google and Groq process what I send to the AI, and that people at Google may read it. I won't add private details about myself or others.";
+
+const step = async (next?: string) => (
+  <Leaving><ToastProvider>{await OnboardingPage({ searchParams: Promise.resolve({ next }) })}</ToastProvider></Leaving>
+);
+const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+const press = () => fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+const words = (node: Element) => (node.textContent ?? "").replace(/\s+/g, " ").trim();
+
+beforeEach(() => {
+  mocks.deletionReady = true;
+  mocks.updateMany.mockResolvedValue({ count: 1 });
+});
+afterEach(cleanup);
+
+describe("the step", () => {
+  it("shows the approved words, with no box ticked", async () => {
+    render(await step());
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Welcome to Thales");
+    expect(screen.getByText("sam@example.com").parentElement!.textContent).toBe("Signed in as sam@example.com.");
+    expect(screen.getByRole("heading", { level: 2, name: "Before you start" })).toBeTruthy();
+    expect(screen.getAllByRole("checkbox")).toEqual([box(ADULT), box(TERMS), box(AI)]);
+    expect(screen.getAllByRole<HTMLInputElement>("checkbox").map(({ checked }) => checked)).toEqual([false, false, false]);
+    expect(screen.getByText("Not 18 yet? You can't use Thales, because the AI services it uses are for adults only.")).toBeTruthy();
+    expect(words(screen.getByRole("group", { name: "Other choices" }))).toBe("Sign out·Download my data·Delete my account");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens both pages in a new tab, and says so", async () => {
+    render(await step());
+
+    for (const [name, href] of [["Terms", "/terms"], ["Privacy", "/privacy"]]) {
+      const link = screen.getByRole("link", { name });
+      expect(link.getAttribute("href")).toBe(href);
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(document.getElementById(link.getAttribute("aria-describedby")!)?.textContent).toBe("Opens in a new tab");
+    }
+  });
+
+  it("works before the page's scripts have loaded", async () => {
+    const page = new DOMParser().parseFromString(renderToString(await step("/library?view=grid")), "text/html");
+
+    expect([...page.querySelectorAll('input[type="checkbox"]')].map((input) => [input.getAttribute("name"), input.getAttribute("value"), input.hasAttribute("checked")]))
+      .toEqual([["adult", "yes", false], ["terms", "yes", false], ["ai", "yes", false]]);
+    expect(page.querySelector('input[name="next"]')?.getAttribute("value")).toBe("/library?view=grid");
+    expect(page.querySelector('a[href="/api/export"]')?.textContent).toBe("Download my data");
+  });
+
+  it("keeps what was ticked, and says what's missing by the boxes", async () => {
+    render(await step());
+    fireEvent.click(box(ADULT));
+    fireEvent.click(box(AI));
+    press();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(MESSAGE);
+    expect(alert.closest("fieldset")).toBe(box(TERMS).closest("fieldset"));
+    expect([box(ADULT).checked, box(TERMS).checked, box(AI).checked]).toEqual([true, false, true]);
+    // The keyboard and the screen reader land on the box that's missing.
+    await waitFor(() => expect(document.activeElement).toBe(box(TERMS)));
+    expect(box(TERMS).getAttribute("aria-invalid")).toBe("true");
+    expect(box(TERMS).getAttribute("aria-describedby")).toBe(alert.id);
+    expect(box(ADULT).getAttribute("aria-invalid")).toBeNull();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("goes on once all three are ticked, after a miss too", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(await step("/library?view=grid"));
+    press();
+    await screen.findByRole("alert");
+    for (const name of [ADULT, TERMS, AI]) fireEvent.click(box(name));
+    press();
+
+    await waitFor(() => expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith("/library?view=grid"));
+    expect(mocks.updateMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the choices for someone who won't agree", () => {
+  it("signs out and downloads", async () => {
+    render(await step());
+
+    expect(screen.getByRole("link", { name: "Download my data" }).getAttribute("href")).toBe("/api/export");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalled());
+  });
+
+  it("opens the deletion dialog from Settings", async () => {
+    const openDialog = (opener: string) => {
+      fireEvent.click(screen.getByRole("button", { name: opener }));
+      const dialog = screen.getByRole("dialog", { name: "Delete your account?" });
+      const seen = [...dialog.querySelectorAll("h2,p,label,button")].map(words);
+      return { dialog, seen };
+    };
+
+    render(<ToastProvider><DataPrivacyRows accountDeletionEnabled /></ToastProvider>);
+    const settings = openDialog("Delete account").seen;
+    cleanup();
+
+    render(await step());
+    const { dialog, seen } = openDialog("Delete my account");
+    expect(seen).toEqual(settings);
+
+    const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Delete account" });
+    expect(confirm.disabled).toBe(true);
+    mocks.deleteAccount.mockResolvedValue({ message: "Could not delete your account." });
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "delete my account" } });
+    fireEvent.click(confirm);
+    await within(dialog).findByText("Could not delete your account.");
+    expect(mocks.deleteAccount).toHaveBeenCalledExactlyOnceWith("delete my account");
+  });
+
+  it("says why, as Settings does, when accounts can't be deleted here", async () => {
+    mocks.deletionReady = false;
+    render(await step());
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Delete my account" });
+
+    expect(button.disabled).toBe(true);
+    const reason = screen.getByText(/^Unavailable in this environment: closing an account needs a Supabase service role key/);
+    expect(button.getAttribute("aria-describedby")).toBe(reason.id);
+  });
+});
