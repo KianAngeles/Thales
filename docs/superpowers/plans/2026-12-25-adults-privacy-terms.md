@@ -95,7 +95,23 @@ export function mayUseApp(user: { onboardingCompleted: boolean; agreedVersion: s
 - [ ] **Step 4: Run** again. Expected: PASS.
 - [ ] **Step 5: Commit** `fix(privacy): keep names from the AI and clear the invite`.
 
-### Task 4: Check every sentence, verify, open the PR
+### Task 4: Encrypt the database connection
+
+**Files:**
+- Modify: `src/lib/db/pool.ts`, the scripts that open their own connection, `src/server/guards` or startup checks only if needed
+- Create: `certs/supabase-ca.crt`, the public certificate kian downloads from Supabase
+- Test: modify `test/database-pool.test.ts`
+
+- [ ] **Step 1: Failing tests**
+  - Every connection to a server that isn't this computer is encrypted and checks the server's certificate and name against Supabase's certificate. An `sslmode` in the address can't weaken it.
+  - A wrong certificate, a wrong name or no encryption is refused, with a clear message in the log and no address or password in it.
+  - A local database for tests still works.
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement.** The certificate must be found in a production build on Vercel. If checking the certificate can't work with the pooler, stop and say so. Never fall back to an unchecked or unencrypted connection.
+- [ ] **Step 4: Run** again, then prove it on the development database by asking it whether the connection is encrypted. Compare how long a page takes before and after.
+- [ ] **Step 5: Commit** `fix(security): encrypt and check the database connection`.
+
+### Task 5: Check every sentence, verify, open the PR
 
 - [ ] **Step 1:** Make a table of every factual sentence on both pages: true, false, or can't be checked in the code (such as what Google does), with the file that proves it. Include: what sign-in keeps from Google, what each paper service receives, what the logs hold, cookies and browser storage, small-window chats, what stays after deletion, and tracking.
 - [ ] **Step 2:** Full test suite, type check, lint and production build. Expected: all pass.

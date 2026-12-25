@@ -6,7 +6,7 @@ Last updated 25 December 2026
 
 - The free AI in Thales is not private. People at Google may read what you send it.
 - Your work is yours. I don't sell it, show ads or use tracking tools.
-- You can download or delete your work at any time.
+- You can download or delete your work at any time. If I remove your access, email me instead.
 
 ## Who runs Thales
 
@@ -32,12 +32,12 @@ Thales uses cookies to keep you signed in and remember how it looks. Your browse
 
 | Who | What they get |
 | --- | --- |
-| Google (Gemini) | What the AI needs to answer: your question, recent messages, and text or whole PDFs from your documents |
-| Groq | The same, but as text only, when it reads papers, when you choose it, or when Gemini can't answer |
+| Google (Gemini) | What the AI needs to answer: your question, recent messages, your research work, and text or whole PDFs from your documents. The small chat window also sends your document titles, what you made from them and your last quiz scores. |
+| Groq | The same, but as text only, when it reads papers, names a new chat, when you choose it, or when Gemini can't answer |
 | Supabase | Stores your account, files and work |
 | Vercel | Runs the website |
 | Google sign-in | Knows that you signed in to Thales |
-| Paper search services: OpenAlex, Crossref, Semantic Scholar, arXiv, Europe PMC and Unpaywall | Your search words or the paper's number, but not your name or email |
+| Paper search services: OpenAlex, Crossref, Semantic Scholar, arXiv, Europe PMC and Unpaywall, and the websites that hold open papers | Your search words, or which paper is needed, but not your name or email |
 
 These companies may keep data outside the Philippines, including in the United States.
 
@@ -58,9 +58,9 @@ I run the database, so I can technically open what's in it. I only do that to fi
 ## How long it's kept
 
 - **Your work and account:** until you delete them.
-- **Chats in the small window:** deleted 24 hours after your last message, or soon after.
+- **Chats in the small window:** hidden 24 hours after your last message, and deleted the next time anyone opens the small window after that.
 - **If I remove your access:** until you ask me to delete your work, or 6 months at most.
-- **After you delete:** it's gone from Thales. Logs at the hosting companies may last a little longer. A few technical upload records can stay, without your name or file names.
+- **After you delete:** it's gone from Thales. Logs at the hosting companies may last a little longer. A few technical records of uploads, sign-ins and usage limits can stay for a while, without your name, email or file names.
 - **What the AI already received:** deleting it in Thales can't take it back from Google or Groq.
 
 ## Your rights
