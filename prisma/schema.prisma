@@ -90,6 +90,10 @@ model User {
   email                 String    @unique
   onboardingCompleted   Boolean   @default(true)
   onboardingCompletedAt DateTime?
+  // The version of the terms and privacy page this student agreed to, and when.
+  // Null, or an older version, means Thales asks before anything else works.
+  agreedVersion         String?
+  agreedAt              DateTime?
   // IANA zone detected from the browser. "What day did this happen on?" has
   // no answer without it, and the study streak is entirely made of that
   // question. Null falls back to UTC.
