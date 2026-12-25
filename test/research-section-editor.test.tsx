@@ -302,7 +302,7 @@ describe("the Draft tab", () => {
     {
       id: "sec1",
       parentId: "chapter-1",
-      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
+      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, aiProvider: null, aiWasBackup: null,
       title: "Introduction",
       order: 0,
       wordTarget: 100,
@@ -315,7 +315,7 @@ describe("the Draft tab", () => {
     {
       id: "sec2",
       parentId: "chapter-1",
-      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
+      slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, aiProvider: null, aiWasBackup: null,
       title: "Methodology",
       order: 1,
       wordTarget: null,
@@ -497,7 +497,7 @@ describe("which AI wrote the AI text", () => {
           aiStrongestMode: null, aiProvider: "GEMINI", aiWasBackup: false,
         }, {
           id: "ch1", parentId: null, slot: "introduction", format: null, formatOptions: null,
-          aiContentFormat: null, aiDiagram: null, title: "Introduction", order: 0, wordTarget: null,
+          aiContentFormat: null, aiDiagram: null, aiProvider: null, aiWasBackup: null, title: "Introduction", order: 0, wordTarget: null,
           studentContent: "", aiContent: "", aiContentMode: null, aiFirstUsedAt: null, aiStrongestMode: null,
         }]}
         selectedSectionId="sec1"

@@ -63,7 +63,7 @@ const sourceB = {
 };
 const draft = {
   parentId: "chapter-1",
-  slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
+  slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, aiProvider: null, aiWasBackup: null,
   id: "section-123",
   title: "Methods",
   order: 0,

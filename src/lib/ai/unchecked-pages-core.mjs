@@ -7,7 +7,7 @@
  */
 
 const GAP = "[ \\t\\u00a0\\u202f]";
-const PAGE_LABEL = `(?:pages?|pp?)(?:\\.${GAP}*|${GAP}+)`;
+const PAGE_LABEL = `(?:pages?|pgs?|pp?)(?:\\.${GAP}*|${GAP}+)`;
 const PAGE_SEPARATOR = `${GAP}*(?:[-\\u2010-\\u2015,;&]|and(?![a-z])|to(?![a-z]))${GAP}*`;
 const PAGE_LIST = `${PAGE_LABEL}\\d{1,5}(?:${PAGE_SEPARATOR}(?:${PAGE_LABEL})?\\d{1,5})*`;
 /** A bracket holding a page, or a list of pages, and nothing else. */
@@ -16,7 +16,7 @@ const BRACKET = `[(\\[]${GAP}*(?:pdf${GAP}+)?${PAGE_LIST}${GAP}*[)\\]]`;
 const everyBracket = new RegExp(BRACKET, "gi");
 const wholeBracket = new RegExp(`^${BRACKET}$`, "i");
 const everyPageList = new RegExp(`(?<![\\p{L}\\p{N}_])${PAGE_LIST}`, "giu");
-const pageOrRange = /(\d{1,5})(?:[ \t\u00a0\u202f]*(?:[-\u2010-\u2015]|to)[ \t\u00a0\u202f]*(?:pp?\.?[ \t]*)?(\d{1,5}))?/gi;
+const pageOrRange = /(\d{1,5})(?:[ \t\u00a0\u202f]*(?:[-\u2010-\u2015]|to)[ \t\u00a0\u202f]*(?:(?:pgs?|pp?)\.?[ \t]*)?(\d{1,5}))?/gi;
 const LONGEST_RANGE = 500;
 
 /** @param {string} text Every page number in a page list, ranges written out. */
@@ -151,9 +151,9 @@ function codeRanges(text, streaming) {
   return ranges;
 }
 
-const LONGEST_HELD = 60;
-const bracketHeads = ["pdf page.", "pdf pages.", "pdf pp.", "pdf p.", "page.", "pages.", "pp.", "p."];
-const halfWord = /(?<=[\d \t\u00a0\u202f,;&.\-\u2010-\u2015])(?:pages|page|pag|pa|pp|p|and|an|a|to|t)\.?[ \t]*$/i;
+const LONGEST_HELD = 200;
+const bracketHeads = ["pdf page.", "pdf pages.", "pdf pgs.", "pdf pg.", "pdf pp.", "pdf p.", "page.", "pages.", "pgs.", "pg.", "pp.", "p."];
+const halfWord = /(?<=[\d \t\u00a0\u202f,;&.\-\u2010-\u2015])(?:pages|page|pag|pa|pgs|pg|pp|p|and|an|a|to|t)\.?[ \t]*$/i;
 
 /**
  * Where a bracket that may still turn into a page starts, at the very end of a
@@ -178,7 +178,7 @@ function heldFrom(text, code) {
 
 const space = /[ \t\u00a0\u202f]/;
 /** "(p. 4, 2021)" holds a year too, so it is not purely a page. */
-const authorYear = /(?<![a-z])(?:p|page)\.?[ \t]*\d{1,5},[ \t]*(?:19|20)\d\d[ \t]*[)\]]$/i;
+const authorYear = /(?<![a-z])(?:p|pg|page)\.?[ \t]*\d{1,5},[ \t]*(?:19|20)\d\d[ \t]*[)\]]$/i;
 /** The rest of a Markdown link's words, then its address. */
 const linkTail = /[^[\]\n]{0,100}\]\(/y;
 const lineStart = /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)]|#{1,6})(?=[ \t]|$))*$/;

@@ -10,6 +10,7 @@ import {
   cardPredatesEmptyFields,
   offersPageLinkReread,
   readSourceCard,
+  shownCard,
 } from "@/src/features/research/domain/source-card";
 import {
   formatAuthorList,
@@ -118,7 +119,7 @@ export default async function ResearchSourcePage(props: {
     doi: source.doi,
     url: source.url,
     origin: source.origin,
-    sample: card?.method.sample ?? null,
+    sample: card ? shownCard(card, source.cardEditedAt).method.sample : null,
   });
 
   return (

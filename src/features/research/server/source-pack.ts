@@ -19,7 +19,7 @@ import {
   type MatrixSource,
 } from "@/src/features/research/domain/matrix";
 import { partialReadPackNote } from "@/src/features/research/domain/read-parts";
-import { readSourceCard } from "@/src/features/research/domain/source-card";
+import { cardWithoutPages, readSourceCard } from "@/src/features/research/domain/source-card";
 import {
   buildSourcePack,
   type SourcePack,
@@ -107,13 +107,14 @@ function renderCard(source: {
   sourceCard: unknown;
   cardPartialRead?: boolean;
 }): { text: string; findingStarts: number[]; findingIds: string[] } {
-  const card = readSourceCard(source.sourceCard);
+  const stored = readSourceCard(source.sourceCard);
 
-  if (!card) {
+  if (!stored) {
     return { text: "", findingStarts: [], findingIds: [] };
   }
 
   // No page of any kind, so a model has none to repeat.
+  const card = cardWithoutPages(stored);
   const findingLines = card.findings.map((finding) => `- ${finding.claim}`);
   const findingsBlock =
     findingLines.length > 0 ? `Findings:\n${findingLines.join("\n")}` : null;

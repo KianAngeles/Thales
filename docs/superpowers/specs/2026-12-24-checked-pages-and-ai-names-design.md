@@ -18,6 +18,7 @@ A wrong page sends a student to the wrong paragraph, or into a wrong citation. T
 - A paper card shows the page Thales found for the quote, the same one chat citations use. If it found none, the card shows none.
 - A page the student typed stays, and counts as checked by them. It shows on the card and in the editor.
 - An unchecked page stops showing but stays saved.
+- A page in brackets inside a card's own text, like "Scores rose (p. 12)", is left out of the notes. It is also left out on screen, unless the student has edited the card, because then it may be theirs. The editor always shows the saved text.
 - The notes sent to the AI carry no pages at all, not even checked or typed ones, in every prompt: chat, synthesis, outline, drafts, critique and review. So notes can only get shorter, and prices follow them.
 - In project chat and Study Partner, a page the AI adds in brackets, like `(p. 12)` or `(PDF p. 6)`, is removed. The pages Thales adds to citations stay. Study Partner is also told not to give page numbers. (**My call:** a page the student wrote in their question can be repeated.)
 - A page inside a sentence, like "on page 12", is left alone, because cutting it can break the sentence.

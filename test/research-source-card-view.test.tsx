@@ -173,7 +173,9 @@ describe("the page beside a finding", () => {
 
     const findings = await saved();
 
-    expect(findings.map((finding: object) => "typedPage" in finding)).toEqual([false, false, false]);
+    expect(findings.map((finding: { typedPage?: unknown }) => finding.typedPage)).toEqual([null, null, null]);
+    // Only the page the student had typed goes along, for when no stored finding matches.
+    expect(findings.map((finding: { openedPage?: string }) => finding.openedPage)).toEqual([undefined, undefined, "p. 9"]);
     expect(findings.map((finding: { pageRef: string }) => finding.pageRef)).toEqual(["p. 77", "p. 66", "p. 55"]);
   });
 
@@ -190,7 +192,76 @@ describe("the page beside a finding", () => {
     const findings = await saved();
 
     expect(findings.map((finding: { typedPage?: string }) => finding.typedPage)).toEqual([
-      "", "p. 3", undefined, "p. 12",
+      "", "p. 3", null, "p. 12",
     ]);
+  });
+
+  it("sends along the pages kept on a card edited by hand before pages were told apart", async () => {
+    save.mockClear();
+    render(
+      <SourceCardPanel sourceId="s1" card={card} pageSource={{ ...pageSource, cardEditedAt: new Date() }} blocker={null}
+        canReadPdfDirectly={false} cardCredits={4}>
+        <p>card</p>
+      </SourceCardPanel>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+
+    expect((await saved()).map((finding: { openedPage?: string }) => finding.openedPage)).toEqual(["p. 77", "p. 66", "p. 9"]);
+  });
+});
+
+describe("a page the AI wrote inside the card's own text", () => {
+  const card = {
+    ...EMPTY_SOURCE_CARD,
+    objective: "Workload (p. 1).",
+    method: { ...EMPTY_SOURCE_CARD.method, sample: "412 teachers (p. 2)" },
+    findings: [
+      { claim: "Scores rose (p. 12).", pageRef: "", id: "a", quote: "", pdfPage: 4, section: null },
+      { claim: "(p. 13)", pageRef: "", id: "b", quote: "", pdfPage: null, section: null },
+    ],
+    limitations: ["One region (p. 16).", "(p. 17)"],
+    relevanceToQuestion: "Direct (page 18).",
+  };
+  const show = (editedAt: Date | null) => render(
+    <SourceCardView card={card} pageSource={{ ...pageSource, cardEditedAt: editedAt }} provider={null}
+      degradedGrounding={false} generatedAt={null} editedAt={editedAt} />,
+  );
+
+  it("is left out of a card nobody edited, and the checked page still shows", () => {
+    show(null);
+    const text = document.body.textContent;
+
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Scores rose.PDF p. 4", "One region."]);
+    expect(text).toContain("Workload.");
+    expect(text).toContain("412 teachers");
+    expect(text).toContain("Direct.");
+    expect(text).not.toMatch(/\((?:p\.|page)/);
+  });
+
+  it("stays on a card edited by hand, since the student may have written it", () => {
+    show(new Date());
+
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Scores rose (p. 12).PDF p. 4", "(p. 13)", "One region (p. 16).", "(p. 17)",
+    ]);
+  });
+
+  it("is still in the editor, and is saved unless the student removes it", async () => {
+    save.mockClear();
+    render(
+      <SourceCardPanel sourceId="s1" card={card} pageSource={pageSource} blocker={null}
+        canReadPdfDirectly={false} cardCredits={4}>
+        <p>card</p>
+      </SourceCardPanel>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+
+    expect((screen.getByLabelText("Finding 1") as HTMLTextAreaElement).value).toBe("Scores rose (p. 12).");
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(save.mock.calls[0][1].get("card")))).toMatchObject({
+      objective: card.objective, method: card.method, limitations: card.limitations,
+      findings: [{ claim: "Scores rose (p. 12)." }, { claim: "(p. 13)" }],
+    });
   });
 });

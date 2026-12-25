@@ -2,6 +2,7 @@ import { ResearchSourceAccess, ResearchSourceState } from "@prisma/client";
 import {
   cardPredatesEmptyFields,
   readSourceCard,
+  shownCard,
 } from "@/src/features/research/domain/source-card";
 import {
   formatAuthorList,
@@ -99,7 +100,9 @@ export function qualifiesForSynthesis(source: MatrixSource): boolean {
 }
 
 export function buildMatrixRow(source: MatrixSource): MatrixRow {
-  const card = readSourceCard(source.sourceCard);
+  const stored = readSourceCard(source.sourceCard);
+  // Callers that never show the row may leave `cardEditedAt` out.
+  const card = stored && source.cardEditedAt !== undefined ? shownCard(stored, source.cardEditedAt) : stored;
   const reason = exclusionReason(source);
 
   return {
@@ -111,7 +114,7 @@ export function buildMatrixRow(source: MatrixSource): MatrixRow {
     sample: card?.method.sample ?? "",
     instrument: card?.method.instrument ?? "",
     setting: card?.method.setting ?? "",
-    findings: card?.findings.map((finding) => finding.claim) ?? [],
+    findings: card?.findings.map((finding) => finding.claim).filter(Boolean) ?? [],
     limitations: card?.limitations ?? [],
     relevance: card?.relevanceToQuestion ?? "",
     qualifies: reason === "",

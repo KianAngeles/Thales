@@ -110,9 +110,22 @@ describe("saving a hand-edited card", () => {
       sourceCard: { objective: "O", findings: [{ claim: "A", pageRef: "p. 7", id: "a" }] },
     });
 
-    await submit({ objective: "O", findings: [{ claim: "A", id: "a" }] });
+    await submit({ objective: "O", findings: [{ claim: "A", id: "a", typedPage: null }] });
 
     expect(mocks.updateSourceCard.mock.calls[0][2].findings[0]).toMatchObject({ pageRef: "p. 7", typedPage: "p. 7" });
+  });
+
+  it("keeps the student's page from an editor whose card was regenerated meanwhile", async () => {
+    await submit({ objective: "O", findings: [
+      { claim: "", id: "gone", typedPage: null, openedPage: "p. 1" },
+      { claim: "Mine", id: "old", typedPage: null, openedPage: " p. 9 " },
+      { claim: "Not text", id: "old2", typedPage: null, openedPage: 9 },
+    ] });
+
+    const [, , saved] = mocks.updateSourceCard.mock.calls[0];
+
+    expect(saved.findings.map((finding: { typedPage: unknown }) => finding.typedPage)).toEqual(["p. 9", null]);
+    expect(JSON.stringify(saved)).not.toContain("openedPage");
   });
 
   it("makes no model call", async () => {

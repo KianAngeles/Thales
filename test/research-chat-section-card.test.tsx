@@ -269,6 +269,29 @@ describe("what's missing, in order", () => {
   });
 });
 
+describe("which AI coached", () => {
+  const points = [{ decision: "Which gap?", considerations: [], justifyAgainst: "" }];
+
+  it("is said on the fresh answer", async () => {
+    mocks.run.mockResolvedValue({ coach: { points, provider: "GROQ", wasBackup: true }, done: { href: "/research/proj" } });
+    show(ready());
+    fireEvent.click(runButton());
+    expect(await screen.findByText("Written by Groq, a backup AI")).toBeTruthy();
+  });
+
+  it("is still said after a reload, and not when it was never saved or is unknown", () => {
+    const coached = (extra: object) => ({ outcome: { status: "coached" as const, sectionId: "p1", at: "x", points, ...extra } });
+    show(ready({ assist: null }), coached({ provider: "GEMINI", wasBackup: false }));
+    expect(screen.getByText("Written by Gemini")).toBeTruthy();
+    cleanup();
+    show(ready({ assist: null }), coached({}));
+    expect(screen.queryByText(/Written by/)).toBeNull();
+    cleanup();
+    show(ready({ assist: null }), coached({ provider: "OTHER", wasBackup: true }));
+    expect(screen.queryByText(/Written by/)).toBeNull();
+  });
+});
+
 describe("a paper not marked read yet", () => {
   const unmarked = (id: string, title: string, relevance: number | null = null, exclusionReason = "") =>
     ({ id, title, state: "unmarked" as const, triage: { relevance, exclusionReason } });

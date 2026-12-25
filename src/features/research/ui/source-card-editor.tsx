@@ -10,6 +10,8 @@ import {
 import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
 import {
   EMPTY_SOURCE_CARD,
+  studentPage,
+  type EditedCard,
   type SourceCard,
   type SourceCardFinding,
 } from "@/src/features/research/domain/source-card";
@@ -237,7 +239,8 @@ export function SourceCardPanel({
   );
 }
 
-type DraftFinding = SourceCardFinding & { page: string; openedPage: string };
+/** `page` is the page field, `shownPage` what it opened with, `openedPage` that when it was the student's own. */
+type DraftFinding = SourceCardFinding & { page: string; shownPage: string; openedPage?: string };
 
 /**
  * Correcting the card by hand.
@@ -271,16 +274,21 @@ function CardEditor({
       findings: card.findings.map((finding) => {
         const page = findingPage(pageSource, card, finding) ?? "";
 
-        return { ...finding, page, openedPage: page };
+        return {
+          ...finding,
+          page,
+          shownPage: page,
+          openedPage: studentPage(pageSource.cardEditedAt, finding) || undefined,
+        };
       }),
     }),
   );
-  const submitted: SourceCard = {
+  const submitted: EditedCard = {
     ...draft,
-    findings: draft.findings.map(({ page, openedPage, ...finding }) => ({
+    findings: draft.findings.map(({ page, shownPage, ...finding }) => ({
       ...finding,
-      // Undefined is left out of the JSON.
-      typedPage: page !== openedPage ? page : undefined,
+      // Always sent: with no key, the save takes this for an older editor.
+      typedPage: page === shownPage ? null : page,
     })),
   };
 
@@ -376,7 +384,7 @@ function CardEditor({
                   claim: "",
                   pageRef: "",
                   page: "",
-                  openedPage: "",
+                  shownPage: "",
                   id: "",
                   quote: "",
                   pdfPage: null,

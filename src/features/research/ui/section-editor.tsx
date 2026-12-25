@@ -9,7 +9,7 @@ import {
   useState,
   useTransition,
 } from "react";
-import type { AiProvider,  DraftAssistMode } from "@prisma/client";
+import type { AiProvider, DraftAssistMode } from "@prisma/client";
 import {
   saveSectionTextAction,
   type SaveSectionTextResult,

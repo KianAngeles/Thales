@@ -128,9 +128,9 @@ export type DraftTabSection = {
   aiContent: string;
   /** Which mode wrote the current aiContent: a scaffold or a draft. */
   aiContentMode: DraftAssistMode | null;
-  /** Who wrote the current aiContent; absent or null when not recorded. */
-  aiProvider?: AiProvider | null;
-  aiWasBackup?: boolean | null;
+  /** Who wrote the current aiContent; null when not recorded. */
+  aiProvider: AiProvider | null;
+  aiWasBackup: boolean | null;
   aiFirstUsedAt: Date | null;
   aiStrongestMode: DraftAssistMode | null;
 };

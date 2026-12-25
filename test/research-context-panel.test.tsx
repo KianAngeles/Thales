@@ -62,7 +62,7 @@ const project = {
   subQuestions: [{ question: "What is the role of sleep duration?", rationale: "" }],
 } as const;
 const draft = {
-  parentId: "chapter-1", slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null,
+  parentId: "chapter-1", slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, aiProvider: null, aiWasBackup: null,
   id: "section-1", title: "Methods", order: 0, wordTarget: 500,
   studentContent: "We measured recall. [@source-1]",
   aiContent: "Generated structure", aiContentMode: "STRUCTURE" as const, aiFirstUsedAt: null, aiStrongestMode: null,
@@ -849,4 +849,18 @@ it("returns focus to the location chip that opened the panel when it closes", as
   await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: paper.title })));
   fireEvent.click(within(panel).getByRole("button", { name: "Close panel" }));
   await waitFor(() => expect(document.activeElement).toBe(chip));
+});
+
+it("says who read the card in the source detail, never as a backup", () => {
+  render(<ContextSourceDetail source={{ ...paper, cardProvider: "GROQ" }} notes={[]} />);
+  expect(screen.getByText("Read by Groq")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("a backup AI");
+});
+
+it("leaves an unchecked page out of the sample it repeats from an unedited card", () => {
+  const sourceCard = { ...card, method: { sample: "120 learners (p. 4)" } };
+  const { rerender } = render(<ContextSourceDetail source={{ ...paper, sourceCard }} notes={[]} />);
+  expect(screen.getByText("Sample as reported: 120 learners.")).toBeTruthy();
+  rerender(<ContextSourceDetail source={{ ...paper, sourceCard, cardEditedAt: timestamp }} notes={[]} />);
+  expect(screen.getByText("Sample as reported: 120 learners (p. 4).")).toBeTruthy();
 });

@@ -194,7 +194,7 @@ describe("the Outline tab, grouped by chapter", () => {
 
 function draftRow(id: string, order: number, parentId: string | null, title: string, studentContent = ""): DraftTabSection {
   return {
-    id, order, parentId, title, wordTarget: null, slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null,  studentContent, aiContent: "", aiContentMode: null,
+    id, order, parentId, title, wordTarget: null, slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, aiProvider: null, aiWasBackup: null, studentContent, aiContent: "", aiContentMode: null,
     aiFirstUsedAt: null, aiStrongestMode: null,
   };
 }

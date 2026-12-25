@@ -1,5 +1,5 @@
 import { findingLocation } from "@/src/features/research/domain/finding-location";
-import type { SourceCard, SourceCardFinding } from "@/src/features/research/domain/source-card";
+import { studentPage, type SourceCard, type SourceCardFinding } from "@/src/features/research/domain/source-card";
 
 /** What of a source decides which page its findings show. */
 export type FindingPageSource = {
@@ -18,13 +18,7 @@ export function findingPage(
   card: Pick<SourceCard, "pageCount" | "printedPages">,
   finding: SourceCardFinding,
 ): string | null {
-  if (typeof finding.typedPage === "string") {
-    return finding.typedPage || null;
-  }
+  const typed = studentPage(source.cardEditedAt, finding);
 
-  if (finding.typedPage === undefined && source.cardEditedAt && finding.pageRef) {
-    return finding.pageRef;
-  }
-
-  return findingLocation(source, card, finding)?.label ?? null;
+  return typed === null ? (findingLocation(source, card, finding)?.label ?? null) : typed || null;
 }

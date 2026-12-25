@@ -311,8 +311,9 @@ describe("merging a student's edit with the stored card", () => {
     let n = 0;
     return () => `new-${++n}`;
   };
-  const edited = (findings: unknown[]) =>
-    readSourceCard({ objective: "O2", findings })!;
+  // As today's editor sends them: `typedPage` is always there.
+  const edited = (findings: object[]) =>
+    readSourceCard({ objective: "O2", findings: findings.map((entry) => ({ typedPage: null, ...entry })) })!;
 
   it("takes id, quote, pdfPage and section only from the stored finding", () => {
     const merged = mergeEditedCard(

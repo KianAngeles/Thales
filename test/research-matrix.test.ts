@@ -44,6 +44,17 @@ function source(overrides: Partial<MatrixSource> = {}): MatrixSource {
   };
 }
 
+describe("a page inside the card's own text", () => {
+  const sourceCard = { ...card, findings: [{ claim: "Scores rose (p. 12)." }, { claim: "(p. 13)" }], limitations: ["Small (p. 9)."] };
+
+  it("is left out of the row of a card nobody edited, and kept once a student has", () => {
+    expect(buildMatrixRow(source({ sourceCard, cardEditedAt: null })))
+      .toMatchObject({ findings: ["Scores rose."], limitations: ["Small."] });
+    expect(buildMatrixRow(source({ sourceCard, cardEditedAt: new Date() })))
+      .toMatchObject({ findings: ["Scores rose (p. 12).", "(p. 13)"], limitations: ["Small (p. 9)."] });
+  });
+});
+
 describe("what qualifies for a synthesis", () => {
   it("admits a full-text source that has been read and carded", () => {
     expect(qualifiesForSynthesis(source())).toBe(true);

@@ -128,6 +128,15 @@ describe("section cards", () => {
     expect(readResearchCard(storeResearchCard(missing))).toEqual(missing);
   });
 
+  it("keeps which AI coached, and reads a missing or odd one as not recorded", () => {
+    const coached = (extra: object) => section({ outcome: { status: "coached", sectionId: "p1", at: "t", points: [], ...extra } });
+    const named = coached({ provider: "GROQ", wasBackup: true });
+    expect(readResearchCard(storeResearchCard(named as never))).toEqual(named);
+    expect(readResearchCard(storeResearchCard(coached({}) as never))).toEqual(coached({}));
+    const odd = readResearchCard(storeResearchCard(coached({ provider: 7, wasBackup: "yes" }) as never));
+    expect(odd).toEqual(coached({}));
+  });
+
   it("never stores aiContent or part text, on write or on read", () => {
     const tampered = { ...section({ outcome: { status: "written", mode: "DRAFT", sectionId: "p1", at: "t", aiContent: "secret prose" } }), aiContent: "secret prose", studentContent: "mine" };
     const stored = storeResearchCard(tampered as never);

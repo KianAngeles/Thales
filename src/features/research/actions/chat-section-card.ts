@@ -298,7 +298,10 @@ export async function runSectionCardAction(
 
   const at = new Date().toISOString();
   const outcome: SectionCardOutcome = mode === DraftAssistMode.COACH
-    ? { status: "coached", sectionId, at, points: storablePoints(result.coach?.points ?? []) }
+    ? {
+        status: "coached", sectionId, at, points: storablePoints(result.coach?.points ?? []),
+        provider: result.coach?.provider, wasBackup: result.coach?.wasBackup,
+      }
     : { status: "written", mode, sectionId, at };
 
   // Bookkeeping cannot fail work that was generated and paid for.

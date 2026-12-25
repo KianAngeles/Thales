@@ -17,6 +17,7 @@ import {
 } from "@/src/features/research/domain/template-parts";
 import type { OutlineSection } from "@/src/features/research/server/sections";
 import { ChapterPartControls } from "@/src/features/research/ui/chapter-part-controls";
+import { readAiProvider } from "@/src/features/research/domain/written-by";
 import { BriefEditor } from "@/src/features/research/ui/brief-editor";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionBriefCard } from "@/src/features/research/ui/section-brief-card";
@@ -220,6 +221,7 @@ export function OutlineBoard({
                           brief={brief}
                           sources={sourceLabels}
                           briefEdited={chapter.briefEditedAt !== null}
+                          named={readAiProvider(chapter.briefProvider) !== null}
                         >
                           <SectionBriefCard
                             projectId={projectId}
@@ -278,6 +280,7 @@ export function OutlineBoard({
                                       brief={partBrief}
                                       sources={sourceLabels}
                                       briefEdited={part.briefEditedAt !== null}
+                                      named={readAiProvider(part.briefProvider) !== null}
                                     >
                                       <SectionBriefCard
                                         projectId={projectId}

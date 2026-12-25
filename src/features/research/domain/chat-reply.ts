@@ -57,7 +57,7 @@ export type NoSourcesCard = {
 /** What running a section card left behind. Never the part's text or aiContent. */
 export type SectionCardOutcome =
   | { status: "written"; mode: "STRUCTURE" | "DRAFT"; sectionId: string; at: string }
-  | { status: "coached"; sectionId: string; at: string; points: GuidancePoint[] };
+  | { status: "coached"; sectionId: string; at: string; points: GuidancePoint[]; provider?: string; wasBackup?: boolean };
 export type SectionCard = {
   kind: "section";
   sectionId: string | null;
@@ -156,6 +156,9 @@ const cardSchema = z.discriminatedUnion("kind", [
         sectionId: z.string().max(100),
         at: z.string().max(40),
         points: z.array(guidancePointSchema).max(SECTION_CARD_MAX_POINTS),
+        // Which AI coached. An odd value costs only its line, never the card.
+        provider: z.string().max(40).optional().catch(undefined),
+        wasBackup: z.boolean().optional().catch(undefined),
       }),
     ]).nullable(),
   }),
@@ -221,7 +224,7 @@ export function storeResearchCard(card: ResearchChatCard) {
       format: card.format,
       outcome: outcome === null ? null : outcome.status === "written"
         ? { status: "written", mode: outcome.mode, sectionId: outcome.sectionId, at: outcome.at }
-        : { status: "coached", sectionId: outcome.sectionId, at: outcome.at, points: outcome.points },
+        : { status: "coached", sectionId: outcome.sectionId, at: outcome.at, points: outcome.points, provider: outcome.provider, wasBackup: outcome.wasBackup },
     });
   }
   return cardPrefix + JSON.stringify(withoutLive(card));

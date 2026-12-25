@@ -1,5 +1,5 @@
 import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
-import type { SourceCard } from "@/src/features/research/domain/source-card";
+import { shownCard, type SourceCard } from "@/src/features/research/domain/source-card";
 import { readByLine } from "@/src/features/research/domain/written-by";
 import { partialReadNote } from "@/src/features/research/domain/read-parts";
 import { Badge } from "@/src/ui/badge";
@@ -30,7 +30,7 @@ function Section({
 }
 
 export function SourceCardView({
-  card,
+  card: stored,
   pageSource,
   provider,
   degradedGrounding,
@@ -61,6 +61,7 @@ export function SourceCardView({
   highlight?: { findingId: string; anchorId?: string };
 }) {
   const readBy = readByLine(provider);
+  const card = shownCard(stored, editedAt);
   const method = Object.entries({
     Design: card.method.design,
     Sample: card.method.sample,
@@ -170,6 +171,9 @@ export function SourceCardView({
             {card.findings.map((finding, index) => {
               const highlighted = Boolean(highlight && finding.id && finding.id === highlight.findingId);
               const page = findingPage(pageSource, card, finding);
+
+              // Its claim was only a page.
+              if (!finding.claim) return null;
 
               return (
                 <li

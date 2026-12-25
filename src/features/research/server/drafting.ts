@@ -1,10 +1,10 @@
-import { isBackupAi } from "@/src/features/research/domain/written-by";
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DraftAssistMode } from "@prisma/client";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
+import { isBackupAi } from "@/src/features/research/domain/written-by";
 import {
   ADVICE_MOOD_RULES,
   ADVICE_MOOD_STRICT_PREFIX,

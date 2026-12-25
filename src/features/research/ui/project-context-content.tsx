@@ -13,7 +13,7 @@ import {
   CITATION_STYLE_LABELS, RESEARCH_LEVEL_LABELS, RESEARCH_PAPER_TYPE_LABELS, RESEARCH_TEMPLATE_LABELS,
 } from "@/src/features/research/domain/labels";
 import { MIN_SYNTHESIS_SOURCES } from "@/src/features/research/domain/limits";
-import { readSourceCard, cardPredatesEmptyFields } from "@/src/features/research/domain/source-card";
+import { readSourceCard, cardPredatesEmptyFields, shownCard } from "@/src/features/research/domain/source-card";
 import { readCredibility } from "@/src/features/research/domain/credibility";
 import { getPhases, toPhaseParam } from "@/src/features/research/domain/phases";
 import { readSubQuestions } from "@/src/features/research/domain/project-fields";
@@ -66,7 +66,7 @@ export function ContextSourceDetail({ source, notes, finding, askAboutSelection 
   const card = readSourceCard(source.sourceCard);
   const observations = readCredibility({
     year: source.year, publication: source.publication, publisher: source.publisher,
-    doi: source.doi, url: source.url, origin: source.origin, sample: card?.method.sample ?? null,
+    doi: source.doi, url: source.url, origin: source.origin, sample: card ? shownCard(card, source.cardEditedAt).method.sample : null,
   });
 
   return (

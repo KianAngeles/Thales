@@ -27,6 +27,7 @@ describe("removeUncheckedPages", () => {
     "(p. 12)", "(pp. 3-5)", "(page 12)", "(pages 3–5)", "[p. 12]", "(PDF p. 6)",
     "(PDF page 6)", "[PDF p. 6]", "(PDF pp. 6-7)", "(pdf P. 6)", "(PAGE 6)", "(p.12)", "(p 12)",
     "(pp. 6, 9)", "(pp. 6 and 9)", "(p. 6; p. 9)", "(pages 3 to 5)", "( p. 12 )", "(p.\u00a012)",
+    "(pg. 12)", "(pg 12)", "[Pg. 12]", "(pgs. 3-5)", "(PDF pg. 6)", "(pgs. 3-pg. 5)",
   ])("removes %s with the space before it", (bracket) => {
     expect(strip(`Sleep fell ${bracket}.`)).toBe("Sleep fell.");
     expect(strip(`Sleep fell\t ${bracket} at night.`)).toBe("Sleep fell at night.");
@@ -41,6 +42,8 @@ describe("removeUncheckedPages", () => {
     "The tumour protein (p53) rose.",
     "One participant agreed (P3).",
     "As she put it (p. 4, 2021).",
+    "As she put it (pg. 4, 2021).",
+    "It weighed little (12 pg) and (pg = 3).",
     "Read on page 12 of the paper.",
     "Use `get(p. 12)` here.",
     "Use ``a ` (p. 12)`` here.",
@@ -83,6 +86,8 @@ describe("removeUncheckedPages", () => {
     for (const removed of ["(p. 13)", "(pp. 3-7)", "(pp. 12, 13)", "(pp. 11-12)"]) {
       expect(strip(`It does ${removed}.`, allowed)).toBe("It does.");
     }
+    expect(pagesInText("See pg. 12, pgs. 3-5 and pgs 8-pg. 9.")).toEqual(["12", "3", "4", "5", "8", "9"]);
+    expect(strip("It does (pg. 12) and (pg. 13).", ["12"])).toBe("It does (pg. 12) and.");
     expect(pagesInText("Is p < 0.05 with 12 pages of p53?")).toEqual([]);
   });
 
@@ -93,9 +98,17 @@ describe("removeUncheckedPages", () => {
       expect(shown, full.slice(0, end)).not.toMatch(/[([]/);
       expect("Sleep fell at night.".startsWith(shown.trimEnd()), shown).toBe(true);
     }
-    for (const partial of ["(", "(p", "(p.", "(p. ", "(p. 1", "(pag", "[PDF p", "(pp. 3-"]) {
+    for (const partial of ["(", "(p", "(p.", "(p. ", "(p. 1", "(pag", "[PDF p", "(pp. 3-", "(pg", "(pg.", "(pgs. 3", "(PDF pgs", "(p. 3, pg", "(pp. 3 and pgs."]) {
       expect(streaming(`Sleep fell ${partial}`)).toBe("Sleep fell");
       expect(strip(`Sleep fell ${partial}`)).toBe(`Sleep fell ${partial}`);
+    }
+  });
+
+  it("holds back a long list of pages to its end", () => {
+    const list = "(pp. " + Array.from({ length: 36 }, (_, index) => 101 + index).join(", ") + ")";
+    expect(list.length).toBeGreaterThan(180);
+    for (let end = 1; end <= list.length; end += 1) {
+      expect(streaming("Sleep fell " + list.slice(0, end)), list.slice(0, end)).toBe("Sleep fell");
     }
   });
 

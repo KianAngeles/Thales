@@ -38,6 +38,7 @@ import {
 } from "@/src/features/research/ui/chat-section-card-parts";
 import { useRowPdfUploads } from "@/src/features/research/ui/row-pdf-upload";
 import { PartFormatFields } from "@/src/features/research/ui/part-format-control";
+import { WrittenBy } from "@/src/features/research/ui/written-by";
 import { Button } from "@/src/ui/button";
 
 // The chat's section card (research piece 5): one part, the papers it will use,
@@ -400,7 +401,7 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
   const outcome = card.outcome;
   if (outcome || result.done) {
     const href = result.done?.href ?? draftHref(outcome?.status === "written" ? outcome.mode : DraftAssistMode.COACH);
-    const points = result.done ? result.coach?.points : outcome?.status === "coached" ? outcome.points : undefined;
+    const coach = result.done ? result.coach : outcome?.status === "coached" ? outcome : undefined;
     const writtenMode = result.done ? (result.mode === "STRUCTURE" || result.mode === "DRAFT" ? result.mode : null)
       : outcome?.status === "written" ? outcome.mode : null;
     return (
@@ -408,7 +409,12 @@ function ReadyCard({ card, live, projectId, sessionId, messageId, parts = [], so
         <div role="status" className="space-y-3">
           {writtenMode ? (
             <p className="text-ui text-foreground">{sectionCardDoneLine(writtenMode, part.title)}</p>
-          ) : points ? <CoachPoints points={points} projectId={projectId} sources={sources} /> : null}
+          ) : coach ? (
+            <>
+              <WrittenBy provider={coach.provider} wasBackup={coach.wasBackup} className="text-label text-faint" />
+              <CoachPoints points={coach.points} projectId={projectId} sources={sources} />
+            </>
+          ) : null}
         </div>
         <OpenPart href={href} partTitle={part.title} />
       </CardShell>

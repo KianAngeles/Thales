@@ -66,6 +66,16 @@ it("hides a half-written page while streaming, and shows it as written once fini
   expect(screen.getByText("Sleep fell (p. 1")).toBeTruthy();
 });
 
+it("shows no endless typing dots for a finished reply that was only a page", () => {
+  const messages = thread("Where is it?", "(p. 12)");
+  const { rerender } = render(<StudyPartnerMessageThread variant="immersive" streaming messages={messages} />);
+  expect(screen.getByRole("status", { name: "Thales is replying" })).toBeTruthy();
+
+  rerender(<StudyPartnerMessageThread variant="immersive" messages={messages} />);
+  expect(screen.queryByRole("status", { name: "Thales is replying" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Copy reply" })).toBeTruthy();
+});
+
 it("leaves a quiz offer's sentence as the app wrote it", () => {
   const messages = thread("Quiz me", "Make a quiz from Notes (page 2)?").map((message) =>
     message.role === "ASSISTANT"
