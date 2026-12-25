@@ -4,15 +4,19 @@ import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import type { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { proxy } from "@/proxy";
 import { AGREEMENT_VERSION, mayUseApp } from "@/src/features/legal/domain/agreement";
+import { ToastProvider } from "@/src/ui/toast-context";
 import { createDatabase } from "./support/database";
 
 // Nobody uses Thales before agreeing to the current terms. The database is the
 // real schema in memory; only the servers behind `fetch` are doubles. Pages,
-// actions and API routes are listed from the files, so a new one is checked too.
+// actions and API routes are listed from the files, wherever they are, so a new
+// one is checked too.
 
 const VERSION = "2026-12-25";
 const STEP = "/onboarding";
@@ -67,6 +71,7 @@ let prisma: PrismaClient;
 let person: Person;
 /** Everything asked of Supabase, and of anyone else. */
 let calls: string[];
+let storageDown: boolean;
 
 const session = () => ({
   access_token: "access", refresh_token: "refresh", token_type: "bearer", expires_in: 3600,
@@ -81,7 +86,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
   if (call === "GET /user") return Response.json(person);
   if (call === "POST /logout") return new Response(null, { status: 204 });
   if (call.startsWith("DELETE /admin/users/")) return Response.json({});
-  if (call.startsWith("POST /storage/v1/object/sign/")) return Response.json({ signedURL: "/object/sign/documents/sam.pdf?token=t" });
+  if (call.startsWith("POST /storage/v1/object/sign/") && !storageDown) return Response.json({ signedURL: "/object/sign/documents/sam.pdf?token=t" });
   return Response.json({ error: { message: "Service Unavailable" } }, { status: 503 });
 }
 
@@ -105,6 +110,7 @@ beforeEach(async () => {
   mocks.headers = new Headers();
   person = sam;
   calls = [];
+  storageDown = false;
   for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
   vi.stubGlobal("fetch", vi.fn(fakeFetch));
   await db.exec('TRUNCATE "User", "InvitedEmail", "RateLimitBucket" CASCADE');
@@ -179,25 +185,57 @@ const importAt = (name: string) => import(/* @vite-ignore */ `../${name}`);
 
 const params = { documentId: "sleep", projectId: "thesis", sourceId: "paper", missing: ["nowhere"] };
 const address = (name: string) => name
-  .replace(/^app/, "").replace(/\/(page\.tsx|route\.ts)$/, "").replace(/\/\([^)]+\)/g, "")
+  .replace(/^app/, "").replace(/\/(page|route)\.\w+$/, "").replace(/\/\([^)]+\)/g, "")
   .replace(/\[(?:\.\.\.)?(\w+)\]/g, (_, key: keyof typeof params) => String(params[key]));
 
-const pages = files("app/(app)").filter((name) => name.endsWith("/page.tsx"));
-const routes = files("app/api").filter((name) => name.endsWith("/route.ts"));
-const actionFiles = files("src").filter((name) => name.endsWith(".ts") && /^\s*["']use server["']/.test(readFileSync(name, "utf8")));
+const isPage = (name: string) => /\/page\.[jt]sx?$/.test(name);
+const isRoute = (name: string) => /\/route\.[jt]sx?$/.test(name);
+
+/** Where a file says "use server": for the whole file, or inside a function. */
+function serverActionsIn(text: string) {
+  const found = new Set<"file" | "inline">();
+  if (!text.includes("use server")) return [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isSourceFile(node) || ts.isBlock(node)) {
+      for (const statement of node.statements) {
+        // Only the strings a file or function starts with are directives.
+        if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+        if (statement.expression.text === "use server") found.add(ts.isSourceFile(node) ? "file" : "inline");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile("a.tsx", text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX));
+  return [...found];
+}
+
+const allPages = files("app").filter(isPage);
+const pages = allPages.filter((name) => name.startsWith("app/(app)/"));
+const routes = files("app").filter(isRoute);
+const withActions = (kind: "file" | "inline") =>
+  [...files("src"), ...files("app")].filter((name) => /\.[jt]sx?$/.test(name) && serverActionsIn(readFileSync(name, "utf8")).includes(kind));
+const actionFiles = withActions("file");
 
 const openPage = async (name: string, query = {}) => {
   const page = (await importAt(name)).default as (props: object) => Promise<ReactNode>;
   await renderServerParts(await page({ params: Promise.resolve(params), searchParams: Promise.resolve(query) }));
 };
-const onboardingPage = async (query: { next?: string } = {}) =>
+const onboardingPage = async (query: { next?: string; notice?: string } = {}) =>
   (await import("@/app/(auth)/onboarding/page")).default({ searchParams: Promise.resolve(query) });
 
-const ticks = (next?: string, boxes: [string, string][] = [["adult", "yes"], ["terms", "yes"], ["ai", "yes"]]) => {
+const ticks = (next?: string, boxes: [string, string][] = [["adult", "yes"], ["terms", "yes"], ["ai", "yes"]], versions = [VERSION]) => {
   const form = new FormData();
+  for (const version of versions) form.append("version", version);
   for (const [name, value] of boxes) form.append(name, value);
   if (next !== undefined) form.set("next", next);
   return form;
+};
+/** The step as it is on the page, inside the app's toasts. */
+const alone = (page: ReactElement) => createElement(ToastProvider, null, page);
+const openPdf = async (documentId: string, dest = "document") => {
+  const { GET } = await import("@/app/api/uploads/documents/[documentId]/file/route");
+  return GET(request(`/api/uploads/documents/${documentId}/file`, { method: "GET", headers: { "sec-fetch-dest": dest } }), { params: Promise.resolve({ documentId }) });
 };
 const agree = async (form = ticks()) => (await import("@/src/features/auth/actions/onboarding")).agreeAction({}, form);
 
@@ -207,6 +245,38 @@ const notAgreed: [string, Agreement][] = [
   ["is new", { onboardingCompleted: false }],
   ["agreed but was never set up", { agreedVersion: VERSION, onboardingCompleted: false }],
 ];
+
+describe("the lists these tests go by", () => {
+  it("know every page outside the app's shell", () => {
+    expect(allPages.filter((name) => !pages.includes(name)).sort()).toEqual([
+      "app/(auth)/login/page.tsx",
+      "app/(auth)/onboarding/page.tsx",
+      "app/(auth)/signup/page.tsx",
+      "app/(legal)/privacy/page.tsx",
+      "app/(legal)/terms/page.tsx",
+      "app/page.tsx",
+    ]);
+  });
+
+  it("find pages and routes anywhere, whatever their ending", () => {
+    for (const name of ["app/page.tsx", "app/(app)/new/page.ts", "app/shared/[id]/page.jsx"]) expect(isPage(name), name).toBe(true);
+    for (const name of ["app/api/new/route.ts", "app/files/[id]/route.ts", "app/api/image/route.tsx"]) expect(isRoute(name), name).toBe(true);
+    expect(isPage("app/landing-page.tsx") || isRoute("app/api/subroute.ts")).toBe(false);
+  });
+
+  it("find an action anywhere, however it's written", () => {
+    expect(serverActionsIn('"use server";\nexport async function a() {}')).toEqual(["file"]);
+    expect(serverActionsIn("// About /* this */\n/* and that */\n'use server';\nexport async function a() {}")).toEqual(["file"]);
+    expect(serverActionsIn('export default function Page() { async function save() { "use server"; } return <form action={save} />; }')).toEqual(["inline"]);
+    expect(serverActionsIn('const save = async () => {\n  // Saves.\n  "use server";\n};')).toEqual(["inline"]);
+    expect(serverActionsIn('// not a "use server" file\nconst text = "use server";')).toEqual([]);
+  });
+
+  it("have no action inside a function, which couldn't be called here", () => {
+    expect(withActions("inline")).toEqual([]);
+    expect(actionFiles).toContain("src/features/documents/actions/uploads.ts");
+  });
+});
 
 describe("who may use the app", () => {
   it("is set up, and agreed to exactly this version", () => {
@@ -230,6 +300,7 @@ describe("who may use the app", () => {
       "app/api/export/route.ts",
       "src/features/auth/actions/onboarding.ts",
       "src/features/legal/domain/agreement.ts",
+      "src/features/legal/ui/agreement-form.tsx", // says which one it shows
       "src/server/auth/users.ts",
     ]);
     // Neither saves nor reads it to decide: no condition on either field.
@@ -239,13 +310,16 @@ describe("who may use the app", () => {
   });
 
   it("is asked by everything that reads an account without the usual check", () => {
-    expect(using(/\b(?:requireAppUser|getCurrentUserState|getAllowedAppUser|getAppUserByAuthId|beforeAgreeing)\b/)).toEqual([
+    expect(using(/\b(?:requireAppUser|requireUser|getOptionalUser|getCurrentUserState|getAllowedAppUser|getAppUserByAuthId|beforeAgreeing)\b/)).toEqual([
       "app/(auth)/login/page.tsx", // sends them on with getPostAuthRedirect
       "app/(auth)/onboarding/page.tsx", // the step
       "app/(auth)/signup/page.tsx", // getPostAuthRedirect
       "app/api/export/route.ts", // works without agreeing
+      "app/api/uploads/documents/[documentId]/file/route.ts", // so does opening their own PDF
       "app/page.tsx", // sends any student to /home, which asks
       "src/features/auth/actions/onboarding.ts", // agreeing
+      "src/features/documents/server/pending-uploads.ts", // requireUser, after requireOnboardedAppUser
+      "src/features/documents/server/uploads.ts", // the same
       "src/features/settings/actions/data-privacy.ts", // account deletion only
       "src/features/settings/actions/preferences.ts", // asks mayUseApp itself
       "src/features/settings/ui/settings-content.tsx", // after requireOnboardedAppUser
@@ -350,7 +424,7 @@ describe.each(notAgreed)("a student who %s", (_who, agreement) => {
     await nothingRan();
   });
 
-  const openRoutes = ["auth/callback", "auth/google", "csp-report", "errors/client", "health/db", "export"].map((name) => `app/api/${name}/route.ts`);
+  const openRoutes = ["auth/callback", "auth/google", "csp-report", "errors/client", "health/db", "export", "uploads/documents/[documentId]/file"].map((name) => `app/api/${name}/route.ts`);
 
   it.each(routes.filter((name) => !openRoutes.includes(name)))("gets nothing from %s", async (name) => {
     const handlers = Object.entries(await importAt(name)).filter(([method]) => /^(GET|POST|PUT|PATCH|DELETE)$/.test(method));
@@ -368,12 +442,47 @@ describe.each(notAgreed)("a student who %s", (_who, agreement) => {
     await nothingRan();
   });
 
-  it("can't open a PDF by its link, and comes back to its document", async () => {
-    const { GET } = await import("@/app/api/uploads/documents/[documentId]/file/route");
-    const answer = await GET(request("/api/uploads/documents/sleep/file"), { params: Promise.resolve({ documentId: "sleep" }) });
+  it("can open their own PDFs, and no one else's", async () => {
+    const other = await account(someone(LEE, "lee@example.com"));
+    await prisma.document.create({ data: { id: "secret", title: "Secret", content: "", userId: other.id, storageBucket: "documents", storagePath: `${LEE}/secret.pdf` } });
 
-    expect(answer.headers.get("location")).toBe("http://localhost/onboarding?next=%2Fdocuments%2Fsleep");
-    await nothingRan();
+    expect((await openPdf("sleep")).headers.get("location")).toBe("https://signin.supabase.test/storage/v1/object/sign/documents/sam.pdf?token=t");
+    expect(calls.filter((call) => call !== "GET /user")).toEqual([`POST /storage/v1/object/sign/documents/${SAM}/sleep.pdf`]);
+
+    calls = [];
+    for (const id of ["secret", "missing"]) expect((await openPdf(id)).status).toBe(404);
+    expect(calls.filter((call) => call !== "GET /user")).toEqual([]);
+  });
+
+  it("is told on the step when a PDF can't be opened, without a loop", async () => {
+    storageDown = true;
+    const answer = await openPdf("sleep");
+    expect(answer.headers.get("location")).toBe("http://localhost/onboarding?notice=file-unavailable");
+
+    const html = renderToStaticMarkup(alone(await onboardingPage({ notice: "file-unavailable" })));
+    expect(html).toContain("That PDF can&#x27;t be opened right now. Try again in a moment.");
+    // Read by scripts, as the PDF viewer does, it's a small message as before.
+    await expect((await openPdf("sleep", "empty")).json()).resolves.toEqual({ message: "This PDF is temporarily unavailable." });
+  });
+
+  it("sees the titles of all their own PDFs on the step, and nothing else", async () => {
+    const { id: userId } = await saved();
+    const other = await account(someone(LEE, "lee@example.com"));
+    const pdf = { content: "", storageBucket: "documents" };
+    await prisma.document.createMany({ data: [
+      { ...pdf, id: "paper", title: "A research paper", origin: "RESEARCH_SOURCE", userId, storagePath: `${SAM}/paper.pdf` },
+      { id: "typed", title: "Typed notes", content: "Private words", userId },
+      { ...pdf, id: "secret", title: "Secret", userId: other.id, storagePath: `${LEE}/secret.pdf` },
+    ] });
+    const read = vi.spyOn(prisma.document, "findMany");
+
+    const html = renderToStaticMarkup(alone(await onboardingPage()));
+    expect([...html.matchAll(/href="(\/api\/uploads[^"]*)"[^>]*><span[^>]*>([^<]*)</g)].map(([, href, title]) => [href, title])).toEqual([
+      ["/api/uploads/documents/paper/file", "A research paper"],
+      ["/api/uploads/documents/sleep/file", "Sleep"],
+    ]);
+    for (const hidden of ["Typed notes", "Private words", "Secret"]) expect(html).not.toContain(hidden);
+    expect(read.mock.calls).toEqual([[expect.objectContaining({ select: { id: true, title: true } })]]);
   });
 
   it("can still download everything, and only their own", async () => {
@@ -484,6 +593,32 @@ describe("agreeing", () => {
     await expect(everyRow()).resolves.toEqual(before);
   });
 
+  it.each([
+    ["an older version", ["2025-01-01"]],
+    ["no version", []],
+    ["two versions", [VERSION, VERSION]],
+    ["an older one and this one", ["2025-01-01", VERSION]],
+  ])("saves nothing for a form that showed %s, and shows the step again", async (_what, versions) => {
+    const before = await everyRow();
+    const again = await redirectOf(() => agree(ticks("/library?view=grid", undefined, versions)));
+
+    expect(again).toBe(`${STEP}?next=%2Flibrary%3Fview%3Dgrid&notice=terms-changed`);
+    await expect(everyRow()).resolves.toEqual(before);
+
+    const html = renderToStaticMarkup(alone(await onboardingPage(Object.fromEntries(new URL(again, "http://localhost").searchParams))));
+    expect(html).toContain("The terms changed after you opened this page. Please read them and tick the boxes again.");
+    expect(html).toContain(`name="version" value="${VERSION}"`);
+    expect(html).toContain('name="next" value="/library?view=grid"');
+    expect(html).not.toContain("checked");
+  });
+
+  it("moves on from an old form when they agreed in another tab", async () => {
+    await redirectOf(() => agree());
+    const again = await redirectOf(() => agree(ticks("/library", undefined, ["2025-01-01"])));
+
+    await expect(redirectOf(() => onboardingPage(Object.fromEntries(new URL(again, "http://localhost").searchParams)))).resolves.toBe("/library");
+  });
+
   it("gives back only what was ticked", async () => {
     await expect(agree(ticks("/library", [["adult", "yes"], ["ai", "yes"]]))).resolves.toEqual({ message: MESSAGE, ticked: ["adult", "ai"] });
   });
@@ -558,9 +693,10 @@ describe("every way to sign in", () => {
 });
 
 describe("a removed student", () => {
-  it("can neither download nor delete, whether or not they agreed", async () => {
+  it("can neither download, open a PDF nor delete, whether or not they agreed", async () => {
     await prisma.invitedEmail.deleteMany();
     const { id } = await account(sam);
+    await prisma.document.create({ data: { id: "sleep", title: "Sleep", content: "", userId: id, storageBucket: "documents", storagePath: `${SAM}/sleep.pdf` } });
     signedInAs(sam);
 
     for (const agreedVersion of [null, VERSION]) {
@@ -570,6 +706,8 @@ describe("a removed student", () => {
       const { deleteAccountAction } = await import("@/src/features/settings/actions/data-privacy");
 
       expect((await GET(request("/api/export"))).headers.get("location")).toBe("http://localhost/login?notice=invite-only");
+      expect((await openPdf("sleep")).headers.get("location")).toBe("http://localhost/login?notice=invite-only");
+      expect(calls).not.toContainEqual(expect.stringContaining("/storage/"));
       await expect(redirectOf(() => deleteAccountAction("delete my account"))).resolves.toBe("/login?notice=invite-only");
       await expect(redirectOf(() => onboardingPage())).resolves.toBe("/login?notice=invite-only");
       await expect(everyRow()).resolves.toEqual(before);
@@ -578,13 +716,14 @@ describe("a removed student", () => {
 });
 
 describe("a visitor who isn't signed in", () => {
-  it("still browses, and can't download or delete", async () => {
+  it("still browses, and can't download, open a PDF or delete", async () => {
     const { getOptionalOnboardedAppUser, resolveAppShellViewer } = await import("@/src/server/auth/session");
     await expect(getOptionalOnboardedAppUser()).resolves.toBeNull();
     await expect(resolveAppShellViewer()).resolves.toEqual({ status: "anonymous" });
 
     const { GET } = await import("@/app/api/export/route");
     expect((await GET(request("/api/export"))).headers.get("location")).toBe("http://localhost/login?next=%2Fsettings");
+    expect((await openPdf("sleep")).headers.get("location")).toBe("http://localhost/login?next=%2Fdocuments%2Fsleep");
     const { deleteAccountAction } = await import("@/src/features/settings/actions/data-privacy");
     await expect(redirectOf(() => deleteAccountAction("delete my account"))).resolves.toBe("/login");
   });

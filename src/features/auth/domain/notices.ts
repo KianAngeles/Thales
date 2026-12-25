@@ -52,6 +52,17 @@ export function getAuthNotice(notice?: string): AuthNotice | undefined {
       };
     case "invite-only":
       return { tone: "warning", message: inviteOnlyMessage };
+    case "terms-changed":
+      return {
+        tone: "warning",
+        message:
+          "The terms changed after you opened this page. Please read them and tick the boxes again.",
+      };
+    case "file-unavailable":
+      return {
+        tone: "warning",
+        message: "That PDF can't be opened right now. Try again in a moment.",
+      };
     case "account-deleted":
       return {
         tone: "success",

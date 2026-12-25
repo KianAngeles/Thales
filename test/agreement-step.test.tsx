@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   deleteAccount: vi.fn(),
   signOut: vi.fn(),
+  pdfs: [] as { id: string; title: string }[],
   redirect: vi.fn(),
   deletionReady: true,
   appUser: { id: "sam", email: "sam@example.com", onboardingCompleted: true, onboardingCompletedAt: null, agreedVersion: null as string | null },
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // Leaves the page, as the real one does.
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { mocks.redirect(url); throw new Error("left the page"); } }));
-vi.mock("@/src/lib/db/client", () => ({ prisma: { user: { updateMany: mocks.updateMany } } }));
+vi.mock("@/src/lib/db/client", () => ({ prisma: { user: { updateMany: mocks.updateMany }, document: { findMany: async () => mocks.pdfs } } }));
 vi.mock("@/src/lib/supabase/admin", () => ({ isSupabaseAdminConfigured: () => mocks.deletionReady }));
 vi.mock("@/src/features/settings/server/read", () => ({ getStartPathForUser: async () => "/home" }));
 vi.mock("@/src/features/auth/actions/auth", () => ({ signOutAction: mocks.signOut }));
@@ -53,6 +54,7 @@ const words = (node: Element) => (node.textContent ?? "").replace(/\s+/g, " ").t
 
 beforeEach(() => {
   mocks.deletionReady = true;
+  mocks.pdfs = [];
   mocks.updateMany.mockResolvedValue({ count: 1 });
 });
 afterEach(cleanup);
@@ -87,6 +89,7 @@ describe("the step", () => {
 
     expect([...page.querySelectorAll('input[type="checkbox"]')].map((input) => [input.getAttribute("name"), input.getAttribute("value"), input.hasAttribute("checked")]))
       .toEqual([["adult", "yes", false], ["terms", "yes", false], ["ai", "yes", false]]);
+    expect(page.querySelector('input[name="version"]')?.getAttribute("value")).toBe("2026-12-25");
     expect(page.querySelector('input[name="next"]')?.getAttribute("value")).toBe("/library?view=grid");
     expect(page.querySelector('a[href="/api/export"]')?.textContent).toBe("Download my data");
   });
@@ -130,6 +133,42 @@ describe("the choices for someone who won't agree", () => {
     expect(screen.getByRole("link", { name: "Download my data" }).getAttribute("href")).toBe("/api/export");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalled());
+  });
+
+  it("leaves no dot behind when they don't fit on one line", async () => {
+    render(await step());
+    const group = screen.getByRole("group", { name: "Other choices" });
+
+    // On a phone each choice has its own line, and the dots aren't shown.
+    expect(group.classList).toContain("flex-col");
+    expect(group.classList).toContain("sm:flex-row");
+    const dots = [...group.querySelectorAll("span")].filter((node) => node.textContent === "·");
+    expect(dots).toHaveLength(2);
+    for (const dot of dots) expect([...dot.classList]).toEqual(expect.arrayContaining(["hidden", "sm:inline"]));
+  });
+
+  it("lists their PDFs under the choices, each opening in a new tab", async () => {
+    mocks.pdfs = Array.from({ length: 60 }, (_, index) => ({ id: `pdf-${index}`, title: index ? `Paper ${index}` : "a".repeat(300) }));
+    render(await step());
+
+    const list = screen.getByRole("list", { name: "Your PDFs" });
+    expect(screen.getByRole("heading", { level: 2, name: "Your PDFs" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Other choices" }).compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const links = within(list).getAllByRole("link");
+    expect(links.map((link) => [link.getAttribute("href"), link.textContent])).toEqual(mocks.pdfs.map(({ id, title }) => [`/api/uploads/documents/${id}/file`, title]));
+    for (const link of links) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(document.getElementById(link.getAttribute("aria-describedby")!)?.textContent).toBe("Opens in a new tab");
+      expect(link.classList).toContain("min-h-11");
+    }
+    // Scrolls inside itself, and a long title breaks instead of pushing the page.
+    expect([...list.classList]).toEqual(expect.arrayContaining(["max-h-60", "overflow-y-auto"]));
+    expect(links[0].querySelector("span")!.classList).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("says nothing about PDFs when there are none", async () => {
+    render(await step());
+    expect(screen.queryByText("Your PDFs")).toBeNull();
   });
 
   it("opens the deletion dialog from Settings", async () => {

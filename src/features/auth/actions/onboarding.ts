@@ -11,7 +11,7 @@ import {
 } from "@/src/features/legal/domain/agreement";
 import { getStartPathForUser } from "@/src/features/settings/server/read";
 import { prisma } from "@/src/lib/db/client";
-import { getSignedInRedirect } from "@/src/server/auth/redirects";
+import { buildOnboardingRedirect, getSignedInRedirect } from "@/src/server/auth/redirects";
 import { requireAppUser } from "@/src/server/auth/session";
 
 export type AgreementFormState = {
@@ -25,6 +25,15 @@ export async function agreeAction(
   formData: FormData,
 ): Promise<AgreementFormState> {
   const appUser = await requireAppUser();
+  const next = String(formData.get("next") ?? "");
+  const shown = formData.getAll("version");
+
+  // They must have seen the words they agree to. A page opened before the terms
+  // changed still has the old ones, so it's opened again.
+  if (shown.length !== 1 || shown[0] !== AGREEMENT_VERSION) {
+    redirect(buildOnboardingRedirect(next, "terms-changed"));
+  }
+
   const ticked = AGREEMENT_BOXES.filter((box) => {
     const values = formData.getAll(box);
     return values.length === 1 && values[0] === TICKED;
@@ -51,9 +60,6 @@ export async function agreeAction(
   revalidatePath("/", "layout");
 
   redirect(
-    getSignedInRedirect(
-      String(formData.get("next") ?? ""),
-      await getStartPathForUser(appUser.id),
-    ),
+    getSignedInRedirect(next, await getStartPathForUser(appUser.id)),
   );
 }

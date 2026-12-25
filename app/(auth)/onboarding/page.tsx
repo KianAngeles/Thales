@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 import { signOutAction } from "@/src/features/auth/actions/auth";
+import { getAuthNotice } from "@/src/features/auth/domain/notices";
+import { listOwnPdfs } from "@/src/features/documents/server/own-pdfs";
 import { mayUseApp } from "@/src/features/legal/domain/agreement";
 import { AgreementForm } from "@/src/features/legal/ui/agreement-form";
+import { OwnPdfs } from "@/src/features/legal/ui/own-pdfs";
 import { getStartPathForUser } from "@/src/features/settings/server/read";
 import { DeleteMyAccount } from "@/src/features/settings/ui/data-privacy-rows";
 import { isSupabaseAdminConfigured } from "@/src/lib/supabase/admin";
@@ -10,7 +13,7 @@ import { getCurrentUserState } from "@/src/server/auth/session";
 import { Button, buttonVariants } from "@/src/ui/button";
 
 export default async function OnboardingPage(props: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; notice?: string }>;
 }) {
   const searchParams = await props.searchParams;
   const next = resolveAppNextPath(searchParams.next, "");
@@ -32,7 +35,10 @@ export default async function OnboardingPage(props: {
     redirect(getSignedInRedirect(next, await getStartPathForUser(currentUser.appUser.id)));
   }
 
-  const separator = <span aria-hidden="true" className="text-faint">·</span>;
+  const notice = getAuthNotice(searchParams.notice);
+  const pdfs = await listOwnPdfs(currentUser.appUser.id);
+  // Not on a phone, where each choice has its own line.
+  const separator = <span aria-hidden="true" className="hidden text-faint sm:inline">·</span>;
 
   return (
     <div className="w-full max-w-[420px]">
@@ -41,10 +47,16 @@ export default async function OnboardingPage(props: {
         Signed in as <span className="text-foreground">{currentUser.appUser.email}</span>.
       </p>
 
+      {notice ? (
+        <p role="alert" className="mt-5 rounded-panel border border-warning/45 px-3.5 py-2.5 text-ui text-warning">
+          {notice.message}
+        </p>
+      ) : null}
+
       <AgreementForm next={next} />
 
-      {/* For someone who won't agree. All three work without agreeing. */}
-      <div role="group" aria-label="Other choices" className="mt-4 flex flex-wrap items-center justify-center">
+      {/* For someone who won't agree. These and their PDFs work without agreeing. */}
+      <div role="group" aria-label="Other choices" className="mt-4 flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-0">
         <form action={signOutAction}>
           <Button type="submit" variant="ghost" size="sm">
             Sign out
@@ -59,6 +71,8 @@ export default async function OnboardingPage(props: {
         {separator}
         <DeleteMyAccount accountDeletionEnabled={isSupabaseAdminConfigured()} />
       </div>
+
+      <OwnPdfs pdfs={pdfs} />
     </div>
   );
 }

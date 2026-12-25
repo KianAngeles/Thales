@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useId, useRef } from "react";
 import { agreeAction } from "@/src/features/auth/actions/onboarding";
-import { TICKED, type AgreementBox } from "@/src/features/legal/domain/agreement";
+import { AGREEMENT_VERSION, TICKED, type AgreementBox } from "@/src/features/legal/domain/agreement";
 import { legalLinkClassName } from "@/src/features/legal/ui/legal-links";
 import { Button } from "@/src/ui/button";
 
@@ -49,6 +49,8 @@ export function AgreementForm({ next }: { next: string }) {
 
   return (
     <form ref={form} action={formAction} className="mt-6">
+      {/* Imported here, not passed in, so it always comes with the words below. */}
+      <input type="hidden" name="version" value={AGREEMENT_VERSION} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
       <h2 id={headingId} className="text-reading font-semibold text-foreground">
         Before you start

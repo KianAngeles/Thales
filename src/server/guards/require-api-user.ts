@@ -74,7 +74,7 @@ export async function requireApiUser(
     mode: UnauthenticatedMode;
     /** Where to send an unauthenticated browser, and what to resume after onboarding. */
     next?: string;
-    /** Only for the download, which works for a student who hasn't agreed. */
+    /** Only for the download and a student's own PDFs, which open without agreeing. */
     beforeAgreeing?: boolean;
   },
 ): Promise<ApiUserResult> {

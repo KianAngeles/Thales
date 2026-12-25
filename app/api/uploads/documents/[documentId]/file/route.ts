@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { mayUseApp } from "@/src/features/legal/domain/agreement";
 import { prisma } from "@/src/lib/db/client";
+import { buildOnboardingRedirect } from "@/src/server/auth/redirects";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 export async function GET(
@@ -14,6 +16,7 @@ export async function GET(
   const auth = await requireApiUser(request, {
     mode: "redirect",
     next: `/documents/${documentId}`,
+    beforeAgreeing: true,
   });
 
   if (!auth.ok) {
@@ -69,8 +72,11 @@ export async function GET(
       );
     }
 
+    // Before agreeing, the step has the list they came from, and says why.
     const fallbackUrl = new URL(
-      `/documents/${documentId}?notice=file-unavailable`,
+      mayUseApp(appUser)
+        ? `/documents/${documentId}?notice=file-unavailable`
+        : buildOnboardingRedirect(null, "file-unavailable"),
       request.url,
     );
 

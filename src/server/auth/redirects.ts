@@ -111,18 +111,16 @@ export function resolveAppNextPath(
   return `${relativeUrl.pathname}${relativeUrl.search}${relativeUrl.hash}`;
 }
 
-export function buildOnboardingRedirect(next?: string | null) {
+/** `notice` is one of the auth pages' own, for the step to show. */
+export function buildOnboardingRedirect(next?: string | null, notice?: string) {
   const safeNext = resolveAppNextPath(next, "");
-
-  if (!safeNext) {
-    return onboardingPath;
-  }
-
   const searchParams = new URLSearchParams({
-    next: safeNext,
+    ...(safeNext ? { next: safeNext } : {}),
+    ...(notice ? { notice } : {}),
   });
+  const query = searchParams.toString();
 
-  return `${onboardingPath}?${searchParams.toString()}`;
+  return query ? `${onboardingPath}?${query}` : onboardingPath;
 }
 
 /**
