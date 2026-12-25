@@ -3,6 +3,8 @@ import {
   MAX_CARD_FINDINGS,
   MAX_CARD_LIMITATIONS,
 } from "@/src/features/research/domain/limits";
+import type { PaperSectionKind } from "@/src/features/research/domain/paper-sections";
+import { readPartKinds } from "@/src/features/research/domain/read-parts";
 
 // The cached structured read of one source — the map step in
 // `docs/research/architecture.md` §3, stored in `ResearchSource.sourceCard`.
@@ -30,6 +32,17 @@ export type SourceCardFinding = {
    * plausible page number that sends a student to the wrong paragraph.
    */
   pageRef: string;
+  /** Stable key for this finding on its card. "" on cards made before ids. */
+  id: string;
+  /**
+   * A verbatim stretch of the paper the claim rests on. Kept only when the
+   * locator found it in the stored text; "" otherwise.
+   */
+  quote: string;
+  /** The PDF page the quote starts on, when the stored text has page markers. */
+  pdfPage: number | null;
+  /** The nearest heading, when the stored text has no page markers. */
+  section: string | null;
 };
 
 export type SourceCardMethod = {
@@ -55,6 +68,18 @@ export type SourceCard = {
    * against one the model guessed.
    */
   relevanceToQuestion: string;
+  /** Pages in the stored text, when it has page markers. */
+  pageCount: number | null;
+  /** finding id -> running page number the text itself confirms. */
+  printedPages: Record<string, string>;
+  /**
+   * Kinds of section the card was written from, in paper order, when the paper
+   * was cut by section. Null: read whole, read from the start and end, or made
+   * before this was recorded. Set by the server, never by the model or a client.
+   */
+  readParts: PaperSectionKind[] | null;
+  /** Kinds left out or cut short. Null exactly when readParts is. */
+  skippedParts: PaperSectionKind[] | null;
 };
 
 /**
@@ -67,12 +92,19 @@ export type SourceCard = {
  *    nine cards as nine-paper agreement.
  * 2. Filler named and refused, and an empty findings list stated as a valid
  *    answer.
+ * 3. Each finding carries a verbatim quote, located in the stored text.
  *
  * Stored in the card's own Json rather than a column: it describes the
  * reading, and a card written before this existed simply has none, which is
  * version 1.
  */
-export const CARD_RULES_VERSION = 2;
+export const CARD_RULES_VERSION = 3;
+
+/**
+ * The version that brought the empty-fields rule. The filler warning is about
+ * that rule alone, so a later version (quotes) must not bring it back.
+ */
+export const EMPTY_FIELDS_RULES_VERSION = 2;
 
 /** The rules version a stored card was built under. Never throws. */
 export function readCardRulesVersion(value: unknown): number {
@@ -85,6 +117,24 @@ export function readCardRulesVersion(value: unknown): number {
 }
 
 /**
+ * Whether to offer "Re-read for page links": a stored card from before quotes
+ * and locations (rules version under 3), with extracted text to read again.
+ * An edited card still qualifies, since an edit keeps its stored version.
+ */
+export function offersPageLinkReread(
+  card: unknown,
+  text: { extractionReady: boolean; hasText: boolean },
+): boolean {
+  return (
+    card !== null &&
+    card !== undefined &&
+    text.extractionReady &&
+    text.hasText &&
+    readCardRulesVersion(card) < CARD_RULES_VERSION
+  );
+}
+
+/**
  * Whether a card should say it may carry filler: built under older rules, and
  * not since corrected by the student. An edit retires it on the same contract
  * as the extracted-text warning — the warning says nobody has checked, and
@@ -94,7 +144,75 @@ export function cardPredatesEmptyFields(
   value: unknown,
   editedAt: Date | null,
 ): boolean {
-  return editedAt === null && readCardRulesVersion(value) < CARD_RULES_VERSION;
+  return editedAt === null && readCardRulesVersion(value) < EMPTY_FIELDS_RULES_VERSION;
+}
+
+/**
+ * A student's edited card laid over the stored one.
+ *
+ * Locations are the locator's, never the client's: `id`, `quote`, `pdfPage`
+ * and `section` come only from the stored finding with the same id, and
+ * `pageCount` and `printedPages` only from the stored card. A finding with no
+ * known id (new, or an id used twice) gets a fresh id and no location. The
+ * stored rules version is kept: an edit does not add quotes.
+ */
+export function mergeEditedCard(
+  stored: unknown,
+  edited: SourceCard,
+  newId: () => string = () => crypto.randomUUID(),
+): SourceCard & { rulesVersion: number } {
+  const previous = readSourceCard(stored);
+  const known = new Map(
+    (previous?.findings ?? []).filter((f) => f.id).map((f) => [f.id, f]),
+  );
+  const used = new Set<string>();
+
+  const findings = edited.findings.map((finding): SourceCardFinding => {
+    const match = known.get(finding.id);
+
+    if (match && !used.has(match.id)) {
+      used.add(match.id);
+
+      return {
+        claim: finding.claim,
+        pageRef: finding.pageRef,
+        id: match.id,
+        quote: match.quote,
+        pdfPage: match.pdfPage,
+        section: match.section,
+      };
+    }
+
+    return {
+      claim: finding.claim,
+      pageRef: finding.pageRef,
+      id: newId(),
+      quote: "",
+      pdfPage: null,
+      section: null,
+    };
+  });
+
+  const printedPages: Record<string, string> = {};
+
+  for (const finding of findings) {
+    const page = previous?.printedPages[finding.id];
+
+    if (page) {
+      printedPages[finding.id] = page;
+    }
+  }
+
+  return {
+    ...edited,
+    findings,
+    pageCount: previous?.pageCount ?? null,
+    printedPages,
+    // Like cardPartialRead, which an edit leaves alone, so what explains it stays too.
+    readParts: previous?.readParts ?? null,
+    skippedParts: previous?.skippedParts ?? null,
+    rulesVersion: readCardRulesVersion(stored),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -112,6 +230,37 @@ function readText(value: unknown): string {
   }
 
   return value.trim().slice(0, CARD_TEXT_MAX_LENGTH);
+}
+
+/** A positive whole number, else null: "4" and 2.5 are not pages. */
+function readPositiveInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : null;
+}
+
+/** Trimmed text or null when absent, empty, or not a string. */
+function readOptionalText(value: unknown): string | null {
+  return readText(value) || null;
+}
+
+function readPrintedPages(value: unknown): Record<string, string> {
+  const record = asRecord(value);
+  const pages: Record<string, string> = {};
+
+  if (!record) {
+    return pages;
+  }
+
+  for (const [id, page] of Object.entries(record)) {
+    const text = readText(page);
+
+    if (id && text) {
+      pages[id] = text;
+    }
+  }
+
+  return pages;
 }
 
 function readMethod(value: unknown): SourceCardMethod {
@@ -147,7 +296,14 @@ function readFindings(value: unknown): SourceCardFinding[] {
       continue;
     }
 
-    findings.push({ claim, pageRef: readText(record?.pageRef) });
+    findings.push({
+      claim,
+      pageRef: readText(record?.pageRef),
+      id: readText(record?.id),
+      quote: readText(record?.quote),
+      pdfPage: readPositiveInteger(record?.pdfPage),
+      section: readOptionalText(record?.section),
+    });
   }
 
   return findings;
@@ -186,12 +342,19 @@ export function readSourceCard(value: unknown): SourceCard | null {
     return null;
   }
 
+  const readParts = readPartKinds(record.readParts);
+
   return {
     objective,
     method: readMethod(record.method),
     findings,
     limitations: readLimitations(record.limitations),
     relevanceToQuestion: readText(record.relevanceToQuestion),
+    pageCount: readPositiveInteger(record.pageCount),
+    printedPages: readPrintedPages(record.printedPages),
+    readParts,
+    // Skipped parts mean nothing without what was read.
+    skippedParts: readParts ? (readPartKinds(record.skippedParts) ?? []) : null,
   };
 }
 

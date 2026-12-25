@@ -1,20 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { after } from "next/server";
 import {
-  DocumentExtractionStatus,
   ProgressEventType,
   ResearchSourceState,
-  UsageFeature,
 } from "@prisma/client";
+import { closeUploads } from "@/src/features/documents/server/pending-uploads";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
-import { runMetered } from "@/src/features/usage/server/meter";
+import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import {
-  MAX_SOURCE_UPLOAD_BATCH,
-  MAX_SOURCES_PER_PROJECT,
-} from "@/src/features/research/domain/limits";
+  sourceCapMessage,
+  summariseUpload,
+  type UploadTally,
+} from "@/src/features/research/domain/upload-summary";
 import {
   manualSourceSchema,
   triageSchema,
@@ -22,7 +22,6 @@ import {
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import {
   addUploadedSource,
-  applyExtractedMetadata,
   confirmMetadata,
   createManualSource,
   deleteSource,
@@ -32,19 +31,22 @@ import {
   setTriage,
 } from "@/src/features/research/server/sources";
 import type { UploadMergeOffer } from "@/src/features/research/server/scholar/upload-match";
-import { extractSourceMetadata } from "@/src/features/research/server/metadata-extraction";
-import { readPreferences } from "@/src/features/settings/server/read";
+import {
+  fillDetailsForUpload,
+  type UploadDetails,
+} from "@/src/features/research/server/upload-details";
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { toMessage } from "@/src/lib/errors";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
 
 // Adding, confirming, triaging and ordering sources.
 //
-// Card generation lives next door in `actions/source-cards.ts`, because it is
-// the only one of these that spends an allowance and everything about it —
-// metering, the confirmation, the two provider paths — follows from that.
-// Nothing in this file makes an AI call except the optional metadata pass,
-// which is not allowed to matter.
+// Two things that spend an allowance live next door because everything about
+// them (metering, the confirmation, the provider paths) follows from that:
+// card generation in `actions/source-cards.ts`, and the priced AI details step
+// in `actions/ai-source-details.ts`. Nothing in this file makes an AI call:
+// uploads read free details.
 
 export type SourceFormState = {
   message?: string;
@@ -57,7 +59,13 @@ export type SourceFormState = {
   sourceId?: string;
   saved?: boolean;
   mergeOffers?: UploadMergeOffer[];
+  /** Every file that landed, with how its details were found, for the result view. */
+  uploads?: UploadedFile[];
+  /** What `message` was built from, so the form can add files it couldn't send. */
+  tally?: UploadTally;
 };
+
+export type UploadedFile = { name: string; sourceId: string; details: UploadDetails };
 
 function toFieldErrors(
   issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>,
@@ -118,10 +126,6 @@ function readManualInput(formData: FormData) {
   };
 }
 
-function capMessage() {
-  return `This project already has ${MAX_SOURCES_PER_PROJECT} sources, which is the limit. Remove one before adding another.`;
-}
-
 export async function addManualSourceAction(
   _prevState: SourceFormState,
   formData: FormData,
@@ -148,7 +152,7 @@ export async function addManualSourceAction(
   const result = await createManualSource(appUser.id, projectId, parsed.data);
 
   if (!result.ok) {
-    return { message: capMessage() };
+    return { message: sourceCapMessage() };
   }
 
   revalidatePath(`/research/${projectId}`);
@@ -157,74 +161,12 @@ export async function addManualSourceAction(
 }
 
 /**
- * What a partly-successful batch tells the student.
- *
- * Built from counts and file names rather than from the first failure:
- * "some of them did not work" is not something anyone can act on, and
- * "chapter-2.pdf: Only PDF uploads are supported in this phase" is.
- *
- * Failures are grouped by message rather than listed one per file. The upload
- * rate limit spends a slot per file and the 20 MB ceiling is checked per file,
- * so either one fails every remaining PDF identically — and eight copies of
- * one sentence is a wall the student stops reading before the end of it.
- */
-function summariseUpload(input: {
-  added: number;
-  total: number;
-  duplicateNames: string[];
-  problems: { name: string; message: string }[];
-  capped: boolean;
-}): string {
-  const lines: string[] = [];
-
-  if (input.added > 0) {
-    lines.push(`${input.added} of ${input.total} added.`);
-  }
-
-  if (input.duplicateNames.length === 1) {
-    lines.push(
-      `${input.duplicateNames[0]} is already a source in this project.`,
-    );
-  } else if (input.duplicateNames.length > 1) {
-    lines.push(
-      `${input.duplicateNames.length} of those are already sources in this project.`,
-    );
-  }
-
-  const namesByMessage = new Map<string, string[]>();
-
-  for (const problem of input.problems) {
-    namesByMessage.set(problem.message, [
-      ...(namesByMessage.get(problem.message) ?? []),
-      problem.name,
-    ]);
-  }
-
-  for (const [message, names] of namesByMessage) {
-    lines.push(
-      names.length === 1
-        ? `${names[0]}: ${message}`
-        : `${names.length} files: ${message}`,
-    );
-  }
-
-  // Last, and unattributed to any one file: the cap is a fact about the
-  // project, and pinning it on whichever PDF happened to be next would read
-  // as that file being the problem.
-  if (input.capped) {
-    lines.push(capMessage());
-  }
-
-  return lines.join(" ");
-}
-
-/**
  * Adding one to ten PDFs in a single submission.
  *
  * The fan-out lives here rather than in `addUploadedSource`, which stays the
- * whole add-by-upload flow for exactly one file: the storage write, the
- * content hash, the dedupe and the cap check are all per-file, and a second
- * entry point taking a list would be a second place for the cap to be missed.
+ * whole add-by-upload flow for exactly one file: the content hash, the dedupe
+ * and the cap check are all per-file, and a second entry point taking a list
+ * would be a second place for the cap to be missed.
  *
  * Sequential on purpose, twice over. `position` is assigned per insert from
  * the current maximum, so a parallel fan-out would interleave the batch and
@@ -239,54 +181,95 @@ export async function addUploadedSourceAction(
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
 
+  // Each upload's name is the `fileName` at the same place in the form. It only
+  // names the file in the summary below. Paired before empty entries are
+  // dropped, so that the two can't slip out of step.
+  const names = formData.getAll("fileName");
+  const files = formData
+    .getAll("uploadId")
+    .map((entry, index) => ({
+      uploadId: typeof entry === "string" ? entry : "",
+      name: String(names[index] || "A PDF"),
+    }))
+    .filter((file) => file.uploadId);
+
+  /** Uploads that won't be finished stop counting. After the answer, which doesn't wait for it. */
+  const closeUnfinished = (unfinished: typeof files) =>
+    after(() => closeUploads(appUser.id, unfinished.map((file) => file.uploadId)));
+
   if (!projectId) {
+    if (files.length > 0) closeUnfinished(files);
     return { message: "Project reference is missing." };
   }
-
-  // Empty entries are dropped rather than sent on: a `multiple` file input
-  // that was touched and then cleared submits one zero-byte File, which would
-  // come back as "Choose a PDF file to upload." about a file nobody picked.
-  const files = formData
-    .getAll("file")
-    .filter((entry): entry is File => entry instanceof File && entry.size > 0);
 
   if (files.length === 0) {
     return { message: "Choose at least one PDF to upload." };
   }
 
   // Refused whole rather than truncated to the first ten, and refused here —
-  // before the project read and before any file is touched — so that saying
-  // no costs no storage object and leaves nothing to roll back.
+  // before the project read and before any file is touched.
   if (files.length > MAX_SOURCE_UPLOAD_BATCH) {
+    closeUnfinished(files);
     return {
       message: `That is ${files.length} files. Add up to ${MAX_SOURCE_UPLOAD_BATCH} at a time.`,
     };
   }
 
-  const project = await readOwnedProject(appUser.id, projectId);
+  const project = await readOwnedProject(appUser.id, projectId).catch((error) => {
+    closeUnfinished(files);
+    throw error;
+  });
 
   if (!project) {
+    closeUnfinished(files);
     return { message: "That project could not be found." };
   }
 
   const mergeOffers: UploadMergeOffer[] = [];
   const addedIds: string[] = [];
+  const uploads: UploadedFile[] = [];
   const duplicateNames: string[] = [];
   const problems: { name: string; message: string }[] = [];
   let firstDuplicateId: string | undefined;
   let capped = false;
 
-  for (const file of files) {
-    // A fresh FormData per file, so the shared pipeline keeps seeing the one
-    // `file` field it has always read.
-    const single = new FormData();
-    single.set("file", file);
+  for (const [index, file] of files.entries()) {
+    let result: Awaited<ReturnType<typeof addUploadedSource>>;
 
-    const result = await addUploadedSource(appUser.id, projectId, single);
+    // One file's unexpected error must not cost the others their report.
+    // Closing leaves an upload alone that was already taken, so a PDF that was
+    // saved before the error stays, and becomes a source when it is sent again.
+    try {
+      result = await addUploadedSource(appUser.id, projectId, { uploadId: file.uploadId });
+    } catch (error) {
+      try {
+        unstable_rethrow(error);
+      } catch (redirected) {
+        closeUnfinished(files.slice(index));
+        throw redirected;
+      }
+      console.warn(`[research.upload] could not add a PDF: ${toMessage(error)}`);
+      closeUnfinished([file]);
+      problems.push({ name: file.name, message: UPLOAD_INTERRUPTED_MESSAGE });
+      continue;
+    }
 
     if (result.ok) {
       addedIds.push(result.id);
-      await fillInMetadata(appUser.id, appUser.timeZone, result.id);
+      // Free and unmetered: the AI step is offered afterwards, with a price.
+      // Behind its own try, because details are a nicety layered on the add.
+      let details: UploadDetails = "none";
+      try {
+        details = await fillDetailsForUpload(appUser.id, result.id, {
+          embeddedTitle: result.embeddedTitle ?? null,
+          reused: result.reused,
+        });
+      } catch (error) {
+        console.warn(
+          `[research.upload] could not fill in details for ${result.id}: ${toMessage(error)}`,
+        );
+      }
+      uploads.push({ name: file.name, sourceId: result.id, details });
       continue;
     }
 
@@ -309,6 +292,7 @@ export async function addUploadedSourceAction(
       // after it fails the same way, so the loop stops rather than spending
       // nine more round trips to learn the same thing nine more times.
       capped = true;
+      closeUnfinished(files.slice(index));
       break;
     }
 
@@ -319,101 +303,23 @@ export async function addUploadedSourceAction(
     revalidatePath(`/research/${projectId}`);
   }
 
+  const tally = { added: addedIds.length, total: files.length, duplicateNames, problems, capped };
+
   // `saved` is what closes the dialog, so it is set only when every file
   // landed. Anything less and the dialog holds with the summary on screen —
   // whatever did land is already behind it, and a batch that quietly swallowed
   // two duplicates would be the same silent loss the batch cap exists to stop.
   if (addedIds.length === files.length) {
-    return { saved: true, sourceId: addedIds[0] };
+    return { saved: true, sourceId: addedIds[0], uploads, tally };
   }
 
   return {
-    message: summariseUpload({
-      added: addedIds.length,
-      total: files.length,
-      duplicateNames,
-      problems,
-      capped,
-    }),
+    message: summariseUpload(tally),
+    tally,
     sourceId: addedIds[0] ?? firstDuplicateId,
     ...(mergeOffers.length ? { mergeOffers } : {}),
+    ...(uploads.length ? { uploads } : {}),
   };
-}
-
-/**
- * The optional metadata pass, behind its own try.
- *
- * The upload is what the student asked for, and this is a nicety layered on
- * top — so it is not allowed to fail the add, and every failure here is
- * swallowed after being logged. `architecture.md` §3 property 4 is why it
- * touches no Gemini request and never retries; this is only the part that
- * makes sure it cannot take the upload down with it.
- *
- * It is metered all the same. Property 4 decides which provider a background
- * call may spend, not whether the spend is counted — obligation 6 in §2 has
- * no exception, and an unmetered call is a hole in the allowance that is
- * invisible until someone audits the numbers. Metering it is also what makes
- * the swallowed-failure rule cover a UsageLimitError.
- *
- * Nothing it writes is trusted: `applyExtractedMetadata` sets
- * `metadataVerified: false` and has no parameter that could say otherwise. The
- * citation renders as unconfirmed until a person confirms it.
- */
-async function fillInMetadata(
-  userId: string,
-  timeZone: string | null | undefined,
-  sourceId: string,
-) {
-  try {
-    const source = await readOwnedSource(userId, sourceId);
-
-    // No document means no provider call, so no hold either: reserving
-    // credits to discover there is nothing to read would charge for
-    // silence.
-    if (!source?.document) {
-      return;
-    }
-
-    const metered = await runMetered(
-      {
-        userId,
-        timeZone,
-        feature: UsageFeature.RESEARCH_SOURCE_METADATA,
-        estimate: estimateGeneration({ documents: [], structured: true }),
-      },
-      async () =>
-        extractSourceMetadata(
-          {
-            extractedText: source.document?.extractedText ?? null,
-            extractionStatus:
-              source.document?.extractionStatus ??
-              DocumentExtractionStatus.FAILED,
-            fileNameTitle: source.title,
-            embeddedTitle: null,
-          },
-          (await readPreferences(userId)).preferredProvider,
-        ),
-    );
-
-    if (!metered.value) {
-      return;
-    }
-
-    await applyExtractedMetadata(userId, sourceId, metered.value);
-
-    // Same reason as the confirm path. Extraction does not read an abstract
-    // today, so this is a no-op in practice — but the tier is derived from
-    // stored state, and every write that touches that state re-derives it
-    // rather than each caller deciding whether it needs to.
-    await refreshAccessTier(userId, sourceId);
-  } catch (error) {
-    // Swallowed on purpose, and that now covers a UsageLimitError too: the
-    // student asked for the upload, not for this. Running out of credits
-    // mid-afternoon should cost them a filled-in citation, never the PDF.
-    console.warn(
-      `[research.metadata] could not fill in metadata for ${sourceId}: ${toMessage(error)}`,
-    );
-  }
 }
 
 /**
@@ -531,9 +437,18 @@ export async function reorderSourcesAction(
 
   const orderedIds = rawOrder.split(",").filter((id) => id.length > 0);
 
-  // Every statement carries userId and projectId, so an id that is not the
-  // caller's updates nothing rather than reordering a stranger's library.
-  await reorderSources(appUser.id, projectId, orderedIds);
+  const refused = { message: "That order could not be saved. Reload and try again." };
+
+  // A repeated id is refused before any database call.
+  if (new Set(orderedIds).size !== orderedIds.length) {
+    return refused;
+  }
+
+  // reorderSources checks the list is exactly the caller's sources in this
+  // project, so an id that is not theirs is refused rather than reordered.
+  if (!(await reorderSources(appUser.id, projectId, orderedIds))) {
+    return refused;
+  }
   revalidatePath(`/research/${projectId}`);
 
   return { saved: true };
@@ -562,7 +477,7 @@ export async function deleteSourceAction(
   // at a route whose subject no longer exists. `redirect` throws, so nothing
   // below it runs and the callers that render a form state simply never see
   // one. Same shape as deleteResearchProjectAction.
-  redirect(`/research/${projectId}?tab=sources`);
+  redirect(`/research/${projectId}?panel=sources`);
 }
 
 function revalidateSourceRoutes(projectId: string, sourceId: string) {

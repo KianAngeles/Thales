@@ -13,14 +13,15 @@ const collectionListSelect = {
       documents: true,
     },
   },
-  // Drives the study button's label and the delete confirmation. A collection
-  // quiz cascades away with its collection, so deleting one has to say what
-  // it costs.
+  // Drives the study button's label, and the warnings before the quiz is
+  // replaced or its collection deleted. Either one takes the quiz's scores
+  // with it, so it has to say what is lost.
   quizSet: {
     select: {
       id: true,
       _count: {
         select: {
+          questions: true,
           attempts: true,
         },
       },

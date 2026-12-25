@@ -30,7 +30,8 @@ const prisma = new PrismaClient({
 
 async function main() {
   // Settled only: a released hold generated nothing, and an expired one never
-  // reported. Rows with a zero estimate cannot give a ratio and are skipped.
+  // reported. Rows with a zero estimate cannot give a ratio and are skipped, and
+  // so are rows at zero credits: a waived turn says nothing about its estimate.
   const rows = await prisma.$queryRaw`
     SELECT
       "feature"::text AS feature,
@@ -48,6 +49,7 @@ async function main() {
     FROM "UsageEntry"
     WHERE "status" = 'SETTLED'
       AND "estimatedCredits" > 0
+      AND "actualCredits" > 0
       AND "createdAt" >= NOW() - make_interval(days => ${days})
     GROUP BY "feature"
     ORDER BY median_ratio DESC

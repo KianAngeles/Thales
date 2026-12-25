@@ -22,6 +22,8 @@ export function NoticeToast({ notice }: { notice?: Notice }) {
 
     const url = new URL(window.location.href);
     url.searchParams.delete("notice");
+    // Part of the same message, so a reload must not find it either.
+    url.searchParams.delete("asked");
     window.history.replaceState(null, "", url);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notice?.tone, notice?.message]);

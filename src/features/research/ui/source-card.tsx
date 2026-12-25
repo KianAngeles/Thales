@@ -1,4 +1,5 @@
 import type { SourceCard } from "@/src/features/research/domain/source-card";
+import { partialReadNote } from "@/src/features/research/domain/read-parts";
 import { Badge } from "@/src/ui/badge";
 import { formatDateTime } from "@/src/ui/format/dates";
 
@@ -41,17 +42,26 @@ export function SourceCardView({
   generatedAt,
   editedAt,
   predatesEmptyFields = false,
+  highlight,
 }: {
   card: SourceCard;
   provider: string | null;
   model: string | null;
   degradedGrounding: boolean;
-  /** Built from the start and end of the paper, its middle left out. */
+  /**
+   * Part of the paper was left out. Which parts is on the card when it was cut
+   * by section; otherwise it is the start and end, with the middle left out.
+   */
   partialRead?: boolean;
   generatedAt: Date | null;
   editedAt: Date | null;
   /** Built under card rules that filled empty fields with filler (#99). */
   predatesEmptyFields?: boolean;
+  /**
+   * A finding to pick out: the one a chat citation opened, when the source
+   * has no file or text to open it in. `anchorId` lets the link land on it.
+   */
+  highlight?: { findingId: string; anchorId?: string };
 }) {
   const method = Object.entries({
     Design: card.method.design,
@@ -107,12 +117,18 @@ export function SourceCardView({
           the model never saw. */}
       {partialRead ? (
         <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          This paper was too long to send whole to the free model, so the card
-          was written from its beginning and end — the abstract, introduction
-          and method, and the discussion and conclusion. The middle, where
-          results usually are, was not read. Check the findings against the
-          results section of the PDF, or regenerate once a model that takes
-          the whole paper is available.
+          {card.readParts ? (
+            partialReadNote({ readParts: card.readParts, skippedParts: card.skippedParts })
+          ) : (
+            <>
+              This paper was too long to send whole to the free model, so the card
+              was written from its beginning and end — the abstract, introduction
+              and method, and the discussion and conclusion. The middle, where
+              results usually are, was not read. Check the findings against the
+              results section of the PDF, or regenerate once a model that takes
+              the whole paper is available.
+            </>
+          )}
         </p>
       ) : null}
 
@@ -153,22 +169,38 @@ export function SourceCardView({
       {card.findings.length > 0 ? (
         <Section title="What it found">
           <ul className="space-y-2.5">
-            {card.findings.map((finding) => (
-              <li key={finding.claim} className="flex gap-2.5">
-                <span
-                  aria-hidden
-                  className="mt-2.5 size-1.5 shrink-0 rounded-full bg-active"
-                />
-                <p className="text-ui leading-7 text-foreground">
-                  {finding.claim}
-                  {finding.pageRef ? (
-                    <span className="ml-2 text-meta font-medium text-muted">
-                      {finding.pageRef}
-                    </span>
-                  ) : null}
-                </p>
-              </li>
-            ))}
+            {card.findings.map((finding, index) => {
+              const highlighted = Boolean(highlight && finding.id && finding.id === highlight.findingId);
+
+              return (
+                <li
+                  key={finding.id || `${index}:${finding.claim}`}
+                  {...(highlighted
+                    ? { id: highlight?.anchorId, "aria-current": true, "data-highlighted-finding": "" }
+                    : {})}
+                  className={
+                    "flex gap-2.5" +
+                    (highlighted ? " -mx-2 scroll-mt-14 rounded-control bg-active px-2" : "")
+                  }
+                >
+                  <span
+                    aria-hidden
+                    className={
+                      "mt-2.5 size-1.5 shrink-0 rounded-full " +
+                      (highlighted ? "bg-foreground" : "bg-active")
+                    }
+                  />
+                  <p className="text-ui leading-7 text-foreground">
+                    {finding.claim}
+                    {finding.pageRef ? (
+                      <span className="ml-2 text-meta font-medium text-muted">
+                        {finding.pageRef}
+                      </span>
+                    ) : null}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
         </Section>
       ) : null}

@@ -6,16 +6,21 @@ import {
   generateSourceCardFromPdfAction,
   updateSourceCardAction,
   type EditCardFormState,
-  type SourceCardFormState,
 } from "@/src/features/research/actions/source-cards";
 import {
   EMPTY_SOURCE_CARD,
   type SourceCard,
 } from "@/src/features/research/domain/source-card";
+import { formatAssistCost } from "@/src/features/research/domain/assist-mode";
+import {
+  FormMessage,
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Input } from "@/src/ui/input";
-import { Spinner } from "@/src/ui/spinner";
 import { Textarea } from "@/src/ui/textarea";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
 
@@ -30,6 +35,9 @@ export function SourceCardPanel({
   card,
   blocker,
   canReadPdfDirectly,
+  cardCredits,
+  offersReread = false,
+  cardEdited = false,
   children,
 }: {
   sourceId: string;
@@ -38,17 +46,20 @@ export function SourceCardPanel({
   blocker: string | null;
   /** The extraction failed, so Gemini reading the PDF is the only route left. */
   canReadPdfDirectly: boolean;
+  /** The most one card can cost, however it is made. */
+  cardCredits: number;
+  /** Whether "Re-read for page links" is offered. */
+  offersReread?: boolean;
+  /** The student has corrected this card, so a re-read replaces their edits. */
+  cardEdited?: boolean;
   /** The rendered card, when there is one. */
   children: ReactNode;
 }) {
-  const [generateState, generate, generating] = useActionState<
-    SourceCardFormState,
-    FormData
-  >(generateSourceCardAction, {});
-  const [directState, generateDirect, generatingDirect] = useActionState<
-    SourceCardFormState,
-    FormData
-  >(generateSourceCardFromPdfAction, {});
+  const reading = usePricedAction(generateSourceCardAction, { card: cardCredits }, "card");
+  const { formAction: generate, pending: generating } = reading;
+  const direct = usePricedAction(generateSourceCardFromPdfAction, { card: cardCredits }, "card");
+  const { state: directState, formAction: generateDirect, pending: generatingDirect } = direct;
+  const { usage } = useUsage();
   const [editState, saveEdit, saving] = useActionState<
     EditCardFormState,
     FormData
@@ -56,6 +67,7 @@ export function SourceCardPanel({
 
   const [editing, setEditing] = useOpenUntilSaved(editState);
   const [confirmDismissed, setConfirmDismissed] = useState(false);
+  const [warningOpen, setWarningOpen] = useState(false);
 
   const confirming = Boolean(directState.confirmationRequired) && !confirmDismissed;
 
@@ -76,17 +88,9 @@ export function SourceCardPanel({
     <div className="space-y-5">
       {children}
 
-      {generateState.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          {generateState.message}
-        </p>
-      ) : null}
+      <FormMessage>{reading.message}</FormMessage>
 
-      {directState.message && !confirming ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-          {directState.message}
-        </p>
-      ) : null}
+      <FormMessage>{confirming ? undefined : direct.message}</FormMessage>
 
       <div className="flex flex-wrap items-center gap-3">
         {card ? (
@@ -104,14 +108,14 @@ export function SourceCardPanel({
           <form action={generate}>
             <input type="hidden" name="sourceId" value={sourceId} />
             {card ? <input type="hidden" name="regenerate" value="true" /> : null}
-            <Button type="submit" size="sm" disabled={generating}>
-              {generating ? <Spinner className="size-4 animate-spin" /> : null}
-              {generating
-                ? "Reading the paper..."
-                : card
-                  ? "Regenerate card"
-                  : "Generate card"}
-            </Button>
+            <input type="hidden" name="quotedCredits" value={reading.price} />
+            <PricedSubmitButton
+              form={reading}
+              label={card ? "Regenerate card" : "Generate card"}
+              pendingLabel="Reading the paper..."
+              size="sm"
+              creditsLeft={usage?.remainingCredits}
+            />
           </form>
         ) : (
           <div className="space-y-2">
@@ -122,6 +126,60 @@ export function SourceCardPanel({
             <p className="max-w-prose text-ui leading-6 text-muted">{blocker}</p>
           </div>
         )}
+
+        {offersReread && card && !blocker ? (
+          warningOpen ? (
+            <div className="w-full space-y-2">
+              <p className="text-ui leading-6 text-warning">
+                Re-reading replaces your edits to this card.
+              </p>
+              <form action={generate} className="flex flex-wrap gap-3">
+                <input type="hidden" name="sourceId" value={sourceId} />
+                <input type="hidden" name="regenerate" value="true" />
+                <input type="hidden" name="quotedCredits" value={reading.price} />
+                <PricedSubmitButton
+                  form={reading}
+                  label="Re-read anyway"
+                  pendingLabel="Reading the paper..."
+                  size="sm"
+                  creditsLeft={usage?.remainingCredits}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setWarningOpen(false)}
+                >
+                  Cancel
+                </Button>
+              </form>
+            </div>
+          ) : cardEdited ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={generating}
+              onClick={() => setWarningOpen(true)}
+            >
+              {`Re-read for page links · ${formatAssistCost(reading.price)}`}
+            </Button>
+          ) : (
+            <form action={generate}>
+              <input type="hidden" name="sourceId" value={sourceId} />
+              <input type="hidden" name="regenerate" value="true" />
+              <input type="hidden" name="quotedCredits" value={reading.price} />
+              <PricedSubmitButton
+                form={reading}
+                label="Re-read for page links"
+                pendingLabel="Reading the paper..."
+                variant="secondary"
+                size="sm"
+                creditsLeft={usage?.remainingCredits}
+              />
+            </form>
+          )
+        ) : null}
 
         {canReadPdfDirectly ? (
           <form action={generateDirect} onSubmit={() => setConfirmDismissed(false)}>
@@ -147,11 +205,12 @@ export function SourceCardPanel({
 
         <form
           action={generateDirect}
-          className="mt-6 flex justify-end gap-3"
+          className="mt-6 flex flex-wrap items-center justify-end gap-3"
           onSubmit={() => setConfirmDismissed(true)}
         >
           <input type="hidden" name="sourceId" value={sourceId} />
           <input type="hidden" name="confirmed" value="true" />
+          <input type="hidden" name="quotedCredits" value={direct.price} />
           <Button
             type="button"
             variant="secondary"
@@ -159,7 +218,13 @@ export function SourceCardPanel({
           >
             Cancel
           </Button>
-          <Button type="submit">Read it with Gemini</Button>
+          <PricedSubmitButton
+            form={direct}
+            label="Read it with Gemini"
+            pendingLabel="Reading the PDF..."
+            size="md"
+            creditsLeft={usage?.remainingCredits}
+          />
         </form>
       </Dialog>
     </div>
@@ -276,7 +341,17 @@ function CardEditor({
           onClick={() =>
             setDraft({
               ...draft,
-              findings: [...draft.findings, { claim: "", pageRef: "" }],
+              findings: [
+                ...draft.findings,
+                {
+                  claim: "",
+                  pageRef: "",
+                  id: "",
+                  quote: "",
+                  pdfPage: null,
+                  section: null,
+                },
+              ],
             })
           }
         >

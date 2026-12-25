@@ -16,7 +16,13 @@ const actions = vi.hoisted(() => ({
   addManualSourceAction: vi.fn(),
 }));
 
+const aiActions = vi.hoisted(() => ({
+  quoteAiDetailsAction: vi.fn(),
+  fillAiDetailsAction: vi.fn(),
+}));
+
 vi.mock("@/src/features/research/actions/sources", () => actions);
+vi.mock("@/src/features/research/actions/ai-source-details", () => aiActions);
 vi.mock("@/src/features/research/actions/scholar", () => ({ resolveScholarUploadAction: vi.fn() }));
 
 import { AddSourceDialog } from "@/src/features/research/ui/add-source-dialog";
@@ -128,6 +134,9 @@ beforeEach(() => {
   actions.addManualSourceAction.mockReset();
   actions.addUploadedSourceAction.mockResolvedValue({});
   actions.addManualSourceAction.mockResolvedValue({});
+  aiActions.quoteAiDetailsAction.mockReset();
+  aiActions.fillAiDetailsAction.mockReset();
+  aiActions.fillAiDetailsAction.mockResolvedValue({});
 });
 
 afterEach(cleanup);
@@ -420,5 +429,244 @@ describe("the zone stays operable without a pointer", () => {
     dragOver(uploadForm());
 
     expect(screen.getByLabelText(/the pdfs/i)).toBe(input);
+  });
+});
+
+describe("the upload result view", () => {
+  const uploads = [
+    { name: "a.pdf", sourceId: "s1", details: "doi" },
+    { name: "b.pdf", sourceId: "s2", details: "none" },
+    { name: "c.pdf", sourceId: "s3", details: "arxiv" },
+    { name: "d.pdf", sourceId: "s4", details: "none" },
+  ];
+
+  async function uploadAndShowResult(list = uploads) {
+    actions.addUploadedSourceAction.mockResolvedValue({ saved: true, uploads: list });
+    renderDialog();
+    open();
+    pick(...list.map((entry) => entry.name));
+    await submit(/^add \d+ sources$|^add source$/i);
+  }
+
+  async function askForPrice() {
+    await act(async () => {
+      screen.getByRole("button", { name: "Fill in details with AI for 2 papers" }).click();
+    });
+  }
+
+  it("stays open and lists each file with its details line", async () => {
+    await uploadAndShowResult();
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByText("a.pdf")).toBeTruthy();
+    expect(screen.getByText("details found from its DOI")).toBeTruthy();
+    expect(screen.getByText("details found from its arXiv ID")).toBeTruthy();
+    expect(screen.getAllByText("details not confirmed")).toHaveLength(2);
+  });
+
+  it("offers the combined button, counted, only when some are not confirmed", async () => {
+    await uploadAndShowResult();
+
+    expect(screen.getByRole("button", { name: "Fill in details with AI for 2 papers" })).toBeTruthy();
+  });
+
+  it("offers no AI button when every file found its details", async () => {
+    await uploadAndShowResult([
+      { name: "a.pdf", sourceId: "s1", details: "doi" },
+      { name: "b.pdf", sourceId: "s2", details: "arxiv" },
+    ]);
+
+    expect(screen.queryByRole("button", { name: /fill in details with ai/i })).toBeNull();
+  });
+
+  it("closes from Done", async () => {
+    await uploadAndShowResult();
+
+    act(() => {
+      screen.getByRole("button", { name: "Done" }).click();
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("first click asks for a price and runs nothing", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 6, sourceIds: ["s2", "s4"] });
+    await uploadAndShowResult();
+
+    await askForPrice();
+
+    expect(aiActions.quoteAiDetailsAction).toHaveBeenCalledWith({ projectId: "p1", sourceIds: ["s2", "s4"] });
+    expect(aiActions.fillAiDetailsAction).not.toHaveBeenCalled();
+    expect(screen.getByText("Fill in details with AI for 2 papers · up to 6 credits")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("uses the eligible count the quote returned", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 3, sourceIds: ["s2"] });
+    await uploadAndShowResult();
+
+    await askForPrice();
+
+    expect(screen.getByText("Fill in details with AI · up to 3 credits")).toBeTruthy();
+  });
+
+  it("cancel brings the button back", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 6, sourceIds: ["s2", "s4"] });
+    await uploadAndShowResult();
+    await askForPrice();
+
+    act(() => {
+      screen.getByRole("button", { name: "Cancel" }).click();
+    });
+
+    expect(screen.getByRole("button", { name: "Fill in details with AI for 2 papers" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  });
+
+  it("confirm posts the quoted ids and credits, then reports the count", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 6, sourceIds: ["s2", "s4"] });
+    aiActions.fillAiDetailsAction.mockResolvedValue({ filled: 2 });
+    await uploadAndShowResult();
+    await askForPrice();
+
+    await submit(/^confirm$/i);
+
+    const [, formData] = aiActions.fillAiDetailsAction.mock.calls[0] as [unknown, FormData];
+    expect(formData.get("projectId")).toBe("p1");
+    expect(formData.getAll("sourceId")).toEqual(["s2", "s4"]);
+    expect(formData.get("quotedCredits")).toBe("6");
+    expect(screen.getByText("Filled in details for 2 papers.")).toBeTruthy();
+  });
+
+  it("moves focus to the result line after a successful fill", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 6, sourceIds: ["s2", "s4"] });
+    aiActions.fillAiDetailsAction.mockResolvedValue({ filled: 2 });
+    await uploadAndShowResult();
+    await askForPrice();
+
+    await submit(/^confirm$/i);
+
+    const status = screen.getByText("Filled in details for 2 papers.");
+    expect(status.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(status);
+  });
+
+  it("says 1 paper when one was filled", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 3, sourceIds: ["s2"] });
+    aiActions.fillAiDetailsAction.mockResolvedValue({ filled: 1 });
+    await uploadAndShowResult();
+    await askForPrice();
+
+    await submit(/^confirm$/i);
+
+    expect(screen.getByText("Filled in details for 1 paper.")).toBeTruthy();
+  });
+
+  it("replaces the price when the server returns a higher one and ran nothing", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 6, sourceIds: ["s2", "s4"] });
+    aiActions.fillAiDetailsAction.mockResolvedValue({ quote: 9 });
+    await uploadAndShowResult();
+    await askForPrice();
+
+    await submit(/^confirm$/i);
+
+    expect(screen.getByText("Fill in details with AI for 2 papers · up to 9 credits")).toBeTruthy();
+    expect(screen.queryByText(/^Filled in details/)).toBeNull();
+  });
+
+  it("disables Confirm while the fill is running", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ credits: 6, sourceIds: ["s2", "s4"] });
+    let release: (value: object) => void = () => {};
+    aiActions.fillAiDetailsAction.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    await uploadAndShowResult();
+    await askForPrice();
+
+    const confirm = screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.submit(confirm.form!);
+    });
+
+    expect((screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      release({ filled: 2 });
+    });
+  });
+
+  it("shows a message when no price can be given", async () => {
+    aiActions.quoteAiDetailsAction.mockResolvedValue({ message: "These papers already have details, or could not be read." });
+    await uploadAndShowResult();
+
+    await askForPrice();
+
+    expect(screen.getByText(/already have details/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  });
+
+  it("keeps merge offers and a partial-upload message beside the result", async () => {
+    actions.addUploadedSourceAction.mockResolvedValue({
+      saved: true,
+      message: "1 of 2 added. x.pdf: Only PDF files can be uploaded.",
+      uploads: [{ name: "a.pdf", sourceId: "s1", details: "none" }],
+      mergeOffers: [{ sourceId: "s1", documentId: "d1", title: "A matching study" }],
+    });
+    renderDialog();
+    open();
+    pick("a.pdf", "x.pdf");
+    await submit(/^add 2 sources$/i);
+
+    expect(screen.getByText(/x\.pdf: Only PDF/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Attach to existing source" })).toBeTruthy();
+    expect(screen.getByText("details not confirmed")).toBeTruthy();
+  });
+});
+
+describe("reopening after a result", () => {
+  const result = { saved: true, uploads: [{ name: "a.pdf", sourceId: "s1", details: "none" }] };
+
+  async function uploadOne() {
+    actions.addUploadedSourceAction.mockResolvedValue(result);
+    renderDialog();
+    open();
+    pick("a.pdf");
+    await submit(/^add source$/i);
+  }
+
+  it("lands on the upload form after Done", async () => {
+    await uploadOne();
+    act(() => { screen.getByRole("button", { name: "Done" }).click(); });
+
+    open();
+
+    expect(screen.getByLabelText(/the pdfs/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("lands on the upload form after Escape", async () => {
+    await uploadOne();
+    act(() => { fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }); });
+    if (screen.queryByRole("dialog")) {
+      act(() => { fireEvent.keyDown(document, { key: "Escape" }); });
+    }
+
+    open();
+
+    expect(screen.getByLabelText(/the pdfs/i)).toBeTruthy();
+  });
+
+  it("shows its own result for a new upload after reopening", async () => {
+    await uploadOne();
+    act(() => { screen.getByRole("button", { name: "Done" }).click(); });
+    open();
+    actions.addUploadedSourceAction.mockResolvedValue({
+      saved: true,
+      uploads: [{ name: "b.pdf", sourceId: "s2", details: "doi" }],
+    });
+    pick("b.pdf");
+    await submit(/^add source$/i);
+
+    expect(screen.getByText("b.pdf")).toBeTruthy();
+    expect(screen.getByText("details found from its DOI")).toBeTruthy();
   });
 });

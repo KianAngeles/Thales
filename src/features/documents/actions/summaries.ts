@@ -13,12 +13,19 @@ import {
   getSummarySourceBlocker,
   summaryGenerationDocumentSelect,
 } from "@/src/features/documents/server/summary-generation";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
+import { estimateSummary, studySourceSize } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 export type SummaryFormState = {
   message?: string;
+  /** The new price, set only when it is above the one the student was shown. */
+  quote?: number;
 };
 
 function revalidateSummaryRoutes(documentId: string) {
@@ -41,10 +48,7 @@ export async function generateSummaryAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating summaries.",
-    };
+    return { message: aiNotSetUp("summary").message };
   }
 
   const document = await prisma.document.findFirst({
@@ -75,15 +79,25 @@ export async function generateSummaryAction(
     const supabase = await createServerSupabaseClient();
     const source = await buildDocumentGroundingContext(document, supabase);
 
+    const estimate = estimateSummary(studySourceSize([source]));
+
+    if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+      return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+    }
+
     // Gated here rather than deeper down so the refusal is the same
     // { message } the form already renders, and so nothing is generated
-    // before the allowance is checked.
+    // before the allowance is checked. The button said "up to" this price,
+    // and a failure is free.
     await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.SUMMARY,
-        estimate: estimateGeneration({ documents: [source], structured: false }),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       () =>
         generateAndSaveDocumentSummary({

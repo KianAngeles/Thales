@@ -23,14 +23,15 @@ const mocks = vi.hoisted(() => ({
   deleteMany: vi.fn(),
   aggregate: vi.fn(),
   transaction: vi.fn(),
-  createPdfDocumentFromUpload: vi.fn(),
+  executeRaw: vi.fn(),
+  finishPdfUpload: vi.fn(),
 }));
 
 // The upload pipeline reaches Supabase, which reads the public env at import.
 // These tests cover the database half of the module; the upload wiring has its
 // own tests, and standing the whole auth stack up here would test neither.
 vi.mock("@/src/features/documents/server/uploads", () => ({
-  createPdfDocumentFromUpload: mocks.createPdfDocumentFromUpload,
+  finishPdfUpload: mocks.finishPdfUpload,
 }));
 
 vi.mock("@/src/lib/db/client", () => ({
@@ -45,6 +46,7 @@ vi.mock("@/src/lib/db/client", () => ({
       aggregate: mocks.aggregate,
     },
     $transaction: mocks.transaction,
+    $executeRaw: mocks.executeRaw,
   },
 }));
 
@@ -58,6 +60,7 @@ import {
   listSources,
   readOwnedSource,
   refreshAccessTier,
+  listSourceIdsNeedingCards,
   listSourcesNeedingCards,
   reorderSources,
   saveSourceCard,
@@ -351,6 +354,19 @@ describe("re-deriving the tier", () => {
 });
 
 describe("reordering", () => {
+  type Sql = { text: string; values: unknown[] };
+  const sent = () => mocks.transaction.mock.calls[0][0] as Sql[];
+
+  beforeEach(() => {
+    // Each statement stays lazy, as Prisma's are, so the batch can be read.
+    mocks.executeRaw.mockImplementation((sql: Sql) => sql);
+    mocks.findMany.mockResolvedValue([
+      { id: "s1", position: 0 },
+      { id: "s2", position: 1 },
+      { id: "s3", position: 2 },
+    ]);
+  });
+
   it("writes both position passes in one batched transaction", async () => {
     // §7: the transaction pooler makes the interactive callback form unsafe,
     // so this is the array form — a batched statement set, not a session.
@@ -358,33 +374,67 @@ describe("reordering", () => {
 
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(Array.isArray(mocks.transaction.mock.calls[0][0])).toBe(true);
-    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(6);
+    // Two set-based statements, however many sources move.
+    expect(sent()).toHaveLength(2);
   });
 
   it("scopes each write to the caller and the project", async () => {
-    await reorderSources("user-1", "p1", ["s2", "s1"]);
+    await reorderSources("user-1", "p1", ["s2", "s1", "s3"]);
 
-    for (const call of mocks.updateMany.mock.calls) {
-      expect(call[0].where).toEqual(
-        expect.objectContaining({ userId: "user-1", projectId: "p1" }),
-      );
+    expect(mocks.findMany.mock.calls[0][0].where).toEqual(
+      expect.objectContaining({ userId: "user-1", projectId: "p1" }),
+    );
+    for (const statement of sent()) {
+      expect(statement.text).toMatch(/"projectId" = \$\d+ AND s\."userId" = \$\d+/);
+      expect(statement.values).toEqual(expect.arrayContaining(["p1", "user-1"]));
     }
   });
 
   it("parks all sources below zero before assigning contiguous final positions", async () => {
     await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
 
-    const positions = mocks.updateMany.mock.calls.map((call) => call[0].data.position);
-    expect(positions).toEqual([-1, -2, -3, 0, 1, 2]);
-    expect(mocks.updateMany.mock.calls.map((call) => call[0].where.id)).toEqual([
-      "s3", "s1", "s2", "s3", "s1", "s2",
-    ]);
+    const [park, final] = sent();
+    expect(park.values.slice(0, 2)).toEqual([["s3", "s1", "s2"], [-1, -2, -3]]);
+    expect(final.values.slice(0, 2)).toEqual([["s3", "s1", "s2"], [0, 1, 2]]);
+  });
+
+  it("writes only the sources that move, from their current positions", async () => {
+    await reorderSources("user-1", "p1", ["s1", "s3", "s2"]);
+
+    const [park, final] = sent();
+    expect(park.values[0]).toEqual(["s3", "s2"]);
+    expect(final.values.slice(0, 2)).toEqual([["s3", "s2"], [1, 2]]);
+  });
+
+  it("sends nothing when the order is already in place", async () => {
+    await reorderSources("user-1", "p1", ["s1", "s2", "s3"]);
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it("does nothing when handed an empty order", async () => {
     await reorderSources("user-1", "p1", []);
 
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["leaves a source out", ["s1", "s2"]],
+    ["repeats an id", ["s1", "s1", "s2"]],
+    ["names a source that is not the project's", ["s1", "s2", "x9"]],
+  ])("refuses an order that %s and writes nothing", async (_name, ids) => {
+    await expect(reorderSources("user-1", "p1", ids)).resolves.toBe(false);
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("reads every source of the project, not only the ones named", async () => {
+    await reorderSources("user-1", "p1", ["s3", "s1", "s2"]);
+
+    expect(mocks.findMany.mock.calls[0][0].where).toEqual({
+      userId: "user-1",
+      projectId: "p1",
+    });
   });
 });
 
@@ -399,6 +449,7 @@ describe("when a card cannot be generated", () => {
 
     expect(blocker).toContain("A scan");
     expect(blocker).toMatch(/scanned|image-only/i);
+    expect(blocker).not.toMatch(/Gemini|configured/);
   });
 
   it("says extraction is still running rather than blaming the PDF", async () => {
@@ -505,7 +556,7 @@ describe("ownership on the entry points added since", () => {
     expect(data).not.toHaveProperty("cardPartialRead");
   });
 
-  it("scopes auto-filled metadata to both source and user", async () => {
+  it("scopes auto-filled metadata to both source and user, and only while unconfirmed and empty", async () => {
     await applyExtractedMetadata("user-1", "s1", {
       title: "A paper",
       authors: [],
@@ -515,7 +566,14 @@ describe("ownership on the entry points added since", () => {
     });
 
     expect(mocks.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "s1", userId: "user-1" } }),
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "s1",
+          userId: "user-1",
+          metadataVerified: false,
+          year: null,
+        }),
+      }),
     );
   });
 
@@ -557,5 +615,16 @@ describe("ownership on the entry points added since", () => {
     const { where } = mocks.findMany.mock.calls[0][0];
     expect(where.document).toEqual({ extractionStatus: "READY" });
     expect(where.sourceCard).toBeDefined();
+  });
+
+  it("counts the batch's sources by the same rule, without reading any text", async () => {
+    mocks.findMany.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+
+    expect(await listSourceIdsNeedingCards("user-1", "p1")).toEqual(["a", "b"]);
+    await listSourcesNeedingCards("user-1", "p1");
+
+    const [ids, full] = mocks.findMany.mock.calls.map(([args]) => args);
+    expect(ids.select).toEqual({ id: true });
+    expect(ids.where).toEqual(full.where);
   });
 });

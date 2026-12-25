@@ -6,6 +6,7 @@ import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { resolveDocumentExtraction } from "@/src/features/documents/server/grounding";
 import { mapWithConcurrency } from "@/src/lib/ai/grounding/budget";
 import { composeCollectionNotes } from "@/src/lib/ai/grounding/collection-notes";
+import { countReadableWords } from "@/src/features/documents/domain/study-set-size";
 
 // Generating across a whole collection reuses the single-document chain
 // unchanged, by folding every document into one synthetic AiDocumentContext —
@@ -56,17 +57,47 @@ export type CollectionGrounding = {
 };
 
 
+type Extraction = {
+  extractionStatus: DocumentExtractionStatus;
+  extractedText: string;
+};
+
+/** The student's own text and the PDF's: what a document holds besides a summary. */
+function documentBodies(document: CollectionSourceDocument, extraction: Extraction) {
+  return {
+    notes: document.content.trim(),
+    extracted:
+      extraction.extractionStatus === DocumentExtractionStatus.READY
+        ? extraction.extractedText.trim()
+        : "",
+  };
+}
+
+/**
+ * Words over the documents a collection reads, or null when one of them is read
+ * only through its summary: a summary says nothing about how much is in it.
+ */
+function collectionReadableWords(
+  bodies: Array<{ notes: string; extracted: string }>,
+) {
+  if (bodies.some(({ notes, extracted }) => !notes && !extracted)) {
+    return null;
+  }
+
+  return bodies.reduce(
+    (total, { notes, extracted }) =>
+      total + countReadableWords(notes) + countReadableWords(extracted),
+    0,
+  );
+}
+
 function buildDocumentText(
   document: CollectionSourceDocument,
-  extraction: { extractionStatus: DocumentExtractionStatus; extractedText: string },
+  extraction: Extraction,
 ) {
   const sections: string[] = [];
   const summary = document.summary?.content.trim() ?? "";
-  const notes = document.content.trim();
-  const extracted =
-    extraction.extractionStatus === DocumentExtractionStatus.READY
-      ? extraction.extractedText.trim()
-      : "";
+  const { notes, extracted } = documentBodies(document, extraction);
 
   // Summary first because it is the densest, but the raw text still follows
   // when there is room: writing questions from a summary of a summary
@@ -102,6 +133,7 @@ export async function buildCollectionGroundingContext(
     .map((document, index) => ({
       document,
       text: buildDocumentText(document, extractions[index]),
+      bodies: documentBodies(document, extractions[index]),
     }))
     .filter((candidate) => candidate.text.length > 0);
 
@@ -140,6 +172,9 @@ export async function buildCollectionGroundingContext(
       file: undefined,
       extractionStatus: DocumentExtractionStatus.PENDING,
       extractedText: "",
+      readableWords: collectionReadableWords(
+        candidates.map((candidate) => candidate.bodies),
+      ),
     },
     used: candidates.map((candidate) => ({
       id: candidate.document.id,

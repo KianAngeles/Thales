@@ -41,7 +41,7 @@ export function buildContentSecurityPolicy(input: {
     `connect-src ${connectSources.join(" ")}`,
     "worker-src 'self' blob:",
     "frame-src 'none'",
-    "media-src 'none'",
+    "media-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

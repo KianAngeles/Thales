@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider } from "@prisma/client";
 import {
   completeStructured,
@@ -9,8 +10,10 @@ import {
 } from "@/src/lib/ai/providers/index";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import {
+  aiNotSetUp,
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
@@ -36,7 +39,6 @@ import {
   type PackedSource,
   type PackTooLarge,
 } from "@/src/features/research/server/source-pack";
-import { toMessage } from "@/src/lib/errors";
 
 // The reduce step: one call over the cached cards, producing themes,
 // contradictions and a gap analysis together.
@@ -96,6 +98,7 @@ export function buildSynthesisPrompt(
     ...(options.strict ? STRICTER_PREFIX : []),
     "You are analysing a set of papers a student has read, to help them write a literature review.",
     "You have their structured notes on each paper — not the papers themselves. Work only from what is below.",
+    STUDY_MATERIAL_RULE,
     "",
     "Rules:",
     ...CITATION_RULES,
@@ -492,12 +495,10 @@ export async function runSynthesis(
   preferredProvider?: PreferredProvider,
   degradedGrounding = false,
 ): Promise<SynthesisRun> {
-  const attempts = orderAttemptsByPreference(buildAttempts(), preferredProvider);
+  const attempts = await attemptsForTurn(buildAttempts(), preferredProvider);
 
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before synthesising.",
-    );
+    throw aiNotSetUp("synthesis");
   }
 
   let sawBareCitation = false;
@@ -582,12 +583,7 @@ export async function runSynthesis(
     }
 
     if (failures.length === attempts.length) {
-      console.error(
-        "[research.synthesis] provider failures:",
-        failures
-          .map(({ label, error }) => `${label}: ${toMessage(error)}`)
-          .join(" | "),
-      );
+      logProviderFailures("research.synthesis", failures);
 
       // When *every* provider refused on size, the actionable sentence is the
       // source count rather than "try again" — waiting cannot make a prompt
@@ -599,7 +595,7 @@ export async function runSynthesis(
       // OpenRouter being busy, and there the chain's message is the honest one,
       // because waiting really can fix the second half.
       if (tooLarge && sizeRefusals === attempts.length) {
-        throw packTooLargeChainError(tooLarge, "synthesise");
+        throw packTooLargeChainError(tooLarge);
       }
 
       // By cause, not one sentence for all of them. On the free path the usual
@@ -607,7 +603,7 @@ export async function runSynthesis(
       // trimmed the way a paper can — every card is a source the analysis
       // must see) alongside OpenRouter being busy, and only the second is
       // fixed by waiting.
-      throw providerChainError(failures, "synthesise these sources");
+      throw providerChainError(failures);
     }
   }
 

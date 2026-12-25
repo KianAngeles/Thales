@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Why a refusal happened, said out loud.
 //
-// `reserveCreditsWithEntry` refuses on three different conditions and the
-// error reported all of them with one sentence: "You have used your daily AI
-// allowance." Two of the three are not that.
+// A turn can be refused for different reasons, and the error reported all of
+// them with one sentence: "You have used your daily AI allowance." Most of them
+// are not that.
 //
 // The reported case (flashcards refused with 291 of 1000 credits left and 3 of
 // 18 Gemini requests used): the student had plenty of allowance, and the one
@@ -52,7 +52,7 @@ function snapshotWith(over: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-async function refusal(estimateCredits: number, snapshot: unknown) {
+async function refusal(estimateCredits: number, snapshot: unknown, over: { needsGemini?: boolean } = {}) {
   mocks.snapshot.mockResolvedValue(snapshot);
 
   try {
@@ -66,6 +66,7 @@ async function refusal(estimateCredits: number, snapshot: unknown) {
         outputTokens: 0,
         complexityScore: 1,
       },
+      ...over,
     });
   } catch (error) {
     return error as UsageLimitError;
@@ -103,16 +104,23 @@ describe("a refusal says which limit it hit", () => {
     expect(error.message).toContain("9h");
   });
 
-  it("names the request cap, which is a different dial from credits", async () => {
-    const error = await refusal(
-      12,
-      snapshotWith({ geminiRequests: 18 }),
-    );
+  it("names the Gemini cap for a request only Gemini can do, without taking a hold", async () => {
+    mocks.openPeriod.mockResolvedValue({ id: "period-1", geminiRequests: 18, geminiRequestAllowance: 18 });
+    const error = await refusal(12, snapshotWith({ geminiRequests: 18 }), { needsGemini: true });
 
     expect(error.reason).toBe("geminiRequests");
     // The credit allowance is untouched here, so saying it is spent is a lie.
     expect(error.message).not.toContain("used your daily AI allowance");
-    expect(error.message).toContain("18");
+    expect(error.message).toContain("limit of 18 document AI requests");
+    expect(mocks.reserveWithEntry).not.toHaveBeenCalled();
+  });
+
+  it("never blames the Gemini cap when it was the credits that ran out", async () => {
+    // Other providers answer at the cap, so a refused hold is about credits.
+    const atCap = { geminiRequests: 18 };
+
+    expect((await refusal(583, snapshotWith(atCap))).reason).toBe("requestTooLarge");
+    expect((await refusal(12, snapshotWith({ ...atCap, remainingCredits: 0 }))).reason).toBe("allowance");
   });
 
   it("tells the student to retry when another turn is holding the budget", async () => {

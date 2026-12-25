@@ -1,6 +1,7 @@
 import "server-only";
 
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   CHECK_CRITIQUE_KINDS,
@@ -27,7 +28,7 @@ import {
   renderPack,
   type SectionPackResult,
 } from "@/src/features/research/server/source-pack";
-import type { DraftSection } from "@/src/features/research/server/drafting";
+import { sectionLine, type DraftSection } from "@/src/features/research/server/drafting";
 
 // R5-6: critique — the student's text read back to them, with what is wrong.
 //
@@ -61,6 +62,10 @@ export type CritiqueInput = {
   level: string;
   paperType: string;
 };
+
+/** What the prompt is built from. The project's other sources never reach it. */
+export type CritiquePromptInput = Omit<CritiqueInput, "projectSourceIds">
+  & Partial<Pick<CritiqueInput, "projectSourceIds">>;
 
 /** A few findings with a short note each: well inside 2,048 tokens. */
 const CRITIQUE_MAX_OUTPUT_TOKENS = 2_048;
@@ -161,7 +166,7 @@ const CITATION_STRICT_PREFIX = [
  * placeholder. The model never sees a stable `[@id]`, so it has nothing to
  * copy into a note but a number it was given (grounding-and-citations.md §1).
  */
-function studentTextForPrompt(input: CritiqueInput): string {
+function studentTextForPrompt(input: CritiquePromptInput): string {
   const indexById = new Map(input.sectionPack.packed.map((entry) => [entry.id, entry.index]));
 
   return paragraphsOf(input.studentText)
@@ -183,7 +188,7 @@ function studentTextForPrompt(input: CritiqueInput): string {
 }
 
 export function buildCritiquePrompt(
-  input: CritiqueInput,
+  input: CritiquePromptInput,
   options: { strict: boolean },
 ): string {
   const { section, sectionPack } = input;
@@ -191,8 +196,10 @@ export function buildCritiquePrompt(
   return [
     ...(options.strict ? CITATION_STRICT_PREFIX : []),
     "You are reviewing one section a student wrote for their own paper. You do not rewrite it. You point out problems for them to fix themselves.",
+    STUDY_MATERIAL_RULE,
     `Research question: ${input.researchQuestion ?? "(not yet saved)"}`,
-    `The section: "${section.title}" (${section.slot}). Level: ${input.level}. Paper type: ${input.paperType}.`,
+    // Named as a part of its chapter when it is one (piece 2a).
+    `${sectionLine({ ...section, wordTarget: null })} Level: ${input.level}. Paper type: ${input.paperType}.`,
     "Report only these kinds of problem:",
     '- "unsupported-claim": a claim about the literature with no citation, or one its cited source does not support.',
     '- "citation-mismatch": a cited source\'s notes do not say what the sentence claims.',
@@ -213,10 +220,20 @@ export function buildCritiquePrompt(
   ].join("\n");
 }
 
-/** One critique request's size, for the meter's hold. */
-export function critiqueRequestSize(input: CritiqueInput) {
+/** The student's text is priced in steps this long, rounded up. */
+const PRICED_TEXT_STEP = 2_000;
+
+/**
+ * One critique request's size, for its price and the meter's hold.
+ *
+ * Everything but the student's text at its exact length, and the text in steps:
+ * priced to the character, every saved edit would move the price on the button.
+ */
+export function critiqueRequestSize(input: CritiquePromptInput) {
+  const text = Math.ceil(input.studentText.length / PRICED_TEXT_STEP) * PRICED_TEXT_STEP;
+
   return {
-    promptChars: buildCritiquePrompt(input, { strict: true }).length,
+    promptChars: buildCritiquePrompt({ ...input, studentText: "" }, { strict: true }).length + text,
     maxOutputTokens: CRITIQUE_MAX_OUTPUT_TOKENS,
   };
 }
@@ -342,7 +359,7 @@ export async function runSectionCritique(
         { strict },
       ),
     sourceCount: input.sectionPack.packed.length,
-    attempts: orderAttemptsByPreference(
+    attempts: await attemptsForTurn(
       buildAttempts(CRITIQUE_SCHEMA, "research_section_critique", CRITIQUE_MAX_OUTPUT_TOKENS),
       preferredProvider,
     ),
@@ -353,7 +370,6 @@ export async function runSectionCritique(
         ? { accept: validated.findings }
         : { retry: "returned an unusable critique — retrying with the stricter prompt." };
     },
-    subject: "critique this section",
     unreadable:
       "The critique came back unreadable, twice in a row. Nothing in your section changed — try again in a moment.",
     logTag: "research.critique",

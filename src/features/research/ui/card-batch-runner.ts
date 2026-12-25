@@ -36,6 +36,10 @@ export type BatchProgress = {
   waitReason?: string;
   /** Why the batch ended early. Absent when it simply finished. */
   stoppedReason?: string;
+  /** Set when the credits ran out, or one card now costs more than was shown. */
+  stoppedKind?: "out-of-credits" | "price-changed";
+  /** What one card costs now, when the price changed. */
+  newCardCredits?: number;
   /** True when the student pressed Stop. */
   cancelled?: boolean;
 };
@@ -100,7 +104,11 @@ export async function runCardBatch(deps: {
         return finish();
 
       case "stopped":
-        return finish({ stoppedReason: result.message });
+        return finish({
+          stoppedReason: result.message,
+          ...(result.reason ? { stoppedKind: result.reason } : {}),
+          ...(result.reason === "price-changed" ? { newCardCredits: result.quote } : {}),
+        });
 
       case "saved":
         waitingOn = null;

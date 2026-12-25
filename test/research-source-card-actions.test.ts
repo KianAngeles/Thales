@@ -109,6 +109,7 @@ const run = {
 function form(overrides: Record<string, string> = {}) {
   const data = new FormData();
   data.set("sourceId", "s1");
+  data.set("quotedCredits", "1");
   for (const [key, value] of Object.entries(overrides)) {
     data.set(key, value);
   }
@@ -228,7 +229,7 @@ describe("refusals that must not reach a provider", () => {
 
     const state = await generateSourceCardAction({}, form());
 
-    expect(state.message).toMatch(/provider/i);
+    expect(state.message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 
@@ -335,7 +336,7 @@ describe("the Gemini opt-in states its cost first", () => {
     const state = await generateSourceCardFromPdfAction({}, form());
 
     expect(state.confirmationRequired).toBeFalsy();
-    expect(state.message).toMatch(/Gemini/);
+    expect(state.message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     expect(mocks.generateSourceCardFromPdf).not.toHaveBeenCalled();
   });
 

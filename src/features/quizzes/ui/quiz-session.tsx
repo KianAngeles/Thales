@@ -151,7 +151,7 @@ export function QuizSession({
           sourceLabel={sourceLabel ?? null}
           previousScore={null}
           saved={false}
-          canMakeFlashcards={false}
+          missedCards={null}
           provenance={provenance}
           onRetake={restart}
         />

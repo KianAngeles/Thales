@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
+import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
 import { prisma } from "@/src/lib/db/client";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import {
@@ -98,6 +99,16 @@ const resolvedDefaults: UserPreferences = {
   researchDraftMode: PREFERENCE_DEFAULTS.researchDraftMode,
 };
 
+/**
+ * A stored choice of OpenRouter reads as the default while it is off. The row
+ * keeps it, so the choice returns if OpenRouter does.
+ */
+function readPreferredProvider(stored: unknown) {
+  const preferred = normalizePreferredProvider(stored);
+
+  return preferred === "OPENROUTER" && !openRouterModels() ? PREFERENCE_DEFAULTS.preferredProvider : preferred;
+}
+
 async function loadPreferences(userId: string): Promise<UserPreferences> {
   const stored = await prisma.userPreference.findUnique({
     where: { userId },
@@ -167,7 +178,7 @@ async function loadPreferences(userId: string): Promise<UserPreferences> {
     revealAnswers: stored.revealAnswers,
     weeklyGoalDays: normalizeWeeklyGoalDays(stored.weeklyGoalDays),
     streakCountsAs: normalizeStreakCountsAs(stored.streakCountsAs),
-    preferredProvider: normalizePreferredProvider(stored.preferredProvider),
+    preferredProvider: readPreferredProvider(stored.preferredProvider),
     floatingAskWidget: stored.floatingAskWidget,
     askAboutSelection: stored.askAboutSelection,
     grounding: normalizeGroundingLevel(stored.grounding),

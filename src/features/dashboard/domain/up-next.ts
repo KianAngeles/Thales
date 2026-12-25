@@ -145,7 +145,7 @@ export function buildUpNextTasks(input: UpNextInput): UpNextTask[] {
       action: "Fix",
       href:
         projects.length === 1
-          ? `/research/${encodeURIComponent(projects[0].projectId)}?tab=sources`
+          ? `/research/${encodeURIComponent(projects[0].projectId)}?panel=sources`
           : "/research",
     });
   }

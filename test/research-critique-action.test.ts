@@ -121,6 +121,7 @@ function form() {
   const data = new FormData();
   data.set("projectId", "p1");
   data.set("sectionId", "sec1");
+  data.set("quotedCredits", "33");
   return data;
 }
 
@@ -231,6 +232,9 @@ describe("a critique run", () => {
         timeZone: "UTC",
         feature: UsageFeature.RESEARCH_WRITING,
         estimate: { credits: 33 },
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       expect.any(Function),
     );

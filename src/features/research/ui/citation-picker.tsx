@@ -103,7 +103,7 @@ export function CitationPicker({
           ) : (
             <p className="text-ui text-muted">There are no sources in this project yet. Add the source before citing it.</p>
           )}
-          <Link href={`/research/${projectId}?tab=sources`} className="inline-flex rounded text-meta font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Add a source in Sources</Link>
+          <Link href={`/research/${projectId}?panel=sources`} className="inline-flex rounded text-meta font-medium text-foreground underline decoration-border-stronger underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Add a source in Sources</Link>
         </section>
       ) : null}
     </div>

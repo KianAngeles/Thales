@@ -34,10 +34,13 @@ type DocumentDetailHeaderProps = {
   exportHref: string;
   /** What "Regenerate everything" would rewrite; empty means nothing exists yet. */
   regenerateTargets: string[];
+  /** The most rewriting all of it can cost. */
+  regeneratePrice: number;
   summaryEdited: boolean;
   summaryCount: number;
   flashcardCount: number;
   quizQuestionCount: number;
+  researchUseCount?: number;
   /** The tab strip, laid under the title. */
   tabs?: ReactNode;
 };
@@ -53,10 +56,12 @@ export function DocumentDetailHeader({
   fileUrl,
   exportHref,
   regenerateTargets,
+  regeneratePrice,
   summaryEdited,
   summaryCount,
   flashcardCount,
   quizQuestionCount,
+  researchUseCount,
   tabs,
 }: DocumentDetailHeaderProps) {
   const { setView } = useDocumentView();
@@ -168,6 +173,7 @@ export function DocumentDetailHeader({
         summaryCount={summaryCount}
         flashcardCount={flashcardCount}
         quizQuestionCount={quizQuestionCount}
+        researchUseCount={researchUseCount}
       />
 
       <RegenerateAllDialog
@@ -176,6 +182,7 @@ export function DocumentDetailHeader({
         documentId={documentId}
         targets={regenerateTargets}
         summaryEdited={summaryEdited}
+        price={regeneratePrice}
       />
     </header>
   );

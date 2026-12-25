@@ -25,22 +25,8 @@ describe("usage estimates", () => {
     expect(pdf.credits).toBeGreaterThan(empty.credits);
   });
 
-  it("uses the more exhausted allowance dial and clamps the result", () => {
-    expect(
-      usagePercent({
-        spentCredits: 200,
-        allowanceCredits: 1000,
-        geminiRequests: 9,
-        geminiRequestAllowance: 10,
-      }),
-    ).toBe(90);
-    expect(
-      usagePercent({
-        spentCredits: 5000,
-        allowanceCredits: 1000,
-        geminiRequests: 0,
-        geminiRequestAllowance: 10,
-      }),
-    ).toBe(100);
+  it("shows credits alone, since other providers answer once Gemini's requests run out", () => {
+    expect(usagePercent({ spentCredits: 200, allowanceCredits: 1000 })).toBe(20);
+    expect(usagePercent({ spentCredits: 5000, allowanceCredits: 1000 })).toBe(100);
   });
 });

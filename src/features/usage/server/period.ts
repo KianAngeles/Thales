@@ -11,6 +11,11 @@ import {
   resolveUsageBand,
 } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import {
+  buildWeeklyUsage,
+  lastSevenDayKeys,
+  type WeeklyUsage,
+} from "@/src/features/usage/domain/weekly-usage";
 
 type ReservedUsageEntry = { id: string };
 
@@ -109,6 +114,13 @@ function findLivePeriod(userId: string, now: Date) {
     orderBy: { periodEnd: "asc" },
     select: periodSelect,
   });
+}
+
+/** Whether today's Gemini requests are gone. Reads only: a day not yet opened has them all. */
+export async function isGeminiUsedUp(userId: string): Promise<boolean> {
+  const period = await findLivePeriod(userId, new Date());
+
+  return period !== null && period.geminiRequests >= period.geminiRequestAllowance;
 }
 
 /**
@@ -233,7 +245,6 @@ export async function reserveCredits(input: {
            "updatedAt" = now()
      WHERE "id" = ${input.periodId}
        AND "spentCredits" + "reservedCredits" + ${input.credits} <= "allowanceCredits"
-       AND "geminiRequests" < "geminiRequestAllowance"
     RETURNING "id", "dayKey", "periodEnd", "allowanceCredits",
               "geminiRequestAllowance", "spentCredits", "reservedCredits",
               "geminiRequests"
@@ -256,10 +267,11 @@ export async function reserveCredits(input: {
 /**
  * Takes the hold, or returns null.
  *
- * **Two refusal conditions, and `resolveLimitReason` in `server/meter.ts`
- * enumerates exactly these.** It tells the student which one they hit by
- * eliminating the others against a fresh snapshot, so a third condition added
- * here needs a branch there or it will be reported as a concurrent hold.
+ * **Credits are the only refusal condition, and `resolveLimitReason` in
+ * `server/meter.ts` depends on that.** It tells the student why by reading a
+ * fresh snapshot, so another condition added here needs a branch there or it
+ * will be reported as a concurrent hold. The day's Gemini requests are not one:
+ * they close one provider, not the app (`server/gemini-limit.ts`).
  */
 export async function reserveCreditsWithEntry(input: {
   entryId: string;
@@ -276,7 +288,6 @@ export async function reserveCreditsWithEntry(input: {
              "updatedAt" = now()
        WHERE "id" = ${input.periodId}
          AND "spentCredits" + "reservedCredits" + ${input.estimatedCredits} <= "allowanceCredits"
-         AND "geminiRequests" < "geminiRequestAllowance"
       RETURNING "id"
     ), reservation AS MATERIALIZED (
       SELECT reserved."id", clock_timestamp() AS "createdAt"
@@ -332,8 +343,9 @@ export async function releaseReservation(input: {
  *
  * Entry and period move together in one statement. The RESERVED predicate is
  * the idempotency key: a retry, expiry race, or simultaneous settle can win
- * once only. The entry keeps all provider usage. The period receives the
- * charge, which may be lower when a turn has a quoted maximum.
+ * once only. The entry keeps all provider usage, except that a waived turn
+ * settles at 0 credits and a capped study set at its charge. The period
+ * receives the charge, which may be lower when a turn has a quoted maximum.
  */
 export async function settleReservation(input: {
   entryId: string;
@@ -392,6 +404,34 @@ type UsageBreakdownRow = {
   geminiRequests: number;
 };
 
+/**
+ * What a student is shown for one period: the settled credits per feature,
+ * less the credits the app absorbed (settled total minus what the period
+ * actually charged, never below zero). Rows left at zero or below are dropped.
+ * Shared by today's card and the weekly read so the two can never disagree.
+ *
+ * All of it is taken off RESEARCH_WRITING, which is right for a capped section
+ * Draft. Every other capped run stores its charge, a section's Structure and
+ * Coach included, so it adds nothing here (test/every-run-is-priced.test.ts).
+ */
+export function adjustForAbsorbedCredits(
+  rows: ReadonlyArray<{ feature: UsageFeature | null; actualCredits: number }>,
+  spentCredits: number,
+): Array<{ feature: UsageFeature; credits: number }> {
+  const settledCredits = rows.reduce((total, row) => total + row.actualCredits, 0);
+  const absorbedCredits = Math.max(0, settledCredits - spentCredits);
+
+  return rows
+    .flatMap(({ feature, actualCredits }) => feature
+      ? [{
+          feature,
+          credits: actualCredits - (feature === UsageFeature.RESEARCH_WRITING ? absorbedCredits : 0),
+        }]
+      : [],
+    )
+    .filter((row) => row.credits > 0);
+}
+
 export async function readUsageSnapshot(input: {
   userId: string;
   timeZone: string | null | undefined;
@@ -429,14 +469,8 @@ export async function readUsageSnapshot(input: {
 
   const spentCredits = breakdown[0]?.spentCredits ?? period.spentCredits;
   const geminiRequests = breakdown[0]?.geminiRequests ?? period.geminiRequests;
-  const percent = usagePercent({ ...period, spentCredits, geminiRequests });
+  const percent = usagePercent({ allowanceCredits: period.allowanceCredits, spentCredits });
   const remainingCredits = Math.max(0, period.allowanceCredits - spentCredits);
-
-  // Only section Draft can absorb credits, all within RESEARCH_WRITING.
-  // Use the period's charged total to keep the student breakdown in sync
-  // while retaining unmodified provider totals in the usage entries.
-  const actualCredits = breakdown.reduce((total, row) => total + row.actualCredits, 0);
-  const absorbedCredits = Math.max(0, actualCredits - spentCredits);
 
   let estimatedRequestsRemaining: number | null = null;
 
@@ -460,16 +494,11 @@ export async function readUsageSnapshot(input: {
     geminiRequestAllowance: period.geminiRequestAllowance,
     estimatedRequestsRemaining,
     resetsAt: period.periodEnd.toISOString(),
-    breakdown: breakdown
-      .flatMap(({ feature, actualCredits }) => feature
-        ? [{
-            feature,
-            credits: actualCredits - (feature === UsageFeature.RESEARCH_WRITING ? absorbedCredits : 0),
-          }]
-        : [],
-      )
-      .filter((row) => row.credits > 0)
-      .sort((a, b) => b.credits - a.credits),
+    // The student breakdown follows the period's charged total, while an entry
+    // can hold more than was charged.
+    breakdown: adjustForAbsorbedCredits(breakdown, spentCredits).sort(
+      (a, b) => b.credits - a.credits,
+    ),
   };
 }
 
@@ -488,3 +517,55 @@ export const getUsageSnapshotForUser = cache(
   (userId: string, timeZone: string | null | undefined) =>
     readUsageSnapshot({ userId, timeZone }),
 );
+
+type WeeklyUsageRow = {
+  dayKey: string;
+  feature: UsageFeature | null;
+  actualCredits: number;
+  spentCredits: number;
+};
+
+/**
+ * The last seven local days of settled usage, from one query.
+ *
+ * Each day is the period's own `dayKey`, so an entry belongs to the local day
+ * its period was opened for, not to the UTC day of its timestamp. Every day
+ * gets the same absorbed-credit adjustment as today's card, using that
+ * period's `spentCredits` from the same statement.
+ */
+export async function readWeeklyUsage(
+  userId: string,
+  timeZone: string,
+  now: Date = new Date(),
+): Promise<WeeklyUsage> {
+  const todayKey = getZonedDayKey(now, resolveTimeZone(timeZone));
+  const dayKeys = lastSevenDayKeys(todayKey);
+
+  const rows = await prisma.$queryRaw<WeeklyUsageRow[]>(Prisma.sql`
+    SELECT "period"."dayKey" AS "dayKey",
+           "entry"."feature"::text AS "feature",
+           COALESCE(SUM("entry"."actualCredits"), 0)::integer AS "actualCredits",
+           "period"."spentCredits"
+      FROM "UsagePeriod" AS "period"
+      LEFT JOIN "UsageEntry" AS "entry"
+        ON "entry"."periodId" = "period"."id" AND "entry"."status" = 'SETTLED'
+     WHERE "period"."userId" = ${userId}
+       AND "period"."dayKey" IN (${Prisma.join(dayKeys)})
+     GROUP BY "period"."dayKey", "entry"."feature", "period"."spentCredits"
+  `);
+
+  const byDay = new Map<string, WeeklyUsageRow[]>();
+  for (const row of rows) {
+    byDay.set(row.dayKey, [...(byDay.get(row.dayKey) ?? []), row]);
+  }
+
+  const sums = [...byDay].flatMap(([dayKey, dayRows]) =>
+    // One period per day (userId_dayKey unique), and the GROUP BY carries its spentCredits, so the first row is enough.
+    adjustForAbsorbedCredits(dayRows, dayRows[0]?.spentCredits ?? 0).map((row) => ({
+      dayKey,
+      ...row,
+    })),
+  );
+
+  return buildWeeklyUsage(todayKey, sums);
+}

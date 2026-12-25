@@ -28,6 +28,8 @@ type DeleteDocumentDialogProps = {
   summaryCount: number;
   flashcardCount: number;
   quizQuestionCount: number;
+  /** Research projects whose sources use this document; 0 or absent shows nothing. */
+  researchUseCount?: number;
 };
 
 function describeLosses(counts: {
@@ -64,6 +66,7 @@ export function DeleteDocumentDialog({
   summaryCount,
   flashcardCount,
   quizQuestionCount,
+  researchUseCount = 0,
 }: DeleteDocumentDialogProps) {
   const losses = describeLosses({ summaryCount, flashcardCount, quizQuestionCount });
 
@@ -73,6 +76,12 @@ export function DeleteDocumentDialog({
         Deleting removes &ldquo;{title}&rdquo; from your workspace immediately
         {losses ? `, along with ${losses}` : ""}. This can&apos;t be undone.
       </p>
+
+      {researchUseCount > 0 ? (
+        <p className="mt-3 text-ui leading-7 text-muted">
+          {`Used as a source in ${researchUseCount} research ${researchUseCount === 1 ? "project" : "projects"}. Those sources keep their citation and card, but lose the PDF.`}
+        </p>
+      ) : null}
 
       <form action={deleteDocumentAction} className="mt-6 flex justify-end gap-3">
         <input type="hidden" name="documentId" value={documentId} />

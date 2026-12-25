@@ -38,12 +38,58 @@ are not required. Deployment environments must configure real database and
 Supabase values and whichever optional provider credentials they enable
 (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, Google OAuth keys, and
 `SUPABASE_SERVICE_ROLE_KEY`); those values must remain in the hosting platform's
-secret store, never in GitHub workflow YAML.
+secret store, never in GitHub workflow YAML. `SUPABASE_SERVICE_ROLE_KEY` is
+needed for PDF uploads, for removing stored PDFs and for deleting accounts.
+
+`DATABASE_URL` must be Supabase's pooled address (transaction pooler, port 6543),
+not the direct one. See `docs/architecture/security.md`.
 
 Production deployments should also set a stable `RATE_LIMIT_HMAC_KEY` secret.
 When it is absent, the server derives the limiter key from an existing
 server-only database or service-role credential so raw account and network
 identifiers are never stored.
+
+## Invite-only
+
+Two settings decide who may use Thales.
+
+- `INVITE_ONLY`: whether only invited emails may use it. Leave it unset and it is
+  on in production and off otherwise. `false` turns it off, so anyone can sign
+  in. Any other value turns it on.
+- `OWNER_EMAIL`: your own email. It is always let in while invite-only is on.
+  Without it, only invited emails get in and the server logs an error.
+
+```bash
+INVITE_ONLY=true
+OWNER_EMAIL=owner@example.com
+```
+
+Both are server-only. Set the real values in `.env` locally and in the hosting
+platform's secret store, never in the repository. A change needs a redeploy, or
+a restart locally. A preview deployment is invite-only too, and needs its own
+`OWNER_EMAIL`.
+
+`OWNER_EMAIL` and each invite must be exactly the address Google shows for that
+account, dots included.
+
+The account with the owner's email has an "Invited students" section in
+Settings, for adding and removing students. Thales doesn't email them.
+
+Before launch:
+
+- Apply the database migration before deploying the code.
+- Try one real Google sign-in with `INVITE_ONLY=true`.
+- Keep `INVITE_ONLY` on from the first live day.
+- Before inviting anyone, turn off email sign-up in the live Supabase project:
+  under Authentication, Sign In / Providers, turn off the Email provider, and
+  leave "Confirm email" on. Otherwise someone could sign up with an invited
+  student's email and a password of their own. Don't turn off "Allow new users
+  to sign up": that would also stop invited students from signing in with
+  Google for the first time.
+
+A removed student may still be able to download their own PDFs directly from
+Supabase, for as long as their Supabase sign-in record exists. They can't use
+Thales or see anyone else's files.
 
 ## Content Security Policy
 

@@ -1,17 +1,26 @@
 import "server-only";
 
-import { DocumentExtractionStatus, DocumentOrigin, Prisma } from "@prisma/client";
-import type { ScholarResult } from "@/src/features/research/domain/scholar";
+import { createHash } from "node:crypto";
+import { DocumentExtractionStatus, DocumentIngestionStatus, DocumentOrigin, DocumentSourceType, Prisma } from "@prisma/client";
+import type { ScholarPdfLink, ScholarResult } from "@/src/features/research/domain/scholar";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
 import { prisma } from "@/src/lib/db/client";
 import { env } from "@/src/lib/config/env";
-import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { storePdfBytes } from "@/src/features/documents/server/uploads";
+import { licenceNameFromUrl, MAX_PDF_ATTEMPTS, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
+import { createLogger } from "@/src/lib/logger";
 import { matchScholarSource } from "./dedup";
-import { fetchScholarPdf, ScholarPdfError } from "./pdf-fetch";
+import { fetchScholarPdf, PDF_FETCH_TIMEOUT_MS, ScholarPdfError } from "./pdf-fetch";
+import { fetchEuropePmcText } from "./europe-pmc";
+
+/** One paper's links share this much download time, so one add can't stall for a minute. */
+const PDF_PAPER_BUDGET_MS = 30_000;
+
+const log = createLogger("research.scholar");
 
 const matchingFields = {
-  id: true, title: true, doi: true, year: true, externalSource: true, externalId: true,
+  id: true, title: true, doi: true, year: true, externalSource: true, externalId: true, access: true,
 } as const;
 
 export async function listScholarMatches(userId: string, projectId: string) {
@@ -92,20 +101,125 @@ export async function attachScholarDocument(userId: string, projectId: string, s
   return updated.count ? access : null;
 }
 
-export async function attachOpenAccessPdf(userId: string, projectId: string, sourceId: string, result: ScholarResult) {
-  if (!result.pdfUrl || !env.scholarContactEmail) return "Automatic PDF download is unavailable. You can still upload a copy.";
-  let bytes;
-  try {
-    bytes = await fetchScholarPdf(result.pdfUrl, env.scholarContactEmail, result.pdfReuseLicense);
-  } catch (error) {
-    return error instanceof ScholarPdfError ? error.message : "The PDF could not be obtained. You can still upload a copy.";
+export type OpenAccessPdfSave =
+  | { saved: true; host: string; message: string | null }
+  | { saved: false; message: string };
+
+/**
+ * Try each link in turn, stopping at the first PDF that saves. A refusal (a
+ * 403, a login page, too many redirects) just moves on to the next link; we
+ * never retry or dress the request up as a browser. `message` on a save is
+ * null for readable text, or says the PDF is a scan.
+ */
+export async function attachOpenAccessPdf(
+  userId: string, projectId: string, sourceId: string, result: ScholarResult, links: readonly ScholarPdfLink[],
+): Promise<OpenAccessPdfSave> {
+  if (!env.scholarContactEmail) return { saved: false, message: "Automatic PDF download is unavailable. You can still upload a copy." };
+  let message = "The PDF could not be obtained. You can still upload a copy.";
+  const tries = links.slice(0, MAX_PDF_ATTEMPTS);
+  const deadline = Date.now() + PDF_PAPER_BUDGET_MS;
+  // Host, try and our own error text go in the message: the dev log drops context objects.
+  const failed = (host: string, index: number, reason: string) =>
+    log.info(`open-access PDF link failed: ${host} (try ${index + 1} of ${tries.length}): ${reason}`);
+  for (const [index, link] of tries.entries()) {
+    const host = new URL(link.url).hostname;
+    const left = deadline - Date.now();
+    if (left <= 1_000) break;
+    let bytes;
+    try {
+      bytes = await fetchScholarPdf(link.url, env.scholarContactEmail, link.license, Math.min(PDF_FETCH_TIMEOUT_MS, left));
+    } catch (error) {
+      message = error instanceof ScholarPdfError ? error.message : "The PDF could not be obtained. You can still upload a copy.";
+      failed(host, index, message);
+      continue;
+    }
+    const stored = await storePdfBytes({
+      bytes, fileName: "scholarly-paper.pdf", title: result.title.slice(0, 120), origin: DocumentOrigin.RESEARCH_SOURCE,
+    });
+    // An upload or storage error (rate limit, storage down or full) would fail for every
+    // copy, so stop; a file that is not a usable PDF may have a better copy elsewhere.
+    if (stored.status === "error") {
+      failed(host, index, stored.message);
+      return { saved: false, message: stored.message };
+    }
+    if (stored.status === "invalid") {
+      message = stored.fieldErrors.file ?? "The retrieved PDF could not be processed.";
+      failed(host, index, message);
+      continue;
+    }
+    const access = await attachScholarDocument(userId, projectId, sourceId, stored.documentId);
+    if (!access) return { saved: false, message: "The PDF could not be linked to this source." };
+    log.info(`open-access PDF saved: ${host} (try ${index + 1} of ${tries.length})`);
+    return { saved: true, host, message: access === "FULL_TEXT" ? null : PDF_SAVED_WITHOUT_TEXT };
   }
-  const data = new FormData();
-  data.set("file", new File([bytes], "scholarly-paper.pdf", { type: "application/pdf" }));
-  data.set("title", result.title.slice(0, 120));
-  const stored = await createPdfDocumentFromUpload(data, DocumentOrigin.RESEARCH_SOURCE);
-  if (stored.status === "error") return stored.message;
-  if (stored.status === "invalid") return stored.fieldErrors.file ?? "The retrieved PDF could not be processed.";
-  const access = await attachScholarDocument(userId, projectId, sourceId, stored.documentId);
-  return access === "FULL_TEXT" ? null : access ? "The PDF was saved, but its text could not be extracted." : "The PDF could not be linked to this source.";
+  return { saved: false, message };
+}
+
+/**
+ * Europe PMC's full text for an open access article, stored as the source's
+ * full text the way an extracted PDF is: a hidden RESEARCH_SOURCE document with
+ * READY extracted text, linked through attachScholarDocument, so reading,
+ * section references and the reading quote treat it the same. There is no file;
+ * the source page shows the text instead of a PDF viewer. The caller has
+ * already checked that the article is in the open access subset under a
+ * licence that allows a copy.
+ */
+export async function attachEuropePmcText(
+  userId: string, projectId: string, sourceId: string, result: ScholarResult, pmcid: string,
+): Promise<{ saved: true } | { saved: false; message: string }> {
+  const fetched = await fetchEuropePmcText(pmcid);
+  if (!fetched) return { saved: false, message: "The full text could not be obtained." };
+  // The search licence was checked by the caller; the article's own licence must
+  // allow a copy too, and the stricter of the two wins. Nothing is written
+  // otherwise, so the PDF links are tried.
+  const ownLicence = fetched.licenseUrl ? licenceNameFromUrl(fetched.licenseUrl) : null;
+  if (!fetched.licenseUrl || !ownLicence) {
+    return { saved: false, message: "The article's own licence does not allow a copy." };
+  }
+  const body = fetched.text;
+  // Attribution travels with the text, as Creative Commons asks: source,
+  // authors, the article's own licence (named as its link names it, not as the
+  // search reported it), and that this copy was converted.
+  const escape = (value: string) => value.replace(/[\\`*_[\]]/g, "\\$&");
+  const names = result.authors.map((author) => [author.given, author.family].filter(Boolean).join(" ")).filter(Boolean);
+  const by = names.length ? `By ${escape(names.slice(0, 3).join(", "))}${names.length > 3 ? " et al." : "."} ` : "";
+  const licence = `[${escape(ownLicence)}](${fetched.licenseUrl})`;
+  const credit = `_Full text from Europe PMC (${pmcid}). ${by}Licence: ${licence}. Converted to text; reference list and figures omitted._`;
+  const lines = body.split("\n");
+  const text = lines[0]?.startsWith("# ") ? [lines[0], "", credit, ...lines.slice(1)].join("\n") : credit + "\n\n" + body;
+  const contentHash = "europepmc:" + createHash("sha256").update(text).digest("hex");
+  const find = () => prisma.document.findUnique({
+    where: { userId_contentHash: { userId, contentHash } }, select: { id: true },
+  });
+  let document = await find();
+  if (!document) {
+    try {
+      document = await prisma.document.create({
+        data: {
+          userId,
+          title: result.title.slice(0, 120),
+          content: "",
+          sourceType: DocumentSourceType.MANUAL,
+          ingestionStatus: DocumentIngestionStatus.READY,
+          origin: DocumentOrigin.RESEARCH_SOURCE,
+          contentHash,
+          extractedText: text,
+          extractionStatus: DocumentExtractionStatus.READY,
+          extractionCharCount: text.length,
+          extractedAt: new Date(),
+          originalFileName: `${pmcid} (Europe PMC)`,
+        },
+        select: { id: true },
+      });
+    } catch (error) {
+      // The same article saved at the same moment for another source: use that row.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+      document = await find();
+      if (!document) throw error;
+    }
+  }
+  const access = await attachScholarDocument(userId, projectId, sourceId, document.id);
+  if (!access) return { saved: false, message: "The full text could not be linked to this source." };
+  log.info(`europe pmc full text saved: ${pmcid}`);
+  return { saved: true };
 }

@@ -129,6 +129,29 @@ describe("usage reservation lifecycle", () => {
     expect(mocks.release).not.toHaveBeenCalled();
   });
 
+  it("settles a waived turn at zero credits, keeping its tokens and Gemini request", async () => {
+    const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    // An ask-again turn is also capped at its hold; waiving still means 0.
+    const turn = await beginMeteredTurn({ ...writingTurn, feature: UsageFeature.CHAT, capChargeAtHold: true });
+    await turn.run(async () => reportAttempt());
+    await turn.settle({ waive: true });
+    await turn.settle();
+
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualCredits: 0, chargedCredits: 0, inputTokens: 200, outputTokens: 300, geminiCalls: 1, provider: AiProvider.GEMINI,
+    }));
+    expect(mocks.release).not.toHaveBeenCalled();
+    expect(logger).toHaveBeenCalledExactlyOnceWith("[usage] turn waived", { entryId: "entry-1", waivedCredits: 14 });
+  });
+
+  it("guard: releases a waived turn that called no provider", async () => {
+    const turn = await beginMeteredTurn({ ...writingTurn, feature: UsageFeature.CHAT });
+    await turn.settle({ waive: true });
+
+    expect(mocks.release).toHaveBeenCalledOnce();
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
   it("charges the Draft quote after two retries and records all three attempts", async () => {
     const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
     await runMetered({ ...writingTurn, capChargeAtHold: true }, async () => {
@@ -196,6 +219,66 @@ describe("usage reservation lifecycle", () => {
     })).rejects.toMatchObject({ name: "AbortError" });
 
     expect(mocks.release).toHaveBeenCalledExactlyOnceWith({ entryId: "entry-1", periodId: "period-1" });
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("stores what was charged when the caller asks for it, logging the real cost", async () => {
+    const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await runMetered({ ...writingTurn, capChargeAtHold: true, storeChargedCredits: true }, async () => {
+      reportAttempt();
+      reportAttempt();
+    });
+
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualCredits: 12, chargedCredits: 12, inputTokens: 400, outputTokens: 600, geminiCalls: 2,
+    }));
+    expect(logger).toHaveBeenCalledExactlyOnceWith("[usage] quote cap applied", {
+      entryId: "entry-1", actualCredits: 28, chargedCredits: 12,
+    });
+  });
+
+  it("returns work that succeeded even when the usage can't be read after it", async () => {
+    const failure = new Error("database down");
+    const logger = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.snapshot.mockRejectedValue(failure);
+
+    await expect(runMetered(writingTurn, async () => {
+      reportAttempt();
+      return "saved";
+    })).resolves.toEqual({ value: "saved", usage: null });
+
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chargedCredits: 14 }));
+    expect(logger).toHaveBeenCalledExactlyOnceWith("[usage] failed to read usage after a charge:", failure);
+  });
+
+  it("waives a failed run that asked for it, keeping its tokens and Gemini request", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const failure = new Error("unusable answer");
+    await expect(runMetered({ ...writingTurn, capChargeAtHold: true, waiveOnFailure: true }, async () => {
+      reportAttempt();
+      throw failure;
+    })).rejects.toBe(failure);
+
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualCredits: 0, chargedCredits: 0, inputTokens: 200, outputTokens: 300, geminiCalls: 1,
+    }));
+    expect(mocks.release).not.toHaveBeenCalled();
+  });
+
+  it("guard: charges a run that succeeded as usual, waived on failure or not", async () => {
+    await runMetered({ ...writingTurn, waiveOnFailure: true }, async () => reportAttempt());
+
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualCredits: 14, chargedCredits: 14,
+    }));
+  });
+
+  it("guard: releases the hold of a waived run that called no provider", async () => {
+    await expect(runMetered({ ...writingTurn, waiveOnFailure: true }, async () => {
+      throw new Error("nothing answered");
+    })).rejects.toThrow("nothing answered");
+
+    expect(mocks.release).toHaveBeenCalledOnce();
     expect(mocks.settle).not.toHaveBeenCalled();
   });
 

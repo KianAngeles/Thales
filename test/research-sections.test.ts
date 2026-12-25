@@ -20,12 +20,21 @@ const mocks = vi.hoisted(() => ({
   sectionUpdateMany: vi.fn(),
   sectionDeleteMany: vi.fn(),
   sectionAggregate: vi.fn(),
+  sectionCount: vi.fn(),
   projectFindFirst: vi.fn(),
   sourceFindFirst: vi.fn(),
   noteFindFirst: vi.fn(),
   noteUpdateMany: vi.fn(),
   transaction: vi.fn(),
+  // The set-based renumber (server/renumber.ts) goes through $executeRaw with
+  // a Prisma.Sql; the mock hands the Sql back so a test can read its values:
+  // [ids, values, projectId, userId, parentId?].
+  executeRaw: vi.fn((sql: { values: unknown[] }) => sql),
 }));
+
+/** Each renumber statement's [ids, orders, projectId, userId], in batch order. */
+const rawWrites = () =>
+  mocks.executeRaw.mock.calls.map((call) => call[0].values as [string[], number[], string, string]);
 
 // `server/outline.ts` reaches the provider chain at module load, which reads the
 // server env. Stubbed because nothing here makes a call — `createSkeleton` is the
@@ -54,6 +63,7 @@ vi.mock("@/src/lib/db/client", () => ({
       updateMany: mocks.sectionUpdateMany,
       deleteMany: mocks.sectionDeleteMany,
       aggregate: mocks.sectionAggregate,
+      count: mocks.sectionCount,
     },
     researchProject: { findFirst: mocks.projectFindFirst },
     researchSource: { findFirst: mocks.sourceFindFirst },
@@ -62,11 +72,12 @@ vi.mock("@/src/lib/db/client", () => ({
       updateMany: mocks.noteUpdateMany,
     },
     $transaction: mocks.transaction,
+    $executeRaw: mocks.executeRaw,
   },
 }));
 
 import {
-  createSection,
+  createChapter,
   deleteSection,
   getSection,
   listAssignedSourceIds,
@@ -111,6 +122,7 @@ beforeEach(() => {
   mocks.sectionUpdateMany.mockResolvedValue({ count: 1 });
   mocks.sectionDeleteMany.mockResolvedValue({ count: 1 });
   mocks.sectionAggregate.mockResolvedValue({ _max: { order: 3 } });
+  mocks.sectionCount.mockResolvedValue(0);
   mocks.projectFindFirst.mockResolvedValue({ id: "p1" });
   mocks.sourceFindFirst.mockResolvedValue({
     id: "s1",
@@ -207,9 +219,25 @@ describe("writes are scoped to the caller", () => {
   });
 });
 
-describe("creating a section", () => {
+describe("creating a chapter", () => {
+  beforeEach(() => {
+    // The chapter and its opening are two creates in one batch; each resolves
+    // to its row.
+    mocks.transaction.mockImplementation(async (ops: unknown[]) => Promise.all(ops));
+  });
+
+  it("writes the chapter and its 'Chapter opening' part together, the part pointing at the chapter", async () => {
+    await createChapter("u1", { projectId: "p1", slot: "custom-appendix-4", title: "Appendix", wordTarget: 300 });
+
+    const [chapter, opening] = mocks.sectionCreate.mock.calls.map((call) => call[0].data);
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(chapter).toMatchObject({ title: "Appendix", order: 4, userId: "u1", projectId: "p1" });
+    expect(chapter.parentId).toBeUndefined();
+    expect(opening).toMatchObject({ title: "Chapter opening", slot: "opening", parentId: chapter.id, order: 5, wordTarget: 300 });
+  });
+
   it("establishes ownership of the parent before writing a child", async () => {
-    await createSection("u1", {
+    await createChapter("u1", {
       projectId: "p1",
       slot: "custom-appendix-4",
       title: "Appendix",
@@ -227,7 +255,7 @@ describe("creating a section", () => {
     mocks.projectFindFirst.mockResolvedValue(null);
 
     expect(
-      await createSection("u1", {
+      await createChapter("u1", {
         projectId: "p1",
         slot: "x",
         title: "X",
@@ -239,7 +267,7 @@ describe("creating a section", () => {
 
   it("takes the next order from the current maximum, not the row count", async () => {
     // A deletion leaves a gap, and `order` is unique per project.
-    await createSection("u1", {
+    await createChapter("u1", {
       projectId: "p1",
       slot: "x",
       title: "X",
@@ -255,7 +283,7 @@ describe("creating a section", () => {
   it("starts at zero for the first section", async () => {
     mocks.sectionAggregate.mockResolvedValue({ _max: { order: null } });
 
-    await createSection("u1", {
+    await createChapter("u1", {
       projectId: "p1",
       slot: "x",
       title: "X",
@@ -267,22 +295,51 @@ describe("creating a section", () => {
 });
 
 describe("createSkeleton", () => {
-  it("uses createMany with skipDuplicates, never an interactive transaction", async () => {
+  beforeEach(() => {
+    mocks.transaction.mockImplementation(async (ops: unknown[]) => Promise.all(ops));
+  });
+
+  it("uses createMany with skipDuplicates in one batch, never an interactive transaction", async () => {
     // architecture.md §2: the transaction pooler makes the callback form unsafe,
-    // so idempotency comes from @@unique([projectId, order]) plus skipDuplicates.
+    // so idempotency comes from @@unique([projectId, order]) plus skipDuplicates,
+    // and from ids derived from the position (piece 2a).
     await createSkeleton("u1", {
       projectId: "p1",
       template: ResearchTemplate.IMRAD,
       wordTarget: 12_000,
     });
 
-    expect(mocks.sectionCreateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skipDuplicates: true }),
-    );
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.sectionCreateMany).toHaveBeenCalledTimes(2);
+    for (const call of mocks.sectionCreateMany.mock.calls) {
+      expect(call[0]).toEqual(expect.objectContaining({ skipDuplicates: true }));
+    }
+    expect(Array.isArray(mocks.transaction.mock.calls[0][0])).toBe(true);
   });
 
-  it("writes one row per template slot, carrying the owner", async () => {
+  it("derives the same ids on a second run, so a double-submit cannot interleave two outlines", async () => {
+    const input = { projectId: "p1", template: ResearchTemplate.IMRAD, wordTarget: 12_000 };
+    await createSkeleton("u1", input);
+    await createSkeleton("u1", input);
+
+    const [first, , second] = mocks.sectionCreateMany.mock.calls.map((call) => call[0].data.map((row: { id: string }) => row.id));
+    expect(second).toEqual(first);
+    expect(first.every((id: string) => /^c[a-z0-9]{24}$/.test(id))).toBe(true);
+  });
+
+  it("writes parts after their chapters, each pointing at its chapter", async () => {
+    await createSkeleton("u1", { projectId: "p1", template: ResearchTemplate.IMRAD, wordTarget: 12_000 });
+
+    const chapters = mocks.sectionCreateMany.mock.calls[0][0].data;
+    const parts = mocks.sectionCreateMany.mock.calls[1][0].data;
+    const chapterIds = new Set(chapters.map((row: { id: string }) => row.id));
+    expect(parts.length).toBeGreaterThan(0);
+    for (const part of parts) {
+      expect(chapterIds.has(part.parentId)).toBe(true);
+      expect(part).toMatchObject({ userId: "u1", projectId: "p1" });
+    }
+  });
+
+  it("writes one chapter per template slot, carrying the owner", async () => {
     await createSkeleton("u1", {
       projectId: "p1",
       template: ResearchTemplate.IMRAD,
@@ -312,6 +369,7 @@ describe("createSkeleton", () => {
     });
 
     const data = mocks.sectionCreateMany.mock.calls[0][0].data;
+    // The chapters: parts split each chapter's share again.
     const total = data.reduce(
       (sum: number, entry: { wordTarget: number }) => sum + entry.wordTarget,
       0,
@@ -335,6 +393,15 @@ describe("createSkeleton", () => {
     });
 
     expect(result).toEqual({ created: 0, alreadyPresent: true });
+  });
+
+  it("leaves a project that already has rows alone, without writing", async () => {
+    mocks.sectionCount.mockResolvedValue(3);
+
+    expect(await createSkeleton("u1", { projectId: "p1", template: ResearchTemplate.IMRAD, wordTarget: 12_000 }))
+      .toEqual({ created: 0, alreadyPresent: true });
+    expect(mocks.sectionCount).toHaveBeenCalledWith({ where: { projectId: "p1", userId: "u1" } });
+    expect(mocks.sectionCreateMany).not.toHaveBeenCalled();
   });
 
   it("refuses without writing when the project is not the caller's", async () => {
@@ -376,11 +443,10 @@ describe("deleteSection closes the gap it leaves", () => {
     // after a reload.
     await deleteSection("u1", "sec1");
 
-    const finals = mocks.sectionUpdateMany.mock.calls
-      .map((call) => call[0].data.order)
-      .filter((order: number) => order >= 0);
+    const [, final] = rawWrites();
 
-    expect(finals).toEqual([0, 1, 2]);
+    expect(final[0]).toEqual(["sec2", "sec3", "sec4"]);
+    expect(final[1]).toEqual([0, 1, 2]);
   });
 
   it("parks the survivors on negative orders first", async () => {
@@ -388,11 +454,7 @@ describe("deleteSection closes the gap it leaves", () => {
     // [0,2,3] down to [0,1,2] writes 1 onto a row that has not vacated 2 yet.
     await deleteSection("u1", "sec1");
 
-    const orders = mocks.sectionUpdateMany.mock.calls.map(
-      (call) => call[0].data.order,
-    );
-
-    expect(orders).toEqual([-1, -2, -3, 0, 1, 2]);
+    expect(rawWrites().map((write) => write[1])).toEqual([[-1, -2, -3], [0, 1, 2]]);
   });
 
   it("puts the delete and the renumber in one batch", async () => {
@@ -401,16 +463,16 @@ describe("deleteSection closes the gap it leaves", () => {
     await deleteSection("u1", "sec1");
 
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
-    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(1 + 3 + 3);
+    // The delete, then the two renumber statements: parked, then final.
+    expect(mocks.transaction.mock.calls[0][0]).toHaveLength(1 + 2);
   });
 
   it("scopes every renumber statement to the caller and the project", async () => {
     await deleteSection("u1", "sec1");
 
-    for (const call of mocks.sectionUpdateMany.mock.calls) {
-      expect(call[0].where).toEqual(
-        expect.objectContaining({ projectId: "p1", userId: "u1" }),
-      );
+    expect(rawWrites()).toHaveLength(2);
+    for (const [, , projectId, userId] of rawWrites()) {
+      expect({ projectId, userId }).toEqual({ projectId: "p1", userId: "u1" });
     }
   });
 
@@ -441,8 +503,9 @@ describe("setNoteAssignment", () => {
     expect(mocks.noteFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "n1", userId: "u1" } }),
     );
+    // Parts only: a chapter holds no notes of its own (piece 2a).
     expect(mocks.sectionFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "sec1", userId: "u1" } }),
+      expect.objectContaining({ where: { id: "sec1", userId: "u1", parentId: { not: null } } }),
     );
     expect(mocks.noteUpdateMany).toHaveBeenCalledWith({
       where: { id: "n1", userId: "u1" },
@@ -538,6 +601,35 @@ describe("setNoteAssignment", () => {
 });
 
 describe("reorderSections", () => {
+  beforeEach(() => {
+    // Two chapters, so swapping them is a valid outline.
+    mocks.sectionFindMany.mockResolvedValue([
+      { id: "a", parentId: null },
+      { id: "b", parentId: null },
+    ]);
+  });
+
+  it("reads the project's rows owner-scoped, to check the order first", async () => {
+    await reorderSections("u1", "p1", ["b", "a"]);
+
+    expect(mocks.sectionFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { projectId: "p1", userId: "u1" } }),
+    );
+  });
+
+  it("refuses an order that would split a part from its chapter, writing nothing", async () => {
+    mocks.sectionFindMany.mockResolvedValue([
+      { id: "a", parentId: null },
+      { id: "a1", parentId: "a" },
+      { id: "b", parentId: null },
+    ]);
+
+    expect(await reorderSections("u1", "p1", ["a", "b", "a1"])).toBe(false);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.sectionUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.executeRaw).not.toHaveBeenCalled();
+  });
+
   it("parks every row on a negative order before writing the final ones", async () => {
     // The unique index on (projectId, order) is not deferrable, so writing final
     // orders directly collides the moment two rows swap. Asserted against a real
@@ -547,10 +639,8 @@ describe("reorderSections", () => {
 
     const statements = mocks.transaction.mock.calls[0][0];
 
-    expect(statements).toHaveLength(4);
-    expect(mocks.sectionUpdateMany.mock.calls.map((call) => call[0].data.order)).toEqual(
-      [-1, -2, 0, 1],
-    );
+    expect(statements).toHaveLength(2);
+    expect(rawWrites().map((write) => write[1])).toEqual([[-1, -2], [0, 1]]);
   });
 
   it("sends both passes in one batch, so a failure cannot leave negatives behind", async () => {
@@ -568,10 +658,9 @@ describe("reorderSections", () => {
   it("carries userId and projectId on every statement", async () => {
     await reorderSections("u1", "p1", ["b", "a"]);
 
-    for (const call of mocks.sectionUpdateMany.mock.calls) {
-      expect(call[0].where).toEqual(
-        expect.objectContaining({ projectId: "p1", userId: "u1" }),
-      );
+    expect(rawWrites()).toHaveLength(2);
+    for (const [, , projectId, userId] of rawWrites()) {
+      expect({ projectId, userId }).toEqual({ projectId: "p1", userId: "u1" });
     }
   });
 
@@ -589,8 +678,9 @@ describe("setSourceAssignment", () => {
       assigned: true,
     });
 
+    // Parts only: a chapter holds no sources of its own (piece 2a).
     expect(mocks.sectionFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "sec1", userId: "u1" } }),
+      expect.objectContaining({ where: { id: "sec1", userId: "u1", parentId: { not: null } } }),
     );
     expect(mocks.sourceFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "s1", userId: "u1" } }),

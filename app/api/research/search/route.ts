@@ -4,10 +4,11 @@ import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { sweepExpiredScholarCache } from "@/src/features/research/server/scholar/cache";
-import { discoverScholarWorks, findScholarIdentifier, searchScholarSchema } from "@/src/features/research/server/scholar/discovery";
+import { findScholarIdentifier, searchScholarSchema } from "@/src/features/research/server/scholar/discovery";
 import { existingScholarMatch, listScholarMatches } from "@/src/features/research/server/scholar/import-source";
+import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
 import { issueScholarTicket } from "@/src/features/research/server/scholar/import-token";
-import { mayStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
+import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { scholarSearchLengths, type ScholarResult } from "@/src/features/research/domain/scholar";
 
 const doiSchema = z.object({
@@ -39,15 +40,18 @@ export async function POST(request: NextRequest) {
   const project = projectId ? await readOwnedProject(userId, projectId) : null;
   if (projectId && !project) return json({ message: "Project not found." }, 404);
   if (project?.archivedAt) return json({ message: "Restore this project before searching for sources." }, 409);
-  const limit = await checkRateLimit(rateLimits.researchSearch, userId);
-  if (!limit.ok) return json({ message: "Too many searches. Try again shortly." }, 429, { "retry-after": String(retryAfterSeconds(limit)) });
+  const tooMany = (seconds: number | undefined) =>
+    json({ message: "Too many searches. Try again shortly." }, 429, { "retry-after": String(seconds) });
 
-  const cleanup = sweepExpiredScholarCache();
-  try {
-    let results: ScholarResult[];
-    let pages: Awaited<ReturnType<typeof discoverScholarWorks>>["pages"] = [];
-    let failed: string[] = [];
-    if (identifier.success) {
+  let results: ScholarResult[];
+  let pages: unknown[] = [];
+  let failed: string[] = [];
+  let searchedFor: string | undefined;
+  if (identifier.success) {
+    const limit = await checkRateLimit(rateLimits.researchSearch, userId);
+    if (!limit.ok) return tooMany(retryAfterSeconds(limit));
+    const cleanup = sweepExpiredScholarCache();
+    try {
       const match = await findScholarIdentifier(identifier.data.identifier);
       switch (match.kind) {
         case "invalid": return json({ message: "Enter a DOI, DOI link, or arXiv ID." }, 400);
@@ -55,38 +59,46 @@ export async function POST(request: NextRequest) {
         case "unavailable": return json({ message: "The lookup service is unavailable. You can enter the source by hand." }, 503);
         case "found": results = [match.result]; break;
       }
-    } else if (search.success) {
-      const response = await discoverScholarWorks(search.data, project?.field ?? null);
-      if (response.unavailable) return json({ message: "The selected search services are unavailable. Try again or add a source by hand." }, 503);
-      results = response.results;
-      pages = response.pages;
-      failed = response.failed;
-    } else {
-      return json({ message: "Enter a valid search." }, 400);
+    } finally {
+      await cleanup;
     }
-
-    const existing = project ? await listScholarMatches(userId, project.id) : [];
-    const seen = new Map<string, string>();
-    const uniqueResults = [...new Map(results.map((result) => [result.key, result])).values()];
-    return json({
-      pages, failed,
-      results: uniqueResults.map((result) => {
-        const match = existingScholarMatch(result, existing);
-        const identity = result.doi ?? result.key;
-        const duplicateOf = seen.get(identity) ?? null;
-        seen.set(identity, duplicateOf ?? result.key);
-        return {
-          key: result.key, title: result.title, authors: result.authors, doi: result.doi, year: result.year,
-          publication: result.publication, type: result.type, citedByCount: result.citedByCount, provider: result.provider,
-          hasAbstract: Boolean(result.abstract), pdfAvailable: Boolean(result.pdfUrl),
-          canFetchPdf: Boolean(result.pdfUrl && mayStoreScholarPdf(result.pdfUrl, result.pdfReuseLicense)),
-          landingUrl: result.landingUrl,
-          duplicateOf, match: match ? { kind: match.kind, id: match.source.id, title: match.source.title } : null,
-          ticket: project ? issueScholarTicket(userId, project.id, result) : null,
-        };
-      }),
+  } else if (search.success) {
+    const { query, provider, fromYear, toYear, openAccessOnly, type, pages: continuation } = search.data;
+    const response = await searchScholarForProject({
+      userId, project: { id: project?.id ?? "", field: project?.field ?? null },
+      query, provider, fromYear, toYear, openAccessOnly, type, pages: continuation, limit: 25,
     });
-  } finally {
-    await cleanup;
+    if (!response.ok) {
+      if (response.reason === "rate-limited") return tooMany(response.retryAfterSeconds);
+      return json({ message: "The selected search services are unavailable. Try again or add a source by hand." }, 503);
+    }
+    results = response.results;
+    pages = response.pages;
+    failed = response.failed;
+    searchedFor = response.searchedFor;
+  } else {
+    return json({ message: "Enter a valid search." }, 400);
   }
+
+  const existing = project ? await listScholarMatches(userId, project.id) : [];
+  const seen = new Map<string, string>();
+  const uniqueResults = [...new Map(results.map((result) => [result.key, result])).values()];
+  return json({
+    pages, failed, searchedFor,
+    results: uniqueResults.map((result) => {
+      const match = existingScholarMatch(result, existing);
+      const identity = result.doi ?? result.key;
+      const duplicateOf = seen.get(identity) ?? null;
+      seen.set(identity, duplicateOf ?? result.key);
+      return {
+        key: result.key, title: result.title, authors: result.authors, doi: result.doi, year: result.year,
+        publication: result.publication, type: result.type, citedByCount: result.citedByCount, provider: result.provider,
+        hasAbstract: Boolean(result.abstract), pdfAvailable: Boolean(result.pdfUrl || result.pdfLinks?.length),
+        canFetchPdf: canStoreScholarPdf(result),
+        landingUrl: result.landingUrl,
+        duplicateOf, match: match ? { kind: match.kind, id: match.source.id, title: match.source.title } : null,
+        ticket: project ? issueScholarTicket(userId, project.id, result) : null,
+      };
+    }),
+  });
 }

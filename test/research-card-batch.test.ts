@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
   readOwnedProject: vi.fn(),
   listSourcesNeedingCards: vi.fn(),
+  listSourceIdsNeedingCards: vi.fn(),
   saveSourceCard: vi.fn(),
   generateSourceCardFromText: vi.fn(),
   runMetered: vi.fn(),
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   readPreferences: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
   getUsageSnapshotForUser: vi.fn(),
+  listOwnedSourceCardState: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -30,6 +32,8 @@ vi.mock("@/src/server/auth/session", () => ({
 }));
 vi.mock("@/src/features/research/server/sources", () => ({
   listSourcesNeedingCards: mocks.listSourcesNeedingCards,
+  listSourceIdsNeedingCards: mocks.listSourceIdsNeedingCards,
+  listOwnedSourceCardState: mocks.listOwnedSourceCardState,
   saveSourceCard: mocks.saveSourceCard,
 }));
 vi.mock("@/src/features/research/server/projects", () => ({
@@ -115,6 +119,10 @@ function refused(label: string, status: number, message: string, retryAfter?: st
   };
 }
 
+/** One step at the price the student was shown. */
+const nextCard = (projectId: string, skip?: string[], only?: string[]) =>
+  generateNextMissingCardAction(projectId, skip, only, 100);
+
 beforeEach(() => {
   for (const mock of Object.values(mocks)) {
     mock.mockReset();
@@ -131,6 +139,7 @@ beforeEach(() => {
     pendingSource("s2"),
     pendingSource("s3"),
   ]);
+  mocks.listSourceIdsNeedingCards.mockResolvedValue(["s1", "s2", "s3"]);
   mocks.readPreferences.mockResolvedValue({ preferredProvider: "GROQ" });
   mocks.estimateGeneration.mockReturnValue({ credits: 100 });
   mocks.runMetered.mockImplementation(async (_input, work: () => Promise<unknown>) => ({
@@ -142,6 +151,7 @@ beforeEach(() => {
   mocks.getUsageSnapshotForUser.mockResolvedValue({
     remainingCredits: 640,
     allowanceCredits: 1000,
+    resetsAt: "2026-12-07T00:00:00.000Z",
   });
 });
 
@@ -152,15 +162,91 @@ describe("the plan", () => {
 
     const state = await planMissingCardsAction({}, formData);
 
-    expect(state.plan).toEqual({ count: 3, remainingCredits: 640, allowanceCredits: 1000 });
+    expect(state.plan).toEqual({
+      count: 3,
+      sourceIds: ["s1", "s2", "s3"],
+      cardCredits: expect.any(Number),
+      remainingCredits: 640,
+      allowanceCredits: 1000,
+      resetsAt: "2026-12-07T00:00:00.000Z",
+    });
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.generateSourceCardFromText).not.toHaveBeenCalled();
+  });
+
+  it("counts only the chosen sources, leaving out one with no readable text", async () => {
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+    formData.append("onlySourceIds", "s1");
+    formData.append("onlySourceIds", "s3");
+    formData.append("onlySourceIds", "scanned");
+
+    const state = await planMissingCardsAction({}, formData);
+
+    expect(state.plan?.count).toBe(2);
+    expect(mocks.listSourceIdsNeedingCards).toHaveBeenCalledWith("user-1", "p1");
+  });
+
+  it("never loads a paper's text, and reads the project, papers and allowance together", async () => {
+    const order: string[] = [];
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    const held = (name: string, value: unknown) => async () => { order.push(name); await gate; return value; };
+    mocks.readOwnedProject.mockImplementation(held("project", { id: "p1" }));
+    mocks.listSourceIdsNeedingCards.mockImplementation(held("papers", ["s1"]));
+    mocks.getUsageSnapshotForUser.mockImplementation(held("usage", { remainingCredits: 640, allowanceCredits: 1000, resetsAt: "x" }));
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+
+    const pending = planMissingCardsAction({}, formData);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const started = [...order].sort();
+    open();
+
+    expect((await pending).plan?.count).toBe(1);
+    expect(started).toEqual(["papers", "project", "usage"]);
+    expect(mocks.listSourcesNeedingCards).not.toHaveBeenCalled();
+  });
+
+  it("says the chosen papers are already read when each has a card", async () => {
+    mocks.listOwnedSourceCardState.mockResolvedValue([{ id: "x", hasCard: true }]);
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+    formData.append("onlySourceIds", "x");
+
+    const state = await planMissingCardsAction({}, formData);
+
+    expect(state).toEqual({ message: "These papers are already read." });
+    expect(mocks.listOwnedSourceCardState).toHaveBeenCalledWith("user-1", "p1", ["x"]);
+  });
+
+  it("says there is no full text when chosen papers have no card and nothing to read", async () => {
+    mocks.listOwnedSourceCardState.mockResolvedValue([{ id: "x", hasCard: false }]);
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+    formData.append("onlySourceIds", "x");
+
+    const state = await planMissingCardsAction({}, formData);
+
+    expect(state).toEqual({
+      message:
+        "There is no full text to read for these papers yet. Add their PDFs in Sources to read them.",
+    });
+    expect(state.plan).toBeUndefined();
+  });
+
+  it("behaves as before when onlySourceIds is empty", async () => {
+    const formData = new FormData();
+    formData.set("projectId", "p1");
+
+    expect((await planMissingCardsAction({}, formData)).plan?.count).toBe(3);
+    expect(mocks.listOwnedSourceCardState).not.toHaveBeenCalled();
   });
 });
 
 describe("one step of the batch", () => {
   it("writes exactly one card, metered, and says how many remain", async () => {
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(mocks.generateSourceCardFromText).toHaveBeenCalledTimes(1);
     expect(mocks.runMetered).toHaveBeenCalledWith(
@@ -178,7 +264,7 @@ describe("one step of the batch", () => {
   });
 
   it("passes over the sources the page has already skipped", async () => {
-    await generateNextMissingCardAction("p1", ["s1"]);
+    await nextCard("p1", ["s1"]);
 
     expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run);
   });
@@ -186,27 +272,45 @@ describe("one step of the batch", () => {
   it("says done when nothing is left", async () => {
     mocks.listSourcesNeedingCards.mockResolvedValue([]);
 
-    expect(await generateNextMissingCardAction("p1")).toEqual({ status: "done" });
+    expect(await nextCard("p1")).toEqual({ status: "done" });
   });
 
   it("reads pending sources owner-scoped, whatever the skip list names", async () => {
-    await generateNextMissingCardAction("p1", ["someone-elses-source"]);
+    await nextCard("p1", ["someone-elses-source"]);
 
     expect(mocks.readOwnedProject).toHaveBeenCalledWith("user-1", "p1");
     expect(mocks.listSourcesNeedingCards).toHaveBeenCalledWith("user-1", "p1");
   });
 
+  it("reads only the chosen sources when onlySourceIds is given", async () => {
+    const result = await nextCard("p1", [], ["s3", "elsewhere"]);
+
+    expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s3", run);
+    expect(result).toMatchObject({ status: "saved", sourceId: "s3", remaining: 0 });
+  });
+
+  it("is done when none of the chosen sources is pending", async () => {
+    expect(await nextCard("p1", [], ["nope"])).toEqual({ status: "done" });
+  });
+
+  it("treats an empty or malformed onlySourceIds as absent", async () => {
+    await nextCard("p1", [], []);
+    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
+    await nextCard("p1", [], "s3" as unknown as string[]);
+    expect(mocks.saveSourceCard).toHaveBeenLastCalledWith("user-1", "s1", run);
+  });
+
   it("refuses a project that is not the caller's, before any provider", async () => {
     mocks.readOwnedProject.mockResolvedValue(null);
 
-    const result = await generateNextMissingCardAction("p-stranger");
+    const result = await nextCard("p-stranger");
 
     expect(result.status).toBe("stopped");
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 
   it("ignores a skip list that is not a list of strings", async () => {
-    await generateNextMissingCardAction("p1", [42, null, "s1"] as never);
+    await nextCard("p1", [42, null, "s1"] as never);
 
     expect(mocks.saveSourceCard).toHaveBeenCalledWith("user-1", "s2", run);
   });
@@ -215,10 +319,10 @@ describe("one step of the batch", () => {
 describe("what a step tells the page to do after a refusal", () => {
   it("waits out a rate limit that reopens soon, rather than failing", async () => {
     mocks.generateSourceCardFromText.mockRejectedValue(
-      providerChainError([refused("Groq", 429, "Rate limit reached.", "42")], "build a card"),
+      providerChainError([refused("Groq", 429, "Rate limit reached.", "42")]),
     );
 
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(result).toMatchObject({ status: "wait", sourceId: "s1", retryAfterSeconds: 42 });
     expect(mocks.saveSourceCard).not.toHaveBeenCalled();
@@ -228,25 +332,23 @@ describe("what a step tells the page to do after a refusal", () => {
     mocks.generateSourceCardFromText.mockRejectedValue(
       providerChainError(
         [refused("Groq", 429, "Rate limit reached on tokens per day.", String(MAX_BATCH_WAIT_SECONDS + 1))],
-        "build a card",
       ),
     );
 
-    expect((await generateNextMissingCardAction("p1")).status).toBe("stopped");
+    expect((await nextCard("p1")).status).toBe("stopped");
   });
 
   it("skips a paper too large for every provider, so the rest can still run", async () => {
     mocks.generateSourceCardFromText.mockRejectedValue(
       providerChainError(
         [refused("Groq", 413, "Request too large: Limit 8000, Requested 9332")],
-        "build a card",
       ),
     );
 
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(result).toMatchObject({ status: "skipped", sourceId: "s1", remaining: 2 });
-    expect((result as { message: string }).message).toMatch(/waiting will not change this/i);
+    expect((result as { message: string }).message).toMatch(/waiting won't help/);
   });
 
   it("skips a source whose card kept citing other papers", async () => {
@@ -254,7 +356,7 @@ describe("what a step tells the page to do after a refusal", () => {
       new FabricatedCitationError(["Reyes (2019)"]),
     );
 
-    expect((await generateNextMissingCardAction("p1")).status).toBe("skipped");
+    expect((await nextCard("p1")).status).toBe("skipped");
   });
 
   it("stops when every provider is misconfigured, since every card would fail", async () => {
@@ -264,11 +366,10 @@ describe("what a step tells the page to do after a refusal", () => {
           refused("Groq", 404, "The model does not exist or you do not have access to it."),
           refused("OpenRouter", 404, "This model is unavailable for free."),
         ],
-        "build a card",
       ),
     );
 
-    expect((await generateNextMissingCardAction("p1")).status).toBe("stopped");
+    expect((await nextCard("p1")).status).toBe("stopped");
   });
 
   it("stops at the usage limit with the meter's own message", async () => {
@@ -278,10 +379,17 @@ describe("what a step tells the page to do after a refusal", () => {
       } as never),
     );
 
-    const result = await generateNextMissingCardAction("p1");
+    const result = await nextCard("p1");
 
     expect(result.status).toBe("stopped");
     expect((result as { message: string }).message).toMatch(/daily AI allowance/);
+    expect(result).toMatchObject({ reason: "out-of-credits" });
+  });
+
+  it("gives no reason for other stops", async () => {
+    mocks.readOwnedProject.mockResolvedValue(null);
+
+    expect(await nextCard("p1")).not.toHaveProperty("reason");
   });
 });
 
@@ -330,7 +438,7 @@ describe("the batch loop", () => {
     sourceId: id,
     title: `Paper ${id}`,
     retryAfterSeconds: seconds,
-    message: "The free AI models are busy.",
+    message: "Thales is busy right now.",
     remaining: 1,
   });
 
@@ -382,6 +490,18 @@ describe("the batch loop", () => {
 
     expect(result.completed).toBe(1);
     expect(result.stoppedReason).toMatch(/daily AI allowance/);
+  });
+
+  it("carries an out-of-credits stop into the progress, and no kind otherwise", async () => {
+    const out = await harness([
+      saved("s1"),
+      { status: "stopped", message: "Out.", reason: "out-of-credits" },
+    ]).run();
+    expect(out.stoppedKind).toBe("out-of-credits");
+    expect(out.completed).toBe(1);
+
+    const other = await harness([{ status: "stopped", message: "Broken." }]).run();
+    expect(other.stoppedKind).toBeUndefined();
   });
 
   it("gives up on a limit that keeps not reopening", async () => {

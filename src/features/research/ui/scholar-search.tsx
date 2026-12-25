@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, type FormEvent } from "react";
 import { addManualSourceAction } from "@/src/features/research/actions/sources";
+import { FREE_TO_READ_LABEL, LICENCE_NO_COPY_TEXT, OPEN_PDF_LABEL, scholarAccessLabel } from "@/src/features/research/domain/scholar-access";
 import { SCHOLAR_PROVIDER_LABELS as labels, scholarSearchLengths, type ScholarAuthor, type ScholarProvider } from "@/src/features/research/domain/scholar";
 import { takeComposerHandoff } from "@/src/features/research/ui/composer-handoff";
 import { ManualSourceForm } from "@/src/features/research/ui/manual-source-form";
@@ -19,7 +20,7 @@ type Row = {
   duplicateOf: string | null; ticket: string | null;
   match: { kind: "doi" | "external" | "similar"; id: string; title: string } | null;
 };
-type SearchResponse = { results: Row[]; pages: unknown[]; failed: string[]; missing?: string };
+type SearchResponse = { results: Row[]; pages: unknown[]; failed: string[]; missing?: string; searchedFor?: string };
 type ImportResponse = { status?: string; message?: string; warning?: string | null; sourceId?: string; sourceTitle?: string };
 type Mode = "search" | "identifier";
 const linkStyle = "text-ui font-medium text-foreground underline underline-offset-4 hover:text-foreground";
@@ -100,6 +101,8 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
           request: previous.request,
           response: {
             ...next,
+            // A further page carries no words of its own: keep the first one's.
+            searchedFor: next.searchedFor ?? current.searchedFor,
             results: [...current.results, ...next.results.filter((row) => !keys.has(row.key)).map((row) => ({
               ...row, duplicateOf: row.duplicateOf ?? (row.doi ? byDoi.get(row.doi) ?? null : null),
             }))],
@@ -144,7 +147,9 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
       if (data.sourceId && (ok || data.status === "duplicate")) {
         const id = data.sourceId;
         setSaved((previous) => ({ ...previous, [row.key]: id }));
-        setNotice(data.warning ?? (ok ? "Source added to this project." : "This source is already in your project."));
+        // A PDF exists but its licence kept Thales from offering a copy: say so, as the route sends no warning for a plain add.
+        const licenceStopped = ok && choice === "add" && row.pdfAvailable && !row.canFetchPdf;
+        setNotice(data.warning ?? (licenceStopped ? LICENCE_NO_COPY_TEXT : ok ? "Source added to this project." : "This source is already in your project."));
         router.refresh();
         if (choice === "upload") router.push(sourceUrl(id) + "?upload=1");
       } else if (data.status === "similar" && data.sourceId) {
@@ -164,7 +169,8 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
   return (
     <details id="scholar-search" open={prefill || expanded ? true : undefined} className="scroll-mt-6 rounded-panel border border-border bg-surface px-4 py-3 sm:px-5">
       <summary className="cursor-pointer py-1 text-reading font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">Find scholarly sources</summary>
-      <div className="space-y-4 pt-4">
+      {/* Sized by its own width: it sits in the side panel and on the landing page. */}
+      <div className="@container space-y-4 pt-4">
         {disabled ? <p className="text-ui text-warning">{archived ? "Restore the project to add sources." : "This project has reached its source limit."}</p> : null}
         {!projectId ? <p className="text-ui text-muted">Choose a project in the composer to save search results.</p> : null}
         <Segmented label="Search method" value={mode} onChange={(next) => {
@@ -173,13 +179,13 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
         }} options={[{ value: "search", label: "Search papers" }, { value: "identifier", label: "Paste DOI or arXiv ID" }]} />
         <form onSubmit={submit} className="space-y-3">
           <label className="block space-y-1.5 text-ui font-medium">
-            <span>{mode === "search" ? "Title or keywords" : "DOI, DOI link, or arXiv ID"}</span>
+            <span>{mode === "search" ? "Question, title or keywords" : "DOI, DOI link, or arXiv ID"}</span>
             {mode === "search"
               ? <Input key="search" name="query" defaultValue={!prefill?.identifier ? prefill?.value : undefined} type="search" placeholder="e.g. retrieval practice" minLength={scholarSearchLengths.query.min} maxLength={scholarSearchLengths.query.max} required className="h-10" />
               : <Input key="doi" name="identifier" defaultValue={prefill?.identifier ? prefill.value : undefined} placeholder="e.g. 10.7717/peerj.4375" minLength={scholarSearchLengths.identifier.min} maxLength={scholarSearchLengths.identifier.max} required className="h-10" />}
           </label>
           {mode === "search" ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-4">
               {["fromYear", "toYear"].map((name) => (
                 <label key={name} className="space-y-1.5 text-ui font-medium">
                   <span>{name === "fromYear" ? "From year" : "To year"}</span>
@@ -200,7 +206,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
                   <option value="crossref">Crossref</option><option value="arxiv">arXiv</option>
                 </select>
               </label>
-              <label className="flex items-center gap-2 text-ui sm:col-span-2">
+              <label className="flex items-center gap-2 text-ui @md:col-span-2">
                 <input name="openAccessOnly" type="checkbox" className="size-4 accent-primary" /> Open access only
               </label>
             </div>
@@ -220,8 +226,9 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
             {projectId ? <ManualFallback key={response.missing} projectId={projectId} identifier={response.missing} /> : null}
           </div>
         ) : response && !response.results.length && !pending ? (
-          <p className="text-ui text-muted">No papers matched. Try fewer filters or add a source by hand.</p>
+          <p className="text-ui text-muted">No papers matched. Try fewer or broader words, or add a source by hand.</p>
         ) : null}
+        {response?.searchedFor ? <p role="status" className="text-meta text-muted">{`Searched for: ${response.searchedFor}`}</p> : null}
         {response?.results.length ? (
           <ul className="divide-y divide-border border-y border-border">
             {response.results.map((row) => {
@@ -239,7 +246,10 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
                   {projectId && !row.ticket ? <p className="text-meta text-muted">This record is too large for automatic import. Add it by hand.</p> : null}
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge size="sm" tone={row.pdfAvailable ? "primary" : "neutral"}>
-                      {row.pdfAvailable ? "Full text available" : row.hasAbstract ? "Abstract only" : "Metadata only"}
+                      {row.canFetchPdf ? OPEN_PDF_LABEL : row.pdfAvailable ? FREE_TO_READ_LABEL : scholarAccessLabel({
+                        isOpenAccess: false, pdfReuseLicense: null,
+                        pdfUrl: row.pdfAvailable ? "pdf" : null, abstract: row.hasAbstract ? "abstract" : null,
+                      })}
                     </Badge>
                     <span className="text-meta text-muted">{row.pdfAvailable ? "Synthesis requires a readable PDF in the project."
                       : row.hasAbstract ? "Use for screening or citation." : "Available for citation."}</span>

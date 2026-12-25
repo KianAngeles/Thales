@@ -79,6 +79,33 @@ describe("scholarly provider normalization", () => {
     });
   });
 
+  it("keeps OpenAlex's PMCID for Europe PMC, and leaves it out when there is none", () => {
+    expect(normalizeScholarResult("openalex", {
+      ...records.openalex.record, ids: { pmcid: "https://www.ncbi.nlm.nih.gov/pmc/articles/3270392" },
+    })?.pmcid).toBe("PMC3270392");
+    expect(normalizeScholarResult("openalex", { ...records.openalex.record, ids: { pmid: "x" } })).not.toHaveProperty("pmcid");
+  });
+
+  it("keeps every open OpenAlex PDF location, best first, with each location's own licence", () => {
+    const normalized = normalizeScholarResult("openalex", {
+      ...records.openalex.record,
+      primary_location: { is_oa: false, pdf_url: "https://publisher.example/closed.pdf" },
+      best_oa_location: { is_oa: true, pdf_url: "https://journal.example/best.pdf", license: "cc-by", source: { type: "journal" } },
+      locations: [
+        { is_oa: false, pdf_url: "https://publisher.example/closed.pdf" },
+        { is_oa: true, pdf_url: "https://europepmc.org/pmc.pdf", license: "cc-by-nc", source: { type: "repository" } },
+        { is_oa: true, pdf_url: "https://journal.example/best.pdf", license: "cc-by", source: { type: "journal" } },
+        { is_oa: true, pdf_url: "http://insecure.example/x.pdf" },
+        { is_oa: true, landing_page_url: "https://repo.example/landing" },
+      ],
+    });
+    expect(normalized?.pdfUrl).toBe("https://journal.example/best.pdf");
+    expect(normalized?.pdfLinks).toEqual([
+      { url: "https://journal.example/best.pdf", license: "cc-by", repository: false },
+      { url: "https://europepmc.org/pmc.pdf", license: "cc-by-nc", repository: true },
+    ]);
+  });
+
   it("uses only provider-identified open PDFs and rejects unsuitable links", () => {
     expect(normalizeScholarResult("openalex", {
       ...records.openalex.record,

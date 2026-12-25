@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // would pass while misreading the real ones.
 
 vi.mock("@/src/lib/config/env", () => ({
-  env: { groqApiKey: "gsk_test", openrouterApiKey: "sk-or-test" },
+  env: { groqApiKey: "gsk_test", openrouterApiKey: "sk-or-test", openrouterChatModel: "openrouter/test" },
 }));
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
 vi.mock("@/src/features/usage/server/meter", () => ({
@@ -30,8 +30,6 @@ import {
   getOpenRouterProvider,
   groqChatModel,
   groqMaxRequestTokens,
-  openRouterChatModel,
-  openRouterStructuredModel,
 } from "@/src/lib/ai/providers/index";
 import { getErrorMessage } from "@/src/lib/errors";
 
@@ -160,6 +158,7 @@ describe("reading how long to wait", () => {
   it("falls back to the sentence in the message", () => {
     expect(parseRetryAfter(null, "Please try again in 7.66s.")).toBe(8);
     expect(parseRetryAfter(null, "Please try again in 1m2.5s.")).toBe(63);
+    expect(parseRetryAfter(null, "Please retry in 494.361931ms.")).toBe(1);
     expect(parseRetryAfter(null, "Please try again in 2h3m.")).toBe(7380);
   });
 
@@ -172,27 +171,23 @@ describe("the message when every provider refused", () => {
   it("never tells the student to wait for a request that can never fit", () => {
     // The exact pair from the R3-19 failure: Groq too large, OpenRouter retired.
     const error = providerChainError(
-      [refusal("Groq", GROQ_TOO_LARGE), refusal("OpenRouter", OPENROUTER_RETIRED_FREE_SLUG)],
-      "build a card for this source",
+      [refusal("Groq", GROQ_TOO_LARGE), refusal("OpenRouter", OPENROUTER_RETIRED_FREE_SLUG)]
     );
 
     expect(error.transient).toBe(false);
     expect(error.tooLarge).toBe(true);
-    expect(error.message).toMatch(/waiting will not change this/i);
-    expect(error.message).not.toMatch(/try again/i);
-    expect(error.message).toContain("9,332 tokens against a 8,000-token limit");
-    expect(error.message).toMatch(/OpenRouter's configured model is no longer available/);
+    expect(error.message).toMatch(/waiting won't help/);
+    expect(error.message).not.toMatch(/come back|try again/i);
   });
 
   it("says when to retry when a provider is only busy", () => {
     const error = providerChainError(
-      [refusal("Groq", GROQ_RATE_LIMITED), refusal("OpenRouter", OPENROUTER_RETIRED_FREE_SLUG)],
-      "build a card for this source",
+      [refusal("Groq", GROQ_RATE_LIMITED), refusal("OpenRouter", OPENROUTER_RETIRED_FREE_SLUG)]
     );
 
     expect(error.transient).toBe(true);
     expect(error.retryAfterSeconds).toBe(38);
-    expect(error.message).toMatch(/try again in about 38 seconds/i);
+    expect(error.message).toContain("Come back in about 1 minute.");
   });
 
   it("takes the soonest wait when several providers are busy", () => {
@@ -207,8 +202,7 @@ describe("the message when every provider refused", () => {
             classifyProviderFailure({ status: 429, message: "busy", retryAfter: "12" }),
           ),
         },
-      ],
-      "synthesise these sources",
+      ]
     );
 
     expect(error.retryAfterSeconds).toBe(12);
@@ -216,18 +210,16 @@ describe("the message when every provider refused", () => {
 
   it("treats a timeout or an unreadable answer as worth a retry", () => {
     const error = providerChainError(
-      [{ label: "OpenRouter", error: new Error("The operation was aborted due to timeout") }],
-      "build a card for this source",
+      [{ label: "OpenRouter", error: new Error("The operation was aborted due to timeout") }]
     );
 
     expect(error.transient).toBe(true);
-    expect(error.message).toMatch(/try again in a moment/i);
+    expect(error.message).toContain("Please come back in a little while.");
   });
 
   it("marks a chain that failed only on configuration", () => {
     const error = providerChainError(
-      [refusal("Groq", GROQ_MODEL_NOT_FOUND), refusal("OpenRouter", OPENROUTER_RETIRED_FREE_SLUG)],
-      "build a card for this source",
+      [refusal("Groq", GROQ_MODEL_NOT_FOUND), refusal("OpenRouter", OPENROUTER_RETIRED_FREE_SLUG)]
     );
 
     expect(error.misconfigured).toBe(true);
@@ -238,8 +230,7 @@ describe("the message when every provider refused", () => {
     // getErrorMessage hides every plain Error. The old chain messages never
     // reached anyone for that reason; these have to.
     const error = providerChainError(
-      [refusal("Groq", GROQ_TOO_LARGE)],
-      "build a card for this source",
+      [refusal("Groq", GROQ_TOO_LARGE)]
     );
 
     expect(error).toBeInstanceOf(ProviderChainError);
@@ -318,10 +309,8 @@ describe("the transport keeps the status", () => {
 
 describe("the configured models", () => {
   it("no longer point at the slugs that were retired", () => {
-    // Both answered 404 in September 2026. Chat and structured output alike.
+    // It answered 404 in September 2026. OpenRouter has no default to retire.
     expect(groqChatModel).not.toBe("llama-3.3-70b-versatile");
-    expect(openRouterChatModel).not.toMatch(/gpt-oss-20b:free/);
-    expect(openRouterStructuredModel).not.toMatch(/gpt-oss-20b:free/);
   });
 
   it("caps a Groq request at the free tier's 8,000 tokens by default", () => {

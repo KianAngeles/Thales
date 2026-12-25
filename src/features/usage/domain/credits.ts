@@ -196,25 +196,18 @@ export function estimateUsage(input: {
 }
 
 /**
- * The percentage the bar shows.
+ * The percentage the bar shows: credits, the one limit that stops the app.
  *
- * Two dials, and the worse one wins. Tokens alone would read 40% while
- * Gemini's per-day request cap is already exhausted and every call is being
- * refused — a bar that says "plenty left" at the moment the app stops
- * working is worse than no bar.
+ * Gemini's daily requests are not part of it. When they run out other
+ * providers answer, so a bar at 100% would say "stopped" while replies still
+ * arrive. Settings names that limit in words instead.
  */
 export function usagePercent(input: {
   spentCredits: number;
   allowanceCredits: number;
-  geminiRequests: number;
-  geminiRequestAllowance: number;
 }) {
-  const tokenPct =
+  const share =
     input.allowanceCredits > 0 ? input.spentCredits / input.allowanceCredits : 0;
-  const requestPct =
-    input.geminiRequestAllowance > 0
-      ? input.geminiRequests / input.geminiRequestAllowance
-      : 0;
 
-  return clamp(Math.round(Math.max(tokenPct, requestPct) * 100), 0, 100);
+  return clamp(Math.round(share * 100), 0, 100);
 }

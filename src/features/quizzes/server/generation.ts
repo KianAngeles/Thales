@@ -16,6 +16,8 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/src/features/documents/server/grounding";
+import { limitStudySetCount } from "@/src/features/documents/domain/study-set-size";
+import { studySourceSize } from "@/src/features/usage/domain/estimates";
 import { prisma } from "@/src/lib/db/client";
 import { PublicError } from "@/src/lib/errors";
 import { recordProgressEvent } from "@/src/server/progress";
@@ -29,6 +31,8 @@ import { recordProgressEvent } from "@/src/server/progress";
 export const quizGenerationDocumentSelect = {
   ...documentGroundingSelect,
   ingestionStatus: true,
+  // Only to price a quiz before the file is downloaded.
+  fileSizeBytes: true,
   quizSet: {
     select: {
       id: true,
@@ -91,8 +95,11 @@ export function getQuizSourceBlocker(document: {
 export async function generateAndSaveDocumentQuiz(input: {
   userId: string;
   /** Already looked up scoped to `userId` — never trusted from a client. */
-  document: QuizGenerationDocument;
+  document: Omit<QuizGenerationDocument, "fileSizeBytes">;
   supabase: SupabaseClient;
+  /** How many questions are wanted. Limited here to what the source supports. */
+  count: number;
+  /** What a chat message asked for. `count` decides the number, not this. */
   preferences?: QuizIntent | undefined;
   /**
    * Grounding the caller already built for this document. Chat has one in
@@ -100,6 +107,16 @@ export async function generateAndSaveDocumentQuiz(input: {
    * and base64 the same PDF a second time.
    */
   source?: AiDocumentContext | undefined;
+  /**
+   * Runs first in the transaction that saves the quiz. If this throws, the old
+   * quiz and its scores stay.
+   */
+  beforeSave?: ((tx: Prisma.TransactionClient) => Promise<void>) | undefined;
+  /**
+   * More to save with the quiz, in the same transaction and after it. If this
+   * throws, the quiz isn't saved and the one it would have replaced stays.
+   */
+  onSave?: ((tx: Prisma.TransactionClient, saved: SavedDocumentQuiz) => Promise<void>) | undefined;
 }): Promise<SavedDocumentQuiz> {
   const { document, userId } = input;
   const regenerated = Boolean(document.quizSet);
@@ -109,7 +126,13 @@ export async function generateAndSaveDocumentQuiz(input: {
     input.source ?? (await buildDocumentGroundingContext(document, input.supabase));
   const generated = await generateQuizWithFallback(
     source,
-    input.preferences,
+    {
+      ...input.preferences,
+      questionCount: limitStudySetCount(
+        input.count,
+        studySourceSize([source]).readableWords,
+      ),
+    },
     (await readPreferences(userId)).preferredProvider,
   );
 
@@ -130,7 +153,9 @@ export async function generateAndSaveDocumentQuiz(input: {
   };
 
   try {
-    const quizSetId = await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
+      await input.beforeSave?.(tx);
+
       const existingSet = await tx.quizSet.findUnique({
         where: {
           documentId: document.id,
@@ -205,18 +230,20 @@ export async function generateAndSaveDocumentQuiz(input: {
         },
       });
 
-      return setId;
-    });
+      const saved = {
+        quizSetId: setId,
+        title,
+        questionCount: generated.value.length,
+        regenerated,
+        provider: generated.provider,
+        model: generated.model,
+        degradedGrounding: generated.degradedGrounding,
+      };
 
-    return {
-      quizSetId,
-      title,
-      questionCount: generated.value.length,
-      regenerated,
-      provider: generated.provider,
-      model: generated.model,
-      degradedGrounding: generated.degradedGrounding,
-    };
+      await input.onSave?.(tx, saved);
+
+      return saved;
+    });
   } catch (error) {
     // findUnique-then-create is not atomic under READ COMMITTED, so two
     // requests for the same document can race to the unique index on

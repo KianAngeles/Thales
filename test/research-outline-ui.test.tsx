@@ -306,7 +306,7 @@ describe("the coverage flags", () => {
     );
 
     expect(document.body.textContent).toContain(
-      "1 of 4 sections have no source assigned",
+      "1 of 4 parts have no source assigned",
     );
     expect(screen.getByText("Methodology")).toBeTruthy();
   });
@@ -342,7 +342,7 @@ describe("the coverage flags", () => {
     );
 
     expect(document.body.textContent).toContain(
-      "Every section has at least one source behind it",
+      "Every part has at least one source behind it",
     );
   });
 
@@ -706,6 +706,7 @@ describe("what a single-section brief will draw on, said before spending — #10
     render(
       <SectionRow
         projectId={projectId}
+        briefPrice={4}
         section={{
           id: "sec-1",
           title: "Introduction",
@@ -713,7 +714,9 @@ describe("what a single-section brief will draw on, said before spending — #10
           wordTarget: 1200,
           sourceIds: overrides.sourceIds ?? [],
         }}
-        orderedIds={["sec-1"]}
+        number="1.1"
+        moveUp={null}
+        moveDown={null}
         sources={
           overrides.sources ?? [
             { id: "src-a", label: "Hartwell 2011", qualifies: true },

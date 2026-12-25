@@ -1,14 +1,18 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/src/ui/button";
 import { formatDateTime, formatDuration } from "@/src/ui/format/dates";
 import {
-  generateRemediationFlashcardsAction,
-  type RemediationFlashcardsFormState,
-} from "@/src/features/flashcards/actions/remediation";
+  FormMessage,
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import { generateRemediationFlashcardsAction } from "@/src/features/flashcards/actions/remediation";
+import type { MissedCardsOffer } from "@/src/features/flashcards/domain/missed-cards";
 import type { StoredAnswer } from "@/src/features/quizzes/domain/answers";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 
 type Question = {
   id: string;
@@ -36,7 +40,7 @@ export function QuizResultsScreen({
   saved,
   submittedAt,
   attemptId,
-  canMakeFlashcards,
+  missedCards,
   provenance,
   onRetake,
   onPractice,
@@ -51,8 +55,12 @@ export function QuizResultsScreen({
   saved: boolean;
   submittedAt?: Date | string;
   attemptId?: string;
-  /** Remediation cards go into the source document's deck, so a document quiz only. */
-  canMakeFlashcards: boolean;
+  /**
+   * Worked out on the server, which leaves out a question the attempt never
+   * asked. Null for a practice run and for a collection's quiz: the cards go
+   * into the source document's deck.
+   */
+  missedCards: MissedCardsOffer | null;
   /** Who wrote the questions, and any fallback or unverified-key label. */
   provenance?: ReactNode;
   onRetake: () => void;
@@ -60,10 +68,12 @@ export function QuizResultsScreen({
   onPractice?: () => void;
   onOpenHistory?: () => void;
 }) {
-  const [remediation, remediationAction, remediationPending] = useActionState<RemediationFlashcardsFormState, FormData>(
+  const cardsForm = usePricedAction(
     generateRemediationFlashcardsAction,
-    {},
+    { cards: missedCards?.price ?? 0 },
+    "cards",
   );
+  const { usage } = useUsage();
 
   const outcomes = questions.map((question): Outcome => {
     const answer = answers[question.id];
@@ -159,9 +169,7 @@ export function QuizResultsScreen({
         })}
       </ol>
 
-      {remediation.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-warning">{remediation.message}</p>
-      ) : null}
+      <FormMessage>{cardsForm.message}</FormMessage>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" onClick={onRetake}>
@@ -172,12 +180,18 @@ export function QuizResultsScreen({
             Practice what I missed
           </Button>
         ) : null}
-        {saved && canMakeFlashcards && attemptId && weakCount > 0 ? (
-          <form action={remediationAction}>
+        {saved && missedCards && attemptId ? (
+          <form action={cardsForm.formAction} className="min-w-0 space-y-1">
             <input type="hidden" name="attemptId" value={attemptId} />
-            <Button type="submit" variant="ghost" disabled={remediationPending}>
-              {remediationPending ? "Making flashcards…" : `Make flashcards from ${weakCount}`}
-            </Button>
+            <input type="hidden" name="quotedCredits" value={cardsForm.price} />
+            <PricedSubmitButton
+              form={cardsForm}
+              label={`Make flashcards from ${missedCards.count}`}
+              pendingLabel="Making flashcards…"
+              variant="ghost"
+              size="md"
+              creditsLeft={usage?.remainingCredits}
+            />
           </form>
         ) : null}
         {onOpenHistory ? (

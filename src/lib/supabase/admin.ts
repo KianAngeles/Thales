@@ -6,13 +6,14 @@ import { supabaseUrl } from "@/src/lib/config/public-env";
 
 // The service role key bypasses RLS and can act on any user, so this client is
 // kept apart from the two that carry a session and is never constructed on a
-// path that does not need it. One caller today: deleting the Supabase auth
-// user, which `auth.admin` is the only API for.
+// path that does not need it. Two uses today: deleting the Supabase auth user,
+// which `auth.admin` is the only API for, and students' PDFs: one-time upload
+// addresses, and adding or removing any file, which their own sessions can't do.
 //
 // The key is optional in `config/env.ts` for the same reason it is checked
-// rather than asserted here: the app runs fine without it — every other feature
-// is session-scoped — and failing startup for want of a key that only one row
-// in settings uses would be the wrong trade.
+// rather than asserted here: without it, uploads and account deletion are
+// refused, and other deletions succeed but leave their files in storage. Every
+// other feature is session-scoped, so failing startup would be the wrong trade.
 
 const serviceRoleKey = env.supabaseServiceRoleKey;
 

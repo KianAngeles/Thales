@@ -4,8 +4,9 @@
 
    Monochrome. White (or black, in light) is the only accent and marks the one
    primary action on a screen; amber is the only colour and is reserved for
-   warnings. Light is a true inverse of dark from the same token names, so a
-   component never needs to know which theme it is in.
+   warnings. The one exception is the ribbon in the logo (`--brand-ribbon`).
+   Light is a true inverse of dark from the same token names, so a component
+   never needs to know which theme it is in.
 
    `--muted` is the secondary text colour and `--primary-strong` is the
    primary's hover. The pre-Graphite aliases (surface-strong, accent, success,
@@ -37,6 +38,8 @@
   /* Text and icons drawn on top of --primary. */
   --on-primary: #ffffff;
   --warning: #8f5e2b;
+  /* The logo's ribbon and nothing else; see the note at the top. */
+  --brand-ribbon: #b9823a;
   --scrim: rgba(0, 0, 0, 0.32);
   /* Thin borders do the work cards and buttons used to do with shadows. The
      one shadow left is for layers that float over the page — menus, dialogs,
@@ -163,6 +166,7 @@
   --primary-strong: #ffffff;
   --on-primary: #0a0a0a;
   --warning: #d6a96a;
+  --brand-ribbon: #d6a96a;
   --scrim: rgba(0, 0, 0, 0.6);
   --shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
 }
@@ -188,6 +192,7 @@
     --primary-strong: #ffffff;
     --on-primary: #0a0a0a;
     --warning: #d6a96a;
+    --brand-ribbon: #d6a96a;
     --scrim: rgba(0, 0, 0, 0.6);
     --shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
   }
@@ -274,6 +279,18 @@ body {
 
 ::selection {
   background: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+
+/* A finding's quote marked on a PDF page (pdf-selectable-viewer). The page is
+   paper, white in either theme, so like the theme swatches this uses a fixed
+   copy of the light --foreground: the switching token would be a light tint on
+   white in dark, and invisible. The text layer lies over the canvas with
+   transparent glyphs, so the tint is translucent: the page reads through it. */
+.textLayer [data-quote-highlight] {
+  margin: -1px;
+  padding: 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, #171717 22%, transparent);
 }
 
 /* In @layer base, not unlayered, and that is the whole point: unlayered CSS

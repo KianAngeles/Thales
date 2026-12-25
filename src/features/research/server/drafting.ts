@@ -1,7 +1,8 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DraftAssistMode } from "@prisma/client";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   ADVICE_MOOD_RULES,
@@ -26,6 +27,14 @@ import {
   type SectionPackResult,
 } from "@/src/features/research/server/source-pack";
 import { PublicError } from "@/src/lib/errors";
+import { OPENING_PART } from "@/src/features/research/domain/template-parts";
+import type { DraftFormat } from "@/src/features/research/domain/part-formats";
+import {
+  DIAGRAM_REQUEST,
+  DIAGRAM_RULE,
+  readFrameworkDiagram,
+  type FrameworkDiagram,
+} from "@/src/features/research/domain/framework-diagram";
 
 // R5-4: generating for one section of a student's paper.
 //
@@ -65,8 +74,40 @@ export type DraftSection = {
   title: string;
   slot: string;
   wordTarget: number | null;
+  /** The part's own brief, or its chapter's when it has none (`briefFromChapter`). */
   brief: SectionBrief | null;
+  /**
+   * The chapter this part belongs to (piece 2a). Absent only for callers that
+   * predate parts, which are described as a plain section.
+   */
+  chapter?: { title: string; slot: string } | null;
+  /** True when `brief` is the chapter's, inherited because the part has none. */
+  briefFromChapter?: boolean;
+  /** The part's fixed purpose and avoid text (domain/template-parts.ts). */
+  guide?: { purpose: string; avoid: string } | null;
+  /** The part's resolved format (piece 2b); null for a part with none. */
+  format?: DraftFormat | null;
+  /** Per beneficiary's groups, already cleaned by readFormatOptions. */
+  beneficiaries?: string[];
+  /** The project's Question-phase answers this part restates (domain/question-feed.ts). */
+  questionLines?: string[];
 };
+
+/**
+ * One line naming what is being written: a part of a chapter, a chapter's
+ * opening, or — for callers with no chapter — a section, as before.
+ */
+export function sectionLine(section: DraftSection): string {
+  const words = section.wordTarget ? `, about ${section.wordTarget} words` : "";
+
+  if (!section.chapter) {
+    return `The section: "${section.title}" (${section.slot})${words}.`;
+  }
+
+  return section.slot === OPENING_PART.slot
+    ? `The opening of chapter "${section.chapter.title}"${words}.`
+    : `The part: "${section.title}" in chapter "${section.chapter.title}"${words}.`;
+}
 
 /** What Structure and Draft are given. Deliberately no student text. */
 export type ProseDraftInput = {
@@ -92,6 +133,10 @@ export type GeneratedProse = {
   readonly text: string;
   /** The sources this generation was given, in the order they were numbered. */
   readonly packSourceIds: readonly string[];
+  /** The format key the part had when this was generated; null for none (piece 2b). */
+  readonly formatKey: string | null;
+  /** The Conceptual Framework diagram that came with it, already read; else null. */
+  readonly diagram: FrameworkDiagram | null;
   readonly provider: AiProvider;
   readonly model: string;
 };
@@ -121,6 +166,8 @@ function issueProse(prose: Omit<GeneratedProse, "kind">): GeneratedProse {
     mode: prose.mode,
     text: prose.text,
     packSourceIds: Object.freeze([...prose.packSourceIds]),
+    formatKey: prose.formatKey,
+    diagram: prose.diagram,
     provider: prose.provider,
     model: prose.model,
   });
@@ -173,28 +220,60 @@ function withoutMarkers(text: string): string {
   return text.replace(/\[\s*S\d+\s*\]/gi, "").replace(/[ \t]{2,}/g, " ").trim();
 }
 
+function briefLines(section: DraftSection): string[] {
+  const { brief } = section;
+
+  if (!brief) {
+    return [];
+  }
+
+  // The brief's own [Sn] numbers resolve against the pack it was generated
+  // from, not this one, so they are stripped rather than passed on as
+  // numbers that would point at the wrong paper.
+  if (section.briefFromChapter) {
+    // Context, not this part's job: a chapter brief describes the whole
+    // chapter, and the part's own purpose is the guide line above it.
+    return [
+      `What the chapter must accomplish: ${withoutMarkers(brief.purpose)}`,
+      ...(brief.argument
+        ? [`The argument the chapter has to land: ${withoutMarkers(brief.argument)}`]
+        : []),
+    ];
+  }
+
+  const what = !section.chapter ? "section" : section.slot === OPENING_PART.slot ? "chapter opening" : "part";
+
+  return [
+    `What this ${what} must accomplish: ${withoutMarkers(brief.purpose)}`,
+    `What belongs elsewhere: ${withoutMarkers(brief.avoid)}`,
+    ...(brief.argument
+      ? [`The argument it has to land: ${withoutMarkers(brief.argument)}`]
+      : []),
+  ];
+}
+
 function contextLines(input: ProseDraftInput): string[] {
   const { section } = input;
-  const brief = section.brief;
 
   return [
     `Research question: ${input.researchQuestion ?? "(not yet saved)"}`,
     `Field: ${input.field ?? "(not given)"}. Level: ${input.level}. Paper type: ${input.paperType}.`,
-    `The section: "${section.title}" (${section.slot})${
-      section.wordTarget ? `, about ${section.wordTarget} words` : ""
-    }.`,
-    // The brief's own [Sn] numbers resolve against the pack it was generated
-    // from, not this one, so they are stripped rather than passed on as
-    // numbers that would point at the wrong paper.
-    ...(brief
+    sectionLine(section),
+    // The part's shape (piece 2b), then the Question-phase answers it restates.
+    ...(section.format ? [`Format: ${section.format.label}. ${section.format.instruction}`] : []),
+    ...(section.format?.needsBeneficiaries && section.beneficiaries?.length
+      ? [`Beneficiaries to cover, one paragraph each: ${section.beneficiaries.join(", ")}.`]
+      : []),
+    ...(section.questionLines ?? []),
+    // A part's fixed purpose and avoid (ADVICE level, never model-written)
+    // when it has no brief of its own that already carries them.
+    ...(section.guide && (section.briefFromChapter || !section.brief)
       ? [
-          `What this section must accomplish: ${withoutMarkers(brief.purpose)}`,
-          `What belongs elsewhere: ${withoutMarkers(brief.avoid)}`,
-          ...(brief.argument
-            ? [`The argument it has to land: ${withoutMarkers(brief.argument)}`]
-            : []),
+          `What this part must accomplish: ${section.guide.purpose}`,
+          `What belongs elsewhere: ${section.guide.avoid}`,
         ]
       : []),
+    ...briefLines(section),
   ];
 }
 
@@ -229,12 +308,18 @@ export function buildProsePrompt(
           '- Return JSON: {"paragraphs": [{"topicSentence": "...", "plan": ["...", "..."]}]}.',
         ];
 
+  // The Conceptual Framework's diagram comes with the same run (piece 2b).
+  const diagram = input.section.format?.diagram;
+
   return [
     ...(options.strict ? CITATION_STRICT_PREFIX : []),
     ...task,
+    STUDY_MATERIAL_RULE,
+    ...(diagram ? [DIAGRAM_REQUEST[diagram]] : []),
     ...contextLines(input),
     "Rules:",
     ...CITATION_RULES,
+    ...(diagram ? [`- ${DIAGRAM_RULE}`] : []),
     "- Every statement about what the literature shows must cite the sources behind it.",
     "- Never invent data, results, participants, or numbers. Where the section needs the student's own methods or results, write a bracketed placeholder such as [your sample size here].",
     "- Write only this section. Do not write any other part of the paper.",
@@ -251,6 +336,7 @@ export function buildCoachPrompt(
   return [
     ...(options.strict ? [...CITATION_STRICT_PREFIX, ...ADVICE_MOOD_STRICT_PREFIX] : []),
     "You are coaching a student who is writing one section of their own paper. You do not write any of it. You ask the questions that move their writing forward.",
+    STUDY_MATERIAL_RULE,
     ...contextLines(input),
     studentText.length > 0
       ? `What the student has written for this section so far:\n"""\n${studentText}\n"""`
@@ -326,6 +412,8 @@ export type ValidatedProse = {
   mode: ProseMode;
   text: string;
   packSourceIds: string[];
+  /** The diagram, when one was asked for and came back usable; else null. */
+  diagram: FrameworkDiagram | null;
 };
 
 /**
@@ -338,6 +426,7 @@ export function validateProseResponse(
   raw: unknown,
   mode: ProseMode,
   sectionPack: SectionPackResult,
+  diagramKind?: "ipo" | "variables",
 ): ValidatedProse | null {
   const record = asRecord(raw);
 
@@ -378,6 +467,9 @@ export function validateProseResponse(
     // itself cites by stable id (R5-5), so this is the record of what the model
     // saw, not a key the text needs to be read.
     packSourceIds: sectionPack.packed.map((entry) => entry.id),
+    // A broken diagram is dropped and the prose kept: the diagram is a view
+    // of the text, never a reason to throw the text away.
+    diagram: diagramKind ? readFrameworkDiagram(record.diagram, diagramKind) : null,
   };
 }
 
@@ -480,6 +572,42 @@ const PROSE_SCHEMA = {
   },
 } as const;
 
+const DIAGRAM_SCHEMA = {
+  ipo: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["ipo"] },
+      input: { type: "array", items: { type: "string" } },
+      process: { type: "array", items: { type: "string" } },
+      output: { type: "array", items: { type: "string" } },
+    },
+    required: ["kind", "input", "process", "output"],
+  },
+  variables: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["variables"] },
+      independent: { type: "array", items: { type: "string" } },
+      dependent: { type: "array", items: { type: "string" } },
+      moderating: { type: "array", items: { type: "string" } },
+    },
+    required: ["kind", "independent", "dependent"],
+  },
+} as const;
+
+/**
+ * The prose schema, with an optional `diagram` when the part's format draws
+ * one. Optional rather than required: a run that omits it still saves its
+ * prose (validateProseResponse drops a missing or broken diagram).
+ */
+function proseSchema(mode: ProseMode, diagram: "ipo" | "variables" | undefined) {
+  const base = PROSE_SCHEMA[mode];
+
+  return diagram
+    ? { ...base, properties: { ...base.properties, diagram: DIAGRAM_SCHEMA[diagram] } }
+    : base;
+}
+
 const COACH_SCHEMA = {
   type: "object",
   properties: {
@@ -526,18 +654,17 @@ export async function runSectionProse(
     prompt: (strict) => buildProsePrompt(input, mode, { strict }),
     overhead: (strict) => buildProsePrompt(emptyCards(input), mode, { strict }),
     sourceCount: input.sectionPack.packed.length,
-    attempts: orderAttemptsByPreference(
-      buildAttempts(PROSE_SCHEMA[mode], `research_section_${noun}`, MAX_OUTPUT_TOKENS[mode]),
+    attempts: await attemptsForTurn(
+      buildAttempts(proseSchema(mode, input.section.format?.diagram), `research_section_${noun}`, MAX_OUTPUT_TOKENS[mode]),
       preferredProvider,
     ),
     judge: (raw) => {
-      const validated = validateProseResponse(raw, mode, input.sectionPack);
+      const validated = validateProseResponse(raw, mode, input.sectionPack, input.section.format?.diagram);
 
       return validated
         ? { accept: validated }
         : { retry: `returned an unusable ${noun} — retrying with the stricter prompt.` };
     },
-    subject: `write this section's ${noun}`,
     logTag: "research.draft",
     unreadable: `The ${noun} came back unreadable, twice in a row. Nothing was written to your section — try again in a moment.`,
   });
@@ -546,6 +673,8 @@ export async function runSectionProse(
     mode: result.value.mode,
     text: result.value.text,
     packSourceIds: result.value.packSourceIds,
+    formatKey: input.section.format?.key ?? null,
+    diagram: result.value.diagram,
     provider: result.provider,
     model: result.model,
   });
@@ -564,7 +693,7 @@ export async function runSectionCoach(
     overhead: (strict) =>
       buildCoachPrompt({ ...emptyCards(input), studentText: input.studentText }, { strict }),
     sourceCount: input.sectionPack.packed.length,
-    attempts: orderAttemptsByPreference(
+    attempts: await attemptsForTurn(
       buildAttempts(COACH_SCHEMA, "research_section_coach", MAX_OUTPUT_TOKENS.COACH),
       preferredProvider,
     ),
@@ -592,7 +721,6 @@ export async function runSectionCoach(
 
       return { accept: validated.points };
     },
-    subject: "coach this section",
     logTag: "research.draft",
     unreadable:
       "Coach's answer came back unreadable, twice in a row. Nothing was written — try again in a moment.",

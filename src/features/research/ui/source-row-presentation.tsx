@@ -52,8 +52,8 @@ export function cardStatus(source: SourceRowData): {
   tone: "muted" | "warning" | "success";
 } {
   if (source.cardGeneratedAt && source.cardPartialRead) {
-    // Ahead of the ordinary ready state: a card that skipped the middle of its
-    // paper is ready, and is also the one worth opening first.
+    // Ahead of the ordinary ready state: a card that left part of its
+    // paper out is ready, and is also the one worth opening first.
     return { label: "Card ready — partial read", tone: "warning" };
   }
 

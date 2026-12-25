@@ -34,6 +34,30 @@ export function readReferenceDoi(value: string | null | undefined): string {
   return /^10\.\d{4,9}\/\S+$/i.test(doi) ? doi : "";
 }
 
+/**
+ * A DOI in the one form every "same paper" check compares: lower case, with no
+ * resolver or "doi:" prefix. Encoded slashes in a resolver URL are decoded; a
+ * bare DOI is taken literally. Null when the value isn't a DOI.
+ */
+export function normalizeReferenceDoi(value: string | null | undefined): string | null {
+  let candidate = value?.trim() ?? "";
+  if (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(candidate)) {
+    try {
+      candidate = decodeURIComponent(new URL(candidate).pathname.slice(1));
+    } catch {
+      return null;
+    }
+  }
+  return readReferenceDoi(candidate).toLowerCase() || null;
+}
+
+/** A paper's own page: its link when that is a web address, else its DOI's. */
+export function paperPageUrl(url: string | null | undefined, doi: string | null | undefined): string | null {
+  if (url && /^https?:\/\//i.test(url)) return url;
+  const normalized = normalizeReferenceDoi(doi);
+  return normalized ? "https://doi.org/" + normalized : null;
+}
+
 function readPages(value: string | null | undefined): string {
   return cleanReferenceText(value).replace(/^pp?\.\s*/i, "")
     .replace(/(?<=\d)\s*[-–]\s*(?=[A-Za-z]?\d)/g, "–");

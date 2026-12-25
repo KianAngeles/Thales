@@ -1,7 +1,6 @@
 "use server";
 
 import {
-  DocumentExtractionStatus,
   ProgressEventType,
   UsageFeature,
 } from "@prisma/client";
@@ -9,22 +8,24 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db/client";
 import { getErrorMessage } from "@/src/lib/errors";
-import {
-  normalizeStoredAnswers,
-} from "@/src/features/quizzes/domain/answers";
 import { recordProgressEvent } from "@/src/server/progress";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import {
   generateFlashcardsWithFallback,
 } from "@/src/lib/ai/pipelines/document-generation";
+import {
+  MAX_STUDY_SET_ITEMS,
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
+import { readMissedQuestions } from "@/src/features/flashcards/server/missed-questions";
 import { readPreferences } from "@/src/features/settings/server/read";
 import {
   revalidateQuizRoutes,
 } from "@/src/features/quizzes/server/generation";
-import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Building a remediation deck from the questions a student keeps getting wrong.
 //
@@ -33,8 +34,13 @@ import { runMetered } from "@/src/features/usage/server/meter";
 // Flashcard rows and sends the student to /flashcards. Quiz data is its input,
 // not its subject.
 
+/** The size of a drill deck when fewer questions than this were missed. */
+const MIN_DRILL_CARDS = 8;
+
 export type RemediationFlashcardsFormState = {
   message?: string;
+  /** The new price, set only when it is above the one the student was shown. */
+  quote?: number;
 };
 
 export async function generateRemediationFlashcardsAction(
@@ -51,10 +57,7 @@ export async function generateRemediationFlashcardsAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating flashcards.",
-    };
+    return { message: aiNotSetUp("flashcards").message };
   }
 
   const attempt = await prisma.quizAttempt.findFirst({
@@ -113,158 +116,119 @@ export async function generateRemediationFlashcardsAction(
     };
   }
 
-  const answerMap = normalizeStoredAnswers(attempt.answers);
-  // A right answer the student admits they guessed is a gap the score cannot
-  // see, so it earns a card alongside the ones they got wrong. An unanswered
-  // question is neither — see wasAsked.
-  const missedQuestions = attempt.quizSet.questions.filter((question) => {
-    const answer = answerMap[question.id];
-
-    if (!answer) {
-      return false;
-    }
-
-    return (
-      answer.choice !== question.correctChoice || answer.confidence === "guessed"
-    );
+  const missed = readMissedQuestions({
+    documentTitle: document.title,
+    questions: attempt.quizSet.questions,
+    answers: attempt.answers,
   });
 
-  if (missedQuestions.length === 0) {
+  if (!missed) {
     return {
       message: "No missed questions on this attempt — nothing to drill.",
     };
   }
 
-  const documentTitle = document.title;
+  const { source, count, estimate } = missed;
 
-  const notes = missedQuestions
-    .map((question, index) => {
-      const answer = answerMap[question.id];
-      const yourAnswer = answer
-        ? question.choices[answer.choice]
-        : "(no answer)";
-
-      // A guessed-but-correct answer is described as such, so the generated
-      // card addresses shaky knowledge rather than a wrong belief.
-      const wasGuessedCorrectly =
-        answer?.choice === question.correctChoice &&
-        answer?.confidence === "guessed";
-
-      return [
-        `${wasGuessedCorrectly ? "Guessed" : "Missed"} question ${index + 1}: ${question.prompt}`,
-        `Your answer: ${yourAnswer}${wasGuessedCorrectly ? " (correct, but guessed)" : ""}`,
-        `Correct answer: ${question.choices[question.correctChoice]}`,
-        `Why: ${question.explanation}`,
-      ].join("\n");
-    })
-    .join("\n\n");
-
-  const syntheticSource: AiDocumentContext = {
-    title: documentTitle,
-    notes,
-    summary: null,
-    fileName: null,
-    hasPdfSource: false,
-    file: undefined,
-    extractionStatus: DocumentExtractionStatus.PENDING,
-    extractedText: "",
-  };
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
 
   try {
-    // Built from the questions the student got wrong, so there is no
-    // document behind it: the synthetic source is the whole prompt.
-    const { value: generated } = await runMetered(
+    // The button said "up to" this price, and a failure is free, saving included.
+    await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.REMEDIATION_FLASHCARDS,
-        estimate: estimateGeneration({
-          documents: [syntheticSource],
-          structured: true,
-        }),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
-      async () =>
-        generateFlashcardsWithFallback(
-          syntheticSource,
+      async () => {
+        const generated = await generateFlashcardsWithFallback(
+          source,
+          // Enough for a card on every missed question, and never fewer than a
+          // short drill. Not limited by word count: a missed question is worth
+          // a card however briefly it was written.
+          Math.min(MAX_STUDY_SET_ITEMS, Math.max(MIN_DRILL_CARDS, count)),
           (await readPreferences(appUser.id)).preferredProvider,
-        ),
-    );
+        );
 
-    await prisma.$transaction(async (tx) => {
-      const existingSet = await tx.flashcardSet.findUnique({
-        where: {
-          documentId,
-        },
-        select: {
-          id: true,
-          cards: {
-            orderBy: {
-              position: "desc",
+        await prisma.$transaction(async (tx) => {
+          const existingSet = await tx.flashcardSet.findUnique({
+            where: {
+              documentId,
             },
-            take: 1,
             select: {
-              position: true,
+              id: true,
+              cards: {
+                orderBy: {
+                  position: "desc",
+                },
+                take: 1,
+                select: {
+                  position: true,
+                },
+              },
             },
-          },
-        },
-      });
+          });
 
-      if (existingSet) {
-        const nextPosition = (existingSet.cards[0]?.position ?? -1) + 1;
+          if (existingSet) {
+            const nextPosition = (existingSet.cards[0]?.position ?? -1) + 1;
 
-        await tx.flashcardSet.update({
-          where: {
-            id: existingSet.id,
-          },
-          data: {
-            model: generated.model,
-            provider: generated.provider,
-            degradedGrounding: generated.degradedGrounding,
-            generationCount: {
-              increment: 1,
-            },
-            cards: {
-              create: generated.value.map((card, index) => ({
-                prompt: card.prompt,
-                answer: card.answer,
-                position: nextPosition + index,
-              })),
-            },
-          },
-        });
-      } else {
-        await tx.flashcardSet.create({
-          data: {
-            documentId,
+            await tx.flashcardSet.update({
+              where: {
+                id: existingSet.id,
+              },
+              data: {
+                model: generated.model,
+                provider: generated.provider,
+                degradedGrounding: generated.degradedGrounding,
+                generationCount: {
+                  increment: 1,
+                },
+                cards: {
+                  create: generated.value.map((card, index) => ({
+                    prompt: card.prompt,
+                    answer: card.answer,
+                    position: nextPosition + index,
+                  })),
+                },
+              },
+            });
+          } else {
+            await tx.flashcardSet.create({
+              data: {
+                documentId,
+                userId: appUser.id,
+                title: `${document.title} flashcards`,
+                model: generated.model,
+                provider: generated.provider,
+                degradedGrounding: generated.degradedGrounding,
+                cards: {
+                  create: generated.value.map((card, index) => ({
+                    prompt: card.prompt,
+                    answer: card.answer,
+                    position: index,
+                  })),
+                },
+              },
+            });
+          }
+
+          await recordProgressEvent(tx, {
+            type: ProgressEventType.FLASHCARDS_SAVED,
             userId: appUser.id,
-            title: `${documentTitle} flashcards`,
-            model: generated.model,
-            provider: generated.provider,
-            degradedGrounding: generated.degradedGrounding,
-            cards: {
-              create: generated.value.map((card, index) => ({
-                prompt: card.prompt,
-                answer: card.answer,
-                position: index,
-              })),
+            documentId,
+            metadata: {
+              regenerated: Boolean(existingSet),
             },
-          },
+          });
         });
-      }
-
-      await recordProgressEvent(tx, {
-        type: ProgressEventType.FLASHCARDS_SAVED,
-        userId: appUser.id,
-        documentId,
-        metadata: {
-          regenerated: Boolean(existingSet),
-        },
-      });
-    });
-
-    revalidateQuizRoutes(documentId);
-    revalidatePath("/flashcards");
-    revalidatePath("/study");
+      },
+    );
   } catch (error) {
     return {
       message: getErrorMessage(
@@ -274,6 +238,10 @@ export async function generateRemediationFlashcardsAction(
       ),
     };
   }
+
+  revalidateQuizRoutes(documentId);
+  revalidatePath("/flashcards");
+  revalidatePath("/study");
 
   redirect(
     `/quizzes?set=${attempt.quizSetId}&attempt=${attempt.id}&notice=remediation-flashcards-added`,

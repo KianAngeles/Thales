@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ToastProvider } from "@/src/ui/toast-context";
 import { readAppearanceCookie } from "@/src/features/settings/server/appearance-cookie";
+import { publicEnv } from "@/src/lib/config/public-env";
 import "./globals.css";
 
 // Self-hosted by next/font at build time, so no request goes to Google from
@@ -30,7 +31,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://thales.study"),
+  metadataBase: new URL(publicEnv.siteUrl ?? "http://localhost:3000"),
   title: {
     default: "Thales AI Study Assistant",
     template: "%s | Thales AI Study Assistant",
@@ -64,8 +65,7 @@ export const metadata: Metadata = {
 // <head> — the first byte of HTML already carries the answer.
 //
 // The cost is that `cookies()` is a request-time API, so every route including
-// the marketing pages renders dynamically. They fetch no data, so the render is
-// cheap; a flash of the wrong theme is not.
+// the public home page renders dynamically. That render is cheap; a flash of the wrong theme is not.
 export default async function RootLayout({
   children,
 }: Readonly<{

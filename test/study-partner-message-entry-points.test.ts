@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   updateSession: vi.fn(),
   createMessage: vi.fn(),
   beginMeteredTurn: vi.fn(),
+  findDocument: vi.fn(),
+  buildGrounding: vi.fn(),
+  readPreferences: vi.fn(),
 }));
 
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -40,6 +43,7 @@ vi.mock("@/src/lib/db/client", () => ({
   prisma: {
     chatSession: { findFirst: mocks.findSession, create: mocks.createSession, update: mocks.updateSession },
     chatMessage: { create: mocks.createMessage },
+    document: { findFirst: mocks.findDocument },
   },
 }));
 vi.mock("@/src/lib/ai/gemini/client", () => ({ geminiChatModel: {} }));
@@ -55,7 +59,7 @@ vi.mock("@/src/features/usage/server/meter", () => ({
   runMetered: vi.fn(),
 }));
 vi.mock("@/src/features/documents/server/grounding", () => ({
-  buildDocumentGroundingContext: vi.fn(),
+  buildDocumentGroundingContext: mocks.buildGrounding,
   documentGroundingSelect: {},
 }));
 vi.mock("@/src/features/quizzes/server/generation", () => ({
@@ -69,7 +73,11 @@ vi.mock("@/src/features/study-partner/server/navigation-context", () => ({
   buildNavigationContext: vi.fn(),
 }));
 vi.mock("@/src/features/settings/server/read", () => ({
-  readPreferences: vi.fn(),
+  readPreferences: mocks.readPreferences,
+}));
+vi.mock("@/src/lib/ai/providers/index", () => ({
+  getGroqProvider: () => ({ id: "GROQ" }),
+  getOpenRouterProvider: () => null,
 }));
 
 describe("Study Partner message entry points", () => {
@@ -144,6 +152,31 @@ describe("Study Partner message entry points", () => {
     expect(mocks.createSession).not.toHaveBeenCalled();
     expect(mocks.updateSession).not.toHaveBeenCalled();
     expect(mocks.createMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["INSUFFICIENT", "", true],
+    ["READY", "Sleep helps memory.", false],
+  ])("says before the reply starts whether only Gemini can read the PDF: %s", async (extractionStatus, extractedText, expected) => {
+    const message = "Explain this document";
+    const scanned = { title: "Scan", notes: "", hasPdfSource: true, extractionStatus, extractedText };
+    mocks.checkRateLimit.mockResolvedValue({ ok: true });
+    mocks.isAnyChatProviderConfigured.mockReturnValue(true);
+    mocks.findDocument.mockResolvedValue({ id: "doc-1" });
+    mocks.buildGrounding.mockResolvedValue(scanned);
+    mocks.readPreferences.mockResolvedValue({});
+    const refused = new Error("limit reached");
+    mocks.beginMeteredTurn.mockRejectedValue(refused);
+
+    const { POST } = await import("@/app/api/study-partner/messages/route");
+    await expect(POST(new NextRequest("https://thales.test/api/study-partner/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message, documentId: "doc-1" }),
+    }))).rejects.toBe(refused);
+
+    expect(mocks.beginMeteredTurn).toHaveBeenCalledWith(expect.objectContaining({ needsGemini: expected }));
+    expect(mocks.streamStudyPartnerReply).not.toHaveBeenCalled();
   });
 
   it("returns validation feedback before provider work in the Server Action", async () => {

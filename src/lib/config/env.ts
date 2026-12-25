@@ -52,6 +52,10 @@ const schema = z.object({
 
   googleClientId: optionalString,
   googleClientSecret: optionalString,
+
+  // Who may use Thales. Any text passes, so a bad value can't stop the app.
+  inviteOnly: z.string().trim().toLowerCase().optional(),
+  ownerEmail: z.string().trim().toLowerCase().optional(),
 });
 
 const parsed = schema.safeParse({
@@ -83,6 +87,9 @@ const parsed = schema.safeParse({
 
   googleClientId: process.env.GOOGLE_CLIENT_ID,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+
+  inviteOnly: process.env.INVITE_ONLY,
+  ownerEmail: process.env.OWNER_EMAIL,
 });
 
 if (!parsed.success) {

@@ -374,7 +374,14 @@ describe("unusable output", () => {
     const run = await generateSourceCardFromText(input);
 
     expect(run.value.findings).toEqual([
-      { claim: "Workload correlated with exhaustion.", pageRef: "" },
+      {
+        claim: "Workload correlated with exhaustion.",
+        pageRef: "",
+        id: expect.any(String),
+        quote: "",
+        pdfPage: null,
+        section: null,
+      },
     ]);
   });
 });
@@ -388,5 +395,103 @@ describe("how much of the paper is sent", () => {
 
     const [, messages] = mocks.completeStructured.mock.calls[0];
     expect(String(messages[0].content).length).toBeLessThan(90_000);
+  });
+});
+
+describe("finding locations", () => {
+  const sentence =
+    "Workload correlated strongly with emotional exhaustion among the surveyed secondary school teachers";
+  const pagedText = `[Page 1]\n${"Introduction and background to the study of teachers. ".repeat(10)}\n[Page 2]\n${"Method details on the sample of teachers. ".repeat(10)}\n[Page 3]\n${sentence} in every region.\n${"Further discussion. ".repeat(20)}`;
+  const withQuote = (quote: string) => ({
+    ...answer,
+    findings: [{ claim: "Workload correlated.", pageRef: "", quote }],
+  });
+
+  it("asks for a quote in the prompt and requires it in the schema", async () => {
+    expect(buildCardPrompt(input, { strict: false })).toMatch(/"quote"/);
+
+    await generateSourceCardFromText(input);
+    const schema = mocks.completeStructured.mock.calls[0][2].schema;
+
+    expect(schema.properties.findings.items.required).toEqual(["claim", "pageRef", "quote"]);
+    expect(schema.properties.findings.items.properties.quote).toEqual({ type: "string" });
+  });
+
+  it("stores the page of a quote found in the stored text, and gives it an id", async () => {
+    mocks.completeStructured.mockResolvedValue(withQuote(sentence));
+
+    const run = await generateSourceCardFromText({ ...input, extractedText: pagedText });
+    const [finding] = run.value.findings;
+
+    expect(finding.pdfPage).toBe(3);
+    expect(finding.quote).toBe(sentence);
+    expect(finding.id).toBeTruthy();
+    expect(run.value.pageCount).toBe(3);
+  });
+
+  it("blanks a quote that is not in the text", async () => {
+    mocks.completeStructured.mockResolvedValue(
+      withQuote("A sentence the paper never contains anywhere at all in it"),
+    );
+
+    const run = await generateSourceCardFromText({ ...input, extractedText: pagedText });
+    const [finding] = run.value.findings;
+
+    expect(finding).toMatchObject({ quote: "", pdfPage: null, section: null });
+    expect(finding.id).toBeTruthy();
+  });
+
+  it("never trusts a page the model wrote", async () => {
+    mocks.completeStructured.mockResolvedValue({
+      ...answer,
+      findings: [
+        { claim: "C", pageRef: "", quote: "not in the paper at all anywhere here", pdfPage: 2, id: "model-id" },
+      ],
+    });
+
+    const run = await generateSourceCardFromText({ ...input, extractedText: pagedText });
+
+    expect(run.value.findings[0].pdfPage).toBeNull();
+    expect(run.value.findings[0].id).not.toBe("model-id");
+  });
+
+  it("gives every finding a distinct id", async () => {
+    mocks.completeStructured.mockResolvedValue({
+      ...answer,
+      findings: [
+        { claim: "One.", pageRef: "", quote: "" },
+        { claim: "Two.", pageRef: "", quote: "" },
+      ],
+    });
+
+    const run = await generateSourceCardFromText(input);
+    const ids = run.value.findings.map((f) => f.id);
+
+    expect(new Set(ids).size).toBe(2);
+    expect(ids.every(Boolean)).toBe(true);
+  });
+
+  it("assigns ids and leaves locations null for a card read straight from a PDF", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValue(withQuote(sentence));
+
+    const run = await generateSourceCardFromPdf({
+      ...input,
+      extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
+      extractedText: "",
+      file: { mimeType: "application/pdf", dataBase64: "JVBERi0=" },
+    });
+    const [finding] = run.value.findings;
+
+    expect(finding.id).toBeTruthy();
+    expect(finding).toMatchObject({ quote: "", pdfPage: null, section: null });
+    expect(run.value.pageCount).toBeNull();
+  });
+
+  it("adds no model call for locating", async () => {
+    mocks.completeStructured.mockResolvedValue(withQuote(sentence));
+
+    await generateSourceCardFromText({ ...input, extractedText: pagedText });
+
+    expect(mocks.completeStructured).toHaveBeenCalledTimes(1);
   });
 });

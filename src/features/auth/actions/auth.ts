@@ -8,8 +8,10 @@ import {
 } from "@/src/server/auth/redirects";
 import { getStartPathForUser } from "@/src/features/settings/server/read";
 import { seedAppearanceCookieForUser } from "@/src/features/settings/server/seed";
+import { isInviteOnly } from "@/src/server/auth/access";
 import { syncAppUserFromAuth } from "@/src/server/auth/users";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
+import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 import { checkAuthRateLimits } from "@/src/features/auth/server/rate-limits";
 import {
   signInSchema,
@@ -51,6 +53,11 @@ export async function signInAction(
   _prevState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
+  // Google is the only way in while Thales is invite-only.
+  if (isInviteOnly()) {
+    return { message: inviteOnlyMessage };
+  }
+
   const credentials = parseCredentials(formData, "login");
   const next = resolveAppNextPath(String(formData.get("next") ?? ""), "");
 
@@ -113,6 +120,11 @@ export async function signUpAction(
   _prevState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
+  // Google is the only way in while Thales is invite-only.
+  if (isInviteOnly()) {
+    return { message: inviteOnlyMessage };
+  }
+
   const credentials = parseCredentials(formData, "signup");
   const next = resolveAppNextPath(String(formData.get("next") ?? ""), "");
 

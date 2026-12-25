@@ -21,7 +21,8 @@ import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
-import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
+import { studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 export type StudyPartnerFormState = {
   message?: string;
@@ -72,10 +73,7 @@ export async function sendStudyPartnerMessageAction(
   const message = messageResult.message;
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before using study partner chat.",
-    };
+    return { message: aiNotSetUp("study-partner").message };
   }
 
   const existingSession = sessionId
@@ -91,7 +89,7 @@ export async function sendStudyPartnerMessageAction(
           documentId: true,
           messages: {
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 12,
+            take: studyPartnerHistoryMessages,
             select: {
               role: true,
               content: true,

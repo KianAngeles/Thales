@@ -24,6 +24,7 @@ import {
   SOURCE_TITLE_MAX_LENGTH,
   THEME_TAG_MAX_LENGTH,
 } from "@/src/features/research/domain/limits";
+import { normalizeReferenceDoi } from "@/src/features/research/domain/reference-fields";
 
 // What the project forms accept, declared once so the dialog and the action
 // validate against the same definition rather than two copies that drift.
@@ -213,7 +214,9 @@ export const manualSourceSchema = z.object({
     .transform((entries) => entries.filter((entry) => entry.family.length > 0)),
   year: yearSchema,
   publication: optionalText,
-  doi: optionalText,
+  // Stored in the form the "same paper" checks compare. Text that isn't a DOI
+  // is kept as typed rather than thrown away.
+  doi: optionalText.transform((value) => normalizeReferenceDoi(value) ?? value),
   url: optionalText,
   publisher: optionalText,
   volume: optionalText,
@@ -373,6 +376,24 @@ export const createSectionSchema = z.object({
 });
 
 export type CreateSectionInputShape = z.infer<typeof createSectionSchema>;
+
+/**
+ * Adding a part to a chapter: either a template part from the chapter's
+ * Add-part menu (`slot`), or a custom part (`title`). The server checks the
+ * slot against that chapter's menu; nothing here trusts it.
+ */
+export const addPartSchema = z.union([
+  z.object({
+    projectId: z.string().min(1),
+    chapterId: z.string().min(1),
+    slot: z.string().trim().min(1).max(64),
+  }),
+  z.object({
+    projectId: z.string().min(1),
+    chapterId: z.string().min(1),
+    title: sectionTitle,
+  }),
+]);
 
 export const renameSectionSchema = z.object({
   projectId: z.string().min(1),

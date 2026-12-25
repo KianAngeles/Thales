@@ -18,7 +18,7 @@ of its resilience:
 | -------------------- | ----------------------------------------------------------------- |
 | `GEMINI_API_KEY`     | Everything AI. Also the only model that can read a PDF directly.    |
 | `GROQ_API_KEY`       | First fallback. Without it you are back to "Gemini or nothing".     |
-| `OPENROUTER_API_KEY` | Second fallback.                                                    |
+| `OPENROUTER_API_KEY` | Second fallback. Off until a model is also set, see below.          |
 
 #### Check for a space before the `=` in `.env`
 
@@ -41,6 +41,9 @@ Also needed, and already in `.env`: `DATABASE_URL`, `DIRECT_URL`,
 Optional model overrides (sensible defaults are in the code):
 `GEMINI_CHAT_MODEL`, `GROQ_CHAT_MODEL`, `GROQ_STRUCTURED_MODEL`,
 `OPENROUTER_CHAT_MODEL`, `OPENROUTER_STRUCTURED_MODEL`.
+
+OpenRouter has no default model. It is used, and offered in Settings, only when
+one of its two model settings is set; if only one is, it does both jobs.
 
 ### After any schema change, clearing `.next` is mandatory
 
@@ -89,7 +92,8 @@ never committed, so treat this section as the record.
   `foreground`, `body`, `muted`, `faint`, `disabled`; `primary` /
   `primary-strong` / `on-primary` for the one main action on a screen;
   `warning` (amber), the only colour, for warnings and errors and nothing
-  else; `scrim` behind overlays; `ring` for focus. Light is the inverse of
+  else, with one exception: `--brand-ribbon`, the ribbon in the logo;
+  `scrim` behind overlays; `ring` for focus. Light is the inverse of
   dark under the same names. `faint`, `warning` and `ring` were darkened from
   the prototype values so text clears 4.5:1, and the focus ring 3:1, on every
   ground they actually sit on.
@@ -996,7 +1000,7 @@ Smaller, whenever:
   that search/filter state survives the delete (no navigation happens) and
   that a deleted PDF's storage object is actually gone, not just its DB row.
 - **Browsable logged-out shell — done 21 August 2026.** `/` now lands on the
-  dashboard instead of the marketing page, which moved to `/about`. Anonymous
+  dashboard instead of the marketing page, which moved to `/about` (since replaced by the home page at `/`; `/about` redirects there). Anonymous
   visitors get the real app shell with empty data across dashboard, documents,
   flashcards, quizzes, weak-spots and study-partner, and a "Sign in to
   continue" modal when they try to do anything.
@@ -1301,7 +1305,8 @@ Smaller, whenever:
   the prompt line in `document-generation.ts`, and the JSON-schema
   `maxItems` plus prompt line in `gemini.ts`'s direct Gemini path. All four
   moved to 10. No DB constraint existed to change (`QuizQuestion.choices`
-  is an unbounded `String[]`).
+  is an unbounded `String[]`). *Replaced in December 2026: students now choose
+  10, 20 or 30, see "Study set size and price".*
 
   *Flashcard quiz mode.* Reused the existing architecture end to end rather
   than building a parallel system: `submitQuizAttemptAction` (grading, the
@@ -1635,7 +1640,8 @@ Smaller, whenever:
   text-only providers read, so a fallback answer is genuinely grounded.
 - If a PDF is scanned and yields no text, and Gemini is unavailable, the chain
   **refuses** rather than answering as if grounded. This rule is deliberate and
-  applies to chat and generation alike.
+  applies to chat and generation alike. Gemini goes first for such a PDF even
+  when the student prefers another AI (`src/lib/ai/turn-attempts.ts`).
 - Anything a non-Gemini provider produced is labelled in the UI. A reply that
   had a PDF in context but could only read extracted text gets a stronger
   warning than a plain fallback.
@@ -1705,6 +1711,26 @@ usage entry marks the fallback counts. Complexity scoring in
   and calibration of synthesis holds, and right-sizing holds for brief runs,
   remain open under #126.
 
+### Study set size and price
+
+- Students choose 10, 20 or 30 cards or questions. The button shows the most
+  the set can cost. `study-set-size.ts` holds the counts and the word limit:
+  1 item per 10 readable words, never under 4, and no limit when the text
+  can't be counted (a scanned PDF).
+- `studySetPrices` and `estimateStudySet` in
+  `src/features/usage/domain/estimates.ts` price both the page and the hold.
+  The server prices the source again on submit and runs nothing if the price
+  went up. A set is charged at most the price shown, and 0 if it fails. A quiz
+  made in chat shows no price and isn't capped, but a failed one also costs 0.
+- `OUTPUT_TOKENS_PER_ITEM` (50 per card, 120 per question) was measured on
+  2026-12-23 on a long source. Measure again when a model changes.
+- Capped sets store the charged credits on their `UsageEntry`. The real cost
+  is in the `[usage] quote cap applied` log line. Section Draft, paper details
+  and "ask again" still store the uncapped usage.
+- Groq sometimes rejects its own JSON (`json_validate_failed`). For cards and
+  questions, `src/lib/ai/providers/index.ts` reads the rejected text and
+  `document-generation.ts` keeps the good items. That text is never logged.
+
 ### Things that will bite you
 
 - **Every write to `UsagePeriod` must stay one self-contained statement.**
@@ -1720,10 +1746,10 @@ usage entry marks the fallback counts. Complexity scoring in
   allowance and is otherwise completely silent — the feature works, the bar
   just never moves. If you add an AI feature and it throws, wrap the entry
   point; do not soften the guard.
-- **Two dials, worse one wins.** Credits *and* Gemini requests. Gemini's free
-  tier is capped in requests per day, not tokens, so a purely token-based bar
-  reads 40% while Google is already refusing everything. Expect to see the bar
-  jump on request count with barely any credits spent.
+- **Credits stop the app; Gemini requests only stop Gemini.** The bar shows
+  credits alone. When the day's Gemini requests run out, every chain skips
+  Gemini (`src/lib/ai/turn-attempts.ts`) and only a PDF that Gemini has to open
+  itself is refused. Settings says how many requests are used.
 - **Cleanup retries once.** Release and settlement are idempotent. If both
   attempts fail, the hold is eligible for expiry after five minutes and a
   later metered request sweeps it.

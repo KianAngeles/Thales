@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
   completeStructured,
@@ -7,10 +8,13 @@ import {
   getOpenRouterProvider,
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
+import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import {
+  aiNotSetUp,
   failureDetailsOf,
+  logProviderFailures,
   providerChainError,
   ProviderRequestError,
   type ProviderFailure,
@@ -33,8 +37,12 @@ import {
   readSourceCard,
   type SourceCard,
 } from "@/src/features/research/domain/source-card";
+import { locateFindings } from "@/src/features/research/domain/locate-findings";
+import {
+  skippedPartNames,
+  type ReadParts,
+} from "@/src/features/research/domain/read-parts";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
-import { toMessage } from "@/src/lib/errors";
 
 // The map step: one call per source, over that source alone.
 //
@@ -80,8 +88,8 @@ export type SourceCardRun = {
   degradedGrounding: boolean;
   /**
    * True when part of the paper was left out to fit the provider's request
-   * limit, so the card describes the start and end of a paper it did not read
-   * in full.
+   * limit, so the card describes part of a paper it did not read in full: the
+   * sections it kept (`readParts` on the card), or its start and end.
    */
   partialRead: boolean;
 };
@@ -103,8 +111,32 @@ const FULL_READ_CHARS = 80_000;
  */
 const MIN_PAPER_CHARS = 8_000;
 
-const PARTIAL_READ_RULE =
+export const PARTIAL_READ_RULE =
   "- Only part of this paper is below: its middle was left out to fit, and a bracketed note marks where. Describe only the text you were given, and never guess at what the missing part says — leave a field empty rather than filling it from the gap.";
+
+/**
+ * The partial-read rule for a paper cut by section: what was left out, by
+ * name, instead of "its middle". Never longer than `PARTIAL_READ_RULE`, because
+ * `paperCharBudget` reserves exactly that much room for whichever is used.
+ */
+export function sectionReadRule(parts: ReadParts): string {
+  const skipped = parts.skippedParts ?? [];
+  const names = skippedPartNames(parts);
+  const left =
+    skipped.length === 0
+      ? "some sections were shortened to fit"
+      : `left out: ${names}`;
+  // Longest first; each drops the least. The names go last, and only when the
+  // list is too long to fit beside the instructions.
+  const candidates = [
+    `- Only part of this paper is below (${left}); bracketed notes mark where. Describe only the text you were given; never guess at the rest — leave a field empty instead.`,
+    `- Only part of this paper is below (${left}); bracketed notes mark where. Never guess at the rest — leave a field empty instead.`,
+    `- Only part of this paper is below (${left}). Never guess — leave a field empty instead.`,
+    "- Only part of this paper is below. Never guess at what is missing — leave a field empty rather than filling it from the gap.",
+  ];
+
+  return candidates.find((rule) => rule.length <= PARTIAL_READ_RULE.length) ?? candidates[3];
+}
 
 /**
  * The rules that make this a description of one paper rather than a summary of
@@ -162,10 +194,15 @@ export function prepareCardPrompt(
   const prompt = [
     ...(options.strict ? STRICTER_PREFIX : []),
     "Read this paper and produce a structured card describing it.",
+    STUDY_MATERIAL_RULE,
     "",
     "Rules:",
     ...SOURCE_RULES,
-    fitted.partialRead ? PARTIAL_READ_RULE : null,
+    fitted.partialRead
+      ? fitted.readParts
+        ? sectionReadRule({ readParts: fitted.readParts, skippedParts: fitted.skippedParts })
+        : PARTIAL_READ_RULE
+      : null,
     "",
     `The paper: ${input.title}`,
     input.field ? `The student's field: ${input.field}` : null,
@@ -173,7 +210,7 @@ export function prepareCardPrompt(
     "Return JSON with exactly these keys:",
     '- "objective": what this paper set out to find out, in one or two sentences.',
     '- "method": an object with "design", "sample", "instrument", "setting" and "yearOfData". Each is a short phrase, or empty if the paper does not say.',
-    `- "findings": up to ${MAX_CARD_FINDINGS} of what the paper actually reports. Each has "claim" and "pageRef" — the page as printed ("p. 12", "§3.2"), or empty when the text does not show one.`,
+    `- "findings": up to ${MAX_CARD_FINDINGS} of what the paper actually reports. Each has "claim", "pageRef" — the page as printed ("p. 12", "§3.2"), or empty when the text does not show one — and "quote": a short passage (8 to 40 words) copied exactly from the paper that supports the claim, or empty. Never paraphrase a quote and never invent one; if you cannot copy a supporting passage exactly, leave it empty.`,
     `- "limitations": up to ${MAX_CARD_LIMITATIONS} limitations THE PAPER STATES about itself. Not your own critique of it.`,
     // Omitted entirely rather than asked for against a guessed question: R2
     // depends on R1 only softly, and a relevance judgement against a question
@@ -256,8 +293,9 @@ const CARD_SCHEMA: Record<string, unknown> = {
         properties: {
           claim: { type: "string" },
           pageRef: { type: "string" },
+          quote: { type: "string" },
         },
-        required: ["claim", "pageRef"],
+        required: ["claim", "pageRef", "quote"],
         additionalProperties: false,
       },
     },
@@ -300,6 +338,57 @@ function acceptCard(
   const citations = findBareCitations(card);
 
   return citations.length > 0 ? { ok: false, citations } : { ok: true, card };
+}
+
+/**
+ * Fresh ids on every finding, and locations only where the locator finds the
+ * quote in the stored text. Nothing the model wrote about a location or an id
+ * survives: a quote it cannot back with the text is blanked. Pure code, no
+ * model call. Without stored text (a card read straight from the PDF) ids are
+ * set and locations stay empty.
+ */
+function locateCard(card: SourceCard, text: string | null): SourceCard {
+  const findings = card.findings.map((finding) => ({
+    ...finding,
+    id: crypto.randomUUID(),
+  }));
+
+  if (!text) {
+    return {
+      ...card,
+      findings: findings.map((finding) => ({
+        ...finding,
+        quote: "",
+        pdfPage: null,
+        section: null,
+      })),
+      pageCount: null,
+      printedPages: {},
+    };
+  }
+
+  const { pageCount, located } = locateFindings(text, findings);
+  const printedPages: Record<string, string> = {};
+
+  return {
+    ...card,
+    findings: findings.map((finding) => {
+      const hit = located[finding.id];
+
+      if (hit?.printedPage) {
+        printedPages[finding.id] = hit.printedPage;
+      }
+
+      return {
+        ...finding,
+        quote: hit?.quote ?? "",
+        pdfPage: hit?.pdfPage ?? null,
+        section: hit?.section ?? null,
+      };
+    }),
+    pageCount,
+    printedPages,
+  };
 }
 
 /** The cheap providers, in the student's preferred order. Gemini is absent. */
@@ -402,29 +491,6 @@ async function askForCard(
   }
 }
 
-/** Which setting names a retired model, for the log a developer reads. */
-const STRUCTURED_MODEL_SETTING: Record<string, string> = {
-  Groq: "GROQ_STRUCTURED_MODEL",
-  OpenRouter: "OPENROUTER_STRUCTURED_MODEL",
-};
-
-function logProviderFailures(failures: ProviderFailure[]) {
-  console.error(
-    "[research.cards] provider failures:",
-    failures
-      .map(({ label, error }) => {
-        const details = failureDetailsOf(error);
-        const hint =
-          details.kind === "model_unavailable" && STRUCTURED_MODEL_SETTING[label]
-            ? ` (set ${STRUCTURED_MODEL_SETTING[label]} to a current model)`
-            : "";
-
-        return `${label} [${details.kind}${details.status ? ` ${details.status}` : ""}]: ${toMessage(error)}${hint}`;
-      })
-      .join(" | "),
-  );
-}
-
 /**
  * The default path: one card from extracted text, on a cheap provider.
  *
@@ -454,9 +520,7 @@ export async function generateSourceCardFromText(
     // way an ordinary card must not spend one of eighteen daily requests —
     // that is property 2, and the direct read is where a student chooses
     // otherwise, knowing the cost.
-    throw new Error(
-      "Source cards are built by Groq or OpenRouter so they cost no Gemini requests, and neither is configured. Add GROQ_API_KEY or OPENROUTER_API_KEY, or use the direct Gemini read on this source.",
-    );
+    throw aiNotSetUp("source-cards", "GROQ_API_KEY, or OPENROUTER_API_KEY with a model");
   }
 
   let citationExamples: string[] = [];
@@ -477,7 +541,12 @@ export async function generateSourceCardFromText(
 
       if (verdict.ok) {
         return {
-          value: verdict.card,
+          value: {
+            // From the fit that answered, never from the model's own JSON.
+            ...locateCard(verdict.card, input.extractedText),
+            readParts: attempt.fitted.readParts,
+            skippedParts: attempt.fitted.skippedParts,
+          },
           provider: provider.id,
           model: provider.structuredModel,
           degradedGrounding: true,
@@ -501,12 +570,12 @@ export async function generateSourceCardFromText(
     }
 
     if (failures.length === providers.length) {
-      logProviderFailures(failures);
+      logProviderFailures("research.cards", failures);
 
       // Public, and chosen by cause: "busy, try again in 40 seconds" and "too
       // large for every provider, waiting will not help" are different
       // instructions, and the old single sentence gave the first for both.
-      throw providerChainError(failures, "build a card for this source");
+      throw providerChainError(failures);
     }
   }
 
@@ -537,9 +606,13 @@ export async function generateSourceCardFromPdf(
   },
 ): Promise<SourceCardRun> {
   if (!isGeminiConfigured()) {
-    throw new Error(
-      "Gemini is the only model here that can read a PDF directly, and it is not configured. Add GEMINI_API_KEY to use this.",
-    );
+    throw aiNotSetUp("source-cards", "GEMINI_API_KEY");
+  }
+
+  const refuseGemini = geminiLimit();
+
+  if (refuseGemini) {
+    return refuseGemini();
   }
 
   if (input.extractionStatus === DocumentExtractionStatus.READY) {
@@ -560,6 +633,12 @@ export async function generateSourceCardFromPdf(
       schema: CARD_SCHEMA,
       temperature: 0.2,
       file: input.file,
+    }).catch((error: unknown) => {
+      // Only Gemini can do this, so its failure is every AI failing.
+      const failures = [{ label: "Gemini", error }];
+
+      logProviderFailures("research.cards", failures);
+      throw providerChainError(failures);
     }),
   );
 
@@ -578,7 +657,11 @@ export async function generateSourceCardFromPdf(
   }
 
   return {
-    value: verdict.card,
+    value: {
+      ...locateCard(verdict.card, null),
+      readParts: null,
+      skippedParts: null,
+    },
     provider: AiProvider.GEMINI,
     model: geminiResearchModel,
     // Gemini read the file itself, so this card is not built from a

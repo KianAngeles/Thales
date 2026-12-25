@@ -21,13 +21,13 @@ export function readSynthesisStatus({ projectId, rows, subQuestions, themeArtifa
   const warning = warnings.find((entry) => entry.severity === "caution") ?? warnings[0];
   const projectPath = "/research/" + encodeURIComponent(projectId);
   const nextStep = staleMessage
-    ? { message: staleMessage, href: projectPath + "?tab=synthesis#synthesis-generate", label: "Review synthesis" }
+    ? { message: staleMessage, href: projectPath + "?panel=synthesis#synthesis-generate", label: "Review synthesis" }
     : warning
       ? {
           message: warning.title,
           ...(warning.id === "repeated-claims"
-            ? { href: projectPath + "?tab=synthesis#synthesis-themes", label: "Review themes" }
-            : { href: projectPath + "?tab=sources", label: "Review sources" }),
+            ? { href: projectPath + "?panel=synthesis#synthesis-themes", label: "Review themes" }
+            : { href: projectPath + "?panel=sources", label: "Review sources" }),
         }
       : null;
   return { themeMap, warnings, staleness, nextStep };

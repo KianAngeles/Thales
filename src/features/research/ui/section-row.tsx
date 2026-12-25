@@ -14,6 +14,11 @@ import {
   MAX_SYNTHESIS_SOURCES,
 } from "@/src/features/research/domain/limits";
 import {
+  FormMessage,
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import {
   NoteAssignment,
   type AssignableNoteRow,
 } from "@/src/features/research/ui/note-assignment";
@@ -21,14 +26,20 @@ import {
   SourceAssignment,
   type AssignableSourceRow,
 } from "@/src/features/research/ui/source-assignment";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { Badge } from "@/src/ui/badge";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
 import { Dialog } from "@/src/ui/dialog";
 import { Input } from "@/src/ui/input";
-import { Spinner } from "@/src/ui/spinner";
 
-// One section of the outline.
+// One row of the outline: a chapter, or one of its parts (piece 2a).
+//
+// A chapter holds no writing, so its row has no source or note assignment;
+// its brief is the one its parts draft with. A part's row has both. The move
+// buttons get their orders precomputed (`moveChapter` / `movePart` in
+// domain/outline-tree.ts): a chapter moves with its whole block and a part
+// only within its chapter, so no button can split a chapter from its parts.
 //
 // Reordering is two buttons rather than drag-and-drop, for the reasons
 // `source-order-controls.tsx` already records: reachable from every input device,
@@ -61,37 +72,21 @@ function ArrowIcon({ direction }: { direction: "up" | "down" }) {
 
 function OrderControls({
   projectId,
-  orderedIds,
-  sectionId,
-  title,
+  up,
+  down,
+  moveLabel,
 }: {
   projectId: string;
-  orderedIds: string[];
-  sectionId: string;
-  title: string;
+  /** The whole order after moving up, or null when it cannot move up. */
+  up: string[] | null;
+  down: string[] | null;
+  /** Names the row in the button labels: "Move <moveLabel> up". */
+  moveLabel: string;
 }) {
-  const [, formAction, pending] = useActionState<OutlineFormState, FormData>(
+  const [state, formAction, pending] = useActionState<OutlineFormState, FormData>(
     reorderSectionsAction,
     {},
   );
-
-  const index = orderedIds.indexOf(sectionId);
-
-  function swappedWith(offset: number) {
-    const next = [...orderedIds];
-    const target = index + offset;
-
-    if (index < 0 || target < 0 || target >= next.length) {
-      return null;
-    }
-
-    [next[index], next[target]] = [next[target], next[index]];
-
-    return next.join(",");
-  }
-
-  const up = swappedWith(-1);
-  const down = swappedWith(1);
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -101,14 +96,14 @@ function OrderControls({
       ] as const).map(([direction, order]) => (
         <form key={direction} action={formAction}>
           <input type="hidden" name="projectId" value={projectId} />
-          <input type="hidden" name="orderedIds" value={order ?? ""} />
+          <input type="hidden" name="orderedIds" value={order?.join(",") ?? ""} />
           <Button
             type="submit"
             variant="ghost"
             size="sm"
             // Named, so a screen reader hears which row moves where rather than
             // "button, button".
-            aria-label={`Move ${title} ${direction}`}
+            aria-label={`Move ${moveLabel} ${direction}`}
             disabled={pending || order === null}
             className="size-9 px-0"
           >
@@ -116,6 +111,9 @@ function OrderControls({
           </Button>
         </form>
       ))}
+      {state.message ? (
+        <span role="alert" className="text-meta text-warning">{state.message}</span>
+      ) : null}
     </div>
   );
 }
@@ -260,12 +258,19 @@ function singleBriefGrounding({
 export function SectionRow({
   projectId,
   section,
-  orderedIds,
+  kind = "part",
+  label = section.title,
+  number,
+  moveUp,
+  moveDown,
+  moveLabel = label,
+  deleteSummary,
   sources,
   notes,
   hasBrief,
   briefEdited,
   hasSynthesis,
+  briefPrice,
   children,
 }: {
   projectId: string;
@@ -274,9 +279,20 @@ export function SectionRow({
     title: string;
     order: number;
     wordTarget: number | null;
+    /** A chapter's are its parts' assignments, which its brief grounds on. */
     sourceIds: string[];
   };
-  orderedIds: string[];
+  /** A chapter holds no writing: no source or note assignment on its row. */
+  kind?: "chapter" | "part";
+  /** What the row is called on screen ("Opening" for a chapter's opening). */
+  label?: string;
+  /** The row's number badge: "2" for a chapter, "2.3" for a part. */
+  number: string;
+  moveUp: string[] | null;
+  moveDown: string[] | null;
+  moveLabel?: string;
+  /** For a chapter: how many parts its delete takes, and how many hold writing. */
+  deleteSummary?: { parts: number; withWriting: number };
   sources: AssignableSourceRow[];
   /** Every note in the project, wherever it is filed — a note moves, not copies. */
   notes: AssignableNoteRow[];
@@ -284,6 +300,8 @@ export function SectionRow({
   briefEdited: boolean;
   /** Whether the project has a synthesis, without which every brief is structural. */
   hasSynthesis: boolean;
+  /** The most this one brief can cost, or null when the Outline tab isn't open. */
+  briefPrice: number | null;
   /** The brief, rendered on the server. */
   children: ReactNode;
 }) {
@@ -294,12 +312,11 @@ export function SectionRow({
     OutlineFormState,
     FormData
   >(deleteSectionAction, {});
-  const [regenState, regenAction, regenerating] = useActionState<
-    OutlineFormState,
-    FormData
-  >(regenerateBriefAction, {});
+  const regeneration = usePricedAction(regenerateBriefAction, { brief: briefPrice }, "brief");
+  const { usage } = useUsage();
 
-  const unsupported = section.sourceIds.length === 0;
+  const chapter = kind === "chapter";
+  const unsupported = !chapter && section.sourceIds.length === 0;
   const grounding = singleBriefGrounding({
     assignedIds: section.sourceIds,
     sources,
@@ -314,7 +331,7 @@ export function SectionRow({
             aria-hidden
             className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-meta font-semibold text-foreground"
           >
-            {section.order + 1}
+            {number}
           </span>
 
           <div className="min-w-0 flex-1 space-y-2">
@@ -327,9 +344,15 @@ export function SectionRow({
               />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-wrap-balance text-reading leading-tight text-foreground">
-                  {section.title}
-                </h4>
+                {chapter ? (
+                  <h3 id={`chapter-${section.id}`} className="text-wrap-balance text-reading font-semibold leading-tight text-foreground">
+                    {label}
+                  </h3>
+                ) : (
+                  <h4 className="text-wrap-balance text-reading leading-tight text-foreground">
+                    {label}
+                  </h4>
+                )}
                 {unsupported ? (
                   <Badge size="sm" tone="warning">
                     No sources
@@ -349,25 +372,29 @@ export function SectionRow({
                 sectionId={section.id}
                 wordTarget={section.wordTarget}
               />
-              <span aria-hidden className="text-muted/50">
-                ·
-              </span>
-              <SourceAssignment
-                projectId={projectId}
-                sectionId={section.id}
-                sectionTitle={section.title}
-                sources={sources}
-                assignedIds={section.sourceIds}
-              />
-              <span aria-hidden className="text-muted/50">
-                ·
-              </span>
-              <NoteAssignment
-                projectId={projectId}
-                sectionId={section.id}
-                sectionTitle={section.title}
-                notes={notes}
-              />
+              {chapter ? null : (
+                <>
+                  <span aria-hidden className="text-muted/50">
+                    ·
+                  </span>
+                  <SourceAssignment
+                    projectId={projectId}
+                    sectionId={section.id}
+                    sectionTitle={moveLabel}
+                    sources={sources}
+                    assignedIds={section.sourceIds}
+                  />
+                  <span aria-hidden className="text-muted/50">
+                    ·
+                  </span>
+                  <NoteAssignment
+                    projectId={projectId}
+                    sectionId={section.id}
+                    sectionTitle={moveLabel}
+                    notes={notes}
+                  />
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -375,9 +402,9 @@ export function SectionRow({
         <div className="flex shrink-0 items-center gap-1">
           <OrderControls
             projectId={projectId}
-            orderedIds={orderedIds}
-            sectionId={section.id}
-            title={section.title}
+            up={moveUp}
+            down={moveDown}
+            moveLabel={chapter ? `chapter ${label}` : moveLabel}
           />
           {!renaming ? (
             <Button
@@ -393,6 +420,7 @@ export function SectionRow({
             type="button"
             variant="ghost"
             size="sm"
+            aria-label={`Delete ${chapter ? "chapter" : "part"} ${moveLabel}`}
             onClick={() => setConfirmingDelete(true)}
           >
             Delete
@@ -403,26 +431,23 @@ export function SectionRow({
       {deleteState.message ? (
         <p className="text-meta leading-5 text-warning">{deleteState.message}</p>
       ) : null}
-      {regenState.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-2.5 text-ui leading-6 text-warning">
-          {regenState.message}
-        </p>
-      ) : null}
+      <FormMessage>{regeneration.message}</FormMessage>
 
       {children}
 
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
-        <form action={regenAction}>
+        <form action={regeneration.formAction}>
           <input type="hidden" name="projectId" value={projectId} />
           <input type="hidden" name="sectionId" value={section.id} />
-          <Button type="submit" variant="secondary" size="sm" disabled={regenerating}>
-            {regenerating ? <Spinner className="size-4 animate-spin" /> : null}
-            {regenerating
-              ? "Writing"
-              : hasBrief
-                ? "Regenerate this brief"
-                : "Write this brief"}
-          </Button>
+          <input type="hidden" name="quotedCredits" value={regeneration.price ?? ""} />
+          <PricedSubmitButton
+            form={regeneration}
+            label={hasBrief ? "Regenerate this brief" : "Write this brief"}
+            pendingLabel="Writing"
+            variant="secondary"
+            size="sm"
+            creditsLeft={usage?.remainingCredits}
+          />
         </form>
         {/* #108: this button grounds only on the sources assigned here, so
             what it will draw on is said before it spends anything, including
@@ -438,18 +463,28 @@ export function SectionRow({
       <Dialog
         open={confirmingDelete}
         onClose={() => setConfirmingDelete(false)}
-        title={`Delete ${section.title}?`}
+        title={
+          chapter && deleteSummary
+            ? `Delete "${label}" and its ${deleteSummary.parts} part${deleteSummary.parts === 1 ? "" : "s"}?`
+            : `Delete ${moveLabel}?`
+        }
       >
+        {chapter && deleteSummary && deleteSummary.withWriting > 0 ? (
+          <p className="mb-3 rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
+            {`${deleteSummary.withWriting} of them have your writing. This can't be undone.`}
+          </p>
+        ) : null}
         <p className="text-ui leading-7 text-muted">
-          The section and its brief go. Sources stay in your library — only the
-          assignment to this section is removed.
+          {chapter
+            ? "The chapter, its brief and its parts go. Sources stay in your library — only their assignment to these parts is removed."
+            : "The part and its brief go. Sources stay in your library — only the assignment to this part is removed."}
         </p>
         {/* The promise ResearchNote.sectionId being SetNull actually keeps, and
             the migration test asserts. Stated here because a student deciding
             whether to delete needs to know their own writing survives. */}
         <p className="mt-3 rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
-          Any notes you filed under this section are kept. They return to the
-          project&apos;s note list.
+          Any notes you filed under {chapter ? "these parts" : "this part"} are
+          kept. They return to the project&apos;s note list.
         </p>
 
         <form
@@ -467,7 +502,7 @@ export function SectionRow({
             Keep it
           </Button>
           <Button type="submit" variant="danger" disabled={deleting}>
-            Delete section
+            {chapter ? "Delete chapter" : "Delete part"}
           </Button>
         </form>
       </Dialog>

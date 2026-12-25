@@ -1,4 +1,9 @@
 import {
+  UploadBar,
+  uploadStepText,
+  type FormUploadStep,
+} from "@/src/features/documents/ui/upload-progress";
+import {
   DocumentIcon,
   SpinnerIcon,
   XIcon,
@@ -8,6 +13,8 @@ type AttachmentCardProps = {
   title: string;
   subtitle?: string;
   loading?: boolean;
+  /** How far the upload is, while `loading`. */
+  step?: FormUploadStep | null;
   onRemove?: () => void;
 };
 
@@ -15,6 +22,7 @@ export function AttachmentCard({
   title,
   subtitle = "PDF",
   loading = false,
+  step = null,
   onRemove,
 }: AttachmentCardProps) {
   return (
@@ -28,9 +36,10 @@ export function AttachmentCard({
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-ui font-medium text-foreground">{title}</p>
-        <p className="text-label text-faint">
-          {loading ? "Uploading..." : subtitle}
+        <p className="text-label tabular-nums text-faint">
+          {step ? uploadStepText(step) : loading ? "Uploading..." : subtitle}
         </p>
+        {step ? <UploadBar step={step} className="mt-1" /> : null}
       </div>
       {onRemove ? (
         <button

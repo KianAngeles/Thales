@@ -1,4 +1,6 @@
+import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
+import type { QuizOffer, ReplacedQuiz } from "@/src/features/study-partner/domain/quiz-offer";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // The reply endpoint streams newline-delimited JSON. Both the full Study
@@ -6,14 +8,15 @@ import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 // parsed in exactly one place.
 //
 // Events are additive: a surface switches on the types it knows and ignores
-// the rest, so `quiz_pending` and `quiz_created` reach the workspace without
-// anything else having to change to keep working.
+// the rest.
 
 export type StudyPartnerStreamEvent =
   | { type: "chunk"; text: string }
   | { type: "meta"; provider: string; model: string; degradedGrounding: boolean }
-  // A quiz is being generated for this turn. Arrives before any text,
-  // because generation takes long enough that silence reads as failure.
+  // The reply is an offer to make a quiz, and this is what its button needs.
+  | { type: "quiz_offer"; offer: QuizOffer }
+  // An accepted offer's quiz is being generated. Sent at once, so the
+  // connection isn't silent while it is written.
   | { type: "quiz_pending"; documentTitle: string | null }
   // The quiz exists and is saved. Never emitted otherwise, so the action the
   // client renders from it can always be started.
@@ -28,7 +31,8 @@ export type StudyPartnerStreamEvent =
       documentId: string | null;
       documentTitle: string | null;
     }
-  | { type: "error"; message: string };
+  // With `replaces`, an offer refused for a quiz its button didn't warn about.
+  | { type: "error"; message: string; replaces?: ReplacedQuiz };
 
 export type SendStudyPartnerMessageInput = {
   message: string;
@@ -38,10 +42,6 @@ export type SendStudyPartnerMessageInput = {
   signal?: AbortSignal;
 };
 
-/**
- * Posts a message and yields each event as it arrives. An `error` event is
- * thrown rather than yielded, so callers only handle the happy path.
- */
 /** The request was refused because nobody is signed in, or onboarding is incomplete. */
 export class StudyPartnerAuthError extends Error {
   constructor(message: string) {
@@ -61,21 +61,106 @@ export class StudyPartnerLimitError extends Error {
   }
 }
 
-export async function* streamStudyPartnerMessage({
+/** A quiz offer that can't be accepted as it was shown. Nothing ran. */
+export class QuizOfferRefusedError extends Error {
+  /** The new price, when that is the reason. */
+  readonly quote: number | undefined;
+  /** The saved quiz to warn about, when that is the reason. */
+  readonly replaces: ReplacedQuiz | undefined;
+  /** It can never be accepted, so the message replaces the button. */
+  readonly closed: boolean;
+
+  constructor(
+    message: string,
+    { quote, replaces, closed = false }: { quote?: number; replaces?: ReplacedQuiz; closed?: boolean },
+  ) {
+    super(message);
+    this.name = "QuizOfferRefusedError";
+    this.quote = quote;
+    this.replaces = replaces;
+    this.closed = closed;
+  }
+}
+
+/**
+ * Posts a message and yields each event as it arrives. An `error` event is
+ * thrown rather than yielded, so callers only handle the happy path.
+ */
+export function streamStudyPartnerMessage({
   message,
   sessionId = "",
   documentId,
   surface,
   signal,
-}: SendStudyPartnerMessageInput): AsyncGenerator<
-  Exclude<StudyPartnerStreamEvent, { type: "error" }>,
-  void,
-  void
-> {
+}: SendStudyPartnerMessageInput) {
+  return postForEvents({ message, sessionId, documentId, surface }, signal);
+}
+
+export type AcceptedQuizReply = {
+  content: string;
+  provider: string | null;
+  model: string | null;
+  degradedGrounding: boolean;
+  quiz: QuizChatAction;
+};
+
+/** Presses the button under a quiz offer, and returns the reply it became. */
+export async function acceptQuizOffer({
+  messageId,
+  quotedCredits,
+  replacedQuiz,
+  onUsage,
+}: {
+  messageId: string;
+  /** The price on the button. The server refuses to spend more. */
+  quotedCredits: number;
+  /** The version of the saved quiz the student was warned about, if any. */
+  replacedQuiz: string | undefined;
+  onUsage: (usage: UsageSnapshot) => void;
+}): Promise<AcceptedQuizReply> {
+  const reply: Omit<AcceptedQuizReply, "quiz"> = {
+    content: "", provider: null, model: null, degradedGrounding: false,
+  };
+  let quiz: QuizChatAction | null = null;
+
+  try {
+    for await (const event of postForEvents({ acceptQuizOffer: messageId, quotedCredits, replacedQuiz })) {
+      if (event.type === "meta") {
+        reply.provider = event.provider;
+        reply.model = event.model;
+        reply.degradedGrounding = event.degradedGrounding;
+      } else if (event.type === "chunk") {
+        reply.content += event.text;
+      } else if (event.type === "quiz_created") {
+        quiz = event.quiz;
+      } else if (event.type === "usage") {
+        onUsage(event.usage);
+      }
+    }
+  } catch (error) {
+    // `fetch` and its reader throw a TypeError when the network goes away.
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+  }
+
+  if (!quiz) {
+    // The server carries on without the browser. Pressing again is safe: an
+    // offer that got its quiz shows it and charges nothing.
+    throw new Error("The connection was lost. Reload to see if your quiz was made.");
+  }
+
+  return { ...reply, quiz };
+}
+
+async function* postForEvents(
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+): AsyncGenerator<Exclude<StudyPartnerStreamEvent, { type: "error" }>, void, void> {
   const response = await fetch("/api/study-partner/messages", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ message, sessionId, documentId, surface }),
+    body: JSON.stringify(body),
     signal,
   });
 
@@ -83,7 +168,20 @@ export async function* streamStudyPartnerMessage({
     const payload = (await response.json().catch(() => null)) as {
       message?: string;
       usage?: UsageSnapshot;
+      quote?: number;
+      replaces?: ReplacedQuiz;
+      closed?: boolean;
     } | null;
+
+    if (payload?.message && (payload.closed || payload.quote !== undefined || payload.replaces)) {
+      throw new QuizOfferRefusedError(payload.message, payload);
+    }
+
+    // A removed student is still signed in, so signing in again wouldn't help.
+    // The message is the server's own constant.
+    if (response.status === 403 && payload?.message === inviteOnlyMessage) {
+      throw new Error(inviteOnlyMessage);
+    }
 
     // Typed rather than left to a string match on the message. This fires even
     // when the client thinks it is signed in — a refresh token can die while
@@ -135,7 +233,9 @@ export async function* streamStudyPartnerMessage({
       const event = JSON.parse(line) as StudyPartnerStreamEvent;
 
       if (event.type === "error") {
-        throw new Error(event.message);
+        throw event.replaces
+          ? new QuizOfferRefusedError(event.message, event)
+          : new Error(event.message);
       }
 
       yield event;

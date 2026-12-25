@@ -10,7 +10,7 @@ import {
   type ResearchSourceAccess,
 } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
-import { createPdfDocumentFromUpload } from "@/src/features/documents/server/uploads";
+import { finishPdfUpload } from "@/src/features/documents/server/uploads";
 import { documentGroundingSelect } from "@/src/features/documents/server/grounding";
 import { buildScannedPdfMessage } from "@/src/lib/ai/grounding/fallback";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
@@ -20,7 +20,7 @@ import type {
   TriageInput,
 } from "@/src/features/research/domain/schemas";
 import { deriveAccessTier } from "@/src/features/research/server/access-tier";
-import { renumberStatements } from "@/src/features/research/server/renumber";
+import { sourcePositionSql } from "@/src/features/research/server/renumber";
 import { findDiscoveredUploadMatch, type UploadMergeOffer } from "@/src/features/research/server/scholar/upload-match";
 
 // The source library.
@@ -243,7 +243,8 @@ export async function createSourceFromDocument(
 }
 
 export type AddUploadedSourceResult =
-  | CreateSourceResult
+  | Exclude<CreateSourceResult, { ok: true }>
+  | { ok: true; id: string; embeddedTitle?: string; reused?: boolean }
   | { ok: false; reason: "merge"; offer: UploadMergeOffer }
   | { ok: false; reason: "upload"; message: string }
   | { ok: false; reason: "invalid"; message: string };
@@ -251,27 +252,23 @@ export type AddUploadedSourceResult =
 /**
  * The whole add-by-upload flow, in one call.
  *
- * Reuses `createPdfDocumentFromUpload` rather than repeating it: the rate
- * limit, the 20 MB cap, content hashing, dedupe, storage, and the extraction
- * pass are the existing pipeline, unchanged. The only thing this adds is the
+ * Reuses `finishPdfUpload` rather than repeating it: the 20 MB cap, the
+ * student's space, content hashing, dedupe, and the extraction pass are the
+ * existing pipeline, unchanged. The only thing this adds is the
  * `DocumentOrigin.RESEARCH_SOURCE` tag from decision D1, which is what keeps
  * forty papers out of the student's own document library.
  */
 export async function addUploadedSource(
   userId: string,
   projectId: string,
-  formData: FormData,
+  file: { uploadId: string; title?: string },
 ): Promise<AddUploadedSourceResult> {
-  // Checked before the file is stored, so hitting the cap costs no storage
-  // object and leaves nothing to roll back.
+  // Checked before the upload is finished. At the cap, the caller closes it.
   if ((await countSources(userId, projectId)) >= MAX_SOURCES_PER_PROJECT) {
     return { ok: false, reason: "cap" };
   }
 
-  const upload = await createPdfDocumentFromUpload(
-    formData,
-    DocumentOrigin.RESEARCH_SOURCE,
-  );
+  const upload = await finishPdfUpload({ ...file, origin: DocumentOrigin.RESEARCH_SOURCE });
 
   if (upload.status === "invalid") {
     return {
@@ -307,12 +304,23 @@ export async function addUploadedSource(
   const offer = await findDiscoveredUploadMatch(userId, projectId, document);
   if (offer) return { ok: false, reason: "merge", offer };
 
-  return createSourceFromDocument(userId, {
+  const created = await createSourceFromDocument(userId, {
     projectId,
     documentId: document.id,
     title: document.title,
     extractionStatus: document.extractionStatus,
   });
+
+  // Only a file this upload extracted has one; a reused document keeps none,
+  // and the heading and file-name fallbacks apply instead.
+  if (!created.ok) return created;
+  // A reused document may carry a title the student chose, which the details
+  // step must not overwrite with a guess.
+  return {
+    ...created,
+    ...(upload.embeddedTitle ? { embeddedTitle: upload.embeddedTitle } : {}),
+    ...(upload.reused ? { reused: true } : {}),
+  };
 }
 
 /**
@@ -334,7 +342,18 @@ export async function applyExtractedMetadata(
   },
 ): Promise<boolean> {
   const result = await prisma.researchSource.updateMany({
-    where: { id: sourceId, userId },
+    // The write is conditional, and not by a parameter: the student may confirm
+    // or fill in this source while an AI pass is still running, and what they
+    // wrote must never be overwritten. Matches only a source that is still
+    // unconfirmed and has no authors, year or DOI.
+    where: {
+      id: sourceId,
+      userId,
+      metadataVerified: false,
+      year: null,
+      OR: [{ doi: null }, { doi: "" }],
+      AND: [{ OR: [{ authors: { equals: Prisma.DbNull } }, { authors: { equals: [] } }] }],
+    },
     data: {
       title: metadata.title,
       authors: metadata.authors,
@@ -443,33 +462,50 @@ export async function refreshAccessTier(
 }
 
 /**
- * Renumber the list, parking all sources below zero before assigning their
- * final positions. The unique index checks each statement, so writing final
- * positions directly would collide on a swap even inside a transaction.
+ * Renumber the list in two set-based statements (`sourcePositionSql`): every
+ * moving source parked below zero, then all final positions. The unique index
+ * checks each row, so writing final positions directly would collide on a
+ * swap even inside a transaction.
+ *
+ * Current positions are read first, so only the sources that move are written
+ * (a one-row move touches the rows between its two places, not the list).
  *
  * The array form of `$transaction`, per data-model.md §7: the transaction
  * pooler makes the interactive callback form unsafe, and this is a batched
- * statement set rather than a session. Every statement carries `userId` and
- * `projectId`, so an id belonging to someone else updates nothing instead of
- * reordering their library.
+ * statement set rather than a session. Every statement, and the read, carries
+ * `userId` and `projectId`, so an id belonging to someone else updates nothing
+ * instead of reordering their library.
  */
 export async function reorderSources(
   userId: string,
   projectId: string,
   orderedIds: string[],
 ): Promise<boolean> {
-  if (orderedIds.length === 0) {
-    return true;
+  // Every source of the project, not only the ones named: the order must be
+  // exactly that set, so a short, padded or foreign list writes nothing.
+  const rows = await prisma.researchSource.findMany({
+    where: { userId, projectId },
+    select: { id: true, position: true },
+  });
+  const known = new Set(rows.map(({ id }) => id));
+
+  if (
+    orderedIds.length !== rows.length ||
+    new Set(orderedIds).size !== orderedIds.length ||
+    !orderedIds.every((id) => known.has(id))
+  ) {
+    return false;
   }
 
-  await prisma.$transaction(
-    renumberStatements(orderedIds, (id, position) =>
-      prisma.researchSource.updateMany({
-        where: { id, projectId, userId },
-        data: { position },
-      }),
-    ),
+  const statements = sourcePositionSql(
+    { projectId, userId },
+    orderedIds,
+    new Map(rows.map(({ id, position }) => [id, position])),
   );
+
+  if (statements.length > 0) {
+    await prisma.$transaction(statements.map((sql) => prisma.$executeRaw(sql)));
+  }
 
   return true;
 }
@@ -503,10 +539,9 @@ export function getSourceCardBlocker(source: {
     status === DocumentExtractionStatus.FAILED
   ) {
     // The shared message, so a scanned PDF reads the same here as it does in
-    // chat. `geminiWasTried` is false: nothing has been attempted for this
-    // source, and R2-9 is where a direct Gemini read becomes an explicit,
+    // chat. Nothing has been attempted for this source, and R2-9 is where a direct Gemini read becomes an explicit,
     // cost-stated choice.
-    return buildScannedPdfMessage(source.title, false);
+    return buildScannedPdfMessage(source.title);
   }
 
   return null;
@@ -554,6 +589,15 @@ export async function saveSourceCard(
   return result.count > 0;
 }
 
+function needsCardWhere(userId: string, projectId: string) {
+  return {
+    projectId,
+    userId,
+    sourceCard: { equals: Prisma.DbNull },
+    document: { extractionStatus: DocumentExtractionStatus.READY },
+  } satisfies Prisma.ResearchSourceWhereInput;
+}
+
 /**
  * Sources that could have a card and do not.
  *
@@ -567,12 +611,7 @@ export async function listSourcesNeedingCards(
   projectId: string,
 ) {
   return prisma.researchSource.findMany({
-    where: {
-      projectId,
-      userId,
-      sourceCard: { equals: Prisma.DbNull },
-      document: { extractionStatus: DocumentExtractionStatus.READY },
-    },
+    where: needsCardWhere(userId, projectId),
     orderBy: { position: "asc" },
     select: {
       id: true,
@@ -580,6 +619,33 @@ export async function listSourcesNeedingCards(
       document: { select: { extractedText: true, extractionStatus: true } },
     },
   });
+}
+
+/**
+ * The same sources by id only, for counting and pricing them. A paper's text
+ * is tens of thousands of characters, and nothing that only counts needs it.
+ */
+export async function listSourceIdsNeedingCards(userId: string, projectId: string): Promise<string[]> {
+  const rows = await prisma.researchSource.findMany({
+    where: needsCardWhere(userId, projectId),
+    orderBy: { position: "asc" },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
+}
+
+/** Whether each of these sources (the caller's own, in this project) has a card. */
+export async function listOwnedSourceCardState(
+  userId: string,
+  projectId: string,
+  sourceIds: string[],
+) {
+  const rows = await prisma.researchSource.findMany({
+    where: { userId, projectId, id: { in: sourceIds } },
+    select: { id: true, sourceCard: true },
+  });
+
+  return rows.map((row) => ({ id: row.id, hasCard: row.sourceCard !== null }));
 }
 
 /**
@@ -603,7 +669,7 @@ export async function updateSourceCard(
       cardDegradedGrounding: false,
       // `cardPartialRead` is deliberately left as it was. A student checking
       // the card against the PDF has vouched for what it says, not read the
-      // middle the model never saw on its behalf.
+      // parts the model never saw on its behalf.
     },
   });
 

@@ -11,19 +11,26 @@ import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { prisma } from "@/src/lib/db/client";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
-import { MAX_SECTIONS_PER_PROJECT } from "@/src/features/research/domain/limits";
 import {
-  buildSynthesisDigest,
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
+import {
+  MAX_PARTS_PER_CHAPTER,
+  MAX_SECTIONS_PER_PROJECT,
+} from "@/src/features/research/domain/limits";
+import { isChapter } from "@/src/features/research/domain/outline-tree";
+import { menuParts } from "@/src/features/research/domain/template-parts";
+import {
   readSectionBrief,
   type SectionBrief,
 } from "@/src/features/research/domain/outline";
 import {
-  readGapAnalysis,
   readThemeMap,
 } from "@/src/features/research/domain/synthesis";
 import {
+  addPartSchema,
   assignNoteSchema,
   assignSourceSchema,
   createSectionSchema,
@@ -35,23 +42,25 @@ import {
   addedSectionWordTarget,
   defaultWordTarget,
   deriveSlot,
-  getTemplateSlots,
+  sectionWordTarget,
 } from "@/src/features/research/domain/templates";
 import { readOwnedProject } from "@/src/features/research/server/projects";
-import { listArtifacts } from "@/src/features/research/server/artifacts";
+import { getArtifact, listArtifacts } from "@/src/features/research/server/artifacts";
 import {
   assembleSectionPack,
   assembleSourcePack,
 } from "@/src/features/research/server/source-pack";
 import {
   createSkeleton,
-  outlineRequestSize,
   runOutlineBriefs,
   runSingleBrief,
-  type BriefTarget,
 } from "@/src/features/research/server/outline";
 import {
-  createSection,
+  addStandardParts,
+  refreshFindingsParts,
+  refreshThemeParts,
+  createChapter,
+  createPart,
   deleteSection,
   listSections,
   renameSection,
@@ -62,7 +71,14 @@ import {
   setWordTarget,
   updateBrief,
 } from "@/src/features/research/server/sections";
-import { getErrorMessage } from "@/src/lib/errors";
+import { briefPrice, outlinePrice } from "@/src/features/research/server/prices";
+import {
+  briefInputFor,
+  briefTargets,
+  outlineInputFor,
+} from "@/src/features/research/server/run-inputs";
+import { getErrorMessage, PublicError } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // Building the outline, and everything a student can do to it afterwards.
 //
@@ -85,6 +101,10 @@ export type OutlineFormState = {
   alreadyPresent?: boolean;
   /** Briefs skipped because the student had edited them. */
   preservedEdits?: number;
+  /** A neutral outcome to show, e.g. "Added 2 parts." or "Already up to date." */
+  notice?: string;
+  /** Today's price, sent back when it is above the one the student was shown. */
+  quote?: number;
 };
 
 /**
@@ -110,10 +130,13 @@ export async function createOutlineAction(
     return { message: "That project could not be found." };
   }
 
+  // After Synthesis, the literature chapter starts with a part per theme.
+  const themeArtifact = await getArtifact(appUser.id, projectId, ResearchArtifactKind.THEME_MAP);
   const result = await createSkeleton(appUser.id, {
     projectId,
     template: project.template,
     wordTarget: defaultWordTarget(project.level, project.paperType),
+    themeNames: themeArtifact ? readThemeMap(themeArtifact.content).themes.map((theme) => theme.name) : [],
   });
 
   if (!result) {
@@ -128,55 +151,14 @@ export async function createOutlineAction(
   };
 }
 
-/**
- * The pack, the digest, and the targets one brief generation needs.
- *
- * `sectionId` decides the grounding (#108, approved 21 September 2026):
- * with it, only the sources assigned to that section, and only the synthesis
- * claims those sources wholly support; without it, the whole project pack.
- */
-async function buildBriefInput(
-  userId: string,
-  projectId: string,
-  targets: BriefTarget[],
-  sectionId?: string,
-) {
-  const [project, pack, artifacts] = await Promise.all([
-    readOwnedProject(userId, projectId),
+/** What a brief run reads besides the outline: its pack and the synthesis. */
+async function readBriefGrounding(userId: string, projectId: string, sectionId?: string) {
+  const [pack, artifacts] = await Promise.all([
     sectionId
       ? assembleSectionPack(userId, projectId, sectionId)
       : assembleSourcePack(userId, projectId),
     listArtifacts(userId, projectId),
   ]);
-
-  if (!project) {
-    return null;
-  }
-
-  // Renumbered against *this* pack rather than reusing the ids the artifact
-  // stored: a source excluded from this pack shifts every index after it, and a
-  // digest citing the old numbering would hand the model markers that resolve
-  // to the wrong paper.
-  const packIndexById = new Map(
-    pack.packed.map((entry) => [entry.id, entry.index]),
-  );
-
-  const themeMap = artifacts.find(
-    (artifact) => artifact.kind === ResearchArtifactKind.THEME_MAP,
-  );
-  const gapAnalysis = artifacts.find(
-    (artifact) => artifact.kind === ResearchArtifactKind.GAP_ANALYSIS,
-  );
-
-  const digest =
-    themeMap || gapAnalysis
-      ? buildSynthesisDigest(
-          readThemeMap(themeMap?.content),
-          readGapAnalysis(gapAnalysis?.content),
-          packIndexById,
-          { requireEverySource: sectionId !== undefined },
-        )
-      : "";
 
   const degraded = await prisma.researchSource.count({
     where: {
@@ -186,50 +168,7 @@ async function buildBriefInput(
     },
   });
 
-  return {
-    project,
-    degraded: degraded > 0,
-    input: {
-      sections: targets,
-      packed: pack.packed,
-      pack: pack.pack,
-      researchQuestion: project.researchQuestion,
-      field: project.field,
-      level: project.level,
-      paperType: project.paperType,
-      synthesisDigest: digest,
-      ...(sectionId
-        ? { sectionScope: { hasSynthesis: Boolean(themeMap || gapAnalysis) } }
-        : {}),
-    },
-  };
-}
-
-function toTargets(
-  sections: Array<{ id: string; slot: string; title: string; order: number }>,
-  template: Parameters<typeof getTemplateSlots>[0],
-): BriefTarget[] {
-  const bySlot = new Map(
-    getTemplateSlots(template).map((slot) => [slot.slot, slot]),
-  );
-
-  return sections.map((section) => {
-    const slot = bySlot.get(section.slot);
-
-    return {
-      id: section.id,
-      slot: section.slot,
-      title: section.title,
-      order: section.order,
-      // A section the student added has no template entry, so it gets a generic
-      // structural purpose rather than nothing. The model still writes its
-      // argument and its literature points; only this framing is absent.
-      purpose:
-        slot?.purpose ??
-        "A section the student added themselves. Infer what it has to accomplish from its title and its position in the paper.",
-      avoid: slot?.avoid ?? "Anything another section already covers.",
-    };
-  });
+  return { pack, artifacts, degraded: degraded > 0 };
 }
 
 /**
@@ -255,10 +194,7 @@ export async function generateBriefsAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
-    };
+    return { message: aiNotSetUp("outline").message };
   }
 
   const project = await readOwnedProject(appUser.id, projectId);
@@ -276,24 +212,39 @@ export async function generateBriefsAction(
     };
   }
 
-  const sections = await listSections(appUser.id, projectId);
+  // One brief per chapter (piece 2a): parts inherit their chapter's brief, so
+  // the call does not grow with the number of parts.
+  const chapters = (await listSections(appUser.id, projectId)).filter(isChapter);
 
-  if (sections.length === 0) {
+  if (chapters.length === 0) {
     return {
       message:
         "Create the outline first. There are no sections to write briefs for, so nothing was generated.",
     };
   }
 
-  const prepared = await buildBriefInput(
-    appUser.id,
-    projectId,
-    toTargets(sections, project.template),
-  );
-
-  if (!prepared) {
-    return { message: "That project could not be found." };
+  // Known before anything is spent: every new brief would be thrown away.
+  if (!replaceEdits && chapters.every((chapter) => chapter.briefEditedAt !== null)) {
+    return {
+      message:
+        "You edited every brief, so your versions were kept and nothing was spent. To write new ones, tick “Replace the briefs I edited too”, or regenerate one section.",
+    };
   }
+
+  const grounding = await readBriefGrounding(appUser.id, projectId);
+  const input = outlineInputFor(
+    project,
+    grounding.pack,
+    grounding.artifacts,
+    briefTargets(chapters, project.template),
+  );
+  const estimate = outlinePrice(input);
+
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
+
+  let preservedEdits: number;
 
   try {
     const metered = await runMetered(
@@ -302,34 +253,41 @@ export async function generateBriefsAction(
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
-        estimate: estimatePromptGeneration(outlineRequestSize(prepared.input)),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       // Inside the callback rather than beside it: called next to runMetered the
       // allowance would be checked while the request was already away.
-      async () =>
-        runOutlineBriefs(
-          prepared.input,
+      async () => {
+        const run = await runOutlineBriefs(
+          input,
           (await readPreferences(appUser.id)).preferredProvider,
-          prepared.degraded,
-        ),
+          grounding.degraded,
+        );
+        // Saved in here, so briefs that can't be kept cost nothing.
+        const written = await saveBriefs(
+          appUser.id,
+          [...run.briefs.entries()].map(([sectionId, brief]) => ({
+            sectionId,
+            brief: brief as unknown as Prisma.InputJsonValue,
+          })),
+          { preserveEdited: !replaceEdits },
+        );
+
+        if (written === 0) {
+          throw new PublicError(
+            "None of the new briefs could be saved: every chapter was deleted, or has a brief you edited. Nothing was spent.",
+            "CONFLICT",
+          );
+        }
+
+        return run.briefs.size - written;
+      },
     );
 
-    const run = metered.value;
-    const written = await saveBriefs(
-      appUser.id,
-      [...run.briefs.entries()].map(([sectionId, brief]) => ({
-        sectionId,
-        brief: brief as unknown as Prisma.InputJsonValue,
-      })),
-      { preserveEdited: !replaceEdits },
-    );
-
-    revalidatePath(`/research/${projectId}`);
-
-    return {
-      saved: true,
-      preservedEdits: run.briefs.size - written,
-    };
+    preservedEdits = metered.value;
   } catch (error) {
     // A usage limit, a fabricated citation, or an unreadable response all arrive
     // here and leave as the form's normal message. The outline itself is
@@ -341,6 +299,10 @@ export async function generateBriefsAction(
       ),
     };
   }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true, preservedEdits };
 }
 
 /**
@@ -364,10 +326,7 @@ export async function regenerateBriefAction(
   }
 
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating briefs.",
-    };
+    return { message: aiNotSetUp("outline").message };
   }
 
   const project = await readOwnedProject(appUser.id, projectId);
@@ -396,49 +355,54 @@ export async function regenerateBriefAction(
   // Only this section's assigned sources (#108). A section with none still
   // gets a brief, structural only and marked so; the row says that before
   // the button is pressed.
-  const prepared = await buildBriefInput(
-    appUser.id,
-    projectId,
-    toTargets([section], project.template),
-    section.id,
+  const grounding = await readBriefGrounding(appUser.id, projectId, section.id);
+  const input = briefInputFor(
+    project,
+    grounding.pack,
+    grounding.artifacts,
+    briefTargets([section], project.template, sections)[0]!,
   );
+  const estimate = briefPrice(input);
 
-  if (!prepared) {
-    return { message: "That project could not be found." };
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
   }
 
   try {
-    const metered = await runMetered(
+    await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
-        estimate: estimatePromptGeneration(outlineRequestSize(prepared.input)),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
-      async () =>
-        runSingleBrief(
-          prepared.input,
+      async () => {
+        const run = await runSingleBrief(
+          input,
           (await readPreferences(appUser.id)).preferredProvider,
-          prepared.degraded,
-        ),
+          grounding.degraded,
+        );
+        // An explicit regeneration of one brief replaces it, edit or not: the
+        // student pressed the button on that section, which is the consent the
+        // whole-outline path cannot assume.
+        const written = await saveBriefs(
+          appUser.id,
+          [...run.briefs.entries()].map(([id, brief]) => ({
+            sectionId: id,
+            brief: brief as unknown as Prisma.InputJsonValue,
+          })),
+          { preserveEdited: false },
+        );
+
+        if (written === 0) {
+          throw new PublicError("That section could not be found.", "NOT_FOUND");
+        }
+      },
     );
-
-    // An explicit regeneration of one brief replaces it, edit or not: the
-    // student pressed the button on that section, which is the consent the
-    // whole-outline path cannot assume.
-    await saveBriefs(
-      appUser.id,
-      [...metered.value.briefs.entries()].map(([id, brief]) => ({
-        sectionId: id,
-        brief: brief as unknown as Prisma.InputJsonValue,
-      })),
-      { preserveEdited: false },
-    );
-
-    revalidatePath(`/research/${projectId}`);
-
-    return { saved: true };
   } catch (error) {
     return {
       message: getErrorMessage(
@@ -447,6 +411,10 @@ export async function regenerateBriefAction(
       ),
     };
   }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true };
 }
 
 // --- Free operations -------------------------------------------------------
@@ -469,7 +437,7 @@ export async function addSectionAction(
     };
   }
 
-  const [existing, project] = await Promise.all([
+  const [sections, project] = await Promise.all([
     listSections(appUser.id, parsed.data.projectId),
     readOwnedProject(appUser.id, parsed.data.projectId),
   ]);
@@ -478,16 +446,20 @@ export async function addSectionAction(
     return { message: "That project could not be found." };
   }
 
-  // A ceiling on what one generation has to write briefs for. Named rather than
-  // silent: a student at the cap is told, not left with a button that does
-  // nothing.
+  // Chapters: briefs are written one per chapter, so chapters are what bound
+  // the outline call (piece 2a). Named rather than silent: a student at the
+  // cap is told, not left with a button that does nothing.
+  const existing = sections.filter(isChapter);
+
   if (existing.length >= MAX_SECTIONS_PER_PROJECT) {
     return {
-      message: `An outline holds up to ${MAX_SECTIONS_PER_PROJECT} sections. Delete one before adding another.`,
+      message: `An outline holds up to ${MAX_SECTIONS_PER_PROJECT} chapters. Delete one before adding another.`,
     };
   }
 
-  const created = await createSection(appUser.id, {
+  // A section added by hand is a chapter with one "Chapter opening" part, so
+  // there is somewhere to write straight away.
+  const created = await createChapter(appUser.id, {
     projectId: parsed.data.projectId,
     // Derived, never typed: `slot` is a key, and a custom section must not
     // silently acquire a template slot's meaning by being named after it.
@@ -517,7 +489,176 @@ export async function addSectionAction(
 
   revalidatePath(`/research/${parsed.data.projectId}`);
 
+  // The opening, not the chapter: callers open what they get back for writing.
+  return { saved: true, createdSectionId: created.opening.id };
+}
+
+/**
+ * Add one part to a chapter: a template part from the chapter's Add-part menu
+ * (Objectives, say), or a custom part with a title. Free.
+ */
+export async function addPartAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const parsed = addPartSchema.safeParse({
+    projectId: formData.get("projectId"),
+    chapterId: formData.get("chapterId"),
+    slot: formData.get("slot") || undefined,
+    title: formData.get("title") || undefined,
+  });
+
+  if (!parsed.success) {
+    return {
+      message: parsed.error.issues[0]?.message ?? "That part could not be added.",
+    };
+  }
+
+  const { projectId, chapterId } = parsed.data;
+  const [sections, project] = await Promise.all([
+    listSections(appUser.id, projectId),
+    readOwnedProject(appUser.id, projectId),
+  ]);
+  const chapter = sections.find((section) => section.id === chapterId && isChapter(section));
+
+  if (!project || !chapter) {
+    return { message: "That chapter could not be found." };
+  }
+
+  const parts = sections.filter((section) => section.parentId === chapter.id);
+
+  if (parts.length >= MAX_PARTS_PER_CHAPTER) {
+    return {
+      message: `A chapter holds up to ${MAX_PARTS_PER_CHAPTER} parts. Delete one before adding another.`,
+    };
+  }
+
+  let part: { slot: string; title: string; wordTarget: number | null };
+
+  if ("slot" in parsed.data) {
+    const slot = parsed.data.slot;
+    const offered = menuParts(project.template, chapter.slot).find((entry) => entry.slot === slot);
+
+    if (!offered) {
+      return { message: "That part is not one this chapter offers." };
+    }
+
+    if (parts.some((existing) => existing.slot === offered.slot)) {
+      return { message: `This chapter already has ${offered.title}.` };
+    }
+
+    part = {
+      slot: offered.slot,
+      title: offered.title,
+      wordTarget: chapter.wordTarget ? sectionWordTarget(offered.wordShare, chapter.wordTarget) : null,
+    };
+  } else {
+    // Derived, never typed, for the same reason as a hand-added section.
+    part = {
+      slot: deriveSlot(parsed.data.title, randomUUID().slice(0, 8)),
+      title: parsed.data.title,
+      wordTarget: null,
+    };
+  }
+
+  const created = await createPart(appUser.id, { chapterId: chapter.id, ...part });
+
+  if (!created) {
+    return { message: "That chapter could not be found." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
   return { saved: true, createdSectionId: created.id };
+}
+
+/**
+ * "Add standard parts": the chapter's template parts it does not have yet.
+ * Free — no AI call — so the button carries no cost line.
+ */
+export async function addStandardPartsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const chapterId = String(formData.get("chapterId") ?? "").trim();
+
+  if (!projectId || !chapterId) {
+    return { message: "Chapter reference is missing." };
+  }
+
+  const sections = await listSections(appUser.id, projectId);
+  const chapter = sections.find((section) => section.id === chapterId && isChapter(section));
+
+  if (!chapter) {
+    return { message: "That chapter could not be found." };
+  }
+
+  const result = await addStandardParts(appUser.id, chapter.id);
+
+  if (!result) {
+    return { message: "That chapter could not be found." };
+  }
+
+  if (result.created === 0) {
+    return { message: "This chapter already has its standard parts." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true };
+}
+
+/** "Added 1 part." / "Added 3 parts." */
+function addedNotice(count: number): string {
+  return `Added ${count} ${count === 1 ? "part" : "parts"}.`;
+}
+
+async function refreshAction(
+  formData: FormData,
+  refresh: (userId: string, chapterId: string) => Promise<{ created: number } | null>,
+): Promise<OutlineFormState> {
+  const appUser = await requireOnboardedAppUser();
+  const projectId = String(formData.get("projectId") ?? "").trim();
+  const chapterId = String(formData.get("chapterId") ?? "").trim();
+
+  if (!projectId || !chapterId) {
+    return { message: "Chapter reference is missing." };
+  }
+
+  const sections = await listSections(appUser.id, projectId);
+  const chapter = sections.find((section) => section.id === chapterId && isChapter(section));
+  const result = chapter ? await refresh(appUser.id, chapter.id) : null;
+
+  if (!result) {
+    return { message: "That chapter could not be refreshed." };
+  }
+
+  if (result.created === 0) {
+    return { notice: "Already up to date." };
+  }
+
+  revalidatePath(`/research/${projectId}`);
+
+  return { saved: true, notice: addedNotice(result.created) };
+}
+
+/** "Refresh from Synthesis": free, adds parts only (piece 2b). */
+export async function refreshThemePartsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  return refreshAction(formData, refreshThemeParts);
+}
+
+/** "Refresh from questions": free, adds parts only (piece 2b). */
+export async function refreshFindingsPartsAction(
+  _prevState: OutlineFormState,
+  formData: FormData,
+): Promise<OutlineFormState> {
+  return refreshAction(formData, refreshFindingsParts);
 }
 
 export async function renameSectionAction(
@@ -593,7 +734,14 @@ export async function reorderSectionsAction(
 
   const orderedIds = rawOrder.split(",").filter((id) => id.length > 0);
 
-  await reorderSections(appUser.id, projectId, orderedIds);
+  // Refused when the order would split a chapter from its parts, or does not
+  // name exactly this outline's rows (piece 2a).
+  if (!(await reorderSections(appUser.id, projectId, orderedIds))) {
+    return {
+      message: "That order would separate a part from its chapter, so nothing moved.",
+    };
+  }
+
   revalidatePath(`/research/${projectId}`);
 
   return { saved: true };

@@ -59,7 +59,7 @@ function isKnownPublicError(
   );
 }
 
-function redactDiagnostic(value: string) {
+export function redactDiagnostic(value: string) {
   return value
     .replace(/\b(?:AIza|sk-|gsk_)[A-Za-z0-9_-]{12,}\b/g, "[REDACTED_KEY]")
     .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")

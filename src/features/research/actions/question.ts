@@ -5,7 +5,10 @@ import { UsageFeature, type AiProvider } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
-import { estimatePromptGeneration } from "@/src/features/usage/domain/estimates";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
 import { runMetered } from "@/src/features/usage/server/meter";
 import {
   saveQuestionSchema,
@@ -19,11 +22,13 @@ import {
   saveQuestion,
   saveTopic,
 } from "@/src/features/research/server/projects";
+import { coachPrice } from "@/src/features/research/server/prices";
 import {
-  coachRequestSize,
   runQuestionCoach,
+  type CoachRun,
 } from "@/src/features/research/server/question-coach";
-import { getErrorMessage } from "@/src/lib/errors";
+import { getErrorMessage, PublicError } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 // The two entry points of the Question phase: ask the coach, and save what the
 // student settled on.
@@ -54,6 +59,8 @@ export type QuestionCoachFormState = {
   /** Shown with the result, matching how the rest of the app attributes output. */
   provider?: AiProvider;
   model?: string;
+  /** Today's price, sent back when it is above the one the student was shown. */
+  quote?: number;
 };
 
 export async function runQuestionCoachAction(
@@ -82,8 +89,7 @@ export async function runQuestionCoachAction(
   if (!isAnyChatProviderConfigured()) {
     return {
       topic,
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before running the coach.",
+      message: aiNotSetUp("question-coach").message,
     };
   }
 
@@ -106,9 +112,16 @@ export async function runQuestionCoachAction(
     paperType: project.paperType,
     level: project.level,
   };
+  const estimate = coachPrice(coachInput);
+
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { topic, message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
+
+  let run: CoachRun | undefined;
 
   try {
-    const metered = await runMetered(
+    await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
@@ -116,43 +129,40 @@ export async function runQuestionCoachAction(
         // Priced from the prompt the run sends (#101). ADVICE level means only
         // project metadata is in context, but the rules around it are already
         // longer than the flat scaffolding `documents: []` used to assume.
-        estimate: estimatePromptGeneration(coachRequestSize(coachInput)),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       // Inside the callback, not beside it. Called next to runMetered, the
       // allowance would be checked while the request was already away, which
       // is the one thing obligation 6 in §2 exists to prevent.
-      async () =>
-        runQuestionCoach(
+      async () => {
+        run = await runQuestionCoach(
           coachInput,
           (await readPreferences(appUser.id)).preferredProvider,
-        ),
+        );
+
+        // Kept so a reload does not spend another generation getting it back:
+        // one run is one of the eighteen daily Gemini requests risk 1 in §12
+        // warns about. The topic goes in with it, which is what lets the panel
+        // later say these were proposals for a topic that has since changed.
+        //
+        // In here, so a run that couldn't be kept costs nothing.
+        if (!(await saveCoachRun(appUser.id, project.id, { topic, ...run.value }))) {
+          throw new PublicError("That project could not be found.", "NOT_FOUND");
+        }
+      },
     );
-
-    // runMetered wraps what the callback returned; the coach run is inside.
-    const run = metered.value;
-
-    // Kept so a reload does not spend another generation getting it back:
-    // one run is one of the eighteen daily Gemini requests risk 1 in §12
-    // warns about. The topic goes in with it, which is what lets the panel
-    // later say these were proposals for a topic that has since changed.
-    //
-    // Its own try: the student has already paid for this generation, and a
-    // failed write costs them the reload. Refusing to show what was
-    // generated because it could not be filed would cost them the run.
-    try {
-      await saveCoachRun(appUser.id, project.id, { topic, ...run.value });
-    } catch (error) {
+  } catch (error) {
+    // Refusing to show what was generated because it could not be filed would
+    // cost the student the run, so it is shown, free. Not when the project was
+    // deleted: shown then, the coach would be free as often as they like.
+    if (run && !(error instanceof PublicError)) {
       console.error("[research.coach] could not persist a completed run:", error);
+      return coachAnswer(topic, run);
     }
 
-    return {
-      topic,
-      result: run.value,
-      generatedAt: new Date(),
-      provider: run.provider,
-      model: run.model,
-    };
-  } catch (error) {
     // A usage limit arrives here like any other failure and leaves as the
     // form's normal { message }. It is not an exception the page should crash
     // on — the meter already wrote the sentence a student needs.
@@ -164,6 +174,18 @@ export async function runQuestionCoachAction(
       ),
     };
   }
+
+  return coachAnswer(topic, run!);
+}
+
+function coachAnswer(topic: string, run: CoachRun): QuestionCoachFormState {
+  return {
+    topic,
+    result: run.value,
+    generatedAt: new Date(),
+    provider: run.provider,
+    model: run.model,
+  };
 }
 
 // --- Saving the question ---------------------------------------------------

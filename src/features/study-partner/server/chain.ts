@@ -3,13 +3,12 @@ import "server-only";
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import {
-  buildScannedPdfMessage,
   resolveFallbackGrounding,
   truncateGrounding,
   type AiDocumentContext,
   type FallbackGrounding,
 } from "@/src/lib/ai/grounding/fallback";
-import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
+import { groundingFor, tooLargeFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
   geminiChatModel,
   generateGeminiText,
@@ -24,18 +23,24 @@ import {
   type ChatCompletionMessage,
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
-import { groundingRule } from "@/src/lib/ai/grounding/level";
 import {
+  aiNotSetUp,
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
-import { studentNameRule } from "@/src/lib/ai/prompt/student-name";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type {
   GroundingLevel,
   PreferredProvider,
 } from "@/src/features/settings/domain/defaults";
-import { toMessage } from "@/src/lib/errors";
+import {
+  buildFallbackDraftMessages,
+  houseStyleRules,
+  turnFits,
+} from "@/src/features/study-partner/server/draft-prompt";
+import { redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Gemini answers first because it is the only provider here that can read
 // an uploaded PDF directly. Groq and OpenRouter are text-only stand-ins
@@ -46,7 +51,13 @@ import { toMessage } from "@/src/lib/errors";
  * generation chain, which grounds its providers the same way. */
 export type StudyPartnerDocumentContext = AiDocumentContext;
 
-export type StudyPartnerChainInput = {
+/** The same turn over less material. */
+export type SmallerTurn = {
+  history: Array<{ role: "USER" | "ASSISTANT"; content: string }>;
+  document: StudyPartnerDocumentContext;
+};
+
+export type StudyPartnerChainInput<T extends SmallerTurn = SmallerTurn> = {
   message: string;
   history: Array<{ role: "USER" | "ASSISTANT"; content: string }>;
   document?: StudyPartnerDocumentContext | undefined;
@@ -72,94 +83,33 @@ export type StudyPartnerChainInput = {
   displayName?: string | null | undefined;
   /** Research chat preserves a usable partial answer when a provider cuts off. */
   checkCompletion?: boolean;
+  /**
+   * Stream a text-only provider's first answer as it is written, without the
+   * second call that rewrites it into house style. Research chat sets it: the
+   * rewrite can change the citation labels the reply is stored with.
+   */
+  skipReformat?: boolean;
+  /**
+   * Given, this turn's material is never cut to fit. A provider too small for
+   * all of it waits until every other has failed, and is then sent the first
+   * of these it can carry: largest first. Omitted, a document is cut to fit.
+   */
+  smaller?: () => readonly T[];
 };
 
-export type StudyPartnerChainEvent =
+export type StudyPartnerChainEvent<T extends SmallerTurn = SmallerTurn> =
   | {
       type: "meta";
       provider: AiProvider;
       model: string;
       degradedGrounding: boolean;
+      /** The one of `smaller` that was sent, when all of it did not fit. */
+      sent?: T;
     }
   | { type: "chunk"; text: string };
 
 export function isAnyChatProviderConfigured() {
   return Boolean(isGeminiConfigured() || getGroqProvider() || getOpenRouterProvider());
-}
-
-const houseStyleRules = [
-  "- Use **bold** only for key terms or the direct answer, never for whole sentences.",
-  "- Use a bullet or numbered list for enumerations of 3 or more items; keep short answers as plain prose.",
-  "- Use ### headings only when the answer has multiple genuinely distinct sections; never use a heading for a short answer.",
-  "- Use a fenced code block only for real code, commands, or formulas, never for prose.",
-  "- Never nest lists more than one level deep.",
-];
-
-// Small models follow a demonstrated style far more reliably than a list of
-// rules, so the draft call gets one worked example of the house voice.
-const houseStyleExample = {
-  question: "What is the difference between mitosis and meiosis?",
-  answer: [
-    "**Mitosis** produces two genetically identical diploid cells, while **meiosis** produces four genetically distinct haploid cells.",
-    "",
-    "The differences that matter most for exams:",
-    "",
-    "- **Number of divisions** — mitosis runs one division; meiosis runs two.",
-    "- **Daughter cells** — 2 identical cells versus 4 non-identical cells.",
-    "- **Chromosome number** — stays diploid versus halving to haploid.",
-    "- **Purpose** — growth and tissue repair versus producing gametes.",
-    "",
-    "Crossing over occurs only in meiosis I, which is what makes the resulting cells genetically distinct.",
-  ].join("\n"),
-};
-
-function buildFallbackDraftMessages(
-  input: StudyPartnerChainInput,
-  grounding: FallbackGrounding,
-): ChatCompletionMessage[] {
-  const nameRule = studentNameRule(input.displayName);
-  const systemLines = [
-    "You are Thales Study Partner, an AI study assistant inside a document-centered workspace.",
-    "Be clear, practical, and academically grounded.",
-    "",
-    "Rules:",
-    "- If document material is provided below, stay grounded in it and say plainly when the answer is not supported by that material.",
-    "- If no document material is provided, answer in general study mode and do not claim to have read a document.",
-    "- Never invent citations or facts.",
-    // The student's own choice about how far a reply may stray. Only stated
-    // when there is a document to stray from; with nothing attached it would
-    // be an instruction about a source that does not exist.
-    ...(grounding.kind === "text" ? [groundingRule(input.grounding)] : []),
-    // Unlike grounding, this holds whether or not a document is attached.
-    ...(nameRule ? [nameRule] : []),
-    "",
-    "Your reply is rendered as Markdown. Match the formatting of the example exchange:",
-    ...houseStyleRules,
-  ];
-
-  if (grounding.kind === "text") {
-    systemLines.push(
-      "",
-      "The following material is from the document the student attached. Treat it as the source of truth.",
-      "",
-      grounding.text,
-    );
-  }
-
-  if (input.navigation) {
-    systemLines.push("", input.navigation);
-  }
-
-  return [
-    { role: "system", content: systemLines.join("\n") },
-    { role: "user", content: houseStyleExample.question },
-    { role: "assistant", content: houseStyleExample.answer },
-    ...input.history.map<ChatCompletionMessage>((entry) => ({
-      role: entry.role === "USER" ? "user" : "assistant",
-      content: entry.content,
-    })),
-    { role: "user", content: input.message },
-  ];
 }
 
 function buildReformatMessages(draft: string): ChatCompletionMessage[] {
@@ -218,6 +168,7 @@ function buildGeminiDocumentInput(document: StudyPartnerDocumentContext) {
     summary: document.summary ?? undefined,
     fileName: document.fileName,
     file: document.file,
+    hasOwnRules: document.hasOwnRules,
   };
 }
 
@@ -239,9 +190,6 @@ async function* runFallbackAttempt(
   input: StudyPartnerChainInput,
   grounding: FallbackGrounding,
 ) {
-  // Draft first, then a second pass on the same model that rewrites the
-  // draft into house style. The draft is not streamed to the user because
-  // the reformat pass is what they should actually see.
   // Fitted to this provider's request cap (#95). The history and the message
   // count against it too, so a long conversation leaves less room for the
   // document — which is why this is measured per call rather than once.
@@ -250,6 +198,27 @@ async function* runFallbackAttempt(
         buildFallbackDraftMessages(input, candidate),
       )
     : grounding;
+
+  if (input.skipReformat) {
+    let started = false;
+    for await (const chunk of streamChat(provider, buildFallbackDraftMessages(input, fitted), {
+      temperature: 0.5,
+      maxTokens: 2048,
+      checkCompletion: input.checkCompletion,
+    })) {
+      // Blank space is not an answer yet: a reply of nothing else stays empty,
+      // so the chain moves to the next provider.
+      const text = started ? chunk : chunk.trimStart();
+      if (!text) continue;
+      started = true;
+      yield text;
+    }
+    return;
+  }
+
+  // Draft first, then a second pass on the same model that rewrites the
+  // draft into house style. The draft is not streamed to the user because
+  // the reformat pass is what they should actually see.
   let draftFinish: string | undefined;
   const draft = await completeChat(
     provider,
@@ -293,17 +262,27 @@ async function* runFallbackAttempt(
   }
 }
 
-type Attempt = {
+async function* refuse(error: Error): AsyncGenerator<string, void, void> {
+  throw error;
+}
+
+type Attempt<T> = {
   provider: AiProvider;
   label: string;
   model: string;
   degradedGrounding: boolean;
   requiresFallbackGrounding: boolean;
+  /** Too small for the whole turn, so it goes after every provider that is not. */
+  tooSmall?: boolean;
+  sent?: T | undefined;
   run: () => AsyncGenerator<string, void, void>;
 };
 
-function buildAttempts(input: StudyPartnerChainInput, grounding: FallbackGrounding) {
-  const attempts: Attempt[] = [];
+async function buildAttempts<T extends SmallerTurn>(
+  input: StudyPartnerChainInput<T>,
+  grounding: FallbackGrounding,
+) {
+  const attempts: Attempt<T>[] = [];
 
   if (isGeminiConfigured()) {
     attempts.push({
@@ -322,50 +301,60 @@ function buildAttempts(input: StudyPartnerChainInput, grounding: FallbackGroundi
       continue;
     }
 
+    const tooSmall = input.smaller !== undefined && !turnFits(provider, input);
+    const sent = tooSmall
+      ? input.smaller?.().find((turn) => turnFits(provider, { ...input, ...turn }))
+      : undefined;
+
     attempts.push({
+      tooSmall,
+      sent,
       provider: provider.id,
       label: provider.label,
       model: provider.model,
       degradedGrounding: grounding.kind === "text" ? grounding.degraded : false,
       requiresFallbackGrounding: true,
-      run: () => runFallbackAttempt(provider, input, grounding),
+      run: () => {
+        if (sent) {
+          return runFallbackAttempt(provider, { ...input, ...sent }, resolveFallbackGrounding(sent.document));
+        }
+
+        return tooSmall
+          ? refuse(tooLargeFor(provider, "this question's papers"))
+          : runFallbackAttempt(provider, input, grounding);
+      },
     });
   }
 
   // Sorted, not assembled in order: the preference moves the queue and cannot
   // shorten it. Turning fallback off is the one thing this setting must never
-  // be able to do.
-  return orderAttemptsByPreference(attempts, input.preferredProvider);
+  // be able to do. Only the day's Gemini limit takes an attempt away.
+  const ordered = await attemptsForTurn(attempts, input.preferredProvider, input.document);
+
+  return [...ordered.filter((attempt) => !attempt.tooSmall), ...ordered.filter((attempt) => attempt.tooSmall)];
 }
 
-export async function* streamStudyPartnerReply(
-  input: StudyPartnerChainInput,
-): AsyncGenerator<StudyPartnerChainEvent, void, void> {
+export async function* streamStudyPartnerReply<T extends SmallerTurn>(
+  input: StudyPartnerChainInput<T>,
+): AsyncGenerator<StudyPartnerChainEvent<T>, void, void> {
   const grounding = resolveFallbackGrounding(input.document);
-  const attempts = buildAttempts(input, grounding);
+  const attempts = await buildAttempts(input, grounding);
 
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY.",
-    );
+    throw aiNotSetUp("study-partner");
   }
 
-  const failures: string[] = [];
-  // Kept whole beside the log lines, so the final message can say whether
-  // waiting will help (#95).
-  const refusals: ProviderFailure[] = [];
+  const failures: ProviderFailure[] = [];
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
-      // Every remaining provider is text-only and there is no text, so the
-      // chain stops here rather than answering ungrounded.
+      // Every AI left works from text and there is none. Gemini goes first for
+      // such a PDF, so its failure is the reason, or its key is missing.
       if (failures.length > 0) {
-        console.error("[study-partner] provider failures:", failures.join(" | "));
+        break;
       }
 
-      throw new Error(
-        buildScannedPdfMessage(grounding.documentTitle, failures.length > 0),
-      );
+      throw aiNotSetUp("study-partner", "GEMINI_API_KEY");
     }
 
     const iterator = attempt.run()[Symbol.asyncIterator]();
@@ -397,6 +386,7 @@ export async function* streamStudyPartnerReply(
         provider: attempt.provider,
         model: attempt.model,
         degradedGrounding: attempt.degradedGrounding,
+        ...(attempt.sent ? { sent: attempt.sent } : {}),
       };
 
       yieldedAny = true;
@@ -422,19 +412,17 @@ export async function* streamStudyPartnerReply(
         throw error;
       }
 
-      const failure = `${attempt.label}: ${toMessage(error)}`;
       // Logged as it happens, not only on total failure: a provider that
       // quietly drops out is why a reply carries a backup-model badge.
-      console.warn(`[study-partner] ${failure} — trying the next provider.`);
-      failures.push(failure);
-      refusals.push({ label: attempt.label, error });
+      console.warn(`[study-partner] ${attempt.label}: ${redactDiagnostic(toMessage(error))} — trying the next provider.`);
+      failures.push({ label: attempt.label, error });
       await iterator.return?.(undefined);
     }
   }
 
-  console.error("[study-partner] provider failures:", failures.join(" | "));
+  logProviderFailures("study-partner", failures);
 
-  throw providerChainError(refusals, "answer this");
+  throw providerChainError(failures);
 }
 
 const maxTitleChars = 48;
@@ -525,7 +513,7 @@ export async function generateChatTitle(input: { message: string; reply: string 
     }
   }
 
-  if (isGeminiConfigured()) {
+  if (isGeminiConfigured() && !geminiLimit()) {
     try {
       const title = sanitizeTitle(await generateGeminiText(prompt));
 

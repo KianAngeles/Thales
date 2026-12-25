@@ -26,8 +26,10 @@ vi.mock("@/src/features/settings/actions/data-privacy", () => ({
 vi.mock("@/src/ui/toast-context", () => ({ useToast: () => ({ show: mocks.show }) }));
 
 import { QUIZ_MODE_OPTIONS, START_PAGE_OPTIONS } from "@/src/features/settings/domain/defaults";
+import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
 import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
 import { PreferenceToggle } from "@/src/features/settings/ui/settings-controls";
+import { StudyPartnerSection } from "@/src/features/settings/ui/sections/study-partner";
 import { SettingsRow, SettingsSection } from "@/src/features/settings/ui/settings-primitives";
 import { SETTINGS_SECTION_IDS } from "@/src/features/settings/ui/settings-sections";
 import { SettingsShell } from "@/src/features/settings/ui/settings-shell";
@@ -236,5 +238,34 @@ describe("relabelled options keep their stored values", () => {
       ["documents", "Library"],
       ["study-partner", "Chat"],
     ]);
+  });
+});
+
+describe("the Data & privacy section text", () => {
+  it("says flagged replies are kept and when they are deleted", () => {
+    render(<DataPrivacySection accountDeletionEnabled storageUsedBytes={0} />);
+    expect(
+      screen.getByText(
+        "Your documents and everything made from them are private to this account. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("the preferred model", () => {
+  const section = (openRouterOn: boolean) => render(
+    <StudyPartnerSection preferredProvider="GEMINI" openRouterOn={openRouterOn} floatingAskWidget askAboutSelection grounding="balanced" />,
+  );
+
+  it("does not offer OpenRouter while it is off", () => {
+    section(false);
+    expect(screen.queryByText("OpenRouter")).toBeNull();
+    expect(screen.getByText("Gemini")).toBeTruthy();
+    expect(screen.getByText("Groq")).toBeTruthy();
+  });
+
+  it("offers it once it is on", () => {
+    section(true);
+    expect(screen.getByText("OpenRouter")).toBeTruthy();
   });
 });

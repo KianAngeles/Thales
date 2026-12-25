@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { ResearchArtifactKind, UsageFeature } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
+import { AI_UNREACHABLE, aiNotSetUp } from "@/src/lib/ai/provider-errors";
 import { getErrorMessage } from "@/src/lib/errors";
+import {
+  parseQuotedCredits,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { listArtifacts, saveResearchArtifacts } from "@/src/features/research/server/artifacts";
@@ -14,7 +19,12 @@ import { listDraftSections } from "@/src/features/research/server/section-draft"
 import { listSections } from "@/src/features/research/server/sections";
 import { listSources } from "@/src/features/research/server/sources";
 
-type ReviewFormState = { message?: string; saved?: boolean };
+type ReviewFormState = {
+  message?: string;
+  saved?: boolean;
+  /** Today's price, sent back when it is above the one the student was shown. */
+  quote?: number;
+};
 
 export async function generateProjectReviewAction(
   _previous: ReviewFormState,
@@ -35,47 +45,59 @@ export async function generateProjectReviewAction(
     readPreferences(user.id),
   ]);
   const prepared = prepareProjectReview(project, outline, drafts, sources, artifacts);
+  // The page shows the same words on every visit, so only a run is logged.
+  if (prepared.blocked === AI_UNREACHABLE) return { message: aiNotSetUp("review").message };
   if (prepared.blocked || !prepared.estimate) {
     return { message: prepared.blocked ?? "The review is unavailable." };
   }
   if (formData.get("revision") !== prepared.revision) {
     return { message: "The saved project changed. Reload Review before running it again." };
   }
+  const { estimate } = prepared;
+  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+  }
+
   const startedAt = new Date();
   try {
-    const { value: run } = await runMetered({
+    await runMetered({
       userId: user.id,
       timeZone: user.timeZone,
       feature: UsageFeature.RESEARCH_WRITING,
-      estimate: prepared.estimate,
-    }, () => runProjectReview(prepared.input, preferences.preferredProvider));
-
-    const metadata = {
-      provider: run.provider, model: run.model,
-      sourceIds: prepared.input.sourcePack.sourceIds,
-      degradedGrounding: prepared.degraded,
-    };
-    await saveResearchArtifacts(user.id, project.id, [
-      {
-        ...metadata,
-        kind: ResearchArtifactKind.READINESS_REPORT,
-        content: {
-          revision: prepared.revision,
-          excerptedSections: prepared.input.excerptedSections,
-          findings: run.value.findings,
+      estimate,
+      capChargeAtHold: true,
+      storeChargedCredits: true,
+      waiveOnFailure: true,
+    }, async () => {
+      const run = await runProjectReview(prepared.input, preferences.preferredProvider);
+      const metadata = {
+        provider: run.provider, model: run.model,
+        sourceIds: prepared.input.sourcePack.sourceIds,
+        degradedGrounding: prepared.degraded,
+      };
+      // Saved in here, so a review that can't be kept costs nothing.
+      await saveResearchArtifacts(user.id, project.id, [
+        {
+          ...metadata,
+          kind: ResearchArtifactKind.READINESS_REPORT,
+          content: {
+            revision: prepared.revision,
+            excerptedSections: prepared.input.excerptedSections,
+            findings: run.value.findings,
+          },
         },
-      },
-      {
-        ...metadata,
-        kind: ResearchArtifactKind.DEFENSE_QUESTIONS,
-        content: { revision: prepared.revision, questions: run.value.questions },
-      },
-    ], startedAt);
-    revalidatePath("/research/" + project.id);
-    return { saved: true };
+        {
+          ...metadata,
+          kind: ResearchArtifactKind.DEFENSE_QUESTIONS,
+          content: { revision: prepared.revision, questions: run.value.questions },
+        },
+      ], startedAt);
+    });
   } catch (error) {
     return { message: error instanceof BareCitationError
       ? "The AI review used a citation outside the project’s source markers. Try again."
       : getErrorMessage(error, "The AI review could not be saved. Try again in a moment.") };
   }
+  revalidatePath("/research/" + project.id);
+  return { saved: true };
 }

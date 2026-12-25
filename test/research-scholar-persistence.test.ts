@@ -9,7 +9,7 @@ const models = vi.hoisted(() => ({
 }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { researchSource: models.source, document: models.document } }));
 vi.mock("@/src/lib/config/env", () => ({ env: {} }));
-vi.mock("@/src/features/documents/server/uploads", () => ({ createPdfDocumentFromUpload: vi.fn() }));
+vi.mock("@/src/features/documents/server/uploads", () => ({ storePdfBytes: vi.fn() }));
 
 const discovered: ScholarResult = {
   key: "openalex:W1", externalId: "W1", doi: "10.1234/same", provider: "openalex",
@@ -61,4 +61,29 @@ it("offers a matching verified record and leaves the uploaded document unlinked 
     where: expect.objectContaining({ userId: "student", projectId: "project", origin: "DISCOVERED", doi: "10.1234/same" }),
   }));
   expect(models.source.updateMany).not.toHaveBeenCalled();
+});
+
+it("offers nothing when the only DOI in the upload is in its reference list", async () => {
+  const text = "A study of retrieval practice\nAbstract. We test spacing.\n\n5. References\n[1] Smith. Other work. doi:10.9999/other";
+  models.source.findFirst.mockResolvedValue({ id: "source", title: "Other work" });
+  expect(await findDiscoveredUploadMatch("student", "project", { id: "pdf", extractedText: text })).toBeNull();
+  expect(models.source.findFirst).not.toHaveBeenCalled();
+});
+
+it("offers a match for the DOI printed before the references", async () => {
+  models.source.findFirst.mockResolvedValueOnce({ id: "source", title: "Verified title" });
+  const text = "A study\ndoi:10.1234/same\nAbstract.\n\nWorks Cited\n[1] doi:10.9999/other";
+  const offer = await findDiscoveredUploadMatch("student", "project", { id: "pdf", extractedText: text });
+  expect(offer).toEqual({ sourceId: "source", title: "Verified title", documentId: "pdf" });
+  expect(models.source.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ doi: "10.1234/same" }),
+  }));
+});
+
+it("compares a resolver-URL DOI in the upload in its normal form", async () => {
+  models.source.findFirst.mockResolvedValueOnce({ id: "source", title: "Verified title" });
+  await findDiscoveredUploadMatch("student", "project", { id: "pdf", extractedText: "https://doi.org/10.1234/X" });
+  expect(models.source.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ doi: "10.1234/x" }),
+  }));
 });

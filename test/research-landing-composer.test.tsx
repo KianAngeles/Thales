@@ -57,7 +57,7 @@ it("opens project Ask in the chat-first view", async () => {
   await waitFor(() => expect(push).toHaveBeenCalledOnce());
   const destination = new URL(push.mock.calls[0][0], "http://localhost");
   expect(destination.pathname).toBe("/research/project");
-  expect(destination.searchParams.has("tab")).toBe(false);
+  expect(destination.searchParams.has("panel")).toBe(false);
   expect(destination.hash).toBe("#research-chat");
   const token = destination.searchParams.get("ask");
   expect(token).toBeTruthy();
@@ -78,12 +78,13 @@ it.each([
   expect(destination.pathname).toBe("/research/project");
   expect(decodeURIComponent(destination.href)).not.toContain(message);
   if (wholePaper) {
-    expect(destination.searchParams.has("tab")).toBe(false);
+    // The chat answers the handoff; the Draft tab opens beside it.
+    expect(destination.searchParams.get("panel")).toBe("draft");
     expect(destination.hash).toBe("#research-chat");
     expect(takeComposerHandoffEntry(destination.searchParams.get("ask")!, destination.pathname))
       .toEqual({ text: message, intent: WRITE_HANDOFF_INTENT });
   } else {
-    expect(Object.fromEntries(destination.searchParams)).toEqual({ tab: "draft", section: "methods-id", mode: "COACH" });
+    expect(Object.fromEntries(destination.searchParams)).toEqual({ panel: "draft", section: "methods-id", mode: "COACH" });
     expect(window.sessionStorage.length).toBe(0);
   }
 });
@@ -111,7 +112,8 @@ it("uses the scholar query and identifier limits and passes valid text as a pref
 
   await waitFor(() => expect(push).toHaveBeenCalledOnce());
   const destination = new URL(push.mock.calls[0][0], "http://localhost");
-  expect(destination.searchParams.get("tab")).toBe("sources");
+  expect(destination.searchParams.get("panel")).toBe("sources");
+  expect(destination.searchParams.get("find")).toBe("1");
   expect(destination.href).not.toContain(identifier);
   expect(destination.searchParams.has("scholar")).toBe(false);
   const token = destination.searchParams.get("scholarIntent");
@@ -171,7 +173,7 @@ it.each([
 
     await waitFor(() => expect(push).toHaveBeenCalledOnce());
     const destination = new URL(push.mock.calls[0][0], "http://localhost");
-    const params = parameter ? { tab, [parameter]: value } : { tab };
+    const params = parameter ? { panel: tab, [parameter]: value } : { panel: tab };
     if (mode === "Write") Object.assign(params, { mode: "COACH" });
     expect(Object.fromEntries(destination.searchParams)).toEqual(params);
     expect(destination.hash).toBe("#" + anchor);

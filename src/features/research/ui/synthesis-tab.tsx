@@ -43,6 +43,7 @@ export function SynthesisTab({
   sourceLabels,
   qualifyingSourceIds,
   hasResearchQuestion,
+  price = null,
   remainingCredits,
   allowanceCredits,
   chatHref,
@@ -59,6 +60,8 @@ export function SynthesisTab({
   /** Sources that would enter a run now — the staleness comparison's right side. */
   qualifyingSourceIds: string[];
   hasResearchQuestion: boolean;
+  /** The most a run can cost, or null when this tab isn't open or can't run. */
+  price?: number | null;
   remainingCredits: number;
   allowanceCredits: number;
   chatHref: string;
@@ -100,6 +103,7 @@ export function SynthesisTab({
         projectId={projectId}
         qualifyingCount={qualifyingSourceIds.length}
         hasResult={Boolean(themeArtifact)}
+        price={price}
         remainingCredits={remainingCredits}
         allowanceCredits={allowanceCredits}
       >

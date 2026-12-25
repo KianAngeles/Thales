@@ -1,7 +1,9 @@
+import { formatStorageUsed } from "@/src/features/documents/domain/storage-space";
 import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
 import {
   SettingsRow,
   SettingsSection,
+  SettingsValue,
 } from "@/src/features/settings/ui/settings-primitives";
 import { buttonVariants } from "@/src/ui/button";
 
@@ -11,15 +13,26 @@ import { buttonVariants } from "@/src/ui/button";
 // because each one is a dialog with typed confirmation.
 export function DataPrivacySection({
   accountDeletionEnabled,
+  storageUsedBytes,
 }: {
   accountDeletionEnabled: boolean;
+  /** Null when it could not be read, which leaves the row out. */
+  storageUsedBytes: number | null;
 }) {
   return (
     <SettingsSection
       id="data"
       title="Data & privacy"
-      description="Your documents and everything made from them are private to this account. Deleting can’t be undone."
+      description={"Your documents and everything made from them are private to this account. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone."}
     >
+      {storageUsedBytes === null ? null : (
+        <SettingsRow
+          label="Storage"
+          description="Saved PDFs and uploads in progress. Delete a PDF to free up space."
+          control={<SettingsValue mono>{formatStorageUsed(storageUsedBytes)}</SettingsValue>}
+        />
+      )}
+
       <SettingsRow
         label="Export everything"
         description="Documents, summaries, decks, quizzes, attempts, and chat history as JSON. Uploaded PDFs are not included; their extracted text is."

@@ -49,7 +49,7 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
   generateGeminiResearchJson: mocks.generateGeminiResearchJson,
 }));
 
-import { DraftAssistMode } from "@prisma/client";
+import { DraftAssistMode, Prisma } from "@prisma/client";
 import {
   listDraftSections,
   readDraftSection,
@@ -82,6 +82,14 @@ const input: ProseDraftInput = {
   paperType: "THESIS",
 };
 
+const frameworkInput: ProseDraftInput = {
+  ...input,
+  section: {
+    ...input.section, slot: "conceptual-framework",
+    format: { key: "ipo", label: "Input–Process–Output paradigm", instruction: "Explain it as IPO.", diagram: "ipo" },
+  },
+};
+
 beforeEach(() => {
   mocks.isGeminiConfigured.mockReturnValue(true);
   mocks.updateMany.mockResolvedValue({ count: 1 });
@@ -98,13 +106,60 @@ describe("writing generated prose", () => {
 
     expect(written).toBe(true);
     expect(mocks.updateMany).toHaveBeenCalledWith({
-      where: { id: "sec1", projectId: "p1", userId: "u1" },
+      where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null } },
       data: {
         aiContent: "A relates to B [@s1].",
         aiContentMode: DraftAssistMode.DRAFT,
         aiPackSourceIds: ["s1"],
+        aiContentFormat: null,
+        // No diagram came with it, so any old one is cleared.
+        aiDiagram: Prisma.DbNull,
       },
     });
+  });
+
+  it("saves the prose even when the diagram is broken (piece 2b)", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ text: "Inputs shape attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time"] },
+    });
+    const prose = await runSectionProse(frameworkInput, "DRAFT");
+
+    expect(await writeGeneratedProse("u1", "p1", "sec1", prose)).toBe(true);
+    const data = mocks.updateMany.mock.calls.at(-1)![0].data;
+    expect(data.aiContent).toBe("Inputs shape attention [@s1].");
+    expect(data.aiDiagram).toBe(Prisma.DbNull);
+  });
+
+  it("writes the diagram with the prose, and clears it when the part is regenerated without one", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ text: "Inputs shape attention [S1]." }],
+      diagram: { kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] },
+    });
+    await writeGeneratedProse("u1", "p1", "sec1", await runSectionProse(frameworkInput, "DRAFT"));
+    expect(mocks.updateMany.mock.calls.at(-1)![0].data.aiDiagram)
+      .toEqual({ kind: "ipo", input: ["Screen time"], process: ["Survey"], output: ["Scores"] });
+
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({ paragraphs: [{ text: "Paragraphs only [S1]." }] });
+    await writeGeneratedProse("u1", "p1", "sec1", await runSectionProse(frameworkInput, "DRAFT"));
+    expect(mocks.updateMany.mock.calls.at(-1)![0].data.aiDiagram).toBe(Prisma.DbNull);
+  });
+
+  it("records which format produced the AI text (piece 2b)", async () => {
+    mocks.generateGeminiResearchJson.mockResolvedValueOnce({
+      paragraphs: [{ text: "Students gain [S1]." }],
+    });
+    const prose = await runSectionProse({
+      ...input,
+      section: {
+        ...input.section, slot: "significance",
+        format: { key: "paragraphs", label: "Paragraphs", instruction: "Explain it in paragraphs." },
+      },
+    }, "DRAFT");
+
+    await writeGeneratedProse("u1", "p1", "sec1", prose);
+
+    expect(mocks.updateMany.mock.calls.at(-1)![0].data.aiContentFormat).toBe("paragraphs");
   });
 
   it("reports a section that is not the caller's, or not in this project", async () => {
@@ -157,7 +212,7 @@ describe("reading a section to draft", () => {
     expect(await readDraftSection("u1", "p1", "sec1")).toBeNull();
     expect(mocks.findFirst.mock.calls[0][0].select).not.toHaveProperty("assistMode");
     expect(mocks.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "sec1", projectId: "p1", userId: "u1" } }),
+      expect.objectContaining({ where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null } } }),
     );
   });
 });
@@ -170,7 +225,7 @@ describe("saving the student's own text", () => {
       status: "saved",
     });
     expect(mocks.updateMany).toHaveBeenCalledWith({
-      where: { id: "sec1", projectId: "p1", userId: "u1", studentContent: "Before." },
+      where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null }, studentContent: "Before." },
       data: { studentContent: typed },
     });
     expect(mocks.findFirst).not.toHaveBeenCalled();
@@ -185,7 +240,7 @@ describe("saving the student's own text", () => {
       current: "Saved from another tab.",
     });
     expect(mocks.findFirst).toHaveBeenCalledWith({
-      where: { id: "sec1", projectId: "p1", userId: "u1" },
+      where: { id: "sec1", projectId: "p1", userId: "u1", parentId: { not: null } },
       select: { studentContent: true },
     });
   });
@@ -227,3 +282,79 @@ describe("reading the Draft tab's sections", () => {
     });
   });
 });
+
+// Piece 2a: a part is read with its chapter, and drafts with the chapter's
+// brief when it has none of its own.
+describe("reading a part to draft", () => {
+  const guidance = { decision: "Which design fits?", considerations: ["What the question asks"], justifyAgainst: "A reader asking why." };
+  const methodologyBrief = {
+    purpose: "Justify the design.", avoid: "Findings.", argument: "", literaturePoints: [],
+    methodology: { design: guidance, sampling: null, instrument: null, analysis: null, ethics: null },
+    generic: true, genericReason: "no-synthesis", scope: "project", packSourceIds: [],
+  };
+  const row = (overrides: Record<string, unknown> = {}) => ({
+    id: "part1", projectId: "p1", title: "Research Design", slot: "research-design", wordTarget: 400,
+    brief: null, studentContent: "",
+    parent: { title: "Research Methodology", slot: "methodology", brief: methodologyBrief },
+    project: { template: "FIVE_CHAPTER" },
+    ...overrides,
+  });
+
+  it("carries the chapter, and the chapter's brief when the part has none", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row());
+    const section = await readDraftSection("u1", "p1", "part1");
+
+    expect(section?.chapter).toEqual({ title: "Research Methodology", slot: "methodology" });
+    expect(section?.briefFromChapter).toBe(true);
+    expect(section?.brief?.purpose).toBe("Justify the design.");
+    expect(section?.guide?.purpose).toMatch(/Name the design/);
+  });
+
+  it("methodology guidance reaches parts of the methodology chapter", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row());
+    const section = await readDraftSection("u1", "p1", "part1");
+
+    expect(section?.brief?.methodology?.design?.decision).toBe("Which design fits?");
+  });
+
+  it("prefers the part's own brief", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row({ brief: { ...methodologyBrief, purpose: "The part's own.", methodology: null } }));
+    const section = await readDraftSection("u1", "p1", "part1");
+
+    expect(section?.brief?.purpose).toBe("The part's own.");
+    expect(section?.briefFromChapter).toBe(false);
+  });
+
+  it("carries the part's resolved format, its beneficiaries and its Question-phase lines (piece 2b)", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row({
+      title: "Significance of the Study", slot: "significance", format: "per-beneficiary",
+      formatOptions: { beneficiaries: [" Students ", "students", "Teachers"] },
+      parent: { title: "The Problem and Its Setting", slot: "introduction", brief: null },
+      project: { template: "FIVE_CHAPTER", subQuestions: [], scope: null, variables: null, hypotheses: null },
+    }));
+    const significance = await readDraftSection("u1", "p1", "part1");
+
+    expect(significance?.format?.key).toBe("per-beneficiary");
+    expect(significance?.beneficiaries).toEqual(["Students", "Teachers"]);
+    expect(significance?.questionLines).toEqual([]);
+
+    mocks.findFirst.mockResolvedValueOnce(row({
+      title: "Statement of the Problem", slot: "problem-statement", format: "per-beneficiary", formatOptions: null,
+      parent: { title: "The Problem and Its Setting", slot: "introduction", brief: null },
+      project: { template: "FIVE_CHAPTER", subQuestions: [{ question: "How long?", rationale: "" }], scope: null, variables: null, hypotheses: null },
+    }));
+    const problem = await readDraftSection("u1", "p1", "part1");
+
+    // A key from another part reads as this part's default.
+    expect(problem?.format?.key).toBe("general-specific");
+    expect(problem?.questionLines).toEqual(["The student's specific questions (from their Question phase): 1. How long?"]);
+  });
+
+  it("reads the chapter in the same owner-scoped query", async () => {
+    mocks.findFirst.mockResolvedValueOnce(row());
+    await readDraftSection("u1", "p1", "part1");
+
+    expect(mocks.findFirst.mock.calls[0][0].select.parent).toEqual({ select: { title: true, slot: true, brief: true } });
+  });
+});
+

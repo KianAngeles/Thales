@@ -328,6 +328,10 @@ model ResearchSource {
   externalId       String?   // that provider's identifier
   externalFetchedAt DateTime?
 
+  /// The AI details fill's claim on this source; ignored after 10 minutes.
+  /// A release writes an expired time, not null.
+  aiDetailsClaimedAt DateTime?
+
   position  Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

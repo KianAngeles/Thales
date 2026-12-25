@@ -4,9 +4,11 @@ import { DocumentExtractionStatus } from "@prisma/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { SCHOLAR_PROVIDER_LABELS } from "@/src/features/research/domain/scholar";
+import { isEligibleForAiDetails } from "@/src/features/research/domain/ai-details-eligibility";
 import { readCredibility } from "@/src/features/research/domain/credibility";
 import {
   cardPredatesEmptyFields,
+  offersPageLinkReread,
   readSourceCard,
 } from "@/src/features/research/domain/source-card";
 import {
@@ -32,6 +34,8 @@ import { SourceMetadataForm } from "@/src/features/research/ui/source-metadata-f
 import { TriageControls } from "@/src/features/research/ui/triage-controls";
 import { AttachScholarPdf } from "@/src/features/research/ui/attach-scholar-pdf";
 import { SourceReader } from "@/src/features/research/ui/source-reader";
+import { SourceTextReader } from "@/src/features/research/ui/source-text-reader";
+import { sourceCardEstimate } from "@/src/features/research/server/source-card-cost";
 import { Card } from "@/src/ui/card";
 
 // One source: the PDF on the left, what we know about it on the right.
@@ -86,8 +90,19 @@ export default async function ResearchSourcePage(props: {
     (extraction === DocumentExtractionStatus.INSUFFICIENT ||
       extraction === DocumentExtractionStatus.FAILED);
 
-  const fileUrl = source.documentId
+  // Cards from before page links: offered a deliberate, quoted re-read.
+  const offersReread = offersPageLinkReread(card && source.sourceCard, {
+    extractionReady: extraction === DocumentExtractionStatus.READY,
+    hasText: Boolean(source.document?.extractedText),
+  });
+
+  // Europe PMC full text is stored as text with no file: show it as text.
+  const hasFile = Boolean(source.document?.storagePath);
+  const fileUrl = source.documentId && hasFile
     ? `/api/uploads/documents/${source.documentId}/file`
+    : null;
+  const readableText = source.documentId && !hasFile && extraction === DocumentExtractionStatus.READY
+    ? source.document?.extractedText ?? null
     : null;
 
   const observations = readCredibility({
@@ -104,7 +119,7 @@ export default async function ResearchSourcePage(props: {
     <div className="mx-auto w-full max-w-[1200px] space-y-6">
       <div className="space-y-3">
         <Link
-          href={`/research/${projectId}?tab=sources`}
+          href={`/research/${projectId}?panel=sources`}
           className="inline-flex items-center gap-1 text-meta text-faint transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <BackIcon />
@@ -146,6 +161,10 @@ export default async function ResearchSourcePage(props: {
                 askAboutSelection={preferences.askAboutSelection}
               />
             </Card>
+          ) : readableText ? (
+            <Card id="source-reader" tone="quiet" className="scroll-mt-6 overflow-hidden p-0">
+              <SourceTextReader projectId={projectId} sourceId={sourceId} text={readableText} />
+            </Card>
           ) : (
             <Card tone="quiet">
               <p className="text-ui leading-7 text-muted">
@@ -161,7 +180,20 @@ export default async function ResearchSourcePage(props: {
               nowhere to go and check it. */}
           <Card id="source-metadata" tone="quiet" className="scroll-mt-6">
             <SourceMetadataForm
+              projectId={projectId}
               sourceId={source.id}
+              canFillWithAi={
+                !project.archivedAt &&
+                isEligibleForAiDetails({
+                  metadataVerified: source.metadataVerified,
+                  year: source.year,
+                  doi: source.doi,
+                  authors: source.authors,
+                  hasReadableText:
+                    extraction === DocumentExtractionStatus.READY &&
+                    Boolean(source.document?.extractedText?.trim()),
+                })
+              }
               metadata={{
                 title: source.title,
                 authors: readAuthors(source.authors),
@@ -199,6 +231,9 @@ export default async function ResearchSourcePage(props: {
               card={card}
               blocker={blocker}
               canReadPdfDirectly={canReadPdfDirectly}
+              cardCredits={sourceCardEstimate().credits}
+              offersReread={offersReread}
+              cardEdited={source.cardEditedAt !== null}
             >
               {card ? (
                 <SourceCardView

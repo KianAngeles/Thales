@@ -1,5 +1,7 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
+import { geminiRequestError } from "@/src/lib/ai/provider-errors";
 import {
   geminiApiKey,
   geminiSummaryModel,
@@ -26,6 +28,7 @@ function buildSummaryPrompt(input: GenerateGeminiSummaryInput) {
   return [
     "You are generating a study summary for a student.",
     "Stay grounded in the provided material only.",
+    STUDY_MATERIAL_RULE,
     "Write in plain text using exactly these sections:",
     "Overview",
     "Key Points",
@@ -99,15 +102,11 @@ export async function generateGeminiSummary(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: {
-      message?: string;
-    };
+    error?: { message?: string; details?: unknown };
   };
 
   if (!response.ok) {
-    throw new Error(
-      payload.error?.message || "Gemini failed to generate a summary.",
-    );
+    throw geminiRequestError(response, payload.error, "Gemini failed to generate a summary.");
   }
 
   const text = payload.candidates?.[0]?.content?.parts

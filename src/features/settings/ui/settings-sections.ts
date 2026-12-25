@@ -14,7 +14,8 @@ export type SettingsSectionId =
   | "account"
   | "usage"
   | "plan"
-  | "data";
+  | "data"
+  | "invites";
 
 export type SettingsGroup = {
   label: string;
@@ -52,9 +53,14 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroup> = [
   },
 ];
 
-export const SETTINGS_SECTION_IDS: ReadonlyArray<SettingsSectionId> =
-  SETTINGS_GROUPS.flatMap((group) => group.sections.map((section) => section.id));
+/** Last on the page, and only the owner's page has it. */
+export const OWNER_SETTINGS_GROUP: SettingsGroup = {
+  label: "Owner",
+  sections: [{ id: "invites", label: "Invited students" }],
+};
 
-export function isSettingsSectionId(value: unknown): value is SettingsSectionId {
-  return typeof value === "string" && (SETTINGS_SECTION_IDS as readonly string[]).includes(value);
+export function sectionIdsOf(groups: ReadonlyArray<SettingsGroup>): ReadonlyArray<SettingsSectionId> {
+  return groups.flatMap((group) => group.sections.map((section) => section.id));
 }
+
+export const SETTINGS_SECTION_IDS = sectionIdsOf(SETTINGS_GROUPS);

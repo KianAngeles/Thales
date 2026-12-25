@@ -48,6 +48,17 @@ describe("manual source entry", () => {
     expect(manualSourceSchema.safeParse(entry).success).toBe(true);
   });
 
+  it("stores a typed DOI normalised, so the same-paper checks match it", () => {
+    for (const typed of ["https://doi.org/10.1234/PJE.2019.5", "doi: 10.1234/PJE.2019.5", "  10.1234/Pje.2019.5 ", "https://dx.doi.org/10.1234%2FPJE.2019.5"]) {
+      expect(manualSourceSchema.parse({ title: "A paper", doi: typed }).doi).toBe("10.1234/pje.2019.5");
+    }
+  });
+
+  it("keeps text that isn't a DOI as typed", () => {
+    expect(manualSourceSchema.parse({ title: "A paper", doi: "ISBN 978-0-00" }).doi).toBe("ISBN 978-0-00");
+    expect(manualSourceSchema.parse({ title: "A paper" }).doi).toBe("");
+  });
+
   it("requires a title and nothing else", () => {
     // A book someone read but cannot fully cite yet is still a source. The
     // reference list renders it as unconfirmed rather than refusing it.

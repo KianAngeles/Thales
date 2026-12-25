@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { prisma } from "@/src/lib/db/client";
 import { allocateBudget } from "@/src/lib/ai/grounding/budget";
 import {
@@ -17,6 +18,7 @@ import {
   type MatrixRow,
   type MatrixSource,
 } from "@/src/features/research/domain/matrix";
+import { partialReadPackNote } from "@/src/features/research/domain/read-parts";
 import { readSourceCard } from "@/src/features/research/domain/source-card";
 import {
   buildSourcePack,
@@ -54,6 +56,13 @@ export type PackedSource = {
   title: string;
   /** The card, rendered for the prompt and already inside its budget. */
   text: string;
+  /**
+   * Ids of the findings present in `text`, in card order. A finding on a card
+   * from before ids exist has "" here: it keeps its number but names nothing.
+   */
+  findingIds?: string[];
+  /** Offsets in `text` where each kept finding's `- ` line starts, parallel to `findingIds`. */
+  findingStarts?: number[];
 };
 
 export type ExcludedSource = {
@@ -86,6 +95,10 @@ const packSourceSelect = {
   position: true,
 } as const;
 
+/** What a partial-read card says when no parts are stored for it. */
+const START_END_READ_NOTE =
+  "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read.";
+
 /** One card as the prompt sees it. Compact: every character is budget. */
 function renderCard(source: {
   title: string;
@@ -93,12 +106,18 @@ function renderCard(source: {
   publication: string | null;
   sourceCard: unknown;
   cardPartialRead?: boolean;
-}): string {
+}): { text: string; findingStarts: number[]; findingIds: string[] } {
   const card = readSourceCard(source.sourceCard);
 
   if (!card) {
-    return "";
+    return { text: "", findingStarts: [], findingIds: [] };
   }
+
+  const findingLines = card.findings.map(
+    (finding) => `- ${finding.claim}${finding.pageRef ? ` (${finding.pageRef})` : ""}`,
+  );
+  const findingsBlock =
+    findingLines.length > 0 ? `Findings:\n${findingLines.join("\n")}` : null;
 
   const method = Object.entries({
     Design: card.method.design,
@@ -111,26 +130,27 @@ function renderCard(source: {
     .map(([label, value]) => `${label}: ${value}`)
     .join("; ");
 
-  return [
+  const lines = [
     `Title: ${source.title}`,
     // Beside the title rather than at the end, where fitting the pack would cut
     // it first. The model should weigh a silence from this source as possibly
     // a gap in the read rather than a gap in the literature.
+    // A card cut by section names what it skipped; one cut from the start and
+    // end, or from before parts were stored, keeps the older sentence. Never
+    // longer than that sentence, so packs do not grow.
     source.cardPartialRead
-      ? "Read note: this card was built from the start and end of the paper only; its middle section, usually the results, was not read."
+      ? card.readParts
+        ? partialReadPackNote(
+            { readParts: card.readParts, skippedParts: card.skippedParts },
+            START_END_READ_NOTE.length,
+          )
+        : START_END_READ_NOTE
       : null,
     source.year ? `Year: ${source.year}` : null,
     source.publication ? `Venue: ${source.publication}` : null,
     card.objective ? `Objective: ${card.objective}` : null,
     method ? `Method: ${method}` : null,
-    card.findings.length > 0
-      ? `Findings:\n${card.findings
-          .map(
-            (finding) =>
-              `- ${finding.claim}${finding.pageRef ? ` (${finding.pageRef})` : ""}`,
-          )
-          .join("\n")}`
-      : null,
+    findingsBlock,
     card.limitations.length > 0
       ? `Stated limitations: ${card.limitations.join("; ")}`
       : null,
@@ -138,8 +158,28 @@ function renderCard(source: {
       ? `Relevance to the question: ${card.relevanceToQuestion}`
       : null,
   ]
-    .filter((line): line is string => line !== null)
-    .join("\n");
+    .filter((line): line is string => line !== null);
+
+  // Offsets are recorded where the lines are built, never recovered from the
+  // text: a claim may itself contain newlines or a leading "- ".
+  const findingStarts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    if (line === findingsBlock) {
+      let at = offset + "Findings:\n".length;
+      for (const findingLine of findingLines) {
+        findingStarts.push(at);
+        at += findingLine.length + 1;
+      }
+    }
+    offset += line.length + 1;
+  }
+
+  return {
+    text: lines.join("\n"),
+    findingStarts,
+    findingIds: card.findings.map((finding) => finding.id),
+  };
 }
 
 /**
@@ -153,14 +193,50 @@ function renderCard(source: {
 export async function assembleSourcePack(
   userId: string,
   projectId: string,
+  options: { onlyIds?: readonly string[] } = {},
 ): Promise<SourcePackResult> {
-  const sources = await prisma.researchSource.findMany({
+  const result = packFromSources(await loadProjectSourceRows(userId, projectId));
+
+  return options.onlyIds ? restrictPack(result, options.onlyIds) : result;
+}
+
+/**
+ * The project's rows, owner-scoped, for callers that need them beside the pack.
+ * Read once per page: its paper count and its message price both need them.
+ */
+export const loadProjectSourceRows = cache(async (userId: string, projectId: string) =>
+  prisma.researchSource.findMany({
     where: { projectId, userId },
     orderBy: { position: "asc" },
     select: packSourceSelect,
-  });
+  }),
+);
 
-  return packFromSources(sources);
+/**
+ * The same pack, kept to the given papers, in the given order.
+ *
+ * Each kept paper's text, finding ids and finding offsets are carried over
+ * untouched: a card is rendered once, against the budget the *whole* pack
+ * needed, so a smaller set never makes one longer. Only `index` is renumbered
+ * 1..k, and `pack` and `sourceIds` are rebuilt to describe what is left. An id
+ * that is not in the pack is ignored; `excluded` and `rows` are unchanged.
+ */
+export function restrictPack(
+  result: SourcePackResult,
+  ids: readonly string[],
+): SourcePackResult {
+  const byId = new Map(result.packed.map((entry) => [entry.id, entry]));
+  const packed = [...new Set(ids)]
+    .map((id) => byId.get(id))
+    .filter((entry): entry is PackedSource => entry !== undefined)
+    .map((entry, index) => ({ ...entry, index: index + 1 }));
+
+  return {
+    ...result,
+    packed,
+    pack: buildSourcePack(packed),
+    sourceIds: packed.map((entry) => entry.id),
+  };
 }
 
 export type SectionPackResult = SourcePackResult & {
@@ -198,7 +274,11 @@ export async function assembleSectionPack(
     where: {
       projectId,
       userId,
-      sections: { some: { id: sectionId, projectId, userId } },
+      // The section's own sources, or a chapter's: the sources of its parts
+      // (piece 2a). A part has no parts, so this is unchanged for a part.
+      sections: {
+        some: { projectId, userId, OR: [{ id: sectionId }, { parentId: sectionId }] },
+      },
     },
     orderBy: { position: "asc" },
     select: packSourceSelect,
@@ -243,21 +323,33 @@ export function packFromSources(
     });
   }
 
-  const texts = inScope.map(renderCard);
+  const cards = inScope.map(renderCard);
   const allocations = allocateBudget(
-    texts.map((text) => text.length),
+    cards.map((card) => card.text.length),
     PACK_TEXT_BUDGET,
   );
 
-  const packed: PackedSource[] = inScope.map((source, index) => ({
-    index: index + 1,
-    id: source.id,
-    title: source.title,
-    text:
-      texts[index].length > allocations[index]
-        ? `${texts[index].slice(0, allocations[index])}\n[This card was truncated to fit the pack.]`
-        : texts[index],
-  }));
+  const packed: PackedSource[] = inScope.map((source, index) => {
+    const card = cards[index];
+    const cut = card.text.length > allocations[index];
+    const text = cut
+      ? `${card.text.slice(0, allocations[index])}\n[This card was truncated to fit the pack.]`
+      : card.text;
+    // A finding survives a cut only when its "- " marker is inside it, so a
+    // cut that drops trailing findings drops their ids too.
+    const kept = cut
+      ? card.findingStarts.filter((start) => start + 2 <= allocations[index]).length
+      : card.findingStarts.length;
+
+    return {
+      index: index + 1,
+      id: source.id,
+      title: source.title,
+      text,
+      findingIds: card.findingIds.slice(0, kept),
+      findingStarts: card.findingStarts.slice(0, kept),
+    };
+  });
 
   return {
     packed,
@@ -270,13 +362,41 @@ export function packFromSources(
   };
 }
 
-/** The pack as the prompt sees it: numbered, delimited, nothing else. */
-export function renderPack(packed: PackedSource[]): string {
+/**
+ * The pack as the prompt sees it: numbered, delimited, nothing else.
+ *
+ * `numberFindings` is the chat only: each finding line starts with the label
+ * to cite it by, `[S2.3] `, so the model has only to copy it. Numbers follow
+ * the recorded finding offsets, never the text's line structure, so a claim
+ * containing newlines cannot shift them.
+ * Every other caller keeps the bullet form.
+ */
+export function renderPack(
+  packed: PackedSource[],
+  options: {
+    numberFindings?: boolean;
+    /**
+     * One extra line per source id, shown right under its header. Added after
+     * the finding markers are rewritten (their offsets are into `text`) and
+     * outside the card budget, so a card's own text is the same with or
+     * without it. The chat's alone.
+     */
+    headerLines?: ReadonlyMap<string, string>;
+  } = {},
+): string {
   return packed
-    .map(
-      (source) =>
-        `=== [S${source.index}] ===\n${source.text}`,
-    )
+    .map((source) => {
+      let text = source.text;
+      if (options.numberFindings && source.findingStarts) {
+        // From the end, so earlier offsets stay valid as the marker grows.
+        for (let number = source.findingStarts.length; number > 0; number -= 1) {
+          const at = source.findingStarts[number - 1];
+          text = `${text.slice(0, at)}[S${source.index}.${number}] ${text.slice(at + 2)}`;
+        }
+      }
+      const header = options.headerLines?.get(source.id);
+      return `=== [S${source.index}] ===\n${header ? `${header}\n` : ""}${text}`;
+    })
     .join("\n\n");
 }
 
@@ -402,15 +522,11 @@ export function packTooLargeError(
  */
 export function packTooLargeChainError(
   fit: PackTooLarge,
-  subject: string,
 ): ProviderChainError {
-  const limit = fit.limitTokens.toLocaleString("en-US");
-  const estimated = fit.estimatedTokens.toLocaleString("en-US");
-
   const message =
     fit.maxSources <= 0
-      ? `Your sources are too large to ${subject} on the free AI tier — one source card alone exceeds the ${limit}-token limit per request. Nothing was saved, and waiting will not change it. Shortening the cards, or adding a paid provider key, is what would.`
-      : `${fit.sourceCount} sources are too large to ${subject} in one request on the free AI tier — about ${estimated} tokens against a ${limit}-token limit. Nothing was saved, and waiting will not change it. Reduce to ${fit.maxSources} ${fit.maxSources === 1 ? "source" : "sources"} by reordering so the ones you want come first and marking the rest excluded, or add a paid provider key.`;
+      ? "Your source cards are too long for Thales to read in one go. Nothing was saved, and waiting won't help. Shorten the cards and try again."
+      : `${fit.sourceCount} sources are too many for Thales to read in one go. Nothing was saved, and waiting won't help. Use ${fit.maxSources === 1 ? "1 source" : `${fit.maxSources} sources or fewer`}: move the ones you want to the top and exclude the rest.`;
 
   return new ProviderChainError(message, {
     transient: false,

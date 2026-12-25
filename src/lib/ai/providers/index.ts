@@ -2,6 +2,7 @@ import "server-only";
 
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { env } from "@/src/lib/config/env";
+import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
 import { publicEnv } from "@/src/lib/config/public-env";
 
 import { AiProvider } from "@prisma/client";
@@ -17,40 +18,22 @@ import {
 // OpenRouter speak, so one client covers both fallbacks.
 
 const groqApiKey = env.groqApiKey?.trim();
-const openRouterApiKey = env.openrouterApiKey?.trim();
 
-// Both defaults below are free-tier models, and free-tier slugs get retired
-// without notice: `llama-3.3-70b-versatile` and `openai/gpt-oss-20b:free` both
-// started answering 404 in September 2026. Every model here was checked against
-// the live model list and a real request when it was chosen. A retired default
-// fails as "model unavailable" rather than as a rate limit (provider-errors.ts),
-// and each one can be overridden from the environment without a deploy.
-//
-// The robust fix, if this keeps breaking, is a paid slug. On OpenRouter,
-// `openai/gpt-oss-20b` (no `:free`) costs well under a tenth of a cent per
-// source card, reads a whole paper in its 131k context, and does not disappear
-// the way free variants do — but it needs credit on the key, which is why it is
-// not the default.
+// The Groq defaults are free-tier models, and free-tier slugs get retired
+// without notice: `llama-3.3-70b-versatile` started answering 404 in September
+// 2026. A retired one fails as "model unavailable" rather than as a rate limit
+// (provider-errors.ts), and can be overridden from the environment without a
+// deploy. OpenRouter has no default at all: see openrouter-models.ts.
 
 // `openai/gpt-oss-120b` streams its reasoning in a separate field, so the
 // visible reply carries none of it.
 export const groqChatModel =
   env.groqChatModel?.trim() || "openai/gpt-oss-120b";
-// NVIDIA's Nemotron 3 Super: a 262k context, schema-enforced output, and the
-// one free OpenRouter model that returned a valid source card in testing
-// (September 2026) — once reasoning was switched off, below. With it on, the
-// same card took 101 seconds, past `requestTimeoutMs`.
-export const openRouterChatModel =
-  env.openrouterChatModel?.trim() || "nvidia/nemotron-3-super-120b-a12b:free";
 
 // Flashcards and quizzes need a guaranteed shape, not merely valid JSON.
-// These are the models on each provider that enforce a JSON schema server
-// side — notably not the same ones used for prose.
+// This model enforces a JSON schema server side.
 export const groqStructuredModel =
   env.groqStructuredModel?.trim() || "openai/gpt-oss-120b";
-export const openRouterStructuredModel =
-  env.openrouterStructuredModel?.trim() ||
-  "nvidia/nemotron-3-super-120b-a12b:free";
 
 /**
  * The largest request Groq will accept at all.
@@ -143,7 +126,10 @@ export function getGroqProvider(): OpenAiCompatibleProvider | null {
 }
 
 export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
-  if (!openRouterApiKey) {
+  const apiKey = env.openrouterApiKey?.trim();
+  const models = openRouterModels();
+
+  if (!apiKey || !models) {
     return null;
   }
 
@@ -151,10 +137,10 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
     id: AiProvider.OPENROUTER,
     label: "OpenRouter",
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
-    apiKey: openRouterApiKey,
-    model: openRouterChatModel,
-    structuredModel: openRouterStructuredModel,
-    // The free models' context windows are far beyond what any caller sends.
+    apiKey,
+    model: models.chat,
+    structuredModel: models.structured,
+    // OpenRouter models' context windows are far beyond what any caller sends.
     maxRequestTokens: null,
     headers: {
       "http-referer":
@@ -169,6 +155,23 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
   };
 }
 
+type ProviderErrorPayload = {
+  error?:
+    | { message?: string; code?: string | number; failed_generation?: unknown }
+    | string;
+  message?: string;
+  usage?: OpenAiUsage;
+};
+
+/** A body can be read only once, so whoever needs it reads it through here. */
+async function readErrorPayload(response: Response) {
+  try {
+    return (await response.json()) as ProviderErrorPayload | null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The refusal, with its status kept.
  *
@@ -179,25 +182,19 @@ export function getOpenRouterProvider(): OpenAiCompatibleProvider | null {
 async function providerError(
   provider: OpenAiCompatibleProvider,
   response: Response,
+  body?: ProviderErrorPayload | null,
 ) {
+  const payload = body === undefined ? await readErrorPayload(response) : body;
   const fallback = `${provider.label} returned ${response.status}.`;
   let message = fallback;
   let code: string | number | null = null;
 
-  try {
-    const payload = (await response.json()) as {
-      error?: { message?: string; code?: string | number } | string;
-      message?: string;
-    };
-
-    if (typeof payload.error === "string") {
-      message = payload.error;
-    } else {
-      message = payload.error?.message || payload.message || fallback;
-      code = payload.error?.code ?? null;
-    }
-  } catch {
-    // An unreadable body still has a status, which is what classifies it.
+  // An unreadable body still has a status, which is what classifies it.
+  if (typeof payload?.error === "string") {
+    message = payload.error;
+  } else {
+    message = payload?.error?.message || payload?.message || fallback;
+    code = payload?.error?.code ?? null;
   }
 
   return new ProviderRequestError(
@@ -299,6 +296,54 @@ function stripJsonCodeFence(text: string) {
   return match ? match[1] : text;
 }
 
+function parseStructured(provider: OpenAiCompatibleProvider, text: string): unknown {
+  try {
+    return JSON.parse(stripJsonCodeFence(text));
+  } catch {
+    // Not the parser's message, which quotes what the model wrote.
+    throw new Error(`${provider.label} returned invalid JSON.`);
+  }
+}
+
+/**
+ * Groq checks the shape after writing, so one bad item rejects the whole reply.
+ * It sends what was written back with the refusal, and those tokens were spent:
+ * count them, and return the text so it can be read like any other reply.
+ * Empty when there is nothing to read.
+ */
+function recoverRejectedReply(
+  provider: OpenAiCompatibleProvider,
+  messages: ChatCompletionMessage[],
+  status: number,
+  payload: ProviderErrorPayload | null,
+) {
+  const error = payload?.error;
+
+  if (
+    provider.id !== AiProvider.GROQ ||
+    status !== 400 ||
+    typeof error !== "object" ||
+    error?.code !== "json_validate_failed"
+  ) {
+    return "";
+  }
+
+  const written = typeof error.failed_generation === "string" ? error.failed_generation : "";
+  const usage = payload?.usage;
+
+  if (
+    written ||
+    (typeof usage?.prompt_tokens === "number" && typeof usage.completion_tokens === "number")
+  ) {
+    reportUsage(provider, provider.structuredModel, usage, {
+      inputTokens: approximateTokens(messagesLength(messages)),
+      outputTokens: approximateTokens(written.length),
+    });
+  }
+
+  return stripReasoningTags(written).trim();
+}
+
 export async function completeStructured(
   provider: OpenAiCompatibleProvider,
   messages: ChatCompletionMessage[],
@@ -307,6 +352,9 @@ export async function completeStructured(
     schema: Record<string, unknown>;
     temperature?: number;
     maxTokens?: number;
+    timeoutMs?: number;
+    /** Read the reply Groq sends back when it rejects one. Cards and questions only. */
+    recoverRejected?: boolean;
   },
 ): Promise<unknown> {
   const response = await fetch(provider.endpoint, {
@@ -328,11 +376,20 @@ export async function completeStructured(
       },
       ...provider.extraBody,
     }),
-    signal: AbortSignal.timeout(requestTimeoutMs),
+    signal: AbortSignal.timeout(options.timeoutMs ?? requestTimeoutMs),
   });
 
   if (!response.ok) {
-    throw await providerError(provider, response);
+    const body = await readErrorPayload(response);
+    const recovered = options.recoverRejected
+      ? recoverRejectedReply(provider, messages, response.status, body)
+      : "";
+
+    if (recovered) {
+      return parseStructured(provider, recovered);
+    }
+
+    throw await providerError(provider, response, body);
   }
 
   const payload = (await response.json()) as {
@@ -358,11 +415,7 @@ export async function completeStructured(
     throw new Error(`${provider.label} returned an empty response.`);
   }
 
-  try {
-    return JSON.parse(stripJsonCodeFence(text)) as unknown;
-  } catch {
-    throw new Error(`${provider.label} returned invalid JSON.`);
-  }
+  return parseStructured(provider, text);
 }
 
 export async function* streamChat(
@@ -397,9 +450,21 @@ export async function* streamChat(
   let usage: OpenAiUsage | undefined;
   let finishReason: string | undefined;
   let sawDone = false;
+  let answered = false;
+
+  const report = () => reportUsage(provider, provider.model, usage, {
+    inputTokens: approximateTokens(messagesLength(messages)),
+    outputTokens: approximateTokens(streamedChars),
+  });
+  // A caller that checks completion keeps the text of a reply that breaks off,
+  // so that call is charged. One that fails before any text is retried elsewhere.
+  const breakOff = (error: unknown): never => {
+    if (options.checkCompletion && answered) report();
+    throw error;
+  };
 
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(breakOff);
 
     buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
 
@@ -435,7 +500,7 @@ export async function* streamChat(
       }
 
       if (chunk.error?.message) {
-        throw new Error(chunk.error.message);
+        breakOff(new Error(chunk.error.message));
       }
 
       // Arrives on its own at the end, in a chunk with no choices at all.
@@ -449,6 +514,7 @@ export async function* streamChat(
 
       if (text) {
         streamedChars += text.length;
+        answered ||= text.trim().length > 0;
         yield text;
       }
     }
@@ -465,10 +531,7 @@ export async function* streamChat(
   // Reported after the loop rather than per chunk, so one streamed reply
   // is one charge. A reader that stops early leaves this unreached, which
   // is why the turn is settled from a finally rather than from here.
-  reportUsage(provider, provider.model, usage, {
-    inputTokens: approximateTokens(messagesLength(messages)),
-    outputTokens: approximateTokens(streamedChars),
-  });
+  report();
   if (options.checkCompletion && finishReason === "length") throw new ChatStreamInterrupted("output-limit");
   if (options.checkCompletion && !finishReason && !sawDone) throw new ChatStreamInterrupted("missing-finish");
 }

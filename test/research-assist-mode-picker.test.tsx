@@ -71,7 +71,7 @@ function assist(
 
 function renderPicker(
   value: SectionAssist = assist(),
-  props: Partial<{ hasAiText: boolean; unsavedText: boolean; remainingCredits: number; initialMode: DraftAssistMode }> = {},
+  props: Partial<{ hasAiText: boolean; unsavedText: boolean; remainingCredits: number; initialMode: DraftAssistMode; blockedReason: string | null }> = {},
 ) {
   return render(
     <AssistModePicker
@@ -85,6 +85,7 @@ function renderPicker(
       remainingCredits={props.remainingCredits ?? 640}
       allowanceCredits={1000}
       sources={sources}
+      blockedReason={props.blockedReason}
     />,
   );
 }
@@ -359,6 +360,8 @@ describe("Coach's answer", () => {
 describe("the Draft tab", () => {
   const rows: DraftTabSection[] = ["sec1", "sec2", "sec3"].map((id, order) => ({
     id,
+    parentId: "chapter-1",
+    slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
     title: `Section ${order + 1}`,
     order,
     wordTarget: 1000,
@@ -372,7 +375,8 @@ describe("the Draft tab", () => {
   const tab = (sections: DraftTabSection[], selectedSectionId: string, options: SectionAssist | null = assist()) => (
     <DraftTab
       projectId="p1"
-      sections={sections}
+      // Parts are listed under their chapter, which holds no writing.
+      sections={[{ ...sections[0], id: "chapter-1", parentId: null, title: "Chapter One", order: -1, studentContent: "", aiContent: "" }, ...sections]}
       selectedSectionId={selectedSectionId}
       sourceLabels={sources}
       timeZone="UTC"
@@ -435,3 +439,23 @@ describe("the Draft tab", () => {
     expect(sent(mocks.generate).sectionId).toEqual(["sec2"]);
   });
 });
+
+describe("a reason from the part's format (piece 2b)", () => {
+  it("disables Structure and Draft with the reason, and leaves Coach to run", () => {
+    renderPicker(assist(), { blockedReason: "Pick at least one beneficiary first." });
+
+    expect((radio("Coach") as HTMLInputElement).disabled).toBe(false);
+    expect((radio("Structure") as HTMLInputElement).disabled).toBe(true);
+    expect((radio("Draft") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getAllByText("Pick at least one beneficiary first.")).toHaveLength(2);
+    expect((screen.getByRole("button", { name: "Ask the coach" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("blocks generating when the section was opened in Structure", () => {
+    renderPicker(assist(), { blockedReason: "Pick at least one beneficiary first.", initialMode: "STRUCTURE" });
+
+    expect((screen.getByRole("button", { name: "Generate a scaffold" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByText("Pick at least one beneficiary first.").length).toBeGreaterThan(2);
+  });
+});
+

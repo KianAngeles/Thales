@@ -10,6 +10,9 @@ import {
   runCardBatch,
   type BatchProgress,
 } from "@/src/features/research/ui/card-batch-runner";
+import { PricedSubmitButton } from "@/src/features/documents/ui/priced-form";
+import { formatAssistCost, formatCredits } from "@/src/features/research/domain/assist-mode";
+import { startReading, stopReading } from "@/src/features/research/ui/card-reading-store";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Spinner } from "@/src/ui/spinner";
@@ -64,17 +67,26 @@ export function BatchCardButton({
   const running = progress !== null && progress.phase !== "finished";
   const plan = dismissed || running ? undefined : state.plan;
 
-  async function start() {
+  async function start(agreed: NonNullable<BatchCardFormState["plan"]>) {
     setDismissed(true);
     stopRequested.current = false;
+    // While it runs, a section card in the chat beside this tab shows these
+    // papers as reading rather than offering to read them again.
+    const reading = agreed.sourceIds;
+    startReading(reading);
 
-    await runCardBatch({
-      generateNext: (skipSourceIds) =>
-        generateNextMissingCardAction(projectId, skipSourceIds),
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      onProgress: setProgress,
-      shouldStop: () => stopRequested.current,
-    });
+    try {
+      await runCardBatch({
+        // Only the papers that were counted, each at the price that was shown.
+        generateNext: (skipSourceIds) =>
+          generateNextMissingCardAction(projectId, skipSourceIds, reading, agreed.cardCredits),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        onProgress: setProgress,
+        shouldStop: () => stopRequested.current,
+      });
+    } finally {
+      stopReading(reading);
+    }
   }
 
   if (missingCardCount === 0 && progress === null && !state.message) {
@@ -125,18 +137,19 @@ export function BatchCardButton({
             </p>
 
             <p className="mt-3 rounded-panel border border-border bg-surface-2 px-4 py-3 text-ui leading-6 text-muted">
-              {`You have ${plan.remainingCredits} of ${plan.allowanceCredits} credits left today.`}
+              {`You have ${formatCredits(plan.remainingCredits)} of ${formatCredits(plan.allowanceCredits)} credits left today.`}
             </p>
 
             <p className="mt-3 text-ui leading-6 text-muted">
-              Each card is charged separately, so if you run out partway the
+              {`Each card uses ${formatAssistCost(plan.cardCredits)}. `}
+              Each is charged separately, so if you run out partway the
               cards already written are kept. On the free models this takes a
               while — they accept about one paper a minute, and the batch waits
               for them rather than failing. Keep this page open until it
               finishes.
             </p>
 
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
               <Button
                 type="button"
                 variant="secondary"
@@ -144,9 +157,15 @@ export function BatchCardButton({
               >
                 Cancel
               </Button>
-              <Button type="button" onClick={() => void start()}>
-                {`Generate ${plural(plan.count, "card")}`}
-              </Button>
+              <PricedSubmitButton
+                form={{ pending: false, price: plan.count * plan.cardCredits }}
+                label={`Generate ${plural(plan.count, "card")}`}
+                pendingLabel=""
+                size="md"
+                // Enough for one card is enough to start: what is read is kept.
+                creditsLeft={plan.cardCredits > plan.remainingCredits ? plan.remainingCredits : undefined}
+                onClick={() => void start(plan)}
+              />
             </div>
           </>
         ) : null}
@@ -198,7 +217,7 @@ function BatchStatus({
           {progress.cancelled
             ? `Stopped. ${done} generated and saved.${partial}`
             : progress.stoppedReason
-              ? `${progress.stoppedReason} ${done} generated before it stopped, and saved.${partial}`
+              ? `${progress.stoppedReason}${progress.newCardCredits ? ` Each card now uses ${formatAssistCost(progress.newCardCredits)}.` : ""} ${done} generated before it stopped, and saved.${partial}`
               : `${done} generated.${partial}`}
         </p>
       ) : null}

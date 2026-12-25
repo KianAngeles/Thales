@@ -14,6 +14,7 @@ import {
   expiredReservationBatchSize,
   readUsageSnapshot,
   releaseReservation,
+  reserveCreditsWithEntry,
   settleReservation,
   sweepExpiredReservations,
 } from "@/src/features/usage/server/period";
@@ -28,6 +29,18 @@ function statementText(callIndex = 0) {
 
 describe("atomic usage-entry transitions", () => {
   beforeEach(() => mocks.queryRaw.mockReset());
+
+  it("holds credits without asking about the day's Gemini requests", async () => {
+    mocks.queryRaw.mockResolvedValue([{ id: "entry-1" }]);
+
+    await reserveCreditsWithEntry({
+      entryId: "entry-1", userId: "user-1", periodId: "period-1", feature: "CHAT",
+      estimatedCredits: 12, reservationTtlMs: 1000,
+    });
+
+    expect(statementText()).toContain('"spentCredits" + "reservedCredits" + ? <= "allowanceCredits"');
+    expect(statementText()).not.toContain("geminiRequest");
+  });
 
   it("settles the entry and matching period counters in one conditional statement", async () => {
     mocks.queryRaw.mockResolvedValue([{ id: "period-1" }]);

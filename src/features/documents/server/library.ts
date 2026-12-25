@@ -221,3 +221,45 @@ export const getLibraryTotalsForCurrentUser = cache(async (): Promise<LibraryTot
     lastStudiedAt: latest(lastReview._max.lastReviewedAt, lastAttempt._max.createdAt),
   };
 });
+
+/**
+ * How many of the student's research projects use each document as a source.
+ * Distinct projects, not source rows: one project holding the same paper twice
+ * is still one project to lose the PDF. Owner-scoped, and one query for every
+ * document on the page.
+ */
+export async function getResearchUseCounts(
+  userId: string,
+  documentIds: readonly string[],
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+
+  if (documentIds.length === 0) {
+    return counts;
+  }
+
+  const rows = await prisma.researchSource.findMany({
+    where: { userId, documentId: { in: [...documentIds] } },
+    distinct: ["documentId", "projectId"],
+    select: { documentId: true, projectId: true },
+  });
+
+  // `distinct` already collapses repeats; the Set keeps the count honest
+  // even if a caller's rows ever arrive undeduplicated.
+  const projects = new Map<string, Set<string>>();
+
+  for (const row of rows) {
+    if (row.documentId) {
+      const seen = projects.get(row.documentId) ?? new Set<string>();
+
+      seen.add(row.projectId);
+      projects.set(row.documentId, seen);
+    }
+  }
+
+  for (const [documentId, seen] of projects) {
+    counts.set(documentId, seen.size);
+  }
+
+  return counts;
+}

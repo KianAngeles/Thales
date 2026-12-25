@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { AiProvider, type UsageFeature } from "@prisma/client";
 import { creditsFor, type UsageEstimate } from "@/src/features/usage/domain/credits";
 import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import {
   openPeriod,
   readUsageSnapshot,
@@ -49,8 +50,8 @@ const usageContext = new AsyncLocalStorage<UsageAccumulator>();
 /**
  * Why the gate refused.
  *
- * `reserveCreditsWithEntry` has three independent refusal conditions and they
- * call for three different things from the student. Reporting all of them as
+ * A turn can be refused for different reasons and they call for different
+ * things from the student. Reporting all of them as
  * "your allowance is gone" sent someone with 291 of 1000 credits away to wait
  * nine hours for an allowance they had not spent — the request was simply
  * larger than what remained, and a smaller document would have worked.
@@ -60,7 +61,10 @@ export type UsageLimitReason =
   | "allowance"
   /** Credits remain, but fewer than this one request needs. */
   | "requestTooLarge"
-  /** The Gemini per-day request cap, which is a separate dial from credits. */
+  /**
+   * The Gemini per-day request cap, which is a separate dial from credits. Only
+   * for work Gemini alone can do; anything else goes to the next provider.
+   */
   | "geminiRequests"
   /** Another turn is still holding the budget. Retrying works. */
   | "reserved";
@@ -91,10 +95,9 @@ export class UsageLimitError extends Error {
  * Which of the gate's conditions turned this request away.
  *
  * Read from the snapshot rather than from the failed statement, which returns
- * no rows and so says nothing about why. The order matters: the request cap is
- * checked first because it refuses regardless of how many credits are left,
- * and an exhausted allowance is checked before an oversized request so that
- * "nothing left" is never reported as "too big".
+ * no rows and so says nothing about why. The order matters: an exhausted
+ * allowance is checked before an oversized request so that "nothing left" is
+ * never reported as "too big".
  *
  * **This mirrors the predicate in `reserveCreditsWithEntry`, and is only
  * exhaustive while it does.** The final branch names the one term the earlier
@@ -106,10 +109,6 @@ export function resolveLimitReason(
   snapshot: UsageSnapshot,
   requiredCredits: number,
 ): UsageLimitReason {
-  if (snapshot.geminiRequests >= snapshot.geminiRequestAllowance) {
-    return "geminiRequests";
-  }
-
   if (snapshot.remainingCredits <= 0) {
     return "allowance";
   }
@@ -121,8 +120,8 @@ export function resolveLimitReason(
   // By elimination, and it is exhaustive rather than a guess.
   //
   // `remainingCredits` is `allowanceCredits - spentCredits`, so reaching here
-  // means the request fits in the unspent allowance and the request cap is
-  // clear — yet the gate still refused. The only term left in its predicate is
+  // means the request fits in the unspent allowance — yet the gate still
+  // refused. The only term left in its predicate is
   // `reservedCredits`, so budget held by a turn still in flight is the only
   // thing that can have done it.
   //
@@ -257,8 +256,11 @@ export type MeteredTurn = {
   /**
    * Charges what was spent and returns the fresh snapshot. Safe to call
    * twice; the second call is a no-op.
+   *
+   * `waive` is for a turn that left the student with nothing: it costs 0
+   * credits, while its tokens and Gemini requests are still recorded.
    */
-  settle: () => Promise<UsageSnapshot>;
+  settle: (options?: { waive?: boolean }) => Promise<UsageSnapshot>;
 };
 
 type MeteredTurnInput = {
@@ -268,6 +270,20 @@ type MeteredTurnInput = {
   estimate: UsageEstimate;
   /** Promise to absorb usage above this turn's server-calculated hold. */
   capChargeAtHold?: boolean;
+  /**
+   * Store the charge on the entry instead of what the providers used, so the
+   * usage panel shows a capped turn at what it cost the student. Needed by a
+   * capped turn that isn't a section Draft: the panel takes every absorbed
+   * credit off that one feature (`adjustForAbsorbedCredits`). The real cost
+   * stays in the "quote cap applied" log line.
+   */
+  storeChargedCredits?: boolean;
+  /**
+   * Only Gemini can do this turn, so at the daily Gemini limit it is refused
+   * here, before any hold. Needed by a caller that cannot report a refusal once
+   * the work has started; elsewhere the chain refuses by itself.
+   */
+  needsGemini?: boolean;
 };
 
 /**
@@ -285,6 +301,19 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
     userId: input.userId,
     timeZone: input.timeZone,
   });
+
+  const refuseGemini = period.geminiRequests >= period.geminiRequestAllowance
+    ? async (): Promise<never> => {
+        throw new UsageLimitError(
+          await readUsageSnapshot({ userId: input.userId, timeZone: input.timeZone }),
+          "geminiRequests",
+        );
+      }
+    : null;
+
+  if (refuseGemini && input.needsGemini) {
+    return refuseGemini();
+  }
 
   const entry = await reserveCreditsWithEntry({
     entryId: randomUUID(),
@@ -325,13 +354,20 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
   let settlement: Promise<boolean> | undefined;
 
   return {
-    run: (work) => usageContext.run(accumulator, work),
-    settle: async () => {
+    run: (work) => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work)),
+    settle: async ({ waive = false } = {}) => {
+      if (waive && !settlement && accumulator.credits > 0) {
+        // The entry will say 0, so the real cost is only here.
+        console.info("[usage] turn waived", { entryId: entry.id, waivedCredits: accumulator.credits });
+      }
       const cleanup = settlement ??= finalize(
         entry.id,
         period.id,
-        accumulator,
+        // Zero on the entry too, not only as the charge: the breakdown takes
+        // any difference between the two off section writing.
+        waive ? { ...accumulator, credits: 0 } : accumulator,
         input.capChargeAtHold ? hold : Infinity,
+        input.storeChargedCredits ?? false,
       );
       if (!(await cleanup) && settlement === cleanup) {
         settlement = undefined;
@@ -347,7 +383,8 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
 
 export type MeteredResult<T> = {
   value: T;
-  usage: UsageSnapshot;
+  /** Null when the work was done and charged but the balance couldn't be read. */
+  usage: UsageSnapshot | null;
 };
 
 /**
@@ -355,7 +392,10 @@ export type MeteredResult<T> = {
  * caller wants except the streaming route.
  */
 export async function runMetered<T>(
-  input: MeteredTurnInput,
+  input: MeteredTurnInput & {
+    /** Work that throws has left the student with nothing, so it costs 0. */
+    waiveOnFailure?: boolean;
+  },
   work: () => Promise<T>,
 ): Promise<MeteredResult<T>> {
   const turn = await beginMeteredTurn(input);
@@ -366,16 +406,24 @@ export async function runMetered<T>(
   } catch (error) {
     // A provider that refused before generating anything reported no usage,
     // so a rate-limited attempt costs the student nothing. One that failed
-    // partway through has already spent whatever it spent.
+    // partway through has already spent whatever it spent, unless the caller
+    // promised that a failure is free.
     try {
-      await turn.settle();
+      await turn.settle({ waive: input.waiveOnFailure });
     } catch (snapshotError) {
       console.error("[usage] failed to read usage after cleanup:", snapshotError);
     }
     throw error;
   }
 
-  return { value, usage: await turn.settle() };
+  try {
+    return { value, usage: await turn.settle() };
+  } catch (snapshotError) {
+    // The work is done and charged. Throwing here would call it a failure, and
+    // the student would pay for it again.
+    console.error("[usage] failed to read usage after a charge:", snapshotError);
+    return { value, usage: null };
+  }
 }
 
 async function finalize(
@@ -383,6 +431,7 @@ async function finalize(
   periodId: string,
   accumulator: UsageAccumulator,
   maximumCharge: number,
+  storeChargedCredits: boolean,
 ) {
   const actualCredits = accumulator.credits;
   const chargedCredits = Math.min(actualCredits, maximumCharge);
@@ -390,7 +439,7 @@ async function finalize(
     ? () => settleReservation({
       entryId,
       periodId,
-      actualCredits,
+      actualCredits: storeChargedCredits ? chargedCredits : actualCredits,
       chargedCredits,
       inputTokens: accumulator.inputTokens,
       outputTokens: accumulator.outputTokens,
@@ -405,8 +454,8 @@ async function finalize(
     try {
       const transitioned = await cleanup();
       if (transitioned && chargedCredits < actualCredits) {
-        // The entry holds the uncapped usage. This event identifies which
-        // overruns were capped among all RESEARCH_WRITING entries.
+        // The uncapped usage. An entry that stores its charge has it nowhere
+        // else, and the others don't say that they were capped.
         console.info("[usage] quote cap applied", { entryId, actualCredits, chargedCredits });
       }
       // A false transition means a previous attempt or the sweep won.

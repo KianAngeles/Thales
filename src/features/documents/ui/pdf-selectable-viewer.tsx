@@ -5,6 +5,7 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
+import { matchQuote } from "@/src/features/research/domain/match-quote";
 
 // Copied into /public at the pdfjs-dist version react-pdf currently pins
 // (see package.json) rather than resolved via a bundler asset import —
@@ -27,17 +28,63 @@ type PdfSelectableViewerProps = {
     label: string;
     onSelect: (selectedText: string) => void;
   };
+  /**
+   * Opens at this page (1-based) rather than the first. The Research panel
+   * passes a finding's page; the document detail page passes nothing.
+   */
+  initialPage?: number;
+  /** A quote to mark on `initialPage`'s text layer, when all of it is there. */
+  highlight?: string;
+  /** The quote could not be marked: not on that page, or no such page. */
+  onHighlightMissed?: () => void;
+  /** The PDF would not load, so a caller holding its text can show that. */
+  onLoadError?: () => void;
 };
 
 const PAGE_GAP_PX = 16;
+
+/**
+ * Marks the text-layer spans covering `quote` on one rendered page: whole
+ * spans, and only when the whole quote is there. False means nothing marked.
+ */
+function markQuote(page: HTMLElement, quote: string): boolean {
+  for (const marked of page.querySelectorAll("[data-quote-highlight]")) {
+    marked.removeAttribute("data-quote-highlight");
+  }
+
+  // Leaf spans only: pdf.js wraps runs of them in marked-content spans.
+  const spans = Array.from(page.querySelectorAll<HTMLSpanElement>(".textLayer span"))
+    .filter((span) => !span.querySelector("span"));
+  const match = matchQuote(spans.map((span) => span.textContent ?? ""), quote);
+
+  if (!match) {
+    return false;
+  }
+
+  for (const span of spans.slice(match.start.piece, match.end.piece + 1)) {
+    span.setAttribute("data-quote-highlight", "");
+  }
+
+  return true;
+}
 
 export function PdfSelectableViewer({
   fileUrl,
   title,
   askAboutSelection,
   secondaryAction,
+  initialPage,
+  highlight,
+  onHighlightMissed,
+  onLoadError,
 }: PdfSelectableViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const targetPageRef = useRef<HTMLDivElement>(null);
+  // Every page before the target changes where the target sits once it
+  // renders, so the scroll waits for all of them — and happens once, so a
+  // later re-render (a resize) never pulls the reader back.
+  const renderedPages = useRef(new Set<number>());
+  const scrolled = useRef(false);
   const [pageWidth, setPageWidth] = useState(0);
   const [numPages, setNumPages] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -64,6 +111,39 @@ export function PdfSelectableViewer({
 
     return () => window.removeEventListener("resize", measure);
   }, []);
+
+  function pageRendered(pageNumber: number) {
+    if (!initialPage || scrolled.current) {
+      return;
+    }
+
+    renderedPages.current.add(pageNumber);
+
+    for (let page = 1; page <= initialPage; page += 1) {
+      if (!renderedPages.current.has(page)) {
+        return;
+      }
+    }
+
+    const container = containerRef.current;
+    const target = targetPageRef.current;
+
+    if (container && target) {
+      scrolled.current = true;
+      // Within this scroll box only: scrollIntoView would also move whatever
+      // scrolls around the viewer (the page, the Research panel).
+      container.scrollTop +=
+        target.getBoundingClientRect().top - container.getBoundingClientRect().top - PAGE_GAP_PX;
+    }
+  }
+
+  function textLayerRendered() {
+    const page = targetPageRef.current;
+
+    if (highlight && page && !markQuote(page, highlight)) {
+      onHighlightMissed?.();
+    }
+  }
 
   return (
     <div
@@ -92,8 +172,17 @@ export function PdfSelectableViewer({
         <AskAboutSelection enabled={askAboutSelection} secondaryAction={secondaryAction}>
           <Document
             file={fileUrl}
-            onLoadSuccess={(document) => setNumPages(document.numPages)}
-            onLoadError={() => setLoadError("This PDF is temporarily unavailable.")}
+            onLoadSuccess={(document) => {
+              setNumPages(document.numPages);
+
+              if (highlight && initialPage && (initialPage < 1 || initialPage > document.numPages)) {
+                onHighlightMissed?.();
+              }
+            }}
+            onLoadError={() => {
+              setLoadError("This PDF is temporarily unavailable.");
+              onLoadError?.();
+            }}
             loading={
               <div className="flex h-[75vh] items-center justify-center text-ui text-muted">
                 Loading {title}…
@@ -102,14 +191,30 @@ export function PdfSelectableViewer({
             className="flex flex-col items-center gap-4 px-4 py-4"
           >
             {pageWidth > 0 && numPages
-              ? Array.from({ length: numPages }, (_, index) => (
-                  <Page
-                    key={index}
-                    pageNumber={index + 1}
-                    width={pageWidth}
-                    className="overflow-hidden rounded-control border border-border"
-                  />
-                ))
+              ? Array.from({ length: numPages }, (_, index) => {
+                  const pageNumber = index + 1;
+
+                  return (
+                    <Page
+                      key={index}
+                      pageNumber={pageNumber}
+                      width={pageWidth}
+                      className="overflow-hidden rounded-control border border-border"
+                      // Without `initialPage` (the document detail page) none
+                      // of these are passed, and the pages render as before.
+                      {...(initialPage ? { onRenderSuccess: () => pageRendered(pageNumber) } : {})}
+                      {...(initialPage === pageNumber
+                        ? {
+                            inputRef: targetPageRef,
+                            onRenderTextLayerSuccess: textLayerRendered,
+                            onRenderTextLayerError: () => {
+                              if (highlight) onHighlightMissed?.();
+                            },
+                          }
+                        : {})}
+                    />
+                  );
+                })
               : null}
           </Document>
         </AskAboutSelection>

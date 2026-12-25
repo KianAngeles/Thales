@@ -19,13 +19,14 @@ const mocks = vi.hoisted(() => ({
   assembleSourcePack: vi.fn(),
   assembleSectionPack: vi.fn(),
   listArtifacts: vi.fn(),
+  getArtifact: vi.fn(async () => null),
   createSkeleton: vi.fn(),
   runOutlineBriefs: vi.fn(),
   runSingleBrief: vi.fn(),
   outlineRequestSize: vi.fn(),
   listSections: vi.fn(),
   saveBriefs: vi.fn(),
-  createSection: vi.fn(),
+  createChapter: vi.fn(),
   renameSection: vi.fn(),
   deleteSection: vi.fn(),
   reorderSections: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("@/src/features/research/server/source-pack", () => ({
 }));
 vi.mock("@/src/features/research/server/artifacts", () => ({
   listArtifacts: mocks.listArtifacts,
+  getArtifact: mocks.getArtifact,
 }));
 vi.mock("@/src/features/research/server/outline", () => ({
   createSkeleton: mocks.createSkeleton,
@@ -66,7 +68,7 @@ vi.mock("@/src/features/research/server/outline", () => ({
 vi.mock("@/src/features/research/server/sections", () => ({
   listSections: mocks.listSections,
   saveBriefs: mocks.saveBriefs,
-  createSection: mocks.createSection,
+  createChapter: mocks.createChapter,
   renameSection: mocks.renameSection,
   deleteSection: mocks.deleteSection,
   reorderSections: mocks.reorderSections,
@@ -126,6 +128,10 @@ const section = {
   generationCount: 0,
   briefEditedAt: null,
   projectId: "p1",
+  // A chapter row: briefs, the section cap and word-target averaging all
+  // count chapters (piece 2a).
+  parentId: null,
+  format: null,
   sourceIds: [],
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -133,6 +139,7 @@ const section = {
 
 function form(entries: Record<string, string>) {
   const data = new FormData();
+  data.set("quotedCredits", "200");
 
   for (const [key, value] of Object.entries(entries)) {
     data.set(key, value);
@@ -206,7 +213,9 @@ beforeEach(() => {
   mocks.runMetered.mockImplementation(async (_config: unknown, run: () => unknown) => ({
     value: await run(),
   }));
-  mocks.createSection.mockResolvedValue(section);
+  // A hand-added section is a chapter plus its opening part (piece 2a); the
+  // action hands back the opening, which is where the student writes.
+  mocks.createChapter.mockResolvedValue({ chapter: { ...section, id: "chap1" }, opening: section });
   mocks.renameSection.mockResolvedValue(true);
   mocks.deleteSection.mockResolvedValue(true);
   mocks.reorderSections.mockResolvedValue(true);
@@ -234,6 +243,14 @@ describe("creating the outline is free", () => {
       "u1",
       expect.objectContaining({ projectId: "p1", template: ResearchTemplate.IMRAD }),
     );
+  });
+
+  it("gives the literature chapter the Synthesis themes when there is a theme map (piece 2b)", async () => {
+    mocks.getArtifact.mockResolvedValueOnce({ content: { themes: [{ name: "Sleep", claims: [] }, { name: "Mediation", claims: [] }] } } as never);
+    await createOutlineAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.getArtifact).toHaveBeenCalledWith("u1", "p1", "THEME_MAP");
+    expect(mocks.createSkeleton).toHaveBeenCalledWith("u1", expect.objectContaining({ themeNames: ["Sleep", "Mediation"] }));
   });
 
   it("works before a question is saved", async () => {
@@ -291,7 +308,7 @@ describe("the refusals spend nothing", () => {
 
     const state = await generateBriefsAction({}, form({ projectId: "p1" }));
 
-    expect(state.message).toContain("No AI provider is configured");
+    expect(state.message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
 
@@ -439,12 +456,44 @@ describe("regeneration and student edits", () => {
   });
 
   it("reports how many edits were preserved", async () => {
-    // One brief returned, none written, so one was kept.
-    mocks.saveBriefs.mockResolvedValue(0);
+    // Two briefs returned, one written, so one was kept.
+    const run = briefRun();
+    run.briefs.set("sec2", run.briefs.get("sec1")!);
+    mocks.runOutlineBriefs.mockResolvedValue(run);
+    mocks.saveBriefs.mockResolvedValue(1);
 
     const state = await generateBriefsAction({}, form({ projectId: "p1" }));
 
     expect(state.preservedEdits).toBe(1);
+  });
+
+  describe("when the student edited every brief", () => {
+    const edited = { ...section, briefEditedAt: new Date() };
+
+    it("calls no AI and takes no hold, and says why", async () => {
+      mocks.listSections.mockResolvedValue([edited, { ...edited, id: "sec2" }, { ...section, id: "part", parentId: "sec1" }]);
+
+      const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+      expect(state).toEqual({
+        message: "You edited every brief, so your versions were kept and nothing was spent. To write new ones, tick “Replace the briefs I edited too”, or regenerate one section.",
+      });
+      expect(mocks.runMetered).not.toHaveBeenCalled();
+      expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+      expect(mocks.saveBriefs).not.toHaveBeenCalled();
+    });
+
+    it("runs when they ticked the box", async () => {
+      mocks.listSections.mockResolvedValue([edited]);
+
+      expect(await generateBriefsAction({}, form({ projectId: "p1", replaceEdits: "on" }))).toMatchObject({ saved: true });
+    });
+
+    it("runs when one brief is still the AI's", async () => {
+      mocks.listSections.mockResolvedValue([edited, { ...section, id: "sec2" }]);
+
+      expect(await generateBriefsAction({}, form({ projectId: "p1" }))).toMatchObject({ saved: true });
+    });
   });
 
   it("replaces the brief when regenerating that one section explicitly", async () => {
@@ -593,7 +642,7 @@ describe("the free operations never meter", () => {
       form({ projectId: "p1", title: "Definition of Terms" }),
     );
 
-    const input = mocks.createSection.mock.calls[0][1];
+    const input = mocks.createChapter.mock.calls[0][1];
 
     expect(input.title).toBe("Definition of Terms");
     // Prefixed, so naming a section "Methodology" cannot acquire the methodology
@@ -607,7 +656,7 @@ describe("the free operations never meter", () => {
     }));
 
     expect(action).toEqual({ saved: true, createdSectionId: "sec1" });
-    expect(mocks.createSection).toHaveBeenCalledExactlyOnceWith("u1", {
+    expect(mocks.createChapter).toHaveBeenCalledExactlyOnceWith("u1", {
       projectId: "p1", title: "Introduction", slot: expect.stringMatching(/^custom-introduction-/), wordTarget: 2400,
     });
     expect(mocks.runMetered).not.toHaveBeenCalled();
@@ -630,7 +679,7 @@ describe("the free operations never meter", () => {
       form({ projectId: "p1", title: "Definition of Terms" }),
     );
 
-    expect(mocks.createSection.mock.calls[0][1].wordTarget).toBe(2_000);
+    expect(mocks.createChapter.mock.calls[0][1].wordTarget).toBe(2_000);
   });
 
   it("keeps a word target the caller did supply", async () => {
@@ -639,7 +688,7 @@ describe("the free operations never meter", () => {
       form({ projectId: "p1", title: "Appendix", wordTarget: "800" }),
     );
 
-    expect(mocks.createSection.mock.calls[0][1].wordTarget).toBe(800);
+    expect(mocks.createChapter.mock.calls[0][1].wordTarget).toBe(800);
   });
 
   it("gives distinct slots across add, delete, add", async () => {
@@ -657,13 +706,13 @@ describe("the free operations never meter", () => {
 
     mocks.listSections.mockResolvedValue(four);
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const first = mocks.createSection.mock.calls[0][1].slot;
+    const first = mocks.createChapter.mock.calls[0][1].slot;
 
     // A section is deleted, so the count returns to what it was.
-    mocks.createSection.mockClear();
+    mocks.createChapter.mockClear();
     mocks.listSections.mockResolvedValue(four);
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const second = mocks.createSection.mock.calls[0][1].slot;
+    const second = mocks.createChapter.mock.calls[0][1].slot;
 
     expect(first).not.toBe(second);
     expect(first).toMatch(/^custom-appendix-/);
@@ -675,11 +724,11 @@ describe("the free operations never meter", () => {
     // `slot` in the database, so nothing but the suffix keeps these apart.
     mocks.listSections.mockResolvedValue([section]);
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const first = mocks.createSection.mock.calls[0][1].slot;
+    const first = mocks.createChapter.mock.calls[0][1].slot;
 
-    mocks.createSection.mockClear();
+    mocks.createChapter.mockClear();
     await addSectionAction({}, form({ projectId: "p1", title: "Appendix" }));
-    const second = mocks.createSection.mock.calls[0][1].slot;
+    const second = mocks.createChapter.mock.calls[0][1].slot;
 
     expect(first).not.toBe(second);
   });
@@ -692,7 +741,7 @@ describe("the free operations never meter", () => {
     const state = await addSectionAction({}, form({ projectId: "p1", title: "X" }));
 
     expect(state.message).toContain("holds up to");
-    expect(mocks.createSection).not.toHaveBeenCalled();
+    expect(mocks.createChapter).not.toHaveBeenCalled();
   });
 });
 
@@ -908,5 +957,39 @@ describe("which pack each button grounds on — #108", () => {
     expect(mocks.outlineRequestSize.mock.calls[0][0].packed).toEqual(
       (await mocks.assembleSectionPack.mock.results[0].value).packed,
     );
+  });
+});
+
+// Piece 2a: one brief per chapter, so the outline call does not grow with parts.
+describe("briefs for chapters and parts", () => {
+  const chapter = { ...section, id: "chap-m", slot: "methodology", title: "Methods" };
+  const part = { ...section, id: "part-d", slot: "design", title: "Design", parentId: "chap-m", order: 1 };
+
+  it("outline brief generation targets chapters only", async () => {
+    mocks.listSections.mockResolvedValue([chapter, part]);
+
+    await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(mocks.runOutlineBriefs.mock.calls[0][0].sections.map((target: { id: string }) => target.id)).toEqual(["chap-m"]);
+  });
+
+  it("says there is nothing to write briefs for when the outline has no chapters", async () => {
+    mocks.listSections.mockResolvedValue([]);
+
+    const state = await generateBriefsAction({}, form({ projectId: "p1" }));
+
+    expect(state.message).toMatch(/Create the outline first/);
+    expect(mocks.runOutlineBriefs).not.toHaveBeenCalled();
+  });
+
+  it("writes a part's brief, on request, with the part's own purpose and avoid", async () => {
+    mocks.listSections.mockResolvedValue([chapter, part]);
+
+    await regenerateBriefAction({}, form({ projectId: "p1", sectionId: "part-d" }));
+
+    const [target] = mocks.runSingleBrief.mock.calls[0][0].sections;
+    expect(target).toMatchObject({ id: "part-d", title: "Design" });
+    expect(target.purpose).toMatch(/study design/);
+    expect(mocks.assembleSectionPack).toHaveBeenCalledWith("u1", "p1", "part-d");
   });
 });

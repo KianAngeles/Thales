@@ -1,7 +1,12 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
+import { COLLECTION_RULES } from "@/src/lib/ai/grounding/collection-notes";
+import { geminiRequestError } from "@/src/lib/ai/provider-errors";
+import { MIN_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import {
   buildQuizRequestRules,
+  DEFAULT_CHAT_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
 import {
@@ -20,6 +25,8 @@ type GenerateGeminiQuizInput = {
   summary?: string | undefined;
   /** What the student asked for, when the quiz was requested in words. */
   preferences?: QuizIntent | undefined;
+  /** The content is several documents from one collection. */
+  isCollection?: boolean | undefined;
   file?:
     | {
         name: string;
@@ -33,9 +40,11 @@ function buildQuizPrompt(input: GenerateGeminiQuizInput) {
   return [
     "You are generating a self-test quiz for a student.",
     "Stay grounded in the provided material only.",
+    STUDY_MATERIAL_RULE,
     "Return multiple-choice questions that check understanding, not trivia.",
     "Rules:",
     ...buildQuizRequestRules(input.preferences),
+    ...(input.isCollection ? COLLECTION_RULES : []),
     "- Every question must have exactly 4 answer choices.",
     "- Only one choice may be correct.",
     "- Include a concise explanation for why the correct choice is right.",
@@ -90,14 +99,18 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
         ],
         generationConfig: {
           temperature: 0.4,
+          // Thinking would be billed as output and eats into the time limit.
+          thinkingConfig: {
+            thinkingBudget: 0,
+          },
           responseMimeType: "application/json",
           responseJsonSchema: {
             type: "object",
             properties: {
               questions: {
                 type: "array",
-                minItems: 4,
-                maxItems: 10,
+                minItems: MIN_STUDY_SET_ITEMS,
+                maxItems: input.preferences?.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
                 items: {
                   type: "object",
                   properties: {
@@ -134,7 +147,7 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
           },
         },
       }),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(90_000),
     },
   );
 
@@ -147,13 +160,11 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: {
-      message?: string;
-    };
+    error?: { message?: string; details?: unknown };
   };
 
   if (!response.ok) {
-    throw new Error(payload.error?.message || "Gemini failed to generate a quiz.");
+    throw geminiRequestError(response, payload.error, "Gemini failed to generate a quiz.");
   }
 
   const text = payload.candidates?.[0]?.content?.parts
@@ -185,14 +196,15 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
     throw new Error("Gemini returned invalid quiz JSON.");
   }
 
+  // The caller checks there are enough, once repeats are gone.
   const questions = (parsed.questions ?? [])
     .map((question) => ({
-      prompt: String(question.prompt ?? "").trim(),
-      choices: Array.isArray(question.choices)
+      prompt: String(question?.prompt ?? "").trim(),
+      choices: Array.isArray(question?.choices)
         ? question.choices.map((choice) => String(choice ?? "").trim())
         : [],
-      correctChoice: Number(question.correctChoice),
-      explanation: String(question.explanation ?? "").trim(),
+      correctChoice: Number(question?.correctChoice),
+      explanation: String(question?.explanation ?? "").trim(),
     }))
     .filter(
       (question) =>
@@ -204,10 +216,6 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
         question.correctChoice >= 0 &&
         question.correctChoice < 4,
     );
-
-  if (questions.length < 4) {
-    throw new Error("Gemini did not return enough usable quiz questions.");
-  }
 
   return {
     questions,

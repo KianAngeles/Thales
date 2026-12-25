@@ -9,17 +9,8 @@ import { env } from "@/src/lib/config/env";
 // callers between them would be filing for its own sake.
 
 export const documentStorageBucket = env.supabaseStorageBucket;
-export const maxPdfUploadBytes = 20 * 1024 * 1024;
+export { maxPdfUploadBytes } from "@/src/lib/storage/pdf-rules";
 const pdfHeaderSearchBytes = 1024;
-
-function sanitizeFileName(fileName: string) {
-  return fileName
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9.-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 export function getPdfTitleFromFileName(fileName: string) {
   const normalized = fileName.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
@@ -44,10 +35,9 @@ export function computeFileHash(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function buildDocumentStoragePath(userId: string, fileName: string) {
-  const safeFileName = sanitizeFileName(fileName) || "source.pdf";
-
-  return `${userId}/documents/${randomUUID()}-${safeFileName}`;
+/** Says nothing about the file: its name is kept in the database only. */
+export function buildDocumentStoragePath(authUserId: string) {
+  return `${authUserId}/documents/${randomUUID()}.pdf`;
 }
 
 export function formatFileSize(bytes?: number | null) {
@@ -65,10 +55,6 @@ export function formatFileSize(bytes?: number | null) {
   }
 
   return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
-}
-
-export function isPdfFile(file: File) {
-  return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 }
 
 /**

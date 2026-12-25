@@ -35,6 +35,10 @@ vi.mock("@/src/lib/ai/gemini/research", () => ({
 }));
 
 import { generateSourceCardFromText } from "@/src/features/research/server/source-cards";
+// Imported as a namespace so that, until they exist, each test that needs one
+// of these fails on its own instead of the whole file failing to load.
+import * as sourceCards from "@/src/features/research/server/source-cards";
+import { readSourceCard } from "@/src/features/research/domain/source-card";
 import {
   classifyProviderFailure,
   ProviderChainError,
@@ -252,8 +256,8 @@ describe("when every provider refuses", () => {
 
     expect(error).toBeInstanceOf(ProviderChainError);
     expect((error as ProviderChainError).transient).toBe(false);
-    expect((error as Error).message).not.toMatch(/try again|few minutes/i);
-    expect((error as Error).message).toMatch(/waiting will not change this/i);
+    expect((error as Error).message).not.toMatch(/try again|come back/i);
+    expect((error as Error).message).toMatch(/waiting won't help/);
   });
 
   it("says when to try again when the providers are only busy", async () => {
@@ -280,5 +284,215 @@ describe("when every provider refuses", () => {
     await generateSourceCardFromText(input).catch(() => undefined);
 
     expect(mocks.completeStructured).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A journal article that is cut by section: about 40,000 characters with the
+// headings and page markers real extracted text has, so Groq's free tier gets
+// the results and discussion and the literature review is what goes.
+const KINDS = [
+  "abstract",
+  "introduction",
+  "literature",
+  "methods",
+  "results",
+  "discussion",
+  "limitations",
+  "other",
+] as const;
+
+function paragraph(label: string, chars: number) {
+  const filler = "Participants reported lower exhaustion after the change ";
+  const text = `${label} ${filler.repeat(Math.ceil(chars / filler.length))}`;
+
+  return `${text.slice(0, chars - 1).trimEnd()}.`;
+}
+
+function section(heading: string, page: number, label: string, count: number, chars: number) {
+  const body = Array.from({ length: count }, (_, i) => paragraph(`${label}-${i + 1}`, chars));
+
+  return `[Page ${page}]\n\n### ${heading}\n\n${body.join("\n\n")}\n\n`;
+}
+
+const sectionPaper =
+  section("Abstract", 1, "ABSTRACT", 1, 1_500) +
+  section("Introduction", 2, "INTRO", 3, 1_400) +
+  section("Review of Related Literature", 3, "LIT", 8, 2_000) +
+  section("Methods", 7, "METHODS", 4, 700) +
+  // The results run over a page break, so a quote late in them is on page 9.
+  section("Results", 8, "RESULTS", 3, 2_000) +
+  "[Page 9]\n\n" +
+  Array.from({ length: 3 }, (_, i) => paragraph(`RESULTS-${i + 4}`, 2_000)).join("\n\n") +
+  "\n\n" +
+  section("Discussion", 10, "DISC", 3, 1_700) +
+  "[Page 11]\n\nReferences\n" +
+  "Santos, B. (2021). Teachers at risk. Educational Review, 4, 44-60.\n".repeat(80);
+
+describe("a paper cut by section", () => {
+  it("stores which parts it read and which it skipped, in paper order", async () => {
+    const run = await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
+    const stored = readSourceCard(run.value);
+
+    expect(run.partialRead).toBe(true);
+    expect(stored?.readParts).toEqual([
+      "abstract",
+      "introduction",
+      "methods",
+      "results",
+      "discussion",
+    ]);
+    // Only some of the introduction's first paragraph fits after the methods.
+    expect(stored?.skippedParts).toEqual(["introduction", "literature"]);
+  });
+
+  it("does not take the parts from the model's answer", async () => {
+    mocks.completeStructured.mockResolvedValue({
+      ...answer,
+      readParts: ["literature"],
+      skippedParts: ["results"],
+    });
+
+    const run = await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
+    const stored = readSourceCard(run.value);
+
+    expect(stored?.readParts).toContain("results");
+    expect(stored?.skippedParts).toEqual(["introduction", "literature"]);
+  });
+
+  it("stores none for a paper that was read whole", async () => {
+    mocks.getGroqProvider.mockReturnValue(null);
+    mocks.getOpenRouterProvider.mockReturnValue(openRouter);
+    mocks.completeStructured.mockResolvedValue({ ...answer, readParts: ["results"] });
+
+    const run = await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
+    const stored = readSourceCard(run.value);
+
+    expect(run.partialRead).toBe(false);
+    expect(stored?.readParts).toBeNull();
+    expect(stored?.skippedParts).toBeNull();
+  });
+
+  it("stores none for the start-and-end fallback", async () => {
+    // `longPaper` has two headings and no results or discussion.
+    const run = await generateSourceCardFromText(input);
+    const stored = readSourceCard(run.value);
+
+    expect(run.partialRead).toBe(true);
+    expect(stored?.readParts).toBeNull();
+    expect(stored?.skippedParts).toBeNull();
+  });
+
+  it("stores the parts of the provider that answered, not of one that did not", async () => {
+    // Groq reads by section and is busy; OpenRouter takes the whole paper.
+    mocks.getOpenRouterProvider.mockReturnValue(openRouter);
+    mocks.completeStructured
+      .mockRejectedValueOnce(refusal("Groq", 429, "Rate limit reached.", "40"))
+      .mockResolvedValueOnce(answer);
+
+    const run = await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
+    const stored = readSourceCard(run.value);
+
+    expect(run.provider).toBe("OPENROUTER");
+    expect(run.partialRead).toBe(false);
+    expect(stored?.readParts).toBeNull();
+    expect(stored?.skippedParts).toBeNull();
+  });
+
+  it("tells the model what was left out, and keeps the ban on guessing", async () => {
+    await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
+
+    expect(sentPrompt()).toMatch(/literature review/i);
+    expect(sentPrompt()).toMatch(/never guess/i);
+    expect(sentPrompt()).toMatch(/leave a field empty/i);
+    // The fallback rule says the middle was left out; here it was not.
+    expect(sentPrompt()).not.toMatch(/its middle was left out/);
+  });
+
+  it("keeps the rule the model gets for the start-and-end fallback word for word", async () => {
+    await generateSourceCardFromText(input);
+
+    expect(sentPrompt()).toContain(
+      "- Only part of this paper is below: its middle was left out to fit, and a bracketed note marks where. Describe only the text you were given, and never guess at what the missing part says — leave a field empty rather than filling it from the gap.",
+    );
+  });
+
+  it("never asks for a rule longer than the one the budget reserves room for", () => {
+    // paperCharBudget reserves exactly the fallback rule's length, so a longer
+    // one would push the prompt past what Groq accepts.
+    const reserved = sourceCards.PARTIAL_READ_RULE.length;
+    let combinations = 0;
+
+    for (let mask = 0; mask < 1 << KINDS.length; mask++) {
+      for (let skipMask = 0; skipMask < 1 << KINDS.length; skipMask++) {
+        const readParts = KINDS.filter((_, i) => mask & (1 << i));
+        const skippedParts = KINDS.filter((_, i) => skipMask & (1 << i));
+
+        if (readParts.length === 0) {
+          continue;
+        }
+
+        combinations++;
+        expect(
+          sourceCards.sectionReadRule({ readParts, skippedParts }).length,
+        ).toBeLessThanOrEqual(reserved);
+      }
+    }
+
+    expect(combinations).toBe(255 * 256);
+  });
+
+  it("keeps the part names, the bracket note and both instructions in the rule for common cases", () => {
+    const cases: [string[], string[], string[]][] = [
+      [["abstract", "introduction", "methods", "results", "discussion"], ["literature"], ["literature review"]],
+      [["abstract", "results", "discussion"], ["introduction", "methods", "discussion"], ["introduction", "methods", "remaining discussion"]],
+      [["abstract", "introduction", "methods", "results", "discussion"], [], ["shortened"]],
+      [["abstract", "results"], ["introduction", "literature", "methods", "discussion"], ["introduction", "literature review", "methods", "discussion"]],
+    ];
+
+    for (const [readParts, skippedParts, names] of cases) {
+      const rule = sourceCards.sectionReadRule({ readParts, skippedParts } as never);
+
+      for (const name of names) {
+        expect(rule).toContain(name);
+      }
+      expect(rule).toMatch(/bracketed notes?/i);
+      expect(rule).toContain("Describe only the text you were given");
+      expect(rule).toMatch(/never guess/i);
+      expect(rule).toMatch(/leave a field empty/i);
+    }
+  });
+
+  it("keeps the whole prompt inside the budget", async () => {
+    await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
+
+    const paperText = sentPrompt().split("The paper's text:\n")[1];
+    const room = sourceCards.paperCharBudget(
+      { ...input, extractedText: sectionPaper },
+      { strict: false, maxRequestTokens: groq.maxRequestTokens },
+    );
+
+    expect(paperText).toContain("RESULTS-1");
+    expect(paperText.length).toBeLessThanOrEqual(room);
+    expect(estimatePromptTokens(sentPrompt().length)).toBeLessThanOrEqual(8_000 * 0.9);
+  });
+
+  it("locates a quote copied from the kept results on its real page", async () => {
+    // The end-to-end claim: what the model is shown is cut by section, but the
+    // text the locator searches is the stored extraction, and a quote taken
+    // from the kept results still finds its page.
+    mocks.completeStructured.mockImplementation(async (_provider: unknown, messages: { content: string }[]) => {
+      const shown = String(messages[0].content);
+      const start = shown.indexOf("RESULTS-5");
+      const quote = shown.slice(start, start + 140).replace(/\s+/g, " ").trim();
+
+      return { ...answer, findings: [{ claim: "Exhaustion fell.", pageRef: "", quote }] };
+    });
+
+    const run = await generateSourceCardFromText({ ...input, extractedText: sectionPaper });
+    const stored = readSourceCard(run.value);
+
+    expect(sentPrompt()).toContain("RESULTS-5");
+    expect(stored?.findings[0].quote).toMatch(/^RESULTS-5/);
+    expect(stored?.findings[0].pdfPage).toBe(9);
   });
 });

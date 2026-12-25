@@ -330,6 +330,17 @@ deployment provider verification are still to be done. The deployment check
 requires the cache migration and a monitored `SCHOLAR_CONTACT_EMAIL`.
 OpenAlex cursors beyond page one also require `OPENALEX_API_KEY`.
 
+Search by meaning, its keyword fallback and their paging are covered by a
+recorded two-paper fixture and mocked tests. A live check on 22 December 2026
+used 12 OpenAlex requests. Search by meaning answered a question with papers on
+the topic, and its year filter worked. OpenAlex refused it 6 times and one search
+ran past the app's 5-second limit. A pasted title came first through the keyword
+fallback. On 23 December the book chapter, preprint and **Open access only**
+filters and a second page of both kinds of search worked in the running app.
+Search by meaning also accepted `publication_year:2021-2027`. Still to check live:
+a year range with only an end year (`1000-2010`), which OpenAlex was too busy to
+answer 3 times out of 3.
+
 Crossref cannot apply **Open access only** or **Review**, so automatic search
 skips it as a fallback for those filters. An explicit Crossref search still
 allows those combinations in the form and returns no matches. arXiv accepts

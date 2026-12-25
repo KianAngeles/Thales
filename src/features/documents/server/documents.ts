@@ -122,6 +122,12 @@ const quizSetSelect = {
     take: 50,
     select: quizAttemptSummarySelect,
   },
+  // Replacing the quiz deletes every attempt, not just the ones loaded here.
+  _count: {
+    select: {
+      attempts: true,
+    },
+  },
 } as const;
 
 const documentDetailSelect = {

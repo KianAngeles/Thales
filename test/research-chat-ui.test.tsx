@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { DraftAssistMode, type ResearchPhase } from "@prisma/client";
-import type { ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { DraftAssistMode } from "@prisma/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -113,7 +112,7 @@ it("adds a missing standard section using structural fields only and opens it in
 
   fireEvent.click(buttons[0]);
   await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    "/research/project-1?tab=draft&section=new-intro&mode=COACH#research-draft-section",
+    "/research/project-1?panel=draft&section=new-intro&mode=COACH#research-draft-section", { scroll: false },
   ));
   expect(mocks.addSection).toHaveBeenCalledOnce();
   expect(Object.fromEntries(mocks.addSection.mock.calls[0][1])).toEqual({
@@ -141,8 +140,8 @@ it("gives duplicate section buttons distinct accessible labels and routes by id"
   fireEvent.click(card.getByRole("button", { name: "Appendix 1" }));
   fireEvent.click(card.getByRole("button", { name: "Appendix 2" }));
   expect(mocks.push.mock.calls).toEqual([
-    ["/research/project-1?tab=draft&section=sec-3&mode=COACH#research-draft-section"],
-    ["/research/project-1?tab=draft&section=sec-4&mode=COACH#research-draft-section"],
+    ["/research/project-1?panel=draft&section=sec-3&mode=COACH#research-draft-section", { scroll: false }],
+    ["/research/project-1?panel=draft&section=sec-4&mode=COACH#research-draft-section", { scroll: false }],
   ]);
 });
 
@@ -164,7 +163,7 @@ it("shows the real section choices under the reply and restores the card from sa
   render(chat);
   const savedCard = screen.getByRole("group", { name });
   fireEvent.click(within(savedCard).getByRole("button", { name: "Introduction" }));
-  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?tab=draft&section=introduction&mode=COACH#research-draft-section");
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/research/project-1?panel=draft&section=introduction&mode=COACH&chat=saved-chat#research-draft-section", { scroll: false });
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -181,11 +180,12 @@ it("keeps the ordinary chat request and offers section modes once the assistant 
   });
   const coach = within(card).getByRole("button", { name: "Coach Default" });
   expect(within(coach).getByText("up to 69 credits")).toBeTruthy();
+  expect(within(coach).getByText("Questions about your own writing, and what to weigh. Writes nothing into your part.")).toBeTruthy();
   const draft = within(card).getByRole("button", { name: "Draft" });
   expect(within(draft).getByText("up to 202 credits")).toBeTruthy();
   fireEvent.click(draft);
   expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
-    `/research/project-1?tab=draft&section=introduction&mode=${DraftAssistMode.DRAFT}#research-draft-section`,
+    `/research/project-1?panel=draft&section=introduction&mode=${DraftAssistMode.DRAFT}&chat=saved-chat#research-draft-section`, { scroll: false },
   );
   expect(request).toHaveBeenCalledOnce();
 });
@@ -251,7 +251,7 @@ it("keeps Shift+Enter and IME composition in the textarea and sends on Enter", a
   request.mockResolvedValue(reply("saved-chat"));
   render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
   const input = screen.getByRole("textbox", { name: "Ask about your sources" });
-  expect(input.getAttribute("placeholder")).toBe("Ask about this project’s sources…");
+  expect(input.getAttribute("placeholder")).toBe("Ask about this project’s sources, or say “find papers on …”");
   expect(screen.getByText("Grounded on 2 sources")).toBeTruthy();
   fireEvent.change(input, { target: { value: "Compare\nthese sources" } });
   expect(fireEvent.keyDown(input, { key: "Enter", shiftKey: true })).toBe(true);
@@ -300,7 +300,8 @@ it("renders grouped, adjacent, and stable pack labels as individual chips", () =
       initialTurns={[{ role: "assistant", text: "[S1, S2] [S1][S2] [@paper-b] [S1, S9] [S2] [editorial note]", sourceIds }]} />
   </ProjectContextProvider>);
   const reply = within(screen.getByRole("list", { name: "Conversation" }));
-  fireEvent.click(reply.getByRole("button", { name: "+4 more" }));
+  // Two sources in one claim: under the three-source limit, so none hide.
+  expect(reply.queryByRole("button", { name: /more/ })).toBeNull();
   expect(reply.getAllByRole("button", { name: /Open source/ }).map((chip) => chip.textContent))
     .toEqual(["paper-a", "paper-b", "paper-a", "paper-b", "paper-b", "paper-a", "paper-b"]);
   expect(reply.getByText("No source")).toBeTruthy();
@@ -411,7 +412,7 @@ function renderWorkspace(active = true) {
   ];
   return render(<ProjectWorkspace
     project={{ id: "project-1", title: "Papers", phase: "SOURCES", meta: "2 sources", details: [], archived: false }}
-    chats={chats} panels={{} as Record<ResearchPhase, ReactNode>} chat={{ sourceCount: 2, sessionId: active ? "saved-chat" : undefined }} />);
+    chats={chats} chat={{ sourceCount: 2, sessionId: active ? "saved-chat" : undefined }} />);
 }
 
 it("updates the active heading and list row from the saved rename before refreshing", async () => {
@@ -473,4 +474,207 @@ it("uses Escape to close only the confirmation when opened from the project draw
   expect(screen.queryByRole("dialog", { name: "Delete this chat?" })).toBeNull();
   expect(screen.getByRole("dialog", { name: "Project workspace" })).toBe(drawer);
   expect(mocks.remove).not.toHaveBeenCalled();
+});
+
+it("the chat's source links open the Sources tab beside the chat, keeping the open chat", () => {
+  window.history.replaceState(null, "", "/research/project-1?chat=saved-chat");
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat" sourceCount={0} initialTurns={[]} />
+  </ProjectContextProvider>);
+  expect(screen.getByRole("link", { name: "Add a PDF or DOI" }).getAttribute("href"))
+    .toBe("/research/project-1?chat=saved-chat&panel=sources&upload=1#source-upload");
+  expect(screen.queryByRole("link", { name: "Generate a source card" })).toBeNull();
+  expect(screen.queryByText(/or find papers to get started/)).toBeNull();
+});
+
+const START_LINE = "Start by asking a question, or say “find papers on …”.";
+
+it("starts a chat with no turns with one line above the composer, gone after the first message", async () => {
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  const line = screen.getByText(START_LINE);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" });
+  expect(line.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(input, { target: { value: "hello" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(screen.queryByText(START_LINE)).toBeNull();
+  await screen.findByText("An answer from your sources.");
+});
+
+it("shows no start line on a chat with turns, or while a landing question is on its way", () => {
+  const view = render(<ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat" sourceCount={2}
+    initialTurns={[{ role: "user", text: "hello" }, { role: "assistant", text: "hi" }]} />);
+  expect(screen.queryByText(START_LINE)).toBeNull();
+  view.unmount();
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} launchToken="token" />);
+  expect(screen.queryByText(START_LINE)).toBeNull();
+});
+
+it("never shows the get-started line once the chat has turns", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sessionId="saved-chat" sourceCount={0}
+    initialTurns={[{ role: "user", text: "hello" }, { role: "assistant", text: "hi" }]} />);
+  expect(screen.queryByText(/or find papers to get started/)).toBeNull();
+});
+
+function ndjson(...events: Record<string, unknown>[]) {
+  return new Response(events.map((event) => JSON.stringify(event) + "\n").join(""));
+}
+const sentBody = (call: number) => JSON.parse(String(request.mock.calls[call][1]?.body));
+
+it("lets the composer send at zero sources", async () => {
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" }) as HTMLTextAreaElement;
+  expect(input.disabled).toBe(false);
+  expect(input.getAttribute("placeholder")).toBe("Ask about this project’s sources, or say “find papers on …”");
+  expect(screen.getByText("No sources yet. Say “find papers on …” to start.")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "hello there" } });
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+  expect(await screen.findByText("An answer from your sources.")).toBeTruthy();
+  expect(sentBody(0).message).toBe("hello there");
+});
+
+it("the Find papers chip sends paper-search intent once, then clears", async () => {
+  request.mockResolvedValue(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" });
+  const chip = screen.getByRole("button", { name: "Find papers" });
+  expect(chip.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(chip);
+  expect(chip.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(input, { target: { value: "sleep and memory" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(sentBody(0).intent).toBe("paper-search");
+  expect(chip.getAttribute("aria-pressed")).toBe("false");
+  await screen.findByText("An answer from your sources.");
+  fireEvent.change(input, { target: { value: "second" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(sentBody(1).intent).toBeUndefined();
+});
+
+it("shows a papers card from the stream and keeps its message id", async () => {
+  const card = { kind: "papers", query: "sleep", filters: {}, pages: [], failedProviders: [], results: [{
+    key: "k1", provider: "openalex", externalId: "W1", doi: null, title: "Sleep paper", authors: [], year: 2020,
+    publication: null, type: null, abstract: null, citedByCount: null, isOpenAccess: false, pdfUrl: null, landingUrl: null,
+  }] };
+  request.mockResolvedValueOnce(ndjson({ type: "session", sessionId: "saved-chat" }, { type: "card", card, messageId: "msg-9" }, { type: "saved" }));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "find papers on sleep" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText("Sleep paper")).toBeTruthy();
+  expect(screen.getByText('Papers for "sleep"')).toBeTruthy();
+});
+
+it("the no-sources card button sends its query as a paper search", async () => {
+  request.mockResolvedValueOnce(ndjson({ type: "session", sessionId: "saved-chat" },
+    { type: "card", card: { kind: "no-sources", suggestQuery: "Sleep and memory" }, messageId: "m" }, { type: "saved" }));
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "explain my methodology" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  fireEvent.click(await screen.findByRole("button", { name: 'Find papers on "Sleep and memory"' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(sentBody(1)).toMatchObject({ message: "Sleep and memory", intent: "paper-search" });
+});
+
+it("says the sources are not read yet when the project has sources but none can be read", () => {
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} totalSourceCount={5} />);
+  expect(screen.getByText("None of your sources is read yet. Read them in Sources, or say “find papers on …”.")).toBeTruthy();
+  expect(screen.queryByText(/No sources yet/)).toBeNull();
+  expect(screen.queryByRole("link", { name: "Generate a source card" })).toBeNull();
+});
+
+it("opens Sources from a no-sources card that knows the project has unread sources", async () => {
+  request.mockResolvedValueOnce(ndjson({ type: "session", sessionId: "saved-chat" },
+    { type: "card", card: { kind: "no-sources", suggestQuery: "Sleep and memory", sourceCount: 5 }, messageId: "m" }, { type: "saved" }));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={0} totalSourceCount={5} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "explain" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText(/None of your 5 sources has been read yet/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Sources" }).getAttribute("href")).toContain("panel=sources");
+  expect(screen.getByRole("button", { name: 'Find papers on "Sleep and memory"' })).toBeTruthy();
+});
+
+it("restores the Find papers chip with the draft when a send fails", async () => {
+  request.mockResolvedValueOnce(Response.json({ message: "Too fast." }, { status: 429 }));
+  request.mockResolvedValueOnce(reply("saved-chat"));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const input = screen.getByRole("textbox", { name: "Ask about your sources" }) as HTMLTextAreaElement;
+  const chip = screen.getByRole("button", { name: "Find papers" });
+  fireEvent.click(chip);
+  fireEvent.change(input, { target: { value: "sleep and memory" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText("Too fast.")).toBeTruthy();
+  expect(input.value).toBe("sleep and memory");
+  expect(chip.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(sentBody(1).intent).toBe("paper-search");
+});
+
+it("exposes the composer height so a card footer can stick above it", () => {
+  let notify: () => void = () => {};
+  class FakeObserver {
+    constructor(callback: () => void) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", FakeObserver);
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue({ height: 138 } as DOMRect);
+  const { container } = render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  const holder = container.querySelector<HTMLElement>("div.flex-1");
+  expect(holder?.style.getPropertyValue("--chat-composer-height")).toBe("138px");
+  rect.mockReturnValue({ height: 160 } as DOMRect);
+  act(() => notify());
+  expect(holder?.style.getPropertyValue("--chat-composer-height")).toBe("160px");
+});
+
+it("replaces the streamed reply with the stored text from the saved event", async () => {
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "saved-chat" },
+    { type: "chunk", text: "Streamed reply." },
+    { type: "saved", text: "Stored reply." },
+  ].map((event) => JSON.stringify(event) + "\n").join("")));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "Compare" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByText("Stored reply.")).toBeTruthy();
+  expect(screen.queryByText("Streamed reply.")).toBeNull();
+});
+
+it("resolves a streamed [S1.k] against the pack the route numbered, not the page's cards", async () => {
+  const location = (findingId: string, label: string) => ({ findingId, label, quote: "a quote", pdfPage: 4, section: null });
+  // The page knows three findings; the pack the model saw was trimmed to two.
+  request.mockResolvedValueOnce(new Response([
+    { type: "session", sessionId: "saved-chat", sourceIds: ["s1"], findingIdsBySource: { s1: ["f1", "f2"] } },
+    { type: "chunk", text: "Workload matters [S1.2]. Sleep matters [S1.3]." },
+    { type: "error", message: researchReplyFailure },
+  ].map((event) => JSON.stringify(event) + "\n").join("")));
+  render(<ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={1}
+    sources={new Map([["s1", { id: "s1", label: "Okano 2019", title: "Okano paper" }]])}
+    findingLocations={{ s1: { f2: location("f2", "p. 5"), f3: location("f3", "p. 9") } }} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "Compare" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect(await screen.findByRole("link", { name: /Okano 2019 · p\. 5/ })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /p\. 9/ })).toBeNull();
+  expect(screen.getByText("Okano 2019")).toBeTruthy();
+});
+
+it("labels citations by the papers actually sent when fewer went than first planned", async () => {
+  const sources = new Map(["paper-a", "paper-b"].map((id) => [id, { id, label: id }]));
+  request.mockResolvedValueOnce(ndjson(
+    { type: "session", sessionId: "saved-chat", sourceIds: ["paper-a", "paper-b"] },
+    { type: "meta", provider: "GROQ", model: "m", sourceIds: ["paper-b"], findingIdsBySource: {} },
+    { type: "chunk", text: "Sleep fell [S1]." },
+    { type: "saved" },
+  ));
+  render(<ProjectContextProvider userId="owner">
+    <ResearchChat projectId="project-1" projectTitle="Papers" sourceCount={2} sources={sources} />
+  </ProjectContextProvider>);
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask about your sources" }), { target: { value: "Why?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send (Ask)" }));
+  expect((await screen.findByRole("button", { name: /Open source/ })).textContent).toBe("paper-b");
 });

@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { AI_USE_SCOPE, buildAiUseAppendix } from "@/src/features/research/domain/ai-use-appendix";
 import { buildProjectReferences } from "@/src/features/research/server/references";
 import { prepareProjectReview, buildReviewPrompt, runProjectReview, validateReviewResponse } from "@/src/features/research/server/readiness";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { GET } from "@/app/api/research/[projectId]/export/route";
 
 const mocks = vi.hoisted(() => ({
@@ -61,6 +62,8 @@ const sourceB = {
   state: "READ" as const,
 };
 const draft = {
+  parentId: "chapter-1",
+  slot: "custom", format: null, formatOptions: null, aiContentFormat: null, aiDiagram: null, 
   id: "section-123",
   title: "Methods",
   order: 0,
@@ -70,6 +73,11 @@ const draft = {
   aiContentMode: "STRUCTURE" as const,
   aiStrongestMode: "DRAFT" as const,
   aiFirstUsedAt: new Date("2026-11-21T20:00:00Z"),
+};
+// The chapter `draft` belongs to. A chapter holds no writing of its own.
+const chapter = {
+  ...draft, id: "chapter-1", parentId: null, title: "Chapter One", order: -1, wordTarget: null,
+  studentContent: "", aiContent: "", aiContentMode: null, aiStrongestMode: null, aiFirstUsedAt: null,
 };
 const questions = Array.from({ length: 10 }, (_, index) => ({
   group: "methods", sectionNumber: 1, question: "How did you control factor " + (index + 1) + "?",
@@ -106,11 +114,19 @@ describe("project review", () => {
   });
 
   it("orders IEEE entries by first citation and keeps missing metadata visible", () => {
-    const references = buildProjectReferences("IEEE", [sourceA, sourceB], [draft]);
+    const references = buildProjectReferences("IEEE", [sourceA, sourceB], [{ studentContent: "First [@beta], then [@alpha]." }]);
     expect(references.entries.map(({ id, citation }) => [id, citation])).toEqual([["beta", "[1]"], ["alpha", "[2]"]]);
     expect(references.entries[0].issues).toEqual(["Unconfirmed metadata", "No year"]);
     expect(references.entries[1].issues).toEqual([]);
-    expect(buildProjectReferences("APA7", [sourceB, sourceA], [draft]).entries.map(({ id }) => id)).toEqual(["alpha", "beta"]);
+    expect(buildProjectReferences("APA7", [sourceB, sourceA], [{ studentContent: "[@beta] [@alpha]" }]).entries.map(({ id }) => id))
+      .toEqual(["alpha", "beta"]);
+  });
+
+  it("lists a source the draft never cites as not cited, not as a reference", () => {
+    // `draft` cites only beta.
+    const references = buildProjectReferences("IEEE", [sourceA, sourceB], [draft]);
+    expect(references.entries.map(({ id, citation }) => [id, citation])).toEqual([["beta", "[1]"]]);
+    expect(references.uncited.map(({ id }) => id)).toEqual(["alpha"]);
   });
 
   it("gets the findings and defense questions from the same provider call", async () => {
@@ -147,7 +163,7 @@ describe("project export route", () => {
     const response = await download();
     expect(response.status).toBe(307);
     expect(mocks.requireApiUser).toHaveBeenCalledWith(expect.any(NextRequest), {
-      mode: "redirect", next: "/research/paper?tab=review",
+      mode: "redirect", next: "/research/paper?panel=review",
     });
     expect(mocks.project).not.toHaveBeenCalled();
   });
@@ -180,21 +196,24 @@ describe("project export route", () => {
 
   it("exports a styled draft with an explicitly selected appendix", async () => {
     mocks.sources.mockResolvedValue([sourceA, sourceB]);
-    mocks.drafts.mockResolvedValue([draft]);
+    mocks.drafts.mockResolvedValue([chapter, draft]);
     const response = await download("?appendix=1");
     const body = await response.text();
     expect(body).toContain("We sent reminders to volunteers \\[1\\].");
     expect(body).toContain("## References (IEEE)");
-    expect(body).toContain("T. Alvarez");
+    // Only beta is cited; alpha is in the project but never cited.
+    expect(body).not.toContain("T. Alvarez");
     expect(body).toContain("Unconfirmed metadata; No year");
-    expect(body).toContain("Methods — AI drafted prose");
+    expect(body).toContain("Chapter One — Methods — AI drafted prose");
     expect(body.trimEnd().endsWith(AI_USE_SCOPE)).toBe(true);
     expect(body).not.toContain(draft.aiContent);
     expect(await (await download()).text()).not.toContain("AI-use appendix");
 
     const bibtex = await download("?format=bibtex");
     expect(bibtex.headers.get("content-disposition")).toMatch(/\.bib"$/);
-    expect(await bibtex.text()).toContain("Reminder Schedules");
+    const bib = await bibtex.text();
+    expect(bib).toContain("Reminder Schedules");
+    expect(bib).not.toContain("Retrieval Practice");
   });
 
   it("preserves literal ampersands and escapes angle brackets as Markdown punctuation", async () => {
@@ -205,7 +224,7 @@ describe("project export route", () => {
       authors: [{ given: "Maria", family: "Ramirez" }, { given: "Sam", family: "Patel" }],
       year: 2016,
     }]);
-    mocks.drafts.mockResolvedValueOnce([{
+    mocks.drafts.mockResolvedValueOnce([chapter, {
       ...draft,
       title: "Methods <b>",
       studentContent: "Recall & practice [@alpha].\n\n<b>Literal</b> and [notes] *as written*.",
@@ -213,7 +232,7 @@ describe("project export route", () => {
     const body = await (await download("?format=markdown")).text();
 
     expect(body).toContain("# Notes \\<b\\> & examples");
-    expect(body).toContain("## Methods \\<b\\>");
+    expect(body).toContain("### Methods \\<b\\>");
     expect(body).toContain("Recall & practice (Ramirez & Patel, 2016).");
     expect(body).toContain("\\<b\\>Literal\\</b\\> and \\[notes\\] \\*as written\\*.");
     expect(body).toContain("Ramirez, M., & Patel, S. (2016). Recall & \\<b\\> Practice.");
@@ -221,11 +240,15 @@ describe("project export route", () => {
   });
 
   it("uses the same numbered titles for repeated headings and AI-use entries", async () => {
+    const appendixChapter = (id: string, order: number) => ({ ...chapter, id, title: "Appendix", order });
     mocks.drafts.mockResolvedValueOnce([
-      { ...draft, title: "Appendix", studentContent: "First appendix." },
-      { ...draft, id: "results", title: "Results", order: 1, aiStrongestMode: null, aiFirstUsedAt: null },
+      appendixChapter("ch-a", 0),
+      { ...draft, id: "a-open", parentId: "ch-a", order: 1, title: "Chapter opening", studentContent: "First appendix." },
+      { ...chapter, id: "ch-r", title: "Results", order: 2 },
+      { ...draft, id: "results", parentId: "ch-r", title: "Findings", order: 3, aiStrongestMode: null, aiFirstUsedAt: null },
+      appendixChapter("ch-b", 4),
       {
-        ...draft, id: "appendix-2", title: "Appendix", order: 2,
+        ...draft, id: "b-open", parentId: "ch-b", title: "Chapter opening", order: 5,
         studentContent: "Second appendix.", aiStrongestMode: "STRUCTURE",
       },
     ]);
@@ -242,11 +265,54 @@ describe("project export route", () => {
   });
 
   it("keeps a single Appendix title unnumbered", async () => {
-    mocks.drafts.mockResolvedValueOnce([{ ...draft, title: "Appendix" }]);
+    mocks.drafts.mockResolvedValueOnce([{ ...chapter, title: "Appendix" }, { ...draft, title: "Chapter opening" }]);
     const body = await (await download("?appendix=1")).text();
 
     expect(body.match(/^## Appendix.*$/gm)).toEqual(["## Appendix"]);
     expect(body).toContain("- Appendix — AI drafted prose");
+  });
+
+  it("exports chapters as ## and parts as ###, with the opening's text straight under the chapter", async () => {
+    const part = (id: string, order: number, title: string, studentContent: string) =>
+      ({ ...draft, id, parentId: "c1", order, title, studentContent, aiStrongestMode: null, aiFirstUsedAt: null });
+    mocks.drafts.mockResolvedValueOnce([
+      { ...chapter, id: "c1", title: "The Problem and Its Setting", order: 0 },
+      part("p0", 1, "Chapter opening", "Intro text."),
+      part("p1", 2, "Significance of the Study", "It matters."),
+      part("p2", 3, "Definition of Terms", ""),
+      { ...chapter, id: "c2", title: "Methodology", order: 4 },
+    ]);
+    const body = await (await download("?format=markdown")).text();
+
+    expect(body).toContain("## The Problem and Its Setting\n\nIntro text.\n\n### Significance of the Study\n\nIt matters.");
+    expect(body).not.toContain("Definition of Terms");
+    expect(body).not.toContain("Chapter opening");
+    // A chapter keeps its heading even before anything is written in it.
+    expect(body).toContain("## Methodology");
+  });
+
+  it("labels AI-use entries 'Chapter — Part', and the opening by its chapter", () => {
+    const opening = { ...draft, id: "open", title: "Chapter opening", aiStrongestMode: "STRUCTURE" as const };
+    const appendix = buildAiUseAppendix([chapter, opening, draft], "UTC");
+
+    expect(appendix.entries.map((entry) => entry.title)).toEqual(["Chapter One", "Chapter One — Methods"]);
+  });
+
+  it("reviews parts only, each named with its chapter and drafting with the chapter's brief", () => {
+    const brief = {
+      purpose: "Explain how the reminders were run.", avoid: "Results.", argument: "The design isolates timing.",
+      literaturePoints: [], methodology: null, generic: false, genericReason: null, scope: "project", packSourceIds: [],
+    };
+    const outline = [
+      { id: chapter.id, parentId: null, slot: "methodology", brief, sourceIds: [] },
+      { id: draft.id, parentId: chapter.id, slot: "research-design", brief: null, sourceIds: [] },
+    ] as unknown as Parameters<typeof prepareProjectReview>[1];
+    const { report, input } = prepareProjectReview(project, outline, [chapter, draft], [], []);
+
+    expect(report.sections.map((section) => section.title)).toEqual(["Chapter One — Methods"]);
+    expect(report.sections[0].hasBrief).toBe(true);
+    expect(input.sections).toHaveLength(1);
+    expect(input.sections[0]).toMatchObject({ title: "Chapter One — Methods", purpose: brief.purpose });
   });
 
   it("keeps BibTeX author separators, TeX escaping and locators unchanged", async () => {
@@ -256,6 +322,7 @@ describe("project export route", () => {
       authors: [...sourceA.authors, { given: "", family: "Study & Learning Lab" }],
       url: "https://example.org/paper?a=1&b=2",
     }]);
+    mocks.drafts.mockResolvedValueOnce([{ ...draft, studentContent: "Practice helps [@alpha]." }]);
     const response = await download("?format=bibtex");
 
     expect(await response.text()).toBe([
@@ -272,4 +339,26 @@ describe("project export route", () => {
       "",
     ].join("\n"));
   });
+});
+
+describe("the Conceptual Framework diagram in the export (piece 2b)", () => {
+  it("is AI output, so the paper export leaves it out like the rest of the AI column", async () => {
+    mocks.drafts.mockResolvedValueOnce([chapter, {
+      ...draft, slot: "conceptual-framework", aiContentFormat: "ipo",
+      aiDiagram: { kind: "ipo", input: ["Daily screen time"], process: ["Survey"], output: ["Attention scores"] },
+    }]);
+    const body = await (await download("?format=markdown&appendix=1")).text();
+
+    expect(body).toContain("We sent reminders to volunteers");
+    expect(body).not.toContain("Daily screen time");
+    expect(body).not.toContain("Attention scores");
+  });
+});
+
+it("refuses a project review at the day's Gemini limit when nothing else is configured", async () => {
+  const { input } = prepareProjectReview(project, [], [draft], [], []);
+  const run = withGeminiLimit(async () => { throw new Error("limit"); }, () => runProjectReview(input));
+
+  await expect(run).rejects.toThrow("limit");
+  expect(mocks.generateJson).not.toHaveBeenCalled();
 });

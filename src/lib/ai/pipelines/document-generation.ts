@@ -1,15 +1,18 @@
 import "server-only";
 
+import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { AiProvider, DocumentExtractionStatus } from "@prisma/client";
 import {
-  buildScannedPdfMessage,
   resolveFallbackGrounding,
   truncateGrounding,
   type AiDocumentContext,
   type FallbackGrounding,
 } from "@/src/lib/ai/grounding/fallback";
+import { COLLECTION_RULES } from "@/src/lib/ai/grounding/collection-notes";
 import { groundingFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
+  aiNotSetUp,
+  logProviderFailures,
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
@@ -23,11 +26,16 @@ import {
 } from "@/src/lib/ai/providers/index";
 import {
   buildQuizRequestRules,
-  MAX_QUIZ_QUESTIONS,
-  MIN_QUIZ_QUESTIONS,
+  DEFAULT_CHAT_QUIZ_QUESTIONS,
   type QuizIntent,
 } from "@/src/features/study-partner/domain/quiz-intent";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import {
+  MIN_STUDY_SET_ITEMS,
+  studySetCountRule,
+  type StudySetKind,
+} from "@/src/features/documents/domain/study-set-size";
+import { studySetOutputTokens } from "@/src/features/usage/domain/estimates";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   geminiFlashcardModel,
@@ -38,7 +46,7 @@ import {
 import { generateGeminiFlashcards } from "@/src/lib/ai/gemini/flashcards";
 import { generateGeminiQuiz } from "@/src/lib/ai/gemini/quiz";
 import { generateGeminiSummary } from "@/src/lib/ai/gemini/summary";
-import { toMessage } from "@/src/lib/errors";
+import { redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Saved study material follows the same chain as chat: Gemini reads the raw
 // PDF, and the text-only providers work from the extraction captured at
@@ -78,33 +86,22 @@ type Attempt<T> = {
 async function runChain<T>(
   attempts: Array<Attempt<T>>,
   grounding: FallbackGrounding,
-  /** Completes "No available AI model could …" in the failure message. */
-  subject: string,
 ): Promise<GenerationResult<T>> {
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY.",
-    );
+    throw aiNotSetUp("generation");
   }
 
   const failures: ProviderFailure[] = [];
-  const logFailures = () =>
-    console.error(
-      "[generation] provider failures:",
-      failures
-        .map(({ label, error }) => `${label}: ${toMessage(error)}`)
-        .join(" | "),
-    );
 
   for (const attempt of attempts) {
     if (attempt.requiresFallbackGrounding && grounding.kind === "unavailable") {
+      // Every AI left works from text and there is none. Gemini goes first for
+      // such a PDF, so its failure is the reason, or its key is missing.
       if (failures.length > 0) {
-        logFailures();
+        break;
       }
 
-      throw new Error(
-        buildScannedPdfMessage(grounding.documentTitle, failures.length > 0),
-      );
+      throw aiNotSetUp("generation", "GEMINI_API_KEY");
     }
 
     try {
@@ -116,18 +113,15 @@ async function runChain<T>(
       };
     } catch (error) {
       console.warn(
-        `[generation] ${attempt.label}: ${toMessage(error)} — trying the next provider.`,
+        `[generation] ${attempt.label}: ${redactDiagnostic(toMessage(error))} — trying the next provider.`,
       );
       failures.push({ label: attempt.label, error });
     }
   }
 
-  logFailures();
+  logProviderFailures("generation", failures);
 
-  // Chosen by cause (#95): "busy, try again" and "too large for every free
-  // model, waiting will not help" are different instructions, and the old
-  // single sentence gave the first for both.
-  throw providerChainError(failures, subject);
+  throw providerChainError(failures);
 }
 
 function geminiDegraded(document: AiDocumentContext) {
@@ -189,6 +183,7 @@ function buildSummaryMessages(
       content: [
         "You are generating a study summary for a student.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         summaryStructure,
       ].join("\n"),
@@ -258,38 +253,111 @@ export async function generateSummaryWithFallback(
 
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
+  // The saved summary is not a reading of the document: with Gemini out, a
+  // scanned PDF's summary would otherwise be replaced by a rewrite of itself.
+  const unsummarised = { ...document, summary: null };
+  const withoutSummary = resolveFallbackGrounding(unsummarised);
+
   return runChain(
-    orderAttemptsByPreference(attempts, preferredProvider),
-    grounding,
-    "summarise this document",
+    await attemptsForTurn(attempts, preferredProvider, unsummarised),
+    withoutSummary.kind === "unavailable" ? withoutSummary : grounding,
   );
+}
+
+// ------------------------------------------------------ cards and questions
+
+/** Longer than other calls: 30 items are a long answer for a free model. */
+const studySetTimeoutMs = 90_000;
+
+/** What a fallback needs to be asked for a whole set and to have it read. */
+function studySetOptions(kind: StudySetKind, count: number) {
+  return {
+    // Half as much again as the estimate, so a wordy set is not cut off.
+    maxTokens: Math.max(4096, Math.ceil(studySetOutputTokens(kind, count) * 1.5)),
+    timeoutMs: studySetTimeoutMs,
+    recoverRejected: true,
+  };
+}
+
+/**
+ * What two prompts are compared by. Only what cannot change the question is
+ * ignored: a symbol often does, as in C and C#, or 10² and 102.
+ */
+function promptKey(prompt: string) {
+  return (
+    prompt
+      // Not NFKC, which turns 10² into 102.
+      .normalize("NFC")
+      .toLowerCase()
+      // Curly apostrophes, and the non-breaking hyphen Groq writes.
+      .replace(/[‘’ʼ]/g, "'")
+      .replace(/[\u2010\u2011]/g, "-")
+      .replace(/["“”„‟«»‹›「」『』〝〞＂]/g, "")
+      // Single quotes around a word, not an apostrophe or a prime.
+      .replace(/(?<![\p{L}\p{N}])'(.+?)'(?![\p{L}\p{N}])/gu, "$1")
+      // CJK writing puts no space after its punctuation.
+      .replace(/[。｡、､，；？]/g, "")
+      // Elsewhere only where it ends a word, which leaves 3.5 and ?. alone.
+      .replace(/(?<![\s.,;:?…．：])[.,;:?…．：]+(?=$|[\s)\]}）】!！])/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
+/**
+ * Drops a repeated prompt, then keeps the first `count`.
+ */
+export function cleanStudyItems<T extends { prompt: string }>(items: T[], count: number): T[] {
+  const seen = new Set<string>();
+
+  return items
+    .filter((item) => {
+      const key = promptKey(item.prompt);
+      const repeated = seen.has(key);
+      seen.add(key);
+      return !repeated;
+    })
+    .slice(0, count);
+}
+
+/** The minimum is checked after cleaning: repeats are not usable items. */
+function usableItems<T extends { prompt: string }>(items: T[], count: number, failure: string) {
+  const kept = cleanStudyItems(items, count);
+
+  if (kept.length < MIN_STUDY_SET_ITEMS) {
+    throw new Error(failure);
+  }
+
+  return kept;
 }
 
 // ------------------------------------------------------------- flashcards
 
-const flashcardSchema = {
-  type: "object",
-  properties: {
-    cards: {
-      type: "array",
-      minItems: 6,
-      maxItems: 8,
-      items: {
-        type: "object",
-        properties: {
-          prompt: { type: "string" },
-          answer: { type: "string" },
+function buildFlashcardSchema(count: number) {
+  return {
+    type: "object",
+    properties: {
+      cards: {
+        type: "array",
+        minItems: MIN_STUDY_SET_ITEMS,
+        maxItems: count,
+        items: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            answer: { type: "string" },
+          },
+          required: ["prompt", "answer"],
+          additionalProperties: false,
         },
-        required: ["prompt", "answer"],
-        additionalProperties: false,
       },
     },
-  },
-  required: ["cards"],
-  additionalProperties: false,
-} as const;
+    required: ["cards"],
+    additionalProperties: false,
+  } as const;
+}
 
-function parseFlashcards(payload: unknown): GeneratedFlashcard[] {
+function parseFlashcards(payload: unknown, count: number): GeneratedFlashcard[] {
   const cards = (payload as { cards?: Array<{ prompt?: unknown; answer?: unknown }> })?.cards;
 
   const cleaned = (Array.isArray(cards) ? cards : [])
@@ -299,16 +367,13 @@ function parseFlashcards(payload: unknown): GeneratedFlashcard[] {
     }))
     .filter((card) => card.prompt && card.answer);
 
-  if (cleaned.length < 4) {
-    throw new Error("The model did not return enough usable flashcards.");
-  }
-
-  return cleaned;
+  return usableItems(cleaned, count, "The model did not return enough usable flashcards.");
 }
 
 function buildFlashcardMessages(
   document: AiDocumentContext,
   grounding: FallbackGrounding,
+  count: number,
 ): ChatCompletionMessage[] {
   return [
     {
@@ -316,9 +381,10 @@ function buildFlashcardMessages(
       content: [
         "You are generating study flashcards for a student, returned as JSON.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         "Rules:",
-        "- Create 8 cards unless the material is too thin, in which case create 6.",
+        studySetCountRule("flashcards", count),
         "- Each card needs a clear prompt and a concise answer.",
         "- Cover definitions, key concepts, important details, and relationships.",
         "- Never invent facts the source does not support.",
@@ -337,10 +403,12 @@ function buildFlashcardMessages(
 
 export async function generateFlashcardsWithFallback(
   document: AiDocumentContext,
+  count: number,
   preferredProvider?: PreferredProvider,
 ) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<GeneratedFlashcard[]>> = [];
+  const schema = buildFlashcardSchema(count);
 
   if (isGeminiConfigured()) {
     attempts.push({
@@ -350,20 +418,25 @@ export async function generateFlashcardsWithFallback(
       degradedGrounding: geminiDegraded(document),
       requiresFallbackGrounding: false,
       run: async () =>
-        (
-          await generateGeminiFlashcards({
-            title: document.title,
-            content: geminiSourceText(document),
-            summary: document.summary ?? undefined,
-            file: document.file
-              ? {
-                  name: document.fileName || "document.pdf",
-                  mimeType: document.file.mimeType,
-                  dataBase64: document.file.dataBase64,
-                }
-              : undefined,
-          })
-        ).cards,
+        usableItems(
+          (
+            await generateGeminiFlashcards({
+              title: document.title,
+              content: geminiSourceText(document),
+              summary: document.summary ?? undefined,
+              count,
+              file: document.file
+                ? {
+                    name: document.fileName || "document.pdf",
+                    mimeType: document.file.mimeType,
+                    dataBase64: document.file.dataBase64,
+                  }
+                : undefined,
+            })
+          ).cards,
+          count,
+          "Gemini did not return enough usable flashcards.",
+        ),
     });
   }
 
@@ -384,12 +457,14 @@ export async function generateFlashcardsWithFallback(
                 provider,
                 document,
                 grounding,
-                (fitted) => buildFlashcardMessages(document, fitted),
-                flashcardSchema,
+                (fitted) => buildFlashcardMessages(document, fitted, count),
+                schema,
               ),
+              count,
             ),
-            { schemaName: "flashcards", schema: flashcardSchema },
+            { schemaName: "flashcards", schema, ...studySetOptions("flashcards", count) },
           ),
+          count,
         ),
     });
   }
@@ -397,27 +472,24 @@ export async function generateFlashcardsWithFallback(
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
   return runChain(
-    orderAttemptsByPreference(attempts, preferredProvider),
+    await attemptsForTurn(attempts, preferredProvider, document),
     grounding,
-    "make flashcards from this document",
   );
 }
 
 // ------------------------------------------------------------------ quiz
 
-// Built per request rather than declared once: a student who asked for 8
-// questions should have the structured-output schema enforce 8, not leave
-// it to the model to remember halfway through the array.
-function buildQuizSchema(preferences?: QuizIntent) {
-  const questionCount = preferences?.questionCount;
-
+// Built per request rather than declared once: the schema caps the set at what
+// was asked for, rather than leaving it to the model to remember halfway
+// through the array.
+function buildQuizSchema(count: number) {
   return {
     type: "object",
     properties: {
       questions: {
         type: "array",
-        minItems: questionCount ?? MIN_QUIZ_QUESTIONS,
-        maxItems: questionCount ?? MAX_QUIZ_QUESTIONS,
+        minItems: MIN_STUDY_SET_ITEMS,
+        maxItems: count,
         items: {
           type: "object",
           properties: {
@@ -441,7 +513,7 @@ function buildQuizSchema(preferences?: QuizIntent) {
   } as const;
 }
 
-function parseQuizQuestions(payload: unknown): GeneratedQuizQuestion[] {
+function parseQuizQuestions(payload: unknown, count: number): GeneratedQuizQuestion[] {
   const questions = (payload as { questions?: unknown[] })?.questions;
 
   const cleaned = (Array.isArray(questions) ? questions : [])
@@ -473,11 +545,7 @@ function parseQuizQuestions(payload: unknown): GeneratedQuizQuestion[] {
         question.correctChoice < 4,
     );
 
-  if (cleaned.length < 4) {
-    throw new Error("The model did not return enough usable quiz questions.");
-  }
-
-  return cleaned;
+  return usableItems(cleaned, count, "The model did not return enough usable quiz questions.");
 }
 
 function buildQuizMessages(
@@ -491,9 +559,11 @@ function buildQuizMessages(
       content: [
         "You are generating a self-test quiz for a student, returned as JSON.",
         "Stay grounded in the provided material only.",
+        STUDY_MATERIAL_RULE,
         "",
         "Rules:",
         ...buildQuizRequestRules(preferences),
+        ...(document.collection ? COLLECTION_RULES : []),
         "- Every question needs exactly 4 answer choices and only one correct answer.",
         "- correctChoice is the zero-based index of the correct choice. Getting this",
         "  right matters more than anything else: a wrong index teaches the student",
@@ -526,6 +596,8 @@ export async function generateQuizWithFallback(
 ) {
   const grounding = resolveFallbackGrounding(document);
   const attempts: Array<Attempt<GeneratedQuizQuestion[]>> = [];
+  const count = preferences?.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS;
+  const schema = buildQuizSchema(count);
 
   if (isGeminiConfigured()) {
     attempts.push({
@@ -535,21 +607,26 @@ export async function generateQuizWithFallback(
       degradedGrounding: geminiDegraded(document),
       requiresFallbackGrounding: false,
       run: async () =>
-        (
-          await generateGeminiQuiz({
-            title: document.title,
-            content: geminiSourceText(document),
-            summary: document.summary ?? undefined,
-            preferences,
-            file: document.file
-              ? {
-                  name: document.fileName || "document.pdf",
-                  mimeType: document.file.mimeType,
-                  dataBase64: document.file.dataBase64,
-                }
-              : undefined,
-          })
-        ).questions,
+        usableItems(
+          (
+            await generateGeminiQuiz({
+              title: document.title,
+              content: geminiSourceText(document),
+              summary: document.summary ?? undefined,
+              preferences,
+              isCollection: Boolean(document.collection),
+              file: document.file
+                ? {
+                    name: document.fileName || "document.pdf",
+                    mimeType: document.file.mimeType,
+                    dataBase64: document.file.dataBase64,
+                  }
+                : undefined,
+            })
+          ).questions,
+          count,
+          "Gemini did not return enough usable quiz questions.",
+        ),
     });
   }
 
@@ -571,16 +648,18 @@ export async function generateQuizWithFallback(
                 document,
                 grounding,
                 (fitted) => buildQuizMessages(document, fitted, preferences),
-                buildQuizSchema(preferences),
+                schema,
               ),
               preferences,
             ),
             {
               schemaName: "quiz",
-              schema: buildQuizSchema(preferences),
+              schema,
               temperature: 0.3,
+              ...studySetOptions("quiz", count),
             },
           ),
+          count,
         ),
     });
   }
@@ -588,8 +667,7 @@ export async function generateQuizWithFallback(
   // Same ordering the Study Partner uses, from the same helper. A preference
   // honoured in chat but not in a generated summary would read as a bug.
   return runChain(
-    orderAttemptsByPreference(attempts, preferredProvider),
+    await attemptsForTurn(attempts, preferredProvider, document),
     grounding,
-    "make a quiz from this document",
   );
 }

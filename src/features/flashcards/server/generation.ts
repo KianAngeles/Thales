@@ -15,6 +15,8 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/src/features/documents/server/grounding";
+import { limitStudySetCount } from "@/src/features/documents/domain/study-set-size";
+import { studySourceSize } from "@/src/features/usage/domain/estimates";
 import { revalidateDocumentRoutes } from "@/src/features/documents/actions/revalidate";
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
@@ -64,6 +66,8 @@ export async function generateAndSaveDocumentFlashcards(input: {
   /** Already looked up scoped to `userId` — never trusted from a client. */
   document: FlashcardGenerationDocument;
   supabase: SupabaseClient;
+  /** How many cards are wanted. Limited here to what the source supports. */
+  count: number;
   /** Grounding the caller already built, so a PDF is fetched once per request. */
   source?: AiDocumentContext | undefined;
 }): Promise<SavedDocumentFlashcards> {
@@ -75,6 +79,7 @@ export async function generateAndSaveDocumentFlashcards(input: {
     input.source ?? (await buildDocumentGroundingContext(document, input.supabase));
   const generated = await generateFlashcardsWithFallback(
     source,
+    limitStudySetCount(input.count, studySourceSize([source]).readableWords),
     (await readPreferences(userId)).preferredProvider,
   );
 

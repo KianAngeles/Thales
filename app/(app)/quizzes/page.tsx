@@ -1,6 +1,8 @@
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
+import { missedCardsOffers } from "@/src/features/flashcards/server/missed-questions";
 import { QuizzesWorkspace } from "@/src/features/quizzes/ui/quizzes-workspace";
+import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { NoticeToast } from "@/src/ui/app/notice-toast";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import {
@@ -18,6 +20,7 @@ import {
 export default async function QuizzesPage(props: {
   searchParams: Promise<{
     notice?: string;
+    asked?: string;
     set?: string;
     attempt?: string;
     view?: string;
@@ -39,9 +42,12 @@ export default async function QuizzesPage(props: {
     readPreferencesForCurrentUser(),
   ]);
   const quizSets = quizPage.items;
-  const notice = getQuizNotice(searchParams.notice);
+  const requestedSet = quizSets.find((set) => set.id === requestedSetId);
+  const notice = withShortSetLine(getQuizNotice(searchParams.notice), searchParams, {
+    quiz: requestedSet?.questions.length ?? 0,
+  });
 
-  if (!quizSets.some((set) => set.id === requestedSetId)) {
+  if (!requestedSet) {
     // Signed out the list is always empty, so a shared link would 404 for
     // everyone rather than asking them to sign in. Only a signed-in user
     // asking for a set they do not own is genuinely not found.
@@ -58,6 +64,7 @@ export default async function QuizzesPage(props: {
 
       <QuizzesWorkspace
         quizSets={quizSets}
+        missedCards={missedCardsOffers(requestedSet)}
         quizDefaults={{
           mode: preferences.defaultQuizMode,
           length: preferences.defaultQuizLength,

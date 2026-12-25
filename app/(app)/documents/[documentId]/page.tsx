@@ -19,6 +19,14 @@ import { DocumentTabs, DocumentWorkspace } from "@/src/features/documents/ui/det
 import { OriginalSource } from "@/src/features/documents/ui/detail/original-source";
 import { PanelEmptyState, PanelHeader } from "@/src/features/documents/ui/detail/panel-header";
 import { ViewButton } from "@/src/features/documents/ui/detail/view-link";
+import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
+import {
+  estimateSummary,
+  regenerateAllPrice,
+  storedChatDocumentSize,
+  storedSourceSize,
+  studySetPrices,
+} from "@/src/features/usage/domain/estimates";
 import { resolveDocumentView } from "@/src/features/documents/domain/document-view";
 import { choosePrimaryAction } from "@/src/features/documents/domain/library";
 import { formatSummaryForDisplay } from "@/src/features/documents/domain/summary-format";
@@ -31,6 +39,7 @@ import { formatDateTime } from "@/src/ui/format/dates";
 import { getOptionalOnboardedAppUser } from "@/src/server/auth/session";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { listCollectionsForCurrentUser } from "@/src/features/documents/server/collections";
+import { getResearchUseCounts } from "@/src/features/documents/server/library";
 import {
   getDocumentNotice,
   getDocumentStudyState,
@@ -61,7 +70,7 @@ function percent(correct: number, total: number) {
 
 export default async function DocumentDetailPage(props: {
   params: Promise<{ documentId: string }>;
-  searchParams: Promise<{ notice?: string; view?: string }>;
+  searchParams: Promise<{ notice?: string; asked?: string; view?: string }>;
 }) {
   const { documentId } = await props.params;
   const searchParams = await props.searchParams;
@@ -80,9 +89,11 @@ export default async function DocumentDetailPage(props: {
     getOwnedDocumentOrThrow(documentId),
     listCollectionsForCurrentUser(),
   ]);
-  const preferences = await readPreferencesForCurrentUser();
-  const studyPartnerSession = await getLatestDocumentChatSessionForCurrentUser(document.id);
-  const notice = getDocumentNotice(searchParams.notice);
+  const [preferences, studyPartnerSession, researchUse] = await Promise.all([
+    readPreferencesForCurrentUser(),
+    getLatestDocumentChatSessionForCurrentUser(document.id),
+    getResearchUseCounts(appUser.id, [document.id]),
+  ]);
   const timeZone = resolveTimeZone(appUser.timeZone);
   const now = new Date();
 
@@ -90,10 +101,38 @@ export default async function DocumentDetailPage(props: {
   const cards = flashcardSet?.cards ?? [];
   const cardCount = cards.length;
   const questionCount = quizSet?.questions.length ?? 0;
+  const notice = withShortSetLine(getDocumentNotice(searchParams.notice), searchParams, {
+    flashcards: cardCount,
+    quiz: questionCount,
+  });
   const attempts = quizSet?.attempts ?? [];
   const scored = attempts.filter((attempt) => attempt.totalQuestions > 0);
   const lastAttempt = attempts[0] ?? null;
   const hasSource = Boolean(document.storagePath);
+  // Priced from the row, so the page doesn't have to download the PDF. Both
+  // parts of the file's address are needed, as when the server fetches it.
+  const sourceSize = storedSourceSize({
+    title: document.title,
+    content: document.content,
+    summary: summary?.content ?? null,
+    extractedText: document.extractedText,
+    extractionStatus: document.extractionStatus,
+    fileSizeBytes: document.fileSizeBytes,
+    hasPdf: Boolean(document.storageBucket && document.storagePath),
+  });
+  // What the document adds to a message in the chat beside it.
+  const chatSize = storedChatDocumentSize({
+    title: document.title.length,
+    notes: document.content.length,
+    summary: summary?.content.length ?? 0,
+    extractedText: document.extractedText?.length ?? 0,
+    extractionStatus: document.extractionStatus,
+    fileSizeBytes: document.fileSizeBytes,
+    hasPdf: Boolean(document.storageBucket && document.storagePath),
+  });
+  const summaryPrice = estimateSummary(sourceSize).credits;
+  const flashcardPrices = studySetPrices(sourceSize, "flashcards");
+  const quizPrices = studySetPrices(sourceSize, "quiz");
   const fileUrl = hasSource ? `/api/uploads/documents/${document.id}/file` : null;
 
   const studyPartnerHref = studyPartnerSession
@@ -211,10 +250,16 @@ export default async function DocumentDetailPage(props: {
             fileUrl={fileUrl}
             exportHref={`/api/documents/${document.id}/export`}
             regenerateTargets={regenerateTargets}
+            regeneratePrice={regenerateAllPrice(sourceSize, {
+              summary: Boolean(summary),
+              flashcards: cardCount,
+              quiz: questionCount,
+            })}
             summaryEdited={Boolean(summary?.editedAt)}
             summaryCount={summary ? 1 : 0}
             flashcardCount={cardCount}
             quizQuestionCount={questionCount}
+            researchUseCount={researchUse.get(document.id) ?? 0}
             tabs={<DocumentTabs items={tabs} />}
           />
         }
@@ -229,7 +274,7 @@ export default async function DocumentDetailPage(props: {
             />
             <ChatWidget
               variant="inline"
-              document={{ id: document.id, title: document.title }}
+              document={{ id: document.id, title: document.title, chatSize }}
               preferredProvider={preferences.preferredProvider}
             />
           </>
@@ -239,7 +284,7 @@ export default async function DocumentDetailPage(props: {
             <section className="flex flex-col gap-4">
               <PanelHeader
                 meta={`Summary · ${summary.model} · run ${summary.generationCount} · updated ${formatDateTime(summary.updatedAt)}`}
-                actions={<GenerateSummaryForm documentId={document.id} hasSummary />}
+                actions={<GenerateSummaryForm documentId={document.id} hasSummary price={summaryPrice} />}
               />
               <GenerationProvenance kind="summary" provider={summary.provider} degradedGrounding={summary.degradedGrounding} />
               <SummaryEditor documentId={document.id} content={summary.content} editedAt={summary.editedAt}>
@@ -252,7 +297,7 @@ export default async function DocumentDetailPage(props: {
             </section>
           ) : (
             <PanelEmptyState description="No summary yet. Thales reads the attached file and your notes, then writes a study summary you can edit, quote and ask questions about.">
-              <GenerateSummaryForm documentId={document.id} hasSummary={false} />
+              <GenerateSummaryForm documentId={document.id} hasSummary={false} price={summaryPrice} />
               <ViewButton view="original" size="lg">
                 Add notes first
               </ViewButton>
@@ -330,7 +375,11 @@ export default async function DocumentDetailPage(props: {
                     <Link href={`/flashcards?set=${flashcardSet.id}`} className={buttonVariants({ size: "sm" })}>
                       Study these cards
                     </Link>
-                    <GenerateFlashcardsForm documentId={document.id} hasFlashcards />
+                    <GenerateFlashcardsForm
+                      documentId={document.id}
+                      prices={flashcardPrices}
+                      existing={{ cards: cardCount }}
+                    />
                   </>
                 }
               />
@@ -359,7 +408,7 @@ export default async function DocumentDetailPage(props: {
             </section>
           ) : (
             <PanelEmptyState description="No flashcards yet. Thales can turn this document into prompt-and-answer cards, scheduled for review as you go.">
-              <GenerateFlashcardsForm documentId={document.id} hasFlashcards={false} />
+              <GenerateFlashcardsForm documentId={document.id} prices={flashcardPrices} existing={null} />
             </PanelEmptyState>
           ),
 
@@ -372,7 +421,11 @@ export default async function DocumentDetailPage(props: {
                     <Link href={`/quizzes?set=${quizSet.id}`} className={buttonVariants({ size: "sm" })}>
                       {lastAttempt ? "Retake quiz" : "Take quiz"}
                     </Link>
-                    <GenerateQuizForm documentId={document.id} hasQuiz />
+                    <GenerateQuizForm
+                      documentId={document.id}
+                      prices={quizPrices}
+                      existing={{ questions: questionCount, attempts: quizSet._count.attempts }}
+                    />
                   </>
                 }
               />
@@ -421,7 +474,7 @@ export default async function DocumentDetailPage(props: {
             </section>
           ) : (
             <PanelEmptyState description="No quiz yet. Thales can write a scored multiple-choice self-test from this document, then track each attempt.">
-              <GenerateQuizForm documentId={document.id} hasQuiz={false} />
+              <GenerateQuizForm documentId={document.id} prices={quizPrices} existing={null} />
             </PanelEmptyState>
           ),
         }}

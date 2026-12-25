@@ -22,12 +22,21 @@ import {
   scheduleNextReview,
   type ReviewRating,
 } from "@/src/features/flashcards/domain/spaced-repetition";
-import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import {
+  CHOOSE_COUNT_MESSAGE,
+  parseQuotedCredits,
+  parseStudySetCount,
+  PRICE_CHANGED_MESSAGE,
+} from "@/src/features/documents/domain/study-set-size";
+import { estimateStudySet, studySourceSize } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
+import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 export type FlashcardFormState = {
   message?: string;
+  /** The new price, set only when it is above the one the student was shown. */
+  quote?: number;
 };
 
 export async function generateFlashcardsAction(
@@ -43,11 +52,14 @@ export async function generateFlashcardsAction(
     };
   }
 
+  const count = parseStudySetCount(formData.get("count"));
+
+  if (count === null) {
+    return { message: CHOOSE_COUNT_MESSAGE };
+  }
+
   if (!isAnyChatProviderConfigured()) {
-    return {
-      message:
-        "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before generating flashcards.",
-    };
+    return { message: aiNotSetUp("flashcards").message };
   }
 
   const document = await prisma.document.findFirst({
@@ -73,26 +85,43 @@ export async function generateFlashcardsAction(
   }
 
   const hadFlashcards = Boolean(document.flashcardSet);
+  let cardCount: number;
 
   try {
     const supabase = await createServerSupabaseClient();
     const source = await buildDocumentGroundingContext(document, supabase);
 
-    await runMetered(
+    const estimate = estimateStudySet({
+      size: studySourceSize([source]),
+      kind: "flashcards",
+      count,
+    });
+
+    if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+      return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+    }
+
+    // The button said "up to" this price, and a failure is free.
+    const { value: saved } = await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
         feature: UsageFeature.FLASHCARDS,
-        estimate: estimateGeneration({ documents: [source], structured: true }),
+        estimate,
+        capChargeAtHold: true,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
       },
       () =>
         generateAndSaveDocumentFlashcards({
           userId: appUser.id,
           document,
           supabase,
+          count,
           source,
         }),
     );
+    cardCount = saved.cardCount;
   } catch (error) {
     return {
       message: getErrorMessage(
@@ -105,7 +134,7 @@ export async function generateFlashcardsAction(
 
   revalidateFlashcardRoutes(document.id);
   redirect(
-    `/documents/${document.id}?view=flashcards&notice=${hadFlashcards ? "flashcards-regenerated" : "flashcards-generated"}`,
+    `/documents/${document.id}?view=flashcards&notice=${hadFlashcards ? "flashcards-regenerated" : "flashcards-generated"}${cardCount < count ? `&asked=${count}` : ""}`,
   );
 }
 

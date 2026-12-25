@@ -1,7 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { sendPdf, type UploadStep } from "@/src/features/documents/ui/send-pdf";
+import { UPLOAD_INTERRUPTED_MESSAGE } from "@/src/lib/storage/pdf-rules";
+import { UploadBar, uploadStepText } from "@/src/features/documents/ui/upload-progress";
 import { addUploadedSourceAction, type SourceFormState } from "@/src/features/research/actions/sources";
 import { MAX_SOURCES_PER_PROJECT, maxResearchChatMessageCharacters } from "@/src/features/research/domain/limits";
 import { researchAnalysisActions, researchReviewActions } from "@/src/features/research/domain/landing-actions";
@@ -13,12 +16,13 @@ import { maxStudyPartnerMessageCharacters, validateStudyPartnerMessage } from "@
 import { Button } from "@/src/ui/button";
 import { Menu, MenuItem } from "@/src/ui/menu";
 import { ComposerSendButton, composerControlClass, composerSurfaceClass, composerTextareaClass, submitComposerOnEnter } from "@/src/features/research/ui/composer-controls";
+import { RESEARCH_ASK_SUGGESTIONS } from "@/src/features/research/domain/chat-source-selection";
 
 const modes = {
   ask: {
     label: "Ask", destination: "Project chat",
     placeholder: "Ask your sources anything…",
-    suggestions: ["Which of my sources disagree?", "What does the strongest study find?", "Summarise what my sources say"],
+    suggestions: RESEARCH_ASK_SUGGESTIONS,
   },
   search: {
     label: "Search", destination: "Find scholarly sources",
@@ -83,7 +87,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
   const [menu, setMenu] = useState<"add" | "mode" | "project" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [pending, startTransition] = useTransition();
+  const [opening, startTransition] = useTransition();
+  const [uploadStep, setUploadStep] = useState<UploadStep | null>(null);
+  const sending = useRef<AbortController | null>(null);
+  const pending = opening || uploadStep !== null;
   const project = projects.find((entry) => entry.id === projectId);
   const currentMode = modes[mode];
   const textMode = mode === "ask" || mode === "search";
@@ -133,6 +140,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
       : actions.length ? "Choose a section or name it in a writing request." : "Add a section in Outline before opening Draft."
     : "Checks readiness and coverage · AI review is optional.";
 
+  useEffect(() => () => sending.current?.abort(), []);
+
+  const openingNotice = wholePaper ? "Opening project chat…" : "Opening " + currentMode.destination + "…";
+
   function focusInput() {
     requestAnimationFrame(() => textarea.current?.focus());
   }
@@ -151,14 +162,52 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
 
     setError("");
     setMenu(null);
-    setNotice(attachment ? "Adding your PDF…" : wholePaper ? "Opening project chat…" : "Opening " + currentMode.destination + "…");
+    setNotice(attachment ? "Adding your PDF…" : openingNotice);
+    if (attachment && project) void sendAttachment(attachment, project.id);
+    else open(null);
+  }
+
+  /** Outside a transition, because one would keep the student on this page until the file was sent. */
+  async function sendAttachment(pdf: File, toProject: string) {
+    if (sending.current) return;
+    const { signal } = (sending.current = new AbortController());
+    try {
+      const sent = await sendPdf(pdf, {
+        onStep: (step) => {
+          setUploadStep(step);
+          // The hint below is a live region, so it never gets the percentage.
+          if (step.phase === "reading") setNotice(uploadStepText(step));
+        },
+        signal,
+      });
+      if (signal.aborted) return;
+      if ("message" in sent) {
+        setUploadStep(null);
+        setError(sent.message);
+        setNotice("");
+        return;
+      }
+      const data = new FormData();
+      data.set("projectId", toProject);
+      data.set("uploadId", sent.uploadId);
+      data.set("fileName", pdf.name);
+      open(data);
+    } catch (error) {
+      // A redirect to sign in. Only a throw in a transition reaches the page.
+      startTransition(() => { throw error; });
+    } finally {
+      sending.current = null;
+    }
+  }
+
+  function open(upload: FormData | null) {
     startTransition(async () => {
+      let saving = upload !== null;
       try {
-        if (attachment && project) {
-          const data = new FormData();
-          data.set("projectId", project.id);
-          data.set("file", attachment);
-          const result = await addUploadedSourceAction({}, data);
+        if (upload && project) {
+          const result = await addUploadedSourceAction({}, upload);
+          saving = false;
+          setUploadStep(null);
           if (result.mergeOffers?.[0]) {
             setMerge({ projectId: project.id, offer: result.mergeOffers[0] });
             setFile(null);
@@ -171,6 +220,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             return;
           }
           setFile(null);
+          setNotice(openingNotice);
         }
 
         const root = project ? "/research/" + project.id : "/research";
@@ -178,7 +228,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
         let anchor = "";
         if (mode === "search") {
           // Prefill the scholar form; it searches only when the user submits it.
-          if (project) params.set("tab", "sources");
+          if (project) {
+            params.set("panel", "sources");
+            params.set("find", "1");
+          }
           params.set("scholarIntent", saveComposerHandoff(root + "#scholar-search", search.value));
           if (search.identifier) params.set("lookup", "1");
           anchor = "#scholar-search";
@@ -190,7 +243,7 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             return;
           }
           if (hasNoCards) {
-            params.set("tab", "sources");
+            params.set("panel", "sources");
             params.set("askPreview", saveComposerHandoff(root, text));
           } else {
             params.set("ask", saveComposerHandoff(root, text));
@@ -198,6 +251,8 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           }
         } else if (mode === "write" && project) {
           if (wholePaper) {
+            // The chat answers with the parts to choose from; Draft opens beside it.
+            params.set("panel", "draft");
             params.set("ask", saveComposerHandoff(root, writeDraft.trim(), WRITE_HANDOFF_INTENT));
             anchor = "#research-chat";
           } else if (writeSection) {
@@ -205,13 +260,15 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
             return;
           }
         } else if ((mode === "analyze" || mode === "review") && action) {
-          params.set("tab", projectTabs[mode]);
+          params.set("panel", projectTabs[mode]);
           if (mode === "analyze") params.set("view", action.id);
           anchor = "#" + action.id;
         }
         router.push(root + "?" + params + anchor);
-      } catch {
-        setError("Couldn’t open that research view. Try again.");
+      } catch (error) {
+        unstable_rethrow(error);
+        setUploadStep(null);
+        setError(saving ? UPLOAD_INTERRUPTED_MESSAGE : "Couldn’t open that research view. Try again.");
         setNotice("");
       }
     });
@@ -239,6 +296,10 @@ export function ResearchLandingComposer({ projects }: { projects: ComposerProjec
           <div className="inline-flex max-w-full items-center gap-2 self-start rounded-panel border border-border-strong bg-surface-2 py-0.5 pl-2.5 pr-1 text-ui">
             <ComposerIcon type="file" className="size-4 shrink-0 text-muted" />
             <span className="truncate" title={attachment.name}>{attachment.name}</span>
+            {uploadStep ? <>
+              <span aria-hidden="true" className="shrink-0 text-meta tabular-nums text-muted">{uploadStepText(uploadStep)}</span>
+              <UploadBar step={uploadStep} className="w-12 shrink-0" />
+            </> : null}
             <Button type="button" variant="ghost" size="sm" className="size-7 shrink-0 px-0"
               aria-label="Remove attached PDF" disabled={pending} onClick={() => setFile(null)}>
               <ComposerIcon type="close" />

@@ -18,8 +18,6 @@ docs/           These files.
 
 ```
 app/
-├── (marketing)/            Browsable signed out
-│   └── about/
 ├── (auth)/                 login, signup, onboarding
 ├── (app)/                  The protected shell
 │   ├── layout.tsx          Sidebar, usage context, chat widget
@@ -33,10 +31,11 @@ app/
 │   ├── study-partner/{messages,widget}/
 │   ├── uploads/documents/[documentId]/file/
 │   └── usage/
-├── layout.tsx  page.tsx  globals.css
+├── layout.tsx  globals.css
+├── page.tsx                The public home page
 ```
 
-Route groups `(marketing)`, `(auth)`, `(app)` do not appear in URLs; they exist
+Route groups `(auth)`, `(app)` do not appear in URLs; they exist
 so each gets its own layout. `@modal` is a parallel slot: `(.)settings`
 intercepts a client-side navigation to `/settings` and renders it over whatever
 page you were on. A pasted link or a refresh misses the interception and gets
@@ -73,10 +72,10 @@ src/features/
 │   ├── server/     snapshot
 │   └── ui/         study-streak-card, streak-grid-scroller
 ├── documents/
-│   ├── domain/     study-limits, types
+│   ├── domain/     study-limits, study-set-size, types
 │   ├── server/     documents, collections, grounding, collection-grounding
 │   ├── actions/    documents, collections, summaries, uploads, revalidate
-│   └── ui/         library, upload, PDF viewer, generation forms
+│   └── ui/         library, upload, PDF viewer, generation forms, study-set-picker
 ├── flashcards/
 │   ├── domain/     spaced-repetition (SM-2), types
 │   ├── server/     flashcards
@@ -167,7 +166,7 @@ They are not interchangeable.
 src/ui/
 ├── button, card, dialog, input, textarea, badge, spinner,
 │   empty-state, toast-context, toaster, usage-meter, file-drop-overlay
-├── layout/   app-sidebar, marketing-header, site-mark, user-profile-card
+├── layout/   app-sidebar, brand-symbol, site-mark, user-profile-card
 ├── app/      notice-toast, page-intro, placeholder-panel, time-zone-sync
 └── hooks/    use-file-drag-and-drop, use-open-until-saved
 ```

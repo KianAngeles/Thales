@@ -5,8 +5,9 @@ import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { readScholarTicket } from "@/src/features/research/server/scholar/import-token";
-import { attachOpenAccessPdf, importScholarSource } from "@/src/features/research/server/scholar/import-source";
-import { mayStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
+import { importScholarSource } from "@/src/features/research/server/scholar/import-source";
+import { LICENCE_NO_COPY_TEXT } from "@/src/features/research/domain/scholar-access";
+import { saveOpenAccessCopy } from "@/src/features/research/server/scholar/open-access-copy";
 
 const inputSchema = z.object({
   projectId: z.string().min(1).max(80),
@@ -46,14 +47,17 @@ export async function POST(request: NextRequest) {
 
   let warning: string | null = null;
   if (input.data.fetchPdf) {
-    if (!result.pdfUrl || !mayStoreScholarPdf(result.pdfUrl, result.pdfReuseLicense)) {
+    const copy = await saveOpenAccessCopy(userId, project.id, imported.source.id, result,
+      async () => (await checkRateLimit(rateLimits.researchPdfFetch, userId)).ok)
+      .catch(() => ({ kind: "failed" as const, message: "The PDF could not be saved. You can still upload a copy." }));
+    if (copy.kind === "not-allowed") {
+      warning = LICENCE_NO_COPY_TEXT;
+    } else if (copy.kind === "none") {
       warning = "This result does not offer a PDF that Thales can store automatically. You can upload a copy.";
-    } else {
-      const pdfLimit = await checkRateLimit(rateLimits.researchPdfFetch, userId);
-      warning = pdfLimit.ok
-        ? await attachOpenAccessPdf(userId, project.id, imported.source.id, result)
-            .catch(() => "The PDF could not be saved. You can still upload a copy.")
-        : "The PDF fetch limit was reached. The source was saved and you can still upload a copy.";
+    } else if (copy.kind === "limit") {
+      warning = "The PDF fetch limit was reached. The source was saved and you can still upload a copy.";
+    } else if (copy.kind !== "text") {
+      warning = copy.message;
     }
   }
   revalidatePath("/research/" + project.id);

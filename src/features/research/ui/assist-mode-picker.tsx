@@ -19,9 +19,11 @@ import {
   ASSIST_MODE_LABELS,
   ASSIST_MODE_DESCRIPTIONS,
   ASSIST_MODE_ORDER,
+  DRAFT_CONFIRM_BODY,
   formatAssistCost,
   unavailableReason,
 } from "@/src/features/research/domain/assist-mode";
+import { creditShortage } from "@/src/features/usage/domain/credit-shortage";
 import type { SectionAssist } from "@/src/features/research/domain/assist-mode";
 import { RESEARCH_DRAFT_MODE_OPTIONS } from "@/src/features/settings/domain/defaults";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
@@ -45,6 +47,9 @@ import { Spinner } from "@/src/ui/spinner";
 // - **One section.** Every request names the section in view and no other;
 //   there is no control here, or anywhere on this screen, that generates for
 //   more than one.
+// - **A part's format can hold back Structure and Draft** (piece 2b):
+//   `blockedReason` — Per beneficiary with nobody picked — disables both with
+//   the sentence the server gate refuses them with. Coach is never held back.
 // - **The cost before the click.** The action reprices the section and asks
 //   for another confirmation if the displayed hold is too low.
 
@@ -95,6 +100,7 @@ export function AssistModePicker({
   remainingCredits,
   allowanceCredits,
   sources,
+  blockedReason = null,
 }: {
   projectId: string;
   sectionId: string;
@@ -109,6 +115,8 @@ export function AssistModePicker({
   allowanceCredits: number;
   /** Every source in this project, for the chips in Coach's answer. */
   sources: Map<string, ClaimSourceLabel>;
+  /** Why the part's format holds back Structure and Draft, if it does. */
+  blockedReason?: string | null;
 }) {
   const ids = useId();
   const router = useRouter();
@@ -170,6 +178,7 @@ export function AssistModePicker({
     ? quoteForCurrent?.credits ?? renderedHold
     : renderedHold;
   const busy = confirming || generating;
+  const heldBack = (mode: DraftAssistMode) => mode !== DraftAssistMode.COACH && blockedReason !== null;
 
   // Why the section's own mode cannot generate right now, if it cannot.
   const blocked = !assist.hasResearchQuestion
@@ -178,9 +187,11 @@ export function AssistModePicker({
       ? unavailableReason(current, "preference")
       : !currentOffer.available
         ? unavailableReason(current, currentOffer.reason)
-        : hold !== undefined && hold > remainingCredits
-          ? `This needs up to ${numberFormat.format(hold)} credits and you have ${numberFormat.format(remainingCredits)} left today.`
-          : null;
+        : heldBack(current)
+          ? blockedReason
+          : hold !== undefined
+            ? creditShortage(hold, remainingCredits)
+            : null;
   const generationDisabled = busy || blocked !== null || hold === undefined || needsDraftConfirmation;
 
   function pick(mode: DraftAssistMode) {
@@ -215,6 +226,7 @@ export function AssistModePicker({
             {assist.offered.map((entry) => {
               const checked = entry.mode === current;
               const inputId = `${ids}-${entry.mode}`;
+              const enabled = entry.available && !heldBack(entry.mode);
               const holdForMode = entry.mode === current ? hold : assist.holds[entry.mode];
 
               return (
@@ -226,7 +238,7 @@ export function AssistModePicker({
                     checked
                       ? "border-faint bg-surface"
                       : "border-border",
-                    entry.available
+                    enabled
                       ? "cursor-pointer hover:border-border-stronger"
                       : "cursor-not-allowed",
                   ].join(" ")}
@@ -237,7 +249,7 @@ export function AssistModePicker({
                     name={`${ids}-mode`}
                     value={entry.mode}
                     checked={checked}
-                    disabled={!entry.available}
+                    disabled={!enabled}
                     onChange={() => pick(entry.mode)}
                     className="mt-0.5 size-3.5 shrink-0 accent-[var(--foreground)]"
                   />
@@ -246,7 +258,7 @@ export function AssistModePicker({
                       <span
                         className={[
                           "text-ui font-medium",
-                          entry.available ? "text-foreground" : "text-faint",
+                          enabled ? "text-foreground" : "text-faint",
                         ].join(" ")}
                       >
                         {ASSIST_MODE_LABELS[entry.mode]}
@@ -263,11 +275,13 @@ export function AssistModePicker({
                     <span className="block text-meta text-muted">
                       {ASSIST_MODE_DESCRIPTIONS[entry.mode]}
                     </span>
-                    {entry.available ? null : (
+                    {!entry.available ? (
                       <span className="block text-meta text-warning">
                         {unavailableReason(entry.mode, entry.reason)}
                       </span>
-                    )}
+                    ) : heldBack(entry.mode) ? (
+                      <span className="block text-meta text-warning">{blockedReason}</span>
+                    ) : null}
                   </span>
                 </label>
               );
@@ -299,12 +313,7 @@ export function AssistModePicker({
             >
               {`Turn on Draft for “${sectionTitle}”?`}
             </p>
-            <p className="text-meta text-muted">
-              Draft writes full prose for this one section, from its own
-              sources, into the AI column, never into your writing. If you
-              generate a draft, this section&apos;s AI-use record says Draft
-              from then on, even if you switch back.
-            </p>
+            <p className="text-meta text-muted">{DRAFT_CONFIRM_BODY}</p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 size="sm"
@@ -381,9 +390,7 @@ export function AssistModePicker({
               <span className="tabular-nums">
                 {`We set aside up to ${numberFormat.format(hold)} of the ${numberFormat.format(remainingCredits)} credits you have left today (${numberFormat.format(allowanceCredits)} a day).`}
               </span>{" "}
-              {current === DraftAssistMode.DRAFT
-                ? "Your charge is limited to this amount."
-                : "You're charged for actual usage."}
+              Your charge is limited to this amount.
             </p>
           ) : null}
 

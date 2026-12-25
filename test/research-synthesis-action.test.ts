@@ -106,6 +106,7 @@ const run = {
 function form(overrides: Record<string, string> = {}) {
   const data = new FormData();
   data.set("projectId", "p1");
+  data.set("quotedCredits", "1");
   for (const [key, value] of Object.entries(overrides)) {
     data.set(key, value);
   }
@@ -199,7 +200,7 @@ describe("refusals that must not reach a provider", () => {
 
     const state = await generateSynthesisAction({}, form());
 
-    expect(state.message).toMatch(/provider/i);
+    expect(state.message).toBe("Thales can't reach its AI right now. Nothing was saved. Please try again later.");
     expect(mocks.assembleSourcePack).not.toHaveBeenCalled();
     expect(mocks.runMetered).not.toHaveBeenCalled();
   });
@@ -233,7 +234,7 @@ describe("metering", () => {
     // that carries the whole pack.
     mocks.estimatePromptGeneration.mockReturnValue({ credits: 180 });
 
-    await generateSynthesisAction({}, form());
+    await generateSynthesisAction({}, form({ quotedCredits: "180" }));
 
     const sent = mocks.runSynthesis.mock.calls[0][0];
 

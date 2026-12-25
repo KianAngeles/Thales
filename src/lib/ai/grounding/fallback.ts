@@ -1,5 +1,5 @@
 import { DocumentExtractionStatus } from "@prisma/client";
-import { fitPaperText } from "@/src/features/research/domain/card-text";
+import { fitPaperEnds } from "@/src/features/research/domain/card-text";
 import {
   fitCollectionNotes,
   type CollectionGroundingSource,
@@ -31,6 +31,18 @@ export type AiDocumentContext = {
   file?: { mimeType: string; dataBase64: string } | undefined;
   extractionStatus: DocumentExtractionStatus;
   extractedText: string;
+  /**
+   * `extractedText` opens with the app's own rules, STUDY_MATERIAL_RULE among
+   * them (project chat). Saying that rule around the text as well would tell
+   * the model to ignore those too.
+   */
+  hasOwnRules?: boolean;
+  /**
+   * Words of notes and extracted text, for a context whose `notes` also hold
+   * headings and summaries. `null` means they can't be counted. Left out, they
+   * are counted from the fields above.
+   */
+  readableWords?: number | null;
   /**
    * The documents a collection's `notes` were composed from. Present only for
    * a collection, so fitting to a provider can re-share the budget across
@@ -90,7 +102,7 @@ function fitSections(
   const room = maxChars - prefix.length;
 
   if (extraction && room >= MIN_FITTED_GROUNDING_CHARS) {
-    const fitted = fitPaperText(extraction, room);
+    const fitted = fitPaperEnds(extraction, room);
 
     return { text: `${prefix}${fitted.text}`, partial: fitted.partialRead };
   }
@@ -101,7 +113,7 @@ function fitSections(
     return { text: whole, partial: false };
   }
 
-  const fitted = fitPaperText(whole, maxChars);
+  const fitted = fitPaperEnds(whole, maxChars);
 
   return { text: fitted.text, partial: fitted.partialRead };
 }
@@ -194,18 +206,10 @@ export function resolveFallbackGrounding(
   };
 }
 
-// The raw provider error is deliberately kept out of this message and
-// logged instead: whoever reads it needs to know what to do next, not what
-// Gemini's API returned.
-export function buildScannedPdfMessage(
-  documentTitle: string,
-  geminiWasTried: boolean,
-) {
+// Names no provider: whoever reads it needs to know what to do next.
+export function buildScannedPdfMessage(documentTitle: string) {
   return [
     `"${documentTitle}" appears to be scanned or image-only, so no text could be extracted from it.`,
-    geminiWasTried
-      ? "Gemini is the only model here that can read that PDF directly, and it is unavailable right now."
-      : "Gemini is the only model here that can read that PDF directly, and it is not configured.",
-    "Try again in a few minutes, or upload a text-based version of the PDF.",
+    "Uploading a text-based version of the PDF would fix this.",
   ].join(" ");
 }

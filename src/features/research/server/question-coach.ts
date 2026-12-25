@@ -9,7 +9,7 @@ import {
 } from "@/src/lib/ai/providers/index";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
-import { orderAttemptsByPreference } from "@/src/lib/ai/provider-order";
+import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
   RESEARCH_LEVEL_LABELS,
@@ -24,7 +24,7 @@ import {
   type QuestionCoachResult,
 } from "@/src/features/research/domain/question";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
-import { toMessage } from "@/src/lib/errors";
+import { aiNotSetUp, logProviderFailures, providerChainError, type ProviderFailure } from "@/src/lib/ai/provider-errors";
 
 // The question coach: one ADVICE-level call, no document, no sources.
 //
@@ -219,12 +219,10 @@ export async function runQuestionCoach(
   input: QuestionCoachInput,
   preferredProvider?: PreferredProvider,
 ): Promise<CoachRun> {
-  const attempts = orderAttemptsByPreference(buildAttempts(), preferredProvider);
+  const attempts = await attemptsForTurn(buildAttempts(), preferredProvider);
 
   if (attempts.length === 0) {
-    throw new Error(
-      "No AI provider is configured yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY before running the coach.",
-    );
+    throw aiNotSetUp("question-coach");
   }
 
   let lastRejection: "unparseable" | "citation" = "unparseable";
@@ -232,7 +230,7 @@ export async function runQuestionCoach(
 
   for (const strict of [false, true]) {
     const prompt = buildCoachPrompt(input, { strict });
-    const failures: string[] = [];
+    const failures: ProviderFailure[] = [];
 
     for (const attempt of attempts) {
       let raw: unknown;
@@ -240,7 +238,7 @@ export async function runQuestionCoach(
       try {
         raw = await attempt.run(prompt);
       } catch (error) {
-        failures.push(`${attempt.label}: ${toMessage(error)}`);
+        failures.push({ label: attempt.label, error });
         continue;
       }
 
@@ -274,11 +272,9 @@ export async function runQuestionCoach(
     }
 
     if (failures.length === attempts.length) {
-      console.error("[research.coach] provider failures:", failures.join(" | "));
+      logProviderFailures("research.coach", failures);
 
-      throw new Error(
-        "Every available AI model failed to answer. They may all be rate limited right now — try again in a few minutes.",
-      );
+      throw providerChainError(failures);
     }
   }
 

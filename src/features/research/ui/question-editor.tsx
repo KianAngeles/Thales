@@ -272,7 +272,7 @@ export function QuestionEditor({
         ) : null}
       </div>
 
-      <div className="grid gap-6 sm:grid-cols-2">
+      <div className="grid gap-6 @lg/panel:grid-cols-2">
         <PhraseListField
           label="In scope"
           hint="Who and what the study actually covers."
@@ -287,7 +287,7 @@ export function QuestionEditor({
         />
       </div>
 
-      <div className="grid gap-6 sm:grid-cols-3">
+      <div className="grid gap-6 @2xl/panel:grid-cols-3">
         <PhraseListField
           label="Independent"
           values={variables.independent}

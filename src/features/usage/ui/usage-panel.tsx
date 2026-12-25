@@ -1,42 +1,19 @@
-import { UsageFeature } from "@prisma/client";
 import { ProgressBar } from "@/src/ui/usage-meter";
 import { bandLabels, usageTooltip } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import { WeeklyUsageChart } from "@/src/features/usage/ui/weekly-usage-chart";
+import type { WeeklyUsage } from "@/src/features/usage/domain/weekly-usage";
+import { featureGroups, groupLabels, type UsageGroup } from "@/src/features/usage/domain/usage-groups";
 
 // The usage card on the settings page. A server component: settings already
 // reads its data directly, and this card never has to react to anything
 // mid-page the way the sidebar meter does.
 
-type UsageGroup = "research-writing" | "chat" | "study-material" | "sources";
-
-// Today's credits in four lines a student can read at a glance, always all
-// four so an unused one reads as 0 rather than going missing. Every feature
-// has to name a group, so a new one cannot drop out of the total unnoticed.
-const featureGroups: Record<UsageFeature, UsageGroup> = {
-  // Every Research generation that produces prose: the question coach, the
-  // outline, draft and critique passes.
-  [UsageFeature.RESEARCH_WRITING]: "research-writing",
-  [UsageFeature.CHAT]: "chat",
-  [UsageFeature.SUMMARY]: "study-material",
-  [UsageFeature.FLASHCARDS]: "study-material",
-  [UsageFeature.QUIZ]: "study-material",
-  [UsageFeature.COLLECTION_QUIZ]: "study-material",
-  [UsageFeature.REMEDIATION_FLASHCARDS]: "study-material",
-  [UsageFeature.RESEARCH_SOURCE_CARD]: "sources",
-  [UsageFeature.RESEARCH_SOURCE_METADATA]: "sources",
-  [UsageFeature.RESEARCH_SYNTHESIS]: "sources",
-};
-
-const groupLabels: ReadonlyArray<[UsageGroup, string]> = [
-  ["research-writing", "Research writing"],
-  ["chat", "Chat replies"],
-  ["study-material", "Summaries, flashcards and quizzes"],
-  ["sources", "Source cards, citations and synthesis"],
-];
-
 export function UsagePanel({
   usage,
   timeZone,
+  weekly,
+  nextProvider,
 }: {
   usage: UsageSnapshot;
   /**
@@ -45,6 +22,9 @@ export function UsagePanel({
    * user their day resets at 4:00 PM.
    */
   timeZone: string;
+  weekly: WeeklyUsage;
+  /** Who replies once Gemini's requests are used up, or null for nobody. */
+  nextProvider: string | null;
 }) {
   const resets = new Date(usage.resetsAt);
   const resetTime = Number.isNaN(resets.getTime())
@@ -55,8 +35,8 @@ export function UsagePanel({
         minute: "2-digit",
       });
   // The bar shows credits, the thing the headline counts. Gemini requests are
-  // a second cap, named in words underneath rather than folded into one bar
-  // that could read full while most of the credits are left.
+  // a separate limit, named in words underneath: when they run out, another
+  // provider replies and the credits go on counting.
   const creditPercent =
     usage.allowanceCredits > 0 ? (usage.usedCredits / usage.allowanceCredits) * 100 : 100;
   const low = usage.band === "nearing" || usage.band === "reached";
@@ -102,12 +82,17 @@ export function UsagePanel({
         ))}
       </dl>
 
+      <WeeklyUsageChart weekly={weekly} />
+
       <div className="flex flex-col gap-1 text-label leading-normal text-faint">
         <p>
           Resets at {resetTime} in your time zone. Every action shows its &ldquo;up to&rdquo; cost before it runs.
         </p>
         <p>
-          {`Gemini requests: ${usage.geminiRequests.toLocaleString()} of ${usage.geminiRequestAllowance.toLocaleString()} used today.`}
+          {`Gemini: ${usage.geminiRequests.toLocaleString()} of ${usage.geminiRequestAllowance.toLocaleString()} used today.`}
+          {nextProvider && usage.geminiRequests >= usage.geminiRequestAllowance
+            ? ` Replies now use ${nextProvider}.`
+            : null}
           {/* Omitted rather than guessed: the forecast is the mean of recent
               turns, and with only a couple to average it would be a number
               dressed up as a measurement. */}

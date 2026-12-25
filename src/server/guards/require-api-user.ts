@@ -3,7 +3,8 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { buildOnboardingRedirect } from "@/src/server/auth/redirects";
-import { getAppUserByAuthId } from "@/src/server/auth/users";
+import { getAllowedAppUser } from "@/src/server/auth/access";
+import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 import {
   applyResponseCookies,
   createRouteHandlerSupabaseClient,
@@ -24,7 +25,7 @@ import {
 // `proxy.ts` cannot cover this. Its matcher deliberately excludes `/api`, and
 // the onboarding check needs Prisma, which the proxy has no business reaching.
 
-type AppUser = NonNullable<Awaited<ReturnType<typeof getAppUserByAuthId>>>;
+type AppUser = NonNullable<Awaited<ReturnType<typeof getAllowedAppUser>>["appUser"]>;
 
 export type ApiUserSuccess = {
   ok: true;
@@ -114,7 +115,15 @@ export async function requireApiUser(
     });
   }
 
-  const appUser = await getAppUserByAuthId(user.id);
+  const { appUser, refused } = await getAllowedAppUser(user);
+
+  if (refused) {
+    return reject(403, inviteOnlyMessage, () => {
+      const loginUrl = new URL("/login", request.url);
+      loginUrl.searchParams.set("notice", "invite-only");
+      return loginUrl;
+    });
+  }
 
   // No Prisma row behind a valid session means the Google linking review path,
   // not a plain 401 — the account exists, it just has not been connected.

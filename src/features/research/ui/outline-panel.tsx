@@ -7,7 +7,14 @@ import {
   generateBriefsAction,
   type OutlineFormState,
 } from "@/src/features/research/actions/outline";
+import {
+  FormMessage,
+  PricedSubmitButton,
+  usePricedAction,
+} from "@/src/features/documents/ui/priced-form";
+import { formatCredits } from "@/src/features/research/domain/assist-mode";
 import { MAX_SECTIONS_PER_PROJECT } from "@/src/features/research/domain/limits";
+import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { Button } from "@/src/ui/button";
 import { Card } from "@/src/ui/card";
 import { Dialog } from "@/src/ui/dialog";
@@ -32,6 +39,7 @@ export function OutlineControls({
   qualifyingCount,
   hasResearchQuestion,
   hasSynthesis,
+  price,
   remainingCredits,
   allowanceCredits,
 }: {
@@ -42,6 +50,8 @@ export function OutlineControls({
   qualifyingCount: number;
   hasResearchQuestion: boolean;
   hasSynthesis: boolean;
+  /** The most writing every brief can cost, or null when this tab isn't open. */
+  price: number | null;
   remainingCredits: number;
   allowanceCredits: number;
 }) {
@@ -49,10 +59,9 @@ export function OutlineControls({
     OutlineFormState,
     FormData
   >(createOutlineAction, {});
-  const [briefState, briefAction, writing] = useActionState<
-    OutlineFormState,
-    FormData
-  >(generateBriefsAction, {});
+  const briefs = usePricedAction(generateBriefsAction, { all: price }, "all");
+  const { state: briefState, formAction: briefAction, pending: writing } = briefs;
+  const { usage } = useUsage();
 
   const [confirming, setConfirming] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -69,9 +78,9 @@ export function OutlineControls({
           </h3>
           <p className="text-ui leading-7 text-muted">
             The skeleton comes from your project&apos;s template and costs
-            nothing. Writing the briefs is one generation for every section at
+            nothing. Writing the briefs is one generation for every chapter at
             once — the model needs the whole paper in view to keep them from
-            overlapping.
+            overlapping. Each chapter&apos;s parts draft with its brief.
           </p>
         </div>
 
@@ -105,11 +114,7 @@ export function OutlineControls({
           </p>
         ) : null}
 
-        {briefState.message ? (
-          <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
-            {briefState.message}
-          </p>
-        ) : null}
+        <FormMessage>{briefs.message}</FormMessage>
 
         {briefState.preservedEdits && briefState.preservedEdits > 0 ? (
           <p className="rounded-panel border border-border bg-surface px-4 py-3 text-ui leading-6 text-muted">
@@ -139,16 +144,15 @@ export function OutlineControls({
           ) : (
             <form action={briefAction}>
               <input type="hidden" name="projectId" value={projectId} />
-              <Button
-                type="submit"
+              <input type="hidden" name="quotedCredits" value={briefs.price ?? ""} />
+              <PricedSubmitButton
+                form={briefs}
+                label={`Write ${sectionCount} brief${sectionCount === 1 ? "" : "s"}`}
+                pendingLabel="Writing briefs"
                 size="sm"
-                disabled={writing || !hasResearchQuestion}
-              >
-                {writing ? <Spinner className="size-4 animate-spin" /> : null}
-                {writing
-                  ? "Writing briefs"
-                  : `Write ${sectionCount} brief${sectionCount === 1 ? "" : "s"}`}
-              </Button>
+                creditsLeft={usage?.remainingCredits}
+                disabled={!hasResearchQuestion}
+              />
             </form>
           )}
 
@@ -160,13 +164,13 @@ export function OutlineControls({
               onClick={() => setAdding(true)}
               disabled={sectionCount >= MAX_SECTIONS_PER_PROJECT}
             >
-              Add a section
+              Add a chapter
             </Button>
           ) : null}
 
           {hasOutline && hasResearchQuestion ? (
             <span className="text-meta font-medium text-muted">
-              {`One generation for all ${sectionCount} sections. ${remainingCredits} of ${allowanceCredits} credits left today.`}
+              {`One generation for all ${sectionCount} chapters. ${formatCredits(remainingCredits)} of ${formatCredits(allowanceCredits)} credits left today.`}
             </span>
           ) : null}
         </div>
@@ -185,7 +189,7 @@ export function OutlineControls({
         title="Regenerate every brief?"
       >
         <p className="text-ui leading-7 text-muted">
-          This rewrites the brief on every section, from your question and the
+          This rewrites the brief on every chapter, from your question and the
           sources that qualify now. It spends one generation out of
           today&apos;s allowance.
         </p>
@@ -202,6 +206,7 @@ export function OutlineControls({
           onSubmit={() => setConfirming(false)}
         >
           <input type="hidden" name="projectId" value={projectId} />
+          <input type="hidden" name="quotedCredits" value={briefs.price ?? ""} />
 
           {editedBriefCount > 0 ? (
             // Opt-in, never the default. Roadmap §7: regeneration preserves
@@ -220,7 +225,7 @@ export function OutlineControls({
             </label>
           ) : null}
 
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <Button
               type="button"
               variant="secondary"
@@ -228,7 +233,13 @@ export function OutlineControls({
             >
               Keep what I have
             </Button>
-            <Button type="submit">Regenerate</Button>
+            <PricedSubmitButton
+              form={briefs}
+              label="Regenerate"
+              pendingLabel="Writing briefs"
+              size="md"
+              creditsLeft={usage?.remainingCredits}
+            />
           </div>
         </form>
       </Dialog>
@@ -257,11 +268,11 @@ function AddSectionDialog({
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title="Add a section">
+    <Dialog open={open} onClose={onClose} title="Add a chapter">
       <p className="text-ui leading-7 text-muted">
-        For a section your template does not include — a conceptual framework, a
-        definition of terms, an appendix. It is added at the end; move it with the
-        arrows.
+        For a chapter your template does not include — an appendix, say. It is
+        added at the end with one opening part to write in; move it with the
+        arrows. To add a part to an existing chapter, use Add part under it.
       </p>
 
       <form action={formAction} className="mt-5 space-y-4">
@@ -296,7 +307,7 @@ function AddSectionDialog({
             Cancel
           </Button>
           <Button type="submit" disabled={pending}>
-            {pending ? "Adding" : "Add section"}
+            {pending ? "Adding" : "Add chapter"}
           </Button>
         </div>
       </form>

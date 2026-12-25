@@ -109,6 +109,7 @@ model User {
   documents         Document[]
   collections       Collection[]
   chatSessions      ChatSession[]
+  chatReplyFlags    ChatReplyFlag[]
   progressEvents    ProgressEvent[]
   // Study artifacts point back at their owner directly. See the note on
   // Summary.userId for why this is denormalized rather than reached through
@@ -129,6 +130,7 @@ model User {
   researchNotes     ResearchNote[]
   researchArtifacts ResearchArtifact[]
   researchSections  ResearchSection[]
+  pendingUploads    PendingUpload[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -291,6 +293,29 @@ model Collection {
 
   @@unique([userId, name])
   @@index([userId, updatedAt])
+}
+
+/// One PDF a browser may send straight to storage: the pass behind a one-time
+/// address. The browser only ever sends back its id, never the path.
+model PendingUpload {
+  id           String    @id @default(cuid())
+  /// Empty once the account is deleted: the address may still work, so the row
+  /// stays for the sweep.
+  userId       String?
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  storagePath  String    @unique
+  fileName     String
+  declaredSize Int
+  /// When finishing, closing or a deletion took it, so that only one of them can.
+  claimedAt    DateTime?
+  /// When it was saved or refused. It no longer counts for the student's space,
+  /// but the row stays until the sweep: once the file is deleted, the address
+  /// accepts a new one until it expires.
+  settledAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 model Document {
@@ -565,8 +590,40 @@ model ChatMessage {
   sessionId String
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
+  flag ChatReplyFlag?
+
   @@index([sessionId, createdAt])
   @@index([quizSetId])
+}
+
+enum ChatReplyFlagReason {
+  NOT_WHAT_PAPER_SAYS
+  NO_SOURCE
+  WRONG_PAPER
+  UNCLEAR
+  OTHER
+}
+
+/// A student's flag on one research chat reply, with a snapshot of what was
+/// asked and answered so the report still reads after the chat is edited.
+model ChatReplyFlag {
+  id        String              @id @default(cuid())
+  messageId String              @unique
+  message   ChatMessage         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reason    ChatReplyFlagReason
+  note      String?
+  question  String
+  replyText String
+  sourceIds String[]
+  provider  AiProvider?
+  model     String?
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@index([createdAt])
+  @@index([reason, createdAt])
 }
 
 model ProgressEvent {
@@ -644,9 +701,8 @@ model UsagePeriod {
   periodEnd DateTime
 
   allowanceCredits       Int @default(1000)
-  /// Gemini's free tier is capped in requests per day, not tokens, so a
-  /// purely token-based bar can read 40% while Google is already refusing
-  /// every call. This is the second dial; the bar shows whichever is worse.
+  /// Gemini's free tier is capped in requests per day, not tokens. Reaching
+  /// this closes Gemini alone: other providers answer and credits go on.
   geminiRequestAllowance Int @default(18)
 
   spentCredits    Int @default(0)
@@ -1009,6 +1065,11 @@ model ResearchSource {
   externalId        String? // that provider's identifier
   externalFetchedAt DateTime?
 
+  /// The AI details fill's claim on this source, so two tabs confirming one
+  /// quote cannot both pay. Ignored after 10 minutes. A release writes an
+  /// expired time rather than null, so runs that listed it earlier are refused.
+  aiDetailsClaimedAt DateTime?
+
   position  Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1179,6 +1240,30 @@ model ResearchSection {
   notes   ResearchNote[]
   sources ResearchSource[] @relation("SectionSources")
 
+  /// A part points at its chapter; a chapter has parentId null, holds no
+  /// writing and is followed in `order` directly by its parts. One level only
+  /// (docs/superpowers/specs/2026-12-04-research-chat-workspace-design.md §2).
+  /// Restrict: a chapter delete never cascades into student writing in the
+  /// database; the delete action removes the parts explicitly after the
+  /// student confirms.
+  parentId String?
+  parent   ResearchSection?  @relation("SectionParts", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  parts    ResearchSection[] @relation("SectionParts")
+  /// The chosen format key for a part (domain/part-formats.ts). Read only
+  /// through `resolveFormat`, so a key that is not valid for the slot reads as
+  /// the slot's default.
+  format          String?
+  /// Options for the chosen format, e.g. {"beneficiaries": ["Students", "Teachers"]}.
+  /// Read only through `readFormatOptions`.
+  formatOptions   Json?
+  /// The format key that produced the current aiContent. Written only by
+  /// server/section-draft.ts, like aiContentMode; drives the "Outdated" note.
+  aiContentFormat String?
+  /// The diagram that came with the current aiContent (Conceptual Framework
+  /// only). Written with aiContent, cleared with it. Read only through
+  /// `readFrameworkDiagram`.
+  aiDiagram       Json?
+
   /// What makes skeleton creation idempotent under a double-submit:
   /// createMany with skipDuplicates relies on this rather than on a
   /// read-then-write, which the transaction pooler cannot make safe
@@ -1186,6 +1271,7 @@ model ResearchSection {
   @@unique([projectId, order])
   @@index([projectId, order])
   @@index([userId, updatedAt])
+  @@index([projectId, parentId])
 }
 
 /// One generated cross-source analysis.
@@ -1228,4 +1314,10 @@ model ResearchArtifact {
   /// overwrites rather than accumulating history.
   @@unique([projectId, kind])
   @@index([userId, updatedAt])
+}
+
+/// An email the owner has let in. Stored trimmed and in lower case.
+model InvitedEmail {
+  email     String   @id
+  createdAt DateTime @default(now())
 }

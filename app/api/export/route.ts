@@ -40,6 +40,7 @@ async function buildExport(userId: string) {
     researchNotes,
     researchArtifacts,
     researchSections,
+    chatReplyFlags,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -130,6 +131,20 @@ async function buildExport(userId: string) {
       orderBy: [{ projectId: "asc" }, { order: "asc" }],
       include: { sources: { select: { id: true } } },
     }),
+    // Flagged chat replies Thales keeps. The student's own rows only, and only
+    // what they wrote or were shown: no ids, no provider, no source ids.
+    prisma.chatReplyFlag.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      select: {
+        reason: true,
+        note: true,
+        question: true,
+        replyText: true,
+        model: true,
+        createdAt: true,
+      },
+    }),
   ]);
 
   return {
@@ -154,6 +169,7 @@ async function buildExport(userId: string) {
     researchNotes,
     researchArtifacts,
     researchSections,
+    chatReplyFlags,
   };
 }
 

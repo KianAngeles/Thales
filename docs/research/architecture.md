@@ -101,11 +101,22 @@ Full guidance and examples: [`data-model.md`](./data-model.md) §7.
 
 ## 3. Constraint two: the AI budget, and why the map/reduce shape is not optional
 
-The daily allowance has **two dials** and the worse one wins
-(`usagePercent` in `features/usage/domain/credits.ts`):
+The day has **two limits**, and they stop different things:
 
-- `allowanceCredits` — 1000 by default, token-weighted
-- `geminiRequestAllowance` — **18 requests per day**
+- `allowanceCredits` — 1000 by default, token-weighted. Spent, every AI request
+  is refused.
+- `geminiRequestAllowance` — **18 requests per day**. Used up, Gemini alone is
+  skipped: anything that works from text goes to Groq, then OpenRouter if it is on, in the
+  student's preferred order (`lib/ai/turn-attempts.ts`), and only a PDF that
+  Gemini has to open itself is refused.
+
+A provider can also be too small for one request: Groq's free tier takes 8,000
+tokens. Synthesis and drafting skip it for a pack that does not fit. The project
+chat does too, and when no other provider answers it sends Groq fewer **whole**
+papers (named ones first, then by the chat selector's score), lists the rest as
+not included, and saves the reply with the papers it was really given
+(`server/chat-request.ts`). A card is never cut: its findings would be read
+under the label of the paper before it.
 
 Eighteen. A student adding twelve papers and synthesising them would, done
 naively, spend twelve Gemini requests on reading PDFs plus one on synthesis, and

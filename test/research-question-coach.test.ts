@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { ResearchLevel, ResearchPaperType } from "@prisma/client";
 
 // The ADVICE-level coach run: docs/research/roadmap.md §4 and
@@ -127,8 +128,13 @@ describe("when no provider is configured", () => {
     expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
   });
 
-  it("names the keys an operator would need to add", async () => {
-    await expect(runQuestionCoach(input)).rejects.toThrow(/GEMINI_API_KEY/);
+  it("names the keys an operator would need to add in the log, not to the student", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(runQuestionCoach(input)).rejects.toThrow(
+      "Thales can't reach its AI right now. Nothing was saved. Please try again later.",
+    );
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/GEMINI_API_KEY/));
+    log.mockRestore();
   });
 });
 
@@ -267,5 +273,18 @@ describe("what the hold prices", () => {
         maxTokens: coachRequestSize(input).maxOutputTokens,
       }),
     );
+  });
+});
+
+describe("when the day's Gemini requests are used up", () => {
+  it("goes to Groq without trying Gemini", async () => {
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.getGroqProvider.mockReturnValue(groq);
+    mocks.completeStructured.mockResolvedValue(goodResponse);
+
+    const run = await withGeminiLimit(async () => { throw new Error("limit"); }, () => runQuestionCoach(input));
+
+    expect(run).toMatchObject({ provider: "GROQ" });
+    expect(mocks.generateGeminiResearchJson).not.toHaveBeenCalled();
   });
 });

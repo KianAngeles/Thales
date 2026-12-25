@@ -284,30 +284,27 @@ describe("checkPackFits", () => {
 });
 
 describe("the refusal a student reads", () => {
-  it("names the count to reduce to, the estimate and the limit", () => {
+  it("names the count to reduce to, in plain words", () => {
     const error = packTooLargeChainError(
       {
         limitTokens: 8_000,
         estimatedTokens: 8_400,
         maxSources: 8,
         sourceCount: 11,
-      },
-      "write section briefs for",
+      }
     );
 
-    expect(error.message).toContain("11 sources are too large");
-    expect(error.message).toContain("Reduce to 8 sources");
-    expect(error.message).toContain("8,400 tokens");
-    expect(error.message).toContain("8,000-token limit");
+    expect(error.message).toContain("11 sources are too many");
+    expect(error.message).toContain("Use 8 sources or fewer");
+    expect(error.message).not.toMatch(/token|tier|provider|key/i);
   });
 
   it("says waiting will not help, because it will not", () => {
     const error = packTooLargeChainError(
-      { limitTokens: 8_000, estimatedTokens: 8_400, maxSources: 8, sourceCount: 11 },
-      "synthesise",
+      { limitTokens: 8_000, estimatedTokens: 8_400, maxSources: 8, sourceCount: 11 }
     );
 
-    expect(error.message).toContain("waiting will not change it");
+    expect(error.message).toContain("waiting won't help");
     expect(error.transient).toBe(false);
     expect(error.tooLarge).toBe(true);
   });
@@ -316,8 +313,7 @@ describe("the refusal a student reads", () => {
     // ProviderChainError extends PublicError, which is what getErrorMessage
     // checks before falling back to a generic sentence.
     const error = packTooLargeChainError(
-      { limitTokens: 8_000, estimatedTokens: 8_400, maxSources: 8, sourceCount: 11 },
-      "synthesise",
+      { limitTokens: 8_000, estimatedTokens: 8_400, maxSources: 8, sourceCount: 11 }
     );
 
     expect(error).toBeInstanceOf(ProviderChainError);
@@ -326,27 +322,24 @@ describe("the refusal a student reads", () => {
   it("does not tell a student to reduce to zero sources", () => {
     // That sentence carries no action. At this point the cards are the problem.
     const error = packTooLargeChainError(
-      { limitTokens: 8_000, estimatedTokens: 30_000, maxSources: 0, sourceCount: 4 },
-      "synthesise",
+      { limitTokens: 8_000, estimatedTokens: 30_000, maxSources: 0, sourceCount: 4 }
     );
 
-    expect(error.message).not.toContain("Reduce to 0");
-    expect(error.message).toContain("one source card alone exceeds");
+    expect(error.message).not.toContain("Use 0");
+    expect(error.message).toContain("Shorten the cards");
   });
 
   it("uses the singular for a single remaining source", () => {
     const error = packTooLargeChainError(
-      { limitTokens: 8_000, estimatedTokens: 9_000, maxSources: 1, sourceCount: 5 },
-      "synthesise",
+      { limitTokens: 8_000, estimatedTokens: 9_000, maxSources: 1, sourceCount: 5 }
     );
 
-    expect(error.message).toContain("Reduce to 1 source by");
+    expect(error.message).toContain("Use 1 source:");
   });
 
   it("carries no markdown, because the form states render plain text", () => {
     const error = packTooLargeChainError(
-      { limitTokens: 8_000, estimatedTokens: 8_400, maxSources: 8, sourceCount: 11 },
-      "synthesise",
+      { limitTokens: 8_000, estimatedTokens: 8_400, maxSources: 8, sourceCount: 11 }
     );
 
     expect(error.message).not.toContain("**");
@@ -374,7 +367,7 @@ describe("runOutlineBriefs — over budget", () => {
     const packed = packAtBudget(outlineChars, 11, 5_000);
 
     await expect(runOutlineBriefs(outlineInput(packed))).rejects.toThrow(
-      /too large/i,
+      /too many/i,
     );
     expect(mocks.completeStructured).not.toHaveBeenCalled();
   });
@@ -383,7 +376,7 @@ describe("runOutlineBriefs — over budget", () => {
     const packed = packAtBudget(outlineChars, 11, 5_000);
 
     await expect(runOutlineBriefs(outlineInput(packed))).rejects.toThrow(
-      /Reduce to \d+ sources/,
+      /Use \d+ sources or fewer/,
     );
   });
 
@@ -400,7 +393,7 @@ describe("runOutlineBriefs — over budget", () => {
       message = (error as Error).message;
     }
 
-    const suggested = Number(/Reduce to (\d+)/.exec(message)?.[1]);
+    const suggested = Number(/Use (\d+)/.exec(message)?.[1]);
 
     // Guarded, because a NaN here would make the assertion below pass against an
     // empty pack — which is exactly how this test passed while the three around
@@ -448,7 +441,7 @@ describe("runSynthesis — the same check", () => {
     const packed = packAtBudget(synthesisChars, 11, 5_000);
 
     await expect(runSynthesis(synthesisInput(packed))).rejects.toThrow(
-      /Reduce to \d+ sources/,
+      /Use \d+ sources or fewer/,
     );
     expect(mocks.completeStructured).not.toHaveBeenCalled();
   });
@@ -492,7 +485,7 @@ describe("a provider with no ceiling is still tried", () => {
       message = (error as Error).message;
     }
 
-    expect(message).not.toContain("Reduce to");
+    expect(message).not.toMatch(/Use \d/);
     expect(message).toMatch(/could not|busy/i);
   });
 });

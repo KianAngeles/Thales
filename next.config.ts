@@ -25,18 +25,34 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The dev server prints what each server action is sent, which can be
+  // students' emails or a password.
+  logging: { serverFunctions: false },
   experimental: {
-    proxyClientMaxBodySize: "20mb",
+    // PDFs don't pass through the app: the browser sends them straight to
+    // storage. The host refuses requests over 4.5 MB, so a larger limit here
+    // would only work on a developer's computer.
+    proxyClientMaxBodySize: "4mb",
     serverActions: {
-      // Next 16.3 exposes one global Server Action limit, not a per-action
-      // override. Completed PDF upload actions need this allowance; auth
-      // actions enforce their much smaller credential limits in their schema
-      // before reaching persistence or an external provider.
-      bodySizeLimit: "20mb",
+      // One limit for every action, because Next has none per action. Auth
+      // actions enforce their much smaller credential limits in their schema.
+      bodySizeLimit: "4mb",
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // A new film gets a new file name, so a saved copy never goes stale. Only
+      // the real files are named: any other address under /film draws the
+      // not-found page, which can show a student's own chats.
+      {
+        source: "/film/:file(thales-film-v1\\.(?:mp4|jpg))",
+        // This ignores capitals, so another spelling would cache the not-found
+        // page. Only a page load says `document`, so none of those is kept.
+        missing: [{ type: "header" as const, key: "sec-fetch-dest", value: "document" }],
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
   },
   // The Graphite navigation renamed four sections. Bookmarks, emailed links
   // and old `next=` values still point at the old addresses, so each one
@@ -47,10 +63,13 @@ const nextConfig: NextConfig = {
   // quiz or attempt opened by `?set=` — the `missing` guard keeps those on
   // their own page instead of sending them to a Study page that lists both
   // kinds and could not tell a deck id from a quiz id.
+  //
+  // `/about` is older: the home page at `/` now says what it used to.
   async redirects() {
     const unlessOpening = [{ type: "query" as const, key: "set" }];
 
     return [
+      { source: "/about", destination: "/", permanent: true },
       { source: "/dashboard", destination: "/home", permanent: true },
       { source: "/documents", destination: "/library", permanent: true },
       {
