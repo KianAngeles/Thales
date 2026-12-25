@@ -65,7 +65,7 @@ describe("the storage wording", () => {
 
 describe("the storage row", () => {
   it("shows the space used, with what counts and how to free it", () => {
-    render(<DataPrivacySection accountDeletionEnabled storageUsedBytes={42 * MB} />);
+    render(<DataPrivacySection accountDeletionEnabled needsNewInvite={false} storageUsedBytes={42 * MB} />);
 
     expect(screen.getByText("Storage")).toBeTruthy();
     expect(screen.getByText("42 of 100 MB used")).toBeTruthy();
@@ -73,13 +73,13 @@ describe("the storage row", () => {
   });
 
   it("shows 0 for a new account", () => {
-    render(<DataPrivacySection accountDeletionEnabled storageUsedBytes={0} />);
+    render(<DataPrivacySection accountDeletionEnabled needsNewInvite={false} storageUsedBytes={0} />);
 
     expect(screen.getByText("0 of 100 MB used")).toBeTruthy();
   });
 
   it("is left out when the space could not be read", () => {
-    render(<DataPrivacySection accountDeletionEnabled storageUsedBytes={null} />);
+    render(<DataPrivacySection accountDeletionEnabled needsNewInvite={false} storageUsedBytes={null} />);
 
     expect(screen.queryByText("Storage")).toBeNull();
     expect(screen.getByText("Export everything")).toBeTruthy();

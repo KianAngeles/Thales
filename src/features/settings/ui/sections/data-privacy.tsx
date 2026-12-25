@@ -19,7 +19,7 @@ export function DataPrivacySection({
 }: {
   accountDeletionEnabled: boolean;
   /** Someone who deletes their account can't come back without a new invite. */
-  needsNewInvite?: boolean;
+  needsNewInvite: boolean;
   /** Null when it could not be read, which leaves the row out. */
   storageUsedBytes: number | null;
 }) {

@@ -220,7 +220,7 @@ describe("the links to the pages", () => {
   });
 
   it("are in Settings, after what it says about documents", () => {
-    const { container } = render(<ToastProvider><DataPrivacySection accountDeletionEnabled storageUsedBytes={0} /></ToastProvider>);
+    const { container } = render(<ToastProvider><DataPrivacySection accountDeletionEnabled needsNewInvite={false} storageUsedBytes={0} /></ToastProvider>);
 
     expect(words(container)).toContain(
       "Other students can't see your documents. The AI services receive what they need to answer, and Google may read it. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",

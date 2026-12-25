@@ -186,7 +186,7 @@ export function DataPrivacyRows({
    */
   accountDeletionEnabled: boolean;
   /** Adds to the account dialog that coming back takes a new invite. */
-  needsNewInvite?: boolean;
+  needsNewInvite: boolean;
 }) {
   const { show } = useToast();
 
@@ -240,7 +240,7 @@ function DeleteAccountRow({
   opener,
 }: {
   accountDeletionEnabled: boolean;
-  needsNewInvite?: boolean;
+  needsNewInvite: boolean;
   opener?: (open: () => void) => ReactNode;
 }) {
   return (
@@ -278,7 +278,7 @@ export function DeleteMyAccount({
   needsNewInvite,
 }: {
   accountDeletionEnabled: boolean;
-  needsNewInvite?: boolean;
+  needsNewInvite: boolean;
 }) {
   const reasonId = useId();
 

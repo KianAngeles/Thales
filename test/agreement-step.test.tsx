@@ -214,7 +214,7 @@ describe("the choices for someone who won't agree", () => {
       return { dialog, seen };
     };
 
-    render(<ToastProvider><DataPrivacyRows accountDeletionEnabled /></ToastProvider>);
+    render(<ToastProvider><DataPrivacyRows accountDeletionEnabled needsNewInvite={false} /></ToastProvider>);
     const settings = openDialog("Delete account").seen;
     cleanup();
 

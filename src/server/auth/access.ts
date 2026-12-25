@@ -12,11 +12,7 @@ const log = createLogger("access");
 // Kept on the process, not the module: Next can load a module more than once.
 const once = globalThis as typeof globalThis & { ownerEmailMissingLogged?: boolean };
 
-/**
- * Unset or blank means on in production only. `false` is the one way to say
- * off, and it turns on email sign-up.
- * Update the privacy page before turning this on.
- */
+/** Unset or blank means on in production only. `false` is the one way to say off. */
 export function isInviteOnly(): boolean {
   return env.inviteOnly ? env.inviteOnly !== "false" : isProduction;
 }

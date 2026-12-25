@@ -128,7 +128,7 @@ src/lib/
 │   ├── gemini/         client, summary, flashcards, quiz, chat
 │   ├── providers/      Groq and OpenRouter
 │   ├── grounding/      fallback, level
-│   ├── prompt/         student-name
+│   ├── prompt/         study-material
 │   ├── pipelines/      document-generation (the fallback chain)
 │   └── provider-order.ts
 ├── storage/documents.ts
