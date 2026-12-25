@@ -77,6 +77,7 @@ export function SourceCardPanel({
   >(updateSourceCardAction, {});
 
   const [editing, setEditing] = useOpenUntilSaved(editState);
+  const [dismissedEdit, setDismissedEdit] = useState<EditCardFormState | null>(null);
   const [confirmDismissed, setConfirmDismissed] = useState(false);
   const [warningOpen, setWarningOpen] = useState(false);
 
@@ -89,10 +90,13 @@ export function SourceCardPanel({
         card={card ?? EMPTY_SOURCE_CARD}
         cardVersion={cardVersion}
         pageSource={pageSource}
-        state={editState}
+        message={saving || editState === dismissedEdit ? undefined : editState.message}
         formAction={saveEdit}
         pending={saving}
-        onCancel={() => setEditing(false)}
+        onCancel={() => {
+          setDismissedEdit(editState);
+          setEditing(false);
+        }}
       />
     );
   }
@@ -111,6 +115,9 @@ export function SourceCardPanel({
             type="button"
             variant="secondary"
             size="sm"
+            // A tab sends one action at a time, so an edit saved now would
+            // only arrive after the reading, and be refused.
+            disabled={generating || generatingDirect}
             onClick={() => setEditing(true)}
           >
             Correct this card
@@ -264,7 +271,7 @@ function CardEditor({
   card,
   cardVersion,
   pageSource,
-  state,
+  message,
   formAction,
   pending,
   onCancel,
@@ -273,7 +280,7 @@ function CardEditor({
   card: SourceCard;
   cardVersion: string;
   pageSource: FindingPageSource;
-  state: EditCardFormState;
+  message: string | undefined;
   formAction: (payload: FormData) => void;
   pending: boolean;
   onCancel: () => void;
@@ -311,12 +318,6 @@ function CardEditor({
       <input type="hidden" name="sourceId" value={sourceId} />
       <input type="hidden" name="cardVersion" value={openedVersion} />
       <input type="hidden" name="card" value={JSON.stringify(submitted)} />
-
-      {state.message ? (
-        <p className="rounded-panel border border-warning/45 px-4 py-3 text-ui text-warning">
-          {state.message}
-        </p>
-      ) : null}
 
       <label className="block space-y-2">
         <span className="text-label font-medium text-faint">
@@ -431,6 +432,8 @@ function CardEditor({
         Correcting a card retires the “from extracted text” warning on it —
         somebody has now checked what the extraction produced.
       </p>
+
+      <FormMessage>{message}</FormMessage>
 
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>

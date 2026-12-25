@@ -8,10 +8,11 @@ import { SourceCardView } from "@/src/features/research/ui/source-card";
 import { LiteratureMatrix } from "@/src/features/research/ui/literature-matrix";
 import { SourceCardPanel } from "@/src/features/research/ui/source-card-editor";
 
+const generate = vi.hoisted(() => vi.fn<() => Promise<object>>(async () => ({})));
 const save = vi.hoisted(() => vi.fn<(state: unknown, data: FormData) => Promise<object>>(async () => ({})));
 
 vi.mock("@/src/features/research/actions/source-cards", () => ({
-  generateSourceCardAction: vi.fn(async () => ({})),
+  generateSourceCardAction: generate,
   generateSourceCardFromPdfAction: vi.fn(async () => ({})),
   updateSourceCardAction: save,
 }));
@@ -347,5 +348,38 @@ describe("an editor whose card changed in another tab", () => {
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1][1].get("cardVersion")).toBe("v2");
+  });
+
+  it("announces the refusal beside the Save button, not above a long card", async () => {
+    save.mockReset().mockResolvedValue({ message: CHANGED });
+    render(panel("First", "v1"));
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(CHANGED);
+    expect(alert.nextElementSibling?.contains(screen.getByRole("button", { name: "Save card" }))).toBe(true);
+  });
+
+  it("drops an old refusal when the editor is cancelled and opened again", async () => {
+    save.mockReset().mockResolvedValue({ message: CHANGED });
+    render(panel("First", "v1"));
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await screen.findByText(CHANGED);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Correct this card" }));
+
+    expect(screen.queryByText(CHANGED)).toBeNull();
+  });
+
+  // Next sends one action at a time from a tab, so an edit saved during a
+  // reading would only be sent after it, and lose.
+  it("can't start an edit while this tab is reading the paper", async () => {
+    generate.mockReturnValueOnce(new Promise(() => {}));
+    render(panel("First", "v1"));
+    fireEvent.click(screen.getByRole("button", { name: /^Regenerate card/ }));
+
+    await waitFor(() => expect((screen.getByRole("button", { name: "Correct this card" }) as HTMLButtonElement).disabled).toBe(true));
   });
 });
