@@ -17,11 +17,12 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { createClient } from "@supabase/supabase-js";
+import { databaseConnection } from "../src/lib/db/connection.mjs";
 
 const apply = process.argv.includes("--apply");
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+  adapter: new PrismaPg(databaseConnection(process.env.DATABASE_URL)),
 });
 
 const supabase = createClient(

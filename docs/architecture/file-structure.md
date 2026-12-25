@@ -122,7 +122,10 @@ src/lib/
 ├── config/
 │   ├── env.ts          All server env, validated at import. server-only.
 │   └── public-env.ts   NEXT_PUBLIC_* only. Client-safe.
-├── db/client.ts        The Prisma singleton. server-only.
+├── db/
+│   ├── client.ts       The Prisma singleton. server-only.
+│   ├── pool.ts         The app's connection pool. server-only.
+│   └── connection.mjs  Encryption for every connection. Also used by scripts.
 ├── supabase/           server, route-handler, admin (service role).
 ├── ai/
 │   ├── gemini/         client, summary, flashcards, quiz, chat

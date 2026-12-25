@@ -15,11 +15,12 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { createClient } from "@supabase/supabase-js";
 import { attachedDocumentIds, findOrphanedDocuments, orphanedDocumentWhere } from "../src/features/documents/domain/orphan-documents.mjs";
+import { databaseConnection } from "../src/lib/db/connection.mjs";
 
 const apply = process.argv.includes("--apply");
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+  adapter: new PrismaPg(databaseConnection(process.env.DATABASE_URL)),
 });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

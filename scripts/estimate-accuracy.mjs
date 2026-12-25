@@ -15,6 +15,7 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
+import { databaseConnection } from "../src/lib/db/connection.mjs";
 
 const daysFlag = process.argv.indexOf("--days");
 const days = daysFlag === -1 ? 30 : Number(process.argv[daysFlag + 1]);
@@ -25,7 +26,7 @@ if (!Number.isFinite(days) || days <= 0) {
 }
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+  adapter: new PrismaPg(databaseConnection(process.env.DATABASE_URL)),
 });
 
 async function main() {

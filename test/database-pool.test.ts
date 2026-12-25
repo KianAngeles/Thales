@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ pool: vi.fn(), prisma: vi.fn() }));
@@ -16,6 +17,7 @@ it("keeps few connections and gives up on ones that hang", async () => {
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,
     query_timeout: 30_000,
+    ssl: expect.objectContaining({ ca: readFileSync("certs/supabase-ca.crt", "utf8"), rejectUnauthorized: true }),
   }));
   // As long as anything else waits for a connection. Prisma's own default is 2 s.
   expect(mocks.prisma).toHaveBeenCalledWith(expect.objectContaining({ transactionOptions: { maxWait: 10_000 } }));

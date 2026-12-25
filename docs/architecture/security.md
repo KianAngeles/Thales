@@ -171,6 +171,25 @@ still be inside a transaction. None of this limits an AI call: those run between
 connection held. The query limit is kept by the app. A `statement_timeout`
 would be a session setting, which the pooler can pass on to another server.
 
+**Every connection is encrypted and checked.** The server must show a
+certificate that Supabase signed, for the name in the address, or nothing is
+sent to it. `lib/db/connection.mjs` decides this for the app, the scripts and
+Prisma's command line, so open every new connection through it. Nothing in the
+address or the environment can loosen it. The only exception is a database on
+this computer: `localhost`, `127.x.x.x`, `::1` or a local socket.
+
+A refused connection logs `[database] The database connection was refused` with
+the reason: the certificate, the name, or no encryption.
+
+**When the certificate changes:** `certs/supabase-ca.crt` is Supabase's public
+root certificate, not a secret, and lasts until April 2031. If Supabase replaces
+it, download the new one from the project's database settings, save it over that
+file, run `npx prisma migrate status` to check it, and deploy. Until then the app
+can't reach its database. Never turn the check off to get it back.
+
+Prisma Studio reads its certificates from Node, so start it with
+`NODE_EXTRA_CA_CERTS=certs/supabase-ca.crt` set. Without it, Studio is refused.
+
 ## Rate limiting
 
 `server/guards/rate-limit.ts`. Fixed windows counted in Postgres, one upsert per
