@@ -12,14 +12,14 @@
 
 ## Global Constraints
 
-- Settings, read once in `src/lib/config/env.ts`, whole numbers, with these defaults: `GEMINI_DAILY_REQUESTS=18`, `GEMINI_STUDENT_REQUESTS=5`, `GEMINI_SCANNED_RESERVE=4`. A wrong value falls back to the default and logs it. Don't edit `.env`.
+- Settings, read once in `src/lib/config/env.ts`, whole numbers, with these defaults: `GEMINI_DAILY_REQUESTS=450`, `GEMINI_STUDENT_REQUESTS=60`, `GEMINI_SCANNED_RESERVE=30` (changed 2026-12-28; Task 1 was built with 18, 5 and 4). A wrong value falls back to the default and logs it. Don't edit `.env`.
 - Google's day is the date in `America/Los_Angeles`, daylight saving included.
 - Every request to Gemini claims first, retries too. A claim that fails sends nothing. A claim is never given back.
-- Charges, prices shown first, free failures and the credits themselves work as today.
+- Charges, prices shown first, free failures and the credits themselves work as today, except the two changes in Task 2A and the price per page in Task 3.
 - New tables get the same locks as the others: row security on, no grants for `anon` and `authenticated`.
 - Students read "Google AI", not "Gemini", in the new sentences. Copy, exact:
-  - Settings and the usage panel: `Google AI: 3 of your 5 used today. Thales has 9 left for everyone.`
-  - Share used: `You've used your 5 Google AI requests for today. Only Google's AI can read this scanned PDF. Try again after 4:00 PM.`
+  - Settings and the usage panel: `Google AI: 3 of your 60 used today. Thales has 417 left for everyone.` The numbers come from the settings; the 30 kept ones aren't in "left for everyone".
+  - Share used: `You've used your 60 Google AI requests for today. Only Google's AI can read this scanned PDF. Try again after 4:00 PM.`
   - Day used: `Google's free AI is used up for today. Only it can read this scanned PDF. Try again after 4:00 PM.`
   - The time is the student's own, with the day when it isn't today.
 - Ask kian before applying the migration. No new packages. No AI calls and no credits; only Google's `countTokens`, on made-up PDFs.
@@ -94,6 +94,19 @@ export function readGeminiDay(userId: string): Promise<{ used: number; share: nu
 - [ ] **Step 4: Run** again. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(chat): name chats from the first message`.
 
+### Task 2A: The new model, its limits, and the allowance (added 2026-12-28)
+
+- [ ] **Step 1: Failing tests**
+  - `gemini-3.5-flash-lite` is the default for every feature. No request to a Gemini 3 model sends `temperature` (Google ignores it) or `thinkingBudget`; it sends `thinkingLevel: "minimal"`, the lowest there is. A 2.5 model set by hand keeps the old settings, because `thinkingLevel` is an error there.
+  - A new reply is saved and shown with Google's `modelVersion`, streamed or not, and with the model asked for when Google gives none. Saved replies don't change.
+  - The three new defaults. A refusal for the minute goes on to Groq and leaves the day open.
+  - A day opened after the change has 2,000 credits; one opened before keeps 1,000, and no screen calls that reduced. Every place that shows or assumes 1,000 is checked.
+  - Normal test runs can't reach a real database, whatever `.env` says.
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement.** If it needs a migration, stop and show kian the SQL.
+- [ ] **Step 4: Run** again. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(ai): move to gemini-3.5-flash-lite, with its limits`.
+
 ### Task 3: Real page counts
 
 **Files:**
@@ -101,7 +114,7 @@ export function readGeminiDay(userId: string): Promise<{ used: number; share: nu
 - Create: `scripts/save-page-counts.mjs`
 - Test: create `test/pdf-page-count.test.ts`; modify the estimate tests
 
-- [ ] **Step 1: Measure first.** With `countTokens` for the model in use, count made-up PDFs of 1, 5 and 20 pages: text only, scanned at normal and at high quality, and slides. Report tokens per page. If any page costs more than `TOKENS_PER_PDF_PAGE`, use the highest one found, rounded up to the next 10.
+- [ ] **Step 1: Measure first.** With `countTokens` for the model in use, count made-up PDFs of 1, 5 and 20 pages: text only, scanned at normal and at high quality, and slides. Report tokens per page. **Done 2026-12-27:** `countTokens` says 560, but two real requests (20 pages of text, and the same pages scanned) both reported exactly 520. `TOKENS_PER_PDF_PAGE = 520`, decided by kian.
 - [ ] **Step 2: Failing tests**
   - Uploads, papers added from search, and a PDF read later all save the count, also for scanned PDFs and ones too long to read. An unreadable PDF saves none.
   - An 8 MB scan of 20 pages is priced as 20 pages, the same on every page, button, chat line and server. Without a count the price is as today.
@@ -109,7 +122,7 @@ export function readGeminiDay(userId: string): Promise<{ used: number; share: nu
 - [ ] **Step 3: Run.** Expected: FAIL.
 - [ ] **Step 4: Implement.** The script fills in missing counts from the stored PDFs, prints numbers only, and changes nothing without `--write`. Run it without `--write` on the development database and report the result. kian decides about the rest.
 - [ ] **Step 5: Run** again. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(usage): price PDFs by their real pages`.
+- [ ] **Step 6: Commit** `feat(usage): price PDFs by their real pages`. Then show kian the old and new prices for a 10-page PDF, a 20-page scan and the 141-page thesis, and carry on.
 
 ### Task 4: "Regenerate everything" in separate jobs
 

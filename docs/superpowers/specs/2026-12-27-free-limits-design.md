@@ -1,10 +1,10 @@
 # Working within the free limits: short design
 
-Date: 2026-12-27. Status: approved by kian in chat ("yes"). Items marked **My call** were added while writing this up.
+Date: 2026-12-27, changed 2026-12-28. Status: approved by kian in chat ("yes"), changes included. Items marked **My call** were added while writing this up.
 
 ## Why
 
-Google's free AI allows about 20 requests a day and Groq's page lists 100, shared by every student. Vercel's free plan stops a job after 5 minutes and refuses an answer over 4.5 MB unless it's sent in pieces. **Success:** ten testers can study on the same day, nobody uses up everyone's share, and nothing breaks only because it's online.
+Google's free AI allows 500 requests a day, 15 a minute and 250,000 tokens a minute (kian's AI Studio page, 2026-12-28), and Groq's page lists 100 a day, all shared by every student. Vercel's free plan stops a job after 5 minutes and refuses an answer over 4.5 MB unless it's sent in pieces. **Success:** ten testers can study on the same day, nobody uses up everyone's share, and nothing breaks only because it's online.
 
 ## Approaches considered
 
@@ -15,15 +15,19 @@ Google's free AI allows about 20 requests a day and Groq's page lists 100, share
 ## Design
 
 **One Google count**
-- 18 requests a day for everyone, 5 for each student, and the last 4 only for PDFs that only Google can read. All three are settings with these defaults.
+- 450 requests a day for everyone, 60 for each student, and the last 30 only for PDFs that only Google can read. All three are settings with these defaults.
 - The day is Google's: it starts at midnight in California, which is afternoon in the Philippines. (**My call:** the student's share follows the same day.)
-- Counted before each request, so two students can't both take the last one. If Google itself says the day is used up, the count closes until the next day.
+- Counted before each request, so two students can't both take the last one. If Google itself says the day is used up, the count closes until the next day. A refusal for the minute never closes it: Groq answers that one.
 - When a student's share or the day is used up, Groq answers instead, as today. Only a scanned PDF has to wait, and says until when.
-- Settings: `Google AI: 3 of your 5 used today. Thales has 9 left for everyone.`
+- Settings: `Google AI: 3 of your 60 used today. Thales has 417 left for everyone.` The number for everyone leaves out the 30 that are kept.
 
 **Chat names** come from the first message. No AI. The privacy page loses the words `names a new chat,`.
 
-**Real page counts.** Saved when a PDF is added and used for every price. A PDF without one is still guessed from its size.
+**The model.** Google shut down `gemini-2.5-flash` on 2026-12-01 and answers its requests with `gemini-3.5-flash-lite`. That is now the default for every feature. New replies show the model Google says answered; old replies keep their label. Requests to a Gemini 3 model use the settings Google documents for it.
+
+**The allowance.** 2,000 credits a day instead of 1,000, from each student's next day. A day already started keeps its 1,000.
+
+**Real page counts.** Saved when a PDF is added and used for every price, at 520 tokens a page: what Google reported on 2026-12-27 for text and scanned pages alike (258 was the old model's number). A PDF without a count is still guessed from its size.
 
 **"Regenerate everything"** runs as up to three separate jobs from the open page, with one price shown first, as today: `2 of 3: flashcards`. What's done stays if a later one fails or the page is closed, and only finished ones are charged.
 
@@ -34,7 +38,7 @@ Google's free AI allows about 20 requests a day and Groq's page lists 100, share
 ## Constraints
 
 - One migration: a page count on documents and two small tables for the Google count. kian sees it first.
-- No new packages. The only outside calls allowed while building are Google's free token counts, on made-up PDFs.
+- No new packages. The only outside calls allowed while building are Google's free token counts and the two real requests kian approved, all on made-up PDFs.
 
 ## Known limits
 
@@ -43,4 +47,4 @@ Google's free AI allows about 20 requests a day and Groq's page lists 100, share
 
 ## Not in this change
 
-Choosing pages of a long PDF, other AI models, a Groq count, the Vercel set-up itself.
+Choosing pages of a long PDF, a Groq count, the Vercel set-up itself.
