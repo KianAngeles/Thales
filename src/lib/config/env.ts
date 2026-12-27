@@ -21,6 +21,9 @@ import { z } from "zod";
 
 const optionalString = z.string().trim().min(1).optional();
 
+const GEMINI_DAILY_REQUESTS = 18;
+const GEMINI_SCANNED_RESERVE = 4;
+
 /** A whole number. A wrong value must not stop the app, so it is logged and the default used. */
 const wholeNumber = (name: string, fallback: number, minimum: number) =>
   z.string().trim().optional().transform((value) => {
@@ -48,9 +51,9 @@ const schema = z.object({
   // Google's free AI allows about 20 requests a day for all of Thales: how many
   // to use, how many one student may use, and how many of the day's last ones
   // are only for PDFs that no other AI can read.
-  geminiDailyRequests: wholeNumber("GEMINI_DAILY_REQUESTS", 18, 1),
+  geminiDailyRequests: wholeNumber("GEMINI_DAILY_REQUESTS", GEMINI_DAILY_REQUESTS, 1),
   geminiStudentRequests: wholeNumber("GEMINI_STUDENT_REQUESTS", 5, 1),
-  geminiScannedReserve: wholeNumber("GEMINI_SCANNED_RESERVE", 4, 0),
+  geminiScannedReserve: wholeNumber("GEMINI_SCANNED_RESERVE", GEMINI_SCANNED_RESERVE, 0),
 
   groqApiKey: optionalString,
   groqChatModel: optionalString,
@@ -73,6 +76,14 @@ const schema = z.object({
   // Who may use Thales. Any text passes, so a bad value can't stop the app.
   inviteOnly: z.string().trim().toLowerCase().optional(),
   ownerEmail: z.string().trim().toLowerCase().optional(),
+}).transform((values) => {
+  if (values.geminiScannedReserve < values.geminiDailyRequests) return values;
+
+  // Nothing would be left for ordinary work, and either number could be the wrong one.
+  console.error(
+    `[env] GEMINI_SCANNED_RESERVE must be lower than GEMINI_DAILY_REQUESTS. Using ${GEMINI_SCANNED_RESERVE} and ${GEMINI_DAILY_REQUESTS}.`,
+  );
+  return { ...values, geminiDailyRequests: GEMINI_DAILY_REQUESTS, geminiScannedReserve: GEMINI_SCANNED_RESERVE };
 });
 
 const parsed = schema.safeParse({

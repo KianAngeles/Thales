@@ -42,6 +42,12 @@ Optional model overrides (sensible defaults are in the code):
 `GEMINI_CHAT_MODEL`, `GROQ_CHAT_MODEL`, `GROQ_STRUCTURED_MODEL`,
 `OPENROUTER_CHAT_MODEL`, `OPENROUTER_STRUCTURED_MODEL`.
 
+Optional limits on Google's free AI, whole numbers: `GEMINI_DAILY_REQUESTS` (18,
+for everyone together), `GEMINI_STUDENT_REQUESTS` (5, for each student) and
+`GEMINI_SCANNED_RESERVE` (4, the day's last ones, only for scanned PDFs). A
+wrong value is logged and the default is used. The reserve must be lower than
+the day, or both go back to their defaults.
+
 OpenRouter has no default model. It is used, and offered in Settings, only when
 one of its two model settings is set; if only one is, it does both jobs.
 

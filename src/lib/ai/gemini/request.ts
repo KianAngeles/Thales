@@ -1,7 +1,8 @@
 import "server-only";
 
 import { claimGeminiRequest, closeGeminiDay, type GeminiClaim } from "@/src/features/usage/server/gemini-day";
-import { geminiTurn } from "@/src/features/usage/server/gemini-limit";
+import { geminiDayOpensAt } from "@/src/features/usage/domain/gemini-day";
+import { geminiTurn, type GeminiTurn } from "@/src/features/usage/server/gemini-limit";
 import { geminiApiKey } from "@/src/lib/ai/gemini/client";
 import { GeminiLimitReached, geminiRequestError, isDailyQuota } from "@/src/lib/ai/provider-errors";
 
@@ -9,8 +10,8 @@ import { GeminiLimitReached, geminiRequestError, isDailyQuota } from "@/src/lib/
 // no caller can forget to, and a retry is counted like any other. The address
 // is in no other file (test/gemini-day.test.ts).
 
-/** Counts the request, and returns the day it was counted on. Throws when it may not be sent. */
-async function claim(): Promise<string> {
+/** Counts the request, and returns whose it is and the day it was counted on. Throws when it may not be sent. */
+async function claim(): Promise<{ turn: GeminiTurn; day: string }> {
   const turn = geminiTurn();
 
   if (!turn) {
@@ -39,7 +40,7 @@ async function claim(): Promise<string> {
     throw new GeminiLimitReached(claimed.opensAt, await turn.limitError(claimed, turn.onlyGemini));
   }
 
-  return claimed.day;
+  return { turn, day: claimed.day };
 }
 
 /** Sends one request, counted first. Resolves with a response that is `ok`. */
@@ -53,7 +54,8 @@ export async function sendToGemini(input: {
 }): Promise<Response> {
   const method = input.stream ? "streamGenerateContent?alt=sse&" : "generateContent?";
   const body = JSON.stringify(input.body);
-  const day = await claim();
+  const askedAt = new Date();
+  const { turn, day } = await claim();
 
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${input.model}:${method}key=${geminiApiKey}`,
@@ -72,12 +74,22 @@ export async function sendToGemini(input: {
   // The body may not be valid JSON; the status still says what happened.
   const payload = (await response.json().catch(() => null)) as { error?: { message?: string; details?: unknown } } | null;
 
-  if (isDailyQuota(response.status, payload?.error)) {
-    // The day of the claim: midnight in California may have passed since.
-    await closeGeminiDay(day).catch((error: unknown) => {
-      console.error("[gemini] the used-up day could not be closed:", error);
-    });
+  const refused = geminiRequestError(response, payload?.error, input.failure);
+
+  if (!isDailyQuota(response.status, payload?.error)) {
+    throw refused;
   }
 
-  throw geminiRequestError(response, payload?.error, input.failure);
+  // The day of the claim: midnight in California may have passed since.
+  await closeGeminiDay(day).catch((error: unknown) => {
+    console.error("[gemini] the used-up day could not be closed:", error);
+  });
+
+  const opensAt = geminiDayOpensAt(askedAt);
+  const limit = await turn.limitError({ reason: "day", opensAt }, turn.onlyGemini).catch((error: unknown) => {
+    console.error("[gemini] the student's refusal could not be written:", error);
+    return null;
+  });
+
+  throw limit ? new GeminiLimitReached(opensAt, limit, refused) : refused;
 }

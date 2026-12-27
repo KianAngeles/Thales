@@ -3,7 +3,7 @@ import {
   SettingsSection,
   SettingsValue,
 } from "@/src/features/settings/ui/settings-primitives";
-import { googleAiLine } from "@/src/features/usage/domain/gemini-day";
+import { googleAiLine, scannedPdfLine } from "@/src/features/usage/domain/gemini-day";
 import { DEFAULT_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
@@ -107,7 +107,7 @@ export function PlanSection({
         <>
           <SettingsRow
             label="Daily Google AI requests"
-            description={`${googleAiLine(usage.googleAi)} Counted in requests, not credits. When they run out, anything with readable text can use another AI. A scanned PDF has to wait, because only Google's AI can read it.`}
+            description={`${googleAiLine(usage.googleAi)} Counted in requests, not credits. When they run out, anything with readable text can use another AI. ${scannedPdfLine(usage.googleAi)}`}
             control={
               <SettingsValue mono>
                 {usage.googleAi.used.toLocaleString()} of{" "}

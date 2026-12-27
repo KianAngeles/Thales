@@ -169,16 +169,17 @@ export function geminiRequestError(
 }
 
 /**
- * Thales's own count refused a request to Gemini, so it was never sent. To a
- * chain it is one more AI that can't answer now; when it was the only one, the
- * student reads `limit`.
+ * Gemini's requests are used up: Thales's own count refused, so nothing was
+ * sent, or Google refused for the rest of its day (`google`). To a chain it is
+ * one more AI that can't answer now; when it was the only one, the student
+ * reads `limit`.
  */
 export class GeminiLimitReached extends ProviderRequestError {
   /** The usage-limit error, with when to come back. */
   readonly limit: Error;
 
-  constructor(opensAt: Date, limit: Error) {
-    super("Gemini", "Not asked: today's count is used up.", {
+  constructor(opensAt: Date, limit: Error, google?: ProviderRequestError) {
+    super("Gemini", google?.message ?? "Not asked: today's count is used up.", google?.details ?? {
       kind: "rate_limited",
       status: null,
       retryAfterSeconds: secondsUntil(opensAt),
@@ -301,8 +302,8 @@ function busyMessage(waitSeconds: number | null) {
  * - Otherwise anything too large: waiting won't help, a smaller request will.
  * - Otherwise a retired model or a bad key, which only the owner can fix.
  *
- * Unless the only one asked was Gemini, and it was the count that refused: then
- * it throws the usage-limit error, as when that is known before the turn.
+ * Unless the only one asked was Gemini, and its requests are used up: then it
+ * throws the usage-limit error, as when that is known before the turn.
  */
 export function providerChainError(failures: ProviderFailure[]): ProviderChainError {
   const [first] = failures;

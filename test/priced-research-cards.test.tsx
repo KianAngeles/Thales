@@ -154,7 +154,7 @@ describe("one paper", () => {
     await click("Let Gemini read the PDF");
     const dialog = screen.getByRole("dialog");
 
-    expect(dialog.textContent).toContain("This will spend one of your Gemini requests for today");
+    expect(dialog.textContent).toContain("This will spend one of your Google AI requests for today");
     expect(dialog.textContent).toContain(`up to ${price()} credits`);
     expectNothingRan();
     await click(`Read it with Gemini · up to ${price()} credits`);

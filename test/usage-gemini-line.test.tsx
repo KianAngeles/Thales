@@ -57,6 +57,7 @@ async function screens({
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.env.geminiApiKey = "fixture";
+  mocks.env.geminiScannedReserve = 4;
   vi.useFakeTimers({ now: new Date("2026-12-19T02:00:00Z"), toFake: ["Date"] });
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -86,6 +87,23 @@ describe("Google's AI in Settings", () => {
     expect(panel).toContain("About 40 chat messages left.");
     expect(panel).toContain("Low usage");
     expect(panel).not.toContain("Limit reached");
+  });
+
+  const KEPT = "A few requests are kept each day for scanned PDFs, because only Google's AI can read them.";
+  const WAIT = "A scanned PDF has to wait, because only Google's AI can read it.";
+
+  it.each([
+    ["requests are left", {}, 4, KEPT],
+    ["only the kept ones are left", { used: 1, total: 15 }, 4, KEPT],
+    ["the kept ones are gone too", { used: 1, total: 18 }, 4, WAIT],
+    ["the student's share is used", { used: 5, total: 5 }, 4, WAIT],
+    ["Google closed the day", { used: 1, total: 6, closed: true }, 4, WAIT],
+    ["none are kept", {}, 0, WAIT],
+  ])("says what a scanned PDF can still use when %s", async (_what, counts, reserve, sentence) => {
+    mocks.env.geminiScannedReserve = reserve;
+    const { plan } = await screens(counts);
+    expect(plan).toContain(`When they run out, anything with readable text can use another AI. ${sentence}`);
+    expect(plan).not.toContain(sentence === KEPT ? WAIT : KEPT);
   });
 
   it("promises no other AI when none is configured", async () => {

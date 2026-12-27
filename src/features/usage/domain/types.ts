@@ -26,7 +26,7 @@ export type UsageSnapshot = {
    * answer, so `percent` leaves them out and Settings says it in words. Null
    * when Google's AI isn't set up, or its count couldn't be read.
    */
-  googleAi: { used: number; share: number; left: number; opensAt: string } | null;
+  googleAi: { used: number; share: number; left: number; leftForScans: number; opensAt: string } | null;
   /** Null until there is enough history to say anything honest. */
   estimatedRequestsRemaining: number | null;
   resetsAt: string;

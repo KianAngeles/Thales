@@ -37,6 +37,7 @@ import { generateGeminiQuiz } from "@/src/lib/ai/gemini/quiz";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
 import { generateGeminiSummary } from "@/src/lib/ai/gemini/summary";
 import { runMetered } from "@/src/features/usage/server/meter";
+import { generateSummaryWithFallback } from "@/src/lib/ai/pipelines/document-generation";
 
 const at = (iso: string) => new Date(iso);
 const OPEN = { used: 0, share: 5, left: 14, leftForScans: 18, opensAt: at("2026-12-28T08:00:00Z") };
@@ -107,29 +108,49 @@ describe("who is refused before asking", () => {
   });
 });
 
+async function loadSettings(values: Record<string, string | undefined>) {
+  vi.resetModules();
+  vi.stubEnv("DATABASE_URL", "postgresql://unused");
+  for (const name of ["GEMINI_DAILY_REQUESTS", "GEMINI_STUDENT_REQUESTS", "GEMINI_SCANNED_RESERVE"]) vi.stubEnv(name, values[name] ?? "");
+  const { env } = await vi.importActual<typeof import("@/src/lib/config/env")>("@/src/lib/config/env");
+  return [env.geminiDailyRequests, env.geminiStudentRequests, env.geminiScannedReserve];
+}
+
 describe("the settings", () => {
-  const load = async (values: Record<string, string>) => {
-    vi.resetModules();
-    vi.stubEnv("DATABASE_URL", "postgresql://unused");
-    for (const name of ["GEMINI_DAILY_REQUESTS", "GEMINI_STUDENT_REQUESTS", "GEMINI_SCANNED_RESERVE"]) vi.stubEnv(name, values[name] ?? "");
-    const { env } = await vi.importActual<typeof import("@/src/lib/config/env")>("@/src/lib/config/env");
-    return [env.geminiDailyRequests, env.geminiStudentRequests, env.geminiScannedReserve];
-  };
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it("are 18, 5 and 4 unless set", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await load({})).toEqual([18, 5, 4]);
+    expect(await loadSettings({})).toEqual([18, 5, 4]);
     expect(log).not.toHaveBeenCalled();
-    expect(await load({ GEMINI_DAILY_REQUESTS: " 200 ", GEMINI_STUDENT_REQUESTS: "20", GEMINI_SCANNED_RESERVE: "0" })).toEqual([200, 20, 0]);
+    expect(await loadSettings({ GEMINI_DAILY_REQUESTS: " 200 ", GEMINI_STUDENT_REQUESTS: "20", GEMINI_SCANNED_RESERVE: "0" })).toEqual([200, 20, 0]);
     expect(log).not.toHaveBeenCalled();
   });
 
   it.each(["abc", "-1", "4.5", "1e3", "0", "99999999999"])("fall back, and say so in the log, for %s", async (value) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await load({ GEMINI_DAILY_REQUESTS: value, GEMINI_STUDENT_REQUESTS: value })).toEqual([18, 5, 4]);
+    expect(await loadSettings({ GEMINI_DAILY_REQUESTS: value, GEMINI_STUDENT_REQUESTS: value })).toEqual([18, 5, 4]);
     expect(log).toHaveBeenCalledTimes(2);
     expect(log.mock.calls.join("\n")).toContain("GEMINI_DAILY_REQUESTS");
+  });
+});
+
+describe("a reserve that leaves nothing for ordinary work", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "6" }, [18, 5, 4], 1],
+    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "10", GEMINI_STUDENT_REQUESTS: "3" }, [18, 3, 4], 1],
+    // Against the default of the one that isn't set.
+    [{ GEMINI_DAILY_REQUESTS: "3" }, [18, 5, 4], 1],
+    [{ GEMINI_SCANNED_RESERVE: "18" }, [18, 5, 4], 1],
+    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "5" }, [6, 5, 5], 0],
+    [{ GEMINI_DAILY_REQUESTS: "1", GEMINI_SCANNED_RESERVE: "0" }, [1, 5, 0], 0],
+  ])("puts both back to their defaults, and logs it: %j", async (values, expected, logged) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await loadSettings(values)).toEqual(expected);
+    expect(log).toHaveBeenCalledTimes(logged);
+    if (logged) expect(log.mock.calls[0]![0]).toMatch(/GEMINI_SCANNED_RESERVE.*GEMINI_DAILY_REQUESTS/);
   });
 });
 
@@ -216,6 +237,58 @@ describe.each(Object.entries(senders))("%s", (_name, send) => {
     fetchMock.mockImplementation(async () => dailyRefusal());
     mocks.close.mockRejectedValue(new Error("database down"));
     await expect(turn(send)).rejects.toThrow("You exceeded your current quota.");
+  });
+});
+
+describe("when Google itself says the day is used up", () => {
+  const document = {
+    title: "T", notes: "", hasPdfSource: true, extractionStatus: "READY" as const, extractedText: "Sleep helps memory.",
+    file: { mimeType: "application/pdf", dataBase64: "JVBERi0=" },
+  };
+  const scan = { ...document, extractionStatus: "INSUFFICIENT" as const, extractedText: "" };
+  const withOpenRouter = (answer: () => Response) => {
+    Object.assign(mocks.env, { openrouterApiKey: "openrouter-test", openrouterChatModel: "openrouter/test" });
+    fetchMock.mockImplementation(async (url: string) => String(url).includes("googleapis") ? dailyRefusal() : answer());
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ now: at("2026-12-28T02:00:00Z"), toFake: ["Date"] });
+    fetchMock.mockImplementation(async () => dailyRefusal());
+  });
+  afterEach(() => { delete mocks.env.openrouterApiKey; });
+
+  it("tells the student so, once the day is closed", async () => {
+    await expect(turn(() => generateSummaryWithFallback(document)))
+      .rejects.toThrow("Google's free AI is used up for today. Try again after 8:00 AM.");
+    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(mocks.close.mock.invocationCallOrder[0]).toBeLessThan(mocks.snapshot.mock.invocationCallOrder[0]!);
+  });
+
+  it("names the scanned PDF, though another AI is set up", async () => {
+    withOpenRouter(() => Response.json({}));
+    await expect(turn(() => generateSummaryWithFallback(scan)))
+      .rejects.toThrow("Google's free AI is used up for today. Only it can read this scanned PDF. Try again after 8:00 AM.");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("still asks the next AI first", async () => {
+    withOpenRouter(() => Response.json({
+      choices: [{ message: { content: "Sleep helps." }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 },
+    }));
+    const { value } = await turn(() => generateSummaryWithFallback(document));
+    expect(value.provider).toBe("OPENROUTER");
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("goes by the day the request was made, when midnight in California passes meanwhile", async () => {
+    vi.setSystemTime(at("2026-12-28T07:59:59Z"));
+    fetchMock.mockImplementation(async () => { vi.setSystemTime(at("2026-12-28T08:00:01Z")); return dailyRefusal(); });
+    // Not tomorrow at 8: the new day has already started.
+    await expect(turn(() => generateSummaryWithFallback(document))).rejects.toThrow(/Try again after 8:00 AM\.$/);
+  });
+
+  it("falls back to the general sentence when this one can't be written", async () => {
+    mocks.snapshot.mockRejectedValueOnce(new Error("database down"));
+    await expect(turn(() => generateSummaryWithFallback(document))).rejects.toThrow("Thales has used up its free AI for now.");
   });
 });
 

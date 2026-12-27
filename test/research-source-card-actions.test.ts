@@ -322,7 +322,7 @@ describe("the Gemini opt-in states its cost first", () => {
     const state = await generateSourceCardFromPdfAction({}, form());
 
     expect(state.confirmationRequired).toBe(true);
-    expect(state.message).toMatch(/Gemini/);
+    expect(state.message).toMatch(/Google AI/);
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.generateSourceCardFromPdf).not.toHaveBeenCalled();
   });

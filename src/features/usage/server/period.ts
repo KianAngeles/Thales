@@ -435,6 +435,7 @@ export async function readUsageSnapshot(input: {
       used: googleAi.used,
       share: googleAi.share,
       left: googleAi.left,
+      leftForScans: googleAi.leftForScans,
       opensAt: googleAi.opensAt.toISOString(),
     },
     estimatedRequestsRemaining,

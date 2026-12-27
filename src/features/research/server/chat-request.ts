@@ -27,6 +27,8 @@ export type ResearchChatPlan = {
   smaller: () => ResearchChatRequest[];
   /** What the providers open to this student can be sent. Null when none can take even the fewest papers. */
   sent: ResearchChatRequest | null;
+  /** Planned without Gemini only because its count couldn't be read, so a price can't be named from it. */
+  countUnread: boolean;
 };
 
 export async function planResearchChat(input: {
@@ -53,10 +55,23 @@ export async function planResearchChat(input: {
     grounding: RESEARCH_CHAT_GROUNDING,
   }));
 
+  let countUnread = false;
+  const geminiIsOpen = async () => {
+    if (!isGeminiConfigured()) return false;
+
+    try {
+      return !(await isGeminiUsedUp(input.userId));
+    } catch (error) {
+      // As if used up: the next AI can still answer, with the papers it can take.
+      console.error("[research.chat] could not read the count of Google AI requests:", error);
+      countUnread = true;
+      return false;
+    }
+  };
+
   // Gemini takes any request while it has some left for this student. With no
   // provider but Gemini there is nothing to fit: the meter refuses at the limit.
-  const whole = providers.length === 0 || fits(full) ||
-    (isGeminiConfigured() && !(await isGeminiUsedUp(input.userId)));
+  const whole = providers.length === 0 || fits(full) || (await geminiIsOpen());
 
-  return { full, smaller, sent: whole ? full : smaller().find(fits) ?? null };
+  return { full, smaller, sent: whole ? full : smaller().find(fits) ?? null, countUnread };
 }

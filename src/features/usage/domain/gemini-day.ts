@@ -83,6 +83,13 @@ export function geminiRefusalMessage(input: GeminiRefusal & {
   ].join(" ");
 }
 
+/** What is left for a scanned PDF once the ordinary requests run out, for Settings. */
+export function scannedPdfLine({ used, share, left, leftForScans }: Omit<GeminiDayReading, "opensAt">) {
+  return used < share && leftForScans > left
+    ? "A few requests are kept each day for scanned PDFs, because only Google's AI can read them."
+    : "A scanned PDF has to wait, because only Google's AI can read it.";
+}
+
 /** The line in Settings and in the usage panel. */
 export function googleAiLine({ used, share, left }: Pick<GeminiDayReading, "used" | "share" | "left">) {
   return `Google AI: ${used.toLocaleString("en-US")} of your ${share.toLocaleString("en-US")} used today. ` +

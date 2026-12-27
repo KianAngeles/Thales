@@ -245,6 +245,18 @@ describe("2. only Groq is left", () => {
     expect(drafts()[0].chars + 2_100).toBeGreaterThan(GROQ_ROOM);
   });
 
+  it("answers the same way when Google's count can't be read, and says so in the log", async () => {
+    mocks.googleAi.mockRejectedValueOnce(new Error("no answer"));
+    const all = await events(await send({ message: WHOLE_PROJECT }));
+    const ids = await savedIds();
+
+    expect(drafts()).toHaveLength(1);
+    expect(ids.length).toBeLessThan(12);
+    await expectWholeCards(drafts()[0].system, ids);
+    expect(of(all, "saved")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Google AI"), expect.objectContaining({ message: "no answer" }));
+  });
+
   it("re-asking with all papers drops them the same way", async () => {
     const { credits } = await (await quote()).json();
     const all = await events(await send({ intent: "ask-all", messageId: "a5", quotedCredits: credits }));

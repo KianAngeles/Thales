@@ -257,7 +257,7 @@ export async function generateSourceCardFromPdfAction(
       confirmationRequired: true,
       quote: estimate.credits,
       message:
-        `This will spend one of your Gemini requests for today — they are limited and shared with chat, summaries, flashcards and quizzes. It is the only way to read a scanned PDF. It also uses ${formatAssistCost(estimate.credits)}.`,
+        `This will spend one of your Google AI requests for today — they are limited and shared with chat, summaries, flashcards and quizzes. It is the only way to read a scanned PDF. It also uses ${formatAssistCost(estimate.credits)}.`,
     };
   }
 

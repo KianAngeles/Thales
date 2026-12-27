@@ -183,7 +183,7 @@ describe("reading the day", () => {
     await setShare("sam", 3);
     await set(5);
     const read = () => period.readUsageSnapshot({ userId: "sam", timeZone: "UTC" });
-    expect((await read()).googleAi).toEqual({ used: 3, share: 5, left: 9, opensAt: "2026-12-28T08:00:00.000Z" });
+    expect((await read()).googleAi).toEqual({ used: 3, share: 5, left: 9, leftForScans: 13, opensAt: "2026-12-28T08:00:00.000Z" });
 
     mocks.gemini = undefined;
     expect((await read()).googleAi).toBeNull();

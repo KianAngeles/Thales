@@ -347,6 +347,9 @@ async function runMeteredReply(input: ReplyInput) {
             failure = error.tooLarge
               ? researchReplyTooLarge
               : error.message.replace("Nothing was saved.", "Your question is saved.");
+          } else if (isUsageLimitError(error)) {
+            // Google's requests ran out after the turn began, and only its AI could answer.
+            failure = error.message;
           }
         }
 
