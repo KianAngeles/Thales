@@ -11,6 +11,7 @@ vi.mock("@/src/server/progress", async () => ({ recordProgressEvent: (await impo
 vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: async () => ({ preferredProvider: "GEMINI", researchDraftMode: "up_to_draft" }),
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", async () => ({
   ...(await import("./support/priced-research")).period,
   adjustForAbsorbedCredits: (await vi.importActual<typeof import("@/src/features/usage/server/period")>("@/src/features/usage/server/period")).adjustForAbsorbedCredits,

@@ -1,4 +1,5 @@
 import { ProgressBar } from "@/src/ui/usage-meter";
+import { formatOpening, googleAiLine } from "@/src/features/usage/domain/gemini-day";
 import { bandLabels, usageTooltip } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 import { WeeklyUsageChart } from "@/src/features/usage/ui/weekly-usage-chart";
@@ -23,7 +24,7 @@ export function UsagePanel({
    */
   timeZone: string;
   weekly: WeeklyUsage;
-  /** Who replies once Gemini's requests are used up, or null for nobody. */
+  /** Who replies once Google's requests are used up, or null for nobody. */
   nextProvider: string | null;
 }) {
   const resets = new Date(usage.resetsAt);
@@ -34,11 +35,12 @@ export function UsagePanel({
         hour: "numeric",
         minute: "2-digit",
       });
-  // The bar shows credits, the thing the headline counts. Gemini requests are
+  // The bar shows credits, the thing the headline counts. Google's requests are
   // a separate limit, named in words underneath: when they run out, another
   // provider replies and the credits go on counting.
   const creditPercent =
     usage.allowanceCredits > 0 ? (usage.usedCredits / usage.allowanceCredits) * 100 : 100;
+  const { googleAi } = usage;
   const low = usage.band === "nearing" || usage.band === "reached";
 
   const totals = new Map<UsageGroup, number>();
@@ -86,11 +88,13 @@ export function UsagePanel({
 
       <div className="flex flex-col gap-1 text-label leading-normal text-faint">
         <p>
-          Resets at {resetTime} in your time zone. Every action shows its &ldquo;up to&rdquo; cost before it runs.
+          {`Credits reset at ${resetTime} in your time zone.`}
+          {googleAi ? ` Google AI starts again at ${formatOpening(new Date(googleAi.opensAt), timeZone)}.` : null}
+          {" "}Every action shows its &ldquo;up to&rdquo; cost before it runs.
         </p>
         <p>
-          {`Gemini: ${usage.geminiRequests.toLocaleString()} of ${usage.geminiRequestAllowance.toLocaleString()} used today.`}
-          {nextProvider && usage.geminiRequests >= usage.geminiRequestAllowance
+          {googleAi ? googleAiLine(googleAi) : null}
+          {googleAi && nextProvider && (googleAi.used >= googleAi.share || googleAi.left === 0)
             ? ` Replies now use ${nextProvider}.`
             : null}
           {/* Omitted rather than guessed: the forecast is the mean of recent

@@ -286,7 +286,7 @@ export async function generateSourceCardFromPdfAction(
       };
     }
 
-    await runMetered(cardMeter(appUser, estimate), async () =>
+    await runMetered({ ...cardMeter(appUser, estimate), needsGemini: { scannedPdf: true } }, async () =>
       keepCard(
         appUser.id,
         source,

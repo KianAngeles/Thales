@@ -16,6 +16,8 @@ vi.mock("@/src/lib/config/env", () => ({ env: Object.assign(mocks.env, { geminiA
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
 vi.mock("@/src/lib/db/client", () => ({ prisma: { userPreference: { findUnique: mocks.findPreference } } }));
 vi.mock("@/src/server/auth/session", () => ({ getOptionalOnboardedAppUser: vi.fn() }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
+vi.mock("@/src/features/usage/server/gemini-limit", async () => (await import("./support/open-gemini")).openGeminiLimit);
 vi.mock("@/src/features/usage/server/meter", () => ({ recordProviderUsage: vi.fn(), isUsageLimitError: () => false }));
 
 import { runQuestionCoach } from "@/src/features/research/server/question-coach";

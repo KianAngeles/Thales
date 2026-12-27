@@ -29,6 +29,7 @@ vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: async () => ({ preferredProvider: "GROQ", askAboutSelection: false }),
   readPreferencesForCurrentUser: async () => ({ askAboutSelection: false }),
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", async () => (await import("./support/priced-research")).period);
 // The one constant price, raised by a test to stand for a deploy that changed it.
 vi.mock("@/src/features/research/server/source-card-cost", async (original) => {

@@ -82,6 +82,7 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   retryAfterSeconds: vi.fn(),
 }));
 vi.mock("@/src/features/settings/server/read", () => ({ readPreferences: mocks.preferences }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", async (importActual) => ({
   adjustForAbsorbedCredits: (
     await importActual<typeof import("@/src/features/usage/server/period")>()

@@ -3,6 +3,7 @@
 import { UsageFeature } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
 import { recordFlashcardReviewActivity } from "@/src/server/progress";
 import { resolveTimeZone } from "@/src/lib/time/zone";
@@ -111,6 +112,7 @@ export async function generateFlashcardsAction(
         capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
+        needsGemini: needsGemini(source),
       },
       () =>
         generateAndSaveDocumentFlashcards({

@@ -27,6 +27,7 @@ vi.mock("@/src/lib/db/client", () => ({
     researchSection: { findMany: async () => [] },
   },
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/server/guards/require-api-user", () => ({
   requireApiUser: async () => ({ ok: true, appUser: { id: "owner", timeZone: "UTC" }, finalizeResponse: (response: Response) => response }),
 }));
@@ -128,7 +129,7 @@ async function expectFree(events: Record<string, unknown>[], geminiCalls: number
   expect(await entry()).toMatchObject({ status: "SETTLED", actualCredits: 0, geminiCalls });
   expect(events.at(-1)).toMatchObject({
     type: "usage",
-    usage: { usedCredits: 40, remainingCredits: 960, geminiRequests: 3 + geminiCalls, breakdown: [{ feature: "SUMMARY", credits: 40 }] },
+    usage: { usedCredits: 40, remainingCredits: 960, breakdown: [{ feature: "SUMMARY", credits: 40 }] },
   });
 }
 

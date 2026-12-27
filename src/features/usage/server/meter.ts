@@ -4,7 +4,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { AiProvider, type UsageFeature } from "@prisma/client";
 import { creditsFor, type UsageEstimate } from "@/src/features/usage/domain/credits";
+import { geminiRefusalMessage, refusalFor, type GeminiRefusal } from "@/src/features/usage/domain/gemini-day";
 import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
+import { readGoogleAi } from "@/src/features/usage/server/gemini-day";
 import { withGeminiLimit } from "@/src/features/usage/server/gemini-limit";
 import {
   openPeriod,
@@ -15,6 +17,7 @@ import {
   sweepExpiredReservations,
 } from "@/src/features/usage/server/period";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import { env } from "@/src/lib/config/env";
 
 // The unit of account is the turn, not the provider call. One chat message
 // can legitimately be four calls — a Gemini attempt that fails, a Groq draft,
@@ -30,8 +33,7 @@ type UsageAccumulator = {
    * Provider calls actually made. This, not the credit total, is what
    * decides whether a turn is settled or refunded: a very short call can
    * round to zero credits, and treating that as "nothing happened" would
-   * let it skip the Gemini request counter — the dial that matters most,
-   * because that free tier is capped in requests rather than tokens.
+   * leave its tokens and its Gemini requests out of the history.
    */
   calls: number;
   credits: number;
@@ -62,8 +64,9 @@ export type UsageLimitReason =
   /** Credits remain, but fewer than this one request needs. */
   | "requestTooLarge"
   /**
-   * The Gemini per-day request cap, which is a separate dial from credits. Only
-   * for work Gemini alone can do; anything else goes to the next provider.
+   * Google's free requests, the student's share or the day's, which are a
+   * separate dial from credits. Only for work Gemini alone can do; anything
+   * else goes to the next provider. Its message is always given.
    */
   | "geminiRequests"
   /** Another turn is still holding the budget. Retrying works. */
@@ -82,8 +85,9 @@ export class UsageLimitError extends Error {
     // already assert on.
     reason: UsageLimitReason = "allowance",
     requiredCredits = 0,
+    message = buildLimitMessage(snapshot, reason, requiredCredits),
   ) {
-    super(buildLimitMessage(snapshot, reason, requiredCredits));
+    super(message);
     this.name = "UsageLimitError";
     this.snapshot = snapshot;
     this.reason = reason;
@@ -162,13 +166,6 @@ function buildLimitMessage(
   requiredCredits: number,
 ) {
   const resets = formatResetDistance(snapshot.resetsAt);
-
-  if (reason === "geminiRequests") {
-    return (
-      `You have used today's limit of ${snapshot.geminiRequestAllowance} ` +
-      `document AI requests. It resets in ${resets}.`
-    );
-  }
 
   if (reason === "requestTooLarge") {
     // Both numbers, because the gap between them is the whole point: this is
@@ -279,11 +276,11 @@ type MeteredTurnInput = {
    */
   storeChargedCredits?: boolean;
   /**
-   * Only Gemini can do this turn, so at the daily Gemini limit it is refused
-   * here, before any hold. Needed by a caller that cannot report a refusal once
-   * the work has started; elsewhere the chain refuses by itself.
+   * Only Gemini can do this turn (`needsGemini` in lib/ai/turn-attempts.ts), so
+   * once its requests are used up it is refused here, before any hold. Without
+   * it the chain still refuses by itself, once the work has started.
    */
-  needsGemini?: boolean;
+  needsGemini?: { scannedPdf: boolean } | null;
 };
 
 /**
@@ -297,22 +294,29 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
   const hold = input.estimate.credits;
   await sweepExpiredReservations(input.userId);
 
-  const period = await openPeriod({
-    userId: input.userId,
-    timeZone: input.timeZone,
-  });
+  const [period, googleAi] = await Promise.all([
+    openPeriod({ userId: input.userId, timeZone: input.timeZone }),
+    // Only to skip Gemini early. Each request is counted, and refused, when it
+    // is made, so a reading that is a moment old or missing does no harm.
+    readGoogleAi(input.userId),
+  ]);
 
-  const refuseGemini = period.geminiRequests >= period.geminiRequestAllowance
-    ? async (): Promise<never> => {
-        throw new UsageLimitError(
-          await readUsageSnapshot({ userId: input.userId, timeZone: input.timeZone }),
-          "geminiRequests",
-        );
+  const limitError = async (refusal: GeminiRefusal, scannedPdf: boolean) => new UsageLimitError(
+    await readUsageSnapshot({ userId: input.userId, timeZone: input.timeZone }),
+    "geminiRequests",
+    0,
+    geminiRefusalMessage({ ...refusal, scannedPdf, share: env.geminiStudentRequests, timeZone: input.timeZone }),
+  );
+  const refusalWhen = (scannedPdf: boolean) => googleAi && refusalFor(googleAi, scannedPdf);
+  const refused = refusalWhen(false);
+  const refuseGemini = refused
+    ? async (scannedPdf: boolean): Promise<never> => {
+        throw await limitError(refusalWhen(scannedPdf) ?? refused, scannedPdf);
       }
     : null;
 
-  if (refuseGemini && input.needsGemini) {
-    return refuseGemini();
+  if (input.needsGemini && refusalWhen(input.needsGemini.scannedPdf)) {
+    return refuseGemini!(input.needsGemini.scannedPdf);
   }
 
   const entry = await reserveCreditsWithEntry({
@@ -354,7 +358,12 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
   let settlement: Promise<boolean> | undefined;
 
   return {
-    run: (work) => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work)),
+    run: (work) => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work, {
+      userId: input.userId,
+      onlyGemini: false,
+      openForScans: !refusalWhen(true),
+      limitError,
+    })),
     settle: async ({ waive = false } = {}) => {
       if (waive && !settlement && accumulator.credits > 0) {
         // The entry will say 0, so the real cost is only here.

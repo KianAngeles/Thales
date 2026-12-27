@@ -1,6 +1,6 @@
 import "server-only";
 
-import { geminiRequestError } from "@/src/lib/ai/provider-errors";
+import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import { env } from "@/src/lib/config/env";
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
@@ -84,36 +84,26 @@ export async function generateGeminiText(
     throw new Error("Gemini is not configured.");
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiChatModel}:generateContent?key=${geminiApiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: options.temperature ?? 0.3,
-          maxOutputTokens: options.maxOutputTokens ?? 64,
-          thinkingConfig: {
-            thinkingBudget: 0,
-          },
+  const response = await sendToGemini({
+    model: geminiChatModel,
+    timeoutMs: 20_000,
+    failure: "Gemini request failed.",
+    body: {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: options.temperature ?? 0.3,
+        maxOutputTokens: options.maxOutputTokens ?? 64,
+        thinkingConfig: {
+          thinkingBudget: 0,
         },
-      }),
-      signal: AbortSignal.timeout(20_000),
+      },
     },
-  );
+  });
 
   const payload = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: { message?: string; details?: unknown };
   };
-
-  if (!response.ok) {
-    throw geminiRequestError(response, payload.error, "Gemini request failed.");
-  }
 
   const text = payload.candidates?.[0]?.content?.parts
     ?.map((part) => part.text ?? "")

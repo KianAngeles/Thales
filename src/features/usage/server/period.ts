@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { Prisma, UsageEntryStatus, UsageFeature } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
-import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { getPeriodEnd, getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { usagePercent } from "@/src/features/usage/domain/credits";
 import {
   DEFAULT_ALLOWANCE_CREDITS,
@@ -11,6 +11,7 @@ import {
   resolveUsageBand,
 } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import { readGoogleAi } from "@/src/features/usage/server/gemini-day";
 import {
   buildWeeklyUsage,
   lastSevenDayKeys,
@@ -24,58 +25,6 @@ type ReservedUsageEntry = { id: string };
 // outlives a statement: pg_advisory_lock and interactive transactions are
 // both unsafe there. A conditional UPDATE needs neither, which is what makes
 // the gate correct under concurrency rather than merely usually right.
-
-/**
- * The offset in force at a given instant, found by reading the wall clock in
- * the zone and reinterpreting those fields as if they were UTC.
- */
-function getZoneOffsetMs(instant: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(instant);
-
-  const read = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value ?? "0");
-
-  // Some ICU builds render midnight as hour 24 of the previous day.
-  const hour = read("hour") % 24;
-
-  const asIfUtc = Date.UTC(
-    read("year"),
-    read("month") - 1,
-    read("day"),
-    hour,
-    read("minute"),
-    read("second"),
-  );
-
-  return asIfUtc - instant.getTime();
-}
-
-/** The UTC instant of the next local midnight. */
-export function getPeriodEnd(now: Date, timeZone: string) {
-  const [year, month, day] = getZonedDayKey(now, timeZone)
-    .split("-")
-    .map(Number) as [number, number, number];
-
-  const wallClockMidnight = Date.UTC(year, month - 1, day + 1, 0, 0, 0);
-
-  // Two passes: the first uses the offset at the wrong instant, the second
-  // uses the offset at the answer the first produced. That settles the case
-  // where a DST change falls between them.
-  const first = new Date(
-    wallClockMidnight - getZoneOffsetMs(new Date(wallClockMidnight), timeZone),
-  );
-
-  return new Date(wallClockMidnight - getZoneOffsetMs(first, timeZone));
-}
 
 export type OpenPeriod = {
   id: string;
@@ -114,13 +63,6 @@ function findLivePeriod(userId: string, now: Date) {
     orderBy: { periodEnd: "asc" },
     select: periodSelect,
   });
-}
-
-/** Whether today's Gemini requests are gone. Reads only: a day not yet opened has them all. */
-export async function isGeminiUsedUp(userId: string): Promise<boolean> {
-  const period = await findLivePeriod(userId, new Date());
-
-  return period !== null && period.geminiRequests >= period.geminiRequestAllowance;
 }
 
 /**
@@ -401,7 +343,6 @@ type UsageBreakdownRow = {
   feature: UsageFeature | null;
   actualCredits: number;
   spentCredits: number;
-  geminiRequests: number;
 };
 
 /**
@@ -438,18 +379,18 @@ export async function readUsageSnapshot(input: {
 }): Promise<UsageSnapshot> {
   const period = await openPeriod(input);
 
-  const [breakdown, recentChatTurns] = await Promise.all([
+  const [breakdown, recentChatTurns, googleAi] = await Promise.all([
     // Read the period counters and entry totals in one snapshot so a
     // concurrent settlement cannot look like an absorbed overrun.
     prisma.$queryRaw<UsageBreakdownRow[]>(Prisma.sql`
       SELECT "entry"."feature"::text AS "feature",
              COALESCE(SUM("entry"."actualCredits"), 0)::integer AS "actualCredits",
-             "period"."spentCredits", "period"."geminiRequests"
+             "period"."spentCredits"
         FROM "UsagePeriod" AS "period"
         LEFT JOIN "UsageEntry" AS "entry"
           ON "entry"."periodId" = "period"."id" AND "entry"."status" = 'SETTLED'
        WHERE "period"."id" = ${period.id}
-       GROUP BY "entry"."feature", "period"."spentCredits", "period"."geminiRequests"
+       GROUP BY "entry"."feature", "period"."spentCredits"
     `),
     // Forecast from chat alone: it is the turn a student repeats, and mixing
     // in a collection quiz worth ten of them would make the number
@@ -465,10 +406,10 @@ export async function readUsageSnapshot(input: {
       take: forecastSampleSize,
       select: { actualCredits: true },
     }),
+    readGoogleAi(input.userId),
   ]);
 
   const spentCredits = breakdown[0]?.spentCredits ?? period.spentCredits;
-  const geminiRequests = breakdown[0]?.geminiRequests ?? period.geminiRequests;
   const percent = usagePercent({ allowanceCredits: period.allowanceCredits, spentCredits });
   const remainingCredits = Math.max(0, period.allowanceCredits - spentCredits);
 
@@ -490,8 +431,12 @@ export async function readUsageSnapshot(input: {
     usedCredits: spentCredits,
     allowanceCredits: period.allowanceCredits,
     remainingCredits,
-    geminiRequests,
-    geminiRequestAllowance: period.geminiRequestAllowance,
+    googleAi: googleAi && {
+      used: googleAi.used,
+      share: googleAi.share,
+      left: googleAi.left,
+      opensAt: googleAi.opensAt.toISOString(),
+    },
     estimatedRequestsRemaining,
     resetsAt: period.periodEnd.toISOString(),
     // The student breakdown follows the period's charged total, while an entry

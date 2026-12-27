@@ -1,0 +1,83 @@
+import "server-only";
+
+import { claimGeminiRequest, closeGeminiDay, type GeminiClaim } from "@/src/features/usage/server/gemini-day";
+import { geminiTurn } from "@/src/features/usage/server/gemini-limit";
+import { geminiApiKey } from "@/src/lib/ai/gemini/client";
+import { GeminiLimitReached, geminiRequestError, isDailyQuota } from "@/src/lib/ai/provider-errors";
+
+// The only way anything reaches Gemini. Every request is counted here first, so
+// no caller can forget to, and a retry is counted like any other. The address
+// is in no other file (test/gemini-day.test.ts).
+
+/** Counts the request, and returns the day it was counted on. Throws when it may not be sent. */
+async function claim(): Promise<string> {
+  const turn = geminiTurn();
+
+  if (!turn) {
+    // The same hole `recordProviderUsage` shouts about, seen before the request
+    // is made. There is no student to count it for, so it is not sent.
+    const message = "[usage] GEMINI call was not metered. Wrap its entry point in runMetered().";
+
+    console.error(message);
+    throw new Error(message);
+  }
+
+  // Anything that can refuse for another reason goes here, before the claim: a
+  // claim is never given back.
+
+  let claimed: GeminiClaim;
+
+  try {
+    claimed = await claimGeminiRequest({ userId: turn.userId, onlyGemini: turn.onlyGemini });
+  } catch (error) {
+    // Uncounted, so unsent. To the chain this is an AI that didn't answer.
+    console.error("[gemini] a request could not be counted, so it was not sent:", error);
+    throw new Error("The request could not be counted, so it was not sent.");
+  }
+
+  if (!claimed.ok) {
+    throw new GeminiLimitReached(claimed.opensAt, await turn.limitError(claimed, turn.onlyGemini));
+  }
+
+  return claimed.day;
+}
+
+/** Sends one request, counted first. Resolves with a response that is `ok`. */
+export async function sendToGemini(input: {
+  model: string;
+  body: object;
+  timeoutMs: number;
+  /** What to say when Google refuses without a message. */
+  failure: string;
+  stream?: boolean;
+}): Promise<Response> {
+  const method = input.stream ? "streamGenerateContent?alt=sse&" : "generateContent?";
+  const body = JSON.stringify(input.body);
+  const day = await claim();
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${input.model}:${method}key=${geminiApiKey}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(input.timeoutMs),
+    },
+  );
+
+  if (response.ok) {
+    return response;
+  }
+
+  // The body may not be valid JSON; the status still says what happened.
+  const payload = (await response.json().catch(() => null)) as { error?: { message?: string; details?: unknown } } | null;
+
+  if (isDailyQuota(response.status, payload?.error)) {
+    // The day of the claim: midnight in California may have passed since.
+    await closeGeminiDay(day).catch((error: unknown) => {
+      console.error("[gemini] the used-up day could not be closed:", error);
+    });
+  }
+
+  throw geminiRequestError(response, payload?.error, input.failure);
+}

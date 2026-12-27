@@ -7,6 +7,7 @@ import {
   UsageFeature,
 } from "@prisma/client";
 import { redirect } from "next/navigation";
+import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
@@ -134,6 +135,7 @@ export async function generateQuizAction(
         capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
+        needsGemini: needsGemini(source),
       },
       () =>
         generateAndSaveDocumentQuiz({

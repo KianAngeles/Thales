@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // truncated, fail to parse, and still be charged.
 
 vi.mock("@/src/lib/db/client", () => ({ prisma: {} }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
+vi.mock("@/src/features/usage/server/gemini-limit", async () => (await import("./support/open-gemini")).openGeminiLimit);
 vi.mock("@/src/lib/ai/gemini/client", () => ({
   geminiApiKey: "test-key",
   geminiResearchModel: "gemini-test",

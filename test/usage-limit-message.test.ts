@@ -20,7 +20,10 @@ const mocks = vi.hoisted(() => ({
   settle: vi.fn(),
   release: vi.fn(),
   snapshot: vi.fn(),
+  googleAi: vi.fn(),
 }));
+
+vi.mock("@/src/features/usage/server/gemini-day", () => ({ readGoogleAi: mocks.googleAi }));
 
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: mocks.sweep,
@@ -41,8 +44,6 @@ function snapshotWith(over: Partial<Record<string, unknown>> = {}) {
     reservedCredits: 0,
     allowanceCredits: 1000,
     remainingCredits: 291,
-    geminiRequests: 3,
-    geminiRequestAllowance: 18,
     resetsAt,
     percent: 71,
     band: "high" as const,
@@ -52,7 +53,7 @@ function snapshotWith(over: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-async function refusal(estimateCredits: number, snapshot: unknown, over: { needsGemini?: boolean } = {}) {
+async function refusal(estimateCredits: number, snapshot: unknown, over: Pick<Parameters<typeof beginMeteredTurn>[0], "needsGemini"> = {}) {
   mocks.snapshot.mockResolvedValue(snapshot);
 
   try {
@@ -74,6 +75,9 @@ async function refusal(estimateCredits: number, snapshot: unknown, over: { needs
 
   throw new Error("expected a refusal");
 }
+
+/** Google's day, gone for everyone. */
+const usedUp = { used: 1, share: 5, left: 0, leftForScans: 0, opensAt: new Date(Date.now() + 3_600_000) };
 
 beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset());
@@ -105,22 +109,22 @@ describe("a refusal says which limit it hit", () => {
   });
 
   it("names the Gemini cap for a request only Gemini can do, without taking a hold", async () => {
-    mocks.openPeriod.mockResolvedValue({ id: "period-1", geminiRequests: 18, geminiRequestAllowance: 18 });
-    const error = await refusal(12, snapshotWith({ geminiRequests: 18 }), { needsGemini: true });
+    mocks.googleAi.mockResolvedValue(usedUp);
+    const error = await refusal(12, snapshotWith(), { needsGemini: { scannedPdf: true } });
 
     expect(error.reason).toBe("geminiRequests");
     // The credit allowance is untouched here, so saying it is spent is a lie.
     expect(error.message).not.toContain("used your daily AI allowance");
-    expect(error.message).toContain("limit of 18 document AI requests");
+    expect(error.message).toMatch(/^Google's free AI is used up for today\. Only it can read this scanned PDF\. Try again after /);
     expect(mocks.reserveWithEntry).not.toHaveBeenCalled();
   });
 
   it("never blames the Gemini cap when it was the credits that ran out", async () => {
     // Other providers answer at the cap, so a refused hold is about credits.
-    const atCap = { geminiRequests: 18 };
+    mocks.googleAi.mockResolvedValue(usedUp);
 
-    expect((await refusal(583, snapshotWith(atCap))).reason).toBe("requestTooLarge");
-    expect((await refusal(12, snapshotWith({ ...atCap, remainingCredits: 0 }))).reason).toBe("allowance");
+    expect((await refusal(583, snapshotWith())).reason).toBe("requestTooLarge");
+    expect((await refusal(12, snapshotWith({ remainingCredits: 0 }))).reason).toBe("allowance");
   });
 
   it("tells the student to retry when another turn is holding the budget", async () => {

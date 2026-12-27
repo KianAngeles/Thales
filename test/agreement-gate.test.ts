@@ -39,6 +39,7 @@ vi.mock("@/src/lib/config/env", () => ({
     ownerEmail: "owner@example.com",
     supabaseStorageBucket: "documents", supabaseServiceRoleKey: "service", rateLimitHmacKey: "x".repeat(32),
     geminiApiKey: "gemini", groqApiKey: "groq",
+    geminiDailyRequests: 1_000, geminiStudentRequests: 1_000, geminiScannedReserve: 4,
   },
 }));
 vi.mock("@/src/lib/config/public-env", () => ({

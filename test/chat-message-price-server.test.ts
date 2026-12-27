@@ -43,8 +43,8 @@ vi.mock("@/src/lib/ai/providers/index", async (original) => ({
   getGroqProvider: () => (mocks.groq ? { id: "GROQ", label: "Groq", maxRequestTokens: 8_000 } : null),
   getOpenRouterProvider: () => null,
 }));
-vi.mock("@/src/features/usage/server/period", async (original) => ({
-  ...await original<typeof import("@/src/features/usage/server/period")>(), isGeminiUsedUp: async () => { if (mocks.geminiUsedUp === null) throw new Error("no answer"); return mocks.geminiUsedUp; },
+vi.mock("@/src/features/usage/server/gemini-day", async (original) => ({
+  ...await original<typeof import("@/src/features/usage/server/gemini-day")>(), isGeminiUsedUp: async () => { if (mocks.geminiUsedUp === null) throw new Error("no answer"); return mocks.geminiUsedUp; },
 }));
 vi.mock("@/src/features/usage/server/meter", async (original) => ({
   ...await original<typeof import("@/src/features/usage/server/meter")>(), beginMeteredTurn: mocks.held,

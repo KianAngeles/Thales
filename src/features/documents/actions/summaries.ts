@@ -3,6 +3,7 @@
 import { UsageFeature } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
@@ -98,6 +99,8 @@ export async function generateSummaryAction(
         capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
+        // The saved summary is no reading of the PDF.
+        needsGemini: needsGemini({ ...source, summary: null }),
       },
       () =>
         generateAndSaveDocumentSummary({

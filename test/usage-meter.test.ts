@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(),
 }));
 
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: mocks.sweep,
   openPeriod: mocks.openPeriod,
@@ -51,8 +52,7 @@ const snapshot = {
   reservedCredits: 0,
   allowanceCredits: 100,
   remainingCredits: 100,
-  geminiRequests: 0,
-  geminiRequestAllowance: 10,
+  googleAi: null,
   resetsAt: "2026-03-09T00:00:00.000Z",
   percent: 0,
   band: "low" as const,

@@ -42,6 +42,7 @@ vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: async () => ({ preferredProvider: "GEMINI" }),
   readPreferencesForCurrentUser: async () => ({}),
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: vi.fn(),
   openPeriod: async () => ({ id: "period", geminiRequests: 0, geminiRequestAllowance: 18 }),

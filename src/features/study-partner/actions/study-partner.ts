@@ -4,6 +4,7 @@ import { ChatSessionMode, ChatMessageRole, UsageFeature } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { readPreferences } from "@/src/features/settings/server/read";
+import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
@@ -165,6 +166,7 @@ export async function sendStudyPartnerMessageAction(
           history,
           document: documentContext,
         }),
+        needsGemini: needsGemini(documentContext),
       },
       async () => {
         const preferences = await readPreferences(appUser.id);

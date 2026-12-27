@@ -21,6 +21,17 @@ import { z } from "zod";
 
 const optionalString = z.string().trim().min(1).optional();
 
+/** A whole number. A wrong value must not stop the app, so it is logged and the default used. */
+const wholeNumber = (name: string, fallback: number, minimum: number) =>
+  z.string().trim().optional().transform((value) => {
+    if (!value) return fallback;
+    // Nine digits at most, which still fits a database integer.
+    if (/^\d{1,9}$/.test(value) && Number(value) >= minimum) return Number(value);
+
+    console.error(`[env] ${name} must be a whole number of ${minimum} or more. Using ${fallback}.`);
+    return fallback;
+  });
+
 const schema = z.object({
   databaseUrl: z.string().min(1, "DATABASE_URL is not set."),
 
@@ -34,6 +45,12 @@ const schema = z.object({
   geminiQuizModel: optionalString,
   geminiChatModel: optionalString,
   geminiResearchModel: optionalString,
+  // Google's free AI allows about 20 requests a day for all of Thales: how many
+  // to use, how many one student may use, and how many of the day's last ones
+  // are only for PDFs that no other AI can read.
+  geminiDailyRequests: wholeNumber("GEMINI_DAILY_REQUESTS", 18, 1),
+  geminiStudentRequests: wholeNumber("GEMINI_STUDENT_REQUESTS", 5, 1),
+  geminiScannedReserve: wholeNumber("GEMINI_SCANNED_RESERVE", 4, 0),
 
   groqApiKey: optionalString,
   groqChatModel: optionalString,
@@ -71,6 +88,9 @@ const parsed = schema.safeParse({
   geminiQuizModel: process.env.GEMINI_QUIZ_MODEL,
   geminiChatModel: process.env.GEMINI_CHAT_MODEL,
   geminiResearchModel: process.env.GEMINI_RESEARCH_MODEL,
+  geminiDailyRequests: process.env.GEMINI_DAILY_REQUESTS,
+  geminiStudentRequests: process.env.GEMINI_STUDENT_REQUESTS,
+  geminiScannedReserve: process.env.GEMINI_SCANNED_RESERVE,
 
   groqApiKey: process.env.GROQ_API_KEY,
   groqChatModel: process.env.GROQ_CHAT_MODEL,

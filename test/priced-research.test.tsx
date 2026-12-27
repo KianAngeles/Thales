@@ -25,6 +25,7 @@ vi.mock("@/src/server/progress", async () => ({ recordProgressEvent: (await impo
 vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: async () => ({ preferredProvider: "GEMINI", researchDraftMode: "up_to_draft", askAboutSelection: false }),
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", async () => (await import("./support/priced-research")).period);
 vi.mock("@/src/features/research/ui/project-workspace", () => ({
   ProjectWorkspace: ({ context }: { context: { content: Record<string, ReactNode> } }) => (

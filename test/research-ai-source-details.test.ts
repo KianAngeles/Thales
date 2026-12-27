@@ -93,11 +93,10 @@ function limitError() {
     {
       resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
       remainingCredits: 0,
-      geminiRequests: 0,
-      geminiRequestAllowance: 20,
     } as never,
     "geminiRequests",
     PER_SOURCE,
+    "Google's free AI is used up for today. Try again after 4:00 PM.",
   );
 }
 
@@ -302,7 +301,7 @@ describe("filling in details with AI", () => {
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
 
     expect(state.filled).toBe(1);
-    expect(state.message).toContain("document AI requests");
+    expect(state.message).toContain("Google's free AI is used up for today.");
     expect(mocks.runMetered).toHaveBeenCalledTimes(2);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
   });
@@ -769,7 +768,7 @@ describe("claiming a source before it is charged", () => {
 
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
 
-    expect(state.message).toContain("document AI requests");
+    expect(state.message).toContain("Google's free AI is used up for today.");
     expect(mocks.runMetered).toHaveBeenCalledTimes(1);
     expect(await claimAiDetails("user-1", "p1", "s1", new Date(), table.find("s1").aiDetailsClaimedAt)).toBe(true);
   });
@@ -781,7 +780,7 @@ describe("claiming a source before it is charged", () => {
 
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
 
-    expect(state.message).toContain("document AI requests");
+    expect(state.message).toContain("Google's free AI is used up for today.");
     expect(mocks.runMetered).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
@@ -881,7 +880,7 @@ describe("claiming a source before it is charged", () => {
     const state = await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE));
 
     expect(state).toMatchObject({ filled: 0, skipped: 1 });
-    expect(state.message).toContain("document AI requests");
+    expect(state.message).toContain("Google's free AI is used up for today.");
   });
 
   it("skips a source another run holds, without metering it", async () => {

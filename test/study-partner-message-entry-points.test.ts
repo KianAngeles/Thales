@@ -155,8 +155,8 @@ describe("Study Partner message entry points", () => {
   });
 
   it.each([
-    ["INSUFFICIENT", "", true],
-    ["READY", "Sleep helps memory.", false],
+    ["INSUFFICIENT", "", { scannedPdf: true }],
+    ["READY", "Sleep helps memory.", null],
   ])("says before the reply starts whether only Gemini can read the PDF: %s", async (extractionStatus, extractedText, expected) => {
     const message = "Explain this document";
     const scanned = { title: "Scan", notes: "", hasPdfSource: true, extractionStatus, extractedText };

@@ -6,7 +6,7 @@ import {
   reportGeminiUsage,
   type GeminiUsageMetadata,
 } from "@/src/lib/ai/gemini/client";
-import { geminiRequestError } from "@/src/lib/ai/provider-errors";
+import { sendToGemini } from "@/src/lib/ai/gemini/request";
 
 // Structured JSON from Gemini for the Research workspace.
 //
@@ -48,56 +48,48 @@ export async function generateGeminiResearchJson(input: {
     );
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiResearchModel}:generateContent?key=${geminiApiKey}`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: input.file
-              ? [
-                  {
-                    inlineData: {
-                      mimeType: input.file.mimeType,
-                      data: input.file.dataBase64,
-                    },
+  const response = await sendToGemini({
+    model: geminiResearchModel,
+    timeoutMs: 60_000,
+    failure: "Gemini failed to answer the research prompt.",
+    body: {
+      contents: [
+        {
+          role: "user",
+          parts: input.file
+            ? [
+                {
+                  inlineData: {
+                    mimeType: input.file.mimeType,
+                    data: input.file.dataBase64,
                   },
-                  { text: input.prompt },
-                ]
-              : [{ text: input.prompt }],
-          },
-        ],
-        generationConfig: {
-          temperature: input.temperature ?? 0.4,
-          ...(input.maxOutputTokens
-            ? { maxOutputTokens: input.maxOutputTokens }
-            : {}),
-          // Off, as on every other Gemini call here (`client.ts` counts
-          // thoughts on that assumption). Thinking tokens come out of
-          // `maxOutputTokens`: left on, a capped research answer could spend
-          // its ceiling thinking, arrive truncated, fail to parse, and still
-          // be charged — twice, with the stricter retry.
-          thinkingConfig: { thinkingBudget: 0 },
-          responseMimeType: "application/json",
-          responseJsonSchema: input.schema,
+                },
+                { text: input.prompt },
+              ]
+            : [{ text: input.prompt }],
         },
-      }),
-      signal: AbortSignal.timeout(60_000),
+      ],
+      generationConfig: {
+        temperature: input.temperature ?? 0.4,
+        ...(input.maxOutputTokens
+          ? { maxOutputTokens: input.maxOutputTokens }
+          : {}),
+        // Off, as on every other Gemini call here (`client.ts` counts
+        // thoughts on that assumption). Thinking tokens come out of
+        // `maxOutputTokens`: left on, a capped research answer could spend
+        // its ceiling thinking, arrive truncated, fail to parse, and still
+        // be charged — twice, with the stricter retry.
+        thinkingConfig: { thinkingBudget: 0 },
+        responseMimeType: "application/json",
+        responseJsonSchema: input.schema,
+      },
     },
-  );
+  });
 
   const payload = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: { message?: string; details?: unknown };
   };
-
-  if (!response.ok) {
-    throw geminiRequestError(response, payload.error, "Gemini failed to answer the research prompt.");
-  }
 
   const text = payload.candidates?.[0]?.content?.parts
     ?.map((part) => part.text ?? "")

@@ -3,7 +3,7 @@ import "server-only";
 import type { ResearchChatContext } from "@/src/features/research/server/research-chat";
 import type { ResearchHistory } from "@/src/features/research/server/chat-history";
 import { turnFits } from "@/src/features/study-partner/server/draft-prompt";
-import { isGeminiUsedUp } from "@/src/features/usage/server/period";
+import { isGeminiUsedUp } from "@/src/features/usage/server/gemini-day";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { getGroqProvider, getOpenRouterProvider } from "@/src/lib/ai/providers/index";
@@ -53,7 +53,7 @@ export async function planResearchChat(input: {
     grounding: RESEARCH_CHAT_GROUNDING,
   }));
 
-  // Gemini takes any request while the student has some left today. With no
+  // Gemini takes any request while it has some left for this student. With no
   // provider but Gemini there is nothing to fit: the meter refuses at the limit.
   const whole = providers.length === 0 || fits(full) ||
     (isGeminiConfigured() && !(await isGeminiUsedUp(input.userId)));

@@ -596,7 +596,7 @@ export async function generateSourceCardFromText(
  * Only for a source whose extraction came back unusable, because that is the
  * only case where the cheap path cannot work at all. One attempt, no retry: on
  * the text path a retry costs nothing scarce, and here it would cost a second
- * of eighteen daily requests — the resource this whole design exists to
+ * of the day's few requests — the resource this whole design exists to
  * protect.
  *
  * The action is responsible for having told the student this spends a Gemini
@@ -611,7 +611,8 @@ export async function generateSourceCardFromPdf(
     throw aiNotSetUp("source-cards", "GEMINI_API_KEY");
   }
 
-  const refuseGemini = geminiLimit();
+  // A scanned PDF, which may use the requests kept for those.
+  const refuseGemini = geminiLimit(true);
 
   if (refuseGemini) {
     return refuseGemini();

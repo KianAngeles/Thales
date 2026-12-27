@@ -1,7 +1,7 @@
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
-import { geminiRequestError } from "@/src/lib/ai/provider-errors";
+import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import {
   geminiApiKey,
   geminiSummaryModel,
@@ -57,41 +57,36 @@ export async function generateGeminiSummary(
     );
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiSummaryModel}:generateContent?key=${geminiApiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: buildSummaryPrompt(input),
-              },
-              ...(input.file
-                ? [
-                    {
-                      inlineData: {
-                        mimeType: input.file.mimeType,
-                        data: input.file.dataBase64,
-                      },
+  const response = await sendToGemini({
+    model: geminiSummaryModel,
+    timeoutMs: 60_000,
+    failure: "Gemini failed to generate a summary.",
+    body: {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: buildSummaryPrompt(input),
+            },
+            ...(input.file
+              ? [
+                  {
+                    inlineData: {
+                      mimeType: input.file.mimeType,
+                      data: input.file.dataBase64,
                     },
-                  ]
-                : []),
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.3,
+                  },
+                ]
+              : []),
+          ],
         },
-      }),
-      signal: AbortSignal.timeout(60_000),
+      ],
+      generationConfig: {
+        temperature: 0.3,
+      },
     },
-  );
+  });
 
   const payload = (await response.json()) as {
     candidates?: Array<{
@@ -102,12 +97,7 @@ export async function generateGeminiSummary(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: { message?: string; details?: unknown };
   };
-
-  if (!response.ok) {
-    throw geminiRequestError(response, payload.error, "Gemini failed to generate a summary.");
-  }
 
   const text = payload.candidates?.[0]?.content?.parts
     ?.map((part) => part.text ?? "")

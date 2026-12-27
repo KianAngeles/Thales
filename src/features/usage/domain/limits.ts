@@ -39,9 +39,9 @@ export const OUTPUT_FILL = 0.6;
 export const DEFAULT_ALLOWANCE_CREDITS = 1000;
 
 /**
- * Deliberately under Google's ~20 requests/day free tier, so the app stops
- * asking before Gemini refuses. From then on other providers answer, and only a
- * PDF that Gemini alone can read is turned down.
+ * Only fills `UsagePeriod.geminiRequestAllowance`, which is kept for history and
+ * decides nothing. Gemini's real limits are settings (lib/config/env.ts), and
+ * the count they apply to is server/gemini-day.ts.
  */
 export const DEFAULT_GEMINI_REQUEST_ALLOWANCE = 18;
 
