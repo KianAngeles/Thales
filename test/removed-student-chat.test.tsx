@@ -7,7 +7,7 @@ import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
 // A chat that is open when the server stops accepting the student: the reason
 // shown must be the real one, and the question must stay in the box.
 
-const mocks = vi.hoisted(() => ({ promptSignIn: vi.fn(), answer: { status: 200, message: "" }, load: null as { status: number; message: string } | null }));
+const mocks = vi.hoisted(() => ({ promptSignIn: vi.fn(), answer: { status: 200, message: "" }, load: null as { status: number; message: string } | null, thread: null as object | null }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/library",
@@ -32,12 +32,13 @@ const AGREE_FIRST = "Agree to the terms to keep using Thales. Reload this page."
 beforeEach(() => {
   mocks.promptSignIn.mockReset();
   mocks.load = null;
+  mocks.thread = null;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("/messages")
     ? Response.json({ message: mocks.answer.message }, { status: mocks.answer.status })
     : mocks.load
       ? Response.json({ message: mocks.load.message }, { status: mocks.load.status })
-      : Response.json({ sessionId: null, documentId: null, documentTitle: null, messages: [] }))));
+      : Response.json(mocks.thread ?? { sessionId: null, documentId: null, documentTitle: null, messages: [] }))));
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -118,5 +119,50 @@ describe("opening the study helper", () => {
 
     expect(screen.queryByRole("alert")).toBeNull();
     expect(mocks.promptSignIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("a study helper left open until its chat is deleted", () => {
+  const GONE = "This chat was deleted. Send your message again to start a new one.";
+  const sentSessions = () => vi.mocked(fetch).mock.calls
+    .filter(([url]) => url === "/api/study-partner/messages")
+    .map(([, init]) => (JSON.parse(String(init?.body)) as { sessionId: string }).sessionId);
+
+  async function sendInOldChat(status: number, message: string) {
+    mocks.thread = { sessionId: "old", documentId: null, documentTitle: null, messages: [
+      { id: "m1", role: "USER", content: "An old question", createdAt: new Date().toISOString() },
+    ] };
+    mocks.answer = { status, message };
+    const box = await surfaces["the study helper"]();
+    fireEvent.input(box, { target: { value: QUESTION } });
+    const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send message" })); });
+    await press();
+    return { box, press };
+  }
+
+  it("says so, clears the deleted messages, and starts a new chat on the next send", async () => {
+    const { box, press } = await sendInOldChat(404, "Conversation not found.");
+
+    expect(screen.getByRole("alert").textContent).toBe(GONE);
+    expect(screen.queryByText("An old question")).toBeNull();
+    expect(box.value).toBe(QUESTION);
+
+    await press();
+    expect(sentSessions()).toEqual(["old", ""]);
+  });
+
+  it("keeps the chat when something else is missing", async () => {
+    const { press } = await sendInOldChat(404, "Attached document not found.");
+
+    expect(screen.getByRole("alert").textContent).toBe("Attached document not found.");
+    expect(screen.getByText("An old question")).toBeTruthy();
+    await press();
+    expect(sentSessions()).toEqual(["old", "old"]);
+  });
+
+  it("says when chats are deleted, as the privacy page does", async () => {
+    await surfaces["the study helper"]();
+
+    expect(screen.getByText("Chats are hidden after 24 hours, and deleted the next time anyone opens this window.")).toBeTruthy();
   });
 });

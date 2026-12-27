@@ -49,3 +49,6 @@ export function validateStudyPartnerMessage(
 
   return { ok: true, message };
 }
+
+/** The server's answer when a message's chat no longer exists. The browser acts on it. */
+export const conversationNotFoundMessage = "Conversation not found.";

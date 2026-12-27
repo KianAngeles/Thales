@@ -277,8 +277,8 @@ export function getWidgetSessionCutoff() {
   return new Date(Date.now() - widgetSessionLifetimeMs);
 }
 
-/** A widget chat past its day is hidden everywhere, not only in the widget. */
-function notExpiredWidgetSession() {
+/** No page shows a widget chat past its day, though the student's own data download still has it until it is deleted. */
+export function notExpiredWidgetSession() {
   return {
     OR: [
       { surface: { not: ChatSessionSurface.WIDGET } },

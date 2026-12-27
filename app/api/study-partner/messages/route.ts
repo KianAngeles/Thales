@@ -33,7 +33,7 @@ import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
 import { keepWidgetSession } from "@/src/features/study-partner/server/sessions";
 import { getErrorMessage } from "@/src/lib/errors";
-import { studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
+import { conversationNotFoundMessage, studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
@@ -216,7 +216,7 @@ export async function POST(request: NextRequest) {
 
   if (sessionId && !existingSession) {
     return finalizeResponse(
-      NextResponse.json({ message: "Conversation not found." }, { status: 404 }),
+      NextResponse.json({ message: conversationNotFoundMessage }, { status: 404 }),
     );
   }
 
@@ -257,7 +257,7 @@ export async function POST(request: NextRequest) {
 
   if (existingSession && !(await keepWidgetSession(existingSession))) {
     return finalizeResponse(
-      NextResponse.json({ message: "Conversation not found." }, { status: 404 }),
+      NextResponse.json({ message: conversationNotFoundMessage }, { status: 404 }),
     );
   }
 

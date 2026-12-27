@@ -198,6 +198,29 @@ beforeEach(async () => {
   }
 });
 
+describe("an offer in the small window", () => {
+  const offered = async (hours: number) => {
+    await addDocument({ id: "doc" });
+    const offer = await offerFor("Quiz me on this", { documentId: "doc", surface: "WIDGET" });
+    await prisma.chatSession.update({ where: { id: offer.sessionId }, data: { updatedAt: new Date(Date.now() - hours * 3_600_000) } });
+    return offer;
+  };
+
+  it("makes nothing once the chat is past 24 hours, because the chat can be deleted at any moment", async () => {
+    const offer = await offered(25);
+
+    expect(await accept(offer.messageId, offer.credits)).toMatchObject({ status: 404, first: { message: OUT_OF_DATE, closed: true } });
+    await expectNothingRan();
+    expect(await spent()).toBe(0);
+  });
+
+  it("still makes the quiz before that", async () => {
+    const offer = await offered(23);
+
+    expect((await accept(offer.messageId, offer.credits)).of("quiz_created")).toBeTruthy();
+  });
+});
+
 describe("asking for a quiz", () => {
   it("saves the message and an offer, spends 0 and asks no AI, not even for the chat's name", async () => {
     await addDocument({ id: "doc" });

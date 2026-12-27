@@ -30,6 +30,7 @@ import type {
 import {
   streamStudyPartnerMessage,
   StudyPartnerAuthError,
+  StudyPartnerChatGoneError,
   StudyPartnerLimitError,
 } from "@/src/features/study-partner/ui/stream";
 import { agreeFirstMessage } from "@/src/features/auth/domain/notices";
@@ -456,6 +457,8 @@ export function ChatWidget({
       // the gate above, so it gets the prompt rather than a red string.
       if (streamError instanceof StudyPartnerAuthError) {
         promptSignIn("Your session ended. Sign in again to keep chatting.");
+      } else if (streamError instanceof StudyPartnerChatGoneError) {
+        setError("This chat was deleted. Send your message again to start a new one.");
       } else if (streamError instanceof StudyPartnerLimitError) {
         setError(streamError.message);
 
@@ -470,9 +473,17 @@ export function ChatWidget({
         );
       }
 
-      setMessages((previous) =>
-        previous.filter((existing) => existing.id !== userId && existing.id !== assistantId),
-      );
+      if (streamError instanceof StudyPartnerChatGoneError) {
+        // Left open past the day, or cleared in another tab. The next send
+        // starts a new chat instead of asking for this one again.
+        setSessionId(null);
+        setMessages([]);
+      } else {
+        setMessages((previous) =>
+          previous.filter((existing) => existing.id !== userId && existing.id !== assistantId),
+        );
+      }
+
       setInput(trimmed);
     } finally {
       setSending(false);
@@ -554,7 +565,7 @@ export function ChatWidget({
           </div>
 
           <p className="mt-4 text-label text-faint">
-            Chats disappear after 24 hours and are deleted during routine cleanup.
+            Chats are hidden after 24 hours, and deleted the next time anyone opens this window.
           </p>
         </div>
       ) : null}

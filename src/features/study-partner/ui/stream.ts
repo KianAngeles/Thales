@@ -1,4 +1,5 @@
 import { agreeFirstMessage, inviteOnlyMessage } from "@/src/features/auth/domain/notices";
+import { conversationNotFoundMessage } from "@/src/features/study-partner/domain/message";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import type { QuizOffer, ReplacedQuiz } from "@/src/features/study-partner/domain/quiz-offer";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
@@ -49,6 +50,9 @@ export class StudyPartnerAuthError extends Error {
     this.name = "StudyPartnerAuthError";
   }
 }
+
+/** The chat was deleted while it was open. A message without it starts a new one. */
+export class StudyPartnerChatGoneError extends Error {}
 
 /** The daily AI allowance is spent. Carries the snapshot that says so. */
 export class StudyPartnerLimitError extends Error {
@@ -189,6 +193,10 @@ async function* postForEvents(
     // finds out.
     if (response.status === 401 || response.status === 403) {
       throw new StudyPartnerAuthError(payload?.message ?? "Sign in to continue.");
+    }
+
+    if (response.status === 404 && payload?.message === conversationNotFoundMessage) {
+      throw new StudyPartnerChatGoneError(payload.message);
     }
 
     // Typed for the same reason as the auth case: the composer disables
