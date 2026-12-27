@@ -181,6 +181,21 @@ it("shows and saves a project chat reply with the model Google says answered", a
   expect(await entry()).toMatchObject({ model: "gemini-3.9-flash" });
 });
 
+it("saves an interrupted project chat reply with the model that answered, even when it is named last", async () => {
+  mocks.preferred.value = "GEMINI";
+  vi.mocked(fetch).mockImplementation(async () => new Response([
+    { candidates: [{ content: { parts: [{ text: "Sleep fell [S1.1]. Attention" }] } }] },
+    { candidates: [{ finishReason: "MAX_TOKENS" }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 }, modelVersion: "gemini-3.9-flash" },
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+  const events = await eventsOf(await ask());
+
+  expect(events.map(({ type }) => type)).toContain("interrupted");
+  expect(events.filter(({ type }) => type === "meta").at(-1)).toMatchObject({ model: "gemini-3.9-flash" });
+  expect(mocks.createMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    data: expect.objectContaining({ provider: "GEMINI", model: "gemini-3.9-flash" }),
+  }));
+});
+
 describe.each(providers)("a %s project chat turn", (provider, credits, geminiCalls) => {
   it.each(["output limit", "provider error", "connection lost"] as const)("costs nothing when no usable text is left (%s)", async (ending) => {
     answers(provider, "Attention", ending);

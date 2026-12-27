@@ -200,6 +200,11 @@ describe("a streamed reply", () => {
       .toEqual(["gemini-2.5-flash", "Hello.", "gemini-3.5-flash-lite"]);
   });
 
+  it("corrects it when that last chunk also says the answer was cut off", async () => {
+    expect(await events({ text: "Hello" }, { modelVersion: "gemini-3.5-flash-lite", finishReason: "MAX_TOKENS" }))
+      .toEqual(["gemini-2.5-flash", "Hello", "gemini-3.5-flash-lite", "ChatStreamInterrupted"]);
+  });
+
   it("keeps the first name it was given", async () => {
     expect(await events({ text: "Hello", modelVersion: "gemini-3.5-flash-lite" }, { text: ".", modelVersion: "gemini-9", finishReason: "STOP" }))
       .toEqual(["gemini-3.5-flash-lite", "Hello", "."]);

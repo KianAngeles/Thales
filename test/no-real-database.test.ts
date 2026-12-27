@@ -6,9 +6,19 @@ import { afterEach, expect, it, vi } from "vitest";
 const REAL = "postgresql://owner:secret@db.example.com:5432/postgres";
 const NOWHERE = "postgresql://nobody@127.0.0.1:1/none";
 
+// Read before any test, and before anything here loads the setup, so this is what
+// the config's `setupFiles` left. DIRECT_URL is the proof: the usual command
+// sets a safe DATABASE_URL of its own.
+const atStart = [process.env.DATABASE_URL, process.env.DIRECT_URL];
+
 afterEach(() => {
   process.env.DATABASE_URL = NOWHERE;
   process.env.DIRECT_URL = NOWHERE;
+});
+
+it("has no real address before any test runs", () => {
+  // Not compared directly: a failure must not print a real address.
+  expect(atStart.map((address) => address === NOWHERE)).toEqual([true, true]);
 });
 
 it("replaces an address from .env or the shell", async () => {

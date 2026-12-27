@@ -24,9 +24,9 @@ function describeAllowance(allowanceCredits: number) {
     };
   }
 
-  // Opened before the allowance went up. True of a day set to this by hand too:
-  // the next one always opens with the standard allowance.
-  if (allowanceCredits === PREVIOUS_ALLOWANCE_CREDITS) {
+  // Opened before the allowance went up, or raised by hand back then. Either
+  // way the next day opens with the standard allowance.
+  if (allowanceCredits >= PREVIOUS_ALLOWANCE_CREDITS && allowanceCredits < DEFAULT_ALLOWANCE_CREDITS) {
     return {
       label: "Free",
       description: `The standard allowance is now ${DEFAULT_ALLOWANCE_CREDITS.toLocaleString()} credits. You'll have it when your next day starts.`,

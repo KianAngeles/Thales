@@ -305,8 +305,9 @@ export function StudyPartnerWorkspace({
               ),
             );
           } else if (event.type === "meta") {
-            // Arrives before the first chunk, so the badge is visible for
-            // the whole stream rather than appearing once it finishes.
+            // Arrives before the first chunk, so the badge is visible for the
+            // whole stream, and again later if another model turns out to be
+            // answering.
             setLocalMessages((previous) =>
               previous.map((existing) =>
                 existing.id === assistantMessageId

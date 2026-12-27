@@ -142,8 +142,10 @@ describe("the plan's allowance", () => {
     [2_000, "Free", "The standard allowance, and the only one there is."],
     // Opened before the allowance went up.
     [1_000, "Free", "The standard allowance is now 2,000 credits. You'll have it when your next day starts."],
+    [1_500, "Free", "The standard allowance is now 2,000 credits. You'll have it when your next day starts."],
+    [1_999, "Free", "The standard allowance is now 2,000 credits. You'll have it when your next day starts."],
     [500, "Limited", REDUCED],
-    [1_500, "Limited", REDUCED],
+    [999, "Limited", REDUCED],
     [5_000, "Extended", "Your daily allowance has been raised above the standard one."],
   ])("%i reads %s", async (allowance, label, sentence) => {
     const { plan } = await screens({ allowance });

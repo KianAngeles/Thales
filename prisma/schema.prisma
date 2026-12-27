@@ -944,9 +944,9 @@ model ResearchProject {
 
   // --- R1 working state ----------------------------------------------------
   /// The last coach run: critique, candidates, feasibility flags, warnings,
-  /// and the topic they were produced for. Persisted because a run spends one
-  /// of the 18 daily requests on Gemini free tier, so losing it to a reload
-  /// costs the student real allowance.
+  /// and the topic they were produced for. Persisted because a run spends
+  /// credits and one of the student's Google AI requests for the day, so
+  /// losing it to a reload costs them real allowance.
   ///
   /// Carrying its own topic is what lets the panel say the proposals are for
   /// a topic that has since changed, rather than presenting them as current.

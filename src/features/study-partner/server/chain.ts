@@ -356,6 +356,7 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
 
     const iterator = attempt.run()[Symbol.asyncIterator]();
     let yieldedAny = false;
+    let announced = attempt.model;
     const meta = (): StudyPartnerChainEvent<T> => ({
       type: "meta",
       provider: attempt.provider,
@@ -385,7 +386,7 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
         throw new Error(`${attempt.label} returned an empty reply.`);
       }
 
-      let announced = attempt.model;
+      announced = attempt.model;
       yield meta();
 
       yieldedAny = true;
@@ -411,6 +412,11 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
       return;
     } catch (error) {
       if (yieldedAny) {
+        // The last chunk can name the model and end the reply in an error.
+        if (attempt.model !== announced) {
+          yield meta();
+        }
+
         // Text is already on the user's screen; switching providers now
         // would splice two different answers together.
         throw error;
