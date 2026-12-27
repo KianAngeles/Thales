@@ -34,8 +34,8 @@ async function readMessagePricing(userId: string, documentId: string | null) {
 
 /**
  * The floating helper's thread for whatever page the user is on: one per
- * document, plus one shared thread everywhere else. Widget traffic also runs
- * bounded global retention maintenance without tying deletion to the owner.
+ * document, plus one shared thread everywhere else. Every opening first deletes
+ * all students' widget chats past 24 hours, as the privacy page says.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireApiUser(request, { mode: "json" });

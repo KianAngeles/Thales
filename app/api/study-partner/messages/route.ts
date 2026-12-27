@@ -31,6 +31,7 @@ import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { keepWidgetSession } from "@/src/features/study-partner/server/sessions";
 import { getErrorMessage } from "@/src/lib/errors";
 import { studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
@@ -199,6 +200,7 @@ export async function POST(request: NextRequest) {
         select: {
           id: true,
           title: true,
+          surface: true,
           documentId: true,
           messages: {
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -250,6 +252,12 @@ export async function POST(request: NextRequest) {
         { message: "Attached document not found." },
         { status: 404 },
       ),
+    );
+  }
+
+  if (existingSession && !(await keepWidgetSession(existingSession))) {
+    return finalizeResponse(
+      NextResponse.json({ message: "Conversation not found." }, { status: 404 }),
     );
   }
 

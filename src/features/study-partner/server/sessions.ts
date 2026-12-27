@@ -272,76 +272,57 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
 });
 
 export const widgetSessionLifetimeMs = 24 * 60 * 60 * 1000;
-export const widgetSessionSweepIntervalMs = 60 * 60 * 1000;
-export const widgetSessionSweepBatchSize = 500;
-
-let widgetSessionSweepNotBefore = 0;
-let widgetSessionSweepInFlight: Promise<{ count: number }> | null = null;
 
 export function getWidgetSessionCutoff() {
   return new Date(Date.now() - widgetSessionLifetimeMs);
 }
 
-/**
- * Drops one globally scoped, indexed batch of widget conversations older than
- * a day. The delete repeats the cutoff so a session updated after selection is
- * retained; its messages cascade when an expired session is removed.
- */
-async function deleteExpiredWidgetSessionBatch() {
-  const cutoff = getWidgetSessionCutoff();
-  const expiredSessions = await prisma.chatSession.findMany({
-    where: {
-      surface: ChatSessionSurface.WIDGET,
-      updatedAt: { lt: cutoff },
-    },
-    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-    take: widgetSessionSweepBatchSize,
-    select: { id: true },
-  });
-
-  if (expiredSessions.length === 0) {
-    return { count: 0 };
-  }
-
-  return prisma.chatSession.deleteMany({
-    where: {
-      id: { in: expiredSessions.map(({ id }) => id) },
-      surface: ChatSessionSurface.WIDGET,
-      updatedAt: { lt: cutoff },
-    },
-  });
+/** A widget chat past its day is hidden everywhere, not only in the widget. */
+function notExpiredWidgetSession() {
+  return {
+    OR: [
+      { surface: { not: ChatSessionSurface.WIDGET } },
+      { updatedAt: { gte: getWidgetSessionCutoff() } },
+    ],
+  } satisfies Prisma.ChatSessionWhereInput;
 }
 
 /**
- * Any widget visitor can clean up inactive users' expired threads. Callers on
- * one server instance share a run, and successful sweeps run at most hourly.
- * Reads retain the exact cutoff below if maintenance is delayed or fails.
+ * Marks a widget chat as recent when a message arrives, because the turn is
+ * only saved once its reply is written and the sweep could delete the chat
+ * before that. False when the chat is already gone. Other chats never expire.
  */
-export function sweepExpiredWidgetSessions() {
-  const now = Date.now();
-
-  if (widgetSessionSweepInFlight) {
-    return widgetSessionSweepInFlight;
+export async function keepWidgetSession(session: { id: string; surface: ChatSessionSurface }) {
+  if (session.surface !== ChatSessionSurface.WIDGET) {
+    return true;
   }
 
-  if (now < widgetSessionSweepNotBefore) {
-    return Promise.resolve({ count: 0 });
-  }
+  const { count } = await prisma.chatSession.updateMany({
+    where: { id: session.id },
+    data: { updatedAt: new Date() },
+  });
 
-  widgetSessionSweepInFlight = deleteExpiredWidgetSessionBatch()
-    .then((result) => {
-      widgetSessionSweepNotBefore = Date.now() + widgetSessionSweepIntervalMs;
-      return result;
-    })
-    .catch((error: unknown) => {
-      console.error("Widget session retention sweep failed", error);
-      return { count: 0 };
-    })
-    .finally(() => {
-      widgetSessionSweepInFlight = null;
+  return count > 0;
+}
+
+/**
+ * Deletes every student's widget chats past 24 hours, with their messages. The
+ * privacy page promises this each time anyone opens the small window, so it has
+ * no pause and no limit. One statement: the database checks the date again on
+ * each row as it deletes it, so a chat that just got a message is kept, and two
+ * openings at once are harmless. A failure is logged and the window still opens.
+ */
+export async function sweepExpiredWidgetSessions() {
+  try {
+    await prisma.chatSession.deleteMany({
+      where: {
+        surface: ChatSessionSurface.WIDGET,
+        updatedAt: { lt: getWidgetSessionCutoff() },
+      },
     });
-
-  return widgetSessionSweepInFlight;
+  } catch (error) {
+    console.error("Widget session retention sweep failed", error);
+  }
 }
 
 /**
@@ -397,6 +378,7 @@ export const listStudyPartnerSessionSnapshotsForCurrentUser = cache(async (
     where: {
       userId: appUser.id,
       id: requestedSessionId,
+      ...notExpiredWidgetSession(),
     },
     take: 1,
     select: chatSessionDetailSelect,
@@ -471,6 +453,7 @@ export async function getLatestDocumentChatSessionForCurrentUser(
       userId: appUser.id,
       documentId,
       mode: ChatSessionMode.DOCUMENT,
+      ...notExpiredWidgetSession(),
     },
     orderBy: {
       updatedAt: "desc",

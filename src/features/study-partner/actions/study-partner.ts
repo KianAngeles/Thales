@@ -21,6 +21,7 @@ import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { keepWidgetSession } from "@/src/features/study-partner/server/sessions";
 import { studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
@@ -86,6 +87,7 @@ export async function sendStudyPartnerMessageAction(
         select: {
           id: true,
           title: true,
+          surface: true,
           documentId: true,
           messages: {
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -123,6 +125,10 @@ export async function sendStudyPartnerMessageAction(
     return {
       message: "Attached document not found.",
     };
+  }
+
+  if (existingSession && !(await keepWidgetSession(existingSession))) {
+    return { message: "Conversation not found." };
   }
 
   let redirectTarget = "";
