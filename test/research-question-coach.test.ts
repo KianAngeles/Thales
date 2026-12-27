@@ -250,6 +250,12 @@ describe("what the hold prices", () => {
     expect(size.promptChars).toBeGreaterThan(1_200);
   });
 
+  it("names the model Google says answered", async () => {
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.generateGeminiResearchJson.mockImplementation(async ({ onAnswer }) => { onAnswer?.("gemini-3.5-flash-lite"); return goodResponse; });
+    expect(await runQuestionCoach(input)).toMatchObject({ provider: "GEMINI", model: "gemini-3.5-flash-lite" });
+  });
+
   it("caps Gemini at the ceiling the hold priced", async () => {
     mocks.isGeminiConfigured.mockReturnValue(true);
     mocks.generateGeminiResearchJson.mockResolvedValue(goodResponse);

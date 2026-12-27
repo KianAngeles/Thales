@@ -104,6 +104,8 @@ export async function openPeriod(input: {
       userId: input.userId,
       dayKey,
       periodEnd: getPeriodEnd(now, timeZone),
+      // Always written, so the column's own default of 1000 is never used, and
+      // a new number starts with each student's next day.
       allowanceCredits: DEFAULT_ALLOWANCE_CREDITS,
       geminiRequestAllowance: DEFAULT_GEMINI_REQUEST_ALLOWANCE,
     },

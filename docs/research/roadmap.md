@@ -425,7 +425,7 @@ runs under an existing feature would defeat D7’s reason for splitting them.
 
 Then a second migration: `ResearchProject.coachOutput` and `coachGeneratedAt`.
 **The coach run is persisted because losing it is not free.** One run is one of
-the eighteen daily requests on the Gemini free tier (§12, risk 1), so a student
+the day's requests on the Gemini free tier (§12, risk 1), so a student
 who refreshes the tab, or opens it tomorrow, would have to spend another
 generation to see candidates they had already paid for. R0 gave the project
 columns for the saved question and none for the working state that produces it,
@@ -610,7 +610,7 @@ is saved, omit that field rather than inventing a question.
   metadata block, and never block the upload on it.
 - **Source card:** one call per source, over **extracted text by default**, on
   whichever provider the chain reaches first. This is the decision that keeps
-  Gemini's 18 daily requests intact. A direct Gemini PDF read is offered only for
+  Gemini's daily requests intact. A direct Gemini PDF read is offered only for
   sources whose extraction is `INSUFFICIENT`, as an explicit per-source action
   that states it will spend a Gemini request.
 - Cards are cached forever and never regenerated implicitly.
@@ -1520,7 +1520,7 @@ folded into the plan above.
 
 | # | Risk | Where it bites | Mitigation |
 | --- | --- | --- | --- |
-| **1** | **Gemini's 18-request daily cap.** Twelve sources read directly would be two thirds of a student's entire daily Gemini budget, breaking flashcards and quizzes for the rest of the day. | R2 | Cards are built from extracted text on cheap providers by default; Gemini's direct read is per-source, opt-in, and cost-stated ([`architecture.md`](./architecture.md) §3) |
+| **1** | **Gemini's daily cap**, shared by every student (450 requests, 60 for each student). Twelve sources read directly would be a fifth of a student's share, taken from flashcards and quizzes. | R2 | Cards are built from extracted text on cheap providers by default; Gemini's direct read is per-source, opt-in, and cost-stated ([`architecture.md`](./architecture.md) §3) |
 | **2** | **The 80 kB grounding ceiling.** `truncateGrounding` silently lops off the end. At ~2 kB per card, ~40 cards would push the oldest sources out of every synthesis, invisibly. | R3 | Cards are size-bounded, the pack reuses the water-filling allocator, the UI names every source included, and D5 caps synthesis scope at 25 |
 | **3** | **No interactive transactions.** The transaction pooler makes `prisma.$transaction(async tx => …)` unsafe, and R4 creates 5–7 section rows in one action. | R4 | `createMany` + `skipDuplicates` behind `@@unique([projectId, order])` ([`data-model.md`](./data-model.md) §7) |
 | **4** | **`CHECK` constraints are invisible to Prisma** and were already lost once — the `QuizSet` comment warns that a baseline collapse drops them. R2 adds two more. | R2 | Both constraints are written into the migration with a comment, listed in [`data-model.md`](./data-model.md) §6, and named in the manual verification checklist |

@@ -31,23 +31,26 @@ or fails**. Nothing logs a warning; the app just behaves as though the two
 fallbacks were never configured.
 
 Delete the space on both lines. It also matters for usage metering: with only
-Gemini reachable, the Gemini request dial (18/day) is what actually stops you,
-not the credit allowance.
+Gemini reachable, its request limits (60 a day for each student) can stop you
+before the credit allowance does.
 
 Also needed, and already in `.env`: `DATABASE_URL`, `DIRECT_URL`,
 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH`.
 
-Optional model overrides (sensible defaults are in the code):
+Optional model overrides (sensible defaults are in the code, for Gemini
+`gemini-3.5-flash-lite` everywhere; `lib/ai/gemini/model.ts` picks the request
+settings from the model's name):
 `GEMINI_CHAT_MODEL`, `GROQ_CHAT_MODEL`, `GROQ_STRUCTURED_MODEL`,
 `OPENROUTER_CHAT_MODEL`, `OPENROUTER_STRUCTURED_MODEL`.
 
-Optional limits on Google's free AI, whole numbers: `GEMINI_DAILY_REQUESTS` (18,
-for everyone together), `GEMINI_STUDENT_REQUESTS` (5, for each student) and
-`GEMINI_SCANNED_RESERVE` (4, the day's last ones, only for scanned PDFs). A
+Optional limits on Google's free AI, whole numbers: `GEMINI_DAILY_REQUESTS` (450,
+for everyone together), `GEMINI_STUDENT_REQUESTS` (60, for each student) and
+`GEMINI_SCANNED_RESERVE` (30, the day's last ones, only for scanned PDFs). A
 wrong value is logged and the default is used. The reserve must be lower than
 the day. If it isn't, that is logged and only the reserve is lowered: to its
-default if that is below the day, else to 0.
+default if that is below the day, else to 0. Google itself allows this key 500 a
+day, 15 a minute and 250,000 tokens a minute.
 
 OpenRouter has no default model. It is used, and offered in Settings, only when
 one of its two model settings is set; if only one is, it does both jobs.
@@ -791,7 +794,7 @@ below). Item 4 (scanned-PDF refusal) was checked by code inspection only at
 the time, not driven live — see the follow-up verification dated 10 August
 2026 below, which closed that gap.
 
-Why it exists: Gemini's free tier is ~20 requests a day. Chat already falls back
+Why it exists: Gemini's free tier was ~20 requests a day then. Chat already falls back
 to Groq then OpenRouter, but the generation features still went straight to
 Gemini and threw when it was exhausted — which, in practice, was most of the
 time. This closes that hole.
@@ -874,8 +877,7 @@ before reaching for `rm -rf .next` while another dev server might be up.
   That is still why each provider carries both a `model` (prose) and a
   `structuredModel` (flashcards, quizzes) — do not "simplify" these back into
   one.
-- Chat titles run Groq-first and Gemini-last, the reverse of every other chain.
-  Naming a chat is trivial and Gemini's 20/day is better spent on answers.
+- A chat is named from its first message, without asking an AI.
 
 ---
 

@@ -81,7 +81,7 @@ export function QuestionCoach({
   /**
    * The last coach run, read back off the row.
    *
-   * A run costs one of eighteen daily Gemini requests, so it outlives the
+   * A run costs one of the day's Gemini requests, so it outlives the
    * request that produced it rather than dying with the action state.
    */
   savedRun: SavedCoachRun | null;

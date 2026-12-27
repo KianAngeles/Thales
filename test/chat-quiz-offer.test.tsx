@@ -425,7 +425,7 @@ describe("pressing the button", () => {
     const offer = await offerFor("Quiz me", { documentId: "doc" });
     const { openPeriod } = await import("@/src/features/usage/server/period");
     await openPeriod({ userId: "sam", timeZone: "UTC" });
-    await prisma.usagePeriod.updateMany({ data: { spentCredits: 1_000 } });
+    await prisma.usagePeriod.updateMany({ data: { spentCredits: 2_000 } });
     const refused = await accept(offer.messageId, offer.credits);
 
     expect(refused.status).toBe(429);

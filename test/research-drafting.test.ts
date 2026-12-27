@@ -286,6 +286,16 @@ describe("running a generation", () => {
     ).toBe(false);
   });
 
+  it("names the model Google says answered, the last one after a retry", async () => {
+    const models = ["gemini-first", "gemini-3.5-flash-lite"];
+    const texts = ["Smith (2019) found A.", "A relates to B [S1]."];
+    mocks.generateGeminiResearchJson.mockImplementation(async ({ onAnswer }) => {
+      onAnswer?.(models.shift()!);
+      return { paragraphs: [{ text: texts.shift() }] };
+    });
+    expect(await runSectionProse(proseInput, "DRAFT")).toMatchObject({ provider: "GEMINI", model: "gemini-3.5-flash-lite" });
+  });
+
   it("retries once on the stricter prompt after a named citation", async () => {
     mocks.generateGeminiResearchJson
       .mockResolvedValueOnce({ paragraphs: [{ text: "Smith (2019) found A." }] })

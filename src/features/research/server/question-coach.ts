@@ -7,8 +7,8 @@ import {
   getOpenRouterProvider,
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
-import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
-import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
+import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
+import { geminiResearchAttempt } from "@/src/lib/ai/gemini/research-attempt";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
@@ -170,20 +170,13 @@ function buildAttempts(): Attempt[] {
   // Gemini as their preferred provider, which reads as a bug rather than a
   // budget decision.
   if (isGeminiConfigured()) {
-    attempts.push({
-      provider: AiProvider.GEMINI,
-      label: "Gemini",
-      model: geminiResearchModel,
-      run: (prompt) =>
-        generateGeminiResearchJson({
-          prompt,
-          schema: COACH_SCHEMA,
-          temperature: 0.5,
-          // The ceiling the hold priced (#101). Without it Gemini answers up
-          // to its model default, well past what was reserved.
-          maxOutputTokens: COACH_MAX_OUTPUT_TOKENS,
-        }),
-    });
+    attempts.push(geminiResearchAttempt({
+      schema: COACH_SCHEMA,
+      temperature: 0.5,
+      // The ceiling the hold priced (#101). Without it Gemini answers up
+      // to its model default, well past what was reserved.
+      maxOutputTokens: COACH_MAX_OUTPUT_TOKENS,
+    }));
   }
 
   for (const provider of [getGroqProvider(), getOpenRouterProvider()].filter(

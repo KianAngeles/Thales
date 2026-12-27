@@ -3,6 +3,7 @@ import "server-only";
 import { env } from "@/src/lib/config/env";
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
+import { DEFAULT_GEMINI_MODEL } from "@/src/lib/ai/gemini/model";
 
 // Gemini's configuration and the two things every call here shares: the API
 // key check, and reporting what a call actually cost.
@@ -14,17 +15,17 @@ import { recordProviderUsage } from "@/src/features/usage/server/meter";
 
 export const geminiApiKey = env.geminiApiKey?.trim();
 export const geminiSummaryModel =
-  env.geminiSummaryModel?.trim() || "gemini-2.5-flash";
+  env.geminiSummaryModel?.trim() || DEFAULT_GEMINI_MODEL;
 export const geminiFlashcardModel =
-  env.geminiFlashcardModel?.trim() || "gemini-2.5-flash";
+  env.geminiFlashcardModel?.trim() || DEFAULT_GEMINI_MODEL;
 export const geminiQuizModel =
-  env.geminiQuizModel?.trim() || "gemini-2.5-flash";
+  env.geminiQuizModel?.trim() || DEFAULT_GEMINI_MODEL;
 export const geminiChatModel =
-  env.geminiChatModel?.trim() || "gemini-2.5-flash";
+  env.geminiChatModel?.trim() || DEFAULT_GEMINI_MODEL;
 // Research generations that return structured JSON and read no document: the
 // R1 question coach, and the outline and critique passes after it.
 export const geminiResearchModel =
-  env.geminiResearchModel?.trim() || "gemini-2.5-flash";
+  env.geminiResearchModel?.trim() || DEFAULT_GEMINI_MODEL;
 
 // Gemini reports what a call actually cost here, on both the one-shot and
 // the streamed endpoints. It used to be dropped on the floor by the
@@ -33,12 +34,13 @@ export const geminiResearchModel =
 export type GeminiUsageMetadata = {
   promptTokenCount?: number;
   candidatesTokenCount?: number;
-  // Billed like output even though it never reaches the reader. Every call
-  // here sets thinkingBudget to 0, so it should be absent — counted anyway
-  // so raising that budget later cannot quietly go unmetered.
+  // Billed like output even though it never reaches the reader. Every request
+  // asks for as little thinking as its model allows (`model.ts`), which for
+  // Gemini 3 isn't none.
   thoughtsTokenCount?: number;
 };
 
+/** `model` is the one that answered, when Google said. */
 export function reportGeminiUsage(
   model: string,
   usage: GeminiUsageMetadata | undefined,

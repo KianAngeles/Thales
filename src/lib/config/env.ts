@@ -21,8 +21,8 @@ import { z } from "zod";
 
 const optionalString = z.string().trim().min(1).optional();
 
-const GEMINI_DAILY_REQUESTS = 18;
-const GEMINI_SCANNED_RESERVE = 4;
+const GEMINI_DAILY_REQUESTS = 450;
+const GEMINI_SCANNED_RESERVE = 30;
 
 /** A whole number. A wrong value must not stop the app, so it is logged and the default used. */
 const wholeNumber = (name: string, fallback: number, minimum: number) =>
@@ -48,11 +48,11 @@ const schema = z.object({
   geminiQuizModel: optionalString,
   geminiChatModel: optionalString,
   geminiResearchModel: optionalString,
-  // Google's free AI allows about 20 requests a day for all of Thales: how many
-  // to use, how many one student may use, and how many of the day's last ones
-  // are only for PDFs that no other AI can read.
+  // Google's free AI allows 500 requests a day for all of Thales (and 15, or
+  // 250,000 tokens, a minute): how many to use, how many one student may use,
+  // and how many of the day's last ones are only for PDFs no other AI can read.
   geminiDailyRequests: wholeNumber("GEMINI_DAILY_REQUESTS", GEMINI_DAILY_REQUESTS, 1),
-  geminiStudentRequests: wholeNumber("GEMINI_STUDENT_REQUESTS", 5, 1),
+  geminiStudentRequests: wholeNumber("GEMINI_STUDENT_REQUESTS", 60, 1),
   geminiScannedReserve: wholeNumber("GEMINI_SCANNED_RESERVE", GEMINI_SCANNED_RESERVE, 0),
 
   groqApiKey: optionalString,

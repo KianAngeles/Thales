@@ -50,7 +50,7 @@ import { isUsageLimitError } from "@/src/features/usage/server/meter";
 //
 // The two differ in one respect that matters, and it is the whole of
 // `architecture.md` §3 property 4: the default path is free of Gemini, and the
-// direct read spends one of eighteen daily requests — so it says so first and
+// direct read spends one of the day's Gemini requests — so it says so first and
 // waits to be told to continue.
 
 export type SourceCardFormState = {

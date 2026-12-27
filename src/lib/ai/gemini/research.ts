@@ -6,6 +6,7 @@ import {
   reportGeminiUsage,
   type GeminiUsageMetadata,
 } from "@/src/lib/ai/gemini/client";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
 import { sendToGemini } from "@/src/lib/ai/gemini/request";
 
 // Structured JSON from Gemini for the Research workspace.
@@ -41,6 +42,8 @@ export async function generateGeminiResearchJson(input: {
    * PDF-capable request. Omitted for every text-only generation.
    */
   file?: { mimeType: string; dataBase64: string } | undefined;
+  /** Told the model that answered, before the answer is read. */
+  onAnswer?: (model: string) => void;
 }): Promise<unknown> {
   if (!geminiApiKey) {
     throw new Error(
@@ -69,26 +72,26 @@ export async function generateGeminiResearchJson(input: {
             : [{ text: input.prompt }],
         },
       ],
-      generationConfig: {
+      generationConfig: geminiGenerationConfig(geminiResearchModel, {
         temperature: input.temperature ?? 0.4,
         ...(input.maxOutputTokens
           ? { maxOutputTokens: input.maxOutputTokens }
           : {}),
-        // Off, as on every other Gemini call here (`client.ts` counts
-        // thoughts on that assumption). Thinking tokens come out of
+        // Off, or as low as the model goes. Thinking tokens come out of
         // `maxOutputTokens`: left on, a capped research answer could spend
         // its ceiling thinking, arrive truncated, fail to parse, and still
         // be charged — twice, with the stricter retry.
-        thinkingConfig: { thinkingBudget: 0 },
+        thinkingBudget: 0,
         responseMimeType: "application/json",
         responseJsonSchema: input.schema,
-      },
+      }),
     },
   });
 
   const payload = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     usageMetadata?: GeminiUsageMetadata;
+    modelVersion?: unknown;
   };
 
   const text = payload.candidates?.[0]?.content?.parts
@@ -96,9 +99,12 @@ export async function generateGeminiResearchJson(input: {
     .join("")
     .trim();
 
+  const model = readAnsweredModel(payload.modelVersion) ?? geminiResearchModel;
+  input.onAnswer?.(model);
+
   // Reported before the empty check, so a call that produced nothing usable is
   // still counted. It cost a request against the daily cap either way.
-  reportGeminiUsage(geminiResearchModel, payload.usageMetadata, {
+  reportGeminiUsage(model, payload.usageMetadata, {
     inputChars: input.prompt.length,
     outputChars: text?.length ?? 0,
   });

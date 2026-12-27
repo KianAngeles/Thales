@@ -179,6 +179,18 @@ describe("reading the day", () => {
     expect(await day.isGeminiUsedUp("lee")).toBe(false);
   });
 
+  it("leaves a day opened at 1,000 credits alone, and opens the next one at 2,000", async () => {
+    await db.exec(`INSERT INTO "UsagePeriod" ("id", "userId", "dayKey", "periodEnd", "allowanceCredits", "updatedAt")
+      VALUES ('old', 'ana', '2020-01-01', '2099-01-01', 1000, now())`);
+    const open = async () => (await period.openPeriod({ userId: "ana", timeZone: "UTC" })).allowanceCredits;
+    expect(await open()).toBe(1_000);
+
+    await db.exec(`UPDATE "UsagePeriod" SET "periodEnd" = '2020-01-02' WHERE "id" = 'old'`);
+    expect(await open()).toBe(2_000);
+    const { rows } = await db.query(`SELECT "allowanceCredits" FROM "UsagePeriod" WHERE "userId" = 'ana' ORDER BY "dayKey"`);
+    expect(rows).toEqual([{ allowanceCredits: 1_000 }, { allowanceCredits: 2_000 }]);
+  });
+
   it("goes with the usage reading, and is left out without Google's AI or when it can't be read", async () => {
     await setShare("sam", 3);
     await set(5);
@@ -190,7 +202,7 @@ describe("reading the day", () => {
     mocks.gemini = "fixture";
     await db.exec('ALTER TABLE "GeminiDay" RENAME TO "Gone"');
     try {
-      expect(await read()).toMatchObject({ googleAi: null, remainingCredits: 1_000 });
+      expect(await read()).toMatchObject({ googleAi: null, remainingCredits: 2_000 });
       expect(console.error).toHaveBeenCalled();
     } finally {
       await db.exec('ALTER TABLE "Gone" RENAME TO "GeminiDay"');

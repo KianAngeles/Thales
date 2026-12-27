@@ -33,10 +33,10 @@ const weekly = buildWeeklyUsage("2026-12-19", []);
 /** Both screens as Settings draws them, from the counters in the database. */
 async function screens({
   used = 3, total = 5, closed = false, broken = false, old = 0,
-  nextProvider = "Groq" as string | null, timeZone = "Asia/Manila",
+  nextProvider = "Groq" as string | null, timeZone = "Asia/Manila", allowance = 1000,
 } = {}) {
   mocks.findPeriod.mockResolvedValue({
-    id: "period", allowanceCredits: 1000, geminiRequestAllowance: 18, spentCredits: 200,
+    id: "period", allowanceCredits: allowance, geminiRequestAllowance: 18, spentCredits: 200,
     geminiRequests: old, periodEnd: new Date("2026-12-19T16:00:00Z"),
   });
   mocks.findShare.mockResolvedValue({ requests: used });
@@ -132,6 +132,24 @@ describe("Google's AI in Settings", () => {
     expect(panel + plan).not.toMatch(/Google|Gemini/);
     expect(panel).toContain("Credits reset at 12:00 AM in your time zone.");
     expect(plan).toContain("Credits start again");
+  });
+});
+
+describe("the plan's allowance", () => {
+  const REDUCED = "Your daily allowance is set below the standard one.";
+
+  it.each([
+    [2_000, "Free", "The standard allowance, and the only one there is."],
+    // Opened before the allowance went up.
+    [1_000, "Free", "The standard allowance is now 2,000 credits. You'll have it when your next day starts."],
+    [500, "Limited", REDUCED],
+    [1_500, "Limited", REDUCED],
+    [5_000, "Extended", "Your daily allowance has been raised above the standard one."],
+  ])("%i reads %s", async (allowance, label, sentence) => {
+    const { plan } = await screens({ allowance });
+    expect(plan).toContain(`>${label}<`);
+    expect(plan).toContain(sentence);
+    expect(plan).toContain(`200 of ${allowance.toLocaleString()}`);
   });
 });
 

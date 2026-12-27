@@ -118,9 +118,9 @@ async function loadSettings(values: Record<string, string | undefined>) {
 describe("the settings", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it("are 18, 5 and 4 unless set", async () => {
+  it("are 450, 60 and 30 unless set", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await loadSettings({})).toEqual([18, 5, 4]);
+    expect(await loadSettings({})).toEqual([450, 60, 30]);
     expect(log).not.toHaveBeenCalled();
     expect(await loadSettings({ GEMINI_DAILY_REQUESTS: " 200 ", GEMINI_STUDENT_REQUESTS: "20", GEMINI_SCANNED_RESERVE: "0" })).toEqual([200, 20, 0]);
     expect(log).not.toHaveBeenCalled();
@@ -128,7 +128,7 @@ describe("the settings", () => {
 
   it.each(["abc", "-1", "4.5", "1e3", "0", "99999999999"])("fall back, and say so in the log, for %s", async (value) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await loadSettings({ GEMINI_DAILY_REQUESTS: value, GEMINI_STUDENT_REQUESTS: value })).toEqual([18, 5, 4]);
+    expect(await loadSettings({ GEMINI_DAILY_REQUESTS: value, GEMINI_STUDENT_REQUESTS: value })).toEqual([450, 60, 30]);
     expect(log).toHaveBeenCalledTimes(2);
     expect(log.mock.calls.join("\n")).toContain("GEMINI_DAILY_REQUESTS");
   });
@@ -138,14 +138,14 @@ describe("a reserve that leaves nothing for ordinary work", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it.each([
-    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "6" }, [6, 5, 4], 1],
-    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "10", GEMINI_STUDENT_REQUESTS: "3" }, [6, 3, 4], 1],
+    [{ GEMINI_DAILY_REQUESTS: "40", GEMINI_SCANNED_RESERVE: "40" }, [40, 60, 30], 1],
+    [{ GEMINI_DAILY_REQUESTS: "31", GEMINI_SCANNED_RESERVE: "500", GEMINI_STUDENT_REQUESTS: "3" }, [31, 3, 30], 1],
     // The default reserve doesn't fit this day either.
-    [{ GEMINI_DAILY_REQUESTS: "3" }, [3, 5, 0], 1],
-    [{ GEMINI_DAILY_REQUESTS: "4", GEMINI_SCANNED_RESERVE: "9" }, [4, 5, 0], 1],
-    [{ GEMINI_SCANNED_RESERVE: "18" }, [18, 5, 4], 1],
-    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "5" }, [6, 5, 5], 0],
-    [{ GEMINI_DAILY_REQUESTS: "1", GEMINI_SCANNED_RESERVE: "0" }, [1, 5, 0], 0],
+    [{ GEMINI_DAILY_REQUESTS: "18" }, [18, 60, 0], 1],
+    [{ GEMINI_DAILY_REQUESTS: "30", GEMINI_SCANNED_RESERVE: "31" }, [30, 60, 0], 1],
+    [{ GEMINI_SCANNED_RESERVE: "450" }, [450, 60, 30], 1],
+    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "5" }, [6, 60, 5], 0],
+    [{ GEMINI_DAILY_REQUESTS: "1", GEMINI_SCANNED_RESERVE: "0" }, [1, 60, 0], 0],
   ])("is lowered, never the day, and logged when it has to be: %j", async (values, expected, logged) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await loadSettings(values)).toEqual(expected);
@@ -173,9 +173,30 @@ const senders: Record<string, () => Promise<unknown>> = {
 };
 
 const fetchMock = vi.fn();
-const dailyRefusal = (quotaId = "GenerateRequestsPerDayPerProjectPerModel-FreeTier") => Response.json(
-  { error: { message: "You exceeded your current quota.", details: [{ violations: [{ quotaId }] }] } }, { status: 429 },
-);
+const REQUESTS_A_DAY = "GenerateRequestsPerDayPerProjectPerModel-FreeTier";
+const REQUESTS_A_MINUTE = "GenerateRequestsPerMinutePerProjectPerModel-FreeTier";
+const TOKENS_A_MINUTE = "GenerateContentInputTokensPerModelPerMinute-FreeTier";
+/** A refusal the way Google writes one. */
+const refusal = (...quotaIds: string[]) => Response.json({
+  error: {
+    code: 429, status: "RESOURCE_EXHAUSTED",
+    message: "You exceeded your current quota.",
+    details: [
+      { "@type": "type.googleapis.com/google.rpc.Help", links: [{ description: "Learn more about Gemini API quotas", url: "https://ai.google.dev/gemini-api/docs/rate-limits" }] },
+      {
+        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+        violations: quotaIds.map((quotaId) => ({
+          quotaMetric: quotaId === TOKENS_A_MINUTE
+            ? "generativelanguage.googleapis.com/generate_content_free_tier_input_token_count"
+            : "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+          quotaId, quotaDimensions: { location: "global", model: "gemini-3.5-flash-lite" }, quotaValue: "15",
+        })),
+      },
+      { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "38s" },
+    ],
+  },
+}, { status: 429 });
+const dailyRefusal = () => refusal(REQUESTS_A_DAY);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -224,9 +245,17 @@ describe.each(Object.entries(senders))("%s", (_name, send) => {
     expect(mocks.close).toHaveBeenCalledExactlyOnceWith("2026-12-26");
   });
 
-  it("doesn't close it for a busy minute, or any other failure", async () => {
-    fetchMock.mockImplementation(async () => dailyRefusal("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"));
+  it("closes it when the minute and the day are both used up", async () => {
+    fetchMock.mockImplementation(async () => refusal(REQUESTS_A_MINUTE, TOKENS_A_MINUTE, REQUESTS_A_DAY));
     await expect(turn(send)).rejects.toThrow("You exceeded your current quota.");
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't close it for a busy minute, or any other failure", async () => {
+    for (const minute of [[REQUESTS_A_MINUTE], [TOKENS_A_MINUTE], [REQUESTS_A_MINUTE, TOKENS_A_MINUTE]]) {
+      fetchMock.mockImplementation(async () => refusal(...minute));
+      await expect(turn(send)).rejects.toThrow("You exceeded your current quota.");
+    }
     fetchMock.mockImplementation(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
     await expect(turn(send)).rejects.toThrow();
     expect(mocks.close).not.toHaveBeenCalled();
@@ -276,6 +305,16 @@ describe("when Google itself says the day is used up", () => {
     const { value } = await turn(() => generateSummaryWithFallback(document));
     expect(value.provider).toBe("OPENROUTER");
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it.each([REQUESTS_A_MINUTE, TOKENS_A_MINUTE])("asks the next AI after a busy minute too, and leaves the day open: %s", async (quotaId) => {
+    withOpenRouter(() => Response.json({
+      choices: [{ message: { content: "Sleep helps." }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 },
+    }));
+    const next = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) => String(url).includes("googleapis") ? refusal(quotaId) : next(url));
+    expect((await turn(() => generateSummaryWithFallback(document))).value.provider).toBe("OPENROUTER");
+    expect(mocks.close).not.toHaveBeenCalled();
   });
 
   it("goes by the day the request was made, when midnight in California passes meanwhile", async () => {

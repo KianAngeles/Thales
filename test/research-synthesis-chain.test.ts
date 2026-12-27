@@ -106,6 +106,11 @@ beforeEach(() => {
   mocks.completeStructured.mockResolvedValue(answer);
 });
 
+it("names the model Google says answered, not the one asked for", async () => {
+  mocks.generateGeminiResearchJson.mockImplementation(async ({ onAnswer }) => { onAnswer?.("gemini-3.5-flash-lite"); return answer; });
+  expect(await runSynthesis(input)).toMatchObject({ provider: "GEMINI", model: "gemini-3.5-flash-lite" });
+});
+
 describe("when Gemini cannot answer", () => {
   it("falls past Groq's 413 to a provider that takes the whole pack", async () => {
     mocks.generateGeminiResearchJson.mockRejectedValue(

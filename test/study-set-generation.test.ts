@@ -181,7 +181,7 @@ describe.each(kinds)("asking for 30 %s", (kind) => {
     expect(request.messages[0].content).toContain(rule(kind, 30));
   });
 
-  it("tells Gemini the same, with thinking off", async () => {
+  it("tells Gemini the same, thinking as little as it can", async () => {
     mocks.gemini = true;
     const timeout = vi.spyOn(AbortSignal, "timeout");
     fetchMock.mockImplementation(async () => geminiReply(body(kind, items(kind, 30))));
@@ -190,7 +190,7 @@ describe.each(kinds)("asking for 30 %s", (kind) => {
 
     expect(result.provider).toBe("GEMINI");
     const request = sent();
-    expect(request.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(request.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "minimal" });
     expect(request.generationConfig.responseJsonSchema.properties[listKey[kind]]).toMatchObject({
       minItems: 4,
       maxItems: 30,

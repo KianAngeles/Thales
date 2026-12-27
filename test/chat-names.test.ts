@@ -132,6 +132,34 @@ describe("the first message of a chat", () => {
   });
 });
 
+describe("the model a reply is shown and saved with", () => {
+  it.each([
+    ["from the first words", ["gemini-3.9-flash", "gemini-3.9-flash"], ["gemini-3.9-flash"]],
+    ["when Google names it late", [undefined, "gemini-3.9-flash"], ["gemini-3.5-flash-lite", "gemini-3.9-flash"]],
+    ["when Google doesn't say", [undefined, undefined], ["gemini-3.5-flash-lite"]],
+  ])("is the one that answered, %s", async (_what, versions, shown) => {
+    fetchMock.mockImplementation(async () => new Response(versions.map((modelVersion, index) => `data: ${JSON.stringify({
+      candidates: [{ content: { parts: [{ text: ["Sleep ", "helps."][index] }] }, ...(index ? { finishReason: "STOP" } : {}) }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 }, modelVersion,
+    })}\n\n`).join("")));
+    // Saved earlier, by the model of the time.
+    await prisma.chatSession.create({ data: {
+      id: "chat", userId: "sam", title: "Sleep", mode: "GENERAL",
+      messages: { create: { role: "ASSISTANT", content: "Earlier.", provider: "GEMINI", model: "gemini-2.5-flash", createdAt: new Date(0) } },
+    } });
+    const { POST } = await import("@/app/api/study-partner/messages/route");
+    const response = await POST(new NextRequest("http://localhost/api/study-partner/messages", {
+      method: "POST", body: JSON.stringify({ message: QUESTION, sessionId: "chat" }),
+    }));
+    const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    expect(events.filter(({ type }) => type === "meta").map(({ model }) => model)).toEqual(shown);
+    const saved = await prisma.chatMessage.findMany({ where: { role: "ASSISTANT" }, orderBy: { createdAt: "asc" }, select: { content: true, model: true } });
+    expect(saved).toEqual([{ content: "Earlier.", model: "gemini-2.5-flash" }, { content: "Sleep helps.", model: shown.at(-1) }]);
+    expect((await prisma.usageEntry.findMany()).map(({ model }) => model)).toEqual([shown.at(-1)]);
+  });
+});
+
 describe("a name a chat already has", () => {
   const add = (title: string) => prisma.chatSession.create({ data: {
     id: "chat", userId: "sam", title, mode: "GENERAL", messages: { create: [{ role: "USER", content: "Hi" }, { role: "ASSISTANT", content: "Hello." }] },

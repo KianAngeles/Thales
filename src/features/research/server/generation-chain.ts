@@ -7,8 +7,8 @@ import {
   getOpenRouterProvider,
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
-import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
-import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
+import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
+import { geminiResearchAttempt } from "@/src/lib/ai/gemini/research-attempt";
 import {
   aiNotSetUp,
   logProviderFailures,
@@ -45,19 +45,11 @@ export function buildAttempts(
   const attempts: Attempt[] = [];
 
   if (isGeminiConfigured()) {
-    attempts.push({
-      provider: AiProvider.GEMINI,
-      label: "Gemini",
-      model: geminiResearchModel,
-      maxRequestTokens: null,
-      run: (prompt) =>
-        generateGeminiResearchJson({
-          prompt,
-          schema,
-          temperature: 0.4,
-          maxOutputTokens,
-        }),
-    });
+    attempts.push(geminiResearchAttempt({
+      schema,
+      temperature: 0.4,
+      maxOutputTokens,
+    }));
   }
 
   for (const provider of [getGroqProvider(), getOpenRouterProvider()].filter(

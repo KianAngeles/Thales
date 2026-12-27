@@ -2,6 +2,7 @@ import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { COLLECTION_RULES } from "@/src/lib/ai/grounding/collection-notes";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
 import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import { MIN_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import {
@@ -94,12 +95,10 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
           ],
         },
       ],
-      generationConfig: {
+      generationConfig: geminiGenerationConfig(geminiQuizModel, {
         temperature: 0.4,
         // Thinking would be billed as output and eats into the time limit.
-        thinkingConfig: {
-          thinkingBudget: 0,
-        },
+        thinkingBudget: 0,
         responseMimeType: "application/json",
         responseJsonSchema: {
           type: "object",
@@ -142,7 +141,7 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
           },
           required: ["questions"],
         },
-      },
+      }),
     },
   });
 
@@ -155,6 +154,7 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
+    modelVersion?: unknown;
   };
 
   const text = payload.candidates?.[0]?.content?.parts
@@ -162,7 +162,9 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
     .join("")
     .trim();
 
-  reportGeminiUsage(geminiQuizModel, payload.usageMetadata, {
+  const model = readAnsweredModel(payload.modelVersion) ?? geminiQuizModel;
+
+  reportGeminiUsage(model, payload.usageMetadata, {
     inputChars: buildQuizPrompt(input).length,
     outputChars: text?.length ?? 0,
   });
@@ -209,6 +211,6 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
 
   return {
     questions,
-    model: geminiQuizModel,
+    model,
   };
 }

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
 import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
@@ -97,7 +98,11 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
 
 export async function* streamGeminiStudyPartnerReply(
   input: GenerateGeminiStudyPartnerReplyInput,
-  { checkCompletion = false } = {},
+  { checkCompletion = false, onModel }: {
+    checkCompletion?: boolean | undefined;
+    /** Told once which model is answering, when Google names it. */
+    onModel?: (model: string) => void;
+  } = {},
 ): AsyncGenerator<string, void, void> {
   if (!geminiApiKey) {
     throw new Error(
@@ -105,9 +110,11 @@ export async function* streamGeminiStudyPartnerReply(
     );
   }
 
+  let answeredBy: string | null = null;
+
   // Research chat (`checkCompletion`) counts a request that breaks off.
   const breakOff = (error: unknown): never => {
-    if (checkCompletion) reportUnfinishedGeminiRequest(geminiChatModel);
+    if (checkCompletion) reportUnfinishedGeminiRequest(answeredBy ?? geminiChatModel);
     throw error;
   };
 
@@ -137,12 +144,10 @@ export async function* streamGeminiStudyPartnerReply(
           ],
         },
       ],
-      generationConfig: {
+      generationConfig: geminiGenerationConfig(geminiChatModel, {
         temperature: 0.5,
-        thinkingConfig: {
-          thinkingBudget: 0,
-        },
-      },
+        thinkingBudget: 0,
+      }),
     },
   }).catch((error: unknown) => {
     // Sent, but no answer in time. Any other failure here never reached Gemini.
@@ -164,6 +169,7 @@ export async function* streamGeminiStudyPartnerReply(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
+    modelVersion?: unknown;
     error?: {
       message?: string;
     };
@@ -211,6 +217,12 @@ export async function* streamGeminiStudyPartnerReply(
         breakOff(new Error(chunk.error.message));
       }
 
+      // Before this chunk's text, so the label is right from the first word.
+      if (!answeredBy) {
+        answeredBy = readAnsweredModel(chunk.modelVersion);
+        if (answeredBy) onModel?.(answeredBy);
+      }
+
       // Cumulative rather than per chunk, so the last one wins.
       if (chunk.usageMetadata) {
         usage = chunk.usageMetadata;
@@ -231,7 +243,7 @@ export async function* streamGeminiStudyPartnerReply(
     if (done) break;
   }
 
-  reportGeminiUsage(geminiChatModel, usage, {
+  reportGeminiUsage(answeredBy ?? geminiChatModel, usage, {
     inputChars: buildStudyPartnerPrompt(input).length,
     outputChars: streamedChars,
   });

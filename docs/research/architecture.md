@@ -103,11 +103,14 @@ Full guidance and examples: [`data-model.md`](./data-model.md) §7.
 
 The day has **two limits**, and they stop different things:
 
-- `allowanceCredits` — 1000 by default, token-weighted. Spent, every AI request
-  is refused.
-- Google's free AI — **18 requests per day for everyone together**, 5 for each
-  student, and the day's last 4 only for scanned PDFs. All three are settings
-  (`lib/config/env.ts`). Each request is counted before it is sent
+- `allowanceCredits` — 2,000 a day, token-weighted, written when a student's day
+  opens (`usage/server/period.ts`). A new number starts with the next day. Spent,
+  every AI request is refused.
+- Google's free AI — **450 requests per day for everyone together**, 60 for each
+  student, and the day's last 30 only for scanned PDFs. All three are settings
+  (`lib/config/env.ts`), under Google's own limits for the key: 500 a day, 15 a
+  minute and 250,000 tokens a minute. A refusal for the minute goes to the next
+  AI and leaves the day open. Each request is counted before it is sent
   (`usage/server/gemini-day.ts`). Used up, Gemini alone is skipped: anything
   that works from text goes to Groq, then OpenRouter if it is on, in the
   student's preferred order (`lib/ai/turn-attempts.ts`), and only a PDF that
@@ -121,10 +124,10 @@ not included, and saves the reply with the papers it was really given
 (`server/chat-request.ts`). A card is never cut: its findings would be read
 under the label of the paper before it.
 
-Eighteen. A student adding twelve papers and synthesising them would, done
-naively, spend twelve Gemini requests on reading PDFs plus one on synthesis, and
-have four left for the rest of the day across the entire app. Research would
-become the feature that breaks flashcards.
+A student adding twelve papers and synthesising them would, done naively, spend
+thirteen of their sixty Gemini requests, twelve of them on reading PDFs. Thirty-odd
+students doing that would use up the day for everyone. Research would become the
+feature that breaks flashcards.
 
 ### The shape
 
@@ -178,7 +181,7 @@ something expecting this output?
 | On failure, the student sees | An error naming what to do next | Nothing. The action they asked for succeeded |
 
 The reasoning is not about cost in the abstract; it is about who pays and for
-what. Eighteen Gemini requests a day are shared across the whole app, so one
+what. Gemini's requests for the day are shared across the whole app, so one
 spent on a field the student could type in five seconds is one unavailable
 later for a flashcard set they are waiting on. And a student who never
 requested an output cannot judge whether a retry is worth their allowance —
@@ -268,7 +271,7 @@ and next step. It reads through `src/server/`, not through
 
 | Failure | Design response |
 | --- | --- |
-| A student burns 18 Gemini requests adding sources and cannot use the rest of the app | Cards come from extracted text on cheap providers by default; Gemini is opt-in per source |
+| A student burns the day's Gemini requests adding sources and cannot use the rest of the app | Cards come from extracted text on cheap providers by default; Gemini is opt-in per source |
 | Synthesis silently truncates the last three papers | Budget allocation is explicit and the UI names which sources were included |
 | A regenerated card loses a student's hand-corrections | `cardEditedAt`, and regeneration asks first — the `Summary` contract |
 | A deleted document quietly removes citations from a finished draft | `ResearchSource.documentId` is `SetNull`, and the source drops to `METADATA_ONLY` |

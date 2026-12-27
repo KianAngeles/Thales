@@ -1,6 +1,7 @@
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
 import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import {
   geminiApiKey,
@@ -88,12 +89,10 @@ export async function generateGeminiFlashcards(
           ],
         },
       ],
-      generationConfig: {
+      generationConfig: geminiGenerationConfig(geminiFlashcardModel, {
         temperature: 0.4,
         // Thinking would be billed as output and eats into the time limit.
-        thinkingConfig: {
-          thinkingBudget: 0,
-        },
+        thinkingBudget: 0,
         responseMimeType: "application/json",
         responseJsonSchema: {
           type: "object",
@@ -120,7 +119,7 @@ export async function generateGeminiFlashcards(
           },
           required: ["cards"],
         },
-      },
+      }),
     },
   });
 
@@ -133,6 +132,7 @@ export async function generateGeminiFlashcards(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
+    modelVersion?: unknown;
   };
 
   const text = payload.candidates?.[0]?.content?.parts
@@ -140,7 +140,9 @@ export async function generateGeminiFlashcards(
     .join("")
     .trim();
 
-  reportGeminiUsage(geminiFlashcardModel, payload.usageMetadata, {
+  const model = readAnsweredModel(payload.modelVersion) ?? geminiFlashcardModel;
+
+  reportGeminiUsage(model, payload.usageMetadata, {
     inputChars: buildFlashcardPrompt(input).length,
     outputChars: text?.length ?? 0,
   });
@@ -172,6 +174,6 @@ export async function generateGeminiFlashcards(
 
   return {
     cards,
-    model: geminiFlashcardModel,
+    model,
   };
 }

@@ -91,6 +91,10 @@ export type StudyPartnerChainInput<T extends SmallerTurn = SmallerTurn> = {
 
 export type StudyPartnerChainEvent<T extends SmallerTurn = SmallerTurn> =
   | {
+      /**
+       * Before the first text. Sent again, with only `model` changed, if the
+       * AI names the model that is answering after its text has started.
+       */
       type: "meta";
       provider: AiProvider;
       model: string;
@@ -164,7 +168,7 @@ function buildGeminiDocumentInput(document: StudyPartnerDocumentContext) {
   };
 }
 
-async function* runGeminiAttempt(input: StudyPartnerChainInput) {
+async function* runGeminiAttempt(input: StudyPartnerChainInput, onModel: (model: string) => void) {
   yield* streamGeminiStudyPartnerReply({
     message: input.message,
     history: input.history,
@@ -173,7 +177,7 @@ async function* runGeminiAttempt(input: StudyPartnerChainInput) {
     attachedDocument: input.document
       ? buildGeminiDocumentInput(input.document)
       : undefined,
-  }, { checkCompletion: input.checkCompletion });
+  }, { checkCompletion: input.checkCompletion, onModel });
 }
 
 async function* runFallbackAttempt(
@@ -260,6 +264,7 @@ async function* refuse(error: Error): AsyncGenerator<string, void, void> {
 type Attempt<T> = {
   provider: AiProvider;
   label: string;
+  /** The one asked for, until Gemini's answer names the one that gave it. */
   model: string;
   degradedGrounding: boolean;
   requiresFallbackGrounding: boolean;
@@ -276,15 +281,16 @@ async function buildAttempts<T extends SmallerTurn>(
   const attempts: Attempt<T>[] = [];
 
   if (isGeminiConfigured()) {
-    attempts.push({
+    const gemini: Attempt<T> = {
       provider: AiProvider.GEMINI,
       label: "Gemini",
       model: geminiChatModel,
       // Gemini reads the PDF itself unless the file could not be fetched.
       degradedGrounding: Boolean(input.document?.hasPdfSource && !input.document.file),
       requiresFallbackGrounding: false,
-      run: () => runGeminiAttempt(input),
-    });
+      run: () => runGeminiAttempt(input, (model) => { gemini.model = model; }),
+    };
+    attempts.push(gemini);
   }
 
   for (const provider of [getGroqProvider(), getOpenRouterProvider()]) {
@@ -350,6 +356,13 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
 
     const iterator = attempt.run()[Symbol.asyncIterator]();
     let yieldedAny = false;
+    const meta = (): StudyPartnerChainEvent<T> => ({
+      type: "meta",
+      provider: attempt.provider,
+      model: attempt.model,
+      degradedGrounding: attempt.degradedGrounding,
+      ...(attempt.sent ? { sent: attempt.sent } : {}),
+    });
 
     try {
       // Pull until real text arrives so `meta` is never emitted for an
@@ -372,19 +385,19 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
         throw new Error(`${attempt.label} returned an empty reply.`);
       }
 
-      yield {
-        type: "meta",
-        provider: attempt.provider,
-        model: attempt.model,
-        degradedGrounding: attempt.degradedGrounding,
-        ...(attempt.sent ? { sent: attempt.sent } : {}),
-      };
+      let announced = attempt.model;
+      yield meta();
 
       yieldedAny = true;
       yield { type: "chunk", text: firstText };
 
       while (true) {
         const next = await iterator.next();
+
+        if (attempt.model !== announced) {
+          announced = attempt.model;
+          yield meta();
+        }
 
         if (next.done) {
           break;

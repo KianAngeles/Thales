@@ -36,7 +36,14 @@ export const PDF_BYTES_PER_PAGE = 45_000;
  */
 export const OUTPUT_FILL = 0.6;
 
-export const DEFAULT_ALLOWANCE_CREDITS = 1000;
+/** What each student's day opens with, wherever the day is opened. */
+export const DEFAULT_ALLOWANCE_CREDITS = 2000;
+
+/**
+ * What it was until December 2026. A day opened then keeps it to its end, and
+ * Settings mustn't call that a reduction.
+ */
+export const PREVIOUS_ALLOWANCE_CREDITS = 1000;
 
 /**
  * Only fills `UsagePeriod.geminiRequestAllowance`, which is kept for history and

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
 import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import {
   geminiApiKey,
@@ -82,9 +83,9 @@ export async function generateGeminiSummary(
           ],
         },
       ],
-      generationConfig: {
+      generationConfig: geminiGenerationConfig(geminiSummaryModel, {
         temperature: 0.3,
-      },
+      }),
     },
   });
 
@@ -97,6 +98,7 @@ export async function generateGeminiSummary(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
+    modelVersion?: unknown;
   };
 
   const text = payload.candidates?.[0]?.content?.parts
@@ -104,7 +106,9 @@ export async function generateGeminiSummary(
     .join("")
     .trim();
 
-  reportGeminiUsage(geminiSummaryModel, payload.usageMetadata, {
+  const model = readAnsweredModel(payload.modelVersion) ?? geminiSummaryModel;
+
+  reportGeminiUsage(model, payload.usageMetadata, {
     inputChars: buildSummaryPrompt(input).length,
     outputChars: text?.length ?? 0,
   });
@@ -115,6 +119,6 @@ export async function generateGeminiSummary(
 
   return {
     content: text,
-    model: geminiSummaryModel,
+    model,
   };
 }

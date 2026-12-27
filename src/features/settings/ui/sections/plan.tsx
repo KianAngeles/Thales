@@ -4,7 +4,7 @@ import {
   SettingsValue,
 } from "@/src/features/settings/ui/settings-primitives";
 import { googleAiLine, scannedPdfLine } from "@/src/features/usage/domain/gemini-day";
-import { DEFAULT_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
+import { DEFAULT_ALLOWANCE_CREDITS, PREVIOUS_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // There is no plan to choose and nothing to buy, so this section reports the
@@ -21,6 +21,15 @@ function describeAllowance(allowanceCredits: number) {
     return {
       label: "Extended",
       description: "Your daily allowance has been raised above the standard one.",
+    };
+  }
+
+  // Opened before the allowance went up. True of a day set to this by hand too:
+  // the next one always opens with the standard allowance.
+  if (allowanceCredits === PREVIOUS_ALLOWANCE_CREDITS) {
+    return {
+      label: "Free",
+      description: `The standard allowance is now ${DEFAULT_ALLOWANCE_CREDITS.toLocaleString()} credits. You'll have it when your next day starts.`,
     };
   }
 
