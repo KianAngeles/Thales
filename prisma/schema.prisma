@@ -125,6 +125,7 @@ model User {
   // metered turn. See the notes on UsagePeriod for why both exist.
   usagePeriods      UsagePeriod[]
   usageEntries      UsageEntry[]
+  geminiDays        GeminiDayStudent[]
   preference        UserPreference?
   // The Research Workspace's root. The other research models each carry
   // their own denormalized `userId` and arrive with the phase that creates
@@ -342,6 +343,9 @@ model Document {
   originalFileName    String?
   fileMimeType        String?
   fileSizeBytes       Int?
+  /// Counted by the server when it opens the PDF. Empty while nobody has, and
+  /// for a file that can't be opened: prices then guess from the size.
+  pageCount           Int?
   createdAt           DateTime                 @default(now())
   updatedAt           DateTime                 @updatedAt
 
@@ -726,6 +730,26 @@ model UsagePeriod {
 
   @@unique([userId, dayKey])
   @@index([userId, periodEnd])
+}
+
+/// One day of Google's free AI for everyone. The day is the date in California,
+/// where Google starts a new one at midnight.
+model GeminiDay {
+  day      String    @id
+  requests Int       @default(0)
+  /// When Google itself said the day is used up. Nobody asks again until the next.
+  closedAt DateTime?
+}
+
+/// One student's part of that day. The day's total stays when they leave.
+model GeminiDayStudent {
+  day      String
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requests Int    @default(0)
+
+  @@id([day, userId])
+  @@index([userId])
 }
 
 /// One counter per caller per fixed window, for HTTP rate limiting.
