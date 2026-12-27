@@ -1,6 +1,5 @@
 import "server-only";
 
-import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import { env } from "@/src/lib/config/env";
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
@@ -73,51 +72,4 @@ export function reportUnfinishedGeminiRequest(model: string) {
 
 export function isGeminiConfigured() {
   return Boolean(geminiApiKey);
-}
-
-/** Minimal single-shot text call, for short side tasks like naming a chat. */
-export async function generateGeminiText(
-  prompt: string,
-  options: { temperature?: number; maxOutputTokens?: number } = {},
-) {
-  if (!geminiApiKey) {
-    throw new Error("Gemini is not configured.");
-  }
-
-  const response = await sendToGemini({
-    model: geminiChatModel,
-    timeoutMs: 20_000,
-    failure: "Gemini request failed.",
-    body: {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: options.temperature ?? 0.3,
-        maxOutputTokens: options.maxOutputTokens ?? 64,
-        thinkingConfig: {
-          thinkingBudget: 0,
-        },
-      },
-    },
-  });
-
-  const payload = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    usageMetadata?: GeminiUsageMetadata;
-  };
-
-  const text = payload.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text ?? "")
-    .join("")
-    .trim();
-
-  reportGeminiUsage(geminiChatModel, payload.usageMetadata, {
-    inputChars: prompt.length,
-    outputChars: text?.length ?? 0,
-  });
-
-  if (!text) {
-    throw new Error("Gemini returned an empty response.");
-  }
-
-  return text;
 }

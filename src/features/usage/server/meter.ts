@@ -20,9 +20,9 @@ import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 import { env } from "@/src/lib/config/env";
 
 // The unit of account is the turn, not the provider call. One chat message
-// can legitimately be four calls — a Gemini attempt that fails, a Groq draft,
-// a Groq reformat pass, and a title — and charging only the last of them
-// would understate what the turn actually cost.
+// can legitimately be three calls — a Gemini attempt that fails, a Groq draft
+// and a Groq reformat pass — and charging only the last of them would
+// understate what the turn actually cost.
 //
 // AsyncLocalStorage is what lets the transport functions in gemini.ts and
 // ai/providers.ts report what they spent without a context parameter being

@@ -1658,7 +1658,7 @@ Key modules:
 | ------------------------------------ | ----------------------------------------------- |
 | `app/_lib/ai/providers.ts`           | Groq + OpenRouter client, streaming and JSON.   |
 | `app/_lib/ai/grounding.ts`           | Shared grounding + refusal rules.               |
-| `app/_lib/ai/study-partner-chain.ts` | Chat replies, chat titles.                      |
+| `app/_lib/ai/study-partner-chain.ts` | Chat replies.                                   |
 | `app/_lib/ai/document-generation.ts` | Summary, flashcards, quiz.                      |
 | `app/_lib/ai/navigation-context.ts`  | App map + library, for the floating helper.     |
 | `app/_lib/study-partner-stream.ts`   | The NDJSON wire format, in one place.           |
@@ -1743,8 +1743,8 @@ usage entry marks the fallback counts. Complexity scoring in
   `DATABASE_URL` is the transaction pooler (6543). Session advisory locks and
   interactive `prisma.$transaction` callbacks are unsafe there. The conditional
   `UPDATE` is what makes the gate correct, not lucky.
-- **A turn is not a provider call.** One chat message can be four calls — a
-  failed Gemini attempt, a Groq draft, its reformat pass, and the title. All of
+- **A turn is not a provider call.** One chat message can be three calls — a
+  failed Gemini attempt, a Groq draft and its reformat pass. All of
   them land on one `UsageEntry`. The fallback path genuinely costs ~45% more
   for the same question; see the note in the plan about absorbing that.
 - **`recordProviderUsage` throws in development when no context is active.**

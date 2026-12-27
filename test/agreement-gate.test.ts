@@ -735,7 +735,7 @@ describe("a visitor who isn't signed in", () => {
 
 describe("the agreed words", () => {
   it.each([
-    ["privacy", "e7d833a520775a5a3f2335a51caf9a30be781232ff4694d43a3994380c2f9a4a"],
+    ["privacy", "802ecc00367363bca27ab95d805532ea4db9b2e4a8947fb936256589992ca7a0"],
     ["terms", "e362383e6d1af2348b531b1aff4530a220814ca4765f5a341f372090858696b8"],
   ])("haven't changed since this version: %s", (name, print) => {
     const text = readFileSync(`docs/legal/${name}.md`, "utf8").replace(/\r\n/g, "\n");

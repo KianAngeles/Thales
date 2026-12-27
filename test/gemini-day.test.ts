@@ -31,7 +31,6 @@ vi.mock("@/src/features/usage/server/period", () => ({
 }));
 
 import { streamGeminiStudyPartnerReply } from "@/src/lib/ai/gemini/chat";
-import { generateGeminiText } from "@/src/lib/ai/gemini/client";
 import { generateGeminiFlashcards } from "@/src/lib/ai/gemini/flashcards";
 import { generateGeminiQuiz } from "@/src/lib/ai/gemini/quiz";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
@@ -165,7 +164,6 @@ async function drain(stream: AsyncIterable<string>) {
 
 /** Every function that sends something to Gemini. */
 const senders: Record<string, () => Promise<unknown>> = {
-  generateGeminiText: () => generateGeminiText("Hi"),
   streamGeminiStudyPartnerReply: () => drain(streamGeminiStudyPartnerReply({ message: "Hi", history: [] })),
   generateGeminiFlashcards: () => generateGeminiFlashcards({ title: "T", content: "C", count: 5 }),
   generateGeminiQuiz: () => generateGeminiQuiz({ title: "T", content: "C" }),

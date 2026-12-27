@@ -40,7 +40,6 @@ vi.mock("@/src/server/guards/require-api-user", () => ({
 }));
 vi.mock("@/src/features/study-partner/server/chain", () => ({
   isAnyChatProviderConfigured: () => true,
-  generateChatTitle: async () => null,
   async *streamStudyPartnerReply() {
     yield { type: "meta", provider: "GROQ", model: "m", degradedGrounding: false };
     await mocks.whileReplying();

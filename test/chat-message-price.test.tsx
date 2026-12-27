@@ -73,6 +73,24 @@ function shown(box: HTMLElement) {
 }
 
 describe("the number", () => {
+  // Hold for "Why?" and the line's price, as they were when an AI named each new
+  // chat (92ff2c67). Naming chats without one must not make a message dearer.
+  it.each([
+    ["nothing else", 0, 0, 0, false, [45, 70], [27, 45], [18, 30]],
+    ["a history", 5_000, 0, 0, false, [65, 90], [39, 55], [26, 35]],
+    ["the small window", 0, 6_000, 0, false, [68, 95], [41, 55], [27, 40]],
+    ["notes and a long history", 10_240, 0, 12_000, false, [115, 150], [69, 90], [46, 60]],
+    ["a short PDF", 0, 0, 24_000, true, [129, 165], [77, 100], [52, 65]],
+    ["a long PDF in the small window", 5_000, 1_000, 80_000, true, [302, 375], [181, 225], [121, 150]],
+    ["a very long PDF", 0, 0, 580_000, true, [1_686, 2_055], [1_011, 1_235], [674, 825]],
+  ] as const)("is no higher than when an AI named the chat: %s", (_what, historyChars, navigationChars, chars, hasPdf, gemini, groq, openRouter) => {
+    for (const [provider, [held, line]] of [["GEMINI", gemini], ["GROQ", groq], ["OPENROUTER", openRouter]] as const) {
+      const sizes = { provider, historyChars, navigationChars, document: chars ? { chars, hasPdf } : null };
+      expect(estimateSizedChatTurn({ ...sizes, message: "Why?" }).credits, provider).toBeLessThanOrEqual(held);
+      expect(chatMessagePrice(sizes), provider).toBeLessThanOrEqual(line);
+    }
+  });
+
   const holds = (message: string, sizes = { historyChars: 5_000, navigationChars: 1_000, document: large }) =>
     estimateSizedChatTurn({ provider: "GEMINI", message, ...sizes }).credits;
 

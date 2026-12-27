@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   requireOnboardedAppUser: vi.fn(),
   checkRateLimit: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
-  generateChatTitle: vi.fn(),
   generateStudyPartnerReply: vi.fn(),
   streamStudyPartnerReply: vi.fn(),
   finalizeResponse: vi.fn(),
@@ -34,7 +33,6 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   retryAfterSeconds: vi.fn(),
 }));
 vi.mock("@/src/features/study-partner/server/chain", () => ({
-  generateChatTitle: mocks.generateChatTitle,
   generateStudyPartnerReply: mocks.generateStudyPartnerReply,
   isAnyChatProviderConfigured: mocks.isAnyChatProviderConfigured,
   streamStudyPartnerReply: mocks.streamStudyPartnerReply,

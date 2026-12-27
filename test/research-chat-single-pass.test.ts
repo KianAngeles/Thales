@@ -46,7 +46,7 @@ vi.mock("@/src/features/usage/server/period", () => ({
   releaseReservation: mocks.release,
   readUsageSnapshot: async () => ({ remainingCredits: 900, allowanceCredits: 1000, resetsAt: new Date().toISOString() }),
 }));
-vi.mock("@/src/lib/ai/gemini/client", () => ({ isGeminiConfigured: () => false, geminiChatModel: "gemini-test", generateGeminiText: vi.fn() }));
+vi.mock("@/src/lib/ai/gemini/client", () => ({ isGeminiConfigured: () => false, geminiChatModel: "gemini-test" }));
 vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
   ...(await importActual<typeof import("@/src/lib/ai/providers/index")>()),
   getGroqProvider: mocks.groq,

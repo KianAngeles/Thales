@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   geminiChat: vi.fn(),
   geminiJson: vi.fn(),
   geminiSummary: vi.fn(),
-  geminiText: vi.fn(),
   preferences: vi.fn(),
   saveQuiz: vi.fn(),
   createSession: vi.fn(),
@@ -79,7 +78,6 @@ vi.mock("@/src/lib/ai/gemini/client", () => ({
   geminiFlashcardModel: "gemini-test",
   geminiQuizModel: "gemini-test",
   geminiResearchModel: "gemini-test",
-  generateGeminiText: mocks.geminiText,
 }));
 vi.mock("@/src/lib/ai/gemini/chat", () => ({ streamGeminiStudyPartnerReply: mocks.geminiChat }));
 vi.mock("@/src/lib/ai/gemini/research", () => ({ generateGeminiResearchJson: mocks.geminiJson }));
@@ -92,7 +90,6 @@ vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
 
 import { POST } from "@/app/api/research/messages/route";
 import { generateSourceCardFromPdf } from "@/src/features/research/server/source-cards";
-import { generateChatTitle } from "@/src/features/study-partner/server/chain";
 import { createChatQuiz } from "@/src/features/study-partner/server/quiz";
 import { geminiTurn } from "@/src/features/usage/server/gemini-limit";
 import { runMetered } from "@/src/features/usage/server/meter";
@@ -220,13 +217,6 @@ describe("research chat once the day's Gemini requests are used up", () => {
     expect(await (await ask()).text()).toContain('"provider":"GEMINI"');
   });
 
-  it("does not name a chat with Gemini", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.groq.mockReturnValue(null);
-    mocks.openRouter.mockReturnValue(null);
-    await metered(() => generateChatTitle({ message: "Q", reply: "A" }));
-    expect(mocks.geminiText).not.toHaveBeenCalled();
-  });
 });
 
 describe("research chat when every AI fails", () => {
@@ -306,7 +296,7 @@ describe("documents once the day's Gemini requests are used up", () => {
       userId: "owner", document: { id: "doc" } as never, intent: {} as never, supabase: {} as never,
       offer: { messageId: "offer", content: "" }, warnedVersion: undefined, count: 10,
     }))).rejects.toThrow(SCANNED_MESSAGE);
-    // Nothing spent, so the hold goes back and no chat title is paid for.
+    // Nothing spent, so the hold goes back.
     expect(mocks.release).toHaveBeenCalledOnce();
   });
 

@@ -9,7 +9,6 @@ import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import {
-  generateChatTitle,
   generateStudyPartnerReply,
   isAnyChatProviderConfigured,
 } from "@/src/features/study-partner/server/chain";
@@ -154,9 +153,12 @@ export async function sendStudyPartnerMessageAction(
           }))
       : [];
 
-    const isFirstTurn = !existingSession || existingSession.messages.length === 0;
+    // Named as in the streaming route.
+    const title = existingSession?.messages.length
+      ? existingSession.title
+      : buildSessionTitle(message) || attachedDocument?.title || "New chat";
 
-    const { value: turn } = await runMetered(
+    const { value: generated } = await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
@@ -170,27 +172,15 @@ export async function sendStudyPartnerMessageAction(
       },
       async () => {
         const preferences = await readPreferences(appUser.id);
-        const reply = await generateStudyPartnerReply({
+        return generateStudyPartnerReply({
           message,
           history,
           document: documentContext,
           preferredProvider: preferences.preferredProvider,
           grounding: preferences.grounding,
         });
-
-        // Named once from the opening exchange; falls back to the trimmed
-        // first message so a naming failure cannot fail the send.
-        const title = isFirstTurn
-          ? ((await generateChatTitle({ message, reply: reply.content })) ??
-            buildSessionTitle(message))
-          : "";
-
-        return { reply, title };
       },
     );
-
-    const generated = turn.reply;
-    const generatedTitle = turn.title;
 
     let targetSessionId = existingSession?.id ?? "";
 
@@ -200,7 +190,7 @@ export async function sendStudyPartnerMessageAction(
           id: existingSession.id,
         },
         data: {
-          title: isFirstTurn ? generatedTitle : existingSession.title,
+          title,
           mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
           documentId: attachedDocument?.id ?? null,
           messages: {
@@ -230,7 +220,7 @@ export async function sendStudyPartnerMessageAction(
       const createdSession = await prisma.chatSession.create({
         data: {
           userId: appUser.id,
-          title: generatedTitle,
+          title,
           mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
           documentId: attachedDocument?.id ?? null,
           messages: {

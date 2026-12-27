@@ -67,7 +67,7 @@ vi.mock("@/src/features/usage/server/gemini-day", () => ({
   isGeminiUsedUp: async () => (await mocks.googleAi()).left === 0,
 }));
 vi.mock("@/src/lib/ai/gemini/client", () => ({
-  isGeminiConfigured: mocks.geminiConfigured, geminiChatModel: "gemini-test", generateGeminiText: vi.fn(),
+  isGeminiConfigured: mocks.geminiConfigured, geminiChatModel: "gemini-test",
 }));
 vi.mock("@/src/lib/ai/gemini/chat", () => ({ streamGeminiStudyPartnerReply: mocks.geminiChat }));
 vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({

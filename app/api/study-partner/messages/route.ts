@@ -15,7 +15,6 @@ import {
 } from "@/src/server/guards/rate-limit";
 import { buildNavigationContext } from "@/src/features/study-partner/server/navigation-context";
 import {
-  generateChatTitle,
   isAnyChatProviderConfigured,
   streamStudyPartnerReply,
 } from "@/src/features/study-partner/server/chain";
@@ -272,11 +271,16 @@ export async function POST(request: NextRequest) {
       }
     }
   };
-  const isFirstTurn = !existingSession || existingSession.messages.length === 0;
+  // Named once, from the first message, and without asking an AI. The
+  // document's title or "New chat" is for a message with nothing to read.
+  const title = existingSession?.messages.length
+    ? existingSession.title
+    : buildSessionTitle(message) || attachedDocument?.title || "New chat";
   const turnFields = {
     userId: appUser.id,
     sessionId: existingSession?.id ?? null,
     surface,
+    title,
     message,
     document: attachedDocument,
   };
@@ -298,10 +302,8 @@ export async function POST(request: NextRequest) {
         attachedDocument,
         supabase,
       });
-      const title = isFirstTurn ? buildSessionTitle(message) : existingSession!.title;
       const { sessionId: savedSessionId, replyId } = await saveTurn({
         ...turnFields,
-        title,
         reply: { content, provider: null, model: null, degradedGrounding: false },
         withReplyId: offer !== null,
       });
@@ -399,8 +401,8 @@ export async function POST(request: NextRequest) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       // The whole turn runs inside the metering context, so every provider
-      // call the chain makes — a fallback draft, its reformat pass, the
-      // title — is charged to this message rather than going unmetered.
+      // call the chain makes — a fallback draft, its reformat pass — is
+      // charged to this message rather than going unmetered.
       await turn.run(async () => {
         let fullText = "";
         let replyProvider: AiProvider = AiProvider.GEMINI;
@@ -439,20 +441,8 @@ export async function POST(request: NextRequest) {
             throw new Error("Study partner returned an empty reply.");
           }
 
-          // Named once from the opening exchange, like ChatGPT. Falls back to
-          // the trimmed first message so a naming failure cannot fail the send.
-          // Widget threads are never listed anywhere, so spending a provider
-          // call on naming one would be pure waste.
-          const sessionTitle = !isFirstTurn
-            ? existingSession!.title
-            : isWidget
-              ? buildSessionTitle(message)
-              : ((await generateChatTitle({ message, reply: fullText })) ??
-                buildSessionTitle(message));
-
           const { sessionId: targetSessionId } = await saveTurn({
             ...turnFields,
-            title: sessionTitle,
             reply: {
               content: fullText,
               provider: replyProvider,
@@ -467,7 +457,7 @@ export async function POST(request: NextRequest) {
             encodeLine({
               type: "done",
               sessionId: targetSessionId,
-              sessionTitle,
+              sessionTitle: title,
               documentId: attachedDocument?.id ?? null,
               documentTitle: attachedDocument?.title ?? null,
             }),

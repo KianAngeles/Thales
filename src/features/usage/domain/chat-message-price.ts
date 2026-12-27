@@ -29,8 +29,7 @@ export function estimateSizedChatTurn(input: ChatTurnSizes & { message: string }
       input.historyChars +
       (input.navigationChars ?? 0) +
       (input.document?.chars ?? 0),
-    // The ceiling the chain actually passes, plus headroom for the title
-    // call that closes a first turn.
+    // The ceiling the chain actually passes for an answer.
     maxOutputTokens: 2_048,
     // The PDF is already in the document's size, which counts it or the
     // extraction rather than both.
